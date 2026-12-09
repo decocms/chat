@@ -6493,8 +6493,9 @@ async function agentGroupsScreens(
  *  room; the room's agents answer is faked with a usage on its row (`mine[].usage`: a fake account dev@example.com on
  *  Max 5x, 42% of the 5 hours, 17% of the week, and 31% of the context window). At 1440 px (Portuguese) it saves
  *  "Seus agents" open; at 1440 px and 390 px (English) the card, with a close-up of the card. The run fails if the
- *  card has no "Usage" section with the account and both meters, no "Context" section after it with 31%, or a row of
- *  "Seus agents" shows usage (`--before` takes the same screens without the checks). */
+ *  card has no account line under the kind (or has it in the "Usage" section), no "Usage" section with both meters,
+ *  no "Context" section after it with 31%, or a row of "Seus agents" shows usage (`--before` takes the same screens
+ *  without the checks). */
 async function agentUsageScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -6586,8 +6587,16 @@ async function agentUsageScreens(
       if (meters.join() !== "five_hour,seven_day")
         throw new Error(`agent-usage: the card's meters are ${meters}`);
       const account = await card
-        .locator("[data-agent-usage-section] [data-agent-usage-account]")
+        .locator("[data-agent-usage-account]")
         .textContent();
+      if (
+        (await card
+          .locator("[data-agent-usage-section] [data-agent-usage-account]")
+          .count()) !== 0
+      )
+        throw new Error(
+          "agent-usage: the account line is in the Usage section",
+        );
       if (!account?.includes("dev@example.com") || !account.includes("Max 5x"))
         throw new Error(`agent-usage: the card's account line is ${account}`);
       // The context window in its own titled section, after Usage.
