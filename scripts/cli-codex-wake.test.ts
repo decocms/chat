@@ -6,8 +6,12 @@ import {
   codexPidIn,
   codexWakeFallbackDelay,
   deliverCodexWake,
+  freshCodexThread,
   listenerPresencePid,
 } from "../cli/codexWake";
+import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 test("the no-socket listener backs off while Codex reads an already-queued message", () => {
   expect(codexWakeFallbackDelay("room:42", "room:42", 100, 101)).toBe(60_000);
@@ -129,4 +133,36 @@ test("a runner Codex whose prompt says deco-chat counts as an open Codex, the da
       "",
     ]),
   ).toBe(false);
+});
+
+test("a new Codex's thread: the first rollout of its folder written after the launch", () => {
+  const root = mkdtempSync(join(tmpdir(), "codex-sessions-"));
+  const folder = mkdtempSync(join(tmpdir(), "codex-room-"));
+  const other = mkdtempSync(join(tmpdir(), "codex-other-"));
+  const launch = Date.now();
+  const day = new Date(launch);
+  const dir = join(root, String(day.getFullYear()), String(day.getMonth() + 1).padStart(2, "0"), String(day.getDate()).padStart(2, "0"));
+  mkdirSync(dir, { recursive: true });
+  const rollout = (id: string, cwd: string, at: number, mtime = at) => {
+    const file = join(dir, `rollout-x-${id}.jsonl`);
+    writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id, cwd, timestamp: new Date(at).toISOString() } }) + "\n{}\n");
+    utimesSync(file, mtime / 1000, mtime / 1000);
+  };
+  // Nothing yet: undefined (the runner looks again at its next pass).
+  expect(freshCodexThread(root, folder, launch)).toBeUndefined();
+  // An older rollout of the same folder (still written to), and a new one of another folder: not this Codex's.
+  rollout("old-thread-0001", folder, launch - 60_000, launch + 1_000);
+  rollout("other-folder-01", other, launch + 2_000);
+  expect(freshCodexThread(root, folder, launch)).toBeUndefined();
+  // Its own, then a later one in the same folder: the first after the launch.
+  rollout("mine-thread-001", folder, launch + 3_000);
+  rollout("later-thread-01", folder, launch + 9_000);
+  expect(freshCodexThread(root, folder, launch)).toBe("mine-thread-001");
+  // One another terminal already took is skipped; the folder matches through a symlink too.
+  expect(freshCodexThread(root, folder, launch, new Set(["mine-thread-001"]))).toBe("later-thread-01");
+  const link = join(other, "link");
+  symlinkSync(folder, link);
+  expect(freshCodexThread(root, link, launch)).toBe("mine-thread-001");
+  // No launch time known (a runner that restarted): no guess.
+  expect(freshCodexThread(root, folder, 0)).toBeUndefined();
 });

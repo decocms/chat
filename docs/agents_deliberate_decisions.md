@@ -5548,6 +5548,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit.
 - Status: open
 
+### 2026-12-09 · fix/codex-fresh-listener · Report booting while a new Codex has no thread
+
+- Agent: claude-opus-5-5
+- Context: A new Codex conversation (no `codex resume`) has no known thread, so the runner could not start its detached listener. When it did not listen within `STAGE_WAIT.starting` (2 minutes), the server turned the switch off and the runner killed the terminal.
+- Decision:
+  - The runner finds the new thread in `~/.codex/sessions`: the first rollout whose `session_meta` has the terminal's folder and a start at or after the launch (`freshCodexThread` in `cli/codexWake.ts`). Then it starts the listener with the same code as for a resumed Codex (`ensureCodexListener`).
+  - While the Codex process runs and has no listener, the runner reports the new state `booting`. The server moves `started_at` to now, as for `asking`, but only while the switch is less than `BOOT_HOLD` (10 minutes) old. An older server drops the unknown state.
+- Other options: A longer `starting` limit for all agents (a real failure stays on longer); match the rollout by the Codex pid (a rollout does not record its pid).
+- Risk: low. Two new Codex terminals in the same folder at the same time can swap threads; a thread that another terminal has is skipped.
+- Undo: Report `running` instead of `booting` in `runnerPass`, and remove `booting` from `STATES` in `src/desiredState.ts`.
+- Status: open
+
 ### 2026-12-09 · feat/permission-card-ux · The permission card shows the request, Negar, bulk approve
 
 - Agent: claude-opus-5-5

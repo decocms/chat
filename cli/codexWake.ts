@@ -1,3 +1,6 @@
+import { closeSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
+import { join } from "node:path";
+
 /** Brief wakes are consumed by the server once, so each response is a new event. */
 export function codexNewsKey(
   rooms: readonly { room_id: string; brief?: boolean; last_id?: number; new_messages?: number }[],
@@ -89,4 +92,75 @@ export function codexOpenIn(commands: readonly string[]): boolean {
     if (at < 0 || /app-server|exec-server|code-mode/.test(words[at])) return false;
     return !/^(app-server|exec-server|code-mode|queue|exec|e|mcp|plugin|features|login|doctor)$/.test(words[at + 1] ?? "");
   });
+}
+
+/** A Codex's first rollout line, read with at most this many bytes (its session_meta also holds the instructions). */
+const META_BYTES = 1 << 20;
+const sameFolder = (a: string, b: string) => {
+  if (a === b) return true;
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
+};
+
+/** The thread of a new Codex conversation that the runner opened (no `codex resume`): it knows no thread id, so it
+ * looks in ~/.codex/sessions/YYYY/MM/DD for a rollout whose session_meta says the terminal's folder (cwd) and a start
+ * at or after the launch (less a few seconds of clock skew). The first such rollout after the launch is its thread; an
+ * older rollout, one of another folder and a thread in `taken` (another terminal's) are not. Undefined until Codex
+ * writes it. Without a thread the runner cannot start the Codex's detached listener (ensureCodexListener). */
+export function freshCodexThread(
+  sessions: string,
+  cwd: string,
+  since: number,
+  taken: ReadonlySet<string> = new Set(),
+  now = Date.now(),
+): string | undefined {
+  if (!(since > 0)) return undefined;
+  const from = since - 5_000;
+  const days = new Set<string>();
+  for (let t = from - 864e5; t <= now + 864e5; t += 864e5 / 2) {
+    const d = new Date(t);
+    days.add(
+      join(
+        sessions,
+        String(d.getFullYear()),
+        String(d.getMonth() + 1).padStart(2, "0"),
+        String(d.getDate()).padStart(2, "0"),
+      ),
+    );
+  }
+  let best: { id: string; at: number } | undefined;
+  for (const dir of days) {
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (!/^rollout-.*\.jsonl$/.test(name)) continue;
+      const file = join(dir, name);
+      let meta: { id?: unknown; cwd?: unknown; timestamp?: unknown } | undefined;
+      try {
+        if (statSync(file).mtimeMs < from) continue;
+        const fd = openSync(file, "r");
+        const buf = Buffer.alloc(META_BYTES);
+        const n = readSync(fd, buf, 0, META_BYTES, 0);
+        closeSync(fd);
+        const line = JSON.parse(buf.subarray(0, n).toString("utf8").split("\n")[0]);
+        if (line?.type !== "session_meta") continue;
+        meta = line.payload;
+      } catch {
+        continue;
+      }
+      const id = typeof meta?.id === "string" ? meta.id : "";
+      const at = Date.parse(String(meta?.timestamp ?? ""));
+      if (!/^[\w-]{8,80}$/.test(id) || taken.has(id) || !(at >= from)) continue;
+      if (typeof meta?.cwd !== "string" || !sameFolder(meta.cwd, cwd)) continue;
+      if (!best || at < best.at) best = { id, at };
+    }
+  }
+  return best?.id;
 }

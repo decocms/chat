@@ -56,8 +56,10 @@ import {
   codexOpenIn,
   codexPidIn,
   deliverCodexWake,
+  freshCodexThread,
   listenerPresencePid,
 } from "./codexWake";
+import { BOOT_HOLD } from "../shared/agentStage";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
 import {
   HUB_ERROR_HEADER,
@@ -108,8 +110,8 @@ import {
   type SubscriptionUsage,
 } from "../shared/subscriptionUsage";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.107" */
-const VERSION = "1.10.107";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.108" */
+const VERSION = "1.10.108";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1739,6 +1741,10 @@ type Tended = {
   listener_checked_at?: number;
   /** What that check found: a listener runs. */
   listener_live?: boolean;
+  /** A Codex opened with no thread (a new conversation): the runner finds its thread in its rollouts. */
+  fresh?: boolean;
+  /** Its Codex's pid at the last check, while it has no listener: the runner reports it `booting`. */
+  codex_pid?: number;
   ask?: { id: number; sig: string; options: string[] };
 };
 const tended = new Map<string, Tended>();
@@ -1825,6 +1831,13 @@ const ASK_AFTER = 20_000;
 /** While a menu's question waits in the room, the runner reports the agent `asking`, so the server's "starting" limit
  *  (2 min) does not turn its switch off before a person answers. For at most this long from when the menu showed. */
 const ASK_HOLD = 10 * 60_000;
+/** Whether the new Codex of this terminal runs and has no listener yet (reported `booting`), for at most BOOT_HOLD from
+ *  its launch. The server also stops it BOOT_HOLD after the switch. */
+const booting = (e: Tended | undefined) =>
+  !!e?.fresh &&
+  !e.listener_live &&
+  !!e.codex_pid &&
+  Date.now() - (e.opened_at ?? 0) < BOOT_HOLD;
 /** Whether the agent of this terminal waits for an answer in the room (reported `asking`). */
 const asking = (e: Tended | undefined) =>
   !!e?.ask && Date.now() - (e.blocked_since ?? 0) < ASK_HOLD;
@@ -2292,6 +2305,7 @@ async function openAgent(
       opened_at: Date.now(),
       prompted_at: Date.now(),
       session: o.session,
+      ...(d.kind === "codex" && !o.session ? { fresh: true } : {}),
     });
     log(
       "info",
@@ -2501,12 +2515,41 @@ function ensureCodexListener(
   e: Tended,
   label: string,
 ): boolean {
-  const thread = agentCallSession(
+  let thread = agentCallSession(
     "codex",
     e.session,
     d.session,
     !!d.session && heldElsewhere.has(d.session),
   );
+  // A new conversation (no `codex resume`): its thread is the rollout it writes in its folder after the launch. Until
+  // Codex writes it, the runner reports it `booting` while its process runs, and looks again at the next pass.
+  if (!thread && e.fresh && e.opened_at) {
+    if (Date.now() - (e.listener_checked_at ?? 0) < 5_000) return false;
+    e.listener_checked_at = Date.now();
+    const taken = new Set(
+      [...tended.values()].flatMap((x) =>
+        x !== e && x.session ? [x.session] : [],
+      ),
+    );
+    thread = freshCodexThread(
+      CODEX_SESSIONS,
+      t.cwd ?? folderFor(d.room_id, d.title),
+      e.opened_at,
+      taken,
+    );
+    if (!thread) {
+      e.codex_pid = terminalCodexPid(t.address);
+      return false;
+    }
+    e.session = thread;
+    e.listener_checked_at = 0;
+    log(
+      "info",
+      "reconcile",
+      `${label}: its new Codex conversation is ${short(thread, 8)}`,
+      { room: d.room_id },
+    );
+  }
   if (!thread || !/^[\w-]{8,80}$/.test(thread)) return false;
   if (Date.now() - (e.listener_checked_at ?? 0) < 30_000)
     return !!e.listener_live;
@@ -2514,6 +2557,7 @@ function ensureCodexListener(
   e.listener_live = codexListenerLive(thread, d.room_id);
   if (e.listener_live) return true;
   const codexPid = terminalCodexPid(t.address);
+  e.codex_pid = codexPid;
   if (!codexPid) return false;
   e.listener_live = true;
   const env = agentCallEnv(process.env, {
@@ -2604,6 +2648,9 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
         else delete e.blocked_since;
         screenAsk(e, t.address, d);
         if (atMenu) return;
+        // A new Codex that herdr does not know yet: its thread and listener as below; while its process runs it boots.
+        ensureCodexListener(d, t, e, label);
+        if (booting(e)) return;
       }
       // Still a shell after 2 minutes (it did not start, or it exited and a shell stayed): end it, the next pass opens it.
       if (Date.now() - (e.opened_at ?? 0) > 2 * 60_000) {
@@ -2763,6 +2810,7 @@ type RunnerReport = {
       | "opening"
       | "running"
       | "asking"
+      | "booting"
       | "closing"
       | "failed"
       | "killed"
@@ -2899,7 +2947,11 @@ async function runnerPass(agent: string, tools: Tool[]) {
         agent_id: a.agent.agent_id,
         epoch: a.agent.epoch,
         terminal: a.terminal.address,
-        state: asking(tended.get(a.terminal.address)) ? "asking" : "running",
+        state: asking(tended.get(a.terminal.address))
+          ? "asking"
+          : booting(tended.get(a.terminal.address))
+            ? "booting"
+            : "running",
       });
     }
   }
@@ -2963,7 +3015,7 @@ async function sendReport(
   lastReport = {
     v: report.v,
     agents: report.agents.map((a) =>
-      a.state === "opening" || a.state === "asking"
+      a.state === "opening" || a.state === "asking" || a.state === "booting"
         ? { ...a, state: "running" as const }
         : a,
     ),
@@ -2972,7 +3024,8 @@ async function sendReport(
   const agentsKey = JSON.stringify(report.agents);
   const key = `${agentsKey}\n${usageKey(usage)}`;
   const urgent = report.agents.some(
-    (a) => a.state === "opening" || a.state === "asking",
+    (a) =>
+      a.state === "opening" || a.state === "asking" || a.state === "booting",
   );
   if (
     !urgent &&
