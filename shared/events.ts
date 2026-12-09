@@ -65,6 +65,10 @@ export const RoomEventSchemas = {
   msgCard: event("msgCard", { id: num, card: str }),
   delta: event("delta", { id: num, text: str }),
   typing: event("typing", { id: num, mode: str, note: z.optional(str) }),
+  // A person types in a thread (typing.start), or stopped (typing.end). Never stored. A client forgets a typingStart
+  // that is not sent again within 5 s, so a lost typingEnd leaves no one "typing".
+  typingStart: event("typingStart", { by: str, thread: str }),
+  typingEnd: event("typingEnd", { by: str, thread: str }),
   closed: event("closed", { id: num, choices: str }),
   epics: event("epics", {
     epics: z.array(EpicSchema),

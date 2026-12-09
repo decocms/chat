@@ -5757,6 +5757,8 @@ export class Book extends DurableObject<Env> {
   private outboxTimer: ReturnType<typeof setTimeout> | null = null;
   private outboxReady: Promise<unknown> = Promise.resolve();
   private flaggedMembers: Promise<string[]> | null = null;
+  /** When each person's typing_start event was last tracked (runCommand "typing.start"). */
+  private typingTracked = new Map<string, number>();
   // ---- the data flow's viewers: the room open over HTTP, without a socket (POST /api/rpc room.here) ----
   /** Who has this room open over HTTP, and on which thread, until when (a heartbeat every 30 s keeps it). In the DO's
    *  meta, so a wake from hibernation keeps it. */
@@ -10741,6 +10743,35 @@ export class Book extends DurableObject<Env> {
         if (this.isPeekSocket(ws) || !this.knownThread(thread)) return;
         ws.serializeAttachment({ thread });
         return this.readThread(email, thread);
+      }
+      case "typing.start":
+      case "typing.end": {
+        // Passed on to the others, never stored (the clients forget a typingStart after 5 s). One indexed read, not
+        // knownThread: it comes every few seconds from each person who types.
+        const thread = String(m.thread);
+        const known =
+          thread === "main" ||
+          (thread === CALL_THREAD && !this.isDm) ||
+          this.sql.exec(`SELECT 1 FROM epics WHERE id = ?`, thread).toArray()
+            .length > 0;
+        if (!known) return;
+        const start = m.t === "typing.start";
+        this.broadcast(
+          { t: start ? "typingStart" : "typingEnd", by: email, thread },
+          ws,
+        );
+        // Rule 9: once an hour per person and room (this DO's life), not one row per keystroke burst.
+        const now = Date.now();
+        if (start && now - (this.typingTracked.get(email) ?? 0) > 3_600_000) {
+          this.typingTracked.set(email, now);
+          this.ctx.waitUntil(
+            track(this.env, "typing_start", {
+              user: email,
+              dims: { book: this.get("book_id") ?? undefined },
+            }),
+          );
+        }
+        return;
       }
       case "brief.dismiss":
         this.sql.exec(

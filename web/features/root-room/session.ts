@@ -13,6 +13,7 @@ import type { RoomCache } from "../room-cache/store";
 import { resumeOf } from "../../../shared/replica/sync";
 import { classify, createOverlay } from "../optimistic";
 import { optimisticWaits } from "../waits/optimistic";
+import { pruneTypers, typersAfter, TYPING_TTL_MS, type Typers } from "./typers";
 
 export type RootConnection = ReturnType<typeof createRoomConnection>;
 export type RootRoomSnapshot = {
@@ -24,6 +25,8 @@ export type RootRoomSnapshot = {
   snapshotGeneration: number;
   connection: RootConnection | null;
   typingNotes: ReadonlyMap<number, string>;
+  /** Who types in this room now (typingStart / typingEnd): view state, never reduced or saved. */
+  typers: Typers;
 };
 export type RootRoomTransition = {
   event: RoomEvent;
@@ -31,7 +34,13 @@ export type RootRoomTransition = {
   snapshot: RootRoomSnapshot;
 };
 /** Events that are only true now: a saved room never waits on them. */
-const TRANSIENT = new Set<RoomEvent["t"]>(["typing", "delta", "online"]);
+const TRANSIENT = new Set<RoomEvent["t"]>([
+  "typing",
+  "typingStart",
+  "typingEnd",
+  "delta",
+  "online",
+]);
 export function createRootRoomSession(options: {
   url(
     roomId: string,
@@ -80,6 +89,7 @@ export function createRootRoomSession(options: {
     snapshotGeneration: 0,
     connection: null,
     typingNotes: new Map(),
+    typers: new Map(),
   });
   const state = writable<RootRoomSnapshot>(blank(0));
   const cache = new Map<string, Room>();
@@ -208,6 +218,7 @@ export function createRootRoomSession(options: {
       snapshotGeneration:
         before.snapshotGeneration + (event.t === "state" ? 1 : 0),
       typingNotes: notes,
+      typers: typersAfter(before.typers, event, Date.now()),
     };
     if (event.t === "state") cache.delete(roomId);
     if (isRoomMember(room) && (options.cacheAllowed?.(room) ?? true)) {
@@ -230,6 +241,14 @@ export function createRootRoomSession(options: {
     }
     state.set(next);
     pendingEpics.sync();
+    // A typingStart that is not sent again leaves when its time is up, also with no other event to redraw the room.
+    if (event.t === "typingStart")
+      (options.schedule ?? setTimeout)(() => {
+        if (!owns(ticket, connection)) return;
+        const current = read(),
+          typers = pruneTypers(current.typers, Date.now());
+        if (typers !== current.typers) state.set({ ...current, typers });
+      }, TYPING_TTL_MS + 50);
     if (owns(ticket, connection))
       options.onTransition({ event, previous, snapshot: read() });
   }

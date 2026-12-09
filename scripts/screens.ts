@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2435,6 +2435,7 @@ try {
   if (flag("composer-ask")) await composerAskScreens(browser, shots);
   if (flag("approval-run")) await approvalRunScreens(browser, shots);
   if (flag("receipts")) await receiptsScreens(browser, shots);
+  if (flag("typing")) await typingScreens(browser, shots);
   if (flag("agentchip")) await agentChipScreens(browser, shots);
   if (flag("footer")) await footerScreens(browser, shots);
   if (flag("spacing")) await spacingScreens(browser, shots);
@@ -7040,6 +7041,98 @@ async function agentChipScreens(
   }
 }
 
+/** The typing indicator: a colleague types in the composer of another browser; the line over your composer names
+ *  them, goes when the box is empty again, and goes after 5 s when their tab closes without a typing.end. */
+async function typingScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const ana = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const bruno = `bruno-${Date.now().toString(36)}@example.test`;
+  const post = async (path: string, body: unknown, email = ana) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`typing ${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  const { id: room } = await post("/api/books", { title: "Digitando · teste" });
+  await post(`/api/books/${room}/members`, { email: bruno });
+  await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+  await post(`/api/books/${room}/post`, {
+    text: "Bom dia! Alguém revisou o plano?",
+    thread: "main",
+  });
+  const brunoContext = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  });
+  await brunoContext.addCookies([
+    { name: "dev_as", value: encodeURIComponent(bruno), url: base },
+  ]);
+  const brunoPage = await brunoContext.newPage();
+  await brunoPage.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  // The line in both languages: Portuguese on the computer, English on the phone.
+  const desk = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const phone = await browser.newPage({
+    locale: "en-US",
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  for (const page of [desk, phone])
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const field = brunoPage
+    .locator('[contenteditable="true"], textarea')
+    .first();
+  // A new account's first room opens the welcome tour.
+  const skip = brunoPage.getByRole("button", { name: /^(Skip|Pular)$/ });
+  if (await skip.isVisible()) await skip.click();
+  await field.click();
+  await brunoPage.keyboard.type("Revisei sim, só um detalhe", { delay: 30 });
+  for (const [page, file] of [
+    [desk, "typing-1440.png"],
+    [phone, "typing-390.png"],
+  ] as const) {
+    const line = page.locator("[data-typing-indicator]");
+    await line.waitFor({ timeout: 5000 });
+    assert.match((await line.textContent()) ?? "", /Bruno/);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  }
+  // Never your own line.
+  assert.equal(await brunoPage.locator("[data-typing-indicator]").count(), 0);
+  // An empty box is a typing.end: the line goes at once.
+  await brunoPage.keyboard.press(
+    process.platform === "darwin" ? "Meta+A" : "Control+A",
+  );
+  await brunoPage.keyboard.press("Backspace");
+  await desk
+    .locator("[data-typing-indicator]")
+    .waitFor({ state: "detached", timeout: 2000 });
+  // Their tab closes while they type (no typing.end): the line goes within 5 s.
+  await brunoPage.keyboard.type("De novo");
+  await desk.locator("[data-typing-indicator]").waitFor({ timeout: 5000 });
+  await brunoContext.close();
+  await desk
+    .locator("[data-typing-indicator]")
+    .waitFor({ state: "detached", timeout: 7000 });
+  await desk.screenshot({ path: join(out, "typing-gone-1440.png") });
+  shots.push("typing-gone-1440.png");
+  await desk.close();
+  await phone.close();
+}
 async function receiptsScreens(
   browser: import("playwright").Browser,
   shots: string[],

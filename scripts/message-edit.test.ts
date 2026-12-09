@@ -1054,6 +1054,35 @@ test("room.here: online and live events over /realtime for the flagged HTTP view
   expect(pokes.filter((p) => p.event.t === "live")).toEqual([]);
 });
 
+test("typing.start / typing.end: passed on to the others (socket and HTTP viewers) as typingStart / typingEnd, never stored", async () => {
+  const { book, run, db, frames, pokes } = fixture();
+  const settle = () => book.flushDataflow();
+  const typingFrames = () =>
+    frames
+      .map((f) => JSON.parse(f) as { jsonrpc?: string; method?: string; params?: object })
+      .filter((f) => f.method?.startsWith("typing"));
+  book.roomHere("abcdef", other, "main", true);
+  await settle();
+  pokes.length = 0;
+  const before = (db.query(`SELECT count(*) AS n FROM messages`).get() as { n: number }).n;
+  expect(await run({ t: "typing.start", thread: "main" })).toEqual({ ok: true });
+  // A thread the room does not have: dropped, no error.
+  expect(await run({ t: "typing.start", thread: "nope" })).toEqual({ ok: true });
+  expect(await run({ t: "typing.end", thread: "main" })).toEqual({ ok: true });
+  await settle();
+  expect(pokes.filter((p) => p.who === other && p.event.t === "live").map((p) => p.event.event)).toEqual([
+    { t: "typingStart", by: email, thread: "main" },
+    { t: "typingEnd", by: email, thread: "main" },
+  ]);
+  // The sender's own socket does not get it back.
+  expect(typingFrames()).toEqual([]);
+  // Over HTTP (room.command), the room's sockets get it.
+  expect(await book.httpCommand("abcdef", other, { t: "typing.start", thread: "main" })).toEqual({ ok: true, events: [] });
+  expect(typingFrames()).toEqual([{ jsonrpc: "2.0", method: "typingStart", params: { by: other, thread: "main" } }]);
+  expect((db.query(`SELECT count(*) AS n FROM messages`).get() as { n: number }).n).toBe(before);
+  expect(RoomEventSchemas.typingStart.safeParse({ t: "typingStart", by: other, thread: "main" }).success).toBe(true);
+});
+
 test("room.here with peek (the Home's look, as /ws/:id?peek=1 was): live events, not online, no read; never over the room open in a tab", async () => {
   const { book, pokes } = fixture();
   const settle = () => book.flushDataflow();

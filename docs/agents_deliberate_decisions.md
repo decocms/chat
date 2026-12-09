@@ -5454,3 +5454,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. On an approve, the card closes only when the tool ends, so a long command keeps it until then. If the input in the transcript is different from the hook's input, or the call is in a subagent's transcript, or the agent is Codex (another transcript format), the card stays until the wait ends, the same as before.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-08 · feat/typing-indicator · Typing indicator: a stateless relay with a 5 s expiry
+
+- Agent: claude-opus-5-5
+- Context: A human asked for `typing_start` and `typing_end` events, to show in the UI who types and when they stop, as a proposal in a pull request. Nobody said what the names on the wire are, where the state is, how long a typer stays, where the line shows or what `track()` event it sends.
+- Decision:
+  - The names follow the code's style: the commands are `typing.start` and `typing.end` (as `call.leave`), and the events are `typingStart` and `typingEnd` (as `msgCard`). The event `typing` already exists: it is an agent's reply mode for one message.
+  - The `Book` stores nothing and has no timer. It passes each command on with `broadcast` (the room's sockets and the data flow's viewers). The expiry is on the clients: a typer leaves 5 s after its last `typingStart` (`TYPING_TTL_MS`). The app sends `typing.start` again at most each 3 s while the text changes (`TYPING_REFRESH_MS`). So a lost `typingEnd` stays 5 s at most, and a person who opens the room sees a typer within 3 s.
+  - The app sends `typing.end` when the box is empty, on a send, on a blur and when the composer closes. It sends no `typing.end` when the last `typing.start` is older than 5 s. A new message of that person also removes them, so the line never stays under the message that it announced.
+  - The thread check is one indexed read (`SELECT 1 FROM epics`), not `knownThread`, because `epics()` reads all threads and tasks, and the command comes each 3 s from each person who types.
+  - The typers are view state of the open room (`RootRoomSnapshot.typers`), not part of the replica, so IndexedDB never saves them. Two new files hold the logic: `web/features/root-room/typers.ts` (receive) and `web/features/composer/typing.ts` (send and the line). No existing module held either part.
+  - The line is over the composer, at its left edge, out of the layout (`absolute bottom-full`), so the chat does not move when it shows or goes. It has the `dots-horizontal` icon. One name: "Ana está digitando…". Two: "Ana e Bruno estão digitando…". Three or more: "Várias pessoas estão digitando…". It hides while the @, # or : list is open. Only the room's composer shows the line and sends the commands (a `sendTyping` prop, not `request`, so the composer's sends stay as they were). The Home's task workspace does neither.
+  - The `track()` event is `typing_start` (`book` dim), sent by the `Book` at most once an hour for each person, for each life of the Durable Object. The browser has no event path (see the earlier entries), and a row for each `typing.start` costs too much.
+- Other options: names with an underscore (`typing_start`), as the request wrote them (not the style of the other commands and events). One `typers` event with the full list, kept in the `Book` with a server timer (it survives a lost event and gives a new viewer the list at once, but it adds state, an alarm and a broadcast for each change). Show the line in the chat under the last message (it moves the chat). No `track()` event.
+- Risk: medium. The native clients (iOS, desktop) get two new events on the room socket and in `{ t: "live" }`. A client that refuses an unknown event can log an error. Each person who types sends one `room.command` each 3 s (the limit is 600 a minute).
+- Undo: revert the commit.
+- Status: open

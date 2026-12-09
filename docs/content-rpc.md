@@ -32,7 +32,9 @@ This document describes the content API and the ws-me data flow (the realtime da
      }
      ```
 
-     A live event is the room socket's event as it is (typing, streaming `delta`, `online`, the call, threads, files, members, doc, polls, receipts). Message events never go live: they go by id. Live events are not logged and have no seq.
+     A live event is the room socket's event as it is (typing, streaming `delta`, `online`, the typing indicator, the call, threads, files, members, doc, polls, receipts). Message events never go live: they go by id. Live events are not logged and have no seq.
+
+   - The typing indicator: while a person types, the app sends the command `typing.start` (`thread`) by `room.command`, at most once each 3 seconds (`TYPING_REFRESH_MS`). It sends `typing.end` when the box is empty, on a send, on a blur and when the composer closes. The `Book` stores nothing. It sends `{ t: "typingStart" | "typingEnd", by, thread }` to the others who have the room open (the sender's own socket excluded; with the data flow the sender's app gets it too, and drops its own). A thread that the room does not have is ignored. A client forgets a `typingStart` after 5 seconds (`TYPING_TTL_MS`), so a lost `typingEnd` does not stay. A new message of that person also ends it.
 
    - A `state` event reads the room again (resumed, once for a burst of 500 ms).
    - Every command goes by `room.command`: the same commands as the room socket, with the same rules.
@@ -222,6 +224,7 @@ The `Book` does not call a `Person` for each event. It has an outbox: for each p
 - Message events of one kind for one room become one event with all the ids (one log entry).
 - The same lasting change (`state`, same `what`) is sent once, after the live events queued before it.
 - A live event that carries the whole value (`online`, `receipts`, `call`, `members`, `files`, `pins`, `reminders`, `decisions`, `suggestions`, `requests`, `conns`, `docNotes`, and `typing` and `delta` for one message) replaces the older one. Ten streaming chunks of one message are one event.
+- `typingStart` and `typingEnd` are not merged: each one is about one person, and the newest of one kind would drop another person's.
 - Live events are never logged.
 
 The open room skips its read again for a `state` event when a live event of the same kind is still pending, not yet matched with its state event (the Book queues the live event first): it has the change already. A resync forgets them.

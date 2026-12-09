@@ -8,6 +8,12 @@ import {
   type RootRoomSnapshot,
 } from "../web/features/root-room/session";
 import type { RoomConnectionOptions } from "../web/app/roomConnection";
+import {
+  pruneTypers,
+  typersAfter,
+  typingIn,
+  TYPING_TTL_MS,
+} from "../web/features/root-room/typers";
 
 const room = (id = "aaaaaa", me = "a@test"): Room => ({
   id,
@@ -637,4 +643,39 @@ test("a refused thread create takes the drawn thread away, and the room never re
   });
   expect(h.owner.read().room?.epics).toEqual([]);
   h.owner.dispose();
+});
+test("typers: a typingStart shows, a typingEnd or the person's message ends it, and your own never shows", () => {
+  const h = harness();
+  h.owner.open("aaaaaa");
+  const socket = h.sockets[0]!;
+  socket.callbacks.onEvent(snapshot(room()));
+  socket.callbacks.onEvent({ t: "typingStart", by: "b@test", thread: "main" });
+  socket.callbacks.onEvent({ t: "typingStart", by: "c@test", thread: "x" });
+  const now = Date.now();
+  expect(typingIn(h.owner.read().typers, "main", "a@test", now)).toEqual([
+    "b@test",
+  ]);
+  // Your own start (another tab of yours) never shows.
+  expect(typingIn(h.owner.read().typers, "main", "b@test", now)).toEqual([]);
+  socket.callbacks.onEvent({ t: "typingEnd", by: "c@test", thread: "x" });
+  expect([...h.owner.read().typers.keys()]).toEqual(["b@test"]);
+  socket.callbacks.onEvent({
+    t: "msg",
+    m: { id: 9, thread: "main", author: "b@test", ts: now, text: "oi" },
+  });
+  expect(h.owner.read().typers.size).toBe(0);
+  h.owner.dispose();
+});
+test("typers: a start that is not sent again is gone after TYPING_TTL_MS", () => {
+  const typers = typersAfter(
+    new Map(),
+    { t: "typingStart", by: "b@test", thread: "main" },
+    1000,
+  );
+  expect(typingIn(typers, "main", "a@test", 1000 + TYPING_TTL_MS - 1)).toEqual([
+    "b@test",
+  ]);
+  expect(typingIn(typers, "main", "a@test", 1000 + TYPING_TTL_MS)).toEqual([]);
+  expect(pruneTypers(typers, 1000 + TYPING_TTL_MS).size).toBe(0);
+  expect(pruneTypers(typers, 1000)).toBe(typers);
 });
