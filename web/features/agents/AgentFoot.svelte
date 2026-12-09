@@ -21,6 +21,8 @@
     callableOf,
     liveAgents,
     agentStatus,
+    footState,
+    type FootState,
   } from "./model";
   import AgentRows from "./AgentRows.svelte";
   import { agentStage } from "../../../shared/agentStage";
@@ -78,17 +80,19 @@
   /** Your agents here (src/agentEntity.ts: the runner's and the ones a session opened by hand), as their rows say,
    *  with their computer's state from `mine`. */
   const own = $derived(
-    rows.flatMap((row) =>
-      row.source === "agent"
-        ? [
-            {
-              on: row.on,
-              online: data?.mine?.find((p) => p.id === row.id)?.online ?? false,
-              kind: "computer",
-            },
-          ]
-        : [],
-    ),
+    rows.flatMap((row) => {
+      if (row.source !== "agent") return [];
+      const p = data?.mine?.find((x) => x.id === row.id);
+      return [
+        {
+          on: row.on,
+          online: p?.online ?? false,
+          // Its row's stage (AgentRows): a session that works now is no agent being opened.
+          working: p ? agentStage(p, $view.now).stage === "working" : false,
+          kind: "computer",
+        },
+      ];
+    }),
   );
   /** An agent of yours whose name a sandbox here has is no row, but it is still yours to list and rename. A removed
    *  one that is still closing (or did not stop) keeps the list open, so its row shows. */
@@ -101,16 +105,15 @@
   const empty = $derived(!sandboxes.length && !hasAgents);
   /** Your names that listen here (shared/callable.ts): one per agent, switch on, a process waiting. */
   const live = $derived(liveAgents(data, owner.account));
-  type Foot =
-    "none" | "off" | "working" | "listening" | "opening" | "down" | "paused";
-  const foot = $derived.by((): Foot => {
-    if (empty) return "none";
-    const on = [...own, ...sandboxes].filter((m) => m.on);
-    if (!on.length) return "off";
-    if (live.length) return mark.state === "busy" ? "working" : "listening";
-    if (on.some((m) => m.online)) return "opening";
-    return on.some((m) => m.kind !== "sandbox") ? "down" : "paused";
-  });
+  type Foot = FootState;
+  const foot = $derived(
+    footState(
+      empty,
+      [...own, ...sandboxes].filter((m) => m.on),
+      live.length,
+      mark.state === "busy",
+    ),
+  );
   const DOT: Record<Foot, string> = {
     none: "",
     off: "bg-muted-foreground",

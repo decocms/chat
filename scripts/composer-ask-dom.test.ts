@@ -1022,3 +1022,49 @@ describe("the thread's waits on you in the same bar (waits/doneAction.ts)", () =
     expect(h.q("[data-ask-wait]")).toBeNull();
   });
 });
+
+describe("the typing indicator", () => {
+  test("the line names the others who type; typing sends typing.start and a send typing.end", async () => {
+    const typed: RoomCommand[] = [];
+    const h = renderComposer(roomWith([]), undefined, "main", {
+      typing: ["Bruno"],
+      sendTyping: (command) => void typed.push(command),
+    });
+    await settle();
+    expect(h.q("[data-typing-indicator]")?.textContent).toContain(
+      "Bruno está digitando…",
+    );
+    await typeAndSend(h.target, "oi");
+    expect(typed).toEqual([
+      { t: "typing.start", thread: "main" },
+      { t: "typing.end", thread: "main" },
+    ]);
+    expect(h.texts()).toEqual([[undefined, "oi"]]);
+  });
+  test("an answer to your Claude's request sends no typing, and the line goes over the request's pill, not on it", async () => {
+    const typed: RoomCommand[] = [];
+    const h = renderComposer(
+      roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
+      undefined,
+      "main",
+      { typing: ["Bruno"], sendTyping: (command) => void typed.push(command) },
+    );
+    await settle();
+    press("3", document.body);
+    await settle();
+    expect(h.q("[data-ask-pill]")).not.toBeNull();
+    // One line, at the top of the pill's row (out of the layout, over it), none in the box under it.
+    expect(h.target.querySelectorAll("[data-typing-indicator]")).toHaveLength(
+      1,
+    );
+    expect(
+      h
+        .q("[data-ask-pill]")!
+        .parentElement!.querySelector(":scope > [data-typing-indicator]")
+        ?.textContent,
+    ).toContain("Bruno está digitando…");
+    await typeAndSend(h.target, "CIRCULEI15");
+    expect(h.texts()).toEqual([[10, "CIRCULEI15"]]);
+    expect(typed).toEqual([]);
+  });
+});

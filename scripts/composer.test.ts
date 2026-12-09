@@ -40,6 +40,12 @@ import {
   type SpeechRecognizer,
 } from "../web/features/composer/speech";
 import {
+  createTypingSender,
+  TYPING_REFRESH_MS,
+  typingLine,
+} from "../web/features/composer/typing";
+import { TYPING_QUIET_MS } from "../web/features/root-room/typers";
+import {
   privateAskForOther,
   permissionReply,
   visibleChatMessages,
@@ -1597,4 +1603,87 @@ test("a failure on the connection while you were in another thread gets its retr
   expect(h.sent).toHaveLength(2);
   expect(h.sent[1].client_id).toBe(h.sent[0].client_id);
   h.drafts.dispose();
+});
+test("typing: typing.start at most once per TYPING_REFRESH_MS, typing.end on stop or an empty box, none when it is old", () => {
+  let now = 1000;
+  const sent: RoomCommand[] = [];
+  const timers: (() => void)[] = [];
+  const sender = createTypingSender(
+    "main",
+    (c) => sent.push(c),
+    () => now,
+    (fn) => timers.push(fn),
+    () => (timers.length = 0),
+  );
+  sender.edit("o");
+  sender.edit("oi");
+  now += TYPING_REFRESH_MS - 1;
+  sender.edit("oi ");
+  expect(sent.map((c) => c.t)).toEqual(["typing.start"]);
+  now += 1;
+  sender.edit("oi t");
+  expect(sent.map((c) => c.t)).toEqual(["typing.start", "typing.start"]);
+  sender.edit("  ");
+  sender.stop();
+  expect(sent.map((c) => c.t)).toEqual([
+    "typing.start",
+    "typing.start",
+    "typing.end",
+  ]);
+  expect(sent.at(-1)).toEqual({ t: "typing.end", thread: "main" });
+  // Typed, then quiet for 10 s: the others forgot it, so a blur sends nothing.
+  now += TYPING_QUIET_MS;
+  sender.edit("x");
+  now += 10_000;
+  sender.stop();
+  expect(sent.filter((c) => c.t === "typing.end")).toHaveLength(1);
+});
+test("typing: a start right after a typing.end waits for the others' quiet time, and a stop cancels it", () => {
+  let now = 1000;
+  const sent: RoomCommand[] = [];
+  const timers: { fn: () => void; ms: number }[] = [];
+  const sender = createTypingSender(
+    "main",
+    (c) => sent.push(c),
+    () => now,
+    (fn, ms) => timers.push({ fn, ms }),
+    () => (timers.length = 0),
+  );
+  sender.edit("a");
+  sender.stop(); // a blur (the emoji button)
+  now += 500;
+  sender.edit("a🙂");
+  sender.edit("a🙂 b");
+  expect(sent.map((c) => c.t)).toEqual(["typing.start", "typing.end"]);
+  expect(timers.map((t) => t.ms)).toEqual([TYPING_QUIET_MS - 500]);
+  now += TYPING_QUIET_MS - 500;
+  timers.shift()!.fn();
+  expect(sent.map((c) => c.t)).toEqual([
+    "typing.start",
+    "typing.end",
+    "typing.start",
+  ]);
+  // A start that still waits goes nowhere after a stop.
+  sender.stop();
+  now += 100;
+  sender.edit("c");
+  expect(timers).toHaveLength(1);
+  sender.stop();
+  expect(timers).toHaveLength(0);
+  expect(sent.map((c) => c.t)).toEqual([
+    "typing.start",
+    "typing.end",
+    "typing.start",
+    "typing.end",
+  ]);
+});
+test("typing: the line names one or two people, else says several", () => {
+  const t = (text: string, vars?: Record<string, string | number>) =>
+    text.replace(/\{(\w+)\}/g, (_, key: string) => String(vars?.[key]));
+  expect(typingLine([], t)).toBe("");
+  expect(typingLine(["Ana"], t)).toBe("Ana está digitando…");
+  expect(typingLine(["Ana", "Bruno"], t)).toBe("Ana e Bruno estão digitando…");
+  expect(typingLine(["Ana", "Bruno", "Caio"], t)).toBe(
+    "Várias pessoas estão digitando…",
+  );
 });

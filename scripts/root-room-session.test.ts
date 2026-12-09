@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import type { Room, RoomEvent } from "../shared/room";
 import type { CommandOutcome } from "../shared/commands";
 import {
@@ -8,6 +8,14 @@ import {
   type RootRoomSnapshot,
 } from "../web/features/root-room/session";
 import type { RoomConnectionOptions } from "../web/app/roomConnection";
+import {
+  pruneTypers,
+  shownTypers,
+  typersAfter,
+  typingIn,
+  TYPING_QUIET_MS,
+  TYPING_TTL_MS,
+} from "../web/features/root-room/typers";
 
 const room = (id = "aaaaaa", me = "a@test"): Room => ({
   id,
@@ -29,6 +37,7 @@ function harness(
   cacheAllowed: (room: Room) => boolean = () => true,
   older?: Parameters<typeof createRootRoomSession>[0]["older"],
   roomRead?: Parameters<typeof createRootRoomSession>[0]["room"],
+  schedule?: (fn: () => void, ms: number) => unknown,
 ) {
   const sockets: {
     callbacks: RoomConnectionOptions;
@@ -49,6 +58,7 @@ function harness(
     cacheAllowed,
     ...(older ? { older } : {}),
     ...(roomRead ? { room: roomRead } : {}),
+    ...(schedule ? { schedule } : {}),
     onOpen: (value) => opens.push(value),
     onTransition: (value) => transitions.push(value),
     onTerminal: (value) => terminals.push(value),
@@ -637,4 +647,172 @@ test("a refused thread create takes the drawn thread away, and the room never re
   });
   expect(h.owner.read().room?.epics).toEqual([]);
   h.owner.dispose();
+});
+test("typers: a typingStart shows, a typingEnd or the person's message ends it, and your own never shows", () => {
+  const h = harness();
+  h.owner.open("aaaaaa");
+  const socket = h.sockets[0]!;
+  socket.callbacks.onEvent(snapshot(room()));
+  socket.callbacks.onEvent({ t: "typingStart", by: "b@test", thread: "main" });
+  socket.callbacks.onEvent({ t: "typingStart", by: "c@test", thread: "x" });
+  expect(typingIn(h.owner.read().typers, "main", "a@test")).toEqual(["b@test"]);
+  // Your own start (another tab of yours) never shows.
+  expect(typingIn(h.owner.read().typers, "main", "b@test")).toEqual([]);
+  socket.callbacks.onEvent({ t: "typingEnd", by: "c@test", thread: "x" });
+  expect(typingIn(h.owner.read().typers, "x", "a@test")).toEqual([]);
+  socket.callbacks.onEvent({
+    t: "msg",
+    m: { id: 9, thread: "main", author: "b@test", ts: 1, text: "oi" },
+  });
+  expect(h.owner.read().typers.size).toBe(0);
+  h.owner.dispose();
+});
+test("typers: a refresh of a shown typer publishes nothing and makes no transition", () => {
+  const h = harness();
+  h.owner.open("aaaaaa");
+  const socket = h.sockets[0]!;
+  socket.callbacks.onEvent(snapshot(room()));
+  const transitions = h.transitions.length;
+  socket.callbacks.onEvent({ t: "typingStart", by: "b@test", thread: "main" });
+  const shown = h.owner.read();
+  expect(shown.typers.get("b@test")).toBe("main");
+  socket.callbacks.onEvent({ t: "typingStart", by: "b@test", thread: "main" });
+  expect(h.owner.read()).toBe(shown);
+  // A move to another thread is a change.
+  socket.callbacks.onEvent({ t: "typingStart", by: "b@test", thread: "x" });
+  expect(h.owner.read().typers.get("b@test")).toBe("x");
+  expect(h.transitions.length).toBe(transitions);
+  h.owner.dispose();
+});
+test("typers: a message the room had (sent again for an edit or a reaction), an agent's message or one in another thread does not end the typing", () => {
+  const h = harness();
+  h.owner.open("aaaaaa");
+  const socket = h.sockets[0]!;
+  const old = { id: 4, thread: "x", author: "b@test", ts: 1, text: "old" };
+  socket.callbacks.onEvent(snapshot({ ...room(), messages: [old] }));
+  socket.callbacks.onEvent({ t: "typingStart", by: "b@test", thread: "x" });
+  // The data flow's read by id of a reacted message: `msg` again, then its other events.
+  socket.callbacks.onEvent({ t: "msg", m: old });
+  socket.callbacks.onEvent({
+    t: "reactions",
+    id: 4,
+    reactions: { "👍": ["c@test"] },
+  });
+  // b's Claude posts with b's email as its author.
+  socket.callbacks.onEvent({
+    t: "msg",
+    m: {
+      id: 5,
+      thread: "x",
+      author: "b@test",
+      ts: 2,
+      text: "ok",
+      kind: "agent",
+    },
+  });
+  // b's other tab sends in main.
+  socket.callbacks.onEvent({
+    t: "msg",
+    m: { id: 6, thread: "main", author: "b@test", ts: 3, text: "oi" },
+  });
+  expect(typingIn(h.owner.read().typers, "x", "a@test")).toEqual(["b@test"]);
+  h.owner.dispose();
+});
+test("typers: a typingEnd from another thread (another tab) keeps the typer; a late typingStart after the end is dropped", () => {
+  const start = (thread: string) =>
+    ({ t: "typingStart", by: "b@test", thread }) as const;
+  const end = (thread: string) =>
+    ({ t: "typingEnd", by: "b@test", thread }) as const;
+  let typers = typersAfter(new Map(), start("x"), 1000);
+  typers = typersAfter(typers, end("main"), 1100);
+  expect(typingIn(shownTypers(typers, 1100), "x", "a@test")).toEqual([
+    "b@test",
+  ]);
+  // Out of order over HTTP: the end of "ok" + Enter arrives, then its first start.
+  typers = typersAfter(new Map(), end("main"), 2000);
+  typers = typersAfter(typers, start("main"), 2000 + TYPING_QUIET_MS - 1);
+  expect(shownTypers(typers, 2000 + TYPING_QUIET_MS).size).toBe(0);
+  // After the quiet time a start shows again, and the stopped entry is pruned.
+  typers = typersAfter(typers, start("main"), 2000 + TYPING_QUIET_MS);
+  expect(
+    typingIn(shownTypers(typers, 2000 + TYPING_QUIET_MS), "main", "a@test"),
+  ).toEqual(["b@test"]);
+  expect(pruneTypers(typers, 2000 + TYPING_QUIET_MS + TYPING_TTL_MS).size).toBe(
+    0,
+  );
+});
+test("typers: the person's message after their typingEnd renews no quiet time, and a start in another thread shows at once", () => {
+  const start = (thread: string) =>
+    ({ t: "typingStart", by: "b@test", thread }) as const;
+  // Send, then keep typing: the end comes first, then the message (a read by id later), then the sender's next start
+  // 1.5 s after its typing.end.
+  let typers = typersAfter(new Map(), start("main"), 1000);
+  typers = typersAfter(
+    typers,
+    { t: "typingEnd", by: "b@test", thread: "main" },
+    2100,
+  );
+  typers = typersAfter(
+    typers,
+    {
+      t: "msg",
+      m: { id: 7, thread: "main", author: "b@test", ts: 2, text: "ok" },
+    },
+    2400,
+  );
+  typers = typersAfter(typers, start("main"), 2100 + TYPING_QUIET_MS);
+  expect(
+    typingIn(shownTypers(typers, 2100 + TYPING_QUIET_MS), "main", "a@test"),
+  ).toEqual(["b@test"]);
+  // A thread switch: the end of "main", then a start in "x" at once.
+  typers = typersAfter(
+    typers,
+    { t: "typingEnd", by: "b@test", thread: "main" },
+    5000,
+  );
+  typers = typersAfter(typers, start("x"), 5100);
+  expect(typingIn(shownTypers(typers, 5100), "x", "a@test")).toEqual([
+    "b@test",
+  ]);
+});
+test("typers: the session's timer takes away a start that was not sent again, with no other event", () => {
+  const timers: { fn: () => void; ms: number }[] = [];
+  const h = harness(
+    () => false,
+    () => true,
+    undefined,
+    undefined,
+    (fn, ms) => timers.push({ fn, ms }),
+  );
+  h.owner.open("aaaaaa");
+  const socket = h.sockets[0]!;
+  socket.callbacks.onEvent(snapshot(room()));
+  const at = Date.now();
+  socket.callbacks.onEvent({ t: "typingStart", by: "b@test", thread: "main" });
+  const prune = timers.find((timer) => timer.ms > TYPING_TTL_MS);
+  expect(prune).toBeDefined();
+  prune!.fn();
+  // Not yet: the time is not up.
+  expect(h.owner.read().typers.size).toBe(1);
+  try {
+    setSystemTime(new Date(at + TYPING_TTL_MS + 100));
+    prune!.fn();
+  } finally {
+    setSystemTime();
+  }
+  expect(h.owner.read().typers.size).toBe(0);
+  h.owner.dispose();
+});
+test("typers: a start that is not sent again is gone after TYPING_TTL_MS", () => {
+  const typers = typersAfter(
+    new Map(),
+    { t: "typingStart", by: "b@test", thread: "main" },
+    1000,
+  );
+  expect(shownTypers(typers, 1000 + TYPING_TTL_MS - 1).get("b@test")).toBe(
+    "main",
+  );
+  expect(shownTypers(typers, 1000 + TYPING_TTL_MS).size).toBe(0);
+  expect(pruneTypers(typers, 1000 + TYPING_TTL_MS).size).toBe(0);
+  expect(pruneTypers(typers, 1000)).toBe(typers);
 });
