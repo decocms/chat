@@ -132,7 +132,7 @@
     {#if $view.step === "welcome"}
       <form
         id="onboarding-welcome"
-        class="flex min-h-0 flex-col overflow-y-auto"
+        class="-mx-1 flex min-h-0 flex-col overflow-y-auto px-1 pb-1"
         onsubmit={(event) => {
           event.preventDefault();
           owner.act("continue");
@@ -253,7 +253,7 @@
           />{/if}
         {#if shown.length}<ul
             data-onboarding-rooms
-            class="m-0 mt-1 flex min-h-0 max-h-130 list-none flex-col gap-1 overflow-y-auto overscroll-contain p-0 py-4 [mask-image:linear-gradient(to_bottom,transparent,black_1rem,black_calc(100%-1rem),transparent)]"
+            class="m-0 mt-1 flex min-h-0 max-h-130 list-none flex-col gap-1 overflow-y-auto overscroll-contain -mx-1 px-1 py-4 [mask-image:linear-gradient(to_bottom,transparent,black_1rem,black_calc(100%-1rem),transparent)]"
           >
             {#each shown as room (room.id)}{@const state = $view.joins[room.id]}
               {@const who = room.opened_by_name || room.opened_by}

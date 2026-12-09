@@ -52,6 +52,27 @@ const json = async (
 };
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `${out}/${name}.png` });
+/** Whether an ancestor that clips (overflow other than visible) cuts the element's focus outline. */
+const outlineClipped = (page: Page, selector: string) =>
+  page.locator(selector).evaluate((element) => {
+    const style = getComputedStyle(element);
+    const reach =
+      parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    const box = element.getBoundingClientRect();
+    for (let node = element.parentElement; node; node = node.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(node);
+      if (overflowX === "visible" && overflowY === "visible") continue;
+      const clip = node.getBoundingClientRect();
+      if (
+        box.left - reach < clip.left ||
+        box.right + reach > clip.right ||
+        box.top - reach < clip.top ||
+        box.bottom + reach > clip.bottom
+      )
+        return true;
+    }
+    return false;
+  });
 try {
   // Colleagues open rooms to the company.
   const colleagues = [
@@ -136,6 +157,16 @@ try {
   await expect(wizard).toContainText(
     `Nas mensagens, te chamam de @${handle}. Esse @ é só seu.`,
   );
+  // The focused field's outline (2px, 2px off the box) is drawn whole: no scroll box around it cuts it.
+  for (const field of ["#onboarding-name", "#onboarding-handle"]) {
+    await page.locator(field).focus();
+    assert.equal(
+      await outlineClipped(page, field),
+      false,
+      `${field} outline is cut`,
+    );
+  }
+  await page.locator("#onboarding-name").focus();
   await page.waitForTimeout(400);
   await shot(page, "03-welcome");
   // A colleague's @ is taken: the server says so when Continuar saves it.
@@ -162,6 +193,14 @@ try {
   await shot(page, "04-rooms");
   await wizard.getByPlaceholder("Buscar sala").fill("lancamento");
   await expect(wizard.locator("[data-company-room]")).toHaveCount(1);
+  assert.equal(
+    await outlineClipped(
+      page,
+      '[data-onboarding] input[placeholder="Buscar sala"]',
+    ),
+    false,
+    "the search's outline is cut",
+  );
   await shot(page, "04-rooms-search");
   await wizard.getByPlaceholder("Buscar sala").fill("");
   await wizard.getByRole("button", { name: "Criar uma sala" }).click();

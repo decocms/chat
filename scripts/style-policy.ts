@@ -189,7 +189,7 @@ export function auditPresentation(
     // The card protocol's `props.style` is a closed semantic variant, not CSS.
     // Permit only strict comparisons with its catalog values, never mutation,
     // forwarding as inline CSS, computed access, or reading DOM style fields.
-    // `x.style.setProperty("--mx", …)` in HOLO_SOURCE (or ZOOM_SOURCE, INBOX_WINDOW_SOURCE), with a name of its list as a string literal.
+    // `x.style.setProperty("--mx", …)` in HOLO_SOURCE (or ZOOM_SOURCE, INBOX_WINDOW_SOURCE, TOUR_SOURCE), with a name of its list as a string literal.
     const holoProperty = (node: ts.PropertyAccessExpression) => {
       const call = node.parent?.parent;
       const allowed = STYLE_PROPERTY_SOURCES[file];
