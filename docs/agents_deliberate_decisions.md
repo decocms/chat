@@ -5756,3 +5756,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-09 · fix/shim-absolute-node · install.sh shim names node by its path
+
+- Agent: claude-opus-5-5
+- Context: An agent ran `install.sh` on a Mac with the deco.chat app. The script wrote `exec node …` through the link `~/.deco-chat/bin/deco-chat` into the app's own binary. The app starts the CLI with a PATH that has no nvm, so the runner failed with "exec: node: not found" for 28 minutes. The runner's `claude plugin …` calls also used a bare `claude` (ENOENT there).
+- Decision:
+  - `install.sh` writes the absolute path of the node (or bun) that `command -v` finds. The shim uses the bare name only when that file is gone (for example, an nvm version that was removed).
+  - `install.sh` removes the link before it writes the shim, so it never writes into the app's binary.
+  - The runner calls `claude` and `codex` by the path that `findAgent` finds (the known folders), not by the bare name.
+- Other options: Search nvm, fnm, volta and Homebrew in the shim at each start (more code; the install already knows the path). Make `install.sh` refuse to run when the app is installed (it can still be the person's choice).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

@@ -5,13 +5,21 @@
 set -e
 ORIGIN="${DECO_CHAT_ORIGIN:-https://chat.decocms.com}"
 DIR="${DECO_CHAT_HOME:-$HOME/.deco-chat}"
-if command -v node >/dev/null 2>&1; then RUN=node; elif command -v bun >/dev/null 2>&1; then RUN=bun; else
-  echo "deco.chat needs Node.js 18+ or Bun. Install one (https://bun.com) and run this again." >&2; exit 1; fi
+# The runtime's absolute path: the shim also runs from the deco.chat app and launchd, whose PATH has no nvm, fnm, volta
+# or Homebrew (a bare `node` there was "exec: node: not found", Dec 2026). The shim falls back to PATH only when that
+# file is gone (an nvm version removed).
+RUN=$(command -v node || command -v bun || true)
+case "$RUN" in /*) ;; *)
+  echo "deco.chat needs Node.js 18+ or Bun. Install one (https://bun.com) and run this again." >&2; exit 1;; esac
 mkdir -p "$DIR/bin"
 curl -fsSL "$ORIGIN/cli.mjs" -o "$DIR/cli.mjs"
+# On macOS bin/deco-chat can be a link to the deco.chat app's own binary: write a new file, never through the link (it
+# replaced the app's CLI with this shim, Dec 2026).
+rm -f "$DIR/bin/deco-chat"
 cat > "$DIR/bin/deco-chat" <<SH
 #!/bin/sh
-exec $RUN "$DIR/cli.mjs" "\$@"
+R="$RUN"; [ -x "\$R" ] || R=$(basename "$RUN")
+exec "\$R" "$DIR/cli.mjs" "\$@"
 SH
 chmod +x "$DIR/bin/deco-chat"
 case ":$PATH:" in
