@@ -726,6 +726,11 @@ test("the main thread's top bar has the room's star, link and webhooks in place 
   const bar = () => h.target.querySelector<HTMLElement>("[data-room-bar]")!;
   const actions = bar().querySelector<HTMLElement>("[data-main-actions]")!;
   expect(actions !== null).toBe(true);
+  // One star on the screen: the bar's. The sidebar's top row has none (Gimenes 9111186c).
+  expect(h.target.querySelectorAll("[data-favorite-star]").length).toBe(1);
+  expect(
+    h.target.querySelector("[data-room-sidebar-panel] [data-favorite-star]"),
+  ).toBe(null);
   // No name: not the room's, not "Main thread".
   expect(bar().querySelector("[data-thread-title]")).toBe(null);
   expect(bar().textContent).not.toContain(h.services.t("Sala principal"));
@@ -1644,6 +1649,7 @@ test("a right-click on a rail room opens its menu at the pointer; a tint and Arc
     "Mark as read",
     "Edit room…",
     "Move",
+    "Add room to favorites",
     "Copy room link",
     "Webhooks",
     "Archive",
@@ -1699,7 +1705,9 @@ test("a rail room's menu opens the Webhooks dialog of the room's main thread; a 
     ];
   };
   const label = (item: HTMLElement) => item.textContent?.trim();
-  expect((await items(dm)).map(label)).not.toContain("Webhooks");
+  const dmLabels = (await items(dm)).map(label);
+  expect(dmLabels).not.toContain("Webhooks");
+  expect(dmLabels).not.toContain("Add room to favorites");
   controller.closeMenu();
   await flush();
   const roomItems = await items("aaaaaa");
@@ -1711,6 +1719,12 @@ test("a rail room's menu opens the Webhooks dialog of the room's main thread; a 
   const link = roomItems.find((item) => label(item) === "Copy room link")!;
   expect(icon(link)).toBe("link-01");
   expect(icon(hooks)).toBe("zap");
+  // The star, from any thread: the room's menu stars the room (the main thread's bar has the same star).
+  const star = roomItems.find(
+    (item) => label(item) === "Add room to favorites",
+  )!;
+  expect(star.getAttribute("data-room-menu-favorite")).toBe("on");
+  expect(icon(star)).toBe("star-01");
   hooks.click();
   await flush();
   expect(get(controller.state).menu).toBeNull();

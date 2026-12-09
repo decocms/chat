@@ -8,10 +8,10 @@
   import { isFavorite } from "../home/model";
   import type { AppNavigationSession } from "./controller";
   /**
-   * The star on a room (desktop): a click puts the room in your Favoritos, on
-   * top of the sidebar, or takes it out. Only you see it. Filled = a favorite.
-   * It is in the sidebar's top row, in Cmd+K, on a Favoritos row and in the
-   * main thread's top bar (MainThreadActions).
+   * The star on a room (desktop): a click puts the room in your Favoritos, or
+   * takes it out. Only you see it. Filled = a favorite.
+   * It is in the main thread's top bar (MainThreadActions), in Cmd+K and on a
+   * Favoritos row. The rail's room menu (RoomMenu) has the same action.
    */
   let {
     controller,

@@ -3757,6 +3757,11 @@ async function mainActionsScreens(
     if (!before) {
       const bar = page.locator("[data-room-bar] [data-main-actions]");
       await bar.waitFor();
+      // One star on the screen: the bar's, none in the sidebar's top row.
+      if ((await page.locator("[data-favorite-star]:visible").count()) !== 1)
+        throw new Error(
+          "main-actions: the screen does not have exactly one star",
+        );
       if (
         (await page.locator("[data-room-bar] [data-thread-title]").count()) > 0
       )
@@ -3835,6 +3840,18 @@ async function mainActionsScreens(
       throw new Error("main-actions: a thread's bar has the room's actions");
     await page.mouse.move(700, 600);
     await shot("thread");
+    // In a thread, the star is in the rail's room menu.
+    if (!before) {
+      await page
+        .locator(`[data-room-id="${id}"]`)
+        .first()
+        .click({ button: "right" });
+      await page
+        .locator(`[data-room-menu="${id}"] [data-room-menu-favorite]`)
+        .waitFor();
+      await shot("thread-menu-rail");
+      await page.keyboard.press("Escape");
+    }
     await context.close();
   }
   // The phone's bar: the room's name and subtitle, Doc, Pessoas, search and ⋮, as before.
@@ -7514,7 +7531,7 @@ async function favoritesScreens(
       const page = await context.newPage();
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       const star = page.locator(
-        `[data-sidebar-header] [data-favorite-star="${room}"]`,
+        `[data-room-bar] [data-favorite-star="${room}"]`,
       );
       const section = page.locator("[data-favorite-rooms]");
       await star.waitFor();
@@ -7533,9 +7550,7 @@ async function favoritesScreens(
         await page.waitForFunction(
           (id) =>
             document
-              .querySelector(
-                `[data-sidebar-header] [data-favorite-star="${id}"]`,
-              )
+              .querySelector(`[data-room-bar] [data-favorite-star="${id}"]`)
               ?.getAttribute("aria-pressed") === "true",
           room,
         );

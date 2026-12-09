@@ -38,7 +38,7 @@ A right-click, a long press or Shift+F10 on a thread row in the sidebar opens th
 
 A person can star a room (Pedro, thread f5ca5b72). Only that person sees the star. It is on desktop only.
 
-1. The star is in the sidebar's top row, after the room's name (`FavoriteStar`). A filled star shows a favorite. The main thread's top bar has the same star (`MainThreadActions`).
+1. The star is in the main thread's top bar, the first of the room's actions (`FavoriteStar` in `MainThreadActions`). A filled star shows a favorite. The sidebar's top row has no star: there is only one star on the screen (Gimenes, thread 9111186c). In a thread, the star is in the room's menu in the rail: "Favoritar sala" or "Tirar dos favoritos" (`RoomMenu`).
 2. Each room result of Cmd+K (`SearchPalette`) has the star at its end. A click on it does not open the room.
 3. "Favoritos" (`FavoriteRooms`) is the first section of the sidebar, in a room and on the home. It lists the starred rooms by name, in the order that the person starred them.
 4. A row of Favoritos shows its star on hover or focus. A click on the star takes the room out. A right-click opens the room's menu.
