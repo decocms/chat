@@ -237,7 +237,7 @@ export type UsageMeter = {
   pct: number;
   resets: string;
 };
-/** Usage older than this reads as stale (the row dims it). */
+/** Usage older than this reads as stale (the agent's card dims it). */
 export const USAGE_STALE = 3600_000;
 /** The meters of an agent's usage: 5 hours then the week, each only while its window has not reset (a reset window's
  *  percent is old). `age` is how old the reading is, short ("5 min", "2 h", "3 d"). Null when none is left. */

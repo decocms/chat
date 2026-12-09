@@ -373,6 +373,74 @@ test("an agent's avatar, name and mention open the agent's own card: its full na
   expect(dms).toEqual([]);
 });
 
+// The plan usage of your own agent's account (shared/subscriptionUsage.ts) is on its card, not in "Seus agents": two
+// lime meters, 5 hours then the week, with the percent in the card's text color; none when the room does not say it.
+test("your agent's card shows its plan usage: the 5-hour and weekly meters", async () => {
+  const { mount, unmount } = await import("svelte");
+  const AgentCard = (await import("../web/features/profile/AgentCard.svelte"))
+    .default;
+  const now = Date.now();
+  const live = {
+    kind: "claude",
+    model: null,
+    sandbox: false,
+    on: true,
+    listening: true,
+    working: false,
+    context: null,
+    machine: "Mac",
+    seen_at: null,
+    task: null,
+    id: "a_1",
+    usage: {
+      five_hour: { pct: 42, resets_at: Math.round(now / 1000) + 3600 },
+      seven_day: { pct: 17, resets_at: Math.round(now / 1000) + 86_400 },
+      at: now - 5 * 60_000,
+    },
+  };
+  const loadProfile = async () => null;
+  for (const usage of [live.usage, null]) {
+    const target = document.createElement("div");
+    document.body.append(target);
+    const view = mount(AgentCard, {
+      target,
+      props: {
+        owner: "you@test",
+        name: "claude",
+        live: { ...live, usage },
+        lang: "en",
+        loadProfile,
+      },
+    });
+    await settle();
+    const meters = [
+      ...target.querySelectorAll<HTMLElement>("[data-agent-usage-meter]"),
+    ];
+    if (usage) {
+      expect(meters.map((m) => m.dataset.agentUsageMeter)).toEqual([
+        "five_hour",
+        "seven_day",
+      ]);
+      expect(meters[0].textContent).toContain("5h");
+      expect(meters[0].textContent).toContain("42%");
+      expect(meters[1].textContent).toContain("Week");
+      expect(meters[1].textContent).toContain("17%");
+      expect(
+        target.querySelector("[data-agent-usage]")?.getAttribute("title"),
+      ).toContain("Mac");
+      expect(
+        meters[0]
+          .querySelector("[data-slot='progress-indicator']")
+          ?.getAttribute("class"),
+      ).toContain("text-brand");
+    } else {
+      expect(meters).toEqual([]);
+      expect(target.querySelector("[data-agent-usage]")).toBeNull();
+    }
+    unmount(view);
+  }
+});
+
 // Gimenes (thread c9941b41): a rename changes every author line at once, in every member's client, with no reload. The
 // app reads the room through rosterRoom (shared/callable.ts): each message's name by its agent id.
 test("a rename shows the new name on every message of that agent, in each member's client, without a reload", async () => {

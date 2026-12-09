@@ -9,6 +9,7 @@
   import Switch from "../../lib/studio/Switch.svelte";
   import { prettyModel } from "../chat/model";
   import { contextPercent } from "../room-sidebar/model";
+  import { usageMeters } from "../agents/model";
   import { fetchProfile } from "./api";
   import type { AgentLive } from "./agentLive";
   import { profileText, type ProfileLang } from "./copy";
@@ -64,6 +65,10 @@
     live?.context
       ? contextPercent(live.context.tokens, live.context.window)
       : null,
+  );
+  // Its client's plan usage on its machine (5 hours, week), as its runner last reported it: your own agents only.
+  const usage = $derived(
+    usageMeters(live?.usage ?? undefined, lang === "pt" ? "pt-BR" : "en"),
   );
   const layer = "pointer-events-none absolute inset-0 z-10";
   const line = "truncate text-[0.6875rem] text-holo-muted";
@@ -171,6 +176,40 @@
               ></span
             >
             <Progress value={percent} class="mt-1 h-0.5 bg-holo-line" />
+          </div>{/if}
+        {#if usage}<div
+            data-agent-usage
+            data-agent-usage-stale={usage.stale ? "" : undefined}
+            title={profileText(lang, "agentUsageTitle", {
+              client: kindLabel,
+              machine: live.machine ?? "",
+              ago: usage.age,
+            })}
+            class={["flex flex-col gap-1.5", usage.stale && "opacity-60"]}
+          >
+            {#each usage.meters as m (m.key)}
+              {@const label = profileText(
+                lang,
+                m.key === "five_hour" ? "agentUsage5h" : "agentUsageWeek",
+              )}
+              <div data-agent-usage-meter={m.key} class="flex flex-col">
+                <span class="flex justify-between gap-2 {line}"
+                  ><span class="truncate"
+                    >{label}{m.resets
+                      ? ` · ${profileText(lang, "resets", { when: m.resets })}`
+                      : ""}</span
+                  ><span class="tabular-nums text-holo-foreground"
+                    >{m.pct}%</span
+                  ></span
+                >
+                <Progress
+                  value={m.pct}
+                  tone="brand"
+                  aria-label={`${label} ${m.pct}%`}
+                  class="mt-1 h-0.5 bg-holo-line"
+                />
+              </div>
+            {/each}
           </div>{/if}
         {#if live.machine || live.seen_at !== null}<span
             data-agent-machine

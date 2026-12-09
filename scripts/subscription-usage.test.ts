@@ -1,5 +1,5 @@
 // The plan usage a runner reports (shared/subscriptionUsage.ts): Claude Code's statusLine input, the end of a Codex
-// rollout, the server's parse, the agent's entry from its machine's row, and the meters the agents list shows.
+// rollout, the server's parse, the agent's entry from its machine's row, and the meters the agent's card shows.
 import { expect, test } from "bun:test";
 import {
   claudeUsageFromStatus,
@@ -103,4 +103,25 @@ test("the agent's meters: 5h then week, a reset window leaves, the age and stale
   expect(old.stale).toBe(true);
   expect(usageMeters({ five_hour: { pct: 1, resets_at: 1 }, at: now }, "en", now)).toBeNull();
   expect(usageMeters(undefined, "en", now)).toBeNull();
+});
+
+test("the agent's card gets its usage from your own agents' rows (mine), never another person's agent", async () => {
+  const { agentLive } = await import("../web/features/profile/agentLive");
+  const usage = { five_hour: { pct: 42, resets_at: 2 }, at: 5 };
+  const mine = {
+    id: "a_1",
+    name: "claude",
+    kind: "claude",
+    machine: "m_1",
+    machine_name: "Mac",
+    managed: true,
+    on: true,
+    listening: true,
+    usage,
+  } as unknown as RoomAgentRow;
+  const presence = { agents: [], sandboxes: [], mine: [mine] };
+  expect(agentLive({ presence, me: "me@x", now: 10 }, "me@x", "claude")?.usage).toEqual(usage);
+  expect(agentLive({ presence: { ...presence, mine: [{ ...mine, usage: undefined }] }, me: "me@x", now: 10 }, "me@x", "claude")?.usage).toBeNull();
+  // Another person's agent of the same @name: not your row, no usage.
+  expect(agentLive({ presence, me: "other@x", now: 10 }, "me@x", "claude")?.usage ?? null).toBeNull();
 });

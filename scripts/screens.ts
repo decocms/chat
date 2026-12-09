@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2475,6 +2475,7 @@ try {
   if (flag("threadlink")) await threadLinkScreens(browser, shots);
   if (flag("moved")) await movedScreens(browser, shots);
   if (flag("agentgroups")) await agentGroupsScreens(browser, shots);
+  if (flag("agent-usage")) await agentUsageScreens(browser, shots);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
   if (flag("sent-via")) await sentViaScreens(browser, shots);
@@ -6186,6 +6187,105 @@ async function agentGroupsScreens(
   }
 }
 
+/** --agent-usage: the plan usage of your agent's account (shared/subscriptionUsage.ts) on its card, the popover a
+ *  click on its avatar opens, and not under its row in "Seus agents". A test agent of the test email posts in a new
+ *  room; the room's agents answer is faked with a usage on its row (`mine[].usage`: 42% of the 5 hours, 17% of the
+ *  week). At 1440 px (Portuguese) and 390 px (English) it saves "Seus agents" open and the card, with a close-up of the
+ *  card. The run fails if the card has not both meters or a row of "Seus agents" shows usage (`--before` takes the same
+ *  screens without the checks). */
+async function agentUsageScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const before = flag("before");
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const agent = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await agent("create_room", {
+    title: "Uso do plano",
+  })) as { room_id: string };
+  await agent.switchOn(room_id);
+  await agent("post", { room_id, text: "Terminei o PR. Os testes passam." });
+  for (const [width, height, locale, tag] of [
+    [1440, 900, "pt-BR", "1440"],
+    [390, 844, "en-US", "390"],
+  ] as const) {
+    const phone = width < 900;
+    const context = await browser.newContext({
+      viewport: { width, height },
+      locale,
+      ...(phone ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const page = await context.newPage();
+    const now = Date.now();
+    const usage = {
+      five_hour: { pct: 42, resets_at: Math.round(now / 1000) + 2 * 3600 },
+      seven_day: { pct: 17, resets_at: Math.round(now / 1000) + 3 * 86400 },
+      at: now - 4 * 60_000,
+    };
+    let rows = 0;
+    await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const data = (await response.json()) as {
+        mine?: Record<string, unknown>[];
+      };
+      rows = data.mine?.length ?? 0;
+      await route.fulfill({
+        response,
+        json: { ...data, mine: data.mine?.map((r) => ({ ...r, usage })) },
+      });
+    });
+    await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    if (!before && rows === 0)
+      throw new Error("agent-usage: the test agent has no row in mine");
+    // "Seus agents", open: no usage under the rows.
+    if (phone) {
+      await page.locator("[data-room-bar] [data-phone-more]").click();
+      await page.locator('[data-phone-more-item="agents"]').click();
+    }
+    const foot = page.locator(
+      phone ? "[data-agent-footer-phone]" : "[data-agent-footer]",
+    );
+    await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
+    await foot.locator("[data-agent-summary]").click();
+    await foot.locator("[data-agent-row-wrap]").first().waitFor();
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: join(out, `agent-usage-rows-${tag}.png`) });
+    shots.push(`agent-usage-rows-${tag}.png`);
+    if (!before && (await foot.locator("[data-agent-usage]").count()) !== 0)
+      throw new Error("agent-usage: a row of Seus agents shows usage");
+    if (phone) {
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(400);
+    } else await foot.locator("[data-agent-summary]").click();
+    // The agent's card: a click on its avatar.
+    await page
+      .locator("[data-message-avatar] [data-card-trigger]")
+      .first()
+      .click();
+    const card = page.locator("[data-card-content] [data-agent-card]");
+    await card.waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(500);
+    if (!before) {
+      const meters = await card
+        .locator("[data-agent-usage-meter]")
+        .evaluateAll((els) =>
+          els.map((el) => el.getAttribute("data-agent-usage-meter")),
+        );
+      if (meters.join() !== "five_hour,seven_day")
+        throw new Error(`agent-usage: the card's meters are ${meters}`);
+    }
+    await page.screenshot({ path: join(out, `agent-usage-card-${tag}.png`) });
+    shots.push(`agent-usage-card-${tag}.png`);
+    await card.screenshot({
+      path: join(out, `agent-usage-card-close-${tag}.png`),
+    });
+    shots.push(`agent-usage-card-close-${tag}.png`);
+    await context.close();
+  }
+}
+
 async function codeCopyScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -7032,7 +7132,10 @@ async function permissionCardScreens(
     const left = page.locator("[data-agent-ask]:visible");
     for (let i = 0; i < 20 && (await left.count()); i++) {
       const ref = await left.getAttribute("data-agent-ask");
-      const approve = left.getByRole("button", { name: "Aprovar", exact: true });
+      const approve = left.getByRole("button", {
+        name: "Aprovar",
+        exact: true,
+      });
       if (!(await approve.count())) break;
       await approve.click();
       await page
@@ -7059,7 +7162,8 @@ async function permissionCardScreens(
       await card.waitFor();
       await page.waitForTimeout(400);
       const center = page.locator("[data-user-center]:visible").first();
-      if (width === 1440) await shot(page, `permission-card-${scheme}-1440.png`);
+      if (width === 1440)
+        await shot(page, `permission-card-${scheme}-1440.png`);
       await shot(center, `permission-card-closeup-${scheme}-${width}.png`);
       if (!before) {
         const toggle = card.locator("[data-agent-ask-input-toggle]");
@@ -7104,7 +7208,9 @@ async function permissionCardScreens(
   const confirm = card().locator("[data-agent-ask-confirm]");
   await confirm.waitFor();
   if ((await confirm.locator("li").count()) !== 2)
-    throw new Error("permission-card: the confirmation does not list 2 requests");
+    throw new Error(
+      "permission-card: the confirmation does not list 2 requests",
+    );
   await shot(
     page.locator("[data-user-center]:visible").first(),
     "permission-card-confirm-light-1440.png",
@@ -7125,7 +7231,11 @@ async function permissionCardScreens(
     .locator(`[data-agent-ask="a${mcp}"]:visible`)
     .waitFor({ timeout: 15_000 });
   await page.waitForTimeout(400);
-  if (await card().getByRole("button", { name: /Aprovar os/ }).count())
+  if (
+    await card()
+      .getByRole("button", { name: /Aprovar os/ })
+      .count()
+  )
     throw new Error("permission-card: the bulk button shows for one request");
   await shot(
     page.locator("[data-user-center]:visible").first(),
@@ -7303,9 +7413,7 @@ async function typingScreens(
   });
   for (const page of [desk, phone])
     await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-  const field = brunoPage
-    .locator('[contenteditable="true"], textarea')
-    .first();
+  const field = brunoPage.locator('[contenteditable="true"], textarea').first();
   // A new account's first room opens the welcome tour.
   const skip = brunoPage.getByRole("button", { name: /^(Skip|Pular)$/ });
   if (await skip.isVisible()) await skip.click();
