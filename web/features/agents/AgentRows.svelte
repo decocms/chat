@@ -14,7 +14,8 @@
     RoomAgentRow,
   } from "../../../shared/schemas";
   import type { RoomAgentSession } from "./room";
-  import { callableOf } from "./model";
+  import Progress from "../../lib/studio/Progress.svelte";
+  import { callableOf, usageMeters } from "./model";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import AgentLogo from "./AgentLogo.svelte";
   import { KIND_NAME, machineLabel } from "./wizard";
@@ -22,8 +23,8 @@
     agentStage,
     switchShown,
     type AgentStage,
-    type AgentStageReason,
   } from "../../../shared/agentStage";
+  import { agentHandFix, agentStageText } from "../../../shared/agentStageText";
   /**
    * Your agents in this room (Gimenes #6283, #6288), one flat list in the "Seus agents" accordion: each agent like a
    * person, with its kind's logo, its name (its @ in this room), how it is (ouvindo, abrindo…, desligado), its kind
@@ -119,27 +120,6 @@
     off: "bg-muted-foreground",
     bad: "bg-destructive",
   };
-  /** The words for why an agent did not listen, or stopped (shared/agentStage.ts). */
-  const reasonText = (
-    reason: AgentStageReason | undefined,
-    vars: { machine: string; agent: string },
-  ) =>
-    text(
-      reason === "offline"
-        ? "stageOffline"
-        : reason === "cli"
-          ? "stageCli"
-          : reason === "bind"
-            ? "stageBind"
-            : reason === "listen"
-              ? "stageListen"
-              : reason === "ended"
-                ? "stageEnded"
-                : reason === "session"
-                  ? "stageSession"
-                  : "stageRunner",
-      vars,
-    );
   /** How the agent is here: off (with the reason when the server turned it off), listening, working, or where it is in
    *  its stages (shared/agentStage.ts), and why it stopped when a stage took too long. A failed stage shows the switch
    *  off (switchShown): the server turns it off at its next read (src/switchSettle.ts). */
@@ -151,6 +131,8 @@
     stage: AgentStage;
     on: boolean;
     down?: boolean;
+    /** What its person does to fix it (shared/agentStageText.ts), for a switch that went off with a reason. */
+    fix?: string;
   } => {
     const s = agentStage(p, now);
     const on = switchShown(s);
@@ -158,6 +140,7 @@
       machine: name(p.machine_name),
       agent: KIND_NAME[p.kind],
     };
+    const who = { ...vars, kind: p.kind, managed: p.managed };
     // Opened by hand and its session does not run: it fell, and only its terminal brings it back. No switch to turn it
     // on (owner, msg 7481): it can only be removed.
     if (!p.managed && !on && !p.bound)
@@ -167,30 +150,35 @@
         stage: "off",
         on: false,
         down: true,
+        fix: agentHandFix(lang, who),
       };
     switch (s.stage) {
-      case "off":
-        return p.off_reason
-          ? {
-              label: text("rowOffBecause", {
-                reason: reasonText(p.off_reason, vars),
-              }),
-              tone: p.off_reason === "offline" ? "off" : "bad",
-              stage: s.stage,
-              on,
-            }
-          : { label: text("rowOff"), tone: "off", stage: s.stage, on };
+      case "off": {
+        if (!p.off_reason)
+          return { label: text("rowOff"), tone: "off", stage: s.stage, on };
+        const why = agentStageText(lang, p.off_reason, who);
+        return {
+          label: text("rowOffBecause", { reason: why.message }),
+          tone: p.off_reason === "offline" ? "off" : "bad",
+          stage: s.stage,
+          on,
+          fix: why.fix,
+        };
+      }
       case "listening":
         return { label: text("rowListening"), tone: "on", stage: s.stage, on };
       case "working":
         return { label: text("stageWorking"), tone: "on", stage: s.stage, on };
-      case "failed":
+      case "failed": {
+        const why = agentStageText(lang, s.reason ?? "runner", who);
         return {
-          label: text("rowOffBecause", { reason: reasonText(s.reason, vars) }),
+          label: text("rowOffBecause", { reason: why.message }),
           tone: s.reason === "offline" ? "off" : "bad",
           stage: s.stage,
           on,
+          fix: why.fix,
         };
+      }
       default:
         // The agent just added in the wizard that did not listen in a minute says so (AgentFoot OPEN_WAIT).
         if (late && p.name === fresh)
@@ -355,18 +343,27 @@
     ></span></span
   >
 {/snippet}
-{#snippet sub(label: string, tone: Tone, rest: string)}
-  <span class="truncate text-xs text-muted-foreground"
-    ><span class={STATUS_TONE[tone]}>{label}</span>{rest
-      ? ` · ${rest}`
-      : ""}</span
-  >
+<!-- Its status under its name: one line, its full text on hover. A switch that went off with a reason shows only the
+     reason, and it wraps, so a phone reads it all too; its fix is under the row (Cecilia, room f94aedb83899). -->
+{#snippet sub(label: string, tone: Tone, rest: string, fix?: string)}
+  {#if fix}<span
+      data-agent-status
+      class={cn("text-xs break-words", STATUS_TONE[tone])}>{label}</span
+    >{:else}<span
+      data-agent-status
+      title={rest ? `${label} · ${rest}` : label}
+      class="truncate text-xs text-muted-foreground"
+      ><span class={STATUS_TONE[tone]}>{label}</span>{rest
+        ? ` · ${rest}`
+        : ""}</span
+    >{/if}
 {/snippet}
 
 <section data-agent-rows class="grid grid-cols-[minmax(0,1fr)] gap-px">
   {#each agents as p (p.id)}
     {@const s = agentStatus(p)}
     {@const isFresh = p.name === fresh}
+    {@const usage = usageMeters(p.usage, lang === "pt" ? "pt-BR" : "en", now)}
     <div
       data-agent-row-wrap={p.id}
       data-agent-stage={s.stage}
@@ -419,7 +416,12 @@
                 ><span class="truncate text-sm font-medium">@{p.name}</span
                 >{#if p.taken}<span class="truncate text-xs text-foreground"
                     >{line(p)}</span
-                  >{:else}{@render sub(s.label, s.tone, line(p))}{/if}</span
+                  >{:else}{@render sub(
+                    s.label,
+                    s.tone,
+                    line(p),
+                    s.fix,
+                  )}{/if}</span
               >
             </div>
             <!-- Rename and remove on hover or focus, no ⋮ (Gimenes #6487); always shown where there is no hover. -->
@@ -458,6 +460,50 @@
                 aria-label={text("agentSwitch", { name: `@${p.name}` })}
               />{/if}
           </div>
+          {#if usage}
+            <!-- The plan's usage of this agent's account on its computer (account-level, from its runner's report). -->
+            <div
+              data-agent-usage={p.id}
+              data-agent-usage-stale={usage.stale ? "" : undefined}
+              title={text("usageAccount", {
+                client: KIND_NAME[p.kind],
+                machine: name(p.machine_name),
+                ago: text("usageAgo", { ago: usage.age }),
+              })}
+              class={cn(
+                "mb-1 grid gap-1 pr-2 pl-11 text-xs text-muted-foreground",
+                usage.stale && "opacity-60",
+              )}
+            >
+              <div class="grid grid-cols-2 gap-3">
+                {#each usage.meters as m (m.key)}
+                  {@const label = text(
+                    m.key === "five_hour" ? "usage5h" : "usageWeek",
+                  )}
+                  <div
+                    data-agent-usage-meter={m.key}
+                    class="grid min-w-0 gap-1"
+                  >
+                    <span class="flex min-w-0 justify-between gap-1"
+                      ><span class="shrink-0 font-medium text-foreground"
+                        >{label} {m.pct}%</span
+                      >{#if m.resets}<span class="truncate"
+                          >{text("usageResets", { at: m.resets })}</span
+                        >{/if}</span
+                    >
+                    <Progress
+                      value={m.pct}
+                      tone="brand"
+                      aria-label={`${label} ${m.pct}%`}
+                    />
+                  </div>
+                {/each}
+              </div>
+              <span class="truncate"
+                >{text("usageAsOf", { ago: usage.age })}</span
+              >
+            </div>
+          {/if}
           {#if isFresh && late && (p.on || !!p.off_reason) && !p.listening}<div
               data-agent-row-error={p.id}
               role="alert"
@@ -466,17 +512,26 @@
               <Icon
                 icon="alert-circle"
                 class="size-3.5 shrink-0 text-destructive"
-              /><span class="min-w-0 flex-1"
-                >{text(p.online ? "rowFailedOnline" : "rowFailedOffline", {
-                  machine: name(p.machine_name),
-                })}</span
+              /><span data-agent-fix class="min-w-0 flex-1 break-words"
+                >{s.fix ??
+                  text(p.online ? "rowFailedOnline" : "rowFailedOffline", {
+                    machine: name(p.machine_name),
+                  })}</span
               ><Button
                 variant="ghost"
                 size="xs"
                 data-agent-row-retry={p.id}
                 onclick={() => onretry?.(p.id)}>{text("rowRetry")}</Button
               >
-            </div>{/if}
+            </div>{:else if s.fix}<p
+              data-agent-fix
+              class="mx-1.5 mt-0 mb-1 flex min-w-0 items-start gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-2.5 text-xs text-foreground"
+            >
+              <Icon
+                icon="corner-down-right"
+                class="mt-px size-3.5 shrink-0 text-muted-foreground"
+              /><span class="min-w-0 flex-1 break-words">{s.fix}</span>
+            </p>{/if}
           {#if p.managed && (p.on || p.off_reason === "offline") && !p.online && !p.listening}<button
               type="button"
               data-agent-cli-down={p.id}

@@ -1939,7 +1939,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Decision:
   - Inside Codex (`CODEX_THREAD_ID` set, no `CLAUDE_CODE_SESSION_ID`), the agent is the Codex thread, as a Claude Code session is.
   - `deco-chat listen` in Codex starts itself detached with `--codex-wake <thread>` and returns at once. On news, the child queues one message into the thread with `codex queue --resume`. The same news within 10 minutes is not sent again. `--once` keeps the old one-shot listen.
-  - The child stops 15 minutes after no Codex window is open (the app-server daemon does not count, because it stays up). When the CLI file changes, it starts the new CLI itself.
+  - The child stops 15 minutes after no Codex window is open (the app-server daemon does not count, because it stays up). The Codex it was started for (`--codex-pid`) counts while it runs, and the check reads only a process's program and subcommand: the runner's `codex resume <thread> "<prompt>"` says `deco-chat listen` in its prompt, and reading the whole line made its listener stop every 15 minutes (Dec 2026). When the CLI file changes, it starts the new CLI itself.
   - The Claude Code plugin is also the Codex plugin (`codex plugin add deco-chat@deco-chat` reads the same marketplace). The session hook detects Codex by its rollout `transcript_path` and gives Codex its own listen step. The permission hook names the agent after the Codex thread.
   - The herdr runner installs the Claude Code plugin when it is missing. Without the plugin, the Claude it opens gets the listen prompt in words, not `/deco-chat:listen`.
   - `deco-chat herdr --agent codex` opens Codex in each room. It installs the plugin in Codex and writes `~/.codex/rules/deco-chat.rules`, a rule that runs only the `deco-chat` command outside the Codex sandbox (Codex's sandbox has no network and cannot write `~/.deco-chat`). Not `--dangerously-bypass-approvals-and-sandbox`: a room agent reads other people's messages, and that flag removes every approval for every command.
@@ -5331,7 +5331,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - A new component, `web/features/hooks/BotTag.svelte`. `Badge` cannot do it: every badge is the same white pill with an edge, and a tone colors only a dot. A solid fill would fight its rules for all the badges.
   - Colors: `bg-brand-purple-text` with `text-background`. `brand-purple-text` is the purple of the mention chips in the composer and of app links (`ChatField`, `AppLinkChip`). In light it is a deep purple (`#6a58d6`) with near-white text, as Discord's tag. In dark it is the light purple (`#a595ff`) with dark text. Both pairs are above 4.5:1.
   - Shape: `rounded-full`. Size: `text-[0.625rem]` (10px), as in `AgentStatusMark`, with `leading-3` and `px-1.5 py-px` (one step more side padding than a square tag, so the round ends do not touch the letters).
-  - A screen reader reads "Mensagem enviada por webhook" ("Message sent by a webhook"), not "BOT". The same text is the tooltip.
+  - A screen reader reads "Mensagem enviada por um bot" ("Message sent by a bot"), not "BOT". The same text is the tooltip.
   - The chat's message head and the room search (`RoomSearch`) show the tag. The sidebar's inbox search shows no badge for any author, so it did not change.
 - Other options: the light purple with dark text in both themes (`bg-brand-purple text-brand-purple-dark`), less near to Discord in light; the tint of the mention chips (`bg-brand-purple/15`), too weak for a 10px tag; a `bot` variant of `Badge` that removes its edge.
 - Risk: low. Only the look of the tag changes.
@@ -5522,5 +5522,77 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - No `track()`: the browser app has no event path (as the earlier entries). The routes it calls track themselves (`org_room_joined`, `book_created`).
 - Other options: keep the web's steps and add the app's around them (not 1:1); show it to everyone once (every current web user would get it on the next load); a new route to check if an @ is free as you type (the app has none either: it says "taken" when Continuar saves).
 - Risk: low. It shows only to new people. The guide button needs one more click.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-08 · fix/agent-status-actionable · An agent's error wraps, with its fix under it
+
+- Agent: claude-opus-5-5
+- Context: Cecilia (room f94aedb83899, thread c77d48f0) asked that a long status of an agent in "Seus agents" ("desligou: o runner não…") be readable in full, also on a phone, and that each error say what to do. She let the agent pick between a tooltip and a wrap, and asked for a map from the reason code to a message and a fix in `shared/`.
+- Decision:
+  - A row whose switch went off with a reason (`off_reason`, or a failed stage, or a session opened by hand that fell) does not cut its status: it shows only the reason, and it wraps. The fix is in a muted box under the row (the same box as the error of a new agent), with the `corner-down-right` icon. Other statuses stay on one line, with the full text in a `title` on hover.
+  - `shared/agentStageText.ts` maps each `AgentStageReason` to its message and its fix in Portuguese and English. The messages of the reasons moved there from `web/features/agents/roomCopy.ts` (`stageOffline` … `stageSession`), so they are in one place. A session opened by hand always gets the fix "open it in the room's folder and listen" (`/deco-chat:listen` for Claude Code, plain words for the other clients).
+  - The message of `cli` is now the problem ("o deco.chat da {machine} está desatualizado"), and the fix says to update. The message of `session` is "sem sessão do {agent}", and the fix says to open it.
+- Other options: A tooltip (bits-ui) on the status: a phone needs a tap on a row that already has a switch and buttons, and the fix is hidden until then. A popover with the fix: one more step for each error. The copy in `roomCopy.ts`: the map would not be in `shared/`, and the CLI could not use it.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-09 · agent-usage-meters · Plan usage on agent rows, from the runner
+
+- Agent: claude-opus-5-5
+- Context: The owner asked for the 5-hour and weekly plan usage of each agent in "Seus agents", read on the computer by the runner and sent in its report. The plan said "a new CLI subcommand for the statusLine". `deco-chat statusline [command]` already exists and already reads the same `rate_limits` (for the context bar's hover).
+- Decision:
+  - No new subcommand: `deco-chat statusline` also writes `~/.deco-chat/usage-claude.json`. A person who already uses it gets the meters with no change. The CLI does not change Claude Code's settings.
+  - Codex: the newest rollout of the last 7 days, read from its end (256 KB, then 4 MB). The windows go by `window_minutes`. The old code that sends the per-agent limits (`codexContext`) took primary as 5 hours; it now uses the same mapping.
+  - The server keeps the usage per machine (`machines.usage`, JSON). A report without usage keeps the last one. A change of the usage alone sends the report at most once a minute, and the "as of" time moves in 10-minute steps.
+  - A usage report does not poke the app: the app shows it on its next read of the agents list.
+  - The meters use `Progress` with a new `brand` tone (lime on the gray track). A window whose reset time has passed is not shown (its percent is old). A reading older than 1 hour is dimmed. The text "conta toda" / "whole account" says it is account-level.
+- Other options: a separate `deco-chat statusline-usage` command; per-agent usage from `agents.ctx_limits` (only while a session calls the CLI); a poke to the app on each report.
+- Risk: low. Only percents, reset times and the plan name go up.
+- Undo: revert the commit (the column stays unused).
+- Status: open
+
+### 2026-12-09 · fix/lazy-chunk-reload · The tab fetches its lazy chunks into the cache
+
+- Agent: claude-opus-5-5
+- Context: Viktor saw a full page reload the first time in a day that he opened an image preview. Main deploys many times a day, and Workers Static Assets serves only the newest build. A tab that was open before a deploy asks for a chunk name that is gone (404), and the `vite:preloadError` listener (entry 2026-11-19 · fix/stale-chunks) reloads the page. He asked for the smallest robust fix.
+- Decision:
+  - A Vite plugin (`web/build/lazyChunks.ts`) writes the lazy JS chunks of the build into `index.html` as a JSON list (`#vb-lazy-chunks`). The chunks that the page loads at start are not in it.
+  - 15 seconds after the app starts, `warmLazyChunks` (`web/features/deferred-view/warmChunks.ts`) fetches each file of the list, one at a time, with low priority, and reads it to the end. `/assets/*` is `immutable` for one year (`public/_headers`), so a later `import()` takes the file from the HTTP cache, also after a deploy. The bytes go to the HTTP cache, not to the memory of the page: the chunks do not run.
+  - It does not fetch with Data Saver on. It stops at the first 404 (a newer deploy removed this build) and when offline.
+  - The reload stays for what is still missing. It does not reload offline (`navigator.onLine` is false), because the browser then shows its offline page instead of the app.
+- Other options: Keep the old assets of earlier deploys: Workers Static Assets cannot do it, and a copy in R2 changes the deploy and needs a new Cloudflare resource (ask a human first). Load the new chunk names from a fresh manifest: the old modules of the tab cannot safely mix with the new ones. `<link rel="prefetch">` tags: Safari (the iOS PWA) ignores them. Ask before the reload, or keep the page state across it: the person still does not get the view they opened.
+- Risk: low. Each new build costs one download of its changed lazy chunks per browser (about 585 KB gzip when none are in the cache; most chunk names do not change between deploys).
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-09 · fix/codex-fresh-listener · Report booting while a new Codex has no thread
+
+- Agent: claude-opus-5-5
+- Context: A new Codex conversation (no `codex resume`) has no known thread, so the runner could not start its detached listener. When it did not listen within `STAGE_WAIT.starting` (2 minutes), the server turned the switch off and the runner killed the terminal.
+- Decision:
+  - The runner finds the new thread in `~/.codex/sessions`: the first rollout whose `session_meta` has the terminal's folder and a start at or after the launch (`freshCodexThread` in `cli/codexWake.ts`). Then it starts the listener with the same code as for a resumed Codex (`ensureCodexListener`).
+  - While the Codex process runs and has no listener, the runner reports the new state `booting`. The server moves `started_at` to now, as for `asking`, but only while the switch is less than `BOOT_HOLD` (10 minutes) old. An older server drops the unknown state.
+- Other options: A longer `starting` limit for all agents (a real failure stays on longer); match the rollout by the Codex pid (a rollout does not record its pid).
+- Risk: low. Two new Codex terminals in the same folder at the same time can swap threads; a thread that another terminal has is skipped.
+- Undo: Report `running` instead of `booting` in `runnerPass`, and remove `booting` from `STATES` in `src/desiredState.ts`.
+- Status: open
+
+### 2026-12-09 · feat/permission-card-ux · The permission card shows the request, Negar, bulk approve
+
+- Agent: claude-opus-5-5
+- Context: The PO asked for a better user center card for a permission of your agent ("Seu agent precisa de você"). The request was cut to one line and could not be opened, there was no Negar, and "Aprovar tudo" approved blindly. The PO said: replace "Aprovar tudo" only with an option that the backend already supports, and if it approves every pending request, name it "Aprovar os N pedidos" and show it only with two or more.
+- Decision:
+  - The card shows the tool (an MCP tool without `mcp__<server>__`, the server as a small label), what Claude says it does (two lines, full text in the tooltip and when opened) and the input on one line. A click opens the full input in `AskInput`, the composer's input component, in a box with a maximum height and its own scroll. The room's name and "Ver na sala" open the question in its room.
+  - "Negar" answers "Negar", the hook's own option. `permission_wait` already reads it as a deny, so the server and the plugin do not change, and no release is necessary.
+  - "Aprovar tudo" on the card did not approve the pending requests: it turned on the account setting (`users.auto_approve`) that approves every later permission. Neither of the PO's two cases is that. I removed it from the card. The setting stays in Settings → Account, unchanged.
+  - In its place, "Aprovar os N pedidos" (two or more permissions waiting) answers each pending permission with "Aprovar", as the card's Aprovar does for one. Its first click lists the requests (tool and input), and a second click ("Aprovar os N") approves them. The list is there so that it does not approve blindly.
+  - A plan (ExitPlanMode) is not in the wait's text (the wait keeps the first two lines, and the plan starts on the third), so its card has only "Responder", which opens it in the room. Before, it had "Aprovar".
+  - The "Sempre para este comando" option is not added: `permission_wait` returns only allow or deny, and the hook does not send permission rules (`updatedPermissions`) to Claude Code.
+  - `Book.askWait` keeps 600 characters of the question, not 300. A permission of `permission.sh` is at most about 530 characters, and 300 cut the command of a request with a long description. Older rows keep 300; the card then says that the end of the command is in the room.
+  - No `track()`: the browser app has no event path. The answers are tracked by the server (`terminal_answered` in `permission_wait`).
+- Other options: keep "Aprovar tudo" with a clearer name ("Aprovar sempre"), which keeps a blind approval one click away; "Aprovar os N pedidos" with no confirmation, which approves requests that the person did not read; "Sempre para este comando" through `updatedPermissions`, which needs a new answer from `permission_wait` and a new plugin version.
+- Risk: low. A person who used the card's "Aprovar tudo" must now turn the setting on in Settings → Account. The bulk approval needs two clicks.
 - Undo: revert the commit.
 - Status: open

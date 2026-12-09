@@ -8783,7 +8783,9 @@ export class Book extends DurableObject<Env> {
         email,
         thread,
         topic,
-        text.split("\n").slice(0, 2).join(" ").slice(0, 300),
+        // The opener and the input of a permission (permission.sh: up to about 530 characters), whole: the user
+        // center's card shows all of the command (AskRow). 300 cut the command of a request with a long description.
+        text.split("\n").slice(0, 2).join(" ").slice(0, 600),
         Date.now(),
         choices,
         via,

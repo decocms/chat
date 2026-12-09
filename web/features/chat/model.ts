@@ -37,6 +37,11 @@ export const prettyModel = (value: string) =>
 /** The marker of a message from a webhook (feat/webhook-server). One place, so a different marker is one line. */
 export const isWebhook = (m: { agent_kind?: string | null }) =>
   m.agent_kind === WEBHOOK_KIND;
+/** The `agent_kind` of a channel bot seat. Same value as CHANNEL_KIND in shared/channelBot.ts (not on main yet). */
+const CHANNEL_KIND = "channel";
+/** A bot's message (a webhook or a channel seat): it gets the generic "BOT" tag. */
+export const isBot = (m: { agent_kind?: string | null }) =>
+  isWebhook(m) || m.agent_kind === CHANNEL_KIND;
 /** An agent message's name in its row (messageAuthor): its @name, else the model of an older message. */
 const agentLabel = (m: ChatMessage) =>
   m.kind === "agent" ? m.agent_name || m.via || null : null;

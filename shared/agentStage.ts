@@ -63,6 +63,12 @@ export const STAGE_WAIT = {
   reconnecting: 7 * 60_000,
 } as const;
 
+/** A runner's new Codex (no `codex resume`) whose process runs and that has no listener yet: the runner reports it
+ *  `booting` while it looks for its thread, and each report starts "starting" again (src/desiredState.ts), for at most
+ *  this long from the switch. A Codex that took longer than STAGE_WAIT.starting to write its first rollout lost its
+ *  switch (Dec 2026). */
+export const BOOT_HOLD = 10 * 60_000;
+
 export type StageInput = {
   on: boolean;
   online: boolean;

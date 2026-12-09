@@ -347,6 +347,8 @@ const ALTERS = [
   `ALTER TABLE users ADD COLUMN org_seen_at INTEGER`,
   `ALTER TABLE machines ADD COLUMN kinds TEXT`,
   `ALTER TABLE machines ADD COLUMN runner_acks INTEGER`,
+  // The subscription usage its runner last reported (shared/subscriptionUsage.ts, JSON): the agents list shows it.
+  `ALTER TABLE machines ADD COLUMN usage TEXT`,
   `ALTER TABLE machines ADD COLUMN runner_v TEXT`,
   `ALTER TABLE agents ADD COLUMN persona_id TEXT`,
   `ALTER TABLE members ADD COLUMN rail_folder TEXT`,

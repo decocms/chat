@@ -13,6 +13,7 @@ import {
 import { agentListens, agentWorking, roomListenAt } from "./agentEntity";
 import { machineDown, machineDownSince, type HubSocket } from "./agentPresence";
 import { machineKinds } from "../shared/agentKinds";
+import { machineUsage } from "../shared/subscriptionUsage";
 import { isKind } from "../shared/agentKinds";
 import { KILL_RETRY, killing, kills, reconciles } from "./desiredState";
 import { AGENT_STAGE_REASONS } from "../shared/agentStage";
@@ -2013,7 +2014,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     // agent's own live session listens to this room (agentListens). No other process of the person counts.
     svc.sqlAll(
       `SELECT e.id, ra.name, coalesce(e.kind, ra.kind) AS kind, coalesce(e.machine_id, ra.machine_id) AS machine_id, x.name AS machine_name,
-         x.seen_at, x.runner_v, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, e.conn_id,
+         x.seen_at, x.runner_v, x.usage, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, e.conn_id,
          (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound, ${agentListens("e", "?1", "?3")} AS listening, ${agentWorking("e", "?3")} AS working,
          e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason
        FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id
@@ -2176,6 +2177,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         machine_name: string | null;
         seen_at: number | null;
         runner_v: string | null;
+        usage: string | null;
         managed: number;
         on_: number;
         listening: number;
@@ -2199,6 +2201,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         : null;
       const managed = p.managed === 1;
       const reason = AGENT_STAGE_REASONS.find((r) => r === p.off_reason);
+      const usage = machineUsage(p.usage, p.kind);
       return [
         {
           id: p.id,
@@ -2221,6 +2224,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           switched_at: p.switched_at ?? null,
           server_now: now,
           ...(reason && p.on_ !== 1 ? { off_reason: reason } : {}),
+          ...(usage ? { usage } : {}),
           ...(managed
             ? {
                 cli_old: !reconciles(p.runner_v),
@@ -2542,7 +2546,7 @@ export const meApi = hooksApi
       200,
     );
   })
-  // "Aprovar tudo" (Gimenes, Dec 2026): from the user center's permission row (on) or Settings → Account (on or off).
+  // "Aprovar tudo" (Gimenes, Dec 2026): from Settings → Account (on or off).
   // The server then approves every permission question of your agents (src/agent.ts permission_wait).
   .post("/api/me/auto-approve", body(AutoApproveBody), async (c) => {
     const svc = c.get("svc"),

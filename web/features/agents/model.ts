@@ -1,5 +1,9 @@
 import { callableRows } from "../../../shared/callable";
-import type { AgentGrantsResult, AgentsResult } from "../../../shared/schemas";
+import type {
+  AgentGrantsResult,
+  AgentsResult,
+  RoomAgentRow,
+} from "../../../shared/schemas";
 import type { Room } from "../../../shared/room";
 import { messageById, permissionAsk } from "../chat/privacy";
 import type { Wait } from "../home/model";
@@ -225,4 +229,47 @@ export function agentMark(
         ? "queued"
         : status;
   return { state, count, on: on || state === "blocked" };
+}
+
+/** One meter of an agent's plan usage (shared/subscriptionUsage.ts): its window, % used and its reset time as text. */
+export type UsageMeter = {
+  key: "five_hour" | "seven_day";
+  pct: number;
+  resets: string;
+};
+/** Usage older than this reads as stale (the row dims it). */
+export const USAGE_STALE = 3600_000;
+/** The meters of an agent's usage: 5 hours then the week, each only while its window has not reset (a reset window's
+ *  percent is old). `age` is how old the reading is, short ("5 min", "2 h", "3 d"). Null when none is left. */
+export function usageMeters(
+  usage: RoomAgentRow["usage"],
+  locale: string,
+  now = Date.now(),
+): { meters: UsageMeter[]; age: string; stale: boolean } | null {
+  if (!usage) return null;
+  const meters = (["five_hour", "seven_day"] as const).flatMap((key) => {
+    const w = usage[key];
+    if (!w || (w.resets_at && w.resets_at * 1000 < now)) return [];
+    const at = w.resets_at ? new Date(w.resets_at * 1000) : null;
+    const time = at?.toLocaleTimeString(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const resets = !at
+      ? ""
+      : key === "five_hour"
+        ? time!
+        : `${at.toLocaleDateString(locale, { weekday: "short" }).replace(".", "")} ${time}`;
+    return [{ key, pct: Math.max(0, Math.min(100, w.pct)), resets }];
+  });
+  if (!meters.length) return null;
+  const ms = Math.max(0, now - usage.at),
+    min = Math.round(ms / 60_000);
+  const age =
+    min < 60
+      ? `${Math.max(1, min)} min`
+      : min < 48 * 60
+        ? `${Math.round(min / 60)} h`
+        : `${Math.round(min / 1440)} d`;
+  return { meters, age, stale: ms > USAGE_STALE };
 }

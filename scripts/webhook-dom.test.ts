@@ -10,7 +10,7 @@ import type { Room } from "../web/app/roomStore";
 import type { ChatBridge, ChatProps } from "../web/app/chatTypes";
 import type { CommandOutcome } from "../shared/commands";
 import type { Message } from "../shared/room";
-import { isWebhook } from "../web/features/chat/model";
+import { isBot, isWebhook } from "../web/features/chat/model";
 import { avatarProblem, createHooksApi } from "../web/features/hooks/api";
 import { fakeHooksFetch } from "../web/features/hooks/fake";
 const window = new HappyDOMWindow({
@@ -219,9 +219,9 @@ test("a webhook message shows its name, the BOT tag and a plain tile", async () 
     const mark = m.querySelector("[data-webhook-mark]")!;
     expect(mark.querySelector('[aria-hidden="true"]')?.textContent).toBe("BOT");
     expect(mark.querySelector(".sr-only")?.textContent).toBe(
-      "Mensagem enviada por webhook",
+      "Mensagem enviada por um bot",
     );
-    expect(mark.getAttribute("title")).toBe("Mensagem enviada por webhook");
+    expect(mark.getAttribute("title")).toBe("Mensagem enviada por um bot");
     expect(m.querySelector('[data-avatar="webhook"]')).not.toBeNull();
     expect(m.querySelector('[data-avatar="person"]')).toBeNull();
   }
@@ -237,6 +237,11 @@ test("the marker is the message's agent_kind", () => {
   expect(isWebhook({ agent_kind: "webhook" })).toBe(true);
   expect(isWebhook({ agent_kind: "claude" })).toBe(false);
   expect(isWebhook({})).toBe(false);
+  // The generic "BOT" tag covers a webhook and a channel bot seat, not an agent.
+  expect(isBot({ agent_kind: "webhook" })).toBe(true);
+  expect(isBot({ agent_kind: "channel" })).toBe(true);
+  expect(isBot({ agent_kind: "claude" })).toBe(false);
+  expect(isBot({})).toBe(false);
 });
 
 const url = (id: string) => `https://chat.example.test/hooks/${id}/secret`;
