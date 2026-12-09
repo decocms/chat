@@ -53,6 +53,7 @@ import {
   codexNewsKey,
   codexWakeFallbackDelay,
   codexListenerArgs,
+  codexOpenIn,
   codexPidIn,
   deliverCodexWake,
   listenerPresencePid,
@@ -107,8 +108,8 @@ import {
   type SubscriptionUsage,
 } from "../shared/subscriptionUsage";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.106" */
-const VERSION = "1.10.106";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.107" */
+const VERSION = "1.10.107";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -280,13 +281,9 @@ const codexThread = () =>
  *  stays up after the person closes Codex, so it doesn't count. */
 function codexOpen() {
   try {
-    return execFileSync("ps", ["-axo", "command="], { encoding: "utf8" })
-      .split("\n")
-      .some(
-        (c) =>
-          /Codex\.app\/Contents\/MacOS\//.test(c) ||
-          (/(^|\/)codex(\s|$)/.test(c) && !/app-server|exec-server|code-mode|deco-chat|(^|\/)codex\s+(queue|exec|e|mcp|plugin|features|login|doctor)(\s|$)/.test(c)),
-      );
+    return codexOpenIn(
+      execFileSync("ps", ["-axo", "command="], { encoding: "utf8" }).split("\n"),
+    );
   } catch {
     return true;
   }
@@ -4253,11 +4250,17 @@ async function main() {
             return 0;
           }
         })();
+      // The Codex it was started for (--codex-pid, from the hub or the runner) still running counts as open too.
+      const codexPid = Number(flag("codex-pid"));
       let codexSeen = Date.now();
       setInterval(() => {
         if (!wake && process.ppid !== parent) process.exit(0);
         if (wake) {
-          if (codexOpen()) codexSeen = Date.now();
+          if (
+            (Number.isSafeInteger(codexPid) && codexPid > 1 && pidAlive(codexPid)) ||
+            codexOpen()
+          )
+            codexSeen = Date.now();
           else if (Date.now() - codexSeen > 15 * 60_000) process.exit(0);
         }
         let now = born;

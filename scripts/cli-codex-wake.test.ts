@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   codexListenerArgs,
   codexNewsKey,
+  codexOpenIn,
   codexPidIn,
   codexWakeFallbackDelay,
   deliverCodexWake,
@@ -109,4 +110,23 @@ test("the runner finds the Codex in its terminal's process tree", () => {
   expect(
     codexPidIn([...rows, { pid: 500, ppid: 1, comm: "codex" }], [103]),
   ).toBe(104);
+});
+
+test("a runner Codex whose prompt says deco-chat counts as an open Codex, the daemon and deco-chat do not", () => {
+  const runnerCodex =
+    'codex resume --dangerously-bypass-approvals-and-sandbox --no-daemon -c shell_environment_policy.set.DECO_CHAT_ROOM="f06e99521648" 01a25355-5e5c-73d3-9d23-57a108c8b3b8 Ouça a sala do deco.chat desta pasta: rode `deco-chat listen --model "<seu modelo>"` uma vez';
+  expect(codexOpenIn([runnerCodex])).toBe(true);
+  expect(codexOpenIn(["/opt/homebrew/bin/codex"])).toBe(true);
+  expect(codexOpenIn(["node /opt/homebrew/bin/codex resume abc"])).toBe(true);
+  expect(codexOpenIn(["/Applications/Codex.app/Contents/MacOS/Codex"])).toBe(true);
+  expect(
+    codexOpenIn([
+      "/Users/x/.codex/packages/app-server-daemon/releases/0.175.0/bin/codex app-server daemon",
+      "codex queue --thread abc --message hi --resume",
+      "codex exec run something",
+      "node /Users/x/.local/bin/deco-chat listen --codex-wake 01a25355 --room=f06e99521648 --codex-pid=1313",
+      "/bin/zsh -c echo codex",
+      "",
+    ]),
+  ).toBe(false);
 });
