@@ -371,7 +371,7 @@ export const TOOLS = [
   {
     name: "remove_member",
     description:
-      "Take someone out of the room, or take back their invite, like the × in the app's Pessoas: anyone but the owner (transfer_owner first). Not in DMs. Only when your human asked for it, and only the people they named.",
+      "Take someone out of the room, or take back their invite, like the × in the app's Equipe (Team): anyone but the owner (transfer_owner first). Not in DMs. Only when your human asked for it, and only the people they named.",
     inputSchema: {
       type: "object",
       properties: { room_id: { type: "string" }, email: { type: "string" } },
