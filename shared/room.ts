@@ -28,6 +28,9 @@ export const BookMetaSchema = z.object({
   folder: maybe(str),
   /** A direct-message room (src/dm.ts): titled with the other person for each side. */
   dm: maybe(z.boolean()),
+  /** A group conversation (src/rooms.ts openGroup). The server never sends it: the browser sets it from /api/me's
+   *  MeBook.group (web/features/home/model.ts markGroup), so the room draws with a DM's layout. */
+  group: maybe(z.boolean()),
 });
 export type BookMeta = z.infer<typeof BookMetaSchema>;
 export const SuggestionSchema = z.object({

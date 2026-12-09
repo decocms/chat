@@ -15,13 +15,17 @@
     people: readonly { email: string; version?: number | null }[];
     /** What the face stands for, for a screen reader ("Grupo com Ana, Bia"). */
     label: string;
-    /** sm: the DM list's 32px rows; chat: the phone's Chats list, 56px. */
-    size?: "sm" | "chat";
+    /** xs: the desktop bar, 24px; sm: the DM list's 32px rows; chat: the phone's Chats list, 56px. */
+    size?: "xs" | "sm" | "chat";
     /** The color behind the face, for the ring between the two faces. */
     surface?: "sidebar" | "background";
   } = $props();
-  const box = $derived(size === "chat" ? "size-14" : "size-8");
-  const face = $derived(size === "chat" ? "base" : "xs");
+  const box = $derived(
+    size === "chat" ? "size-14" : size === "xs" ? "size-6" : "size-8",
+  );
+  const face = $derived(
+    size === "chat" ? "base" : size === "xs" ? "2xs" : "xs",
+  );
   const first = $derived(people[0]),
     second = $derived(people[1]);
 </script>

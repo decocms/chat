@@ -271,7 +271,8 @@ export async function openGroup(
   await bookStub(env, id).fetch("https://book/members-changed", {
     method: "POST",
   });
-  ctx.waitUntil(poke(env, [me, ...members], { t: "me" }));
+  // Awaited: the maker's app reads /api/me right after this answer, and must see the group (a DM's layout).
+  await poke(env, [me, ...members], { t: "me" });
   return { id, invited: invite };
 }
 

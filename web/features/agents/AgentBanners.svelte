@@ -43,6 +43,7 @@
   const start = $derived(
     $view.room?.book.owner === owner.account &&
       !$view.room.book.dm &&
+      !$view.room.book.group &&
       !$view.room.epics.length &&
       $view.thread === "main" &&
       !$view.startDismissed,

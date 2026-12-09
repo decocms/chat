@@ -134,12 +134,12 @@ export function personMatch(value: string, search: string) {
     : 0;
 }
 
-/** The field's placeholder: "Buscar em {room}", or "Buscar na conversa" in a DM. */
+/** The field's placeholder: "Buscar em {room}", or "Buscar na conversa" in a DM or a group conversation. */
 export function searchPlaceholder(
-  book: { title: string; dm?: boolean | null },
+  book: { title: string; dm?: boolean | null; group?: boolean | null },
   t: (text: string, vars?: Record<string, string | number>) => string,
 ) {
-  return book.dm
+  return book.dm || book.group
     ? t("Buscar na conversa")
     : book.title
       ? t("Buscar em {room}", { room: book.title })

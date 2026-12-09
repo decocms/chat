@@ -562,6 +562,15 @@ export function createRootRoomSession(options: {
     resync() {
       if (active) read().connection?.resync();
     },
+    /** `present` again on the open room, with no event: what it reads outside the room changed (/api/me says the
+     *  room is a group conversation, markGroup). Same room when nothing changes, so nothing redraws. */
+    represent() {
+      const room = read().room;
+      if (!active || !room || !options.present) return;
+      const next = options.present(room);
+      if (next !== room)
+        state.update((current) => ({ ...current, room: next }));
+    },
     leave,
     resetAccount() {
       cache.clear();

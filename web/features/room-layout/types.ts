@@ -108,6 +108,8 @@ export type RoomLayoutOptions = {
   sidebarCollapsed?: boolean;
   /** The side pane starts closed (a DM: no doc to show). */
   documentHidden?: boolean;
+  /** With `documentHidden`, the People pane still opens (a group conversation has people; a DM has none). */
+  peopleAllowed?: boolean;
   browser?: RoomLayoutBrowser;
 };
 export type RoomLayoutBrowser = {

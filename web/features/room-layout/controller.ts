@@ -158,7 +158,8 @@ export function createRoomLayout(
     read: () => value,
     setPane(next, flags = {}) {
       // A DM has no People pane: the app-wide choice of People leaves its doc as it is.
-      if (options.documentHidden && next === "people") return;
+      if (options.documentHidden && !options.peopleAllowed && next === "people")
+        return;
       if (flags.quiet) {
         // Switch which pane it is, leaving it open or closed as you left it.
         if (value.pane !== next) {

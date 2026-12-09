@@ -5769,3 +5769,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-09 · feat/group-dm-ui · An open group has a DM's UI
+
+- Agent: claude-opus-5-5
+- Context: Thales asked that an open group conversation has the same UI as a DM ("o chat em grupo deve aparecer na mesma UI de DMs"), not the room's UI with its threads. The coordinator asked for no API or socket change and for main actions that stay visible (AGENTS.md rule 14).
+- Human decisions (Thales): an open group has a DM's UI on a computer and on a phone. The DM-only behaviors (presence dot, call ring, the DM's recording consent) stay off.
+- Decision (agent):
+  - The browser marks the open room as a group (`book.group`) from `/api/me` (`markGroup` in the root room's `present`, and `represent()` when `/api/me` changes). The socket does not change. `book.group` is a client field of `BookMetaSchema` that the server never sends.
+  - A group uses the DM's layout everywhere a DM does: the DM list as its sidebar (its row current), no room sidebar, the pane closed at the start, the search in the bar, the DM's "agents" foot, and "Buscar na conversa".
+  - Its bar is a DM's, with the group's faces (`GroupAvatar`) and title. On a phone the members' first names are under the title.
+  - Equipe (the people pane, `people`) stays a button in the bar (rule 14), and its pane opens (`peopleAllowed` in the room layout). A DM has no Equipe. Doc is not in the menus, as in a DM.
+  - Threads: DM-like. A message has no "start a thread" action, the list shows no threads, and the room onboarding banner does not show. The threads that a group already has stay in the room and their links still open them.
+  - The new group's maker reads `/api/me` again before the group opens (`personal.refresh`), and `openGroup` waits for its `me` poke. Thus the group opens with the DM's layout, not the room's.
+- Other options: keep the room's sidebar with threads in a group (Thales asked for the DM's UI); a `group` field on the room socket (a payload change for the native clients, not needed).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

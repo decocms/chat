@@ -47,7 +47,12 @@ import {
 } from "../call/hub";
 import type { RoomConnectionOptions } from "../../app/roomConnection";
 import type { createPersonalConnection } from "../home/connection";
-import { copyRoomTarget, titleOwnDm, type RoomTarget } from "../home/model";
+import {
+  copyRoomTarget,
+  markGroup,
+  titleOwnDm,
+  type RoomTarget,
+} from "../home/model";
 import { settingsHref, type SettingsSection } from "../account/settings";
 import type { DocumentPane } from "../documents/types";
 import type {
@@ -284,7 +289,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           ) => options.messagesApi!.room(roomId, { thread, resume }),
         }
       : {}),
-    present: (room) => titleOwnDm(room, browser.language ?? "pt"),
+    present: (room) =>
+      markGroup(
+        titleOwnDm(room, browser.language ?? "pt"),
+        get(personal.state).me,
+      ),
     acceptIdentity: (value) => personal.acceptIdentity(value),
     // This executes before RootRoomSession cache insertion AND state publication.
     cacheAllowed: (room) =>
@@ -377,7 +386,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           emails,
           AbortSignal.timeout(15_000),
         );
-        personal.invalidate();
+        // /api/me lists the new group before the room opens, so it opens with a DM's layout (isConversationRoom).
+        await personal.refresh().catch(() => personal.invalidate());
         navigate(`/b/${id}`);
         return id;
       },
@@ -555,6 +565,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     if (!active) return;
     if (value.identityRevision !== identityRevision) resetIdentity();
     if (value.me) pwa.account(value.me.email);
+    // A group made or opened before /api/me listed it: the open room takes book.group now, not at its next event.
+    root.represent();
   });
   let stopPop = () => {},
     stopVisibility = () => {};

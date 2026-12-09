@@ -61,8 +61,9 @@
     callPanel,
   }: SidebarProps = $props();
   const external = untrack(() => !!mutations);
-  // A DM (src/dm.ts): its sidebar is your DM list; the DM is only a conversation (no threads, views or epics).
-  const dm = $derived(!!room.book.dm);
+  // A DM (src/dm.ts), or a group conversation (book.group, from /api/me): its sidebar is your DM list; it is only a
+  // conversation (no threads, views or epics in the list).
+  const dm = $derived(!!room.book.dm || !!room.book.group);
   const peer = $derived(dmPeer(room));
   const owner = untrack(
     () => mutations ?? createRoomMutations(room.me, room.id),

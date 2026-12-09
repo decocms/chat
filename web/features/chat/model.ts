@@ -242,7 +242,11 @@ export const threadFrom = (room: Room, m: ChatMessage) =>
       }),
   )?.id;
 export const canStartThread = (room: Room, m: ChatMessage) =>
-  !room.book.dm && !m.tag && m.author !== "ai" && !threadFrom(room, m);
+  !room.book.dm &&
+  !room.book.group &&
+  !m.tag &&
+  m.author !== "ai" &&
+  !threadFrom(room, m);
 /** Your own message (Gui #4276): you can change its text. */
 export const canEditMessage = (room: Room, m: ChatMessage) =>
   m.author === room.me && m.kind !== "agent" && !m.deleted && !!m.text;

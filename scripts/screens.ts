@@ -2167,7 +2167,18 @@ try {
     for (const email of people)
       if (!members.includes(email))
         throw new Error(`group: ${email} is not in the new room`);
+    // An open group has a DM's UI (Thales, "o chat em grupo deve aparecer na mesma UI de DMs"): the DM list as its
+    // sidebar with the group's row current, the group's faces in the bar, Pessoas as a button and no Doc.
+    await desk
+      .locator(`[data-dm-nav] [data-group="${id}"] [aria-current]`)
+      .waitFor();
+    await desk.locator("[data-header-title] [data-group-avatar]").waitFor();
+    await send(desk, "Oi, grupo!");
     await desk.waitForTimeout(800);
+    if (!(await desk.locator('[data-room-pane-button="people"]').count()))
+      throw new Error("group: Pessoas is not a button in its bar");
+    if (await desk.locator('[data-room-pane-button="doc"]').count())
+      throw new Error("group: its bar has a Doc, a DM's has none");
     await desk.screenshot({ path: join(out, "group-room-1440.png") });
     shots.push("group-room-1440.png");
     // One click on a person still opens the DM at once (Thales, PR 1094).
@@ -2175,6 +2186,12 @@ try {
     await desk.locator("[data-new-message]").first().click();
     await desk.locator(`[data-contact="${people[0]}"]`).click();
     await desk.waitForURL(/\/b\/dm[0-9a-f]{20}/);
+    const dmPath = new URL(desk.url()).pathname;
+    // The DM next to the group: the same UI.
+    await send(desk, "Oi, Bia!");
+    await desk.waitForTimeout(800);
+    await desk.screenshot({ path: join(out, "group-dm-1440.png") });
+    shots.push("group-dm-1440.png");
     // The group is in "Conversas" with the DMs (Thales, PR 1094): its row, with the members' faces, and not on the
     // rail with the rooms.
     await desk.goto(`${base}/`, { waitUntil: "networkidle" });
@@ -2205,6 +2222,16 @@ try {
     await phone.waitForTimeout(400);
     await phone.screenshot({ path: join(out, "group-conversas-390.png") });
     shots.push("group-conversas-390.png");
+    // The open group on a phone: a DM's bar (the group's faces, the members' names under its title), and the DM.
+    await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await phone.locator("[data-phone-title] [data-group-avatar]").waitFor();
+    await phone.waitForTimeout(400);
+    await phone.screenshot({ path: join(out, "group-room-390.png") });
+    shots.push("group-room-390.png");
+    await phone.goto(`${base}${dmPath}`, { waitUntil: "networkidle" });
+    await phone.waitForTimeout(600);
+    await phone.screenshot({ path: join(out, "group-dm-390.png") });
+    shots.push("group-dm-390.png");
   }
   if (flag("people")) {
     // The email under each name (Gui #7256): a colleague with a name in the room's People, and in a DM with them the
