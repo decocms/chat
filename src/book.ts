@@ -168,7 +168,13 @@ const ACK_REQUEST_MS = 10 * 60_000;
 import { type Card, cardText } from "./card";
 import { poke, pokeBatch } from "./person";
 import { channelBotId } from "../shared/channelBot";
-import { channelEvents, linkedAgents } from "./channelOut";
+import {
+  channelEvents,
+  linkedAgents,
+  RETRY_TABLES,
+  retryDue,
+  type Retry,
+} from "./channelOut";
 import { dmTitle, isDmId, unarchiveDm } from "./dm";
 import type { LinkPeek } from "./linkTarget";
 import { dropBlock, parseBlock, reconcile, renderBlock } from "./taskblock";
@@ -531,6 +537,7 @@ export class Book extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS receipts (agent TEXT PRIMARY KEY, email TEXT, who TEXT, read INTEGER, delivered INTEGER, ts INTEGER);
       CREATE TABLE IF NOT EXISTS acks (msg_id INTEGER, agent TEXT, email TEXT, who TEXT, status TEXT, ts INTEGER, PRIMARY KEY (msg_id, agent));
       CREATE TABLE IF NOT EXISTS mail_q (email TEXT, msg_id INTEGER, due INTEGER, PRIMARY KEY (email, msg_id));
+      ${RETRY_TABLES}
       CREATE TABLE IF NOT EXISTS grades (id TEXT PRIMARY KEY, sig TEXT, flags TEXT, ts INTEGER);
       CREATE TABLE IF NOT EXISTS pins (id TEXT PRIMARY KEY, kind TEXT, ref TEXT, title TEXT, author TEXT, ts INTEGER, UNIQUE (kind, ref));
       CREATE TABLE IF NOT EXISTS ws_bytes (h INTEGER, t TEXT, c TEXT, n INTEGER, b INTEGER, PRIMARY KEY (h, t, c));
@@ -3859,7 +3866,10 @@ export class Book extends DurableObject<Env> {
           )
           .toArray()[0]?.author ?? null)
       : null;
-    await channelEvents(this.env, room, {
+    await channelEvents(
+      this.env,
+      room,
+      {
       id: m.id,
       thread: m.thread,
       author: m.author,
@@ -3872,7 +3882,19 @@ export class Book extends DurableObject<Env> {
       agent_name: m.agent_name ?? null,
       linked: linkedAgents(m.text ?? "", publicOrigin(this.env)), // raw-text: stored: the links are read by id
       reply_author: replyAuthor,
-    });
+      },
+      undefined,
+      this.botRetry(),
+    );
+  }
+  /** The Book's storage and alarm, for the retries of the signed events (src/channelOut.ts). */
+  private botRetry(): Retry {
+    return { sql: this.sql, wakeAt: (at) => this.wakeAt(at) };
+  }
+  /** Switch a paused bot's count back to zero (the management API's resume and test, src/channelBot.ts). */
+  async botResume(bookId: string, bot: string) {
+    this.bind(bookId);
+    this.sql.exec(`DELETE FROM bot_fail WHERE bot = ?`, bot);
   }
   /** Sends a person's message to each Studio agent of theirs that it names (src/studioSandbox.ts). Only the author's
    *  own agents: another member's `@name` never starts a run with someone else's Studio access. */
@@ -11608,6 +11630,7 @@ export class Book extends DurableObject<Env> {
       console.error("presence offs", String(e)),
     );
     await this.refreshLang().catch(() => {});
+    await retryDue(this.env, this.get("book_id") ?? "", this.botRetry());
     await this.fireReminders().catch((e) =>
       console.error("reminders", String(e)),
     );

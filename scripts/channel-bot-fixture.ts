@@ -202,7 +202,7 @@ export const install = async (
   url = "https://hooks.example.com/deco",
 ) => {
   const r = await f.ops.install(room, { name, url });
-  if ("status" in r) throw Error(r.error);
+  if ("error" in r) throw Error(r.error);
   return r;
 };
 

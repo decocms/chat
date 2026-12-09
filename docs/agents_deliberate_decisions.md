@@ -5951,3 +5951,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. The text of a room leaves for a URL that a member chose. The DNS check does not pin the address (DNS rebinding). Failed events are lost.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-09 · feat/channel-bot-retry · Channel bot: retries on the alarm, pause after 8 failures, rotation
+
+- Agent: claude-sonnet-5-5
+- Context: Fourth change of the channel bot (thread 27ee4743; Jonas approved it). The plan asks for retries by the Durable Object alarm, a pause after N failures and rotation, and leaves N, the delays, where the count lives and what a rotation means to the old credential open.
+- Decision:
+  - Retries use the alarm the `Book` already has for the mention mail (`wakeAt`, `bot_q` in the room's storage, like `mail_q`). No binding, no change to `wrangler.jsonc`. Delays 10 s, 1 min, 10 min (4 attempts). Retried: network, DNS, 408, 425, 429, 5xx. Final: any other status, a redirect, a refused URL. The same `X-Deco-Delivery-Id` and body, a fresh timestamp and signature for each attempt (a receiver with a 5-minute window accepts the late ones). The queue keeps the line's text (already public in the room) until the last attempt; a pause or an uninstall drops it.
+  - Pause: 8 failed attempts in a row (two events that ran out of retries) for a bot in a room. The count is `bot_fail` in the room's storage (the Durable Object is the only writer, so no race), not in KV (eventual) and not a new D1 table. The state is the seat's `on_ = 0` with `off_reason = 'channel_failing'`, as the plan said, so the management list reads it from D1. It pauses the room's seat, not the bot in every room: each room has its own count. The bot's answers still work when paused (the pause is about what goes out, and a bot that is still answering is not a storm).
+  - Resume: an explicit `resume`, or a `test` event that gets a 2xx. Both are open to any member, like install. No automatic resume, so a dead URL does not get a new batch every hour.
+  - Rotation: `rotate-token` writes the new sha256 over the old one (old token refused at once; shown once; no-store), `rotate-secret` seals a new secret and the next delivery, a waiting retry too, uses it (no overlap: one secret at a time, a retry bridges a short gap). The rule 1 exception stays the same as for install: the signing secret is sealed, the bearer token is hash only.
+  - `Bot` in `shared/schemas.ts` has a new `status`; `BotFail` allows 429. `"status" in r` no longer tells a failure from a bot, so the routes and the tests check `"error" in r`. This is a `shared/` change, so the version moves (7 places).
+- Other options: pause the bot in all rooms (a KV write in the hot path, eventual); count events instead of attempts; automatic resume with a longer delay; keep the old secret valid for a while (a second sealed secret and a window); a `channel_bots` table with the gen checked in D1.
+- Risk: medium. The old token can still be accepted at another edge for up to about a minute (KV). The queue holds a public line for up to about 12 minutes. The `Book` alarm now runs a D1 read for each due retry. A bot with a bad URL is paused after about 8 calls and stays paused until someone acts.
+- Undo: revert the commit. `bot_q` and `bot_fail` stay in the rooms' storage, empty; paused seats stay `on_ = 0` (resume by hand).
+- Status: open

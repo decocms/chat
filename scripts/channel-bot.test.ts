@@ -64,6 +64,7 @@ test("list shows the room's bots with no secret; another room sees none", async 
       url: "https://hooks.example.com/deco",
       created_by: person,
       created_at: expect.any(Number),
+      status: "active",
     },
   ]);
   expect(JSON.stringify(l)).not.toContain(b.token!);
@@ -397,7 +398,7 @@ test("a bot may mention people: the text is stored as it came, with no zero-widt
     name: "Outro",
     url: "https://hooks.example.com/b",
   });
-  if ("status" in other) throw Error(other.error);
+  if ("error" in other) throw Error(other.error);
   await f.post(
     url,
     {
