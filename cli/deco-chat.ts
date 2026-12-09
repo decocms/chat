@@ -124,8 +124,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.122" */
-const VERSION = "1.10.122";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.123" */
+const VERSION = "1.10.123";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1830,7 +1830,6 @@ function coreArgv(
   const argv = [
     d.kind,
     ...agentArgs(d.kind, o.session, o.fresh, vars, includeOnly, codexFlags),
-    listenTask(d.kind, d.room_id),
   ];
   if (process.platform === "win32") return argv;
   const shell = process.env.SHELL || "/bin/zsh";
@@ -2355,7 +2354,6 @@ async function openAgent(
     if (p?.do === "place" && spaces) placed(d, address, folder, p, spaces);
     tended.set(address, {
       opened_at: Date.now(),
-      prompted_at: Date.now(),
       session: o.session,
       ...(d.kind === "codex" && !o.session ? { fresh: true } : {}),
     });
@@ -2800,13 +2798,17 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
     // A Codex's listener is the runner's to start (ensureCodexListener): typed words are only the fallback, when its
     // thread or its pid is not known yet.
     if (d.kind === "codex" && ensureCodexListener(d, t, e, label)) return;
-    // Free and not listening (its listen ended): ask it to listen again, at most every 3 minutes.
+    // Send the first prompt through Herdr so it is not part of the agent process command line.
+    // If listening stops, retry at most every 3 minutes.
     if (
       !d.listening &&
       coreFree(t) &&
       Date.now() - (e.prompted_at ?? 0) > 3 * 60_000
     ) {
-      hc("send", t.address, listenWords(d.kind));
+      const prompt = e.opened_at && !e.prompted_at
+        ? listenTask(d.kind, d.room_id)
+        : listenWords(d.kind);
+      hc("send", t.address, prompt);
       e.prompted_at = Date.now();
       log(
         "info",
