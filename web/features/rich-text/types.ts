@@ -74,6 +74,8 @@ export type LinkTarget =
       version?: number;
     }
   | { kind: "github"; href: string; label: string }
+  /** A mention link (`/a/:id`, `/u/:uid`) whose agent or person no one here knows: the @mention chip, opening its page. */
+  | { kind: "entity"; href: string }
   /** A room, thread or message of this app; chip = the link's text is the bare URL, so a chip takes its place. */
   | { kind: "app"; href: string; link: AppLink; chip: boolean };
 export type RichNamespace =

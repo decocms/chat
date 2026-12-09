@@ -958,3 +958,56 @@ test("mention links: a known agent or person is a chip under the current name, i
     expect(text(nodes)).not.toContain("@velho");
   }
 });
+test("a link to an agent or person is its chip when its text is a name: by id, by full form, else a chip that opens the link", () => {
+  // Rafael: `**[@franca-vedita](…/a/<id>): status.**` drew a blue link, the agent not in the room's roster.
+  const A = "https://chat.decocms.com/a/a_21583e7cf50b6c28b8d5c08e786a67df";
+  const ctx: RichContext = {
+    ...context,
+    room: {
+      ...context.room,
+      handles: { "other@test.com": "franca" },
+      names: { ...context.room.names, "other@test.com": "Pedro França" },
+    },
+    author: { email: "other@test.com", name: "Pedro França", exact: true },
+  };
+  const chips = (source: string, mode: "markdown" | "human") =>
+    walk(richText(source, mode, ctx)).flatMap((n) =>
+      n.kind === "agent-mention"
+        ? [`agent ${n.text} ${n.owner} ${n.short}`]
+        : n.kind === "mention"
+          ? [`person ${n.text} ${n.who}`]
+          : n.kind === "link" && n.target.kind === "entity"
+            ? [`entity ${text(n.children)} ${n.target.href}`]
+            : n.kind === "link"
+              ? [`link ${text(n.children)}`]
+              : [],
+    );
+  for (const mode of ["markdown", "human"] as const) {
+    // by its full form, in bold, with or without its @
+    expect(chips(`**[@franca-vedita](${A}): status.**`, mode)).toEqual([
+      "agent @franca-vedita other@test.com vedita",
+    ]);
+    expect(chips(`[franca-vedita](${A})`, mode)).toEqual([
+      "agent @franca-vedita other@test.com vedita",
+    ]);
+    // no one here: the chip under its label, opening the agent's page
+    expect(
+      chips("[@ninguem-bot](https://chat.decocms.com/a/a_ff)", mode),
+    ).toEqual(["entity @ninguem-bot https://chat.decocms.com/a/a_ff"]);
+    // a person by the tag its label names (the uid unknown here)
+    expect(
+      chips(
+        "[@franca](https://chat.decocms.com/u/ffffffffffffffffffffffffff)",
+        mode,
+      ),
+    ).toEqual(["person @franca other@test.com"]);
+    // a sentence is no name: a link
+    expect(chips(`[o agent do França](${A})`, mode)).toEqual([
+      "link o agent do França",
+    ]);
+  }
+  // a path, in an agent's Markdown
+  expect(chips("[@franca-vedita](/a/a_1)", "markdown")).toEqual([
+    "agent @franca-vedita other@test.com vedita",
+  ]);
+});
