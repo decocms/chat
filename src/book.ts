@@ -168,6 +168,7 @@ const ACK_REQUEST_MS = 10 * 60_000;
 import { type Card, cardText } from "./card";
 import { poke, pokeBatch } from "./person";
 import { channelBotId } from "../shared/channelBot";
+import { channelEvents, linkedAgents } from "./channelOut";
 import { dmTitle, isDmId, unarchiveDm } from "./dm";
 import type { LinkPeek } from "./linkTarget";
 import { dropBlock, parseBlock, reconcile, renderBlock } from "./taskblock";
@@ -3816,6 +3817,9 @@ export class Book extends DurableObject<Env> {
       }
     }
     if (privateTo) return m;
+    // The channel bots of the room that this public line is for (src/channelOut.ts). Not a DM, not for one person.
+    if (!extra.quiet && !extra.forWho && !this.isDm)
+      this.ctx.waitUntil(this.channelOut(m, extra.agentId));
     if (byPerson && !extra.quiet)
       this.ctx.waitUntil(this.answeredHere(author, thread, id));
     // A thread @vibe called its owner about moved again: the call is over, and the owner's wait leaves "Para você".
@@ -3842,6 +3846,33 @@ export class Book extends DurableObject<Env> {
         ),
       );
     return m;
+  }
+  /** The signed events of a new public line to the channel bots it is for (src/channelOut.ts). */
+  private async channelOut(m: Msg, agentId?: string) {
+    const room = this.get("book_id");
+    if (!room) return;
+    const replyAuthor = m.reply_to
+      ? (this.sql
+          .exec<{ author: string }>(
+            `SELECT author FROM messages WHERE id = ?`,
+            m.reply_to,
+          )
+          .toArray()[0]?.author ?? null)
+      : null;
+    await channelEvents(this.env, room, {
+      id: m.id,
+      thread: m.thread,
+      author: m.author,
+      kind: m.kind ?? null,
+      tag: m.tag ?? null,
+      text: flatText(m.text, this.namesNow()),
+      ts: m.ts,
+      reply_to: m.reply_to ?? null,
+      agent_id: agentId ?? null,
+      agent_name: m.agent_name ?? null,
+      linked: linkedAgents(m.text ?? "", publicOrigin(this.env)), // raw-text: stored: the links are read by id
+      reply_author: replyAuthor,
+    });
   }
   /** Sends a person's message to each Studio agent of theirs that it names (src/studioSandbox.ts). Only the author's
    *  own agents: another member's `@name` never starts a run with someone else's Studio access. */
