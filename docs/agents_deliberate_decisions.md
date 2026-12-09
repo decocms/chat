@@ -5803,3 +5803,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-09 · fix/group-no-room-doc · A group has no room document column
+
+- Agent: claude-opus-5-5
+- Context: After #1098, an open group conversation still showed the room document column (`section[data-room-document]`); a DM does not. The group kept Equipe as a button, which opens that column, and a group that `/api/me` listed after the room's layout started (a first load) opened with the room's remembered column.
+- Human decision (Thales): hide the column for groups exactly as for DMs, on a computer and on a phone, with the buttons that open it. Keep what a DM keeps (AGENTS.md rule 14). This replaces the earlier agent decision of #1098 that a group keeps Equipe.
+- Human decision (Thales): a group has no "Convidar pessoas" button either (#1102 added it to rooms and groups), the same as a DM. `RoomScene` and `RoomHeader` give it only to a room that is not a conversation (`isConversationRoom`).
+- Decision (agent):
+  - A group has a DM's panes: no Doc and no Equipe in the bar or in ⋮ (`phonePanes`, `RoomHeader`). The ⋮ items that a DM keeps (Arquivos, Apps, Decisões, Lembretes) stay, as in a DM.
+  - `concealDocument()` (room layout) closes the column when the room turns out to be a conversation after the layout started. It is not remembered, so the rooms keep your choice. `revealDocument()` does nothing in a DM or a group.
+  - The members of a group stay visible under its title on a phone and in its row in "Conversas"; the Equipe pane is not reachable in a group.
+- Other options: keep Equipe in a group and hide only the column at the start (Thales asked for exactly a DM's UI).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

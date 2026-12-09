@@ -113,8 +113,8 @@
   onDestroy(() => setFaviconBadge(false));
   // A DM's face stands for it, the same as in your DM list.
   const peer = $derived(dmPeer(header.room));
-  // A DM, or a group conversation (book.group, from /api/me): a DM's bar. A group keeps Equipe and its members'
-  // names under its title, and has no presence and no "Ligar para" (those are a DM's).
+  // A DM, or a group conversation (book.group, from /api/me): a DM's bar. A group has no Doc and no Equipe either (its room document
+  // column never opens on its own), its members' names under its title, and no presence or "Ligar para" (a DM's).
   const group = $derived(!header.room.book.dm && isGroupBook(header.room.book));
   const conversation = $derived(!!header.room.book.dm || group);
   const others = $derived(
@@ -196,7 +196,7 @@
   // Never hide the room's main actions in ⋮ (Gui #6295): Doc and Pessoas are always buttons in the bar.
   const BAR_PANES: readonly DocumentPane[] = ["doc", "people"];
   const phonePanes = $derived(
-    phoneMenuPanes(group ? "group" : !!header.room.book.dm).map((pane) => ({
+    phoneMenuPanes(conversation).map((pane) => ({
       pane,
       label: paneLabel(pane, en),
       icon: paneIcons[pane],
@@ -258,7 +258,6 @@
   // beside the chat is an item too, with its own name.
   const desktopMenu = $derived.by(() => {
     if (!tabs) return [];
-    const dm = !!header.room.book.dm;
     const panes: DocumentPane[] = [
       "doc",
       "files",
@@ -267,7 +266,7 @@
       "reminders",
       "people",
     ].filter(
-      (pane) => !(conversation && pane === "doc") && !(dm && pane === "people"),
+      (pane) => !conversation || (pane !== "doc" && pane !== "people"),
     ) as DocumentPane[];
     if (tabs.sideFileName) panes.push("view");
     const done = phoneEpic?.tasks.filter((task) => task.done).length ?? 0;
@@ -493,7 +492,7 @@
                 class="text-xs text-muted-foreground tabular-nums"
                 >{item.count}</span
               >{/if}</Button
-          >{/each}{#if oninvite && !header.room.book.dm}<IconButton
+          >{/each}{#if oninvite && !conversation}<IconButton
             label={t("Convidar pessoas")}
             tooltipSide="bottom"
             data-room-invite-button

@@ -22,8 +22,7 @@
   import { searchPlaceholder } from "../chat/roomSearch";
   import { threadTitle } from "../room-sidebar/model";
   import DocumentToolbar from "../documents/DocumentToolbar.svelte";
-  import { isConversationRoom, isGroupRoom } from "../home/model";
-  import { isDmId } from "../../../shared/dm";
+  import { isConversationRoom } from "../home/model";
   import type { SendRoomCommand } from "../../../shared/commands";
   import AgentBanners from "../agents/AgentBanners.svelte";
   import AgentTrigger from "../agents/AgentTrigger.svelte";
@@ -96,7 +95,6 @@
   const conversation = $derived(
     isConversationRoom($personal.me, captured.roomId),
   );
-  const group = untrack(() => isGroupRoom(get(personal).me, captured.roomId));
   let active = true,
     scoped: RoomScope | undefined;
   const current = () => active && services.ownsRoom(captured);
@@ -115,8 +113,6 @@
       documentHidden: untrack(() =>
         isConversationRoom(get(personal).me, captured.roomId),
       ),
-      // A group has its people (Equipe stays a button, AGENTS.md rule 14); a DM has none.
-      peopleAllowed: group,
       onDocumentClosed: () => scoped?.actions.closeDocument(),
       onPane: (pane) => {
         if (current() && get(services.state).pane !== pane)
@@ -494,6 +490,11 @@
         ? "Room layout could not initialize. Reload the page to try again."
         : "Não foi possível iniciar o layout da sala. Recarregue a página para tentar novamente.",
   };
+  // A group that /api/me listed after the layout started (a first load): its room document column closes, as a DM's
+  // is never open on its own (Thales, after #1098).
+  $effect(() => {
+    if (conversation) untrack(() => layout.concealDocument());
+  });
   $effect(() => {
     if (!conversation) return;
     dmFoot.set(dmAgents);
@@ -705,7 +706,7 @@
         onPane={(pane) => {
           if (current()) owner.actions.setPane(pane, { open: true });
         }}
-        oninvite={!isDmId($view.sidebar.room.id) &&
+        oninvite={!conversation &&
         $view.sidebar.room.members.includes($view.sidebar.room.me)
           ? (trigger) => {
               inviteTrigger = trigger;

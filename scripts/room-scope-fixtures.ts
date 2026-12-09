@@ -120,6 +120,8 @@ export async function roomScopeFixture(
       })),
     revealDocument: () =>
       state.update((before) => ({ ...before, documentVisible: true })),
+    concealDocument: () =>
+      state.update((before) => ({ ...before, documentVisible: false })),
     toggleSidebar() {},
     openSheet() {},
     closeSheet() {},

@@ -381,6 +381,42 @@ test("viewer-first deferral and exact gate cleanup cannot apply into a replaced 
   owner.dispose();
   expect(owner.read().active).toBe(false);
 });
+test("a DM or a group conversation never opens the room document column on its own; a late group closes it, not remembered (Thales, after #1098)", () => {
+  const f = fixture();
+  const hidden = createRoomLayout({
+    scopeKey: "conversation",
+    current: () => true,
+    browser: f.browser,
+    documentHidden: true,
+    onDocumentClosed() {},
+  });
+  expect(hidden.read().documentVisible).toBe(false);
+  hidden.revealDocument();
+  expect(hidden.read().documentVisible).toBe(false);
+  hidden.setPane("people");
+  expect(hidden.read().documentVisible).toBe(false);
+  hidden.dispose();
+  // A group that /api/me listed after the layout started: the room's column was open, it closes.
+  const late = createRoomLayout({
+    scopeKey: "late-group",
+    current: () => true,
+    browser: f.browser,
+    onDocumentClosed() {},
+  });
+  expect(late.read().documentVisible).toBe(true);
+  late.concealDocument();
+  expect(late.read().documentVisible).toBe(false);
+  late.dispose();
+  // Not remembered: the next room opens its column as before.
+  const next = createRoomLayout({
+    scopeKey: "next-room",
+    current: () => true,
+    browser: f.browser,
+    onDocumentClosed() {},
+  });
+  expect(next.read().documentVisible).toBe(true);
+  next.dispose();
+});
 test("production geometry stays in the sole stylesheet with no authored JS presentation", () => {
   for (const file of [
     "types.ts",
@@ -558,13 +594,5 @@ test("a phone room's panes are the desktop bar's, in its order; a DM has no doc 
     "apps",
     "decisions",
     "reminders",
-  ]);
-  // A group conversation has a DM's layout but keeps its Equipe (AGENTS.md rule 14).
-  expect([...phonePanes("group")]).toEqual([
-    "files",
-    "apps",
-    "decisions",
-    "reminders",
-    "people",
   ]);
 });
