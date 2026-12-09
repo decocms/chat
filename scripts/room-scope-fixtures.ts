@@ -47,7 +47,7 @@ function fixturePwa(): PwaService {
     offerOnSend() {},
     dismissInstall() {},
     install: async () => {},
-    notify() {},
+    notify: () => false,
     alert() {},
     beforeLogout: async () => ({ local: true, settled: true, confirmed: true }),
     dispose() {},

@@ -304,6 +304,30 @@ test("never in a done thread, never for who looks at the conversation", async ()
   expect(f.news()).toEqual([]);
 });
 
+test("in the room, in another conversation: a person's message there chimes, so it is unread for you until you open it", async () => {
+  const f = fixture();
+  const t = await f.thread("Roadmap");
+  const sent = pushes(f);
+  f.book.roomHere("room01", voce, "main", true); // you have the room open, in main
+  await f.settle();
+  await f.say(t, ana, "Atualizei o plano."); // you never took part in the thread
+  expect(f.news()).toEqual([`voce:u${t}`]);
+  expect(sent).toEqual([`voce:${t}`]); // notify skips who is in the room (no push)
+  // Another agent's line there does not chime for you (unless it answers you): no number either.
+  const u = await f.thread("Infra");
+  await f.say(u, carla, "Rodei o deploy.", { kind: "agent" });
+  expect(f.news()).toEqual([`carla:u${u}`, `voce:u${t}`]);
+  const mine = await f.say(u, voce, "Pode subir?");
+  f.book.roomHere("room01", voce, "main", true);
+  await f.settle();
+  await f.say(u, carla, "Subi.", { kind: "agent", replyTo: mine.id });
+  expect(f.news()).toContain(`voce:u${u}`);
+  // Opening the thread reads it.
+  f.book.roomHere("room01", voce, t, true);
+  await f.settle();
+  expect(f.news()).not.toContain(`voce:u${t}`);
+});
+
 test("reading the thread clears it; a heartbeat with nothing to clear writes nothing to D1", async () => {
   const f = fixture();
   const t = await f.thread("Design");

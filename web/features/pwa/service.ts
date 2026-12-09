@@ -322,14 +322,14 @@ export function createPwaService() {
       target: (handle: string) => string | null | undefined,
       /** The notification's whole title (shared/notificationTitle.ts): "Ana · Produto", "Agente · Produto", "Ana" in a DM. */
       title: (message: Message) => string,
-    ) {
+    ): boolean {
       if (
         !active ||
         leaving ||
         account !== room.me ||
         observed.has(`${room.id}:${message.id}`)
       )
-        return;
+        return false;
       observed.add(`${room.id}:${message.id}`);
       if (observed.size > 500) observed.delete(observed.values().next().value!);
       const policy = notificationPolicy(
@@ -373,6 +373,7 @@ export function createPwaService() {
             });
         }
       }
+      return policy.unread;
     },
     async beforeLogout() {
       leaving = true;

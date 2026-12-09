@@ -2,7 +2,9 @@ import type { Message, Room } from "../../../shared/room";
 import { mentionTags } from "../../../shared/refs";
 import { mentionLinks } from "../../../shared/inline";
 import type { DeviceAlerts } from "./device";
-/** When a message alerts you. `device` gates each output: the chime needs `sound`, a browser notification needs `notifications`. */
+/** When a message alerts you. `device` gates each output: the chime needs `sound`, a browser notification needs `notifications`.
+ *  `unread`: it alerts you from another conversation of the open room, whatever the device: the room makes it unread for
+ *  you too (src/book.ts unreadWaits), so its red number shows with the chime. */
 export function notificationPolicy(
   message: Pick<
     Message,
@@ -27,7 +29,7 @@ export function notificationPolicy(
       ).some((link) => link.kind === "person" && link.id === uid)) ||
     mentionTags(message.text ?? "").some((tag) => target(tag) === room.me);
   if ((message.author === room.me && !bot) || message.quiet)
-    return { chime: false, browser: false, mentioned };
+    return { chime: false, browser: false, unread: false, mentioned };
   if (
     bot &&
     message.author !== room.me &&
@@ -36,11 +38,12 @@ export function notificationPolicy(
     room.messages.find((value) => value.id === message.reply_to)?.author !==
       room.me
   )
-    return { chime: false, browser: false, mentioned };
+    return { chime: false, browser: false, unread: false, mentioned };
   const alert = hidden || message.thread !== thread || mentioned;
   return {
     chime: alert && device.sound,
     browser: alert && hidden && device.notifications,
+    unread: message.thread !== thread,
     mentioned,
   };
 }

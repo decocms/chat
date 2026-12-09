@@ -1667,7 +1667,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         ),
       );
     if (event.t === "msg") {
-      services.pwa.notify(
+      // A message from another conversation of this room that chimes is unread for you there (src/book.ts
+      // unreadWaits): its red number shows with the chime, not after /api/me.
+      const unread = services.pwa.notify(
         event.m,
         canonical,
         selected(),
@@ -1680,6 +1682,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             en: lang === "en",
           }),
       );
+      if (unread) services.personal.alerted(canonical.id, event.m.thread);
       project(
         viewport.pinned() ||
           (event.m.author === canonical.me && event.m.kind !== "agent")

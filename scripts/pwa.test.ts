@@ -351,6 +351,20 @@ test("foreground policy keeps self/quiet suppression and explicit agent relevanc
     mentioned: true,
     chime: true,
   });
+  // From another conversation of the open room: unread there (the red number), even with Sound off; the one you look
+  // at, your own message, or a line that does not alert you is not.
+  const elsewhere = { ...base, thread: "e1" };
+  expect(policy(elsewhere, false)).toMatchObject({ chime: true, unread: true });
+  expect(
+    policy(elsewhere, false, { notifications: false, sound: false }),
+  ).toMatchObject({ chime: false, unread: true });
+  expect(policy(base, false)).toMatchObject({ unread: false });
+  expect(policy({ ...elsewhere, author: room.me })).toMatchObject({
+    unread: false,
+  });
+  expect(policy({ ...elsewhere, kind: "agent" })).toMatchObject({
+    unread: false,
+  });
 });
 test("install outcomes and typed push responses reject malformed data; sent zero remains zero", async () => {
   expect(installOutcome({ outcome: "dismissed" })).toBe("dismissed");

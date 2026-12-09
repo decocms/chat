@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { get } from "svelte/store";
 import { roomScopeFixture } from "./room-scope-fixtures";
 import { settle } from "./home-fixtures";
+import { optimisticWaits } from "../web/features/waits/optimistic";
 
 test("reply waits for pending sheet navigation and then uses the intended thread draft", async () => {
   const h = await roomScopeFixture(),
@@ -437,4 +438,23 @@ test("a new thread opens before its create is answered; a refused create brings 
   expect(h.app.services.rootRoom.read().thread).toBe("other");
   expect(get(h.owner.state)?.notice).toBe("Couldn't create the thread.");
   h.dispose();
+});
+
+test("a message from another conversation that chimes draws that thread's red number at once", async () => {
+  const h = await roomScopeFixture();
+  const asked: string[] = [];
+  h.app.services.pwa.notify = (message, _room, thread) => {
+    asked.push(thread);
+    return message.thread !== thread;
+  };
+  h.app.connectionCallbacks.at(-1)!.onEvent({
+    t: "msg",
+    m: { id: 2, thread: "other", author: "ana@test.com", ts: 2, text: "oi" },
+  });
+  expect(asked).toEqual(["main"]);
+  expect(
+    get(h.app.services.personal.state).me?.counts?.[h.room.id]?.other,
+  ).toBe(1);
+  h.dispose();
+  optimisticWaits.clear(); // the app's one overlay: no guess left for the next test
 });

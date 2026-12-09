@@ -6470,6 +6470,7 @@ export class Book extends DurableObject<Env> {
       (e) => !seen.has(e) && !(e === m.author && !m.kind),
     );
     if (!allowed.length) return;
+    const byPerson = !m.kind && m.author !== "ai";
     const row = {
       topic: epic.title,
       author: m.author,
@@ -6556,8 +6557,30 @@ export class Book extends DurableObject<Env> {
       lines,
       dm: this.isDm,
     });
+    // Who has the room open in another conversation hears the chime for a person's message here, or for an agent's
+    // reply to them (web notificationPolicy): it is unread for them too, until they open it ("deveria virar bolinha
+    // sim", 2026-12-08). They are in the room, so notify sends them no push.
+    const replied =
+      !byPerson && m.reply_to
+        ? this.sql
+            .exec<{ author: string }>(
+              `SELECT author FROM messages WHERE id = ?`,
+              m.reply_to,
+            )
+            .toArray()[0]?.author
+        : undefined;
+    const here = new Set(this.online());
+    const elsewhere = allowed.filter(
+      (e) => here.has(e) && (byPerson || e === replied),
+    );
     // Written after the refs await: a read that came first wins (pingUnread only changes a row not read past m.id).
-    return this.pingUnread(to, m.thread, m.id, row, { push });
+    return this.pingUnread(
+      [...new Set([...to, ...elsewhere])],
+      m.thread,
+      m.id,
+      row,
+      { push },
+    );
   }
   /** The threads with a message this person has not seen (not theirs, not quiet, not a reminder for someone else), except `open`, the one they look at. Like the room's unread dot, an agent's line counts, even their own
    *  Claude's. A person seen here for the first time starts with none. */
