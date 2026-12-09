@@ -116,7 +116,29 @@ function mentions(text: string, context: RichContext): RichNode[] {
   if (at < text.length) out.push({ kind: "text", text: text.slice(at) });
   return out;
 }
-/** The chip of an agent link (`/a/:id`) or a person link (`/u/:uid`) whose id the room knows, else null. */
+/** A link's text when it names someone: one word of 1-64 characters, with or without its `@` (`[@franca-vedita](…)`,
+ *  `[dex](…)`), as the tag without the `@`. A sentence (`[the agent of Ana](…)`) is no name: it stays a link. */
+export function mentionLabel(label: string): string | null {
+  const trimmed = label.trim();
+  const tag = trimmed.startsWith("@") ? trimmed.slice(1) : trimmed;
+  return tag && [...tag].length <= 64 && !/[\s@]/u.test(tag) ? tag : null;
+}
+/** The person and agent an agent's full form names, `<handle>-<agent>` (shared/refs/format.ts agentFullName): the
+ *  longest member handle first (`joao-pedro-claude`), any agent name (an agent called vedita too). */
+function fullFormOf(
+  tag: string,
+  context: RichContext,
+): { email: string; agent: string } | null {
+  for (let i = tag.lastIndexOf("-"); i > 0; i = tag.lastIndexOf("-", i - 1)) {
+    const agent = tag.slice(i + 1),
+      email = mentionTarget(tag.slice(0, i), context);
+    if (agent && email && email !== "ai") return { email, agent };
+  }
+  return null;
+}
+/** A link to an agent (`/a/:id`) or a person (`/u/:uid`) whose text is a name (`mentionLabel`) is its @mention chip:
+ *  a known id under its current name; else the person or agent its label names; else a chip under the label that
+ *  opens the link (the agent's or person's page). Any other link: null. */
 function linkChip(
   href: string,
   label: string,
@@ -130,32 +152,54 @@ function linkChip(
       text: chatMoment(deviceLocale(), ms),
     };
   const chip = chipOf(href, label, context.pageUrl);
-  if (!chip) return null;
+  const tag = chip && mentionLabel(label);
+  if (!chip || !tag) return null;
+  const unknown: RichNode = {
+    kind: "link",
+    target: { kind: "entity", href },
+    namespace: HTML_NS,
+    title: href,
+    children: [{ kind: "text", text: `@${tag}` }],
+  };
+  const person = (who: string, shown: string): RichNode => ({
+    kind: "mention",
+    text: `@${context.room.handles?.[who] || shown}`,
+    who,
+    mine: who === context.room.me,
+  });
   if (chip.kind === "agent") {
     const a = context.author?.agents?.[chip.id];
-    return a
+    if (a)
+      return {
+        kind: "agent-mention",
+        text: `@${a.agent}`,
+        name: a.agent,
+        short: a.short,
+        owner: a.email,
+        ownerName: a.ownerName,
+        yours: a.email === context.room.me,
+      };
+    const full = fullFormOf(tag.toLowerCase(), context);
+    return full
       ? {
           kind: "agent-mention",
-          text: `@${a.agent}`,
-          name: a.agent,
-          short: a.short,
-          owner: a.email,
-          ownerName: a.ownerName,
-          yours: a.email === context.room.me,
+          text: `@${tag}`,
+          name: tag,
+          short: full.agent,
+          owner: full.email,
+          ownerName:
+            context.room.names?.[full.email] ??
+            context.names?.[full.email] ??
+            full.email,
+          yours: full.email === context.room.me,
         }
-      : null;
+      : unknown;
   }
   const uids = context.room.uids ?? {};
-  const who = Object.keys(uids).find((e) => uids[e] === chip.id);
-  const handle = who && context.room.handles?.[who];
-  return who && handle
-    ? {
-        kind: "mention",
-        text: `@${handle}`,
-        who,
-        mine: who === context.room.me,
-      }
-    : null;
+  const who =
+    Object.keys(uids).find((e) => uids[e] === chip.id) ??
+    mentionTarget(tag, context);
+  return who && who !== "ai" ? person(who, tag) : unknown;
 }
 /** `#e<epic id>` in a message (what start_thread returns as `link`): that thread's chip (links.ts threadChip), which
  *  opens it. An id that the room does not have stays text. `#m<message id>` (what read_room writes, and what the agent
@@ -681,7 +725,7 @@ export function projectRichSource(
       if (tag === "a") {
         const href = child.attrs.find((a) => a.name === "href")?.value;
         // An agent or person link of a known id is a chip under its current name (shared/inline/nodes.ts); the link's
-        // own label is never shown for a known id. An unknown id stays a plain link.
+        // own label is never shown for a known id. An unknown id is a chip under its label when that is a name.
         const chip =
           href !== undefined && !code
             ? linkChip(href, visibleText(contents).trim(), context)
