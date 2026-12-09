@@ -20,10 +20,22 @@ export const ZOOM_PROPERTIES = ["--zoom-x", "--zoom-y", "--zoom-s", "--zoom-w"];
  *  and below the drawn ones, the same way. Nothing else. */
 export const INBOX_WINDOW_SOURCE = "web/features/room-sidebar/windowStyle.ts";
 export const INBOX_WINDOW_PROPERTIES = ["--inbox-before", "--inbox-after"];
+/** The onboarding's tour (Rafael, the deco.chat app's tour, decocms/chat-desktop#111): this one file may place the lit
+ *  area and its card over the page the same way. Nothing else. */
+export const TOUR_SOURCE = "web/features/onboarding/tourStyle.ts";
+export const TOUR_PROPERTIES = [
+  "--tour-x",
+  "--tour-y",
+  "--tour-w",
+  "--tour-h",
+  "--tour-card-x",
+  "--tour-card-y",
+];
 const STYLE_PROPERTY_SOURCES: Record<string, string[]> = {
   [HOLO_SOURCE]: HOLO_PROPERTIES,
   [ZOOM_SOURCE]: ZOOM_PROPERTIES,
   [INBOX_WINDOW_SOURCE]: INBOX_WINDOW_PROPERTIES,
+  [TOUR_SOURCE]: TOUR_PROPERTIES,
 };
 import ts from "typescript";
 import { parse } from "svelte/compiler";
@@ -177,7 +189,7 @@ export function auditPresentation(
     // The card protocol's `props.style` is a closed semantic variant, not CSS.
     // Permit only strict comparisons with its catalog values, never mutation,
     // forwarding as inline CSS, computed access, or reading DOM style fields.
-    // `x.style.setProperty("--mx", …)` in HOLO_SOURCE (or ZOOM_SOURCE, INBOX_WINDOW_SOURCE), with a name of its list as a string literal.
+    // `x.style.setProperty("--mx", …)` in HOLO_SOURCE (or ZOOM_SOURCE, INBOX_WINDOW_SOURCE, TOUR_SOURCE), with a name of its list as a string literal.
     const holoProperty = (node: ts.PropertyAccessExpression) => {
       const call = node.parent?.parent;
       const allowed = STYLE_PROPERTY_SOURCES[file];

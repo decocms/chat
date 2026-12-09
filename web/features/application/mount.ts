@@ -3,6 +3,12 @@ import Application from "./Application.svelte";
 
 import { applicationShellVersion } from "./version";
 import { reloadForNewBuild } from "../deferred-view/staleBuild";
+import {
+  browserWarmEnv,
+  lazyChunkUrls,
+  warmLazyChunks,
+} from "../deferred-view/warmChunks";
+import { clientClock } from "../../lib/client/clock";
 export { applicationShellVersion } from "./version";
 
 /** The single Svelte root; domain views are composed inside the component. */
@@ -21,12 +27,17 @@ export function mountApplication(
     if (reloadForNewBuild()) event.preventDefault();
   };
   view?.addEventListener("vite:preloadError", onPreloadError);
+  // The lazy chunks of this build go to the HTTP cache, so a deploy while the tab is open does not need that reload.
+  const stopWarm = view
+    ? warmLazyChunks(lazyChunkUrls(doc), browserWarmEnv(view, clientClock))
+    : () => {};
   let active = true;
   return {
     destroy() {
       if (!active) return;
       active = false;
       view?.removeEventListener("vite:preloadError", onPreloadError);
+      stopWarm();
       return unmount(instance);
     },
   };

@@ -3746,6 +3746,11 @@ export class Book extends DurableObject<Env> {
     // The D1 index keeps the newest id so the agent inbox is one query, not one DO call per room, and which kind
     // spoke last (people vs agents/@vibe) for the switcher's dots. People here now have seen it.
     const byPerson = !extra.kind && author !== "ai";
+    // News to the agent's own person (books.last_news_id): its done post, or its reply to a message they typed. Your
+    // own DM ("Você") comes up on the rail's unread DMs only for these, not for every routine line of your agents.
+    const news =
+      extra.kind === "agent" &&
+      (extra.tag === "done" || (replied?.author === author && !replied.kind));
     // A message for one person (a reminder) is not the room's last line for everyone else.
     const last = extra.forWho
       ? undefined
@@ -3762,6 +3767,7 @@ export class Book extends DurableObject<Env> {
           lastId: id,
           human: byPerson ? id : undefined,
           agent: byPerson ? undefined : id,
+          news: news ? id : undefined,
           last,
           msg: {
             id,
@@ -6172,6 +6178,8 @@ export class Book extends DurableObject<Env> {
       lastId?: number;
       human?: number;
       agent?: number;
+      /** An agent line that is news to its own person (books.last_news_id). */
+      news?: number;
       last?: {
         by: string;
         text: string;
@@ -6196,7 +6204,8 @@ export class Book extends DurableObject<Env> {
          last_agent_name = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?12 ELSE last_agent_name END,
          last_agent_agent_id = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?13 ELSE last_agent_agent_id END,
          last_msg_id = max(coalesce(last_msg_id, 0), coalesce(?5, 0)),
-         last_human_id = max(coalesce(last_human_id, 0), coalesce(?6, 0)), last_agent_id = max(coalesce(last_agent_id, 0), coalesce(?7, 0)) WHERE id = ?8`,
+         last_human_id = max(coalesce(last_human_id, 0), coalesce(?6, 0)), last_agent_id = max(coalesce(last_agent_id, 0), coalesce(?7, 0)),
+         last_news_id = CASE WHEN ?14 IS NULL THEN last_news_id ELSE max(coalesce(last_news_id, 0), ?14) END WHERE id = ?8`,
     )
       .bind(
         Date.now(),
@@ -6212,6 +6221,7 @@ export class Book extends DurableObject<Env> {
         fields.last?.agent ? 1 : 0,
         fields.last?.agent ? (fields.last.name ?? null) : null,
         fields.last?.agent ? (fields.last.agentId ?? null) : null,
+        fields.news ?? null,
       )
       .run();
     // A new message brings an archived DM back to both lists (src/dm.ts); the poke below refreshes them.
@@ -8692,7 +8702,9 @@ export class Book extends DurableObject<Env> {
         email,
         thread,
         topic,
-        text.split("\n").slice(0, 2).join(" ").slice(0, 300),
+        // The opener and the input of a permission (permission.sh: up to about 530 characters), whole: the user
+        // center's card shows all of the command (AskRow). 300 cut the command of a request with a long description.
+        text.split("\n").slice(0, 2).join(" ").slice(0, 600),
         Date.now(),
         choices,
         via,

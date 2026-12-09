@@ -5,7 +5,10 @@ import {
   askLine,
   askApprove,
   askOptions,
-  approveAllAsk,
+  askDeny,
+  askRequest,
+  approveAsks,
+  bulkAsks,
   answerAsk,
 } from "../web/features/user-center/asks";
 import { sendRoomCommandOnceHttp } from "../web/app/roomReact";
@@ -83,24 +86,101 @@ test("the phone's count has one row for the waiting agents, however many", () =>
   ).toBe(before + 1);
 });
 
-test("Aprovar tudo turns it on for the account, then approves this question; a question with no Aprovar does nothing", async () => {
-  const calls: string[] = [];
-  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    calls.push(`${init?.method ?? "GET"} ${new URL(String(input), "http://x").pathname}`);
-    return new Response(JSON.stringify({ error: "nope" }), { status: 404 });
-  }) as typeof fetch;
-  const permission = wait("a7", 1, {
-    book_id: "room 1",
-    about: JSON.stringify({ options: ["Aprovar", "Negar"], multi: false }),
+const CHOICES = JSON.stringify({ options: ["Aprovar", "Negar"], multi: false });
+// The wait's text as src/book.ts askWait stores it: the question's first two lines on one line.
+const stored = (text: string) => text.split("\n").slice(0, 2).join(" ").slice(0, 600);
+
+test("a permission reads as its tool, what it does and its whole input; Negar is the hook's deny", () => {
+  const command =
+    "bun run db:migrate --env staging && bun scripts/report.ts --out reports/weekly-summary.md --format markdown --include-charts --since 2026-12-01";
+  const w = wait("a1", 1, {
+    about: CHOICES,
+    text: stored(
+      `⏸ Seu Claude pede permissão: **Bash** · Roda as migrações no banco de teste e gera o relatório da semana com os gráficos de vendas por canal e por região\n\`${command}\`\n\nSó vale a resposta da sua conta logada aqui.`,
+    ),
   });
-  // The server refused: the question is not answered.
-  expect(await approveAllAsk(permission, fetcher)).toBe(false);
-  expect(calls).toEqual(["POST /api/me/auto-approve"]);
-  const question = wait("a8", 1, {
-    about: JSON.stringify({ options: ["BLACK15", "LOJA15"], multi: false }),
+  expect(askRequest(w)).toEqual({
+    kind: "permission",
+    tool: "Bash",
+    server: "",
+    about:
+      "Roda as migrações no banco de teste e gera o relatório da semana com os gráficos de vendas por canal e por região",
+    input: { kind: "code", text: command },
+    line: command,
+    cut: false,
   });
-  expect(await approveAllAsk(question, fetcher)).toBe(false);
-  expect(calls.length).toBe(1);
+  expect(askDeny(w)).toBe("Negar");
+  expect(askDeny(wait("a2", 1, { about: JSON.stringify({ options: ["BLACK15"], multi: false }) }))).toBeUndefined();
+});
+
+test("an MCP tool shows its server apart, the verb joins the description, and fields stay fields", () => {
+  const w = wait("a1", 1, {
+    about: CHOICES,
+    text: stored(
+      "⏸ Seu Claude pede permissão: **mcp__example__create_issue** · **create** · Abre a issue\n`title: Revisar o checkout · labels: bug, checkout`",
+    ),
+  });
+  expect(askRequest(w)).toMatchObject({
+    kind: "permission",
+    tool: "create_issue",
+    server: "example",
+    about: "create · Abre a issue",
+    input: {
+      kind: "fields",
+      fields: [
+        { key: "title", value: "Revisar o checkout" },
+        { key: "labels", value: "bug, checkout" },
+      ],
+    },
+    cut: false,
+  });
+  // No input: nothing to open.
+  expect(askRequest(wait("a2", 1, { text: "⏸ Seu Claude pede permissão: **ExitWorktree** `{}`" }))).toMatchObject({
+    tool: "ExitWorktree",
+    about: "",
+    input: { kind: "none" },
+  });
+});
+
+test("an input cut by the stored text (older rows: 300 characters) says so; a plan and a question are not permissions", () => {
+  const long = "x".repeat(400);
+  const old = wait("a1", 1, {
+    text: `⏸ Seu Claude pede permissão: **Bash** · Faz algo \`${long}\``.slice(0, 300),
+  });
+  const read = askRequest(old);
+  expect(read).toMatchObject({ kind: "permission", tool: "Bash", about: "Faz algo", cut: true });
+  expect(read.kind === "permission" && read.line.startsWith("xxx")).toBe(true);
+  expect(askRequest(wait("a2", 1, { text: "⏸ Seu Claude quer seguir com este plano: " }))).toEqual({ kind: "plan" });
+  expect(askRequest(wait("a3", 1, { text: "❓ Seu Claude pergunta · **Código** Qual vai ser o código do cupom?" }))).toEqual({
+    kind: "question",
+    text: "Código Qual vai ser o código do cupom?",
+  });
+});
+
+test("Aprovar os N pedidos takes only permissions, and answers each with its Aprovar over the content API", async () => {
+  const permission = (ref: string, ts: number, book = "room01") =>
+    wait(ref, ts, { book_id: book, about: CHOICES, text: "⏸ Seu Claude pede permissão: **Read** `docs/a.md`" });
+  const plan = wait("a5", 5, { about: CHOICES, text: "⏸ Seu Claude quer seguir com este plano: " });
+  const question = wait("a6", 6, { about: JSON.stringify({ options: ["BLACK15", "LOJA15"], multi: false }) });
+  const list = bulkAsks([permission("a3", 3), plan, question, permission("a4", 4, "room02")]);
+  expect(list.map((w) => w.ref)).toEqual(["a3", "a4"]);
+  const sent: { room: string; text?: string; reply_to?: number }[] = [];
+  const fetcher = async (_url: string, init?: RequestInit) => {
+    const [call] = JSON.parse(String(init?.body)) as {
+      id: number;
+      params: { room: string; command: { text?: string; reply_to?: number } };
+    }[];
+    sent.push({ room: call!.params.room, ...call!.params.command });
+    // The second room refuses: its ref comes back.
+    if (call!.params.room === "room02")
+      return new Response(JSON.stringify([{ jsonrpc: "2.0", id: call!.id, error: { code: -32000, message: "no" } }]));
+    return new Response(JSON.stringify([{ jsonrpc: "2.0", id: call!.id, result: { events: [] } }]));
+  };
+  expect(await approveAsks(list, fetcher)).toEqual(["a4"]);
+  expect(sent).toMatchObject([
+    { room: "room01", text: "Aprovar", reply_to: 3 },
+    { room: "room02", text: "Aprovar", reply_to: 4 },
+  ]);
 });
 
 test("a question that Aprovar tudo approved on the server reads as auto; one closed in the terminal does not", () => {

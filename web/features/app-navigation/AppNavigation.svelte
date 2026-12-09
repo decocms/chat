@@ -45,6 +45,12 @@
     roomRailTint,
   } from "../home/model";
   import { homeText, type HomeLanguage } from "../home/copy";
+  import { createApplicationCopy } from "../application/copy";
+  import { tour } from "../onboarding/tour";
+  import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
+  import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
+  import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
+  import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
   import { needsYouHere } from "../waits/model";
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
@@ -81,6 +87,7 @@
     mutations = $derived(controller.rooms.state),
     search = $derived(controller.search.state),
     company = $derived(controller.company);
+  const appText = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
   const text = (
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
@@ -344,7 +351,7 @@
   <!-- Desktop: the logo sits in a band as tall as a room's header, so the divider below it meets the header's line. -->
   <!-- The cube opens the Caixa de entrada (the desktop's Home) and carries what waits on you (Gimenes #3967); it turns while an agent works. -->
   <span class="max-md:hidden md:flex md:h-[51px] md:shrink-0 md:items-center"
-    ><span class="relative flex"
+    ><span class="relative flex" data-tour="inbox"
       ><RailButton
         bind:ref={homeButton}
         label={working
@@ -410,6 +417,7 @@
     class="flex min-h-0 min-w-0 flex-1 flex-row items-center self-stretch overflow-x-auto max-md:hidden px-1 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:-mx-2 md:flex-col md:overflow-x-hidden md:overflow-y-auto md:px-2"
     role="list"
     aria-label={text("home")}
+    data-tour="rooms"
     bind:this={railList}
   >
     <SortableList ids={railIds} onmove={() => {}} manual={drag}>
@@ -506,20 +514,44 @@
       icon="search-md"
       label={text("search")}
       hint={searchShortcut}
+      data-tour="search"
       onclick={(event) => {
         if (event.currentTarget.isConnected)
           controller.openSearch(event.currentTarget);
       }}
     />
-    <!-- The guide is a room of your own (src/guide.ts): /guide makes or updates it and opens it. -->
-    <RailButton
-      icon="book-open-01"
-      label={text("guide")}
-      onclick={() => window.location.assign("/guide")}
-    />
+    <!-- The guide is a room of your own (src/guide.ts): /guide makes or updates it and opens it. Its menu also
+      shows the onboarding's tour again, as the deco.chat app's 📖 menu does. -->
+    <DropdownMenu>
+      <DropdownMenuTrigger>
+        {#snippet child({ props })}<RailButton
+            {...props}
+            icon="book-open-01"
+            label={text("guide")}
+            data-tour="guide"
+          />{/snippet}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        side="right"
+        align="end"
+        sideOffset={8}
+        data-guide-menu
+        class={cn(studioType, "w-48")}
+      >
+        <DropdownMenuItem onSelect={() => window.location.assign("/guide")}
+          ><Icon icon="book-open-01" />{appText(
+            "Abrir o guia",
+          )}</DropdownMenuItem
+        >
+        <DropdownMenuItem onSelect={() => tour.start()}
+          ><Icon icon="play" />{appText("Ver o tour")}</DropdownMenuItem
+        >
+      </DropdownMenuContent>
+    </DropdownMenu>
     <RailButton
       icon="plus"
       label={text("new")}
+      data-tour="new"
       onclick={(event) => {
         if (event.currentTarget.isConnected)
           controller.openCreate(event.currentTarget);

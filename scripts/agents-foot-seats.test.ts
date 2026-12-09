@@ -26,7 +26,7 @@ function world() {
     `CREATE TABLE agent_reads (agent TEXT, book_id TEXT, seen_at INTEGER)`,
     `CREATE TABLE members (book_id TEXT, email TEXT, claude_on INTEGER, archived_at INTEGER)`,
     `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
-    `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, kinds TEXT, seen_at INTEGER, created_at INTEGER, runner_acks INTEGER, runner_v TEXT)`,
+    `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, kinds TEXT, seen_at INTEGER, created_at INTEGER, runner_acks INTEGER, runner_v TEXT, usage TEXT)`,
     `CREATE TABLE sandboxes (id TEXT PRIMARY KEY, email TEXT, book_id TEXT, name TEXT, state TEXT, run_s INTEGER, rate REAL, disk_rate REAL, checked_at INTEGER, created_at INTEGER)`,
     AGENT_LISTEN_SCHEMA,
     ...ROOM_AGENTS_SCHEMA,
@@ -35,7 +35,7 @@ function world() {
   entityColumns(sqlite);
   sqlite.run(`INSERT INTO books VALUES (?, 'Room')`, [ROOM]);
   sqlite.run(`INSERT INTO members (book_id, email) VALUES (?, ?)`, [ROOM, ME]);
-  sqlite.run(`INSERT INTO machines VALUES (?, ?, 'mac', 'herdr', NULL, ?, 1, NULL, '1.10.10')`, [
+  sqlite.run(`INSERT INTO machines VALUES (?, ?, 'mac', 'herdr', NULL, ?, 1, NULL, '1.10.10', NULL)`, [
     MAC,
     ME,
     NOW,
@@ -94,6 +94,21 @@ test("an agent is one row in the room's agents, and a second seat of it in the r
   expect(() =>
     sqlite.run(`INSERT INTO room_agents (id, email, book_id, agent_id, name) VALUES ('x', ?, ?, ?, 'bugmac-2')`, [ME, ROOM, AGENT]),
   ).toThrow();
+});
+
+test("each agent of yours carries its kind's plan usage from its machine's last runner report", async () => {
+  const { sqlite, app } = world();
+  const none = AgentsResult.parse(await (await app.request(`/api/books/${ROOM}/agents`)).json());
+  expect(none.mine?.[0]?.usage).toBeUndefined();
+  const claude = { five_hour: { pct: 42, resets_at: 1_800_000_000 }, seven_day: { pct: 7, resets_at: 1_800_500_000 }, at: NOW };
+  sqlite.run(`UPDATE machines SET usage = ?`, [JSON.stringify({ claude, codex: { seven_day: { pct: 9, resets_at: 1 }, at: NOW } })]);
+  const data = AgentsResult.parse(await (await app.request(`/api/books/${ROOM}/agents`)).json());
+  expect(data.mine?.[0]?.usage).toEqual(claude);
+  // A broken row is no usage, not an error.
+  sqlite.run(`UPDATE machines SET usage = '{x'`);
+  const broken = await app.request(`/api/books/${ROOM}/agents`);
+  expect(broken.status).toBe(200);
+  expect(AgentsResult.parse(await broken.json()).mine?.[0]?.usage).toBeUndefined();
 });
 
 test("listening is the seat's own live session: another process of the agent does not make it listen", async () => {

@@ -13,7 +13,7 @@ import { ROOM_AGENTS_SCHEMA, seatOf } from "../src/roomAgents";
 import { seatSwitch } from "../src/seatSwitch";
 import { settleSwitches } from "../src/switchSettle";
 import { applyLiveSessions, markMachineDown } from "../src/agentPresence";
-import { STAGE_WAIT } from "../shared/agentStage";
+import { BOOT_HOLD, STAGE_WAIT } from "../shared/agentStage";
 import { entityColumns } from "./agentEntityFixture";
 
 mock.module("cloudflare:workers", () => ({ DurableObject: class {}, WorkerEntrypoint: class {}, env: {} }));
@@ -67,7 +67,7 @@ function world() {
     `CREATE TABLE members (book_id TEXT, email TEXT, claude_on INTEGER, archived_at INTEGER, PRIMARY KEY (book_id, email))`,
     // The names the collision checks read (src/refsNames.ts): members and their @handle.
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
-    `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, kinds TEXT, seen_at INTEGER, created_at INTEGER, runner_acks INTEGER, runner_v TEXT)`,
+    `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, kinds TEXT, seen_at INTEGER, created_at INTEGER, runner_acks INTEGER, runner_v TEXT, usage TEXT)`,
     `CREATE TABLE router_log (book_id TEXT, msg_id INTEGER, email TEXT, decision TEXT, to_ids TEXT, PRIMARY KEY (book_id, msg_id, email))`,
     ...ROOM_AGENTS_SCHEMA,
   ])
@@ -284,6 +284,29 @@ test("the runner's report: acked and started for the current launch only; an old
   expect(await applyRunnerReport(w.db as never, ME, PC, now)).toBe(false);
 });
 
+test("the runner's report: the machine's subscription usage is parsed, kept, and kept when a report has none", async () => {
+  const w = world();
+  const usage = () => (w.sqlite.query(`SELECT usage FROM machines WHERE id = ?`).get(MAC) as { usage: string | null }).usage;
+  const sent = parseReport({
+    v: "1.10.10",
+    agents: [],
+    usage: {
+      claude: { five_hour: { pct: 41.6, resets_at: 1_800_000_000 }, seven_day: { pct: 140, resets_at: "x" }, at: 1_700_000_000_000 },
+      codex: { seven_day: { pct: "8" }, at: 1_700_000_000_000 },
+      other: { five_hour: { pct: 1, resets_at: 1 }, at: 1 },
+    },
+  })!;
+  // Percents are clamped and rounded, a bad reset is 0, an entry without a window and an unknown client are dropped.
+  expect(sent.usage).toEqual({ claude: { five_hour: { pct: 42, resets_at: 1_800_000_000 }, seven_day: { pct: 100, resets_at: 0 }, at: 1_700_000_000_000 } });
+  await applyRunnerReport(w.db as never, ME, MAC, sent);
+  expect(JSON.parse(usage()!)).toEqual(sent.usage!);
+  await applyRunnerReport(w.db as never, ME, MAC, parseReport({ v: "1.10.10", agents: [] })!);
+  expect(JSON.parse(usage()!)).toEqual(sent.usage!);
+  // Another person's report does not write this machine.
+  await applyRunnerReport(w.db as never, OTHER, MAC, parseReport({ v: "1.10.10", agents: [], usage: { codex: { five_hour: { pct: 1, resets_at: 1 }, at: 2 } } })!);
+  expect(JSON.parse(usage()!)).toEqual(sent.usage!);
+});
+
 test("the runner's report: asking (a menu waits in the room) moves the start, running does not", async () => {
   const w = world();
   const a = await add(w);
@@ -300,6 +323,28 @@ test("the runner's report: asking (a menu waits in the room) moves the start, ru
   expect(started()).toBe(t0 + 110_000);
   // An unknown state (a newer runner on an older server, or the reverse) is dropped, not taken as another.
   expect(parseReport({ v: "1.10.24", agents: [{ agent_id: a.id, epoch: d.epoch, state: "dancing" }] })!.agents).toEqual([]);
+});
+
+test("the runner's report: booting (a new Codex runs, no listener yet) moves the start, for BOOT_HOLD from the switch", async () => {
+  const w = world();
+  const a = await add(w);
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, false);
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, true);
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  const sw = (w.sqlite.query(`SELECT switched_at FROM room_agents WHERE agent_id = ?`).get(a.id) as { switched_at: number }).switched_at;
+  const started = () => (w.sqlite.query(`SELECT started_at FROM room_agents WHERE agent_id = ?`).get(a.id) as { started_at: number }).started_at;
+  const report = (state: string) => parseReport({ v: "1.10.108", agents: [{ agent_id: a.id, epoch: d.epoch, state, terminal: "t1" }] })!;
+  await applyRunnerReport(w.db as never, ME, MAC, report("opening"), sw + 1_000);
+  await applyRunnerReport(w.db as never, ME, MAC, report("booting"), sw + STAGE_WAIT.starting);
+  expect(started()).toBe(sw + STAGE_WAIT.starting);
+  // Not settled while it boots: past STAGE_WAIT.starting from the launch, inside it from the last booting report.
+  online(w, sw + STAGE_WAIT.starting + 60_000);
+  expect(await settle(w, sw + STAGE_WAIT.starting + 60_000)).toBe(0);
+  // Past BOOT_HOLD from the switch, booting moves nothing, and the switch fails as before.
+  await applyRunnerReport(w.db as never, ME, MAC, report("booting"), sw + BOOT_HOLD + 1);
+  expect(started()).toBe(sw + STAGE_WAIT.starting);
+  online(w, sw + BOOT_HOLD + 1);
+  expect(await settle(w, sw + BOOT_HOLD + 1)).toBe(1);
 });
 
 test("delete (the trash): the removed agent is in its machine's kill list until its runner reports it killed", async () => {

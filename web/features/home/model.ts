@@ -151,9 +151,11 @@ export function roomLabel(
   const dm = dmEntry(me, roomId);
   return dm ? (dm.self ? homeText(lang, "you") : dm.name) : title;
 }
-/** The DMs someone wrote in that you haven't read (not "Você", not the open one), newest first, each with about how
- *  many messages are new (message ids are per room, so the gap counts them): the rail shows them under Home. A DM
- *  the counts have as unread for you shows too: an alert draws it with the chime, before /api/me has the message. */
+/** The DMs someone wrote in that you haven't read (not the open one), newest first, each with about how many messages
+ *  are new (message ids are per room, so the gap counts them): the rail shows them under Home. A DM the counts have as
+ *  unread for you shows too: an alert draws it with the chime, before /api/me has the message. Your own DM ("Você")
+ *  shows only for news from your agents (a done post, or a reply to your message: books.last_news_id), not for every
+ *  routine line of theirs. */
 export function unreadDms(
   me: MeResult | null,
   seen: Readonly<Record<string, number>>,
@@ -162,19 +164,25 @@ export function unreadDms(
   const dms = dmEntries(me);
   if (!dms) return [];
   const counts = countsOf(me);
-  return dms.talked
-    .filter(
+  const readTo = (entry: DmEntry) =>
+    Math.max(entry.room.read_id, seen[entry.room.id] ?? 0);
+  const self =
+    (dms.self.room.last_news_id ?? 0) > readTo(dms.self) ? [dms.self] : [];
+  return [
+    ...self,
+    ...dms.talked.filter(
       (entry) =>
-        entry.room.id !== current &&
-        (unread(entry.room, seen[entry.room.id] ?? 0) ||
-          roomNeedsYou(counts, entry.room.id) > 0),
-    )
+        unread(entry.room, seen[entry.room.id] ?? 0) ||
+        roomNeedsYou(counts, entry.room.id) > 0,
+    ),
+  ]
+    .filter((entry) => entry.room.id !== current)
     .map((entry) => ({
       ...entry,
       count: Math.max(
         1,
         Math.max(entry.room.last_human_id, entry.room.last_agent_id) -
-          Math.max(entry.room.read_id, seen[entry.room.id] ?? 0),
+          readTo(entry),
       ),
     }))
     .sort((a, b) => (b.room.updated_at ?? 0) - (a.room.updated_at ?? 0));
