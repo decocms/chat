@@ -847,6 +847,68 @@ test("the main thread's top bar has the room's star, link and webhooks in place 
     h.target.querySelector("[data-sidebar-header] [data-main-actions]"),
   ).toBe(null);
 });
+test("the main thread's menu on the room's name has the room's star, link and webhooks, in the order and icons of its buttons (Gimenes 10114)", async () => {
+  const favorites: [string, boolean][] = [];
+  const h = await actualRoomShell({
+    favorite: async (id, on) => {
+      favorites.push([id, on]);
+      return { ok: true };
+    },
+  });
+  h.publish(h.canonical);
+  await flush();
+  const name = h.target.querySelector<HTMLElement>("[data-room-home]")!;
+  const open = async () => {
+    name.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 20,
+        clientY: 20,
+      }),
+    );
+    await flush();
+    await waitForView(document, '[data-thread-menu="main"]');
+    return [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-thread-menu="main"] [role="menuitem"]',
+      ),
+    ];
+  };
+  const icon = (item: HTMLElement) =>
+    item.querySelector("use")?.getAttribute("href")?.split("#")[1];
+  let items = await open();
+  expect(items.map((item) => item.textContent?.trim())).toEqual([
+    h.services.t("Favoritar sala"),
+    h.services.t("Copiar link da sala"),
+    h.services.t("Webhooks"),
+  ]);
+  expect(items.map(icon)).toEqual(["star-01", "link-01", "zap"]);
+  // The same order and icons as the room's buttons.
+  const buttons = [
+    ...h.target.querySelectorAll<HTMLElement>(
+      "[data-room-bar] [data-main-actions] button",
+    ),
+  ];
+  expect(buttons.map(icon)).toEqual(["star-01", "link-01", "zap"]);
+  // The bar's star action: the room in your Favoritos, and the item says so next time.
+  items[0]!.click();
+  await flush();
+  expect(favorites).toEqual([["aaaaaa", true]]);
+  await waitForView(
+    h.target,
+    '[data-room-bar] [data-favorite-star="aaaaaa"][aria-pressed="true"]',
+  );
+  items = await open();
+  expect(items[0]!.textContent?.trim()).toBe(
+    h.services.t("Tirar dos favoritos"),
+  );
+  expect(items[0]!.getAttribute("data-thread-menu-favorite")).toBe("off");
+  document.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
+  await flush();
+});
 test("real RoomShell revokes connected outgoing Composer controls before a removed frame reaches the DOM", async () => {
   const h = await actualRoomShell();
   h.publish(h.canonical);
