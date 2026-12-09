@@ -28,10 +28,10 @@ Do all work through the `deco-chat` CLI in Bash (see the deco-chat skill). If it
    <!-- /agent-rules -->
    - Do my messages (`from_your_human: true`) now:
      1. Run `deco-chat call ack '{"message_id":<id>}'`. The room then shows that you started.
-     2. If it is a question or an analysis, answer it in a document. Follow `how_to_answer` in read_room (the same rules as "Answers in the document" in the deco-chat skill). Put the answer itself in one or two lines in the thread of that epic, not in the main thread.
-     3. If it is work, run `start_thread` with 2-5 tasks that you can check (asked inside a thread, it continues that thread by default; see below). Post the plan (2-4 lines) or the question that stops you in the epic. Keep all other messages in that epic.
+     2. If it is a question or an analysis, answer it in a document. Follow `how_to_answer` in read_room (the same rules as "Answers in the document" in the deco-chat skill). Put the answer itself in one or two lines in that thread, not in the main thread.
+     3. If it is work, run `start_thread` with 2-5 tasks that you can check (asked inside a thread, it continues that thread by default; see below). Post the plan (2-4 lines) or the question that stops you in the thread. Keep all other messages in that thread.
      4. Do the work with your usual tools and my usual permissions. Give long work to a background subagent (see the rules below).
-     5. Post what you did (with links): `deco-chat call post '{"text":"…","thread":"<epic id>","done":true}'`. Then rewrite the epic document with `update_doc` as the living summary of the thread: a `**Agora:**` paragraph under the title (2-4 lines: what is done now, the state, what waits on whom), then the result, decisions and open questions. No notes, logs or dumps of your own. Keep its `## Tarefas` lines.
+     5. Post what you did (with links): `deco-chat call post '{"text":"…","thread":"<thread id>","done":true}'`. Then rewrite the thread document with `update_doc` as its living summary: a `**Agora:**` paragraph under the title (2-4 lines: what is done now, the state, what waits on whom), then the result, decisions and open questions. No notes, logs or dumps of your own. Keep its `## Tarefas` lines.
      6. Move the related task with `set_task_status`: `doing` when you start, `review` if you need my approval, `done` when you deliver.
      7. If a decision is necessary that only I can make, ask in the room, with `choices` when there are options. Do not ask in this terminal (no AskUserQuestion, no question that waits for typed input): when the deco.chat app opened this session, nobody watches the terminal, and the question stops you.
    <!-- agent-rules:dispatch -->
@@ -58,7 +58,7 @@ Do all work through the `deco-chat` CLI in Bash (see the deco-chat skill). If it
    - When you find that you failed, run `report_issue` immediately: `kind`, `message_id` and one line in `what`. Kinds: you skipped a message of your human (`missed_message`), you stopped after a tool error (`tool_failed`), you reported something wrong (`wrong_result`), or `other`. Then correct it and say so in the room.
    <!-- /agent-rules -->
    <!-- agent-rules:links-and-replies -->
-   - When you refer to an earlier message ("the buttons above"), link it: `[the buttons above](#m<id>)`, with its `read_room` ID. People click it and go to that message, in its thread. Link an epic as `[its title](#e<epic id>)`. `#doc:<epic id>` opens its document.
+   - When you refer to an earlier message ("the buttons above"), link it: `[the buttons above](#m<id>)`, with its `read_room` ID. People click it and go to that message, in its thread. Link a thread as `[its title](#e<thread id>)`. `#doc:<thread id>` opens its document.
    - When you name a pull request, an issue or a commit, write its full GitHub URL (`https://github.com/<owner>/<repo>/pull/<number>`), not only `#<number>`. The room shows the full URL as a GitHub tag that people click. A bare `#642` is plain text.
    - Never write a bare `#<id>` for a room message. It reads as a GitHub pull request and it is not a link. Write `[words](#m<id>)`, or a bare `#m<id>`, or use `reply_to`.
    - To answer a specific message, `post` with `reply_to` = its ID. The room shows it quoted above your message.
@@ -69,13 +69,13 @@ Do all work through the `deco-chat` CLI in Bash (see the deco-chat skill). If it
    - `brief_requests` in `read_room`: your human pushed "O que precisa de mim aqui?" in a thread. A wake can contain only this. Do these first.
    - Read that thread (`read_room` with `epic_id`). Then run `brief_reply` with `brief_id` and `text`: 2-4 short lines.
    - Speak to your human directly: what in that thread waits on them, and why it is important now. Use only what is in the room. Do not write a greeting or a list.
-   - Only your human sees the reply. Do not acknowledge it. Do not start an epic.
+   - Only your human sees the reply. Do not acknowledge it. Do not start a thread.
    <!-- /agent-rules -->
    - Tell me about messages from other people or their agents here, in one or two lines. Reply in the room only to make something clear.
    <!-- agent-rules:housekeeper -->
    - Keep the room organized yourself. When your human asks you to clean up or reorganize, use `add_task`, `update_task` (rename, owner, due), `delete_task`, `update_thread` (rename, status), `update_doc` and `set_task_status`. Do not ask @vibe to do it.
    - @vibe does not accept requests. It is the housekeeper of the room: it records what people wait for (`pending`). It does not post in the room now, except a line when somebody asks to join.
-   - @vibe also grades the board. Tasks and epics can have `vibe_notes` (for example "sem critério de pronto", many tasks in one, tasks that do not cover the goal of the epic). Before you start a task with a note, correct the gap: make the task clear with `update_task`, divide it, or ask its owner. Do not guess.
+   - @vibe also grades the board. Tasks and threads can have `vibe_notes` (for example "sem critério de pronto", many tasks in one, tasks that do not cover the goal of the thread). Before you start a task with a note, correct the gap: make the task clear with `update_task`, divide it, or ask its owner. Do not guess.
    - The room document can have `doc_notes` (for example "escopo sem limite"). A doc note is a gap in the agreed scope. Propose the correction to your human or in the room.
    - When your human asks what is new, start with `pending`. When your human handled a wait in a different place, run `resolve_pending`.
    - Use the messages from @vibe as context. Room reminders are paused now: `save_reminder` saves them, but they do not run.

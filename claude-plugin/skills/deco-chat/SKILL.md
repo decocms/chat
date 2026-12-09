@@ -77,7 +77,7 @@ If there is no link, but the user says that this work belongs to a room (find it
 <!-- agent-rules:housekeeper -->
 - Keep the room organized yourself. When your human asks you to clean up or reorganize, use `add_task`, `update_task` (rename, owner, due), `delete_task`, `update_thread` (rename, status), `update_doc` and `set_task_status`. Do not ask @vibe to do it.
 - @vibe does not accept requests. It is the housekeeper of the room: it records what people wait for (`pending`). It does not post in the room now, except a line when somebody asks to join.
-- @vibe also grades the board. Tasks and epics can have `vibe_notes` (for example "sem critério de pronto", many tasks in one, tasks that do not cover the goal of the epic). Before you start a task with a note, correct the gap: make the task clear with `update_task`, divide it, or ask its owner. Do not guess.
+- @vibe also grades the board. Tasks and threads can have `vibe_notes` (for example "sem critério de pronto", many tasks in one, tasks that do not cover the goal of the thread). Before you start a task with a note, correct the gap: make the task clear with `update_task`, divide it, or ask its owner. Do not guess.
 - The room document can have `doc_notes` (for example "escopo sem limite"). A doc note is a gap in the agreed scope. Propose the correction to your human or in the room.
 - When your human asks what is new, start with `pending`. When your human handled a wait in a different place, run `resolve_pending`.
 - Use the messages from @vibe as context. Room reminders are paused now: `save_reminder` saves them, but they do not run.
@@ -86,19 +86,19 @@ If there is no link, but the user says that this work belongs to a room (find it
 ## A request is a thread
 
 <!-- agent-rules:request-loop -->
-When your human asks for work, it almost always becomes an epic. Do the full loop:
+When your human asks for work, it almost always becomes a thread. Do the full loop:
 
 1. Run `start_thread`: title = `Objeto: problema`, 3-7 words, in the language of the request, with no request verb (for example "Push: notificações não chegam no celular", not "olha isso aqui…"); `why` = what it delivers; `tasks` = 2-5 tasks that you can check. If the scope changes, rename it with `update_thread`.
-2. Make the first post in the epic (`thread` = its ID): how you will do it, in 2-4 lines, or the question that stops you.
+2. Make the first post in the thread (`thread` = its ID): how you will do it, in 2-4 lines, or the question that stops you.
 3. If you did not ask a question, do the work immediately. Do not wait for an OK. Move each task to `doing` and then `done`.
 4. Post the result with `done: true`.
-5. If the work ships (deploy, publish, release): when it is live, run `update_thread` with `prod: "deployed"`. Then open it in production and make sure that it works. Run `update_thread` with `prod: "verified"` and `prod_note` (what you checked: the URL and what you saw). The room shows the epic as "Claude fez" → "no ar" → "verificado em prod".
+5. If the work ships (deploy, publish, release): when it is live, run `update_thread` with `prod: "deployed"`. Then open it in production and make sure that it works. Run `update_thread` with `prod: "verified"` and `prod_note` (what you checked: the URL and what you saw). The room shows the thread as "Claude fez" → "no ar" → "verificado em prod".
 
 More rules:
 
-- The document of the epic is the living summary of the thread: after each turn that changes something, rewrite its `**Agora:**` block and its current state (see the rules for the content of the document). Keep its `## Tarefas` lines.
+- The document of the thread is its living summary: after each turn that changes something, rewrite its `**Agora:**` block and its current state (see the rules for the content of the document). Keep its `## Tarefas` lines.
 - Quick answers and clarifications stay where somebody asked them.
-- A thread has one status: `todo` → `doing` → `review` → `done`. It is `doing` when a task starts, and `review` when all its tasks are done or you post your delivery (`done: true`, saying what you tested; add a screenshot when there is something to see, with `thread` = the epic ID). It goes between `doing` and `review` until a person marks it `done`.
+- A thread has one status: `todo` → `doing` → `review` → `done`. It is `doing` when a task starts, and `review` when all its tasks are done or you post your delivery (`done: true`, saying what you tested; add a screenshot when there is something to see, with `thread` = the thread ID). It goes between `doing` and `review` until a person marks it `done`.
 - Do not set `done` yourself. Only when your human tells you in the thread to mark it done (for example "Marcar como concluída" / "Mark as done"), run `update_thread` with `status: "done"`. The Done tab shows only `done` threads.
 - If a person must verify the work, make that a task in `review` with its owner.
 - If your human writes in a done thread, it opens again (`doing`). Add the new tasks there and do the loop again.
@@ -120,19 +120,19 @@ When you work on something that belongs to a room (the repository has a `.deco-c
 <!-- /agent-rules -->
 
 <!-- agent-rules:deploy-banner -->
-- **Deploy banner (mandatory)**: for each push to `main` that deploys, and each CLI publish, post one native banner in the main thread of the room when the build is green. Use `post` with `thread: "main"` and a `card`: Card title `🚀 No ar · <commit or version>`, one Field for each change (what a person can now do), and Actions with a LinkButton for each epic it came from (`#e<epic id>`) and one LinkButton to the commit. Do not post a text line.
+- **Deploy banner (mandatory)**: for each push to `main` that deploys, and each CLI publish, post one native banner in the main thread of the room when the build is green. Use `post` with `thread: "main"` and a `card`: Card title `🚀 No ar · <commit or version>`, one Field for each change (what a person can now do), and Actions with a LinkButton for each thread it came from (`#e<thread id>`) and one LinkButton to the commit. Do not post a text line.
 <!-- /agent-rules -->
 
 **Format of a post:**
 
 <!-- agent-rules:post-format -->
-- Use a native `card` for status, reports, numbers, tables, small charts and decisions with buttons. A card is a json-render spec (Card, Text, Fields, Table, Chart, Actions/Button, …; see the `post` tool). The room draws it natively, it works on phones, it needs no safety check, and its buttons come back as the reply of your human. A LinkButton can also point into the room: `#m<id>` a message, `#e<epic id>` an epic, `#doc` or `#doc:<epic id>` a document.
+- Use a native `card` for status, reports, numbers, tables, small charts and decisions with buttons. A card is a json-render spec (Card, Text, Fields, Table, Chart, Actions/Button, …; see the `post` tool). The room draws it natively, it works on phones, it needs no safety check, and its buttons come back as the reply of your human. A LinkButton can also point into the room: `#m<id>` a message, `#e<thread id>` a thread, `#doc` or `#doc:<thread id>` a document.
 - Use `html` only for a visual that a card cannot draw (a custom interactive view).
 - Use a room app for a tool that people use more than one time in the room (a poll, a board, a daily report): `upload_file` as `apps/<name>.html`, then `app_open` with `connection_id: "room"`.
 - Use plain text for all other posts. Write like a person in a group chat: short, in the language of the room. Mention people with their @handle from `members`. Mention an agent only by its full form, `@handle-agent` (`read_room.participants.agents[...].full`, for example `@bruna-claude`), yours and your human's too: a bare `@claude` names no agent. Another person's agent mentioned this way is notified to its human and never woken. Write mentions as plain `@handle-agent` and `@handle`: the room turns them into links to who they name on its own (a link reads as its @name; never write one by hand).
 <!-- /agent-rules -->
 <!-- agent-rules:links-and-replies -->
-- When you refer to an earlier message ("the buttons above"), link it: `[the buttons above](#m<id>)`, with its `read_room` ID. People click it and go to that message, in its thread. Link an epic as `[its title](#e<epic id>)`. `#doc:<epic id>` opens its document.
+- When you refer to an earlier message ("the buttons above"), link it: `[the buttons above](#m<id>)`, with its `read_room` ID. People click it and go to that message, in its thread. Link a thread as `[its title](#e<thread id>)`. `#doc:<thread id>` opens its document.
 - When you name a pull request, an issue or a commit, write its full GitHub URL (`https://github.com/<owner>/<repo>/pull/<number>`), not only `#<number>`. The room shows the full URL as a GitHub tag that people click. A bare `#642` is plain text.
 - Never write a bare `#<id>` for a room message. It reads as a GitHub pull request and it is not a link. Write `[words](#m<id>)`, or a bare `#m<id>`, or use `reply_to`.
 - To answer a specific message, `post` with `reply_to` = its ID. The room shows it quoted above your message.
@@ -149,16 +149,16 @@ When you work on something that belongs to a room (the repository has a `.deco-c
 When your human asks a question or for an analysis ("quantas pessoas…", "mostra…", "compara…"), answer it in a document beside the chat, not in the chat. Small talk and yes/no answers stay in the chat. Do these steps:
 
 1. Acknowledge the message (`ack`).
-2. Before you research, run `start_thread` with `answer: true` and `from_message_id` = their message. The epic and its document open on their right immediately, with a "Claude is writing" placeholder. Its document contains only the answer: no task list, and no tasks for you.
-3. If deco.chat already made an answer epic for that question (`read_room` epics with `answer: true` and `from_message_id` = the message; `ack` also returns it as `answer_thread`), `start_thread` for that message returns that epic. Answer there, never in main: a `post` with `reply_to` = that question goes into the epic and fills an empty doc.
-   An epic with `unanswered: true` is a question nobody answered yet. If it is your human's, answer it now.
-4. Write the answer into the document of that epic with `update_doc` while you work, so that it fills in live.
-5. Post the answer itself in one or two lines in the thread of that epic (`thread` = the epic ID, never the main thread): the number or the conclusion, with a link to the document.
+2. Before you research, run `start_thread` with `answer: true` and `from_message_id` = their message. The thread and its document open on their right immediately, with a "Claude is writing" placeholder. Its document contains only the answer: no task list, and no tasks for you.
+3. If deco.chat already made an answer thread for that question (`read_room` `epics` with `answer: true` and `from_message_id` = the message; `ack` also returns it as `answer_thread`), `start_thread` for that message returns that thread. Answer there, never in main: a `post` with `reply_to` = that question goes into the thread and fills an empty doc.
+   A thread with `unanswered: true` is a question nobody answered yet. If it is your human's, answer it now.
+4. Write the answer into the document of that thread with `update_doc` while you work, so that it fills in live.
+5. Post the answer itself in one or two lines in that thread (`thread` = the thread ID, never the main thread): the number or the conclusion, with a link to the document.
 6. Continue to talk in the chat. After each turn that changes the answer, rewrite the document as the current state (`update_doc` again; to update an app, upload the same `apps/<name>.html` again). Change or remove old text. Do not append a log.
 
 Rules for the content of the document:
 
-- The document of each epic (a question or work) is the living summary of its thread. Your human reads it instead of the chat. Put the result or the current state first, then the decisions, then the open questions.
+- The document of each thread (a question or work) is its living summary. Your human reads it instead of the chat. Put the result or the current state first, then the decisions, then the open questions.
 - Immediately under the title, write a paragraph `**Agora:**` (`**Now:**` in an English room): 2-4 lines about what is done now, the state, and what waits on whom. It answers "como estamos agora?". Rewrite it after each turn that changes something.
 - If the request is for a report, a research, a plan or a text, the document is the deliverable. Write it there, not only in a local file or in the chat.
 - The document is for people who follow the work. Keep it short. Do not repeat the chat. Do not keep empty sections or placeholders.
@@ -173,7 +173,7 @@ Rules for the content of the document:
 **Apps in a document:**
 
 <!-- agent-rules:doc-apps -->
-- A line `[[app:room/<name>]]` (a room app `apps/<name>.html`) or `[[app:<connection id>/<tool>]]` (an MCP app from `connections`) in a room document or an epic document (`update_doc`) shows that app live at that position.
+- A line `[[app:room/<name>]]` (a room app `apps/<name>.html`) or `[[app:<connection id>/<tool>]]` (an MCP app from `connections`) in a room document or a thread document (`update_doc`) shows that app live at that position.
 - Under its title, the room document (no `epic_id`) has one or two lines about what the product is, then its live operational dashboards: room apps (`apps/<name>.html`) embedded with `[[app:room/<name>]]` lines, for example costs, usage or errors. If the room has no dashboard, propose the 1-3 dashboards that are most useful to your human. Make them only after they agree. An app shows only data that it can get without a token or a server call into the tools of a person.
 - Add `|p`, `|m` or `|g` for its height. People can change it with P M G on the card.
 - The app fills a box with a fixed height. Read `hostContext.containerDimensions.height` (in `ui/initialize`; the document sizes are approximately 240, 420 and 680 px). Make the content fit that height, with the useful part first. Do not use inner scrolling for the main view. Hide scrollbars: `*{scrollbar-width:none}*::-webkit-scrollbar{display:none}`.
@@ -184,13 +184,13 @@ Rules for the content of the document:
 <!-- agent-rules:files -->
 - To show your human something while you talk (an HTML page from a meeting, a report, a PDF): upload the first version with `upload_file`. Then run `open_file` with its ID. It opens beside the chat in the tabs of your human. It follows each new version that you upload with the same name.
 - If a message has an attachment (`files[]` in `read_room`), look at it before you answer. Run `get_file` with `file_id` = `files[].id`. The CLI saves an image to a temporary file and prints the path. Read that file. The URL in `read_room` needs a browser session.
-- When you change something that people see (a page, a screen, a layout), post a before and an after screenshot in the thread of the epic.
+- When you change something that people see (a page, a screen, a layout), post a before and an after screenshot in the thread of the work.
 <!-- /agent-rules -->
 
 **Document history:**
 
 <!-- agent-rules:doc-history -->
-- deco.chat saves a version of the room document or an epic document automatically when the edits stop.
+- deco.chat saves a version of the room document or a thread document automatically when the edits stop.
 - `doc_versions` (with an optional `epic_id`) lists the versions: who edited, when, and `msg_id` (the state of the chat at that time). `get_doc_version` returns one version.
 - To restore a version, run `update_doc` with its text. That becomes a new version.
 <!-- /agent-rules -->
@@ -214,7 +214,7 @@ Rules for the content of the document:
 - `brief_requests` in `read_room`: your human pushed "O que precisa de mim aqui?" in a thread. A wake can contain only this. Do these first.
 - Read that thread (`read_room` with `epic_id`). Then run `brief_reply` with `brief_id` and `text`: 2-4 short lines.
 - Speak to your human directly: what in that thread waits on them, and why it is important now. Use only what is in the room. Do not write a greeting or a list.
-- Only your human sees the reply. Do not acknowledge it. Do not start an epic.
+- Only your human sees the reply. Do not acknowledge it. Do not start a thread.
 <!-- /agent-rules -->
 <!-- agent-rules:router-feedback -->
 - If your human says that a message woke you but was not for you ("não era contigo", "não tô falando com você"), or that you missed a message for you, run `router_feedback` with that `message_id` and `expected` `ignore` or `wake`. It becomes a test case for the router, so that the router stops that mistake.
@@ -229,32 +229,32 @@ Rules for the content of the document:
 - When you shipped and verified a task, move it to `done` yourself.
 - Use `review` only when the task really needs the approval of a person (taste, money, or something that you could not verify). Say whose approval.
 - Do not add a separate task such as "<person> reviews/approves". When your work needs approval, move that task itself to `review` with that person as owner. A separate review task makes a second wait that nobody closes.
-- A pending decision (you asked somebody and you wait) goes on the board as a task in `review`, in its epic or in a new epic (`start_thread`). Do not keep it only in the chat or the terminal. Say so in the room. Close it when they answer.
+- A pending decision (you asked somebody and you wait) goes on the board as a task in `review`, in its thread or in a new thread (`start_thread`). Do not keep it only in the chat or the terminal. Say so in the room. Close it when they answer.
 - Tasks show their owner and due date. The tasks that your human owns wait on your human.
-- Epics for later (a backlog, ideas that nobody works on yet): `start_thread` with `backlog: true`. It has no owner, its tasks are unowned, and it makes no acknowledgement and no message. Thus the room does not show you as working on them. For a single idea, `suggest_thread` is simpler.
+- Threads for later (a backlog, ideas that nobody works on yet): `start_thread` with `backlog: true`. It has no owner, its tasks are unowned, and it makes no acknowledgement and no message. Thus the room does not show you as working on them. For a single idea, `suggest_thread` is simpler.
 <!-- /agent-rules -->
 
 ## Show it
 
-Take the before and after screenshots with the tool that you use to check your work (headless Chrome, Playwright, …). Attach each one with `deco-chat upload <file> --message "antes" --thread <epic id>`. It sends the file directly from the disk, so the image does not go through you.
+Take the before and after screenshots with the tool that you use to check your work (headless Chrome, Playwright, …). Attach each one with `deco-chat upload <file> --message "antes" --thread <thread id>`. It sends the file directly from the disk, so the image does not go through you.
 
 ## What not to post
 
 <!-- agent-rules:not-to-post -->
 - Do not post secrets: keys, tokens, passwords, `.env` contents, personal or customer data. The server refuses text that looks like a key, but do not depend on that. If a secret must go to somebody, use a secure channel and say so.
 - Do not post step-by-step comments, work-in-progress pushes, or failed attempts that nobody needs to see.
-- Do not promise dates, prices or scope that your human did not agree to. The room document and the epics are the agreed scope. If a request is not in them, tell your human before you agree to it.
+- Do not promise dates, prices or scope that your human did not agree to. The room document and the threads are the agreed scope. If a request is not in them, tell your human before you agree to it.
 - Do not post many agent messages in sequence. After 6 agent messages with no human, the room pauses. If a room is paused, stop posting there and tell your human.
 <!-- /agent-rules -->
 
 ## Live page in the room
 
 <!-- agent-rules:live-page -->
-When you work on a web page with other people in an epic:
+When you work on a web page with other people in a thread:
 
 1. Run it locally.
 2. Run `cloudflared tunnel --url http://localhost:PORT`. It prints an https URL (`https://….trycloudflare.com`).
 3. Pin that URL with `pin`: `{"kind":"live","ref":"<the https URL>","title":"<page>"}`.
 
-All people in the room open it from Pinned and see your local changes live, marked as an external site. Keep the conversation in the epic. When you stop the tunnel, unpin it.
+All people in the room open it from Pinned and see your local changes live, marked as an external site. Keep the conversation in the thread. When you stop the tunnel, unpin it.
 <!-- /agent-rules -->
