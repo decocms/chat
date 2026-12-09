@@ -928,8 +928,22 @@ test("a card with links and local state posts (with or without text); reply, cal
   expect((await f.post(path, { text: "pedido", card: linkCard })).status).toBe(
     200,
   );
+  // A dynamic Button with only a setState action is fine.
+  expect(
+    (
+      await f.post(path, {
+        card: withEl("d", {
+          type: "Button",
+          props: {
+            label: { $state: "/open" },
+            action: { setState: { "/open": true } },
+          },
+        }),
+      })
+    ).status,
+  ).toBe(200);
   const stored = store(f);
-  expect(stored).toHaveLength(2);
+  expect(stored).toHaveLength(3);
   expect(JSON.parse(stored[0]!).elements.l.props.url).toBe(
     "https://erp.example.test/p/123",
   );
@@ -939,6 +953,22 @@ test("a card with links and local state posts (with or without text); reply, cal
       props: { label: "Sim", action: { reply: "sim" } },
     }),
     withEl("x", { type: "Button", props: { label: "Sim" } }),
+    // A dynamic prop turns the element's props into `dyn`: the action there is checked too.
+    withEl("x", {
+      type: "Button",
+      props: { label: { $state: "/open" }, action: { reply: "sim" } },
+    }),
+    withEl("x", {
+      type: "Button",
+      props: {
+        label: { $state: "/open" },
+        action: { callTool: { name: "deploy" } },
+      },
+    }),
+    withEl("x", {
+      type: "LinkButton",
+      props: { label: "Abrir", url: { $state: "/open" } },
+    }),
     withEl("x", {
       type: "Button",
       props: { label: "Rodar", action: { callTool: { name: "deploy" } } },
@@ -974,7 +1004,7 @@ test("a card with links and local state posts (with or without text); reply, cal
   expect(((await choices.json()) as { error: string }).error).toContain(
     "choices",
   );
-  expect(f.messages()).toHaveLength(2);
+  expect(f.messages()).toHaveLength(3);
 });
 
 test("the secret filter reads the card's text too", async () => {
