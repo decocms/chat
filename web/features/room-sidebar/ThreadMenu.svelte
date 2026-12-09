@@ -4,9 +4,11 @@
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
+  import DropdownMenuShortcut from "../../lib/studio/DropdownMenuShortcut.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
   import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
+  import { threadDoneKeys } from "./model";
   /**
    * A thread row's menu in the room's inbox (like the room's menu in the rail): a
    * right-click, a long press or Shift+F10 on the row opens it at the pointer,
@@ -82,7 +84,8 @@
           "Reabrir thread",
         )}{:else}<Icon icon="check-circle" />{t(
           "Marcar como feita",
-        )}{/if}</DropdownMenuItem
+        )}{/if}<DropdownMenuShortcut>{threadDoneKeys()}</DropdownMenuShortcut
+      ></DropdownMenuItem
     >
     <DropdownMenuItem
       class={itemClass}

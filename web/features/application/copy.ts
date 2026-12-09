@@ -731,6 +731,8 @@ const EN: Readonly<Record<string, string>> = {
   "{done}/{total} tarefas": "{done}/{total} tasks",
   "Sem tarefas": "No tasks",
   "Marcar como feita": "Mark as done",
+  "Marcar como feita ({keys})": "Mark as done ({keys})",
+  "Reabrir thread ({keys})": "Reopen thread ({keys})",
   "Thread marcada como feita": "Thread marked as done",
   "Não deu pra marcar como feita. Tente de novo.":
     "Couldn't mark it as done. Try again.",

@@ -5673,6 +5673,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: pass the old command as plain words after `statusline` (the shell of Claude Code splits `;` and `&&` out of the wrapper, and removes quotes); only print a hint (the person must still edit the file); only in the runner (a hand-opened Claude would not get it).
 - Risk: low. A person who removes the wrapper gets it again on the next `deco-chat` command.
 - Undo: revert the commit; `settings.json.bak-deco-chat` has the first file.
+
+### 2026-12-09 · feat/thread-done-shortcut · ⌘⇧E marks the open thread done
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for ⌘⇧E (Ctrl+Shift+E elsewhere) to mark the open thread done, like WhatsApp. It must not take the keys from a field that already uses them.
+- Decision:
+  - The keys send the same command as the thread menu's "Marcar como feita" / "Reabrir thread" (`toggleThreadDone` in `threadActions.ts`, now shared by the menu and the keys) and show the same room notice. On a done thread, they reopen it.
+  - The listener is the room header's window `keydown`, next to ⌥⌘B. The main thread has no thread to mark, so the keys do nothing there.
+  - The composer and the message editor keep ⌘⇧E for the code block (`markdownShortcut` stops the event). So the keys do not work while the focus is in the composer. The CodeMirror document editor does not bind ⌘⇧E.
+  - The keys show in the thread menu's status item (`DropdownMenuShortcut`) and in a new tooltip on the status pill. The app has no list of all shortcuts, so there is no other place.
+  - `epic.status` takes `via: "shortcut"`, so the `epic_status` event counts the keys apart from the menu.
+- Other options: take ⌘⇧E from the composer when its text is empty (two meanings for one key); give the composer's code block other keys (changes a shortcut that people use).
+- Risk: low
+- Undo: Revert the commit.
 - Status: open
 
 ### 2026-12-09 · feat/usage-account · The account's email on the agent's card, in a "Usage" section

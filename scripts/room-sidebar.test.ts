@@ -14,7 +14,9 @@ import {
   contextPercent,
   suggestionAt,
   threadMenuStatus,
+  isThreadDoneKey,
 } from "../web/features/room-sidebar/model";
+import { toggleThreadDone } from "../web/features/room-sidebar/threadActions";
 test("the thread menu's status item reopens a thread that is done by its flag or by its stored status", () => {
   const status = (epic: Pick<Epic, "done" | "status">) =>
     threadMenuStatus({ id: "e", ...epic }).status;
@@ -23,6 +25,45 @@ test("the thread menu's status item reopens a thread that is done by its flag or
   expect(status({ done: true })).toBe("doing");
   expect(status({ status: "done" })).toBe("doing");
   expect(status({ status: "dismissed" })).toBe("doing");
+});
+test("⌘⇧E (Ctrl+Shift+E elsewhere) marks the open thread done, then reopens it, with the menu's command", async () => {
+  const key = (keys: Partial<KeyboardEvent>) => ({
+    code: "KeyE",
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: true,
+    ...keys,
+  });
+  expect(isThreadDoneKey(key({ metaKey: true }), true)).toBe(true);
+  expect(isThreadDoneKey(key({ ctrlKey: true }), false)).toBe(true);
+  expect(isThreadDoneKey(key({ ctrlKey: true }), true)).toBe(false);
+  expect(isThreadDoneKey(key({ metaKey: true, shiftKey: false }), true)).toBe(
+    false,
+  );
+  expect(isThreadDoneKey(key({ metaKey: true, altKey: true }), true)).toBe(
+    false,
+  );
+  const sent: RoomCommand[] = [],
+    said: string[] = [];
+  let epic: Epic = { id: "e", title: "Epic", tasks: [] };
+  const owner = {
+    drawn: (value: Epic) => (value.id === epic.id ? epic : value),
+    edit: async (command: RoomCommand) => {
+      sent.push(RoomCommandSchema.parse(command));
+      if (command.t === "epic.status")
+        epic = { ...epic, done: command.status === "done" };
+      return true;
+    },
+  };
+  const t = (text: string) => text;
+  await toggleThreadDone(owner, epic, "shortcut", (x) => said.push(x), t);
+  await toggleThreadDone(owner, epic, "shortcut", (x) => said.push(x), t);
+  expect(sent).toEqual([
+    { t: "epic.status", id: "e", status: "done", via: "shortcut" },
+    { t: "epic.status", id: "e", status: "doing", via: "shortcut" },
+  ]);
+  expect(said).toEqual(["Thread marcada como feita", "Thread reaberta"]);
 });
 const room = (): Room => ({
   id: "abc123",

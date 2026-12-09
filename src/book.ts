@@ -11098,7 +11098,7 @@ export class Book extends DurableObject<Env> {
               dims: {
                 book: this.get("book_id") ?? "",
                 status: m.status,
-                via: m.via === "menu" ? "menu" : "app",
+                via: m.via ?? "app",
               },
             }),
           );

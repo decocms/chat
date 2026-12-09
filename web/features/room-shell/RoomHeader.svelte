@@ -16,11 +16,12 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
-  import { threadTitle } from "../room-sidebar/model";
+  import { isThreadDoneKey, threadTitle } from "../room-sidebar/model";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import type { SidebarProps } from "../../app/sidebar";
   import { dmPeer, roomAvatarVersion } from "../room-scope/model";
   import { isPanelToggleKey, phoneMenuPanes } from "./panelViews";
+  import { toggleThreadDone } from "../room-sidebar/threadActions";
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
@@ -313,6 +314,21 @@
   });
   function onwindowkeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || !current()) return;
+    // ⌘⇧E: the open thread is done, or open again (like WhatsApp). The main thread has none. A field that binds the
+    // keys handles them first: the composer's code block (markdownShortcut) stops them.
+    if (isThreadDoneKey(event, mac)) {
+      const epic = header.room.epics.find((item) => item.id === header.thread);
+      if (!epic || event.repeat || event.isComposing) return;
+      event.preventDefault();
+      void toggleThreadDone(
+        header.owner,
+        epic,
+        "shortcut",
+        (text) => header.vb.notice?.(text),
+        header.vb.t,
+      );
+      return;
+    }
     if (!isPanelToggleKey(event, mac)) return;
     event.preventDefault();
     if (split) closePane();
