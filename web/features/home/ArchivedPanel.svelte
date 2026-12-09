@@ -17,9 +17,9 @@
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
   ) => homeText(lang, key, vars);
-  // Archived DMs (src/dm.ts) under their own heading, named after the other person.
-  const rooms = $derived($view.books.filter((room) => !room.dm)),
-    dms = $derived($view.books.filter((room) => room.dm));
+  // Archived DMs (src/dm.ts) and group conversations under their own heading; a DM is named after the other person.
+  const rooms = $derived($view.books.filter((room) => !room.dm && !room.group)),
+    dms = $derived($view.books.filter((room) => room.dm || room.group));
   onDestroy(() => session.dispose());
   onMount(() => {
     let previous = personal.peek();
@@ -41,7 +41,7 @@
       class="h-24 w-full rounded-control grayscale-60"
     />
     <Heading
-      level={room.dm ? 3 : 2}
+      level={room.dm || room.group ? 3 : 2}
       class="m-0 break-words text-lg font-semibold">{room.title}</Heading
     >{#if room.summary}<p class="m-0 break-words text-muted-foreground">
         {room.summary}

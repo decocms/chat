@@ -42,6 +42,7 @@ Rules:
 - Put a new room field in the `Book` SQLite. Use D1 only when a query must read many rooms.
 - Change schemas only by addition. The Worker makes D1 tables with `ensureSchema` (`CREATE TABLE IF NOT EXISTS` and the `ALTERS` list in `src/index.ts`). The `Book` makes its own tables in `src/book.ts`. Do not drop or rename a column.
 - Keep assets in R2. Do not keep file bytes in SQLite or D1.
+- A group conversation ("Nova mensagem", `src/rooms.ts openGroup`) is an ordinary room with `books.grp = 1` in D1, because `/api/me` reads it for all your rooms. `/api/me` sends `group: 1` on its row (`MeBook.group`), and the app lists it in "Conversas" with the DMs, not with the rooms. It is not a DM: it has no `books.dm`, no DM presence, no call ring and no recording consent of a DM.
 
 ## Real-time messages
 

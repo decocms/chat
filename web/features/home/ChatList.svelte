@@ -18,6 +18,7 @@
     claudeWait,
     callText,
     dmEntry,
+    groupEntries,
     lastLine,
     homeWaitText,
     roomIcon,
@@ -66,6 +67,10 @@
     !!mentioned?.has(roomId) ||
     (byRoom.get(roomId) ?? []).some((wait) => asksYou(wait));
   const rows = $derived(chatList(me));
+  // A group conversation's row shows two of its people's faces (GroupAvatar), not the room's.
+  const groups = $derived(
+    new Map(groupEntries(me).map((entry) => [entry.room.id, entry])),
+  );
   const byRoom = $derived(waitsByRoom(me.waits));
   const waits = $derived(byImportance(me.waits));
   let expanded = $state(false);
@@ -139,6 +144,7 @@
         <RoomLink
           {room}
           {dm}
+          group={groups.get(room.id)}
           selfLabel={homeText(lang, "you")}
           seen={seen[room.id] ?? 0}
           waiting={needsYouHere(me, room.id)}

@@ -382,6 +382,9 @@ const ALTERS = [
   // The newest agent line that is news to its own person (a done post, or a reply to that person's message): your
   // own DM ("Você") shows on the rail's unread DMs only for these, not for every routine line (Book.addMessage).
   `ALTER TABLE books ADD COLUMN last_news_id INTEGER`,
+  // 1 = a private group conversation from "Nova mensagem" (src/rooms.ts openGroup): an ordinary room that the apps
+  // list with the DMs (/api/me's MeBook.group), not with the rooms. Null for every other room and for a DM.
+  `ALTER TABLE books ADD COLUMN grp INTEGER`,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [

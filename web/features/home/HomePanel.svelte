@@ -81,6 +81,7 @@
     onanswer,
     onconnect,
     ondismiss,
+    ongroup,
     company,
     oncompany,
     oncompanyopen,
@@ -469,6 +470,7 @@
           sheet
           {onconnect}
           {ondismiss}
+          {ongroup}
           onroom={(trigger) => {
             if (trigger?.isConnected) onnew(trigger);
             else onnew();

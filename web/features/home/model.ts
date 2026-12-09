@@ -33,9 +33,10 @@ export const orderedRooms = (books: readonly RoomSummary[]) =>
       (a.position ?? 1e9) - (b.position ?? 1e9) ||
       (a.created_at ?? 0) - (b.created_at ?? 0),
   );
-/** Your rooms without the DMs (those are listed with your DMs, `dmEntries`). */
+/** Your rooms without the DMs and the group conversations (those are listed with your DMs, `dmEntries`,
+ *  `groupEntries`). */
 export const roomsOnly = (books: readonly RoomSummary[]) =>
-  books.filter((room) => !room.dm);
+  books.filter((room) => !room.dm && !room.group);
 type Starred = Readonly<Record<string, number | null>>;
 function favoriteAt(room: RoomSummary, starred: Starred) {
   const pending = starred[room.id];
@@ -187,6 +188,32 @@ export function unreadDms(
     }))
     .sort((a, b) => (b.room.updated_at ?? 0) - (a.room.updated_at ?? 0));
 }
+/** One group conversation in your DM list (src/rooms.ts openGroup, MeBook.group): its room, and the other people
+ *  in it, for its names and its stacked faces. */
+export type GroupEntry = {
+  room: RoomSummary;
+  others: { email: string; name: string; version?: number | null }[];
+};
+/** Your group conversations, newest first: an ordinary room each, listed with the DMs ("Conversas"). */
+export function groupEntries(me: MeResult | null): GroupEntry[] {
+  if (!me) return [];
+  return me.books
+    .filter((room) => room.group === 1 && !room.dm)
+    .map((room) => ({
+      room,
+      others: roomMembers(room)
+        .filter((email) => email !== me.email)
+        .map((email) => ({
+          email,
+          name: personName(me, email),
+          version: personVersion(me, email),
+        })),
+    }))
+    .sort((a, b) => (b.room.updated_at ?? 0) - (a.room.updated_at ?? 0));
+}
+/** This room is one of your group conversations: like a DM, it belongs to your home. */
+export const isGroupRoom = (me: MeResult | null, roomId: string) =>
+  !!me?.books.some((room) => room.id === roomId && room.group === 1);
 /** Every DM id you have (yours and each one you've talked in): the rail's home logo is current in any of them. */
 export const dmIds = (me: MeResult | null) =>
   new Set(
