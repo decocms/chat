@@ -1335,6 +1335,34 @@ try {
     shots.push("edit-room-1440.png");
     await desk.keyboard.press("Escape");
   }
+  if (flag("invite")) {
+    // The invite modal (Pamela, thread 9fea5a73): People's "Convidar pessoas" opens it; chips with an invalid one,
+    // then sent; the top bar's button opens it again with the pending invites.
+    const pane = desk.locator('[data-room-pane-button="people"]');
+    if ((await pane.getAttribute("aria-pressed")) !== "true")
+      await pane.click();
+    await desk.locator("[data-people-panel] [data-invite-toggle]").click();
+    const dialog = desk.locator("[data-invite-dialog]");
+    await dialog.waitFor();
+    const field = dialog.locator("[data-invite-input]");
+    await field.fill("bruno@example.test, carla@example.test, nao-e-email ");
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "invite-chips-1440.png") });
+    shots.push("invite-chips-1440.png");
+    await dialog.locator('[data-invite-chip="nao-e-email"] button').click();
+    await dialog.locator("[data-invite-send]").click();
+    await dialog.waitFor({ state: "detached" });
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "invite-sent-1440.png") });
+    shots.push("invite-sent-1440.png");
+    await desk.locator("[data-room-invite-button]").click();
+    await dialog.waitFor();
+    await dialog.locator('[data-invite-row="bruno@example.test"]').waitFor();
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "invite-pending-1440.png") });
+    shots.push("invite-pending-1440.png");
+    await desk.keyboard.press("Escape");
+  }
   if (flag("image")) {
     // The full-screen image viewer (Gimenes #5961, option B): fit, a click zooms at the click, ← goes to the
     // previous image of the thread. Two drawn images (test data only), with small text that needs the zoom.

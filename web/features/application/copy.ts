@@ -642,6 +642,49 @@ const EN: Readonly<Record<string, string>> = {
   Copiar: "Copy",
   "Mais reações": "More reactions",
   "Convidar pessoas": "Invite people",
+  "Convidar para #{room}": "Invite to #{room}",
+  "Quem você convidar recebe um email e entra na sala com um clique.":
+    "Whoever you invite gets an email and joins the room with one click.",
+  "Quem tem email @{domain} entra direto pelo link. Outros pedem pra entrar e alguém da sala libera.":
+    "Anyone with an @{domain} email joins straight from the link. Others ask to join and someone in the room lets them in.",
+  "Quem abrir o link pede pra entrar e alguém da sala libera.":
+    "Whoever opens the link asks to join and someone in the room lets them in.",
+  "Não consegui enviar 1 convite.": "I couldn't send 1 invite.",
+  "Não consegui enviar {n} convites.": "I couldn't send {n} invites.",
+  "Não consegui enviar.": "I couldn't send it.",
+  "Nome ou email — separe vários com vírgula":
+    "Name or email — separate several with commas",
+  "Convidar {email} por email": "Invite {email} by email",
+  "já está na sala": "already in the room",
+  "já convidado": "already invited",
+  Enter: "Enter",
+  "Ninguém com “{q}”.": "Nobody matches “{q}”.",
+  "Digite o email completo para convidar quem ainda não usa o deco.chat.":
+    "Type the full email to invite someone who doesn't use deco.chat yet.",
+  "Copiado!": "Copied!",
+  "copiado!": "copied!",
+  "Convites pendentes · {n}": "Pending invites · {n}",
+  Manter: "Keep",
+  "Cancelar convite de {email}": "Cancel {email}'s invite",
+  "Não consegui copiar.": "I couldn't copy it.",
+  "Nenhum convite pendente. Quem você convidar aparece aqui até aceitar.":
+    "No pending invites. Whoever you invite shows up here until they accept.",
+  "Nenhuma pessoa selecionada": "Nobody selected",
+  "1 pessoa selecionada": "1 person selected",
+  "{n} pessoas selecionadas": "{n} people selected",
+  "Enviar convites": "Send invites",
+  "Email inválido": "Invalid email",
+  "Já está na sala": "Already in the room",
+  "Convite enviado para {name}": "Invite sent to {name}",
+  "{email}: {issue}. Corrija ou remova para enviar.":
+    "{email}: {issue}. Fix or remove it to send.",
+  "{n} itens com problema (em vermelho). Corrija ou remova para enviar.":
+    "{n} items have a problem (in red). Fix or remove them to send.",
+  "Quem ainda não usa o deco.chat recebe o convite por email e cria a conta ao entrar.":
+    "Anyone not on deco.chat yet gets the invite by email and creates an account when they join.",
+  "Sugestões: pessoas com quem você já divide salas. Cole uma lista de emails de uma vez.":
+    "Suggestions: people you already share rooms with. Paste a list of emails at once.",
+  "Cole uma lista de emails de uma vez.": "Paste a list of emails at once.",
   "Buscar nesta sala": "Search this room",
   "Buscar na conversa": "Search this conversation",
   "Buscar em {room}": "Search in {room}",

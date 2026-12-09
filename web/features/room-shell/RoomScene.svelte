@@ -23,6 +23,7 @@
   import { threadTitle } from "../room-sidebar/model";
   import DocumentToolbar from "../documents/DocumentToolbar.svelte";
   import { isConversationRoom, isGroupRoom } from "../home/model";
+  import { isDmId } from "../../../shared/dm";
   import type { SendRoomCommand } from "../../../shared/commands";
   import AgentBanners from "../agents/AgentBanners.svelte";
   import AgentTrigger from "../agents/AgentTrigger.svelte";
@@ -46,6 +47,7 @@
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
   import PhoneRoomSection from "./PhoneRoomSection.svelte";
+  import InviteDialog from "../people/InviteDialog.svelte";
   import type { DocumentPane } from "../documents/types";
   import { attachRoomEdgeBack } from "./edgeBack";
   import type { RoomLayoutCells } from "../room-layout/types";
@@ -165,6 +167,9 @@
   // In the call, the stage is on show until a click elsewhere (a thread, a pane, a pin) closes it: the call goes on
   // (the voices keep playing) and the sidebar's call panel or the top bar's green phone open it again.
   let stageOpen = $state(false);
+  /** The top bar's "Convidar pessoas": the invite modal, also while People is closed. */
+  let inviteOpen = $state(false),
+    inviteTrigger = $state<HTMLElement | null>(null);
   const staged = $derived(inCall && stageOpen);
   // The chat column beside the stage: the person can hide it, so the call has all the width.
   let chatHidden = $state(false);
@@ -700,6 +705,13 @@
         onPane={(pane) => {
           if (current()) owner.actions.setPane(pane, { open: true });
         }}
+        oninvite={!isDmId($view.sidebar.room.id) &&
+        $view.sidebar.room.members.includes($view.sidebar.room.me)
+          ? (trigger) => {
+              inviteTrigger = trigger;
+              inviteOpen = true;
+            }
+          : undefined}
       />{/if}{/snippet}
   <!-- No strip under the bar in the sheet (Gimenes #6117): the ⋮ switches panes, ← closes the sheet. -->
   {#snippet peek()}{/snippet}
@@ -940,6 +952,18 @@
         }}>{viewerText(services.language, "reload")}</Button
       >
     </aside>{/if}
+  {#key $view.sidebar.room.id}<InviteDialog
+      bind:open={inviteOpen}
+      room={$view.sidebar.room}
+      friends={$view.sidebar.friends ?? []}
+      vb={{
+        t: $view.sidebar.vb.t,
+        name: $view.sidebar.vb.name,
+        avatarVersion: $view.sidebar.vb.avatarVersion,
+        notice: $view.sidebar.vb.notice,
+      }}
+      returnFocus={() => inviteTrigger}
+    />{/key}
   <!-- Above the phone's drawer (z-50) and its backdrop: a thread menu in the drawer says "Copiado" here too. -->
   {#if $view.notice}<aside
       role="status"

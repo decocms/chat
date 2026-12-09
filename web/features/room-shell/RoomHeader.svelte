@@ -58,6 +58,7 @@
     agentsOnline = 0,
     onstartcall,
     onstartcallplain,
+    oninvite,
   }: {
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
@@ -78,6 +79,8 @@
     onstartcall?: () => void;
     /** A call that is not recorded (a casual chat): only where the room's calls are recorded. */
     onstartcallplain?: () => void;
+    /** Desktop, a room you are in: "Convidar pessoas" right after Pessoas opens the invite modal. */
+    oninvite?: (trigger: HTMLElement) => void;
   } = $props();
   const personal = untrack(() => presentation.services.personal.state),
     geometry = untrack(() => layout.state);
@@ -490,7 +493,17 @@
                 class="text-xs text-muted-foreground tabular-nums"
                 >{item.count}</span
               >{/if}</Button
-          >{/each}{#if onstartcall}<IconButton
+          >{/each}{#if oninvite && !header.room.book.dm}<IconButton
+            label={t("Convidar pessoas")}
+            tooltipSide="bottom"
+            data-room-invite-button
+            aria-haspopup="dialog"
+            size="icon"
+            class="shrink-0 text-muted-foreground hover:text-foreground"
+            onclick={(event) => {
+              if (live(event)) oninvite(event.currentTarget);
+            }}><Icon icon="user-plus-01" size={18} /></IconButton
+          >{/if}{#if onstartcall}<IconButton
             label={peerName
               ? t("Ligar para {name}", { name: peerName })
               : t("Iniciar chamada")}

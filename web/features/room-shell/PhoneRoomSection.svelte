@@ -56,6 +56,7 @@
         name: sidebar.vb.name,
         ago: sidebar.vb.ago,
         avatarVersion: sidebar.vb.avatarVersion,
+        notice: sidebar.vb.notice,
       }}
       {agents}
       onopen={sidebar.appNavigation?.controller.callbacks.connect}

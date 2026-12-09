@@ -71,3 +71,50 @@ export function inviteMessage(
   const url = `${origin}/b/${room.id}`;
   return `${t('Te convidei pra sala "{title}" no deco.chat: {url}', { title: room.book.title, url })}\n\n${t("1. Entra com {email} (o convite chegou nesse email).", { email })}\n${t("2. Manda isto pro seu Claude Code:")}\n\nRead ${origin}/llms.txt and set up deco.chat for this project. Room: ${url}`;
 }
+/** A pasted list ("a@x.com, b@y.com; <c@z.com>", one per line too) as normalized emails, each once. */
+export function splitEmails(text: string): string[] {
+  return [
+    ...new Set(
+      text
+        .split(/[\s,;]+/)
+        .map((part) => normalizeEmail(part.replace(/^<|>$/g, "")))
+        .filter(Boolean),
+    ),
+  ];
+}
+/** Why a typed email can't be invited: not an email, or already in the room. A waiting invite can (it resends). */
+export function inviteIssue(
+  room: PeopleRoom,
+  email: string,
+): "invalid" | "member" | null {
+  if (!isEmail(email)) return "invalid";
+  if (room.members.includes(email) && !isInvited(room, email)) return "member";
+  return null;
+}
+/** Where a suggested person stands: in the room, invited and waiting, or free to invite. */
+export function suggestionState(
+  room: PeopleRoom,
+  email: string,
+): "member" | "invited" | null {
+  if (room.pending?.includes(email)) return "invited";
+  if (room.members.includes(email) && !isInvited(room, email)) return "member";
+  return null;
+}
+/** The invite field's suggestions: people you share rooms with whose name or email has the typed text, not picked yet. */
+export function inviteSuggestions(
+  friends: readonly string[],
+  query: string,
+  picked: readonly string[],
+  name: (email: string) => string,
+  limit = 5,
+): string[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return friends
+    .filter(
+      (email) =>
+        !picked.includes(email) &&
+        (email.includes(q) || name(email).toLowerCase().includes(q)),
+    )
+    .slice(0, limit);
+}
