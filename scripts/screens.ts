@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2423,6 +2423,7 @@ try {
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
   if (flag("main-actions")) await mainActionsScreens(browser, shots);
+  if (flag("thread-actions")) await threadActionsScreens(browser, shots);
   if (flag("webhook-message")) await webhookMessageScreens(browser, shots);
   if (flag("webhook-identity")) await webhookIdentityScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
@@ -3874,6 +3875,108 @@ async function mainActionsScreens(
   await page.screenshot({ path: join(out, file) });
   shots.push(file);
   await phone.close();
+}
+
+/**
+ * The room's actions in a thread (--thread-actions, Gimenes thread 9111186c, msg 10096): with a thread open, the star,
+ * "Copiar link da sala" and "Webhooks" sit in the sidebar's top row right after the room's name; in the main thread
+ * they stay in the top bar only. At 1440 px, light and dark, a short and a very long room name: the thread, and the
+ * main thread. The run fails (without --before) if the buttons are missing in a thread, show twice, leave the row, or
+ * if the long name is not cut with an ellipsis.
+ */
+async function threadActionsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const before = flag("before");
+  const tag = before ? "before" : "after";
+  const thread = "f0000001";
+  const rooms: [string, string][] = [];
+  for (const [kind, title] of [
+    ["short", "Sala do produto"],
+    [
+      "long",
+      "Sala de planejamento do lançamento da versão 2 com o time de produto e marketing",
+    ],
+  ] as const) {
+    const setup = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    const id = await threadRoom(
+      title,
+      [{ id: thread, title: "Lançamento da versão 2", status: "doing" }],
+      setup,
+      "bia@example.test",
+    );
+    await setup.close();
+    rooms.push([kind, id]);
+  }
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const page = await context.newPage();
+    for (const [kind, id] of rooms) {
+      const shot = async (file: string) => {
+        await page.mouse.move(700, 600);
+        await page.waitForTimeout(400);
+        const path = `thread-actions-${tag}-${file}-${kind}-${scheme}-1440.png`;
+        await page.screenshot({ path: join(out, path) });
+        shots.push(path);
+      };
+      const header = page.locator("[data-sidebar-header]");
+      await page.goto(`${base}/b/${id}?t=${thread}`, {
+        waitUntil: "networkidle",
+      });
+      await page
+        .locator("[data-room-bar] [data-thread-title]", {
+          hasText: "Lançamento",
+        })
+        .waitFor();
+      if (!before) {
+        const actions = header.locator("[data-main-actions]");
+        await actions.waitFor();
+        for (const button of [
+          `[data-favorite-star="${id}"]`,
+          "[data-main-copy-link]",
+          "[data-main-hooks]",
+        ]) {
+          const box = await actions.locator(button).boundingBox();
+          const row = await header.boundingBox();
+          if (!box || !row || box.x + box.width > row.x + row.width + 0.5)
+            throw new Error(
+              `thread-actions: ${button} is missing or outside the row (${kind})`,
+            );
+        }
+        if ((await page.locator("[data-main-actions]:visible").count()) !== 1)
+          throw new Error("thread-actions: the actions show twice in a thread");
+        const title = header.locator("[data-room-home] h2");
+        if (
+          kind === "long" &&
+          !(await title.evaluate((node) => node.scrollWidth > node.clientWidth))
+        )
+          throw new Error("thread-actions: the long name is not cut");
+      }
+      await shot("thread");
+      if (!before && kind === "short" && scheme === "light") {
+        await header.locator("[data-main-hooks]").hover();
+        await page.getByRole("tooltip", { name: "Webhooks" }).waitFor();
+        await page.waitForTimeout(300);
+        const path = `thread-actions-after-tooltip-${kind}-${scheme}-1440.png`;
+        await page.screenshot({ path: join(out, path) });
+        shots.push(path);
+      }
+      // The main thread: the actions stay in the top bar, not in the sidebar too.
+      await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      await page.locator("[data-room-bar] [data-main-actions]").waitFor();
+      if (!before && (await header.locator("[data-main-actions]").count()) > 0)
+        throw new Error("thread-actions: the main thread shows them twice");
+      await shot("main");
+    }
+    await context.close();
+  }
 }
 
 /**
