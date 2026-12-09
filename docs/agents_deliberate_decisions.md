@@ -5741,4 +5741,25 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Keep the Agents pane and add a link to it (Gui asked to remove it). Show the queue and the setup always open (the block gets long and pushes the other people down). A new component for your block (AgentFoot and AgentsPane already do the work).
 - Risk: low
 - Undo: Revert the commit.
+
+### 2026-12-09 · feat/inbox-zero-reward · The inbox-zero reward: a photo of your city and who you unblocked
+
+- Agent: claude-opus-5-5
+- Context: Gui chose option C in thread fd290244: a photo of the day behind "your network" (who you unblocked today, what you closed, the streak at zero). The photo is of the city where you are, without a prompt for the location. Gui then chose Wikimedia Commons (no key) over the Unsplash API (a key) and over a fixed Unsplash list.
+- Human decisions (Gui, not agent decisions): option C; where it shows (the room's "Pra você", the Inbox once a day, the desktop); a city photo from Cloudflare's geo, not stored; Wikimedia Commons with its license and author; a landscape when there is no city.
+- Decision (agent):
+  - `GET /api/day-photo` (typed RPC) gives `{ url, page, author, license, city }`. The city is `request.cf.city` of that request only (approximate, from the IP). The server does not store or log it. It sends only the city's name to Commons, with the User-Agent `deco.chat/1.0 (https://chat.decocms.com)`.
+  - This is a public image search with no key and no account. It is not a call into a person's tools or MCP, so rule 1 of `AGENTS.md` does not apply. No secret, no new Cloudflare resource.
+  - The answer stays in the existing `OAUTH_KV` (`dayphoto:v1:<UTC day>:<city>`, 2 days), also "nothing usable", so Commons gets one call per city per day. A failed call stays 10 minutes. One call per request at most, 5 s timeout. Worst case per view: 1 KV read and 0 or 1 Commons call.
+  - Only CC0, CC BY, CC BY-SA and public domain files, with an author, wider than tall (1.3 to 2.4), 1280 px wide or more, from `upload.wikimedia.org` or `thumb.wikimedia.org`, and with the city's name in the file's title. The pick of the day is a hash of the date.
+  - The fallback is a curated list of 31 featured landscapes from Commons (each URL answered 200 on 2026-12-09), not Unsplash: one host and one way to credit.
+  - The app has no `img-src` CSP (`src/index.ts` sends only `frame-ancestors`), so the CSP did not change. The browser loads the photo from Wikimedia, so Wikimedia sees the IP address (README, Security model).
+  - The server keeps no time of completion. This browser keeps the day's log per person (`localStorage`, `vb:reward:<email>`): a thread that was open for you in the room's sidebar and is done now, and an item that left the Inbox while it was open. Who you unblocked: the people and agents who wrote in those threads, and the authors of the Inbox items. The streak is the days that this browser showed you at zero. Another device's work counts only when this browser saw it leave.
+  - The room's "Pra você" chip stays while it shows the reward (`inboxChips` `reward`). The Inbox shows it when "Pra você" is empty on a computer, and when the whole Inbox is empty on a phone. It is large the first time of the day, then compact.
+  - `track()`: the browser asks for the photo only when the reward shows, so `GET /api/day-photo` sends `inbox_zero` (`size`, and `city` or `landscape`, never the city's name).
+  - New theme tokens `photo-scrim`, `photo-foreground`, `photo-muted-foreground`, the same in light and dark: text over a photo needs a dark scrim in both themes.
+  - New component `InboxZeroReward` (`web/features/reward/`): no existing component draws text over a photo.
+- Other options: a `done_at` column on `epics` and a server log of closed items (a core and protocol change); the Unsplash API (needs a key); a fixed Unsplash list (Gui wanted it dynamic); the browser's geolocation (a prompt).
+- Risk: low. A Commons photo can be a poor match for the city; the credit links to its page.
+- Undo: Revert the commit. Delete the `dayphoto:v1:*` keys from `OAUTH_KV` if needed (they expire in 2 days).
 - Status: open

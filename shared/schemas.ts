@@ -240,6 +240,17 @@ export const RecordSong = z.object({
 export type RecordSong = z.infer<typeof RecordSong>;
 export const RecordsResult = z.object({ songs: z.array(RecordSong) });
 export type RecordsResult = z.infer<typeof RecordsResult>;
+/** The photo of the day behind the inbox-zero reward (GET /api/day-photo, src/dayPhoto.ts): a free file on Wikimedia
+ *  Commons (upload.wikimedia.org or thumb.wikimedia.org), its file page, author and license. `city`: the city of the
+ *  request (Cloudflare's approximate geo), null for a curated landscape. */
+export const DayPhoto = z.object({
+  url: z.string(),
+  page: z.string(),
+  author: z.string(),
+  license: z.string(),
+  city: z.nullable(z.string()),
+});
+export type DayPhoto = z.infer<typeof DayPhoto>;
 /** A post on X, read from X's public embed data (GET /api/tweets/:id, src/tweets.ts) for the card under a message
  *  that links to it. Media URLs are on X's media hosts (pbs.twimg.com, video.twimg.com) only. */
 export const TweetMedia = z.object({

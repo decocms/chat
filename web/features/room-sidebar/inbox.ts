@@ -391,9 +391,11 @@ export const nextTask = (epic: Pick<Epic, "tasks">) =>
 export function inboxChips(
   counts: { you: number; all: number; done: number },
   selected: InboxFilter,
+  /** "Pra você" stays while it is empty and shows the inbox-zero reward (web/features/reward). */
+  reward = false,
 ): { chips: InboxFilter[]; selected: InboxFilter } {
   const chips: InboxFilter[] = [
-    ...(counts.you ? (["you"] as const) : []),
+    ...(counts.you || reward ? (["you"] as const) : []),
     "all",
     ...(counts.done ? (["done"] as const) : []),
   ];

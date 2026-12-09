@@ -45,6 +45,10 @@
   --vb-call-foreground: oklch(97% 0 0);
   --vb-call-muted-foreground: oklch(75% 0.01 270);
   --vb-call-chip: oklch(14% 0.005 270);
+  /* Text over a photo (the inbox-zero reward): the same in light and dark, as the photo does not change. */
+  --vb-photo-scrim: oklch(16% 0.01 260);
+  --vb-photo-foreground: oklch(98% 0 0);
+  --vb-photo-muted-foreground: oklch(88% 0.005 260);
   --vb-call-button: oklch(29% 0.008 270);
   --vb-call-button-hover: oklch(35% 0.008 270);
   --vb-call-1: oklch(40% 0.055 255);
@@ -506,6 +510,9 @@
   --color-call-foreground: var(--vb-call-foreground);
   --color-call-muted-foreground: var(--vb-call-muted-foreground);
   --color-call-chip: var(--vb-call-chip);
+  --color-photo-scrim: var(--vb-photo-scrim);
+  --color-photo-foreground: var(--vb-photo-foreground);
+  --color-photo-muted-foreground: var(--vb-photo-muted-foreground);
   --color-call-button: var(--vb-call-button);
   --color-call-button-hover: var(--vb-call-button-hover);
   --color-call-1: var(--vb-call-1);

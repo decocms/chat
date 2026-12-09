@@ -2676,6 +2676,7 @@ try {
   if (flag("approval-run")) await approvalRunScreens(browser, shots);
   if (flag("receipts")) await receiptsScreens(browser, shots);
   if (flag("typing")) await typingScreens(browser, shots);
+  if (flag("reward")) await rewardScreens(browser, shots);
   if (flag("agentchip")) await agentChipScreens(browser, shots);
   if (flag("footer")) await footerScreens(browser, shots);
   if (flag("spacing")) await spacingScreens(browser, shots);
@@ -7643,6 +7644,111 @@ async function agentChipScreens(
 
 /** The typing indicator: a colleague types in the composer of another browser; the line over your composer names
  *  them, goes when the box is empty again, and goes after 5 s when their tab closes without a typing.end. */
+/** The inbox-zero reward (web/features/reward), light and dark: two threads for you in a room, with a colleague's line
+ *  in each; you mark both done and the room's "Pra você" shows the compact reward; then the Inbox shows the large one.
+ *  The run fails if a reward does not show, or if it shows before the last thread is done. */
+async function rewardScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const ana = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const stamp = Date.now().toString(36);
+  const people = [
+    [`bruno-${stamp}@example.test`, "Bruno Lima"],
+    [`carla-${stamp}@example.test`, "Carla Dias"],
+  ] as const;
+  const post = async (path: string, body: unknown, email = ana) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`reward ${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  for (const [email, name] of people) await post("/api/me", { name }, email);
+  for (const scheme of ["light", "dark"] as const) {
+    const { id: room } = await post("/api/books", {
+      title: `Lançamento · ${scheme}`,
+    });
+    if (!room) throw new Error("reward: no room");
+    for (const [email] of people) {
+      await post(`/api/books/${room}/members`, { email });
+      await post(`/api/books/${room}/invite`, { yes: true }, email);
+    }
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const desk = await context.newPage();
+    await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    const threads = [
+      ["d0000001", "Revisar o fluxo de cadastro"],
+      ["d0000002", "Aprovar a página de preços"],
+    ] as const;
+    await commands(
+      desk,
+      room,
+      threads.map(([id, title]) => ({ t: "epic", id, title })),
+    );
+    for (const [index, [thread]] of threads.entries()) {
+      await post(`/api/books/${room}/post`, { text: "Pode revisar?", thread });
+      await post(
+        `/api/books/${room}/post`,
+        { text: "Revisei, falta você aprovar.", thread },
+        people[index]![0],
+      );
+    }
+    await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    const reward = desk.locator(
+      "[data-room-sidebar] [data-inbox-zero-reward=compact]",
+    );
+    await desk
+      .locator(`[data-room-sidebar] [data-inbox-row="${threads[0][0]}"]`)
+      .waitFor();
+    await commands(desk, room, [
+      { t: "epic.done", id: threads[0][0], done: true },
+    ]);
+    await desk.waitForTimeout(800);
+    if (await reward.count())
+      throw new Error("reward: it shows while a thread is still for you");
+    await commands(desk, room, [
+      { t: "epic.done", id: threads[1][0], done: true },
+    ]);
+    await reward.waitFor({ timeout: 10000 });
+    await reward
+      .locator("img")
+      .waitFor({ timeout: 15000 })
+      .catch(() => {});
+    await desk.mouse.move(0, 0);
+    await desk.waitForTimeout(1500);
+    await desk.screenshot({
+      path: join(out, `reward-compact-${scheme}-1440.png`),
+    });
+    shots.push(`reward-compact-${scheme}-1440.png`);
+    await reward.screenshot({
+      path: join(out, `reward-compact-${scheme}-card.png`),
+    });
+    shots.push(`reward-compact-${scheme}-card.png`);
+    await desk.goto(`${base}/`, { waitUntil: "networkidle" });
+    const large = desk.locator("[data-inbox-zero-reward=large]");
+    await large.waitFor({ timeout: 10000 });
+    await desk.waitForTimeout(2000);
+    await desk.screenshot({
+      path: join(out, `reward-large-${scheme}-1440.png`),
+    });
+    shots.push(`reward-large-${scheme}-1440.png`);
+    await context.close();
+  }
+}
+
 async function typingScreens(
   browser: import("playwright").Browser,
   shots: string[],

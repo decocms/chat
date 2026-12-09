@@ -149,6 +149,7 @@ import {
   type RoomSearchResult,
   type TweetResult,
   type RecordSong,
+  type DayPhoto,
   type RecordsResult,
   RoomSearchQuery,
   type InboxResult,
@@ -199,6 +200,7 @@ import {
 } from "../shared/schemas";
 import type { RoomStateEvent } from "../shared/events";
 import { LIVE_SEAT } from "./liveSeat";
+import { cityName } from "./dayPhoto";
 
 export type Bind = string | number | null;
 /** What the typed routes may do, bound to the signed-in person. Authorization stays in each route (isMember). */
@@ -321,6 +323,8 @@ export interface ApiServices {
   /** The songs of deco.records for the music of a call where the person is alone (src/records.ts). Empty: the site
    *  did not answer. */
   records(): Promise<RecordSong[]>;
+  /** The photo of the day for the request's city (src/dayPhoto.ts). Never fails: a curated landscape at worst. */
+  dayPhoto(city: string | null, size: "compact" | "large"): Promise<DayPhoto>;
   /** The cross-room Inbox: waits, held-back mentions, the person's open tasks and open threads. */
   inbox(): Promise<InboxResult>;
   /** Mark an open thread done from the Inbox; false = no such open thread. */
@@ -1192,6 +1196,26 @@ export const accountApi = api
     if (songs.length) c.header("cache-control", "private, max-age=3600");
     return c.json({ songs } satisfies RecordsResult, 200);
   })
+  // The inbox-zero reward's photo (web/features/reward): the city comes from Cloudflare's geo of this request only.
+  // The browser asks for it only when the reward shows, so this is also the reward's track() (inbox_zero).
+  .get(
+    "/api/day-photo",
+    validator("query", (value) => ({
+      size: (value.size === "large" ? "large" : "compact") as
+        | "compact"
+        | "large",
+    })),
+    async (c) => {
+    const photo = await c
+      .get("svc")
+      .dayPhoto(
+        cityName((c.req.raw as { cf?: { city?: unknown } }).cf?.city),
+        c.req.valid("query").size,
+      );
+    c.header("cache-control", "private, max-age=3600");
+    return c.json(photo satisfies DayPhoto, 200);
+    },
+  )
   .get("/api/inbox", async (c) =>
     c.json((await c.get("svc").inbox()) satisfies InboxResult, 200),
   )

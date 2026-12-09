@@ -23,6 +23,20 @@
     type SearchFilter,
   } from "../chat/roomSearch";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
+  import InboxZeroReward from "../reward/InboxZeroReward.svelte";
+  import {
+    doneSince,
+    loadLog,
+    localDay,
+    onLogChange,
+    rewardSummary,
+    roomRewardShows,
+    streak,
+    threadWho,
+    updateLog,
+    withClosed,
+    withZero,
+  } from "../reward/model";
   import {
     DIGIT_ROWS,
     INBOX_ROW_HEIGHT,
@@ -98,8 +112,68 @@
   });
   // Every row in one order (inboxOrder) and each chip's count.
   const whole = $derived(inboxView(allRows, "all"));
+  // The inbox-zero reward (web/features/reward): this browser's log of what you closed today, per person.
+  const today = localDay(Date.now());
+  let log = $state(untrack(() => loadLog(room.me, today)));
+  $effect(() => {
+    const me = room.me;
+    log = loadLog(me, today);
+    return onLogChange(() => (log = loadLog(me, today)));
+  });
+  const roomReward = $derived(rewardSummary(log, today, room.id));
+  const rewarding = $derived(
+    !inboxLoading(room) &&
+      roomRewardShows(whole.counts.you, roomReward.threads),
+  );
+  // A thread that was open for you and is done now: you closed it (here, in the Inbox or on another device).
+  let openBefore: Set<string> | null = null,
+    openRoom = "";
+  $effect(() => {
+    const rows = allRows,
+      id = room.id,
+      me = room.me,
+      wait = inboxLoading(room);
+    untrack(() => {
+      if (openRoom !== id || wait) {
+        openRoom = id;
+        openBefore = null;
+      }
+      const closed = openBefore ? doneSince(openBefore, rows) : [];
+      if (closed.length)
+        updateLog(me, today, (current) =>
+          withClosed(
+            current,
+            today,
+            closed.map((thread) => ({
+              key: `${id}/${thread}`,
+              room: id,
+              kind: "thread" as const,
+              who: threadWho(
+                room.messages.filter((m) => m.thread === thread),
+                me,
+                vb.name,
+              ),
+            })),
+          ),
+        );
+      if (!wait)
+        openBefore = new Set(
+          rows
+            .filter((row) => row.forYou && !row.done)
+            .map((row) => row.epic.id),
+        );
+    });
+  });
+  $effect(() => {
+    if (!rewarding) return;
+    const me = room.me;
+    untrack(() => {
+      if (!log.zero.includes(today))
+        updateLog(me, today, (current) => withZero(current, today));
+    });
+  });
   // v7: "Pra você" and "Done" show only with threads; a chip that went away hands over to "Pra você", then "Todas".
-  const chipState = $derived(inboxChips(whole.counts, filter));
+  const chipState = $derived(inboxChips(whole.counts, filter, rewarding));
   const active = $derived(chipState.selected);
   // A chip filters the rows' data, and the list draws only the part on screen (inboxWindow): a switch makes about 30
   // rows, whatever the room's size (Gimenes: the chips felt slow; a room with 600 threads crashed the tab).
@@ -693,7 +767,17 @@
                     ></span
                   ></button
                 >{/each}{/if}{/if}{:else if loading}<InboxSkeleton
-          />{:else if !shown.length}<p
+          />{:else if !shown.length && active === "you" && rewarding}<div
+            class="px-2 pt-1"
+          >
+            <InboxZeroReward
+              size="compact"
+              summary={roomReward}
+              streak={streak(log.zero, today)}
+              t={vb.t}
+              avatarVersion={vb.avatarVersion}
+            />
+          </div>{:else if !shown.length}<p
             data-inbox-empty
             class="px-3 py-6 text-center text-[13px] text-muted-foreground"
           >

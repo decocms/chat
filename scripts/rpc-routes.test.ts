@@ -207,6 +207,13 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     roomSearch: async () => ({ messages: [], more: false }),
     tweet: async () => null,
     records: async () => [],
+    dayPhoto: async (city) => ({
+      url: "https://upload.wikimedia.org/x.jpg",
+      page: "https://commons.wikimedia.org/wiki/File:X.jpg",
+      author: "A",
+      license: "CC0",
+      city,
+    }),
     inbox: async () => ({ waits: [], mentions: [], tasks: [] }),
     threadDone: async () => true,
     isEmail: (value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value),
