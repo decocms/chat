@@ -5413,5 +5413,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The chime in the open room (a message in another thread, `notificationPolicy`) does not change. That chime is wider than "unread for you", so no red number follows it.
 - Other options: play the chime only after `/api/me` (the sound gets slower, the request asked for a faster number); treat every alert as unread without a flag (a call start then shows a false number for up to `CONFIRM_MS`); send the counts in the alert (a larger change to the person socket).
 - Risk: low. If a person reads the conversation in another tab between the alert and the poke, this tab can show the number for a moment more.
+
+### 2026-12-08 · feat/room-actions-in-sidebar · The room's actions live only in the sidebar's top row
+
+- Agent: claude-opus-5-5
+- Context: A human asked to take the room's actions (star, copy the room's link, webhooks) out of the main thread's top bar and to keep them always in the sidebar's top row, after the room's name. The main thread's top bar keeps no name.
+- Decision:
+  - The component moved from `web/features/room-shell/MainThreadActions.svelte` to `web/features/room-sidebar/RoomActions.svelte`, because only the sidebar draws it now. The `compact` prop is gone: the buttons are always `icon-sm` with 16 px icons. Its root is `data-room-actions` (was `data-main-actions`).
+  - The main thread's top bar is empty at the start, with no "Sala principal". A thread that is gone keeps its quiet "Sala principal", as before.
+  - The loading skeleton draws the three icons in the sidebar's top row, not in the top bar.
+  - Gimenes (msg 10178): the room's name on top of the sidebar has no right-click menu now; its buttons are beside it. `ThreadMenu` is only the thread rows' menu again (no "main" case and no star item). The rail's `RoomMenu` keeps star, link and webhooks, because it acts on rooms that are not open.
+- Other options: keep the old file name and path; keep a `compact` prop for a later second place.
+- Risk: low.
 - Undo: revert the commit.
 - Status: open

@@ -122,6 +122,11 @@
             {@render mark("size-6")}
             {#if title}<span class="min-w-0 flex-1 truncate">{title}</span
               >{:else}{@render line("w-32")}{/if}
+            <!-- RoomActions: star, link, webhooks. -->
+            {#each ["star-01", "link-01", "zap"] as const as icon (icon)}<span
+                class="grid size-7 shrink-0 place-items-center"
+                ><Icon {icon} size={16} class="text-muted-foreground" /></span
+              >{/each}
           </div>
           <!-- The inbox: its chips and rows as they will land (InboxList). -->
           <div class="-mx-2 flex flex-col">
@@ -169,12 +174,9 @@
       aria-hidden="true"
       class="hidden min-w-0 items-center gap-1 border-b border-border pr-3 pl-5 md:col-span-2 md:flex"
     >
-      <!-- What RoomHeader puts there: on the main thread the room's actions (MainThreadActions); in an epic, its face and name. -->
+      <!-- What RoomHeader puts there: nothing on the main thread; in an epic, its face and name. -->
       <div class="flex min-w-0 flex-1 items-center">
-        {#if thread === "main" && !dm}{#each ["star-01", "link-01", "zap"] as const as icon (icon)}<span
-              class="grid size-8 shrink-0 place-items-center"
-              ><Icon {icon} size={18} class="text-muted-foreground" /></span
-            >{/each}{:else}{@render mark("size-6")}<span
+        {#if thread === "main" && !dm}{:else}{@render mark("size-6")}<span
             class="flex min-w-0 flex-1 items-center px-2"
             >{#if dm && title}<span class="truncate font-medium">{title}</span
               >{:else}{@render line("w-40")}{/if}</span

@@ -3,36 +3,27 @@
   import type { SidebarBridge, SidebarProps } from "../../app/sidebar";
   import FavoriteStar from "../app-navigation/FavoriteStar.svelte";
   import HooksDialog from "../hooks/HooksDialog.svelte";
-  import { copyThreadLink } from "../room-sidebar/threadActions";
+  import { copyThreadLink } from "./threadActions";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   /**
-   * The room's actions in the desktop top bar, in place of the main thread's name (Gimenes, thread 9111186c):
-   * the star (FavoriteStar), "Copiar link da sala" and "Webhooks". They are the actions of the room's menus
-   * (ThreadMenu on the room's name, RoomMenu in the rail), which keep them too: the same link (copyThreadLink)
-   * and the same dialog (HooksDialog of the main thread). With a thread open, the sidebar's top row draws them
-   * after the room's name instead (`compact`, Gimenes msg 10096): one place at a time, never both.
+   * The room's actions, always in the sidebar's top row right after the room's name, in every thread and in the
+   * main thread (Gimenes, thread 9111186c, msg 10161): the star (FavoriteStar), "Copiar link da sala" and
+   * "Webhooks". The room's menus have the same actions in the same order and icons (ThreadMenu on the room's name,
+   * RoomMenu in the rail): the same link (copyThreadLink) and the same dialog (HooksDialog of the main thread).
    */
   let {
     roomId,
     vb,
     appNavigation,
     current = () => true,
-    compact = false,
   }: {
     roomId: string;
     vb: SidebarBridge;
     appNavigation?: SidebarProps["appNavigation"];
     /** False while the room's view leaves the screen: a late click does nothing. */
     current?: () => boolean;
-    /** The sidebar's top row: smaller buttons, beside the room's name. */
-    compact?: boolean;
   } = $props();
-  const size = $derived(compact ? "icon-sm" : "icon"),
-    iconSize = $derived(compact ? 16 : 18),
-    hover = $derived(
-      compact ? "hover:text-sidebar-foreground" : "hover:text-foreground",
-    );
   let active = true;
   onDestroy(() => (active = false));
   let hooksOpen = $state(false);
@@ -45,38 +36,35 @@
   }
 </script>
 
-<div
-  data-main-actions={compact ? "sidebar" : "bar"}
-  class="flex shrink-0 items-center gap-0.5"
->
+<div data-room-actions class="flex shrink-0 items-center gap-0.5">
   {#if appNavigation}<FavoriteStar
       controller={appNavigation.controller}
       lang={appNavigation.lang}
       {roomId}
-      {size}
-      {iconSize}
+      size="icon-sm"
+      iconSize={16}
     />{/if}
   <IconButton
     label={vb.t("Copiar link da sala")}
     tooltipSide="bottom"
     data-main-copy-link
-    {size}
-    class={["shrink-0 text-muted-foreground", hover].join(" ")}
+    size="icon-sm"
+    class="shrink-0 text-muted-foreground hover:text-sidebar-foreground"
     onclick={() => {
       if (current()) void copyThreadLink(roomId, "main", say, vb.t);
-    }}><Icon icon="link-01" size={iconSize} /></IconButton
+    }}><Icon icon="link-01" size={16} /></IconButton
   >
   <IconButton
     label={vb.t("Webhooks")}
     tooltipSide="bottom"
     data-main-hooks
-    {size}
+    size="icon-sm"
     aria-haspopup="dialog"
     aria-expanded={hooksOpen}
-    class={["shrink-0 text-muted-foreground", hover].join(" ")}
+    class="shrink-0 text-muted-foreground hover:text-sidebar-foreground"
     onclick={() => {
       if (current()) hooksOpen = true;
-    }}><Icon icon="zap" size={iconSize} /></IconButton
+    }}><Icon icon="zap" size={16} /></IconButton
   >
 </div>
 {#if hooksOpen}<HooksDialog

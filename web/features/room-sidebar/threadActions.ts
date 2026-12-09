@@ -3,7 +3,7 @@ import { threadLink } from "./model";
 
 /**
  * "Copiar link da sala" / "Copiar link da thread": one action for every place that has it. The thread menu
- * (ThreadMenu), the room's menu in the rail (RoomMenu) and the main thread's top bar (MainThreadActions) call it.
+ * (ThreadMenu), the room's menu in the rail (RoomMenu) and the sidebar's top row (RoomActions) call it.
  * `thread` is "main" for the room's own link. `say` shows the result ("Copiado", or why it failed).
  */
 export async function copyThreadLink(

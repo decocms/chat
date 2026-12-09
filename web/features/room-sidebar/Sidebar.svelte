@@ -21,11 +21,9 @@
   import { createRoomMutations } from "./session";
   import ThreadMenu from "./ThreadMenu.svelte";
   import HooksDialog from "../hooks/HooksDialog.svelte";
-  import MainThreadActions from "../room-shell/MainThreadActions.svelte";
+  import RoomActions from "./RoomActions.svelte";
   import { epicStatus, threadMenuStatus } from "./model";
   import { copyThreadLink } from "./threadActions";
-  import { readable } from "svelte/store";
-  import { isFavorite } from "../home/model";
   import {
     roomMenuTrigger,
     type MenuPoint,
@@ -105,7 +103,6 @@
     thread !== "main" && !!room.unread?.includes("main"),
   );
   // A thread row's menu (ThreadMenu): a right-click, a long press or Shift+F10 on the row (roomMenuTrigger).
-  // The room's name on top opens the same menu for the main thread.
   let menu = $state<{
     id: string;
     trigger: HTMLElement;
@@ -129,12 +126,6 @@
     const epic = menu && drawnRoom.epics.find((item) => item.id === menu!.id);
     return epic ? { ...epic, done: epicStatus(epic) === "done" } : undefined;
   });
-  // What the menu is about: that thread, or the room's main thread (never done).
-  const menuTarget = $derived(
-    menu?.id === "main"
-      ? { id: "main", title: room.book.title, done: false }
-      : menuEpic,
-  );
   const openMenu =
     (id: string) => (trigger: HTMLElement, point?: MenuPoint) => {
       if (!active) return;
@@ -147,22 +138,6 @@
         keyboard: !point,
       };
     };
-  // The room's star, for the main thread's menu: the same state and action as the bar's star (FavoriteStar).
-  const favoriteNav = untrack(() => appNavigation?.controller);
-  const favoritePersonal = favoriteNav
-    ? favoriteNav.personal.state
-    : readable(undefined);
-  const favoriteStarred = favoriteNav
-    ? favoriteNav.rooms.starred
-    : readable(undefined);
-  const favoriteRoom = $derived(
-    $favoritePersonal?.me?.books.find((book) => book.id === room.id),
-  );
-  const favoriteOn = $derived(
-    !!favoriteRoom && isFavorite(favoriteRoom, $favoriteStarred),
-  );
-  // The main thread's menu: the room's star, link and webhooks. A DM has none (it is a conversation, not a room).
-  const mainMenu = $derived(dm ? undefined : openMenu("main"));
   // Opened from the keyboard, the focus goes back to the row. After a pointer, it does not: the row's
   // tooltip opens on focus and stays open over the list.
   function closeMenu() {
@@ -309,14 +284,9 @@
         ><button
           type="button"
           data-room-home
-          use:roomMenuTrigger={mainMenu}
-          aria-keyshortcuts={mainMenu ? "Shift+F10" : undefined}
           aria-current={thread === "main" ? "page" : undefined}
           class={cn(
             "flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left font-sans text-sidebar-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            mainMenu &&
-              "pointer-coarse:select-none [-webkit-touch-callout:none]",
-            menu?.id === "main" && "bg-sidebar-accent",
           )}
           title={room.book.summary
             ? `${room.book.title}\n${room.book.summary}`
@@ -340,13 +310,11 @@
             input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
             t={vb.t}
           />
-        </button><!-- In a thread: the room's actions right after its name, which is cut first (Gimenes msg 10096). In the main
-             thread they are in the top bar only (RoomHeader). -->{#if thread !== "main" && !dm}<MainThreadActions
+        </button><!-- The room's actions, always right after its name, which is cut first (Gimenes msg 10161). -->{#if !dm}<RoomActions
             roomId={room.id}
             {vb}
             {appNavigation}
             current={() => active}
-            compact
           />{/if}</SidebarHeader
       >{/if}
     <!-- The main thread holds an unsent draft and is not the open thread: the pencil of the inbox's rows (InboxRow). -->
@@ -445,21 +413,14 @@
         t={vb.t}
       />{/snippet}
     <MutationStatus {owner} t={vb.t} />
-    {#key menu}{#if menu && menuTarget}{@const target =
-          menuTarget}{@const epic = menuEpic}<ThreadMenu
-          epic={target}
+    {#key menu}{#if menu && menuEpic}{@const epic = menuEpic}<ThreadMenu
+          {epic}
           point={menu.point}
           t={vb.t}
           onclose={closeMenu}
-          favorite={target.id === "main" && favoriteNav && favoriteRoom
-            ? {
-                on: favoriteOn,
-                toggle: () => favoriteNav.favorite(room.id, !favoriteOn),
-              }
-            : undefined}
-          oncopy={() => void copyThreadLink(room.id, target.id, say, vb.t)}
-          onstatus={epic ? () => void toggleDone(epic) : undefined}
-          onhooks={() => (hooksFor = target.id)}
+          oncopy={() => void copyThreadLink(room.id, epic.id, say, vb.t)}
+          onstatus={() => void toggleDone(epic)}
+          onhooks={() => (hooksFor = epic.id)}
         />{/if}{/key}
     {#if hooksFor}<HooksDialog
         open
