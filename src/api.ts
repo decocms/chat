@@ -27,7 +27,7 @@ const kindsOf = (raw: unknown) => {
     return {};
   }
 };
-import type { HookFail } from "../shared/schemas";
+import type { BotFail, HookFail } from "../shared/schemas";
 import { requestBytes, RequestBytesError } from "./requestBytes";
 import {
   SttQuery,
@@ -69,7 +69,10 @@ import {
   ConnectionContextBody,
   type ConnectionError,
   ConnectionsResult,
+  BotsResult,
   CreateHookBody,
+  InstallBotBody,
+  InstalledBot,
   PatchHookBody,
   type Hook,
   HooksResult,
@@ -475,6 +478,12 @@ export interface ApiServices {
     rename(roomId: string, thread: string, id: string, name: string): Promise<Hook | HookFail>;
     setAvatar(roomId: string, thread: string, id: string, img: { type: string; body: ArrayBuffer } | null): Promise<Hook | HookFail>;
     revoke(roomId: string, thread: string, id: string): Promise<OkResult | HookFail>;
+  };
+  /** A room's channel bots (src/channelBot.ts botOps); membership is checked by the route. */
+  bots: {
+    list(roomId: string): Promise<BotsResult>;
+    install(roomId: string, body: InstallBotBody): Promise<InstalledBot | BotFail>;
+    uninstall(roomId: string, botId: string): Promise<OkResult | BotFail>;
   };
   /** The room's MCP connections as this person sees them (src/mcpconn.ts connOps); membership is checked by the route. */
   connections: {
@@ -2530,8 +2539,35 @@ export const hooksApi = connectionsApi
     return "status" in r ? c.json(hookFail(r), r.status) : c.json(ok, 200);
   });
 
+// A room's channel bots (src/channelBot.ts): any member lists, installs and uninstalls them. The token and the signing
+// secret come once, in the answer to the install: no cache keeps them.
+const botFail = (r: BotFail) => ({ error: r.error }) satisfies ErrorBody;
+export const botsApi = hooksApi
+  .get("/api/books/:id/bots", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    return c.json(BotsResult.parse(await svc.bots.list(id)), 200, noStore);
+  })
+  .post("/api/books/:id/bots", body(InstallBotBody), async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.bots.install(id, c.req.valid("json"));
+    return "status" in r ? c.json(botFail(r), r.status) : c.json(r satisfies InstalledBot, 200, noStore);
+  })
+  .delete("/api/books/:id/bots/:botId", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.bots.uninstall(id, c.req.param("botId"));
+    return "status" in r ? c.json(botFail(r), r.status) : c.json(ok, 200);
+  });
+
 // GET /api/me (POST /api/me sets your name).
-export const meApi = hooksApi
+export const meApi = botsApi
   .get("/api/me", async (c) =>
     c.json((await c.get("svc").me()) satisfies MeResult, 200),
   )

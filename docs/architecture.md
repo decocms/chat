@@ -258,6 +258,16 @@ A thread can have webhooks (`src/hooks.ts`), and so can the room's main thread (
 - Lifecycle: the hook lives as long as its bot is in the room. The bot is owned by no person, so a creator who leaves the room takes nothing with them: the hook keeps working until a member revokes it (any member can; the bot is removed as its owner). A bot removed from the room kills the hook too (404).
 - The token is in the URL, so it lands in Workers logs (observability is on). Use `Authorization: Bearer <token>` with `POST /hooks/<id>` when that matters; the token is the last part of the path so a prefix log shows only the id.
 
+## Channel bots
+
+An outside system (Slack, Discord, a service) can talk to the agents of a room through a channel bot (`src/channelBot.ts`). It is a bot like the webhook's: a real agent of the room (`agents` + `room_agents`, `createRoomAgent`), but kind `channel` (`CHANNEL_KIND`, `shared/channelBot.ts`; not in `AGENT_KINDS`), `machine_id` NULL, switch on. Nothing runs it: no machine, no session, no `epoch`.
+
+- Its owner is a synthetic email, `bot-<id>@channel.invalid` (`channelBotEmail`), one for each bot and the same in every room where it is installed. It is in no room's `members`, so the people list, mention mail, the digest, push, DMs and the agent wake never reach it. It has no owner person and no OAuth grant of a person.
+- No table. The record is one `OAUTH_KV` key, `bot:<id>`: `hash` (the sha256 of the token, compared in constant time), `url` (https, port 443, a public name: `checkBotUrl`), the signing secret sealed with `seal()` (`sig_enc`, `sig_iv`; an exception to AGENTS.md rule 1 approved by Jonas, because outbound HMAC signing needs a recoverable secret; the token is hash-only), `created_by` (audit only), `created_at`, `gen`. The token itself is shown once, at install, and is not kept. KV is eventually consistent (about 60 s), so the strong cut is D1: each call checks that the bot has a live seat in the room asked for. If the KV is too slow or too coarse, the way out is an additive table `channel_bots`.
+- Install and uninstall (session, any member of the room, like a webhook): `GET|POST /api/books/:id/bots`, `DELETE /api/books/:id/bots/:botId`. A new bot takes `{name, url}` and returns `token` and `signing_secret` once. One more room for a bot takes `{name, bot_id, token}`: the token is the proof that you hold it. At most 10 bots in a room. Uninstall removes the seat (`removeAgent`, soft delete); the key goes with the bot's last seat.
+- Only public lines can reach a bot: never a DM, a `private_to` line or a `for_who` line. A member who installs a bot gives an outside system what is said to it in that room, so the install is visible in the room (the seat), auditable (`created_by`) and removable by any member.
+- Not in this change: the reply route and the signed events that go out (the next two changes).
+
 ## Security
 
 - The session cookie is HttpOnly, Secure, SameSite=Lax and signed with HMAC.
