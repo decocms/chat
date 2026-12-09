@@ -622,7 +622,7 @@
                 })
               : vb.t("pensando…")}{typing ? "…" : ""}
           </p>
-        {:else if editing}<MessageEditor message={m} {actions} {vb} />
+        {:else if editing}<MessageEditor message={m} {actions} {vb} {room} />
         {:else if m.text && jumbo}<p
             data-jumbo-emoji={jumbo}
             class={cn(

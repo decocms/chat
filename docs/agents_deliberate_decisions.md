@@ -5124,6 +5124,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit, then run `bun scripts/agent-prompts.ts`.
 - Status: open
 
+### 2026-12-07 · fix/mention-render-edit-autocomplete · Plain @tags of members are chips; the editor has the @ list
+
+- Agent: Claude Opus 5.5
+- Context: Cecilia (deco.chat room f94aedb83899, thread 9e8ac7f6): in a sent message, `@pamela` and `@camudo` were plain text and `@valls` was a chip. The server links a member only when the member has a `users.uid`, so the stored text had one link and two plain tags. The web reads a message with a link as "exact" (PR 3) and showed only its links as chips. The server reads all three as mentions and notifies them. She also asked for the composer's @ list in the editor of a sent message.
+- Decision:
+  - A message with links and no stored refs shows a plain `@tag` that names a member as a chip, by the same rule as the server (`mentionWho`). A message with stored refs is still read only by its refs. `@vibe` is not a chip in a message with links. Agents are still chips only by link or refs.
+  - The editor of a sent message shows the composer's @ list (`mentionPicks`) with the same rows (`MentionOptions.svelte`, taken out of `ComposerForm.svelte`, so that both use one component). A pick inserts the plain `@handle`, because the editor is a plain textarea that shows mention links as `@names`. The server links it on save, as before, now with the author (as `addMessage` does), so the author's short `@<agent>` links too. The editor has no "Convidar" rows (an edit does not bring people into the room) and no purple tint.
+  - An edit notifies the people that it adds (Cecilia decided this): `changeMessage` reads who the text mentioned before and after (`refsOf`). Each person who is new (and is not the author) gets the conversation unread with a push, also when they had read past the message (`pingUnread` with `action`), and the mention mail (`mail_q`, sent only if they have not read it by then). A person who was mentioned before gets nothing again. An `@room` that the edit adds counts as a mention of each member.
+  - An agent that an edit adds is not woken. A listener reads only messages newer than its cursor, and the edited message is older. Wake by edit needs a change in the delivery to agents.
+- Other options: Give a uid to each member that has none (a data fix, not product code). Use `ChatField` in the editor (chips while you edit, but a larger change). Notify again everyone that the edited text mentions.
+- Risk: low. A plain tag that names a member was already a mention for the server; only the web view changes. An edit that adds a person now sends them a push and can send a mail.
+- Undo: Revert the commit.
+- Status: open
+
 ### 2026-12-07 · chore/purge-deco-chat · The old product name is purged
 
 - Agent: claude-opus-5-5
