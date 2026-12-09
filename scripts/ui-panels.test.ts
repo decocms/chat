@@ -266,7 +266,7 @@ function render(
     },
   };
 }
-/** The People header's "+" opens the invite modal (portaled on document.body); open it unless it already is. */
+/** "Convidar pessoas" (or the People header's "+") opens the invite modal, portaled on document.body. */
 function openInvite(target: ParentNode) {
   const toggle = target.querySelector<HTMLButtonElement>(
     "[data-invite-toggle]",
@@ -6644,31 +6644,47 @@ describe("People interactions", () => {
     }
     expect(document.querySelector('[role="alertdialog"]') === null).toBe(true);
   }
-  function inviteForm() {
-    return document.querySelector<HTMLFormElement>("#invite")!;
+  function inviteDialog() {
+    return document.querySelector<HTMLElement>("[data-invite-dialog]");
   }
-  function inviteSearch() {
-    return document.querySelector<HTMLInputElement>("#invite input")!;
-  }
-  function submitInvite() {
-    inviteForm().dispatchEvent(
-      new window.Event("submit", { bubbles: true, cancelable: true }),
-    );
-    flushSync();
+  function inviteInput() {
+    return document.querySelector<HTMLInputElement>("[data-invite-input]")!;
   }
   function typeInvite(text: string) {
-    const input = inviteSearch();
+    const input = inviteInput();
     input.value = text;
     input.dispatchEvent(new window.Event("input", { bubbles: true }));
     flushSync();
     return input;
   }
-  /** Open the invite row, type an email and press Enter (submits the row's form). */
-  function submitPeopleInvite(target: HTMLElement, email: string) {
+  function keyInvite(key: string) {
+    const event = new window.KeyboardEvent("keydown", {
+      key,
+      bubbles: true,
+      cancelable: true,
+    });
+    inviteInput().dispatchEvent(event);
+    flushSync();
+    return event;
+  }
+  function chips() {
+    return [
+      ...document.querySelectorAll<HTMLElement>("[data-invite-chip]"),
+    ].map((chip) => chip.dataset.inviteChip);
+  }
+  function sendButton() {
+    return document.querySelector<HTMLButtonElement>("[data-invite-send]")!;
+  }
+  /** Open the modal, type each email (Enter makes a chip) and press Enviar. */
+  async function submitPeopleInvite(target: HTMLElement, ...emails: string[]) {
     openInvite(target);
-    const input = typeInvite(email);
-    submitInvite();
-    return input;
+    await tick();
+    for (const email of emails) {
+      typeInvite(email);
+      keyInvite("Enter");
+    }
+    sendButton().click();
+    flushSync();
   }
   test("a joined person's name opens your DM with them; an invite waiting has no link", async () => {
     const opened: string[] = [];
@@ -6799,129 +6815,190 @@ describe("People interactions", () => {
     await tick();
     flushSync();
   }
-  test("a typed email in the invite row is sent on Enter, the row closes and the person follows the server", async () => {
+  test("Convidar pessoas opens a modal; each chip is one request; success closes it with a notice", async () => {
     const room = personRoom();
-    const reply = pendingPeopleRequest();
+    const replies = [pendingPeopleRequest(), pendingPeopleRequest()];
     const calls: string[] = [];
-    const copied: string[] = [];
-    window.navigator.clipboard.writeText = async (text) => {
-      copied.push(text);
-    };
+    const notices: string[] = [];
     const rendered = people(room, {
+      vb: { ...vb, notice: (text: string) => notices.push(text) },
       request: (action: PeopleAction, email: string) => {
         calls.push(`${action}:${email}`);
-        return reply.promise;
+        return replies[calls.length - 1]!.promise;
       },
     });
-    submitPeopleInvite(rendered.target, "NEW@TEST.COM");
+    expect(rendered.target.querySelector("form")).toBeNull();
+    openInvite(rendered.target);
     await settle();
-    expect(calls).toEqual(["invite:new@test.com"]);
-    // Inviting never writes to the clipboard by itself.
-    expect(copied).toEqual([]);
-    expect(rendered.target.textContent).toContain(
-      "new@test.com · Aguardando confirmação…",
-    );
-    expect(inviteForm().classList.contains("hidden")).toBe(false);
-    reply.resolve();
+    expect(inviteDialog() !== null).toBe(true);
+    expect(inviteDialog()!.textContent).toContain("Convidar para #People room");
+    expect(document.activeElement).toBe(inviteInput());
+    expect(sendButton().disabled).toBe(true);
+    typeInvite("NEW@TEST.COM");
+    keyInvite("Enter");
+    typeInvite("two@test.com");
+    keyInvite("Enter");
+    expect(chips()).toEqual(["new@test.com", "two@test.com"]);
+    expect(sendButton().textContent).toContain("Enviar 2 convites");
+    sendButton().click();
     await settle();
-    expect(inviteForm().classList.contains("hidden")).toBe(true);
-    expect(inviteSearch().value).toBe("");
-    // No "sent" line: the invited person's row is the confirmation.
-    expect(rendered.target.textContent).not.toContain("enviado");
-    rendered.update({
-      ...room,
-      members: [...room.members, "new@test.com"],
-      pending: [...room.pending!, "new@test.com"],
-    });
-    const row = rendered.target.querySelector('[data-person="new@test.com"]');
-    expect(row !== null).toBe(true);
-    expect(row!.querySelector('[data-copyinv="new@test.com"]') !== null).toBe(
-      true,
-    );
-    expect(rendered.target.textContent).not.toContain(
-      "Aguardando confirmação…",
-    );
+    expect(calls).toEqual(["invite:new@test.com", "invite:two@test.com"]);
+    expect(sendButton().disabled).toBe(true);
+    replies[0]!.resolve();
+    replies[1]!.resolve();
+    await settle();
+    await settle();
+    expect(notices).toEqual(["2 convites enviados"]);
+    for (let frame = 0; frame < 10 && inviteDialog(); frame++) {
+      await new Promise<void>((resolve) =>
+        window.requestAnimationFrame(() => resolve()),
+      );
+      flushSync();
+    }
+    expect(inviteDialog()).toBeNull();
   });
-  test("a rejected invite keeps the row open with the typed email and the error", async () => {
-    let fail = true;
+  test("a pasted list becomes chips; an invalid email or a member blocks sending", async () => {
     const calls: string[] = [];
     const rendered = people(personRoom(), {
       request: async (action: PeopleAction, email: string) => {
         calls.push(`${action}:${email}`);
-        if (fail) throw new Error("invitation rejected");
       },
     });
-    submitPeopleInvite(rendered.target, "new@test.com");
-    await settle();
-    expect(calls).toEqual(["invite:new@test.com"]);
-    expect(inviteForm().classList.contains("hidden")).toBe(false);
-    expect(inviteSearch().value).toBe("new@test.com");
-    expect(rendered.target.textContent).toContain(
-      "new@test.com · invitation rejected",
-    );
-    fail = false;
-    submitInvite();
-    await settle();
-    expect(calls).toEqual(["invite:new@test.com", "invite:new@test.com"]);
-    expect(inviteForm().classList.contains("hidden")).toBe(true);
-  });
-  test("Escape or ✕ closes the invite row, clears it and gives focus back to +", async () => {
-    const rendered = people(personRoom());
     openInvite(rendered.target);
     await settle();
-    expect(document.activeElement).toBe(inviteSearch());
-    typeInvite("half@");
-    inviteSearch().dispatchEvent(
-      new window.KeyboardEvent("keydown", {
-        key: "Escape",
-        bubbles: true,
-        cancelable: true,
-      }),
+    typeInvite("a@test.com, <b@test.com>; member@test.com not-an-email ");
+    expect(chips()).toEqual([
+      "a@test.com",
+      "b@test.com",
+      "member@test.com",
+      "not-an-email",
+    ]);
+    expect(document.querySelectorAll("[data-invite-chip-issue]").length).toBe(
+      2,
     );
-    await settle();
-    expect(inviteForm().classList.contains("hidden")).toBe(true);
-    expect(inviteSearch().value).toBe("");
-    expect(document.activeElement).toBe(
-      rendered.target.querySelector("[data-invite-toggle]"),
+    expect(document.querySelector("[data-invite-hint]")!.textContent).toContain(
+      "2 itens com problema",
     );
-    openInvite(rendered.target);
-    await settle();
-    inviteForm()
-      .querySelector<HTMLButtonElement>('button[aria-label="Cancelar"]')!
+    expect(sendButton().disabled).toBe(true);
+    document
+      .querySelector<HTMLButtonElement>(
+        '[data-invite-chip="member@test.com"] button',
+      )!
       .click();
-    await settle();
-    expect(inviteForm().classList.contains("hidden")).toBe(true);
+    flushSync();
+    keyInvite("Backspace"); // the empty field's Backspace removes the last chip
+    expect(chips()).toEqual(["a@test.com", "b@test.com"]);
+    expect(sendButton().disabled).toBe(false);
+    expect(calls).toEqual([]);
   });
-  test("the invite row suggests friends who are not in the room yet", () => {
-    const room = personRoom();
-    const rendered = people(room, {
+  test("a failed email stays as a chip with its error; the others go through", async () => {
+    const calls: string[] = [];
+    const notices: string[] = [];
+    const rendered = people(personRoom(), {
+      vb: { ...vb, notice: (text: string) => notices.push(text) },
+      request: async (action: PeopleAction, email: string) => {
+        calls.push(`${action}:${email}`);
+        if (email === "bad@test.com") throw new Error("invitation rejected");
+      },
+    });
+    await submitPeopleInvite(rendered.target, "ok@test.com", "bad@test.com");
+    await settle();
+    await settle();
+    expect(calls).toEqual(["invite:ok@test.com", "invite:bad@test.com"]);
+    expect(inviteDialog() !== null).toBe(true);
+    expect(chips()).toEqual(["bad@test.com"]);
+    const alert = document.querySelector("[data-invite-failures]")!;
+    expect(alert.textContent).toContain("Não consegui enviar 1 convite.");
+    expect(alert.textContent).toContain("bad@test.com: invitation rejected");
+    expect(notices).toEqual(["Convite enviado para ok@test.com"]);
+    expect(sendButton().textContent).toContain("Tentar de novo");
+  });
+  test("suggestions come from the people you share rooms with; members can't be picked", async () => {
+    const rendered = people(personRoom(), {
       friends: ["friend@test.com", "member@test.com", "pending@test.com"],
     });
     openInvite(rendered.target);
-    const list = document.getElementById(inviteSearch().getAttribute("list")!);
+    await settle();
+    typeInvite("test");
+    const options = [
+      ...document.querySelectorAll<HTMLElement>("[data-invite-option]"),
+    ];
+    expect(options.map((option) => option.dataset.inviteOption)).toEqual([
+      "friend@test.com",
+      "member@test.com",
+      "pending@test.com",
+    ]);
+    expect(options[1]!.textContent).toContain("já está na sala");
+    expect(options[1]!.getAttribute("aria-disabled")).toBe("true");
+    expect(options[2]!.textContent).toContain("já convidado");
+    options[1]!.dispatchEvent(
+      new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+    );
+    flushSync();
+    expect(chips()).toEqual([]);
+    keyInvite("Enter");
+    expect(chips()).toEqual(["friend@test.com"]);
+    typeInvite("stranger@else.org");
     expect(
-      [...list!.querySelectorAll("option")].map((option) => option.value),
-    ).toEqual(["friend@test.com"]);
+      document.querySelector('[data-invite-option="stranger@else.org"]')!
+        .textContent,
+    ).toContain("Convidar stranger@else.org por email");
   });
-  test("an email that is invalid or already in the room is refused without a request", async () => {
+  test("Escape closes the suggestions first, then the modal, and focus goes back to the button", async () => {
+    const rendered = people(personRoom(), { friends: ["friend@test.com"] });
+    const toggle = rendered.target.querySelector<HTMLButtonElement>(
+      "[data-invite-toggle]",
+    )!;
+    toggle.focus();
+    openInvite(rendered.target);
+    await settle();
+    typeInvite("friend");
+    expect(document.querySelector("[data-invite-suggestions]") !== null).toBe(
+      true,
+    );
+    keyInvite("Escape");
+    await settle();
+    expect(document.querySelector("[data-invite-suggestions]")).toBeNull();
+    expect(inviteDialog() !== null).toBe(true);
+    keyInvite("Escape");
+    await settle();
+    for (let frame = 0; frame < 10 && inviteDialog(); frame++) {
+      await new Promise<void>((resolve) =>
+        window.requestAnimationFrame(() => resolve()),
+      );
+      flushSync();
+    }
+    expect(inviteDialog()).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+  });
+  test("the modal lists the pending invites with copiar, reenviar and a confirmed cancel", async () => {
     const calls: string[] = [];
     const rendered = people(personRoom(), {
       request: async (action: PeopleAction, email: string) => {
         calls.push(`${action}:${email}`);
       },
     });
-    submitPeopleInvite(rendered.target, "member@test.com");
+    openInvite(rendered.target);
     await settle();
-    expect(rendered.target.textContent).toContain(
-      "member@test.com · Esta pessoa já está na sala.",
-    );
-    typeInvite("not-an-email");
-    submitInvite();
+    const row = document.querySelector<HTMLElement>(
+      '[data-invite-row="pending@test.com"]',
+    )!;
+    expect(row.textContent).toContain("aguardando");
+    row.querySelector<HTMLButtonElement>("[data-resend]")!.click();
     await settle();
-    expect(rendered.target.textContent).toContain(
-      "not-an-email · Email inválido.",
-    );
-    expect(calls).toEqual([]);
+    row.querySelector<HTMLButtonElement>("[data-remove]")!.click();
+    flushSync();
+    expect(calls).toEqual(["resend:pending@test.com"]);
+    document
+      .querySelector<HTMLButtonElement>(
+        '[data-invite-cancel-confirm="pending@test.com"]',
+      )!
+      .click();
+    await settle();
+    expect(calls).toEqual([
+      "resend:pending@test.com",
+      "remove:pending@test.com",
+    ]);
   });
   test("keyed room replacement disposes old invitations", async () => {
     const room = personRoom();
@@ -6933,7 +7010,7 @@ describe("People interactions", () => {
         return reply.promise;
       },
     });
-    submitPeopleInvite(rendered.target, "old@test.com");
+    await submitPeopleInvite(rendered.target, "old@test.com");
     expect(calls).toEqual(["invite:old@test.com"]);
     rendered.update({
       ...room,
@@ -6943,8 +7020,6 @@ describe("People interactions", () => {
     reply.resolve();
     await settle();
     expect(calls).toEqual(["invite:old@test.com"]);
-    expect(document.body.textContent).not.toContain("old@test.com");
-    expect(document.body.textContent).not.toContain("enviado ✓");
     rendered.destroy();
   });
   test("copy on a pending person writes that person's invite message", async () => {

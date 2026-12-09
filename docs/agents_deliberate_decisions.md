@@ -5770,6 +5770,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - No `track()` event: the browser app has no event path (see the earlier entries), and the pane is not a new surface.
 - Other options: Keep the Agents pane and add a link to it (Gui asked to remove it). Show the queue and the setup always open (the block gets long and pushes the other people down). A new component for your block (AgentFoot and AgentsPane already do the work).
 - Risk: low
+
+### 2026-12-09 · feat/invite-modal · The invite modal replaces the invite row
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved a modal for "Convidar pessoas" (deco.chat room f94aedb83899, thread 9fea5a73), with the existing backend only. The custom message, roles and links that expire are out of scope.
+- Decision:
+  - New component `InviteDialog` (`web/features/people/`). It uses the Studio `Dialog` parts directly, not `TitledDialog`, because it needs a footer outside the scroll and Esc must close the suggestions before the modal. The chips are drawn in the dialog (as in `NewMessage`), not with `TagsInput`, because Enter must pick a suggestion first.
+  - The People pane and the top bar each mount their own `InviteDialog`, so the top bar's button opens it without the People pane. The "Aberta pra @domínio" switch moved to `OpenToCompany` with one state per room (`roomOrg.ts`), so the pane and the modal show the same value.
+  - Cancel on a pending invite asks in its row ("Cancelar convite" / "Manter"), not with an "Desfazer" toast as in the mockup: an undo would send the invite email again.
+  - The pending rows do not show "há 2 dias": the room does not send when an invite went out.
+  - The success notice is the room's notice (`vb.notice`) with no "Desfazer", for the same reason.
+  - No `track()` event: the browser app has no event path, and each invite is still the server's `POST /api/books/:id/members`.
+- Other options: keep the inline row and add chips to it; one shared modal mounted in `RoomScene` only (the People tests mount the pane alone).
+- Risk: low. The requests are the same as before.
 - Undo: Revert the commit.
 - Status: open
 
