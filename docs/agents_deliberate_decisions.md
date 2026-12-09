@@ -5505,3 +5505,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. It shows only to new people. The guide button needs one more click.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-08 · fix/agent-status-actionable · An agent's error wraps, with its fix under it
+
+- Agent: claude-opus-5-5
+- Context: Cecilia (room f94aedb83899, thread c77d48f0) asked that a long status of an agent in "Seus agents" ("desligou: o runner não…") be readable in full, also on a phone, and that each error say what to do. She let the agent pick between a tooltip and a wrap, and asked for a map from the reason code to a message and a fix in `shared/`.
+- Decision:
+  - A row whose switch went off with a reason (`off_reason`, or a failed stage, or a session opened by hand that fell) does not cut its status: it shows only the reason, and it wraps. The fix is in a muted box under the row (the same box as the error of a new agent), with the `corner-down-right` icon. Other statuses stay on one line, with the full text in a `title` on hover.
+  - `shared/agentStageText.ts` maps each `AgentStageReason` to its message and its fix in Portuguese and English. The messages of the reasons moved there from `web/features/agents/roomCopy.ts` (`stageOffline` … `stageSession`), so they are in one place. A session opened by hand always gets the fix "open it in the room's folder and listen" (`/deco-chat:listen` for Claude Code, plain words for the other clients).
+  - The message of `cli` is now the problem ("o deco.chat da {machine} está desatualizado"), and the fix says to update. The message of `session` is "sem sessão do {agent}", and the fix says to open it.
+- Other options: A tooltip (bits-ui) on the status: a phone needs a tap on a row that already has a switch and buttons, and the fix is hidden until then. A popover with the fix: one more step for each error. The copy in `roomCopy.ts`: the map would not be in `shared/`, and the CLI could not use it.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
