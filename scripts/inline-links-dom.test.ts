@@ -388,7 +388,7 @@ test("your agent's card shows its plan usage: a Usage section with the account, 
     on: true,
     listening: true,
     working: false,
-    context: null,
+    context: { tokens: 50_000, window: 200_000 },
     machine: "Mac",
     seen_at: null,
     task: null,
@@ -442,6 +442,13 @@ test("your agent's card shows its plan usage: a Usage section with the account, 
       expect(section?.getAttribute("aria-label")).toBe(
         lang === "pt" ? "Uso" : "Usage",
       );
+      // The usage comes before the context window.
+      const context = target.querySelector("[data-agent-context]");
+      expect(context).not.toBeNull();
+      expect(
+        section!.compareDocumentPosition(context!) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
     }
     if (usage?.account) {
       expect(account?.textContent).toContain(usage.account.email);

@@ -181,14 +181,6 @@
               >{live.task.note || `#${live.task.msg_id}`}</span
             >
           </button>{/if}
-        {#if percent !== null}<div data-agent-context class="flex flex-col">
-            <span class="flex justify-between {line}"
-              ><span>{profileText(lang, "agentContext")}</span><span
-                class="tabular-nums">{percent}%</span
-              ></span
-            >
-            <Progress value={percent} class="mt-1 h-0.5 bg-holo-line" />
-          </div>{/if}
         {#if usage || account}<section
             data-agent-usage-section
             aria-label={profileText(lang, "agentUsage")}
@@ -251,6 +243,14 @@
                 {/each}
               </div>{/if}
           </section>{/if}
+        {#if percent !== null}<div data-agent-context class="flex flex-col">
+            <span class="flex justify-between {line}"
+              ><span>{profileText(lang, "agentContext")}</span><span
+                class="tabular-nums">{percent}%</span
+              ></span
+            >
+            <Progress value={percent} class="mt-1 h-0.5 bg-holo-line" />
+          </div>{/if}
         {#if live.machine || live.seen_at !== null}<span
             data-agent-machine
             class={line}
