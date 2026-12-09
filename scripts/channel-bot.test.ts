@@ -562,7 +562,7 @@ test("a retry with the same client_id is one line", async () => {
   expect(f.lines()).toHaveLength(1);
 });
 
-test("mentions are inert: no @ survives as a mention, so a bot cannot call an agent or another bot by name", async () => {
+test("a bot may mention people: the text is stored as it came, with no zero-width space on the @", async () => {
   const { f, b, url, token } = await ready();
   const other = await f.ops.install(room, {
     name: "Outro",
@@ -577,8 +577,8 @@ test("mentions are inert: no @ survives as a mention, so a bot cannot call an ag
     token,
   );
   const text = String(f.lines()[0]!.text);
-  expect(text).not.toMatch(/@(?!\u200b)/);
-  expect(text.replaceAll("\u200b", "")).toContain("@outro");
+  expect(text).not.toContain("\u200b");
+  expect(text).toContain("@member@example.test");
   expect(b.id).not.toBe(other.id);
 });
 

@@ -220,8 +220,9 @@ export function botOps(env: Env, email: string) {
 /** `POST /bot/:id/rooms/:room/post` with `Authorization: Bearer <token>` (never in the URL: it would reach the logs).
  *  Public: the token is the key. The bot answers as itself, in a room where it has a live seat, through the same
  *  Book.agentPost as any agent's. Not quiet: its line is unread and push like any line, and counts in the agent
- *  streak. It wakes no agent (Book.wakePlan), and an `@` in its text stays plain text (a zero-width space), so a bot
- *  cannot call an agent of the room by name: a loop between a bot and an agent has no first step. */
+ *  streak. It may @mention people like any line. It wakes no agent (Book.wakePlan: a final empty wake for every
+ *  seat, whoever it names) and sends no event to a bot (src/channelOut.ts), so a mention of an agent or a bot is only
+ *  text: a loop between a bot and an agent has no first step. */
 export async function botPostRoute(c: Context<Ctx>) {
   const headers = {
     "referrer-policy": "no-referrer",
@@ -292,7 +293,7 @@ export async function botPostRoute(c: Context<Ctx>) {
   const posted = await stub.agentPost(
     room,
     channelBotEmail(id),
-    text.replaceAll("@", "@\u200b"),
+    text,
     thread ?? "",
     [],
     "",

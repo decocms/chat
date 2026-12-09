@@ -5601,7 +5601,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The route is `POST /bot/<id>/rooms/<room>/post`, Bearer header only (a token in a URL lands in the logs). The room is in the path because a bot has seats in many rooms; the seat in D1 is checked on each call.
   - Not quiet (the plan: "a fala conta"). The cost: a non-quiet line goes through the wake path, where a line of "another author" can wake the agents of every member, or the agent it replies to. `Book.wakePlan` now returns `to: []` for each member with a seat when the author is a channel bot. This is a change in the shared wake path, covered by `scripts/room-agents-delivery.test.ts`.
   - `reply_to` is accepted only for a public line of the room (`Book.publicLine`, a new small method), not a deleted one. Otherwise 404 (not a silent drop, as `agentPost` does for an unknown id), so the bot cannot probe or attach to a private line.
-  - `@` is neutralised with a zero-width space (the plan's v1 "mentions inert"), as the webhook does.
+  - The text is not changed: a bot may @mention people (Jonas: "o bot pode mencionar pessoas"), as any line. No zero-width space on `@` (the webhook keeps its own). The loop guards do not depend on the text: `wakePlan` wakes no agent for a bot's line even if it names one, and the way out never sends a bot's line to a bot, so a mention of an agent or a bot is plain text. The bot never wakes itself.
   - A DM is refused at install (in the first change) and at post.
   - Same 404 for every failure of the key or the seat, as `hooks.ts`.
 - Other options: quiet posts (no unread or push: the plan wanted the line to count); a wake rule in `address()` (`src/router-rule.ts`, a router file: it would need the router bench).

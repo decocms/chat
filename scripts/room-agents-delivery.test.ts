@@ -694,7 +694,11 @@ test("wakePlan: a channel bot's line wakes no agent, not even the one it replies
     if (router === 0)
       f.db.run(`INSERT INTO users (email, router) VALUES (?, 0)`, [ME]);
     for (const reply of [mine, undefined]) {
-      const id = f.post("main", bot, "oi pessoal", { agent: "slack", reply });
+      // Naming an agent or a person does not wake an agent either (a bot may mention people).
+      const id = f.post("main", bot, "oi @claude @pessoa", {
+        agent: "slack",
+        reply,
+      });
       const plan = await f.book.wakePlan(ROOM, row(id), [ME, OTHER]);
       expect(plan.get(ME)).toEqual({ to: [] });
       expect(plan.has(OTHER)).toBe(false);
