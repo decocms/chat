@@ -1,5 +1,5 @@
 import type { RoomCommand } from "../../../shared/commands";
-import { TYPING_TTL_MS } from "../root-room/typers";
+import { TYPING_QUIET_MS, TYPING_TTL_MS } from "../root-room/typers";
 
 export type TypingCommand = Extract<
   RoomCommand,
@@ -10,26 +10,43 @@ export type TypingCommand = Extract<
 export const TYPING_REFRESH_MS = 3000;
 
 /** The composer's typing.start / typing.end for one thread. `edit` on each change of the text, `stop` on a send, a
- *  blur or when the composer leaves. An empty text is a stop. */
+ *  blur or when the composer leaves. An empty text is a stop. A start within TYPING_QUIET_MS of a typing.end waits
+ *  for that time to end, because the others drop it before then (root-room/typers.ts). */
 export function createTypingSender(
   thread: string,
   send: (command: TypingCommand) => void,
   now: () => number = Date.now,
+  schedule: (fn: () => void, ms: number) => unknown = setTimeout,
+  cancel: (timer: unknown) => void = (timer) =>
+    clearTimeout(timer as ReturnType<typeof setTimeout>),
 ) {
-  let last = 0;
+  let last = 0,
+    ended = 0,
+    waiting: unknown;
+  function start() {
+    waiting = undefined;
+    last = now();
+    send({ t: "typing.start", thread });
+  }
   function stop() {
+    if (waiting !== undefined) cancel(waiting);
+    waiting = undefined;
     // Nothing went in the last TYPING_TTL_MS: the others forgot it already.
     const live = last > 0 && now() - last < TYPING_TTL_MS;
     last = 0;
-    if (live) send({ t: "typing.end", thread });
+    if (!live) return;
+    ended = now();
+    send({ t: "typing.end", thread });
   }
   return {
     edit(text: string) {
       if (!text.trim()) return stop();
       const at = now();
-      if (last && at - last < TYPING_REFRESH_MS) return;
-      last = at;
-      send({ t: "typing.start", thread });
+      if (waiting !== undefined || (last && at - last < TYPING_REFRESH_MS))
+        return;
+      const wait = ended ? ended + TYPING_QUIET_MS - at : 0;
+      if (wait > 0) waiting = schedule(start, wait);
+      else start();
     },
     stop,
   };

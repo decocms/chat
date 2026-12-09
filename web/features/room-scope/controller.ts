@@ -1426,12 +1426,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 thread,
                 vb: bridge,
                 drafts: resources.composer,
-                typing: typingIn(
-                  snapshot.typers,
-                  thread,
-                  value.me,
-                  Date.now(),
-                ).map(name),
+                typing: typingIn(snapshot.typers, thread, value.me).map(name),
                 // typing.start only for the thread on screen; typing.end also once you left it for another thread
                 // of this room (the composer closes after the switch). After a room switch the 5 s expiry ends it.
                 sendTyping: (command) =>

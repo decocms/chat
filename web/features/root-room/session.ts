@@ -13,7 +13,15 @@ import type { RoomCache } from "../room-cache/store";
 import { resumeOf } from "../../../shared/replica/sync";
 import { classify, createOverlay } from "../optimistic";
 import { optimisticWaits } from "../waits/optimistic";
-import { pruneTypers, typersAfter, TYPING_TTL_MS, type Typers } from "./typers";
+import {
+  pruneTypers,
+  sameTypers,
+  shownTypers,
+  typersAfter,
+  TYPING_TTL_MS,
+  type Typers,
+  type TypersShown,
+} from "./typers";
 
 export type RootConnection = ReturnType<typeof createRoomConnection>;
 export type RootRoomSnapshot = {
@@ -26,7 +34,7 @@ export type RootRoomSnapshot = {
   connection: RootConnection | null;
   typingNotes: ReadonlyMap<number, string>;
   /** Who types in this room now (typingStart / typingEnd): view state, never reduced or saved. */
-  typers: Typers;
+  typers: TypersShown;
 };
 export type RootRoomTransition = {
   event: RoomEvent;
@@ -131,6 +139,29 @@ export function createRootRoomSession(options: {
   });
   const owns = (ticket: number, connection: RootConnection) =>
     active && ticket === generation && read().connection === connection;
+  // The typers with their times, for the room of `ticket`. The snapshot gets only who types where (TypersShown), so a
+  // typingStart that only moves a shown typer's time (every 3 s while they type) redraws nothing.
+  let typing: { ticket: number; typers: Typers } = {
+    ticket: -1,
+    typers: new Map(),
+  };
+  function typersAt(ticket: number, next: (typers: Typers) => Typers) {
+    typing = {
+      ticket,
+      typers: next(typing.ticket === ticket ? typing.typers : new Map()),
+    };
+    const before = read().typers,
+      shown = shownTypers(typing.typers, Date.now());
+    return sameTypers(shown, before) ? before : shown;
+  }
+  function pruneLater(ticket: number, connection: RootConnection) {
+    // A typingStart that is not sent again leaves when its time is up, also with no other event to redraw the room.
+    (options.schedule ?? setTimeout)(() => {
+      if (!owns(ticket, connection)) return;
+      const typers = typersAt(ticket, (all) => pruneTypers(all, Date.now()));
+      if (typers !== read().typers) state.set({ ...read(), typers });
+    }, TYPING_TTL_MS + 50);
+  }
   function leave() {
     const connection = read().connection;
     creating.clear();
@@ -167,6 +198,16 @@ export function createRootRoomSession(options: {
     if (!owns(ticket, connection)) return;
     const before = read(),
       previous = canonical(before.room);
+    // Typing changes only the typers: no reduce, no saved copy, no transition (the room view redraws from the state).
+    if (event.t === "typingStart" || event.t === "typingEnd") {
+      if (!previous) return;
+      const typers = typersAt(ticket, (all) =>
+        typersAfter(all, event, Date.now()),
+      );
+      if (typers !== before.typers) state.set({ ...before, typers });
+      if (event.t === "typingStart") pruneLater(ticket, connection);
+      return;
+    }
     if (event.t === "epicsPatch" && previous) {
       const known = new Set([
         ...previous.epics.map((epic) => epic.id),
@@ -219,13 +260,10 @@ export function createRootRoomSession(options: {
         before.snapshotGeneration + (event.t === "state" ? 1 : 0),
       typingNotes: notes,
       // Only a new message ends its author's typing: the data flow sends `msg` again for an edit or a reaction.
-      typers: typersAfter(
-        before.typers,
-        event,
-        Date.now(),
-        event.t !== "msg" ||
-          !previous?.messages.some((m) => m.id >= event.m.id),
-      ),
+      typers:
+        event.t === "msg" && !previous?.messages.some((m) => m.id >= event.m.id)
+          ? typersAt(ticket, (all) => typersAfter(all, event, Date.now()))
+          : before.typers,
     };
     if (event.t === "state") cache.delete(roomId);
     if (isRoomMember(room) && (options.cacheAllowed?.(room) ?? true)) {
@@ -248,14 +286,6 @@ export function createRootRoomSession(options: {
     }
     state.set(next);
     pendingEpics.sync();
-    // A typingStart that is not sent again leaves when its time is up, also with no other event to redraw the room.
-    if (event.t === "typingStart")
-      (options.schedule ?? setTimeout)(() => {
-        if (!owns(ticket, connection)) return;
-        const current = read(),
-          typers = pruneTypers(current.typers, Date.now());
-        if (typers !== current.typers) state.set({ ...current, typers });
-      }, TYPING_TTL_MS + 50);
     if (owns(ticket, connection))
       options.onTransition({ event, previous, snapshot: read() });
   }

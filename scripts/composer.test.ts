@@ -44,6 +44,7 @@ import {
   TYPING_REFRESH_MS,
   typingLine,
 } from "../web/features/composer/typing";
+import { TYPING_QUIET_MS } from "../web/features/root-room/typers";
 import {
   privateAskForOther,
   permissionReply,
@@ -1606,10 +1607,13 @@ test("a failure on the connection while you were in another thread gets its retr
 test("typing: typing.start at most once per TYPING_REFRESH_MS, typing.end on stop or an empty box, none when it is old", () => {
   let now = 1000;
   const sent: RoomCommand[] = [];
+  const timers: (() => void)[] = [];
   const sender = createTypingSender(
     "main",
     (c) => sent.push(c),
     () => now,
+    (fn) => timers.push(fn),
+    () => (timers.length = 0),
   );
   sender.edit("o");
   sender.edit("oi");
@@ -1628,10 +1632,50 @@ test("typing: typing.start at most once per TYPING_REFRESH_MS, typing.end on sto
   ]);
   expect(sent.at(-1)).toEqual({ t: "typing.end", thread: "main" });
   // Typed, then quiet for 10 s: the others forgot it, so a blur sends nothing.
+  now += TYPING_QUIET_MS;
   sender.edit("x");
   now += 10_000;
   sender.stop();
   expect(sent.filter((c) => c.t === "typing.end")).toHaveLength(1);
+});
+test("typing: a start right after a typing.end waits for the others' quiet time, and a stop cancels it", () => {
+  let now = 1000;
+  const sent: RoomCommand[] = [];
+  const timers: { fn: () => void; ms: number }[] = [];
+  const sender = createTypingSender(
+    "main",
+    (c) => sent.push(c),
+    () => now,
+    (fn, ms) => timers.push({ fn, ms }),
+    () => (timers.length = 0),
+  );
+  sender.edit("a");
+  sender.stop(); // a blur (the emoji button)
+  now += 500;
+  sender.edit("a🙂");
+  sender.edit("a🙂 b");
+  expect(sent.map((c) => c.t)).toEqual(["typing.start", "typing.end"]);
+  expect(timers.map((t) => t.ms)).toEqual([TYPING_QUIET_MS - 500]);
+  now += TYPING_QUIET_MS - 500;
+  timers.shift()!.fn();
+  expect(sent.map((c) => c.t)).toEqual([
+    "typing.start",
+    "typing.end",
+    "typing.start",
+  ]);
+  // A start that still waits goes nowhere after a stop.
+  sender.stop();
+  now += 100;
+  sender.edit("c");
+  expect(timers).toHaveLength(1);
+  sender.stop();
+  expect(timers).toHaveLength(0);
+  expect(sent.map((c) => c.t)).toEqual([
+    "typing.start",
+    "typing.end",
+    "typing.start",
+    "typing.end",
+  ]);
 });
 test("typing: the line names one or two people, else says several", () => {
   const t = (text: string, vars?: Record<string, string | number>) =>
