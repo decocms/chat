@@ -243,14 +243,29 @@
                 {/each}
               </div>{/if}
           </section>{/if}
-        {#if percent !== null}<div data-agent-context class="flex flex-col">
-            <span class="flex justify-between {line}"
-              ><span>{profileText(lang, "agentContext")}</span><span
-                class="tabular-nums">{percent}%</span
-              ></span
-            >
-            <Progress value={percent} class="mt-1 h-0.5 bg-holo-line" />
-          </div>{/if}
+        {#if percent !== null}<section
+            data-agent-context-section
+            aria-label={profileText(lang, "agentContext")}
+            class="flex flex-col gap-1.5 rounded-lg bg-holo-line px-2 py-1.5 ring-1 ring-holo-line"
+          >
+            <div data-agent-context class="flex flex-col">
+              <div class="flex items-baseline justify-between gap-2">
+                <h3
+                  class="m-0 text-[0.6875rem] font-semibold text-holo-foreground"
+                >
+                  {profileText(lang, "agentContext")}
+                </h3>
+                <span data-agent-context-percent class="tabular-nums {line}"
+                  >{percent}%</span
+                >
+              </div>
+              <Progress
+                value={percent}
+                aria-label={`${profileText(lang, "agentContext")} ${percent}%`}
+                class="mt-1 h-0.5 bg-holo-line"
+              />
+            </div>
+          </section>{/if}
         {#if live.machine || live.seen_at !== null}<span
             data-agent-machine
             class={line}

@@ -6491,9 +6491,10 @@ async function agentGroupsScreens(
 /** --agent-usage: the plan usage of your agent's account (shared/subscriptionUsage.ts) on its card, the popover a
  *  click on its avatar opens, and not under its row in "Seus agents". A test agent of the test email posts in a new
  *  room; the room's agents answer is faked with a usage on its row (`mine[].usage`: a fake account dev@example.com on
- *  Max 5x, 42% of the 5 hours, 17% of the week). At 1440 px (Portuguese) and 390 px (English) it saves "Seus agents"
- *  open and the card, with a close-up of the card. The run fails if the card has no "Usage" section with the account
- *  and both meters, or a row of "Seus agents" shows usage (`--before` takes the same screens without the checks). */
+ *  Max 5x, 42% of the 5 hours, 17% of the week, and 31% of the context window). At 1440 px (Portuguese) it saves
+ *  "Seus agents" open; at 1440 px and 390 px (English) the card, with a close-up of the card. The run fails if the
+ *  card has no "Usage" section with the account and both meters, no "Context" section after it with 31%, or a row of
+ *  "Seus agents" shows usage (`--before` takes the same screens without the checks). */
 async function agentUsageScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -6526,41 +6527,48 @@ async function agentUsageScreens(
       at: now - 4 * 60_000,
       account: { email: "dev@example.com", plan: "Max 5x", org: "Acme" },
     };
+    const window = { tokens: 62_000, window: 200_000, at: now, limits: null };
     let rows = 0;
     await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
       const response = await route.fetch();
       const data = (await response.json()) as {
         mine?: Record<string, unknown>[];
+        callable?: Record<string, unknown>[];
+        agents?: Record<string, unknown>[];
       };
       rows = data.mine?.length ?? 0;
+      // 31% of the context window, on the room's rows the card reads it from.
+      const withContext = (r: Record<string, unknown>) => ({
+        ...r,
+        context: window,
+      });
       await route.fulfill({
         response,
-        json: { ...data, mine: data.mine?.map((r) => ({ ...r, usage })) },
+        json: {
+          ...data,
+          mine: data.mine?.map((r) => ({ ...r, usage })),
+          callable: data.callable?.map(withContext),
+          agents: data.agents?.map(withContext),
+        },
       });
     });
     await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
     if (!before && rows === 0)
       throw new Error("agent-usage: the test agent has no row in mine");
-    // "Seus agents", open: no usage under the rows.
-    if (phone) {
-      await page.locator("[data-room-bar] [data-phone-more]").click();
-      await page.locator('[data-phone-more-item="agents"]').click();
+    // "Seus agents", open: no usage under the rows. Desktop only: the phone has no "Seus agents" sheet since the
+    // agents moved into Equipe (#1089).
+    const foot = page.locator("[data-agent-footer]");
+    if (!phone) {
+      await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
+      await foot.locator("[data-agent-summary]").click();
+      await foot.locator("[data-agent-row-wrap]").first().waitFor();
+      await page.waitForTimeout(450);
+      await page.screenshot({ path: join(out, `agent-usage-rows-${tag}.png`) });
+      shots.push(`agent-usage-rows-${tag}.png`);
+      if (!before && (await foot.locator("[data-agent-usage]").count()) !== 0)
+        throw new Error("agent-usage: a row of Seus agents shows usage");
+      await foot.locator("[data-agent-summary]").click();
     }
-    const foot = page.locator(
-      phone ? "[data-agent-footer-phone]" : "[data-agent-footer]",
-    );
-    await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
-    await foot.locator("[data-agent-summary]").click();
-    await foot.locator("[data-agent-row-wrap]").first().waitFor();
-    await page.waitForTimeout(450);
-    await page.screenshot({ path: join(out, `agent-usage-rows-${tag}.png`) });
-    shots.push(`agent-usage-rows-${tag}.png`);
-    if (!before && (await foot.locator("[data-agent-usage]").count()) !== 0)
-      throw new Error("agent-usage: a row of Seus agents shows usage");
-    if (phone) {
-      await page.keyboard.press("Escape");
-      await page.waitForTimeout(400);
-    } else await foot.locator("[data-agent-summary]").click();
     // The agent's card: a click on its avatar.
     await page
       .locator("[data-message-avatar] [data-card-trigger]")
@@ -6582,6 +6590,21 @@ async function agentUsageScreens(
         .textContent();
       if (!account?.includes("dev@example.com") || !account.includes("Max 5x"))
         throw new Error(`agent-usage: the card's account line is ${account}`);
+      // The context window in its own titled section, after Usage.
+      const order = await card
+        .locator("[data-agent-usage-section], [data-agent-context-section]")
+        .evaluateAll((els) =>
+          els.map((el) =>
+            el.hasAttribute("data-agent-usage-section") ? "usage" : "context",
+          ),
+        );
+      if (order.join() !== "usage,context")
+        throw new Error(`agent-usage: the card's sections are ${order}`);
+      const percent = await card
+        .locator("[data-agent-context-section] [data-agent-context-percent]")
+        .textContent();
+      if (percent?.trim() !== "31%")
+        throw new Error(`agent-usage: the card's context is ${percent}`);
     }
     await page.screenshot({ path: join(out, `agent-usage-card-${tag}.png`) });
     shots.push(`agent-usage-card-${tag}.png`);

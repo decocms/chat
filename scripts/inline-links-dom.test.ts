@@ -375,7 +375,8 @@ test("an agent's avatar, name and mention open the agent's own card: its full na
 
 // The plan usage of your own agent's account (shared/subscriptionUsage.ts) is on its card, not in "Seus agents": a
 // section titled "Usage", first the account (email and plan), then two lime meters, 5 hours then the week, with the
-// percent in the card's text color. An account alone still shows the section; neither hides it.
+// percent in the card's text color. An account alone still shows the section; neither hides it. The context window
+// follows in its own small section of the same look, titled "Context".
 test("your agent's card shows its plan usage: a Usage section with the account, then the 5-hour and weekly meters", async () => {
   const { mount, unmount } = await import("svelte");
   const AgentCard = (await import("../web/features/profile/AgentCard.svelte"))
@@ -431,6 +432,28 @@ test("your agent's card shows its plan usage: a Usage section with the account, 
     const account = target.querySelector<HTMLElement>(
       "[data-agent-usage-account]",
     );
+    // The context window has its own small section, titled like Usage: the title, the percent, then the bar.
+    const contextSection = target.querySelector<HTMLElement>(
+      "[data-agent-context-section]",
+    );
+    const contextTitle = lang === "pt" ? "Contexto" : "Context";
+    expect(contextSection?.getAttribute("aria-label")).toBe(contextTitle);
+    expect(contextSection?.querySelector("h3")?.textContent?.trim()).toBe(
+      contextTitle,
+    );
+    if (section) expect(contextSection?.className).toBe(section.className);
+    expect(
+      contextSection?.querySelector("[data-agent-context]"),
+    ).not.toBeNull();
+    expect(
+      contextSection?.querySelector("[data-agent-context-percent]")
+        ?.textContent,
+    ).toBe("25%");
+    // The title says it once: no second "Context" label inside.
+    expect(contextSection?.textContent?.split(contextTitle).length).toBe(2);
+    expect(
+      contextSection?.querySelector("[data-slot='progress']"),
+    ).not.toBeNull();
     if (!usage) {
       expect(section).toBeNull();
       expect(meters).toEqual([]);
