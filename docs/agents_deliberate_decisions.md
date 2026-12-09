@@ -5441,3 +5441,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-08 · fix/approval-card-terminal-answer · An answer in the terminal closes the room's permission
+
+- Agent: claude-opus-5-5
+- Context: A human reported that the room's permission card ("Aprovar / Negar") stays after they approve or deny in the Claude Code terminal. Claude Code does not end the PermissionRequest hook on an answer in the terminal, so `permission.sh` waited up to 10 minutes before `permission_close`.
+- Decision:
+  - `permission.sh` watches the session transcript every 2 s, as `question.sh` does. When the `tool_result` of the call of this request is there, it calls `permission_close` and ends with no decision. The app then shows the existing "answered in the terminal" line.
+  - The call of this request is the `tool_use` of the same tool whose input has the same value in each field that both inputs have. A call with the same input that ended before the hook started does not count. Parallel calls of one tool have different inputs, so each hook finds its own call.
+  - The wait loop is now node (`exec`), so it can watch between the waits and a SIGTERM still closes the question.
+- Other options: Close on any newer transcript entry (parallel calls would close the wrong card). Use the PostToolUse hook (it does not run on a deny). Match only the tool name (the wrong card closes with parallel calls).
+- Risk: low. On an approve, the card closes only when the tool ends, so a long command keeps it until then. If the input in the transcript is different from the hook's input, or the call is in a subagent's transcript, or the agent is Codex (another transcript format), the card stays until the wait ends, the same as before.
+- Undo: Revert the commit.
+- Status: open
