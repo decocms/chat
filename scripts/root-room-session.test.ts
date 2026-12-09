@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import type { Room, RoomEvent } from "../shared/room";
 import type { CommandOutcome } from "../shared/commands";
 import {
@@ -12,6 +12,7 @@ import {
   pruneTypers,
   typersAfter,
   typingIn,
+  TYPING_QUIET_MS,
   TYPING_TTL_MS,
 } from "../web/features/root-room/typers";
 
@@ -35,6 +36,7 @@ function harness(
   cacheAllowed: (room: Room) => boolean = () => true,
   older?: Parameters<typeof createRootRoomSession>[0]["older"],
   roomRead?: Parameters<typeof createRootRoomSession>[0]["room"],
+  schedule?: (fn: () => void, ms: number) => unknown,
 ) {
   const sockets: {
     callbacks: RoomConnectionOptions;
@@ -55,6 +57,7 @@ function harness(
     cacheAllowed,
     ...(older ? { older } : {}),
     ...(roomRead ? { room: roomRead } : {}),
+    ...(schedule ? { schedule } : {}),
     onOpen: (value) => opens.push(value),
     onTransition: (value) => transitions.push(value),
     onTerminal: (value) => terminals.push(value),
@@ -658,11 +661,78 @@ test("typers: a typingStart shows, a typingEnd or the person's message ends it, 
   // Your own start (another tab of yours) never shows.
   expect(typingIn(h.owner.read().typers, "main", "b@test", now)).toEqual([]);
   socket.callbacks.onEvent({ t: "typingEnd", by: "c@test", thread: "x" });
-  expect([...h.owner.read().typers.keys()]).toEqual(["b@test"]);
+  expect(typingIn(h.owner.read().typers, "x", "a@test", now)).toEqual([]);
   socket.callbacks.onEvent({
     t: "msg",
     m: { id: 9, thread: "main", author: "b@test", ts: now, text: "oi" },
   });
+  expect(typingIn(h.owner.read().typers, "main", "a@test", now)).toEqual([]);
+  h.owner.dispose();
+});
+test("typers: a message the room had (sent again for an edit or a reaction) does not end the author's typing", () => {
+  const h = harness();
+  h.owner.open("aaaaaa");
+  const socket = h.sockets[0]!;
+  const old = { id: 4, thread: "main", author: "b@test", ts: 1, text: "old" };
+  socket.callbacks.onEvent(snapshot({ ...room(), messages: [old] }));
+  socket.callbacks.onEvent({ t: "typingStart", by: "b@test", thread: "x" });
+  // The data flow's read by id of a reacted message: `msg` again, then its other events.
+  socket.callbacks.onEvent({ t: "msg", m: old });
+  socket.callbacks.onEvent({
+    t: "reactions",
+    id: 4,
+    reactions: { "👍": ["c@test"] },
+  });
+  expect(typingIn(h.owner.read().typers, "x", "a@test", Date.now())).toEqual([
+    "b@test",
+  ]);
+  h.owner.dispose();
+});
+test("typers: a typingEnd from another thread (another tab) keeps the typer; a late typingStart after the end is dropped", () => {
+  const start = (thread: string) =>
+    ({ t: "typingStart", by: "b@test", thread }) as const;
+  const end = (thread: string) =>
+    ({ t: "typingEnd", by: "b@test", thread }) as const;
+  let typers = typersAfter(new Map(), start("x"), 1000);
+  typers = typersAfter(typers, end("main"), 1100);
+  expect(typingIn(typers, "x", "a@test", 1100)).toEqual(["b@test"]);
+  // Out of order over HTTP: the end of "ok" + Enter arrives, then its first start.
+  typers = typersAfter(new Map(), end("main"), 2000);
+  typers = typersAfter(typers, start("main"), 2000 + TYPING_QUIET_MS - 1);
+  expect(typingIn(typers, "main", "a@test", 2000 + TYPING_QUIET_MS)).toEqual(
+    [],
+  );
+  // After the quiet time a start shows again, and the stopped entry is pruned.
+  typers = typersAfter(typers, start("main"), 2000 + TYPING_QUIET_MS);
+  expect(typingIn(typers, "main", "a@test", 2000 + TYPING_QUIET_MS)).toEqual([
+    "b@test",
+  ]);
+  expect(pruneTypers(typers, 2000 + TYPING_QUIET_MS + TYPING_TTL_MS).size).toBe(
+    0,
+  );
+});
+test("typers: the session's timer takes away a start that was not sent again, with no other event", () => {
+  const timers: { fn: () => void; ms: number }[] = [];
+  const h = harness(
+    () => false,
+    () => true,
+    undefined,
+    undefined,
+    (fn, ms) => timers.push({ fn, ms }),
+  );
+  h.owner.open("aaaaaa");
+  const socket = h.sockets[0]!;
+  socket.callbacks.onEvent(snapshot(room()));
+  const at = Date.now();
+  socket.callbacks.onEvent({ t: "typingStart", by: "b@test", thread: "main" });
+  const prune = timers.find((timer) => timer.ms > TYPING_TTL_MS);
+  expect(prune).toBeDefined();
+  try {
+    setSystemTime(new Date(at + TYPING_TTL_MS + 100));
+    prune!.fn();
+  } finally {
+    setSystemTime();
+  }
   expect(h.owner.read().typers.size).toBe(0);
   h.owner.dispose();
 });

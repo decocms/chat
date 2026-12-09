@@ -90,7 +90,9 @@
   /** A wait of the thread: collapsed to the pill until a click opens it. */
   const folded = $derived(!asks.length && !!waitHere && opened !== scope);
   const chatting = $derived(chatIn === scope || folded);
-  /** The question that the composer answers now (its draft replies to it), if any. */
+  /** The question that the composer answers now (its draft replies to it), if any. Its answer is private
+   *  (src/privateAsk.ts), so the composer sends no typing.start for it. The typing line also hides while the request
+   *  or the Desfazer row is over the box: it would cover that row. */
   let answering = $state<number | null>(null);
   $effect(() => {
     if (!holding && chatIn) chatIn = "";
@@ -212,4 +214,6 @@
       </div>{/if}<ComposerForm
       {...props}
       hidden={props.hidden || (holding && !chatting)}
+      typing={holding || undo ? [] : props.typing}
+      sendTyping={answering === null ? props.sendTyping : undefined}
     />{/key}{/key}

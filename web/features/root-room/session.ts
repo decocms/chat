@@ -218,7 +218,14 @@ export function createRootRoomSession(options: {
       snapshotGeneration:
         before.snapshotGeneration + (event.t === "state" ? 1 : 0),
       typingNotes: notes,
-      typers: typersAfter(before.typers, event, Date.now()),
+      // Only a new message ends its author's typing: the data flow sends `msg` again for an edit or a reaction.
+      typers: typersAfter(
+        before.typers,
+        event,
+        Date.now(),
+        event.t !== "msg" ||
+          !previous?.messages.some((m) => m.id >= event.m.id),
+      ),
     };
     if (event.t === "state") cache.delete(roomId);
     if (isRoomMember(room) && (options.cacheAllowed?.(room) ?? true)) {

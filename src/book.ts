@@ -5866,6 +5866,7 @@ export class Book extends DurableObject<Env> {
     data: RoomEvent,
     only?: string,
     also: string[] = [],
+    skip?: string,
   ) {
     const flow = dataflowPeople(this.env);
     if (!flow.on || MESSAGE_EVENTS.has(data.t)) return;
@@ -5873,7 +5874,7 @@ export class Book extends DurableObject<Env> {
     if (!book) return;
     const here = [
       ...new Set([...Object.keys(this.httpHere()), ...also]),
-    ].filter((e) => (!only || e === only) && flow.has(e));
+    ].filter((e) => (!only || e === only) && e !== skip && flow.has(e));
     if (here.length) this.pokeFlagged(here, { t: "live", book, event: data });
     if (STATE_EVENTS.has(data.t))
       this.pokeFlagged(only ? [only] : null, {
@@ -10756,10 +10757,14 @@ export class Book extends DurableObject<Env> {
             .length > 0;
         if (!known) return;
         const start = m.t === "typing.start";
-        this.broadcast(
-          { t: start ? "typingStart" : "typingEnd", by: email, thread },
-          ws,
-        );
+        const event: RoomEvent = {
+          t: start ? "typingStart" : "typingEnd",
+          by: email,
+          thread,
+        };
+        // As broadcast, but the sender's own app gets no echo over the data flow (it drops its own anyway).
+        this.sendTo(this.sockets(ws), event);
+        this.dataflowBroadcast(event, undefined, [], email);
         // Rule 9: once an hour per person and room (this DO's life), not one row per keystroke burst.
         const now = Date.now();
         if (start && now - (this.typingTracked.get(email) ?? 0) > 3_600_000) {

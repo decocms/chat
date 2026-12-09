@@ -1432,7 +1432,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   value.me,
                   Date.now(),
                 ).map(name),
-                sendTyping: (command) => void (owned() && send(command)),
+                // typing.start only for the thread on screen; typing.end also once you left it for another thread
+                // of this room (the composer closes after the switch). After a room switch the 5 s expiry ends it.
+                sendTyping: (command) =>
+                  void (
+                    (command.t === "typing.end" || owned()) &&
+                    send(command)
+                  ),
                 request: composerRequestFor(thread),
                 upload,
                 voice: {

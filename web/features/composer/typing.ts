@@ -1,6 +1,11 @@
 import type { RoomCommand } from "../../../shared/commands";
 import { TYPING_TTL_MS } from "../root-room/typers";
 
+export type TypingCommand = Extract<
+  RoomCommand,
+  { t: "typing.start" | "typing.end" }
+>;
+
 /** While you type, typing.start goes again at most this often: before the others' TYPING_TTL_MS ends. */
 export const TYPING_REFRESH_MS = 3000;
 
@@ -8,7 +13,7 @@ export const TYPING_REFRESH_MS = 3000;
  *  blur or when the composer leaves. An empty text is a stop. */
 export function createTypingSender(
   thread: string,
-  send: (command: RoomCommand) => void,
+  send: (command: TypingCommand) => void,
   now: () => number = Date.now,
 ) {
   let last = 0;
