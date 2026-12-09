@@ -22,13 +22,12 @@
   import ThreadMenu from "./ThreadMenu.svelte";
   import HooksDialog from "../hooks/HooksDialog.svelte";
   import RoomActions from "./RoomActions.svelte";
-  import { epicStatus, threadMenuStatus } from "./model";
-  import { copyThreadLink } from "./threadActions";
+  import { epicStatus } from "./model";
+  import { copyThreadLink, toggleThreadDone } from "./threadActions";
   import {
     roomMenuTrigger,
     type MenuPoint,
   } from "../app-navigation/roomMenuTrigger";
-  import type { Epic } from "../../../shared/room";
   import { dmPeer } from "../room-scope/model";
   import type { SidebarProps } from "../../app/sidebar";
   let {
@@ -153,22 +152,6 @@
     if (!active) return;
     if (vb.notice) vb.notice(text);
     else announcement = text;
-  }
-  /** Done (its open tasks close, like "Mark as done"), or open again. */
-  async function toggleDone(epic: Epic) {
-    const reopen = !!epic.done;
-    const ok = await owner.edit(threadMenuStatus(epic));
-    say(
-      vb.t(
-        reopen
-          ? ok
-            ? "Thread reaberta"
-            : "Não deu pra reabrir a thread. Tente de novo."
-          : ok
-            ? "Thread marcada como feita"
-            : "Não deu pra marcar como feita. Tente de novo.",
-      ),
-    );
   }
   function sheetHandle(node: HTMLElement) {
     return { destroy: mountSheetHandle?.(node) };
@@ -423,7 +406,7 @@
           t={vb.t}
           onclose={closeMenu}
           oncopy={() => void copyThreadLink(room.id, epic.id, say, vb.t)}
-          onstatus={() => void toggleDone(epic)}
+          onstatus={() => void toggleThreadDone(owner, epic, "menu", say, vb.t)}
           onhooks={() => (hooksFor = epic.id)}
         />{/if}{/key}
     {#if hooksFor}<HooksDialog

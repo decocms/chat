@@ -6382,11 +6382,24 @@ describe("stable sidebar integration", () => {
     expect(menu).not.toBeNull();
     expect(menu.getAttribute("role")).toBe("menu");
     const items = [...menu.querySelectorAll<HTMLElement>("[role=menuitem]")];
+    // An item's name, without its keys (DropdownMenuShortcut).
+    const name = (item: HTMLElement) =>
+      item
+        .textContent!.replace(
+          item.querySelector("[data-slot=dropdown-menu-shortcut]")
+            ?.textContent ?? "",
+          "",
+        )
+        .trim();
     return {
       row,
-      labels: items.map((item) => item.textContent!.trim()),
-      item: (label: string) =>
-        items.find((item) => item.textContent!.trim() === label)!,
+      labels: items.map(name),
+      keys: items.map(
+        (item) =>
+          item.querySelector("[data-slot=dropdown-menu-shortcut]")
+            ?.textContent ?? "",
+      ),
+      item: (label: string) => items.find((item) => name(item) === label)!,
     };
   }
   test("an inbox thread row's menu copies the thread's link and marks it done (via the status command), or reopens it", async () => {
@@ -6415,6 +6428,8 @@ describe("stable sidebar integration", () => {
         "Marcar como feita",
         "Webhooks",
       ]);
+      // The status item shows ⌘⇧E (Ctrl+Shift+E off a Mac), the keys that do the same in the open thread.
+      expect(menu.keys).toEqual(["", "Ctrl+Shift+E", ""]);
       // The menu's key, then the digit of a first row (Control+1, and Meta+1 on a Mac).
       expect(menu.row.getAttribute("aria-keyshortcuts")).toMatch(
         /^Shift\+F10( Meta\+1)? Control\+1$/,
