@@ -16,6 +16,7 @@ import {
   type AgentPhase,
 } from "./model";
 import { createLocalRunner } from "./runner";
+import { roomWelcomedKey } from "../onboarding/model";
 import type { AgentAccountSession, AgentAccountState } from "./account";
 export type RoomAgentState = {
   room: Room | null;
@@ -380,7 +381,7 @@ export function createRoomAgentSession(
         unsubscribeAccount = accountOwner.watch();
         void refresh();
         try {
-          const key = `vb.welcomed.${account}`;
+          const key = roomWelcomedKey(account);
           if (
             room.book.owner &&
             room.book.owner !== account &&

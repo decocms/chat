@@ -174,6 +174,7 @@ import {
   type UploadFileResult,
   type LoginContext,
   LoginContextQuery,
+  LOGIN_STEPS,
   type AccessContext,
   type AgentGrantsResult,
   RevokeAgentsBody,
@@ -2794,8 +2795,10 @@ export const authApi = new Hono<AuthCtx>()
       const auth = c.get("auth"),
         q = c.req.valid("query");
       const error = q.error === "studio" ? q.error : null;
+      const step =
+        error && LOGIN_STEPS.find((known) => known === q.step) || null;
       return c.json(
-        { next: auth.safeNext(q.next), error } satisfies LoginContext,
+        { next: auth.safeNext(q.next), error, step } satisfies LoginContext,
         200,
       );
     },
