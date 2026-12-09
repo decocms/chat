@@ -7,7 +7,6 @@ export const paneIcons: Record<DocumentPane, IconName> = {
   apps: "bar-chart-square-02",
   decisions: "check",
   reminders: "clock",
-  agents: "app-agents",
   people: "users-01",
   search: "search-md",
   view: "file-06",
@@ -25,10 +24,8 @@ export function paneLabel(pane: DocumentPane, en: boolean): string {
       return en ? "Decisions" : "Decisões";
     case "reminders":
       return en ? "Reminders" : "Lembretes";
-    case "agents":
-      return "Agents";
     case "people":
-      return en ? "People" : "Pessoas";
+      return en ? "Team" : "Equipe";
     case "search":
       return en ? "Search" : "Busca";
     case "view":

@@ -10250,7 +10250,7 @@ export class Book extends DurableObject<Env> {
       this.vibeSay(
         "join_request",
         "main",
-        `${ownerName ? `@${ownerName} ` : ""}${label} ${this.en ? "asked to join this room. Let them in or decline under **People**, in the sidebar." : "pediu pra entrar nesta sala. Libere ou recuse em **Pessoas**, na lateral."}`,
+        `${ownerName ? `@${ownerName} ` : ""}${label} ${this.en ? "asked to join this room. Let them in or decline under **Team**, in the side pane." : "pediu pra entrar nesta sala. Libere ou recuse em **Equipe**, na lateral."}`,
       );
       this.broadcast({ t: "requests", requests: await this.requests() });
       return new Response("ok");

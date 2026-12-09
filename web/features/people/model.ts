@@ -44,9 +44,10 @@ export function canAct(room: PeopleRoom, action: PeopleAction, email: string) {
 }
 export function peopleModel(room: PeopleRoom, friends: readonly string[]) {
   const joined = room.members.filter((email) => !isInvited(room, email));
-  const online = joined.filter(
-    (email) => email === room.me || room.online.includes(email),
-  );
+  // You first: your block in Equipe holds your agents' switches and "Conectar agent".
+  const online = joined
+    .filter((email) => email === room.me || room.online.includes(email))
+    .sort((a, b) => Number(b === room.me) - Number(a === room.me));
   return {
     online,
     offline: joined.filter((email) => !online.includes(email)),

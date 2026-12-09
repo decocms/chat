@@ -1312,7 +1312,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             : undefined;
         const pre = suggestionAt(value, thread);
         const openAgents = () => {
-          if (current()) setPane("agents", { open: true });
+          if (current()) setPane("people", { open: true });
         };
         const toolbar = {
           owner: document,

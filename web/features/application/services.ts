@@ -814,7 +814,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       snapshot.room,
       snapshot.thread,
       personal.peek()?.waits ?? [],
-      get(state).pane === "agents",
+      get(state).pane === "people",
       browser.visible(),
       (command) =>
         owns(scope)

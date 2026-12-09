@@ -543,7 +543,7 @@ test("initially inactive reload owner only claims its unchanged captured entry o
   adopter.dispose();
 });
 
-test("a phone room's panes are the desktop bar's, in its order; a DM has no doc, people or agents; no search (Gimenes #4075, #4076)", async () => {
+test("a phone room's panes are the desktop bar's, in its order; a DM has no doc or Equipe; the agents are in Equipe; no search (Gimenes #4075, #4076)", async () => {
   const { phonePanes } = await import("../web/features/room-shell/panelViews");
   expect([...phonePanes(false)]).toEqual([
     "doc",
@@ -552,7 +552,6 @@ test("a phone room's panes are the desktop bar's, in its order; a DM has no doc,
     "decisions",
     "reminders",
     "people",
-    "agents",
   ]);
   expect([...phonePanes(true)]).toEqual([
     "files",

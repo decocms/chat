@@ -5727,3 +5727,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium
 - Undo: Revert the commit. Groups made before that stay as ordinary rooms.
 - Status: open
+
+### 2026-12-09 · feat/team-tab · Equipe replaces Pessoas and the Agents pane
+
+- Agent: claude-opus-5-5
+- Context: Gui asked that the People tab become Team, with the people and their agents on one screen, and that the Agents pane goes away without losing a function (thread 8590b528). He did not say where each part of the Agents pane goes.
+- Decision:
+  - The pane keeps its id `people`. Only its label changes: "Equipe" / "Team". The pane `agents` is removed from `DocumentPane`. The ✻ trigger and the agent banners open Equipe.
+  - You are first in Online. Under your name: `AgentFoot` with the new `inline` prop (your agents always open, each with state, switch, rename and remove, then "Conectar agent", which opens the same wizard). Under it, a closed section "Fila, setup e agents na nuvem" holds `AgentsPane` with the new `embedded` prop (no title and no "Conectados", because the list above has them): the local switch, the focus button, the setup, the queue and the cloud settings link.
+  - The other people's agents stay read-only (`AgentPresenceRows`).
+  - The desktop sidebar foot ("Seus agents") does not change.
+  - No `track()` event: the browser app has no event path (see the earlier entries), and the pane is not a new surface.
+- Other options: Keep the Agents pane and add a link to it (Gui asked to remove it). Show the queue and the setup always open (the block gets long and pushes the other people down). A new component for your block (AgentFoot and AgentsPane already do the work).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

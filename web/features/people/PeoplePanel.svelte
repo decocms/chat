@@ -294,7 +294,7 @@
     >
       {$view.clipboard.status === "failed"
         ? vb.t(
-            'Não consegui copiar. Use "copiar" ao lado de {email} em Pessoas.',
+            'Não consegui copiar. Use "copiar" ao lado de {email} em Equipe.',
             { email: $view.clipboard.email },
           )
         : vb.t(
@@ -478,7 +478,7 @@
           />{vb.t("Convidar pessoas")}</Button
         >{/if}{@render inviteForm()}{@render openToCompany()}
     </div>{:else}
-    <SectionHeader title={vb.t("Pessoas e agents")}>
+    <SectionHeader title={vb.t("Equipe")}>
       {#snippet action()}{#if !inviting}<IconButton
             size="icon-xs"
             tooltipSide="bottom"
