@@ -5505,3 +5505,31 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. It shows only to new people. The guide button needs one more click.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-08 · fix/agent-status-actionable · An agent's error wraps, with its fix under it
+
+- Agent: claude-opus-5-5
+- Context: Cecilia (room f94aedb83899, thread c77d48f0) asked that a long status of an agent in "Seus agents" ("desligou: o runner não…") be readable in full, also on a phone, and that each error say what to do. She let the agent pick between a tooltip and a wrap, and asked for a map from the reason code to a message and a fix in `shared/`.
+- Decision:
+  - A row whose switch went off with a reason (`off_reason`, or a failed stage, or a session opened by hand that fell) does not cut its status: it shows only the reason, and it wraps. The fix is in a muted box under the row (the same box as the error of a new agent), with the `corner-down-right` icon. Other statuses stay on one line, with the full text in a `title` on hover.
+  - `shared/agentStageText.ts` maps each `AgentStageReason` to its message and its fix in Portuguese and English. The messages of the reasons moved there from `web/features/agents/roomCopy.ts` (`stageOffline` … `stageSession`), so they are in one place. A session opened by hand always gets the fix "open it in the room's folder and listen" (`/deco-chat:listen` for Claude Code, plain words for the other clients).
+  - The message of `cli` is now the problem ("o deco.chat da {machine} está desatualizado"), and the fix says to update. The message of `session` is "sem sessão do {agent}", and the fix says to open it.
+- Other options: A tooltip (bits-ui) on the status: a phone needs a tap on a row that already has a switch and buttons, and the fix is hidden until then. A popover with the fix: one more step for each error. The copy in `roomCopy.ts`: the map would not be in `shared/`, and the CLI could not use it.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-09 · agent-usage-meters · Plan usage on agent rows, from the runner
+
+- Agent: claude-opus-5-5
+- Context: The owner asked for the 5-hour and weekly plan usage of each agent in "Seus agents", read on the computer by the runner and sent in its report. The plan said "a new CLI subcommand for the statusLine". `deco-chat statusline [command]` already exists and already reads the same `rate_limits` (for the context bar's hover).
+- Decision:
+  - No new subcommand: `deco-chat statusline` also writes `~/.deco-chat/usage-claude.json`. A person who already uses it gets the meters with no change. The CLI does not change Claude Code's settings.
+  - Codex: the newest rollout of the last 7 days, read from its end (256 KB, then 4 MB). The windows go by `window_minutes`. The old code that sends the per-agent limits (`codexContext`) took primary as 5 hours; it now uses the same mapping.
+  - The server keeps the usage per machine (`machines.usage`, JSON). A report without usage keeps the last one. A change of the usage alone sends the report at most once a minute, and the "as of" time moves in 10-minute steps.
+  - A usage report does not poke the app: the app shows it on its next read of the agents list.
+  - The meters use `Progress` with a new `brand` tone (lime on the gray track). A window whose reset time has passed is not shown (its percent is old). A reading older than 1 hour is dimmed. The text "conta toda" / "whole account" says it is account-level.
+- Other options: a separate `deco-chat statusline-usage` command; per-agent usage from `agents.ctx_limits` (only while a session calls the CLI); a poke to the app on each report.
+- Risk: low. Only percents, reset times and the plan name go up.
+- Undo: revert the commit (the column stays unused).
+- Status: open

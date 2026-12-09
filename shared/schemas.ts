@@ -522,6 +522,14 @@ export type RoomMachine = z.infer<typeof RoomMachine>;
 /** One of your agents in this room (src/agentEntity.ts): its name (its @ here), its kind, its machine, its switch here
  *  and how it is. managed: its machine's runner opens it (added in the app for that machine); else a session opened by
  *  hand (in a folder) runs it. */
+/** The subscription usage of the account an agent runs with on its machine (shared/subscriptionUsage.ts): account-level. */
+const UsageWindowSchema = z.object({ pct: z.number(), resets_at: z.number() });
+export const AgentUsage = z.object({
+  five_hour: z.optional(UsageWindowSchema),
+  seven_day: z.optional(UsageWindowSchema),
+  at: z.number(),
+  plan: z.optional(z.string()),
+});
 export const RoomAgentRow = z.object({
   /** The agent's id (`a_…`). */
   id: z.string(),
@@ -555,6 +563,8 @@ export const RoomAgentRow = z.object({
   runner_at: z.optional(z.nullable(z.number())),
   started_at: z.optional(z.nullable(z.number())),
   server_now: z.optional(z.number()),
+  /** Its client's plan usage on its machine (5 hours, week), as its runner last reported it; absent when unknown. */
+  usage: z.optional(AgentUsage),
 });
 export type RoomAgentRow = z.infer<typeof RoomAgentRow>;
 /** One of your runner agents that you removed here and that its runner has not reported killed yet (src/desiredState.ts
