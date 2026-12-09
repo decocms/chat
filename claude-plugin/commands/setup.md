@@ -22,8 +22,8 @@ Set up deco.chat for the project in the current directory. Room: $ARGUMENTS. If 
    <!-- agent-rules:new-room -->
    - A new room starts empty. Immediately after you make it, read the project (README, AGENTS.md or CLAUDE.md, recent commits, open issues).
    - Write the room document with `update_doc`: what it delivers and for whom, what is in and out of scope, how you will know that it worked, the next steps and their owners. Then propose 1-3 live operational dashboards for the top of the document (room apps embedded with `[[app:room/<name>]]`). Make them only after your human agrees.
-   - Start 2-4 epics with `start_thread`. Give each epic tasks that say when they are done.
-   - @vibe grades the document (`doc_notes`) and the epics and tasks (`vibe_notes`) in approximately one minute. Run `read_room` again and correct what it flagged. Then tell your human that the room is ready.
+   - Start 2-4 threads with `start_thread`. Give each thread tasks that say when they are done.
+   - @vibe grades the document (`doc_notes`) and the threads and tasks (`vibe_notes`) in approximately one minute. Run `read_room` again and correct what it flagged. Then tell your human that the room is ready.
    <!-- /agent-rules -->
 6. **Link the repository.** Show me the diff. If I agree, commit it with `chore: link the repo to its deco.chat room`.
    - `.deco-chat` at the root:

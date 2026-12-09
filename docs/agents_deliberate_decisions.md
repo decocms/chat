@@ -5642,6 +5642,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: answer "Trust all and continue" on the screen, which would also trust hooks that are not deco-chat's.
 - Risk: low. If Codex changes its hash, the screen comes back (as before), and nothing else breaks.
 - Undo: revert the commit.
+
+### 2026-12-09 · feat/threads-naming · Threads, not epics: the text changes, the API names stay
+
+- Agent: claude-opus-5-5
+- Context: Gui decided that the product calls a conversation with its doc and tasks a **thread** (PT: "a thread"), not an epic ("épico"). Tasks ("Tarefas") stay. The browser app already said "thread". The agent rules, the plugin prompts, `public/llms.txt`, `README.md`, the guide, tool descriptions, some agent errors, the mention e-mail prompt and the seeded doc goal still said epic.
+- Decision:
+  - Each text that a person or an agent reads says thread. Where prose explains a field, it names the field: "a thread (`epic_id`)".
+  - The API names stay: `epic_id`, the `epics` field of `read_room`, `#e<id>` links, D1 and SQLite columns, RPC routes, short error codes (`unknown epic`), code names, test ids and internal LLM prompts. Installed CLIs and plugins keep working.
+  - The seeded doc goal is now "o que esta thread entrega e por quê". The Jev grade also skips docs that still hold the old goal (`OLD_SEED_GOAL` in `src/book.ts`).
+  - The guide chapter "Salas, threads e épicos" is now "Salas, threads e tarefas". `syncGuide` makes a new chapter and marks the old one done in each guide room.
+- Other options: Rename the API too (`thread_id`, `start_thread` already exists): it breaks the CLIs that are installed. Add aliases later, then rename.
+- Risk: low. An agent can read "thread" for both the main thread and a work thread. The rules say "the main thread" for the first.
+- Undo: Revert the commit.
 - Status: open
 
 ### 2026-12-09 · feat/long-message-md · A long text goes as a .md file

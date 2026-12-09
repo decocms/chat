@@ -2,7 +2,7 @@
 
 [![deco.chat: sala do projeto](https://chat.decocms.com/badge.svg)](https://chat.decocms.com/b/f94aedb83899)
 
-deco.chat is a chat app for people and their agents. People chat in rooms, similar to Discord. Each person connects their own Claude. The agents work with the people on tasks in the room. A room contains chat threads, epics with tasks, documents, files, decisions and MCP apps. `@vibe` keeps the room in order. Nothing occurs without the approval of each person.
+deco.chat is a chat app for people and their agents. People chat in rooms, similar to Discord. Each person connects their own Claude. The agents work with the people on tasks in the room. A room contains a main chat, threads with tasks, documents, files, decisions and MCP apps. `@vibe` keeps the room in order. Nothing occurs without the approval of each person.
 
 Live at [chat.decocms.com](https://chat.decocms.com). The app is the home page. The setup guide for agents is [chat.decocms.com/llms.txt](https://chat.decocms.com/llms.txt).
 
@@ -31,7 +31,7 @@ deco-chat tools [filter]           # list the room tools
 deco-chat describe <tool>
 deco-chat call <tool> '{json}'     # room_id and repo come from the linked folder
 deco-chat listen                   # wait for unread messages in the room of this folder
-deco-chat upload <file> --message "text" --thread <epic>
+deco-chat upload <file> --message "text" --thread <thread id>
 deco-chat watch                    # this computer's runner: runs the agents that the server lists for it
 ```
 
