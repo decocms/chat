@@ -111,9 +111,10 @@ import {
   usageKey,
   type SubscriptionUsage,
 } from "../shared/subscriptionUsage";
+import { localAccounts } from "./usageAccount";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.111" */
-const VERSION = "1.10.111";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.112" */
+const VERSION = "1.10.112";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -814,7 +815,8 @@ function codexContext(): Record<string, string> {
   return {};
 }
 /** The plan usage of the accounts on this computer, for the runner's report: Claude's from the statusline wrapper's
- *  file (only while it is less than 7 days old), Codex's from the newest rollout of the last 7 days (its end only). */
+ *  file (only while it is less than 7 days old), Codex's from the newest rollout of the last 7 days (its end only).
+ *  Each entry also says the account it belongs to (email, plan, org; cli/usageAccount.ts), even before any usage. */
 function localUsage(): SubscriptionUsage | undefined {
   const out: SubscriptionUsage = {};
   const claude = parseUsageEntry(readJson<unknown>(CLAUDE_USAGE, null));
@@ -850,6 +852,11 @@ function localUsage(): SubscriptionUsage | undefined {
       }
     }
   } catch {}
+  const accounts = localAccounts(homedir());
+  for (const c of ["claude", "codex"] as const) {
+    const a = accounts[c];
+    if (a) out[c] = { ...(out[c] ?? { at: a.at }), account: a.account };
+  }
   return out.claude || out.codex ? out : undefined;
 }
 const myContext = (): Record<string, string> => {

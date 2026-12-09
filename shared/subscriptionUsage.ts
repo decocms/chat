@@ -1,16 +1,22 @@
 // Subscription usage of a machine (Dec 2026): how much of the plan's 5-hour and weekly windows the Claude Code and
 // Codex accounts on that computer used. The runner reads it locally and sends it in its report (src/desiredState.ts);
 // the server keeps it per machine (machines.usage) and the agents list shows it under each agent. It is account-level:
-// every agent of the same account on that computer shows the same numbers. Only percents and times go up.
+// every agent of the same account on that computer shows the same numbers. Only percents and times go up, and the
+// account they belong to (its email, plan and org: never a token, see cli/usageAccount.ts).
 
 /** One window: percent used (0-100) and its reset (epoch seconds, 0 = unknown). */
 export type UsageWindow = { pct: number; resets_at: number };
-/** One account's usage, read at `at` (epoch ms). `plan` is Codex's plan_type ("plus", "pro"), when it says. */
+/** The account a client is logged in with on that computer: its email, and its plan ("Max 5x", "Pro") and org when
+ *  known. Read from the client's own files (cli/usageAccount.ts). */
+export type UsageAccount = { email: string; plan?: string; org?: string };
+/** One account's usage, read at `at` (epoch ms). `plan` is Codex's plan_type ("plus", "pro"), when it says. An entry
+ *  can have only `account` (the client is logged in, but no usage was read yet). */
 export type UsageEntry = {
   five_hour?: UsageWindow;
   seven_day?: UsageWindow;
   at: number;
   plan?: string;
+  account?: UsageAccount;
 };
 export type SubscriptionUsage = { claude?: UsageEntry; codex?: UsageEntry };
 export const USAGE_CLIENTS = ["claude", "codex"] as const;
@@ -26,6 +32,28 @@ const window = (pct: unknown, resets: unknown): UsageWindow | undefined =>
       }
     : undefined;
 
+const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}$/;
+const PLAN = /^[\w -]{1,24}$/;
+/** Plain text of at most `max` characters: no control characters, trimmed. */
+const label = (x: unknown, max: number) => {
+  if (typeof x !== "string") return;
+  const t = x.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  return t && t.length <= max ? t : undefined;
+};
+/** An account as the server takes it: a valid email, else nothing; a plan and org only when they look sane. */
+export function parseUsageAccount(raw: unknown): UsageAccount | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const o = raw as Record<string, unknown>;
+  const email = label(o.email, 254);
+  if (!email || !EMAIL.test(email)) return;
+  const out: UsageAccount = { email };
+  const plan = label(o.plan, 24);
+  if (plan && PLAN.test(plan)) out.plan = plan;
+  const org = label(o.org, 80);
+  if (org) out.org = org;
+  return out;
+}
+
 /** An entry as the server takes it (from a report or the machines row): anything odd is dropped. */
 export function parseUsageEntry(raw: unknown): UsageEntry | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
@@ -38,9 +66,11 @@ export function parseUsageEntry(raw: unknown): UsageEntry | undefined {
       w && typeof w === "object" ? window(w.pct, w.resets_at) : undefined;
     if (v) out[k] = v;
   }
-  if (!out.five_hour && !out.seven_day) return;
+  const account = parseUsageAccount(o.account);
+  if (!out.five_hour && !out.seven_day && !account) return;
   if (typeof o.plan === "string" && /^[\w-]{1,24}$/.test(o.plan))
     out.plan = o.plan;
+  if (account) out.account = account;
   return out;
 }
 /** The usage as the server takes it. undefined = none sent (an older runner, or nothing known). */
@@ -135,14 +165,87 @@ export const machineUsage = (raw: string | null, kind: string) => {
   }
 };
 
-/** The key the runner compares to send a report again: the numbers, and the read time in 10-minute steps (so the
- *  app's "as of" moves while the numbers stay). */
+/** Claude Code's plan, short, from its `oauthAccount` in ~/.claude.json: the org's type first (claude_max, claude_pro,
+ *  claude_team, claude_enterprise), else the user's rate limit tier (default_claude_max_5x); "Max" gets its 5x or 20x
+ *  from that tier. Undefined when neither says it plainly. */
+export function claudePlan(o: Record<string, unknown>): string | undefined {
+  const str = (x: unknown) => (typeof x === "string" ? x.toLowerCase() : "");
+  const type = str(o.organizationType);
+  const tier = str(o.userRateLimitTier);
+  const mult = tier.match(/max_(\d+)x/)?.[1];
+  const max = mult ? `Max ${mult}x` : "Max";
+  if (type === "claude_max") return max;
+  if (type === "claude_pro") return "Pro";
+  if (type === "claude_team") return "Team";
+  if (type === "claude_enterprise") return "Enterprise";
+  if (str(o.seatTier).startsWith("team")) return "Team";
+  if (str(o.seatTier).startsWith("enterprise")) return "Enterprise";
+  if (/claude_max/.test(tier)) return max;
+  if (/claude_pro/.test(tier)) return "Pro";
+}
+/** The account in Claude Code's config (~/.claude.json, parsed): `oauthAccount.emailAddress`, its plan and org. */
+export function claudeAccountFromConfig(
+  config: unknown,
+): UsageAccount | undefined {
+  const o = (config as { oauthAccount?: unknown } | null)?.oauthAccount;
+  if (!o || typeof o !== "object" || Array.isArray(o)) return;
+  const a = o as Record<string, unknown>;
+  return parseUsageAccount({
+    email: a.emailAddress,
+    plan: claudePlan(a),
+    org: a.organizationName,
+  });
+}
+/** The account in Codex's login (~/.codex/auth.json, parsed): the payload of `tokens.id_token` (a JWT, base64url; its
+ *  signature is not checked, it is only a label). Its `email`, and the plan under `https://api.openai.com/auth`
+ *  (`chatgpt_plan_type`: "pro" → "Pro"). Nothing of the token leaves: only these two. */
+export function codexAccountFromAuth(auth: unknown): UsageAccount | undefined {
+  const jwt = (auth as { tokens?: { id_token?: unknown } } | null)?.tokens
+    ?.id_token;
+  if (typeof jwt !== "string") return;
+  const part = jwt.split(".")[1];
+  if (!part || !/^[\w-]+={0,2}$/.test(part)) return;
+  let claims: Record<string, unknown>;
+  try {
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    claims = JSON.parse(
+      new TextDecoder().decode(
+        Uint8Array.from(
+          atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, "=")),
+          (c) => c.charCodeAt(0),
+        ),
+      ),
+    );
+  } catch {
+    return;
+  }
+  if (!claims || typeof claims !== "object") return;
+  const openai = claims["https://api.openai.com/auth"] as
+    Record<string, unknown> | undefined;
+  const plan = openai?.chatgpt_plan_type;
+  return parseUsageAccount({
+    email: claims.email,
+    plan:
+      typeof plan === "string" && plan
+        ? plan[0].toUpperCase() + plan.slice(1)
+        : undefined,
+  });
+}
+
+/** The key the runner compares to send a report again: the numbers, the account, and the read time in 10-minute steps
+ *  (so the app's "as of" moves while the numbers stay). */
 export const usageKey = (usage: SubscriptionUsage | undefined) =>
   JSON.stringify(
     USAGE_CLIENTS.map((c) => {
       const e = usage?.[c];
       return e
-        ? [e.five_hour, e.seven_day, e.plan, Math.floor(e.at / 600_000)]
+        ? [
+            e.five_hour,
+            e.seven_day,
+            e.plan,
+            e.account ?? null,
+            Math.floor(e.at / 600_000),
+          ]
         : null;
     }),
   );
