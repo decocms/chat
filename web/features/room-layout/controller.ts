@@ -158,8 +158,7 @@ export function createRoomLayout(
     read: () => value,
     setPane(next, flags = {}) {
       // A DM has no People pane: the app-wide choice of People leaves its doc as it is.
-      if (options.documentHidden && !options.peopleAllowed && next === "people")
-        return;
+      if (options.documentHidden && next === "people") return;
       if (flags.quiet) {
         // Switch which pane it is, leaving it open or closed as you left it.
         if (value.pane !== next) {
@@ -197,9 +196,22 @@ export function createRoomLayout(
         }
       });
     },
+    concealDocument() {
+      // Not remembered: your choice for rooms stays as it was.
+      intent(() => {
+        if (value.mobile) {
+          if (value.sheet === "doc") history.close();
+          return;
+        }
+        if (!value.documentVisible) return;
+        publish({ documentVisible: false });
+        geometry?.sync(value);
+      });
+    },
     revealDocument() {
       intent(() => {
         if (
+          options.documentHidden ||
           value.mobile ||
           value.documentVisible ||
           documentClosedBefore(browser.storage)

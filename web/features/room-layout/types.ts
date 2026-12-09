@@ -39,8 +39,12 @@ export type RoomLayoutController = {
     options?: { open?: boolean; toggle?: boolean; quiet?: boolean },
   ): void;
   toggleDocument(): void;
-  /** The app opening the pane on its own (an epic with your tasks): not when you closed it, and not remembered. */
+  /** The app opening the pane on its own (an epic with your tasks): not when you closed it, not in a DM or a group
+   *  conversation (`documentHidden`), and not remembered. */
   revealDocument(): void;
+  /** The room turned out to be a conversation after the layout started (a group that /api/me listed late): the pane
+   *  (the room document column) closes, as a DM's starts closed. Not remembered. */
+  concealDocument(): void;
   toggleSidebar(): void;
   openSheet(which: RoomSheet): void;
   closeSheet(pick?: boolean): void;
@@ -108,8 +112,6 @@ export type RoomLayoutOptions = {
   sidebarCollapsed?: boolean;
   /** The side pane starts closed (a DM: no doc to show). */
   documentHidden?: boolean;
-  /** With `documentHidden`, the People pane still opens (a group conversation has people; a DM has none). */
-  peopleAllowed?: boolean;
   browser?: RoomLayoutBrowser;
 };
 export type RoomLayoutBrowser = {

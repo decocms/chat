@@ -2196,19 +2196,32 @@ try {
       if (!members.includes(email))
         throw new Error(`group: ${email} is not in the new room`);
     // An open group has a DM's UI (Thales, "o chat em grupo deve aparecer na mesma UI de DMs"): the DM list as its
-    // sidebar with the group's row current, the group's faces in the bar, Equipe as a button and no Doc.
+    // sidebar with the group's row current, the group's faces in the bar, and no Doc, no Equipe and no room document
+    // column (section[data-room-document]), as in a DM (Thales, after #1098).
+    const docColumn = async (page: Page) =>
+      page.locator("section[data-room-document]:visible").count();
     await desk
       .locator(`[data-dm-nav] [data-group="${id}"] [aria-current]`)
       .waitFor();
     await desk.locator("[data-header-title] [data-group-avatar]").waitFor();
     await send(desk, "Oi, grupo!");
     await desk.waitForTimeout(800);
-    if (!(await desk.locator('[data-room-pane-button="people"]').count()))
-      throw new Error("group: Equipe is not a button in its bar");
+    if (await desk.locator('[data-room-pane-button="people"]').count())
+      throw new Error("group: its bar has Equipe, a DM's has none");
     if (await desk.locator('[data-room-pane-button="doc"]').count())
       throw new Error("group: its bar has a Doc, a DM's has none");
+    if (await docColumn(desk))
+      throw new Error("group: it shows the room document column");
     await desk.screenshot({ path: join(out, "group-room-1440.png") });
     shots.push("group-room-1440.png");
+    // From a room with its document column open, the group still opens without it.
+    await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await desk.locator("section[data-room-document]:visible").waitFor();
+    await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await desk.locator("[data-header-title] [data-group-avatar]").waitFor();
+    await desk.waitForTimeout(600);
+    if (await docColumn(desk))
+      throw new Error("group: it shows the room document column after a room");
     // One click on a person still opens the DM at once (Thales, PR 1094).
     await desk.goto(`${base}/`, { waitUntil: "networkidle" });
     await desk.locator("[data-new-message]").first().click();
@@ -2254,6 +2267,10 @@ try {
     await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
     await phone.locator("[data-phone-title] [data-group-avatar]").waitFor();
     await phone.waitForTimeout(400);
+    if (await docColumn(phone))
+      throw new Error("group: the phone shows the room document column");
+    if (await phone.locator('[data-room-pane-button="people"]:visible').count())
+      throw new Error("group: the phone's bar has Equipe, a DM's has none");
     await phone.screenshot({ path: join(out, "group-room-390.png") });
     shots.push("group-room-390.png");
     await phone.goto(`${base}${dmPath}`, { waitUntil: "networkidle" });
