@@ -23,6 +23,7 @@
     messageKind,
     messageAuthor,
     isWebhook,
+    isBot,
     mentionAuthor,
     quoteSnippet,
     newThreadId,
@@ -579,8 +580,8 @@
               agent={agentCard}
               lang={vb.locale?.startsWith("en") ? "en" : "pt"}
               ondm={actions.openPerson}>{@render name()}</CardPopover
-            >{/if}<!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if isWebhook(m)}<BotTag
-              label={vb.t("Mensagem enviada por webhook")}
+            >{/if}<!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if isBot(m)}<BotTag
+              label={vb.t("Mensagem enviada por um bot")}
             />{/if}{#if m.tag === "done"}<Badge
               size="sm"
               class="select-none"

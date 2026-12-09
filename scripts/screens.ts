@@ -4160,7 +4160,7 @@ async function webhookMessageScreens(
       const mark = row.locator("[data-webhook-mark]");
       await mark.waitFor();
       if (!flag("before")) {
-        const label = "Mensagem enviada por webhook";
+        const label = "Mensagem enviada por um bot";
         if (
           (await mark.locator('[aria-hidden="true"]').textContent()) !==
             "BOT" ||
