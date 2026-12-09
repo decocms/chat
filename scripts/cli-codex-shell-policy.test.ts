@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { codexDaemonArgs, codexShellArgs } from "../cli/codexShellPolicy";
+import { CODEX_LAUNCH_ARGS, codexDaemonArgs, codexShellArgs } from "../cli/codexShellPolicy";
 
 test("the Codex launch keeps the user's allowlist and includes the room and agent variables", () => {
   const vars = { DECO_CHAT_ROOM: "room", DECO_CHAT_AGENT_ID: "agent" };
@@ -17,4 +17,8 @@ test("the runner's Codex runs without the shared app-server daemon when it can (
   // An older Codex refuses an unknown flag: none then.
   expect(codexDaemonArgs("Options:\n      --remote <ADDR>\n")).toEqual([]);
   expect(codexDaemonArgs("")).toEqual([]);
+});
+
+test("the runner's Codex skips the update screen", () => {
+  expect(CODEX_LAUNCH_ARGS).toEqual(["-c", "check_for_update_on_startup=false"]);
 });

@@ -41,6 +41,7 @@ import { agentCallEnv, agentCallSession } from "./agentEnv";
 import {
   codexDaemonArgs,
   codexResumeHelp,
+  CODEX_LAUNCH_ARGS,
   codexShellArgs,
   readCodexIncludeOnly,
 } from "./codexShellPolicy";
@@ -110,8 +111,8 @@ import {
   type SubscriptionUsage,
 } from "../shared/subscriptionUsage";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.108" */
-const VERSION = "1.10.108";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.109" */
+const VERSION = "1.10.109";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1221,11 +1222,12 @@ const agentArgs = (
       ? [
           "resume",
           BYPASS.codex,
+          ...CODEX_LAUNCH_ARGS,
           ...codexFlags,
           ...codexShellArgs(vars, includeOnly),
           session,
         ]
-      : [BYPASS.codex, ...codexFlags, ...codexShellArgs(vars, includeOnly)]
+      : [BYPASS.codex, ...CODEX_LAUNCH_ARGS, ...codexFlags, ...codexShellArgs(vars, includeOnly)]
     : [
         BYPASS.claude,
         "--settings",
@@ -3174,7 +3176,7 @@ function ensureCodex() {
   // The hooks, in ~/.codex/hooks.json with commands that stay the same in each release (cli/codexHooks.ts).
   try {
     if (ensureCodexHooks())
-      log("info", "codex", "added the deco-chat hooks to ~/.codex/hooks.json");
+      log("info", "codex", "added and trusted the deco-chat hooks in ~/.codex/hooks.json");
   } catch (e) {
     log("warn", "codex", `could not write ~/.codex/hooks.json: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
   }
@@ -4157,7 +4159,7 @@ async function main() {
   try {
     if (codexHasPluginCache() && ensureCodexHooks())
       process.stderr.write(
-        "deco.chat: hooks do deco-chat em ~/.codex/hooks.json; o Codex pede para revisar uma vez / added the deco-chat hooks to ~/.codex/hooks.json; Codex asks you to review them once\n",
+        "deco.chat: hooks do deco-chat em ~/.codex/hooks.json e marcados como confiáveis / added the deco-chat hooks to ~/.codex/hooks.json and trusted them\n",
       );
   } catch {}
   const root = repoRoot();
