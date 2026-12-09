@@ -50,6 +50,9 @@ import {
   roomMatches,
   waitGroups,
   dmEntries,
+  groupEntries,
+  isGroupRoom,
+  roomsOnly,
   unreadDms,
   titleOwnDm,
   personVersion,
@@ -1528,6 +1531,36 @@ test("DMs: every conversation you've had is listed, named from your rooms' peopl
   ]);
   expect(dms.talked[1]!.version).toBe(3);
   expect("untalked" in dms).toBe(false);
+});
+test("a group conversation is listed with the DMs (its other people, newest first), never with the rooms", () => {
+  const value = me({
+    books: [
+      room("aaaaaaaaaaaa"),
+      room("bbbbbbbbbbbb", {
+        group: 1,
+        title: "Me, Ana e Bia",
+        members: "me@test.com,ana@test.com,bia@test.com",
+        updated_at: 50,
+      }),
+      room("cccccccccccc", {
+        group: 1,
+        members: "me@test.com,bia@test.com,caio@test.com",
+        updated_at: 90,
+      }),
+    ],
+    people: [
+      { email: "ana@test.com", name: "Ana", avatar: 3, rooms: ["Room aaaaaa"] },
+    ],
+  });
+  expect(roomsOnly(value.books).map((r) => r.id)).toEqual(["aaaaaaaaaaaa"]);
+  expect(
+    groupEntries(value).map((g) => [g.room.id, g.others.map((p) => p.name)]),
+  ).toEqual([
+    ["cccccccccccc", ["bia@test.com", "caio@test.com"]],
+    ["bbbbbbbbbbbb", ["Ana", "bia@test.com"]],
+  ]);
+  expect(isGroupRoom(value, "bbbbbbbbbbbb")).toBe(true);
+  expect(isGroupRoom(value, "aaaaaaaaaaaa")).toBe(false);
 });
 test("the rail's DMs: unread by message ids, or by the counts (an alert's number comes before /api/me has the message)", () => {
   const dm = (id: string, extra = {}) =>

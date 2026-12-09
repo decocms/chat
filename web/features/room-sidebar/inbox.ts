@@ -285,6 +285,8 @@ export function dmInbox(
   _peerName: string,
   here: { count: number; waits: readonly BadgeWait[] },
   unread: number | "dot" | null,
+  /** A group conversation: another person's line names them (a DM's other person is implied). */
+  group = false,
 ) {
   const text = room.last_text ?? "";
   const by = room.last_by ?? "";
@@ -296,8 +298,10 @@ export function dmInbox(
         ? { kind: "agent", name: "vibe" }
         : by === me
           ? { kind: "you" }
-          : // A DM's other person is implied: their line is the text alone.
-            null;
+          : group
+            ? { kind: "person", name: room.last_by_name || by }
+            : // A DM's other person is implied: their line is the text alone.
+              null;
   // Its one StateBadge (waits/badge.ts): what waits on you in it, else its unread.
   const badge: StateBadgeInput = {
     waits: here.waits,

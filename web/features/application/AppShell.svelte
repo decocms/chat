@@ -273,6 +273,7 @@
     onanswer: services.navigation.callbacks.answerRequest,
     onconnect: services.navigation.callbacks.connect,
     ondismiss: services.navigation.callbacks.dismiss,
+    ongroup: services.navigation.callbacks.group,
     company: services.navigation.company,
     oncompany: services.navigation.joinCompany,
     oncompanyopen: services.navigation.openCompany,

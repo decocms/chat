@@ -372,6 +372,15 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         if (id) navigate(`/b/${id}`);
         return id;
       },
+      group: async (emails) => {
+        const { id } = await accountApi.group(
+          emails,
+          AbortSignal.timeout(15_000),
+        );
+        personal.invalidate();
+        navigate(`/b/${id}`);
+        return id;
+      },
       dismiss: async (email) => {
         await accountApi.dismiss(email, AbortSignal.timeout(15_000));
         personal.invalidate();

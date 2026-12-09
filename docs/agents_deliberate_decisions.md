@@ -5702,3 +5702,28 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only the order of the rows changes.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-09 · feat/inbox-group-dm · A group conversation is a room
+
+- Agent: claude-opus-5-5
+- Context: Thales asked for a private group conversation from the Inbox, with several names picked in the "Nova mensagem" field (deco.chat thread e4f77560). He did not say how to store it or who goes in at once.
+- Human decisions (Thales, on PR 1094; not agent decisions):
+  - A click on a person, or Enter on a match, opens the DM at once, as before.
+  - A separate `+` on each person's row adds them as a chip (with an `x`). With one chip or more, the "Criar grupo com N pessoas" button shows.
+  - Groups show in "Conversas" with the DMs (DmNav), with the members' names and a group avatar, not with the rooms.
+  - Option A (approved by Thales, 2026-12-09): a new D1 column `books.grp INTEGER` (the `ALTERS` list in `src/index.ts`), set to 1 by `openGroup`, and an optional field `group: 1` on each group's row of `/api/me` (`MeBook.group`). The field is absent on every other row. `/api/archived` rows get `group: true | false`, next to `dm`.
+- Decision (agent):
+  - New component `GroupAvatar` (`web/lib/components/`): two `PersonAvatar` faces on the diagonal of the square that a DM's face takes (32 px in "Conversas", 56 px in the phone's Chats list). `AvatarStack` is not used: it puts the faces in a row (16 px faces in a 28 px strip), which does not line up with the DM rows. `RoomAvatar` draws one person or one room, not two people. The row has no presence dot: presence is a DM's.
+  - The row's title is the room's title (the first names until someone renames it). A line of another person names that person ("Bia: …"), as in a room.
+  - The archived groups are under the Archive's DM heading, and count in the "Arquivadas" row of the DM list, also with no message.
+  - On a phone, "Conversas" is the Chats list (rooms and DMs together, `AppShell` does not draw the DM list under it). A group's row there has the `GroupAvatar` face. Inside a group, the sidebar is the room's (threads), because the room socket does not send `group` and this branch does not change the socket. The rail's home logo is current there, as in a DM.
+  - A group is an ordinary private room (`src/rooms.ts` `openGroup`, `POST /api/groups`), with the first names as its title ("Ana, Bia e Caio"). It is not a DM: a DM keeps one room for each pair (`books.dm`, and its id is an HMAC of the pair). The clients, the presence, the calls and the native apps read a DM as one other person.
+  - Each picked person who can get a DM from you without a request (`canDm`) becomes a member at once, as a DM opens at once. Each other person gets a room invite that waits for their yes (`inviteMember`).
+  - With one chip, the button reads "Criar grupo" and is disabled, with the line "Adicione mais uma pessoa para criar o grupo privado." (the server needs two people). Enter in an empty field with two chips or more makes the group. Backspace in an empty field removes the last chip.
+  - The chips are a `Badge` with an `x` button, as in `TagsInput`. `TagsInput` is not used because it adds the typed text as a tag on Enter and on blur, and this field picks from a list.
+- Other options:
+  - Store a group as a DM with more than two emails in `books.dm`. Each place that reads "the other person" must change: the title, the face, presence, the call ring and its recording consent, `openDm`, and the native clients.
+  - Invite each picked person: nobody is in the group until they accept, thus it is not a conversation.
+- Risk: medium
+- Undo: Revert the commit. Groups made before that stay as ordinary rooms.
+- Status: open

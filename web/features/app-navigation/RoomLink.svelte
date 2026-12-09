@@ -12,10 +12,12 @@
     targetHref,
     unread,
     type DmEntry,
+    type GroupEntry,
     type RoomSummary,
     type RoomTarget,
   } from "../home/model";
   import RoomRow from "./RoomRow.svelte";
+  import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
   /**
    * A room as a row: its avatar with the rail's badges (unread, ✻, waits),
    * its name and, with `status`, its most pressing state as a line under it.
@@ -25,6 +27,7 @@
   let {
     room,
     dm,
+    group,
     selfLabel = "",
     seen,
     waiting,
@@ -43,6 +46,8 @@
   }: {
     room: RoomSummary;
     dm?: DmEntry;
+    /** A group conversation (MeBook.group): two of its people's faces stand for it (GroupAvatar). */
+    group?: GroupEntry;
     selfLabel?: string;
     seen: number;
     /** What waits on you here (waits/model.ts needsYouHere). */
@@ -106,17 +111,26 @@
   {trailing}
   onopen={() => onnavigate({ roomId: room.id })}
 >
-  {#snippet leading()}<RoomAvatar
-      size={AVATAR[variant]}
-      {title}
-      icon={roomIcon(room)}
-      person={dm}
-      {presence}
-      {lang}
-      surface={variant === "sidebar" ? "sidebar" : "background"}
-      unread={selected || dm || variant === "chats" ? null : unread(room, seen)}
-      busy={(room.busy_until ?? 0) > now}
-      waiting={variant === "chats" ? undefined : waiting}
-      call={callText(room, lang) || null}
-    />{/snippet}
+  {#snippet leading()}{#if group}<GroupAvatar
+        people={group.others}
+        label={homeText(lang, "groupWith", {
+          names: group.others.map((person) => person.name).join(", "),
+        })}
+        size={variant === "chats" ? "chat" : "sm"}
+        surface={variant === "sidebar" ? "sidebar" : "background"}
+      />{:else}<RoomAvatar
+        size={AVATAR[variant]}
+        {title}
+        icon={roomIcon(room)}
+        person={dm}
+        {presence}
+        {lang}
+        surface={variant === "sidebar" ? "sidebar" : "background"}
+        unread={selected || dm || variant === "chats"
+          ? null
+          : unread(room, seen)}
+        busy={(room.busy_until ?? 0) > now}
+        waiting={variant === "chats" ? undefined : waiting}
+        call={callText(room, lang) || null}
+      />{/if}{/snippet}
 </RoomRow>
