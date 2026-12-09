@@ -2116,7 +2116,7 @@ try {
       await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${email}', '${name}')`}`.quiet();
     const pickTwo = async (page: Page, file: string) => {
       for (const email of people) {
-        await page.locator(`[data-contact="${email}"]`).click();
+        await page.locator(`[data-add-to-group="${email}"]`).click();
         await page.locator(`[data-picked="${email}"]`).waitFor();
       }
       await page.waitForTimeout(300);
@@ -2128,12 +2128,16 @@ try {
     });
     await desk.goto(`${base}/`, { waitUntil: "networkidle" });
     await desk.locator("[data-new-message]").first().click();
-    await desk.locator(`[data-contact="${people[0]}"]`).click();
+    await desk.locator(`[data-add-to-group="${people[0]}"]`).waitFor();
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "group-list-1440.png") });
+    shots.push("group-list-1440.png");
+    await desk.locator(`[data-add-to-group="${people[0]}"]`).click();
     await desk.locator(`[data-picked="${people[0]}"]`).waitFor();
     await desk.waitForTimeout(300);
     await desk.screenshot({ path: join(out, "group-one-1440.png") });
     shots.push("group-one-1440.png");
-    await desk.locator(`[data-contact="${people[1]}"]`).click();
+    await desk.locator(`[data-add-to-group="${people[1]}"]`).click();
     await desk.locator(`[data-picked="${people[1]}"]`).waitFor();
     await desk.waitForTimeout(300);
     await desk.screenshot({ path: join(out, "group-pick-1440.png") });
@@ -2149,6 +2153,11 @@ try {
     await desk.waitForTimeout(800);
     await desk.screenshot({ path: join(out, "group-room-1440.png") });
     shots.push("group-room-1440.png");
+    // One click on a person still opens the DM at once (Thales, PR 1094).
+    await desk.goto(`${base}/`, { waitUntil: "networkidle" });
+    await desk.locator("[data-new-message]").first().click();
+    await desk.locator(`[data-contact="${people[0]}"]`).click();
+    await desk.waitForURL(/\/b\/dm[0-9a-f]{20}/);
     const phone = await browser.newPage({
       viewport: { width: 390, height: 844 },
       isMobile: true,

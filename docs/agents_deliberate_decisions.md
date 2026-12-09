@@ -5706,16 +5706,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-12-09 · feat/inbox-group-dm · A group conversation is a room
 
 - Agent: claude-opus-5-5
-- Context: Thales asked for a private group conversation from the Inbox, with several names picked in the "Nova mensagem" field (deco.chat thread e4f77560). He did not say how to store it, who goes in at once, or what happens to the one-click DM.
-- Decision:
-  - A group is an ordinary private room (`src/rooms.ts` `openGroup`, `POST /api/groups`), with the first names as its title ("Ana, Bia e Caio"). It shows with the rooms, not in the DM list. It is not a DM: a DM keeps one room for each pair (`books.dm`, and its id is an HMAC of the pair). The clients, the presence, the calls and the native apps read a DM as one other person.
+- Context: Thales asked for a private group conversation from the Inbox, with several names picked in the "Nova mensagem" field (deco.chat thread e4f77560). He did not say how to store it or who goes in at once.
+- Human decisions (Thales, on PR 1094; not agent decisions):
+  - A click on a person, or Enter on a match, opens the DM at once, as before.
+  - A separate `+` on each person's row adds them as a chip (with an `x`). With one chip or more, the "Criar grupo com N pessoas" button shows.
+  - Groups must show with the DMs in "Mensagens diretas", with the members' names and a group avatar. This part is not done in this branch: see the PR. Each way to mark a room as a group needs a new `books` column (a D1 schema change) or a change to what `/api/me` sends, and both need a human first.
+- Decision (agent):
+  - A group is an ordinary private room (`src/rooms.ts` `openGroup`, `POST /api/groups`), with the first names as its title ("Ana, Bia e Caio"). It is not a DM: a DM keeps one room for each pair (`books.dm`, and its id is an HMAC of the pair). The clients, the presence, the calls and the native apps read a DM as one other person.
   - Each picked person who can get a DM from you without a request (`canDm`) becomes a member at once, as a DM opens at once. Each other person gets a room invite that waits for their yes (`inviteMember`).
-  - A click on a person in "Nova mensagem" now adds a chip (with an `x`). Then "Abrir conversa" (one person) opens the DM, and "Criar grupo com N pessoas" (two or more) makes the group. Enter picks the first match. Enter in an empty field does the same as the button. Backspace in an empty field removes the last chip.
+  - With one chip, the button reads "Criar grupo" and is disabled, with the line "Adicione mais uma pessoa para criar o grupo privado." (the server needs two people). Enter in an empty field with two chips or more makes the group. Backspace in an empty field removes the last chip.
   - The chips are a `Badge` with an `x` button, as in `TagsInput`. `TagsInput` is not used because it adds the typed text as a tag on Enter and on blur, and this field picks from a list.
 - Other options:
-  - Store a group as a DM with more than two emails in `books.dm`. It shows in the DM list, but each place that reads "the other person" must change: the title, the face, presence, the call ring and its recording consent, `openDm`, and the native clients.
+  - Store a group as a DM with more than two emails in `books.dm`. Each place that reads "the other person" must change: the title, the face, presence, the call ring and its recording consent, `openDm`, and the native clients.
   - Invite each picked person: nobody is in the group until they accept, thus it is not a conversation.
-  - Keep the one-click DM and add a `+` on each row for the group: two targets on each row, and the multi-pick is less obvious.
 - Risk: medium
 - Undo: Revert the commit. Groups made before that stay as ordinary rooms.
 - Status: open

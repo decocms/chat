@@ -19,8 +19,9 @@
   import { contacts, matchContacts, type Contact } from "./contacts";
   import type { Snippet } from "svelte";
   /**
-   * The `+` on "Mensagens diretas". You pick people from your rooms into the
-   * field (a chip each, with an x): one opens the DM, two or more open a
+   * The `+` on "Mensagens diretas". Someone from your rooms opens the DM at
+   * once (a click, or Enter on the first match). The `+` on a person's row
+   * adds them to a group instead (a chip each, with an x): two or more open a
    * private group conversation (src/rooms.ts openGroup, Thales e4f77560). An
    * email outside them goes as a message request with a first message, opened
    * when they accept. Your requests waiting for an answer sit under
@@ -83,7 +84,11 @@
   const waiting = $derived(me.sent.filter((request) => !request.declined));
   // In the phone's sheet the rows are as tall as the Chats list's, for the thumb.
   const row = $derived(
-    navRow({ class: sheet ? "min-h-14 w-full text-left" : "w-full text-left" }),
+    navRow({
+      class: sheet
+        ? "min-h-14 w-full min-w-0 flex-1 text-left"
+        : "w-full min-w-0 flex-1 text-left",
+    }),
   );
   const avatar = $derived(sheet ? "base" : "sm");
   $effect(() => {
@@ -104,13 +109,8 @@
     picked = picked.filter((person) => person.email !== email);
     field?.focus();
   }
-  /** One person: your DM with them. Two or more: a private group with them. */
-  function confirm() {
-    if (picked.length === 1) void go(picked[0]!.email);
-    else if (picked.length > 1) void group();
-  }
   async function group() {
-    if (busy || !ongroup) return;
+    if (busy || !ongroup || picked.length < 2) return;
     busy = true;
     failed = false;
     try {
@@ -252,13 +252,13 @@
         }
         if (event.key !== "Enter") return;
         event.preventDefault();
-        if (typed && found[0]) pick(found[0]);
+        if (found[0]) void go(found[0].email);
         else if (stranger) target = typed;
-        else if (!typed) confirm();
+        else if (!typed && picked.length > 1) void group();
       }}
     />
-    {#if picked.length}<div class="flex flex-col gap-1">
-        {#if picked.length === 1 && ongroup}<p
+    {#if picked.length && ongroup}<div class="flex flex-col gap-1">
+        {#if picked.length === 1}<p
             class="m-0 px-1 text-xs text-muted-foreground"
           >
             {text("groupNote")}
@@ -266,12 +266,12 @@
         <Button
           size="sm"
           data-new-message-confirm
-          disabled={busy || (picked.length > 1 && !ongroup)}
+          disabled={busy || picked.length < 2}
           aria-busy={busy || undefined}
-          onclick={confirm}
+          onclick={group}
           >{picked.length > 1
             ? text("createGroup", { n: picked.length })
-            : text("openChat")}</Button
+            : text("startGroup")}</Button
         >
       </div>{/if}
     {#if sent}<p role="status" class="m-0 px-1 text-xs text-muted-foreground">
@@ -283,13 +283,13 @@
         !sheet && "max-h-72 overflow-y-auto",
       ]}
     >
-      {#each found as person (person.email)}<li>
+      {#each found as person (person.email)}<li class="flex items-center gap-1">
           <button
             type="button"
             data-contact={person.email}
             class={row}
             disabled={busy}
-            onclick={() => pick(person)}
+            onclick={() => go(person.email)}
             ><PersonAvatar
               size={avatar}
               email={person.email}
@@ -308,7 +308,15 @@
                   })}</span
                 >{/if}</span
             ></button
-          >
+          >{#if ongroup}<IconButton
+              size="icon-xs"
+              data-add-to-group={person.email}
+              disabled={busy}
+              label={text("addToGroup", {
+                name: person.name || person.email,
+              })}
+              onclick={() => pick(person)}><Icon icon="plus" /></IconButton
+            >{/if}
         </li>{/each}
       {#if stranger}<li>
           <button
