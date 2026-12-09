@@ -5533,3 +5533,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only percents, reset times and the plan name go up.
 - Undo: revert the commit (the column stays unused).
 - Status: open
+
+### 2026-12-09 · fix/lazy-chunk-reload · The tab fetches its lazy chunks into the cache
+
+- Agent: claude-opus-5-5
+- Context: Viktor saw a full page reload the first time in a day that he opened an image preview. Main deploys many times a day, and Workers Static Assets serves only the newest build. A tab that was open before a deploy asks for a chunk name that is gone (404), and the `vite:preloadError` listener (entry 2026-11-19 · fix/stale-chunks) reloads the page. He asked for the smallest robust fix.
+- Decision:
+  - A Vite plugin (`web/build/lazyChunks.ts`) writes the lazy JS chunks of the build into `index.html` as a JSON list (`#vb-lazy-chunks`). The chunks that the page loads at start are not in it.
+  - 15 seconds after the app starts, `warmLazyChunks` (`web/features/deferred-view/warmChunks.ts`) fetches each file of the list, one at a time, with low priority, and reads it to the end. `/assets/*` is `immutable` for one year (`public/_headers`), so a later `import()` takes the file from the HTTP cache, also after a deploy. The bytes go to the HTTP cache, not to the memory of the page: the chunks do not run.
+  - It does not fetch with Data Saver on. It stops at the first 404 (a newer deploy removed this build) and when offline.
+  - The reload stays for what is still missing. It does not reload offline (`navigator.onLine` is false), because the browser then shows its offline page instead of the app.
+- Other options: Keep the old assets of earlier deploys: Workers Static Assets cannot do it, and a copy in R2 changes the deploy and needs a new Cloudflare resource (ask a human first). Load the new chunk names from a fresh manifest: the old modules of the tab cannot safely mix with the new ones. `<link rel="prefetch">` tags: Safari (the iOS PWA) ignores them. Ask before the reload, or keep the page state across it: the person still does not get the view they opened.
+- Risk: low. Each new build costs one download of its changed lazy chunks per browser (about 585 KB gzip when none are in the cache; most chunk names do not change between deploys).
+- Undo: Revert the commit.
+- Status: open

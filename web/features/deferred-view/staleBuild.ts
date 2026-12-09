@@ -1,7 +1,9 @@
 /**
  * A tab opened before a deploy asks for chunk names that the new deploy no
  * longer serves (each build hashes them). Its import() then fails, and a retry
- * asks for the same missing file. The only fix is a fresh page: reload once.
+ * asks for the same missing file. warmChunks puts the lazy chunks of the build in the HTTP cache soon after the
+ * start, so this happens only when that did not finish (Data Saver, a deploy in the first seconds, a cleared cache).
+ * Then the only fix is a fresh page: reload once.
  */
 
 /** The browsers' messages for a dynamic import whose file did not load. */
@@ -19,9 +21,10 @@ const GUARD_MS = 60_000;
 type StaleBuildWindow = {
   sessionStorage: Pick<Storage, "getItem" | "setItem">;
   location: Pick<Location, "reload">;
+  navigator?: Pick<Navigator, "onLine">;
 };
 
-/** Reloads the page once for a newer build. False: it already did recently, or it cannot tell. */
+/** Reloads the page once for a newer build. False: it already did recently, it is offline, or it cannot tell. */
 export function reloadForNewBuild(
   win: StaleBuildWindow | undefined = typeof window === "undefined"
     ? undefined
@@ -29,6 +32,8 @@ export function reloadForNewBuild(
   now: number = Date.now(),
 ): boolean {
   if (!win) return false;
+  // Offline, the file did not come for that reason. A reload then shows the browser's offline page, not the app.
+  if (win.navigator?.onLine === false) return false;
   try {
     const last = Number(win.sessionStorage.getItem(KEY) ?? 0);
     if (now - last < GUARD_MS) return false;
