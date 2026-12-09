@@ -8885,6 +8885,48 @@ describe("room sidebar header and suggestion ownership", () => {
     expect(target.querySelector("[data-epic-done]")).toBeNull();
     expect(target.querySelector("[data-epic-status]")).not.toBeNull();
   });
+  test("desktop thread bar: a link button right after the status pill copies the thread's link, with the room's notice (Gui); none in the main thread", async () => {
+    const room = fixture(),
+      notices: string[] = [],
+      copied: string[] = [];
+    expect(
+      barTitle(room).target.querySelector("[data-thread-copy-link]"),
+    ).toBeNull();
+    const { target } = barTitle(room, {
+      thread: "e",
+      vb: { ...bridge, notice: (text: string) => notices.push(text) },
+    });
+    const link = target.querySelector<HTMLButtonElement>(
+      "[data-thread-copy-link]",
+    )!;
+    expect(link.previousElementSibling).toBe(
+      target.querySelector("[data-epic-bar-actions]"),
+    );
+    expect(link.getAttribute("aria-label")).toBe("Copiar link da thread");
+    expect(link.querySelector("use")?.getAttribute("href")?.split("#")[1]).toBe(
+      "link-01",
+    );
+    const clipboard = navigator.clipboard,
+      execCommand = document.execCommand;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text: string) => void copied.push(text) },
+    });
+    document.execCommand = () => false;
+    try {
+      link.click();
+      await tick();
+      await Promise.resolve();
+    } finally {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: clipboard,
+      });
+      document.execCommand = execCommand;
+    }
+    expect(copied).toEqual([new URL(`/b/${room.id}?t=e`, location.href).href]);
+    expect(notices).toEqual(["Copiado"]);
+  });
   test("desktop thread bar: the status menu lists the 4 states (Gimenes #3989), Feito sends epic.status and the pill follows the server; detached pills cannot write", async () => {
     const room = fixture(),
       commands: RoomCommand[] = [],

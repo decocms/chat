@@ -4309,7 +4309,8 @@ async function webhookIdentityScreens(
 
 /**
  * A thread row's menu in the room's inbox (--threadmenu): a right-click at 1440 px, "Copiar link da thread" and the
- * room's "Copiado", "Marcar como feita" (the row reads as done at once and moves to the Done chip), then the Done
+ * room's "Copiado", the open thread's top bar link button (right after the status pill, the same link and notice),
+ * "Marcar como feita" (the row reads as done at once and moves to the Done chip), then the Done
  * chip with "Reabrir thread". At 390 px a long press in the drawer opens the same menu (the thread does not open,
  * the drawer stays), then the status item.
  * The run fails if the clipboard does not hold the thread's link or the thread is not under the Done chip.
@@ -4372,6 +4373,22 @@ async function threadMenuScreens(
   if (link !== `${base}/b/${id}?t=${thread}`)
     throw new Error(`Copiar link: the clipboard holds ${JSON.stringify(link)}`);
   await shot(desk, "threadmenu-copied-1440.png");
+  // The open thread's top bar: the link button right after the status pill copies the same link.
+  await desk.goto(`${base}/b/${id}?t=${thread}`, { waitUntil: "networkidle" });
+  await desk.evaluate(() => navigator.clipboard.writeText(""));
+  const barLink = desk.locator("[data-room-bar] [data-thread-copy-link]");
+  await barLink.hover();
+  await shot(desk, "threadmenu-bar-link-hover-1440.png");
+  await barLink.click();
+  await desk.locator("aside[role=status]", { hasText: "Copiado" }).waitFor();
+  const barCopied = await desk.evaluate(() => navigator.clipboard.readText());
+  if (barCopied !== `${base}/b/${id}?t=${thread}`)
+    throw new Error(
+      `top bar's Copiar link da thread: the clipboard holds ${JSON.stringify(barCopied)}`,
+    );
+  await shot(desk, "threadmenu-bar-link-copied-1440.png");
+  await desk.locator("[data-inbox-chip=all]").click();
+  await row(desk, thread).waitFor();
   await row(desk, thread).click({ button: "right" });
   await menu(desk).locator("[data-thread-menu-status=done]").click();
   await desk
@@ -7093,9 +7110,7 @@ async function typingScreens(
   });
   for (const page of [desk, phone])
     await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-  const field = brunoPage
-    .locator('[contenteditable="true"], textarea')
-    .first();
+  const field = brunoPage.locator('[contenteditable="true"], textarea').first();
   // A new account's first room opens the welcome tour.
   const skip = brunoPage.getByRole("button", { name: /^(Skip|Pular)$/ });
   if (await skip.isVisible()) await skip.click();

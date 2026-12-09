@@ -8,12 +8,16 @@
   import MutationStatus from "../room-sidebar/MutationStatus.svelte";
   import { dmPeer } from "../room-scope/model";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
+  import { copyThreadLink } from "../room-sidebar/threadActions";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import IconButton from "../../lib/studio/IconButton.svelte";
   /**
    * The desktop top bar's title: what fills the middle. The room's name is in
    * the sidebar's header, so the bar names only the view: "Sala principal"
    * (a DM: the other person), the open epic or suggestion, or a full view
    * (the board). An epic's status follows its title (EpicActions;
    * Gimenes #3975), and its menu pins the epic (the epic list has no menu).
+   * After the status, the thread's "Copiar link da thread" (Gui): the same link and notice as ThreadMenu's.
    */
   let {
     room,
@@ -46,6 +50,12 @@
   const quiet = $derived(!epic && !suggestion && !person);
   // The face beside the title: the epic's owner, or the DM's person.
   const face = $derived((epic ? epic.owner : person) ?? undefined);
+  // The room's notice at the foot of the screen ("Copiado"), as RoomActions says it.
+  let announcement = $state("");
+  function say(text: string) {
+    if (vb.notice) vb.notice(text);
+    else announcement = text;
+  }
 </script>
 
 <div
@@ -70,6 +80,15 @@
       class="min-w-0 shrink-[2] truncate text-xs text-muted-foreground"
       >✦ {t("sugestão do @vibe")}</span
     >{/if}
-  {#if epic}<EpicActions {epic} {owner} {t} />{/if}
+  {#if epic}<EpicActions {epic} {owner} {t} /><IconButton
+      label={t("Copiar link da thread")}
+      tooltipSide="bottom"
+      data-thread-copy-link
+      size="icon-sm"
+      class="shrink-0 text-muted-foreground hover:text-foreground"
+      onclick={() => void copyThreadLink(room.id, epic.id, say, t)}
+      ><Icon icon="link-01" size={16} /></IconButton
+    >{/if}
   <MutationStatus {owner} {t} />
 </div>
+<p role="status" aria-live="polite" class="sr-only">{announcement}</p>
