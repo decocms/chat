@@ -45,8 +45,25 @@ test("plain text and unknown types retain non-executable serving policies", () =
   expect(fileHeaders("text/markdown", "notes.md")["content-type"]).toBe(
     "text/plain; charset=utf-8",
   );
+  expect(fileHeaders("text/plain", "session.har")["content-disposition"]).toBe(
+    "inline; filename*=UTF-8''session.har",
+  );
   const headers = fileHeaders("image/svg+xml", "unsafe.svg");
   expect(headers["content-type"]).toBe("application/octet-stream");
+  expect(headers["content-disposition"]).toBe(
+    "attachment; filename*=UTF-8''unsafe.svg",
+  );
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+  for (const type of [
+    "application/octet-stream",
+    "text/javascript",
+    "application/zip",
+  ]) {
+    const h = fileHeaders(type, "x");
+    expect(h["content-type"]).toBe("application/octet-stream");
+    expect(h["content-disposition"]).toStartWith("attachment;");
+    expect(h["x-content-type-options"]).toBe("nosniff");
+  }
   expect(headers["content-security-policy"]).toBe(
     "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
   );

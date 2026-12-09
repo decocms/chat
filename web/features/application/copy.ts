@@ -506,8 +506,6 @@ const EN: Readonly<Record<string, string>> = {
     "Google sign-in didn't work. Try with email.",
   Outros: "Other",
   Áudios: "Audio",
-  "só imagens (png, jpg, webp, gif), PDF, HTML, Markdown, .txt, .csv e áudio.":
-    "only images (png, jpg, webp, gif), PDF, HTML, Markdown, .txt, .csv and audio.",
   "áudio maior que 50MB.": "audio larger than 50MB.",
   Tudo: "All",
   "{n} versões": "{n} versions",
