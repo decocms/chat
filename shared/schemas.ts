@@ -839,6 +839,9 @@ export const MeBook = z.object({
   opened_at: num,
   last_human_id: z.number(),
   last_agent_id: z.number(),
+  /** The newest agent line that is news to its own person: a done post, or a reply to their message (src/book.ts
+   *  addMessage). Your own DM ("Você") is on the rail's unread DMs only while this is past read_id. */
+  last_news_id: z.optional(z.number()),
   read_id: z.number(),
   sandboxes_running: z.number(),
   /** The room's members' emails, comma-separated (D1 group_concat). */

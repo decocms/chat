@@ -67,7 +67,7 @@ function fixture(
   db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT, last_id INTEGER, PRIMARY KEY (book_id, ref, email));
     CREATE TABLE books (id TEXT PRIMARY KEY, epics TEXT, title TEXT, owner TEXT, folder TEXT, summary TEXT, updated_at INTEGER,
       last_by TEXT, last_text TEXT, last_deleted INTEGER, last_agent INTEGER, last_agent_name TEXT, last_agent_agent_id TEXT, last_msg_id INTEGER,
-      last_human_id INTEGER, last_agent_id INTEGER);
+      last_human_id INTEGER, last_agent_id INTEGER, last_news_id INTEGER);
     CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER);
     CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, lang TEXT, uid TEXT);
     CREATE TABLE events (name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER);
@@ -277,6 +277,54 @@ test("a DM: a person's message counts for the other one; the other one's agent i
   expect(f.news()).toEqual(["ana:umain"]); // for Ana (hers), not a number for you
   await f.say("main", ana, "@voce os testes passaram.", { kind: "agent" });
   expect(f.news()).toEqual(["ana:umain", "voce:umain"]); // it mentions you: it counts
+});
+
+test("your own DM (Você): only your agent's done post or reply to you is news for the rail (books.last_news_id)", async () => {
+  const bookId = "dm0123456789abcdef0124";
+  const f = fixture({ bookId });
+  // Your own DM has you alone (and your agents).
+  f.db.query(`DELETE FROM members WHERE email != ?`).run(voce);
+  const news = () =>
+    (
+      f.db.query(`SELECT last_news_id FROM books WHERE id = ?`).get(bookId) as {
+        last_news_id: number | null;
+      }
+    ).last_news_id;
+  const read = () =>
+    (
+      f.db
+        .query(
+          `SELECT last_id FROM human_reads WHERE email = ? AND book_id = ?`,
+        )
+        .get(voce, bookId) as { last_id: number } | null
+    )?.last_id ?? 0;
+  const asked = await f.say("main", voce, "Roda os testes?"); // you typed it: no news
+  expect(news()).toBeNull();
+  const line = await f.say("main", voce, "Rodando…", { kind: "agent" });
+  expect(news()).toBeNull(); // a routine line of your agent: unread (u row), not news
+  expect(f.news()).toEqual(["voce:umain"]);
+  await f.say("main", voce, "Sobre isso:", {
+    kind: "agent",
+    replyTo: line.id,
+  });
+  expect(news()).toBeNull(); // a reply to your agent's own line is not a reply to you
+  const reply = await f.say("main", voce, "Passaram.", {
+    kind: "agent",
+    replyTo: asked.id,
+  });
+  expect(news()).toBe(reply.id); // a reply to your message
+  const done = await f.say("main", voce, "Feito: PR aberto.", {
+    kind: "agent",
+    tag: "done",
+  });
+  expect(news()).toBe(done.id); // a done post
+  await f.say("main", voce, "Mais um detalhe.", { kind: "agent" });
+  expect(news()).toBe(done.id); // a routine line after it keeps the news where it was
+  expect(read()).toBeLessThan(done.id); // still unread for you: Você is on the rail
+  // You open it: read past the news, so the rail drops it.
+  f.book.roomHere(bookId, voce, "main", true);
+  await f.settle();
+  expect(read()).toBeGreaterThanOrEqual(done.id);
 });
 
 test("a reminder is for its for_who only", async () => {
