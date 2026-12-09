@@ -5674,3 +5674,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A person who removes the wrapper gets it again on the next `deco-chat` command.
 - Undo: revert the commit; `settings.json.bak-deco-chat` has the first file.
 - Status: open
+
+### 2026-12-09 · feat/sidebar-done-threads-last · Room inbox: done threads after the open ones
+
+- Agent: claude-opus-5-5
+- Context: Pamela (product owner) asked that the room sidebar shows open threads first, in their current order, and done threads after them, the most recently completed first. The server keeps no time of completion: `epics` has `done`, `status` and `ts`, and `setDone` writes no time.
+- Decision:
+  - `inboxOrder` puts open rows before done rows. In each part the order is the row's `at` (the latest interaction), newest first, as before.
+  - The time of completion is the row's `at` (its last message, the epic's `last` or when it was made). A thread is mostly closed in its last message, so this is close. A thread that is done with no new message keeps the time of its last message.
+  - All chips use this order. In "Pra você" and "Done" all rows are open or all are done, so only "Todas" changes.
+  - The desktop (decocms/chat-desktop `inbox_order`) gets the same order in its own pull request.
+- Other options: add a `done_at` column to `epics` and send it in the epic (a core and protocol change, and old done threads have no value); keep done threads mixed in with the open ones.
+- Risk: low. Only the order of the rows changes.
+- Undo: Revert the commit.
+- Status: open

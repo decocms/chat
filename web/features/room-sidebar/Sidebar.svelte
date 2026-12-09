@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
   import UserCenter from "../user-center/UserCenter.svelte";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
@@ -139,11 +139,15 @@
       };
     };
   // Opened from the keyboard, the focus goes back to the row. After a pointer, it does not: the row's
-  // tooltip opens on focus and stays open over the list.
+  // tooltip opens on focus and stays open over the list. The focus goes back after the draw: "Marcar como feita" moves
+  // the row under the open threads (inboxOrder), and a row that moves loses its focus.
   function closeMenu() {
     const trigger = menu?.keyboard ? menu.trigger : null;
     menu = null;
-    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    if (!trigger) return;
+    void tick().then(() => {
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    });
   }
   function say(text: string) {
     if (!active) return;
