@@ -5451,6 +5451,64 @@ describe("stable sidebar integration", () => {
     flushSync();
     expect(name.getAttribute("aria-current")).toBe("page");
   });
+  test("the room's link button opens Copiar link (✓ Copiado for 1.5 s, the menu stays) and Editar sala (the rail menu's dialog) (Valls)", async () => {
+    const room = fixture();
+    let edits = 0;
+    const h = sidebar(room, { onrenameroom: () => edits++ });
+    const copied: string[] = [];
+    window.navigator.clipboard.writeText = async (text) => {
+      copied.push(text);
+    };
+    const share = h.target.querySelector<HTMLButtonElement>(
+      "button[data-room-share]",
+    )!;
+    expect(share.getAttribute("aria-label")).toBe("Compartilhar sala");
+    // One link control, among the room's actions after its name: not inside the name, so it does not open main.
+    expect(share.closest("[data-room-home]")).toBeNull();
+    expect(share.closest("[data-room-actions]")).not.toBeNull();
+    expect(
+      h.target.querySelectorAll("[data-room-actions] button[data-room-share]")
+        .length,
+    ).toBe(1);
+    const open = async () => {
+      share.focus();
+      share.dispatchEvent(
+        new window.KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await settleMenu();
+      return window.document.querySelector<HTMLElement>(
+        "[data-room-share-menu]",
+      )!;
+    };
+    let menu = await open();
+    expect(menu).not.toBeNull();
+    const item = () =>
+      window.document.querySelector<HTMLElement>("[data-room-share-copy]")!;
+    expect(item().textContent?.trim()).toBe("Copiar link");
+    item().click();
+    await settleMenu();
+    expect(copied).toEqual([`${location.origin}/b/${room.id}`]);
+    expect(item().textContent?.trim()).toBe("Copiado");
+    // Back to "Copiar link" after 1.5 s.
+    await new Promise((resolve) => setTimeout(resolve, 1600));
+    await settleMenu();
+    expect(item().textContent?.trim()).toBe("Copiar link");
+    expect(window.document.querySelector("[data-room-share-menu]")).not.toBe(
+      null,
+    );
+    expect(h.opened).toEqual([]);
+    window.document
+      .querySelector<HTMLElement>("[data-room-share-edit]")!
+      .click();
+    await settleMenu();
+    expect(edits).toBe(1);
+    expect(window.document.querySelector("[data-room-share-menu]")).toBe(null);
+    h.destroy();
+  });
   test("an unsent draft marks its thread's row and the room's name as it is typed, not the open thread, and leaves with the text", async () => {
     const room = fixture();
     const drafts = createComposerDrafts();

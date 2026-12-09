@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--share] [--livepin] [--emoji] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -1292,6 +1292,55 @@ try {
     await desk.waitForTimeout(300);
     await desk.screenshot({ path: join(out, "edit-room-1440.png") });
     shots.push("edit-room-1440.png");
+    await desk.keyboard.press("Escape");
+  }
+  if (flag("share")) {
+    // The room's link button, among its actions after its name (Valls): one control, a menu with "Copiar link"
+    // (✓ "Copiado" for 1.5 s, the menu stays open) and "Editar sala", which opens the rail menu's edit dialog. The
+    // crop is the sidebar's top with the menu. It fails if the row has more than one link control, if the
+    // clipboard does not hold the room's link, or if the dialog does not open.
+    const crop = { x: 0, y: 0, width: 560, height: 220 };
+    await desk
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"], {
+        origin: base,
+      });
+    const actions = desk.locator("[data-sidebar-header] [data-room-actions]");
+    await actions.waitFor();
+    assert.equal(
+      await actions.locator('button:has(use[href$="#link-01"])').count(),
+      1,
+      "share: the room's row must have one link control",
+    );
+    await desk.mouse.move(0, 0);
+    await desk.screenshot({
+      path: join(out, "share-button-1440.png"),
+      clip: crop,
+    });
+    shots.push("share-button-1440.png");
+    await actions.locator("[data-room-share]").click();
+    await desk.locator("[data-room-share-menu]").waitFor();
+    await desk.waitForTimeout(300);
+    await desk.screenshot({
+      path: join(out, "share-menu-1440.png"),
+      clip: crop,
+    });
+    shots.push("share-menu-1440.png");
+    await desk.locator("[data-room-share-copy]").click();
+    await desk.locator('[data-room-share-copy="done"]').waitFor();
+    const link = await desk.evaluate(() => navigator.clipboard.readText());
+    assert.equal(link, `${base}/b/${room}`, `share: copied ${link}`);
+    await desk.screenshot({
+      path: join(out, "share-copied-1440.png"),
+      clip: crop,
+    });
+    shots.push("share-copied-1440.png");
+    await desk.locator('[data-room-share-copy=""]').waitFor({ timeout: 3000 });
+    await desk.locator("[data-room-share-edit]").click();
+    await desk.locator("[data-room-tints]").waitFor();
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "share-edit-1440.png") });
+    shots.push("share-edit-1440.png");
     await desk.keyboard.press("Escape");
   }
   if (flag("image")) {
@@ -3690,7 +3739,7 @@ async function webhookScreens(
 
 /**
  * The main thread (--main-actions, Gimenes thread 9111186c): its top bar has no name and no buttons; the room's star,
- * "Copiar link da sala" and "Webhooks" are icon buttons in the sidebar's top row (msg 10161). At 1440 px, light and
+ * the link button (its menu: "Copiar link", "Editar sala") and "Webhooks" are icon buttons in the sidebar's top row (msg 10161). At 1440 px, light and
  * dark: the room, the Webhooks tooltip, the star on, the room's "Copiado", the main thread's Webhooks dialog, a
  * thread (it keeps its title), and the three menus with their icons (the room's name, a thread row, the rail). At
  * 390 px the phone's bar, which does not change. With --before it saves only what main had. The run fails if a
@@ -3786,7 +3835,8 @@ async function mainActionsScreens(
           });
         await page.mouse.move(700, 600);
         await shot("star-on");
-        await bar.locator("[data-main-copy-link]").click();
+        await bar.locator("[data-room-share]").click();
+        await page.locator("[data-room-share-copy]").click();
         await page
           .locator("aside[role=status]", { hasText: "Copiado" })
           .waitFor();
@@ -3796,6 +3846,10 @@ async function mainActionsScreens(
             `main-actions: the clipboard holds ${JSON.stringify(link)}`,
           );
         await shot("copied");
+        await page.keyboard.press("Escape");
+        await page
+          .locator("[data-room-share-menu]")
+          .waitFor({ state: "detached" });
         // Off again, so the dark run starts as the light one did.
         await star.click();
         await page
@@ -3943,7 +3997,7 @@ async function threadActionsScreens(
         const row = await header.boundingBox();
         for (const button of [
           `[data-favorite-star="${id}"]`,
-          "[data-main-copy-link]",
+          "[data-room-share]",
           "[data-main-hooks]",
         ]) {
           const box = await actions.locator(button).boundingBox();

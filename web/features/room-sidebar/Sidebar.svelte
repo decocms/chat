@@ -278,7 +278,7 @@
       ></button>{/if}
     <!-- Desktop: the room's name on top is the main thread (Gimenes #3989). It stays in place while the rest of the
          sidebar scrolls under it, the whole row opens the main thread with only the pointer, and it has no ✎: the
-         room's row menu (right-click) renames the room (Gimenes #6099). -->
+         room is edited from "Editar sala" in its link button's menu (RoomActions) or the rail's room menu (Gimenes #6099). -->
     {#if !(dm && appNavigation)}<SidebarHeader
         class="sticky -top-2 z-20 -mb-3 bg-sidebar max-md:hidden"
         ><button
@@ -314,6 +314,7 @@
             roomId={room.id}
             {vb}
             {appNavigation}
+            onedit={onrenameroom}
             current={() => active}
           />{/if}</SidebarHeader
       >{/if}

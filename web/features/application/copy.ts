@@ -230,6 +230,7 @@ const EN: Readonly<Record<string, string>> = {
   "Nova pasta": "New folder",
   "Tirar da pasta": "Remove from folder",
   "Copiar link da sala": "Copy room link",
+  "Compartilhar sala": "Share room",
   "Copiar link da conversa": "Copy conversation link",
   "Mover para baixo": "Move down",
   "Sem dono": "No owner",

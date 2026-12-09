@@ -5441,3 +5441,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-08 · feat/room-share-menu · The room's link button opens Copiar link and Editar sala
+
+- Agent: claude-opus-5-5
+- Context: Valls asked for a share button that also lets you edit the room, because the right-click on the room is not easy to find (Igor said the desktop's share icon looks strange). Since then, the room's actions (`RoomActions`: star, link, webhooks) moved to the sidebar's top row after the room's name, and the name lost its right-click menu (Gimenes, msgs 10161 and 10178). A second link button in that row would show two link icons side by side.
+- Decision:
+  - One link control in the row. The link button of `RoomActions` (`link-01`, label "Compartilhar sala") now opens a small menu instead of copying at once. No new component: the menu is in `RoomActions`.
+  - The menu has "Copiar link" and "Editar sala". "Copiar link" uses `copyThreadLink` (the same link and the room's "Copiado" notice). The item also shows ✓ "Copiado" for 1.5 s and the menu stays open, so the ✓ shows where the person clicked. "Editar sala" calls `askRename`, the same call as "Editar sala…" in the rail's menu.
+  - The star and the webhooks button do not change. The rail's `RoomMenu` does not change. A DM has no room actions, as before.
+  - No `track()` event: the browser app has no event path (the same as the earlier entries).
+- Other options: keep the link button as a one-click copy and add a fourth button with a pencil for "Editar sala" (one more icon in a narrow row); put "Editar sala" behind a ⋮ (rule 14: the main actions stay visible); keep the separate `RoomShareMenu` from the first version of this branch (two link icons in one row).
+- Risk: low. Copying the room's link takes two clicks now, not one.
+- Undo: revert the commit.
+- Status: open
