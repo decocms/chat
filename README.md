@@ -99,6 +99,8 @@ Short version: **your Claude calls deco.chat. deco.chat does not call your Claud
 
 **Hold music in a call.** When you are alone in a call, your browser plays a song from deco.records. It loads the song and its cover from www.decocms.com, deco's own site, so that site sees your IP address. The music plays in your tab only and never goes into the call. To get the list of songs, the server reads the public records page. You can turn the music off from the card in the call. The code is in `src/records.ts` and `web/features/call/holdMusic.ts`.
 
+**The photo of the inbox-zero reward.** When you empty your "Pra você", the app shows a photo of the day. The server takes your city from Cloudflare's approximate location of the request (from your IP address, with no prompt). It does not store or log the city. It sends only the city's name to Wikimedia Commons, to find a freely licensed photo, and keeps the answer for that city and day. Your browser loads the photo from Wikimedia's servers (upload.wikimedia.org, thumb.wikimedia.org), so Wikimedia sees your IP address. Without a city, the photo is a landscape from Commons. The list of what you closed today and your streak stay in your browser only. The code is in `src/dayPhoto.ts` and `web/features/reward/`.
+
 Send security reports to gui@deco.cx.
 
 ## Run it

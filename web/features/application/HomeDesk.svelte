@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from "svelte";
+  import { onMount, tick, untrack, type ComponentProps } from "svelte";
+  import InboxZeroReward from "../reward/InboxZeroReward.svelte";
   import { get } from "svelte/store";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import VibeCube from "../home/VibeCube.svelte";
@@ -68,11 +69,18 @@
     binding,
     services,
     drafts,
+    reward = null,
   }: {
     owner: ApplicationInbox;
     binding: InboxBinding;
     services: BrowserApplicationServices;
     drafts: ComposerDrafts;
+    /** The inbox-zero reward (HomeInbox): it takes the empty workspace while "Pra você" is at zero. */
+    reward?: {
+      size: "compact" | "large";
+      summary: ComponentProps<typeof InboxZeroReward>["summary"];
+      streak: number;
+    } | null;
   } = $props();
   const opening = untrack(() => binding),
     inbox = untrack(() => owner.state),
@@ -679,6 +687,18 @@
           }}
           onclose={close}
         />{/key}
+    {:else if reward && tab === "foryou" && !order.length}<div
+        class="flex h-full min-h-0 flex-col p-4"
+      >
+        <InboxZeroReward
+          size={reward.size}
+          summary={reward.summary}
+          streak={reward.streak}
+          {t}
+          avatarVersion={avatarOf}
+          class={reward.size === "large" ? "flex-1" : "m-auto w-full max-w-md"}
+        />
+      </div>
     {:else if !loading && !($inbox.error && !order.length)}{@render empty(
         order.length
           ? t("Escolha um item da lista.")
