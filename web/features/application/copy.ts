@@ -427,6 +427,21 @@ const EN: Readonly<Record<string, string>> = {
   "Aprovado {n}": "Approved {n}",
   Negado: "Denied",
   Negar: "Deny",
+  // "Seu agent precisa de você" in the user center (user-center/AskRow.svelte).
+  "Seu agent precisa de você": "Your agent needs you",
+  "{n} agents precisam de você": "{n} agents need you",
+  "Ver na sala": "Open in room",
+  "Ver o pedido na sala {room}": "Open the request in the room {room}",
+  "uma ferramenta": "a tool",
+  "Mostrar o pedido completo": "Show the full request",
+  "Esconder o pedido completo": "Hide the full request",
+  "Pedido completo": "Full request",
+  "O fim do comando ficou na sala.": "The end of the command is in the room.",
+  "Quer seguir com um plano. Leia na sala antes de aprovar.":
+    "Wants to go ahead with a plan. Read it in the room before you approve.",
+  "Aprovar os {n} pedidos": "Approve all {n} requests",
+  "Aprovar estes {n} pedidos?": "Approve these {n} requests?",
+  "Aprovar os {n}": "Approve all {n}",
   Confirmar: "Confirm",
   "{via} de {who}": "{who}'s {via}",
   "O agent de quem pegar a tarefa também vê isso.":

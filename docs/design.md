@@ -56,7 +56,11 @@ The user center (`web/features/user-center/`, `UserCenter`) is the box at the bo
 - The new version (`UpdateRow`) is the only row with the brand color.
 - The order is: the new version, then the person's notices, then "Your agent", then the person.
 - A notice row goes away when the person does its action.
-- "Seu agent precisa de você" (`AskRow`) is the oldest question that one of the person's agents waits on, from any room, in two short lines: the title, then the room and the question cut to one line. A permission has "Aprovar", which answers it there, and "Aprovar tudo" ("Approve all"), which answers it and approves every later permission of all the person's agents until they turn it off in Settings → Account ("Aprovar tudo"). Any other question has only "Responder", which opens it. With more questions the title counts them ("3 agents precisam de você"). It is not a card over the chat (Gimenes #6617, #6719).
+- "Seu agent precisa de você" (`AskRow`) is the oldest question that one of the person's agents waits on, from any room. Under the title, the room's name and "Ver na sala" open the question in its room. It is not a card over the chat (Gimenes #6617, #6719).
+  - A permission shows its tool, what Claude says it does (two lines, with the full text in the tooltip) and its command or arguments on one line. A click on that line opens the full request: monospace, wrapped, with its own scroll. Nothing is cut without a way to read all of it.
+  - A permission has "Aprovar" and "Negar", which answer it there as its buttons in the room do.
+  - With two or more permissions waiting, "Aprovar os N pedidos" shows. Its first click lists the requests, and "Aprovar os N" approves each one. It does not approve later requests. The account setting that does ("Aprovar tudo") is only in Settings → Account.
+  - A plan and any other question have only "Responder", which opens it in its room. With more questions the title counts them ("3 agents precisam de você").
 - Do not put a notice about a room in the user center. For example, a request to join a room stays in the room.
 
 ### The user center on phones
