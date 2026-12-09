@@ -938,6 +938,29 @@ try {
         if (got !== stage)
           throw new Error(`agent-stages: ${pid} is ${got}, not ${stage}`);
       }
+      // Each error shows its whole status and its fix (shared/agentStageText.ts): nothing cut with an ellipsis.
+      for (const pid of [
+        "a_runner",
+        "a_bind",
+        "a_listen",
+        "a_cli",
+        "a_offline",
+        "a_ended",
+        "a_session",
+      ]) {
+        const wrap = foot.locator(`[data-agent-row-wrap="${pid}"]`);
+        const fix =
+          (await wrap.locator("[data-agent-fix]").textContent()) ?? "";
+        const cut = await wrap
+          .locator("[data-agent-status], [data-agent-fix]")
+          .evaluateAll((els) =>
+            els.some((el) => el.scrollWidth > el.clientWidth + 1),
+          );
+        if (!fix.trim() || cut)
+          throw new Error(
+            `agent-stages: ${pid} must show its whole status and its fix`,
+          );
+      }
       await page.waitForTimeout(450);
       await page.screenshot({ path: join(out, `agent-stages-${tag}.png`) });
       shots.push(`agent-stages-${tag}.png`);
@@ -946,6 +969,8 @@ try {
       await foot
         .locator('[data-agent-row-wrap="a_session"]')
         .scrollIntoViewIfNeeded();
+      // The scroll paints late: without the wait, the rows under it lose their tiles and switches in the screen.
+      await page.waitForTimeout(800);
       await page.screenshot({ path: join(out, `agent-stages-end-${tag}.png`) });
       shots.push(`agent-stages-end-${tag}.png`);
       await context.close();
