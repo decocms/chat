@@ -1690,6 +1690,23 @@ export const Bot = z.object({
 export type Bot = z.infer<typeof Bot>;
 export const BotsResult = z.object({ bots: z.array(Bot) });
 export type BotsResult = z.infer<typeof BotsResult>;
+/** GET /api/me/bots: the bots with a live seat in rooms where you are a member, one entry per bot. No url, secret or token. */
+export const MyBot = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** The picture, under the first room of the list (the route checks that you are a member of it), or null. */
+  avatar_url: z.nullable(z.string()),
+  rooms: z.array(
+    z.object({
+      room: z.string(),
+      title: z.string(),
+      status: z.enum(["active", "paused"]),
+    }),
+  ),
+});
+export type MyBot = z.infer<typeof MyBot>;
+export const MyBotsResult = z.object({ bots: z.array(MyBot) });
+export type MyBotsResult = z.infer<typeof MyBotsResult>;
 /** A new bot (`url` and `name`), or one more room for a bot you hold: `bot_id` and its `token`, or `bot_id` and
  *  `from_room`, a room where you are a member and the bot has a seat. */
 export const InstallBotBody = z.object({

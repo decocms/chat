@@ -71,6 +71,7 @@ import {
   type ConnectionError,
   ConnectionsResult,
   BotsResult,
+  MyBotsResult,
   CreateHookBody,
   InstallBotBody,
   InstalledBot,
@@ -489,6 +490,7 @@ export interface ApiServices {
   /** A room's channel bots (src/channelBot.ts botOps); membership is checked by the route. */
   bots: {
     list(roomId: string): Promise<BotsResult>;
+    mine(): Promise<MyBotsResult>;
     install(roomId: string, body: InstallBotBody): Promise<InstalledBot | BotFail>;
     uninstall(roomId: string, botId: string): Promise<OkResult | BotFail>;
     rotateToken(roomId: string, botId: string): Promise<InstalledBot | BotFail>;
@@ -2662,6 +2664,8 @@ export const botsApi = hooksApi
 
 // GET /api/me (POST /api/me sets your name).
 export const meApi = botsApi
+  // The bots you can add to another room (the picker of "Adicionar bot existente"): see botOps.mine.
+  .get("/api/me/bots", async (c) => c.json(MyBotsResult.parse(await c.get("svc").bots.mine()), 200, noStore))
   .get("/api/me", async (c) =>
     c.json((await c.get("svc").me()) satisfies MeResult, 200),
   )

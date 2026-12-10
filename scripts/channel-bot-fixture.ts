@@ -32,7 +32,8 @@ export function fixture() {
     `CREATE TABLE agents (id TEXT PRIMARY KEY, email TEXT, client TEXT, created_at INTEGER, kind TEXT, machine_id TEXT, folder TEXT, managed INTEGER, role TEXT, conn_id TEXT, prev_conn_id TEXT, claude_session_id TEXT, epoch INTEGER, state TEXT, started_at INTEGER, nonce TEXT, cli_version TEXT, launch_epoch INTEGER, ended_at INTEGER, end_reason TEXT, end_error TEXT, book_id TEXT);
      CREATE TABLE room_agents ${ROOM_AGENTS_TABLE};
      ${AGENT_NAMES_SCHEMA};
-     CREATE TABLE members (book_id TEXT, email TEXT);
+     CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER);
+     CREATE TABLE books (id TEXT, title TEXT, dm TEXT, grp INTEGER);
      CREATE TABLE users (email TEXT, handle TEXT, name TEXT);
      INSERT INTO users (email, name) VALUES ('member@example.test', 'Maria');`,
   );
