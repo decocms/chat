@@ -308,6 +308,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       resume: async () => ({ error: "bot not found", status: 404 }),
       test: async () => ({ error: "bot not found", status: 404 }),
       setAvatar: async () => ({ error: "bot not found", status: 404 }),
+      announce: async () => ({ ok: false }),
     },
     connections: {
       identity: async () => ({

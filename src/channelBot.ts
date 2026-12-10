@@ -389,6 +389,31 @@ export function botOps(env: Env, email: string) {
       });
       return out(room, seat, rec, id);
     },
+    /** One signed `installed` event, after the bot gets a seat in a room, so it can say hello there. Best effort: no
+     *  retry, and a failure never undoes the install (the route runs it after answering). */
+    async announce(
+      room: string,
+      id: string,
+    ): Promise<{ ok: boolean; why?: string }> {
+      const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
+      const rec = seat ? await getBot(env, id) : null;
+      if (!seat || !rec) return { ok: false, why: "gone" };
+      if (!(await env.AGENT_LIMIT.limit({ key: `botout:${id}` })).success)
+        return { ok: false, why: "limit" };
+      const eventId = crypto.randomUUID();
+      const r = await deliver(
+        rec,
+        await unseal(env, rec.sig_enc, rec.sig_iv),
+        eventId,
+        JSON.stringify({
+          event_id: eventId,
+          type: "installed",
+          room,
+          agent_id: seat.agent_id,
+        }),
+      );
+      return { ok: r.ok, why: r.why };
+    },
     /** One signed `test` event, now, with no retry. If it is acked and the bot was paused, the bot is on again. */
     async test(room: string, id: string): Promise<BotTestResult | BotFail> {
       const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;

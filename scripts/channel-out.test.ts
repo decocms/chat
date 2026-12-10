@@ -550,3 +550,26 @@ test("the person's name comes from users, never the email; a person with no name
 afterAll(() => {
   globalThis.fetch = real;
 });
+
+test("installed: after an install the bot gets one signed `installed` event for that room; a bot with no seat there gets none", async () => {
+  const f = fixture();
+  const b = await install(f, "Slack", URL_A);
+  const { botOps } = await import("../src/channelBot");
+  const ops = botOps(f.env as never, person);
+  expect(await ops.announce(room, b.id)).toEqual({ ok: true, why: undefined });
+  expect(calls).toHaveLength(1);
+  expect(calls[0].url).toBe(URL_A);
+  const event = JSON.parse(String(calls[0].init.body));
+  expect(event).toMatchObject({ type: "installed", room });
+  expect(
+    await verifyEvent(
+      b.signing_secret!,
+      header(calls[0], "x-deco-timestamp")!,
+      String(calls[0].init.body),
+      header(calls[0], "x-deco-signature")!,
+    ),
+  ).toBe(true);
+  calls = [];
+  expect((await ops.announce("other-room", b.id)).ok).toBe(false);
+  expect(calls).toHaveLength(0);
+});
