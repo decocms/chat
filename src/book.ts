@@ -8524,7 +8524,7 @@ export class Book extends DurableObject<Env> {
   nameThreadLater(id: string, cut: string, msgId: number, guard?: string) {
     const m = this.sql
       .exec<{ text: string; reply_to: number | null }>(
-        `SELECT text, reply_to FROM messages WHERE id = ?`,
+        `SELECT text, reply_to FROM messages WHERE id = ? AND ${PUBLIC_SQL()}`,
         msgId,
       )
       .toArray()[0];
@@ -10847,8 +10847,13 @@ export class Book extends DurableObject<Env> {
         const from = m.from === undefined ? undefined : Number(m.from);
         if (
           from !== undefined &&
-          !this.sql.exec(`SELECT 1 FROM messages WHERE id = ?`, from).toArray()
-            .length
+          !this.sql
+            .exec(
+              `SELECT 1 FROM messages WHERE id = ? AND ${VISIBLE_SQL()}`,
+              from,
+              email,
+            )
+            .toArray().length
         )
           return new Refused("unknown message");
         // The same id again is a retry of the same create: done already, nothing twice. A thread made from a person's
