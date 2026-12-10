@@ -2510,9 +2510,7 @@ export class Book extends DurableObject<Env> {
     // A channel bot's line (src/channelBot.ts) wakes no agent of anyone: not by a reply to one of them, as the thread
     // owner's news, as "for nobody in particular", nor in a room with roles. It is still unread and push like any line.
     if (channelBotId(m.author)) {
-      const seated = new Set(
-        (await roomSeats(this.env.DB, bookId)).map((s) => s.email),
-      );
+      const seated = new Set((await roomSeats(this.env.DB, bookId)).map((s) => s.email));
       for (const e of members) if (seated.has(e)) out.set(e, { to: [] });
       return out;
     }
@@ -3935,18 +3933,18 @@ export class Book extends DurableObject<Env> {
       this.env,
       room,
       {
-        id: m.id,
-        thread: m.thread,
-        author: m.author,
-        kind: m.kind ?? null,
-        tag: m.tag ?? null,
-        text: flatText(m.text, this.namesNow()),
-        ts: m.ts,
-        reply_to: m.reply_to ?? null,
-        agent_id: agentId ?? null,
-        agent_name: m.agent_name ?? null,
-        linked: linkedAgents(m.text ?? "", publicOrigin(this.env)), // raw-text: stored: the links are read by id
-        reply_author: replyAuthor,
+      id: m.id,
+      thread: m.thread,
+      author: m.author,
+      kind: m.kind ?? null,
+      tag: m.tag ?? null,
+      text: flatText(m.text, this.namesNow()),
+      ts: m.ts,
+      reply_to: m.reply_to ?? null,
+      agent_id: agentId ?? null,
+      agent_name: m.agent_name ?? null,
+      linked: linkedAgents(m.text ?? "", publicOrigin(this.env)), // raw-text: stored: the links are read by id
+      reply_author: replyAuthor,
       },
       undefined,
       this.botRetry(),
@@ -5710,7 +5708,9 @@ export class Book extends DurableObject<Env> {
       ]),
     ].filter(
       (e) =>
-        !had.has(e) && members.includes(e) && !(e === row.author && !row.kind),
+        !had.has(e) &&
+        members.includes(e) &&
+        !(e === row.author && !row.kind),
     );
     if (!added.length) return;
     const delay = this.env.DEV_EMAIL ? 5_000 : MAIL_DELAY_MS;
@@ -11696,11 +11696,7 @@ export class Book extends DurableObject<Env> {
       const doc = goal(e.id);
       const q: Record<string, Question> = {};
       // Without a goal written down there is nothing to compare the tasks with.
-      if (
-        doc.length > 80 &&
-        !doc.includes(SEED_GOAL) &&
-        !doc.includes(OLD_SEED_GOAL)
-      )
+      if (doc.length > 80 && !doc.includes(SEED_GOAL) && !doc.includes(OLD_SEED_GOAL))
         q.cobre = {
           type: "noul",
           instructions:
@@ -11888,15 +11884,7 @@ export class Book extends DurableObject<Env> {
         // reads into it. An agent's message has no tags of its own.
         const tagged = person
           ? // raw-text: a mention link names its uid, not its label
-            mentioned(
-              m.raw,
-              w.members,
-              w.names,
-              m.author,
-              false,
-              w.handles,
-              uids,
-            )
+            mentioned(m.raw, w.members, w.names, m.author, false, w.handles, uids)
           : [];
         const asked = others.filter((e, i) =>
           tagged.length
