@@ -30,6 +30,7 @@
     touchOnly,
   } from "./model";
   import EmojiPicker from "./EmojiPicker.svelte";
+  import type { Gif } from "../../../shared/schemas";
   import RoomMark from "../room-sidebar/RoomMark.svelte";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import {
@@ -86,6 +87,7 @@
     onblurfield,
     mention,
     links,
+    ongif,
   }: {
     /** The text in the field. */
     value: string;
@@ -153,6 +155,9 @@
     /** The room and thread links in the text that the field shows as their chip (the text keeps the link). Each one
      *  is a single unit: one Backspace deletes it, the caret can't go inside it, copy keeps the link. */
     links?: (text: string) => FieldLink[];
+    /** Puts a GIF picked in the emoji picker into the draft (null when done, else the error to show). Set: the picker
+     *  has a GIFs tab (the room's composer; not the home's ask box). */
+    ongif?: (gif: Gif) => Promise<string | null>;
   } = $props();
 
   let active = true,
@@ -807,6 +812,7 @@
       bind:open={emoji}
       {account}
       onpick={insert}
+      {ongif}
       keepFocusOnPick
       side="top"
       align="end"

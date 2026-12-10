@@ -130,6 +130,9 @@ export interface ComposerEntry {
   focus(): void;
   attachFocus(callback: () => void): () => void;
   addFiles(files: readonly File[]): void;
+  /** Adds a file that is already in the room (a GIF that the server copied, POST /api/books/:id/gifs) as a ready
+   *  attachment. False: refused (the limit of files, another account, the draft is not usable). */
+  attach(meta: Attachment): boolean;
   removeFile(id: number): void;
   retryUpload(id: number): void;
   item(id: number): PendingAttachment | undefined;
@@ -770,6 +773,28 @@ export function createComposerDrafts(
           uploadQueue.push({ entry, id: item.id, upload, epoch });
         }
         pump();
+      },
+      attach(meta: Attachment) {
+        if (!valid() || meta.author !== scope.account) return false;
+        if (get(state).attachments.length >= MESSAGE_FILE_LIMIT) {
+          state.update((s) => ({ ...s, error: "attachments-limit" }));
+          return false;
+        }
+        const item: PendingAttachment = {
+          id: ++nextAttachment,
+          name: meta.name,
+          type: meta.type,
+          size: meta.size,
+          meta,
+          phase: "ready",
+        };
+        state.update((s) => ({
+          ...s,
+          attachments: [...s.attachments, item],
+          revision: s.revision + 1,
+          error: "",
+        }));
+        return true;
       },
       removeFile(id: number) {
         if (!alive || !active) return;
