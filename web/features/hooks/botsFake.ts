@@ -25,6 +25,7 @@ export function fakeBotsFetch(seed: Bot[] = []): FetchLike {
         url: body.url,
         created_by: "me@example.test",
         created_at: Date.now(),
+        status: "active",
       };
       list = [made, ...list];
       return json({ ...made, token: `tok_${n}`, signing_secret: `sig_${n}` });
