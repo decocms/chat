@@ -49,9 +49,10 @@
   let active = true;
   onDestroy(() => (active = false));
   const allItems: { id: DocumentPane; label: string }[] = $derived([
-    ...(
-      ["doc", "files", "apps", "decisions", "reminders", "people"] as const
-    ).map((id) => ({ id, label: paneLabel(id, en) })),
+    ...(["doc", "files", "apps", "reminders", "people"] as const).map((id) => ({
+      id,
+      label: paneLabel(id, en),
+    })),
     ...(sideFileName
       ? // Like an editor tab: the open file's own name, not "Beside chat" (Valls).
         [{ id: "view" as const, label: sideFileName }]

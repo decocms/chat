@@ -463,6 +463,7 @@ const EN: Readonly<Record<string, string>> = {
   "{n} coisas esperando você": "{n} things waiting on you",
   "Voltar pra sala principal": "Back to the main thread",
   "Voltar para o chat": "Back to the chat",
+  "Voltar pro doc": "Back to the doc",
   "Sala principal": "Main thread",
   Hoje: "Today",
   Ontem: "Yesterday",

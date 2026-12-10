@@ -10,12 +10,12 @@ export function isPanelToggleKey(event: KeyboardEvent, mac: boolean) {
   );
 }
 
-/** The panes a desktop room's top bar offers, in its order (DocumentToolbar). */
+/** The panes a desktop room's top bar offers, in its order (DocumentToolbar). Decisões is in the doc bar's ⋯
+ * (decisionsInDoc.ts), as in the desktop app. */
 const roomPanes = [
   "doc",
   "files",
   "apps",
-  "decisions",
   "reminders",
   "people",
 ] as const satisfies readonly DocumentPane[];

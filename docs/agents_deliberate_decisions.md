@@ -5818,3 +5818,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-09 · feat/decisions-in-doc · Decisões opens inside the Doc pane
+
+- Agent: claude-opus-5-5
+- Context: The desktop app moved Decisões out of the top bar into the Doc pane (decocms/chat-desktop #156). The web still had it in the top bar's ⋮ (`panelViews.ts`, `RoomHeader`).
+- Human decision (Rafael): do the same on the web. The doc bar's ⋯ has "Decisões", in the main thread too; it draws the decision log (with ×) in the Doc pane in place of the doc; the doc bar shows ← and the doc's name to go back. Decisões leaves the top bar and its ⋮.
+- Decision (agent):
+  - The `decisions` pane value stays as a request, not a pane on screen: `setPane("decisions")` (room layout) opens the Doc with the log shown (`docDecisionsOpen`, `web/features/documents/decisionsInDoc.ts`), so an old caller or link still works. A new room starts on its doc.
+  - While the log is shown, the doc stays mounted (its editor too) and the doc bar hides Editar and the versions picker; Expandir and ⋯ stay.
+  - The log's icon is `flag-01` (the mark of a decision in the log), not `check`: in a menu, `check` reads as the selected item.
+  - A DM and a group have no Doc, so they no longer reach Decisões, as in the desktop app.
+- Other options: keep a hidden `decisions` pane beside the Doc (the top bar's Doc button would not show pressed, and ← would need its own pane history).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

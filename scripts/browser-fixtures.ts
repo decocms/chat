@@ -62,6 +62,25 @@ export async function openRoomPane(
   pane: Exclude<DocumentPane, "view">,
 ) {
   const layout = page.locator("[data-room-layout]");
+  if (pane === "decisions") {
+    // Decisões is inside the Doc pane (chat-desktop #156): the doc bar's ⋯ opens it in place of the doc.
+    if (
+      !(await page
+        .locator("[data-document] [data-decisions-panel]")
+        .isVisible())
+    ) {
+      await openRoomPane(page, "doc");
+      await page.locator("[data-document] [data-document-more]").click();
+      await page.locator("[data-document-decisions]").click();
+    }
+    await expect(
+      page.locator("[data-document] [data-decisions-panel]"),
+    ).toBeVisible();
+    return;
+  }
+  const back = page.locator("[data-document-decisions-back]");
+  // The doc, not the decision log that the ⋯ left open in its place.
+  if (pane === "doc" && (await back.isVisible())) await back.click();
   const content: Record<Exclude<DocumentPane, "view">, string> = {
     doc: "[data-document]",
     files: '[data-view="files"]',

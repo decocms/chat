@@ -236,7 +236,7 @@
   const mac =
     typeof navigator !== "undefined" &&
     /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-  // Desktop: the right pane (doc, files, apps, decisions, reminders) beside
+  // Desktop: the right pane (doc, files, apps, reminders) beside
   // the chat. The pane open beside the chat: its tab shows selected.
   const split = $derived(!$geometry.mobile && $geometry.documentVisible);
   // A tab brings the chat back, then opens that pane, or closes it when it's
@@ -254,7 +254,8 @@
     if (!layout.read().documentVisible) layout.toggleDocument();
     onPane?.(pane);
   }
-  // Desktop ⋮ (Gimenes #6099): the panes the tabs had, in their order. A DM has no doc or people. The open file
+  // Desktop ⋮ (Gimenes #6099): the panes the tabs had, in their order. A DM has no doc or people. Decisões is in
+  // the doc bar's ⋯ (chat-desktop #156). The open file
   // beside the chat is an item too, with its own name.
   const desktopMenu = $derived.by(() => {
     if (!tabs) return [];
@@ -262,7 +263,6 @@
       "doc",
       "files",
       "apps",
-      "decisions",
       "reminders",
       "people",
     ].filter(

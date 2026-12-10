@@ -5,7 +5,7 @@ export const paneIcons: Record<DocumentPane, IconName> = {
   doc: "file-02",
   files: "paperclip",
   apps: "bar-chart-square-02",
-  decisions: "check",
+  decisions: "flag-01",
   reminders: "clock",
   people: "users-01",
   search: "search-md",
