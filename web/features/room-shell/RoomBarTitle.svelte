@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick, untrack } from "svelte";
   import { isGroupBook } from "../room-scope/groupBook";
   import { CALL_THREAD } from "../../../shared/call";
   import type { Room } from "../../../shared/room";
@@ -10,12 +11,21 @@
   import { dmPeer } from "../room-scope/model";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import { localTimes } from "../chat/time";
+  import {
+    canRenameThread,
+    renamedTitle,
+    renameThread,
+  } from "../room-sidebar/threadActions";
   /**
    * The desktop top bar's title: what fills the middle. The room's name is in
    * the sidebar's header, so the bar names only the view: "Sala principal"
    * (a DM: the other person), the open epic or suggestion, or a full view
    * (the board). An epic's status follows its title (EpicActions;
    * Gimenes #3975), and its menu pins the epic (the epic list has no menu).
+   * A member clicks the epic's title to rename it in place: Enter or a click
+   * away saves, Esc puts the old title back (the phone renames from ⋮).
    */
   let {
     room,
@@ -46,13 +56,47 @@
       isGroupBook(room.book) &&
       thread === "main",
   );
+  // The epic as drawn: a rename in flight shows at once (RoomMutations).
+  const edits = untrack(() => owner.edits);
+  const drawn = $derived.by(() => {
+    void $edits;
+    return epic ? owner.drawn(epic) : undefined;
+  });
   const title = $derived(
     person || group
       ? room.book.title
       : thread === CALL_THREAD
         ? t("Chat da call")
-        : (threadTitle(room, thread) ?? t("Sala principal")),
+        : drawn
+          ? localTimes(drawn.title)
+          : (threadTitle(room, thread) ?? t("Sala principal")),
   );
+  const renamable = $derived(!!epic && canRenameThread(room, thread));
+  let editing = $state(false),
+    draft = $state(""),
+    field = $state<HTMLInputElement | null>(null),
+    trigger = $state<HTMLButtonElement | null>(null);
+  // Another thread, or the right to rename gone: the field closes without saving.
+  $effect(() => {
+    void thread;
+    if (!renamable) editing = false;
+    return () => (editing = false);
+  });
+  async function startEdit() {
+    if (!renamable) return;
+    draft = title ?? "";
+    editing = true;
+    await tick();
+    field?.focus();
+    field?.select();
+  }
+  function stopEdit(save: boolean) {
+    if (!editing) return;
+    editing = false;
+    const next = save ? renamedTitle(draft, title ?? "") : null;
+    if (next && epic)
+      void renameThread(owner, epic, next, (text) => vb.notice?.(text), t);
+  }
   const quiet = $derived(!epic && !suggestion && !person && !group);
   // The face beside the title: the epic's owner, or the DM's person.
   const face = $derived((epic ? epic.owner : person) ?? undefined);
@@ -81,7 +125,40 @@
           email={face}
           version={face ? vb.avatarVersion(face) : undefined}
           class="size-6"
-        />{/if}<span class="truncate">{title}</span>
+        />{/if}{#if editing}<input
+          bind:this={field}
+          bind:value={draft}
+          data-thread-title-input
+          aria-label={t("Nome da thread")}
+          maxlength={200}
+          autocomplete="off"
+          class="-mx-1 h-6 min-w-32 max-w-full rounded-md border-0 bg-transparent px-1 py-0 font-sans text-sm font-medium text-foreground [field-sizing:content] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onkeydown={(event) => {
+            if (event.isComposing) return;
+            if (event.key === "Enter") {
+              event.preventDefault();
+              stopEdit(true);
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              stopEdit(false);
+              void tick().then(() => trigger?.focus());
+            }
+          }}
+          onblur={() => stopEdit(true)}
+        />{:else if renamable}<button
+          bind:this={trigger}
+          type="button"
+          data-thread-title-edit
+          title={t("{title} · clique para renomear", { title: title ?? "" })}
+          class="group -mx-1 flex h-6 min-w-0 cursor-text items-center gap-1 rounded-md border-0 bg-transparent px-1 font-sans text-sm font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          onclick={() => void startEdit()}
+          ><span class="truncate">{title}</span><Icon
+            icon="pencil-01"
+            size={14}
+            class="shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+          /></button
+        >{:else}<span class="truncate">{title}</span>{/if}
     </h2>{/if}
   {#if suggestion}<span
       class="min-w-0 shrink-[2] truncate text-xs text-muted-foreground"

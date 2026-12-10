@@ -5985,3 +5985,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. The old token can still be accepted at another edge for up to about a minute (KV). The queue holds a public line for up to about 12 minutes. The `Book` alarm now runs a D1 read for each due retry. A bot with a bad URL is paused after about 8 calls and stays paused until someone acts.
 - Undo: revert the commit. `bot_q` and `bot_fail` stay in the rooms' storage, empty; paused seats stay `on_ = 0` (resume by hand).
 - Status: open
+
+### 2026-12-10 · feat/thread-title-inline-rename · Rename a thread from its title
+
+- Agent: claude-opus-5-5
+- Context: Viktor asked to rename the open thread with a click on its title in the top bar, and on phones only from ⋮. He did not say who can rename, where the item goes in the phone's ⋮, or what the phone's form is.
+- Decision:
+  - Who can rename: a member of the room (`room.members` has you), in a thread that is an epic. The server already lets any member send `epic.rename`, so the UI uses the same rule. The main thread, the call's chat and a suggestion have no title to rename.
+  - Phone: "Renomear thread" is the first item of the bar's ⋮, over a separator. It opens a `TitledDialog` with the title field, Cancelar and Salvar, like the room's edit dialog.
+  - A refused rename tells why in the room's notice (`vb.notice`), as "Marcar como feita" does. On desktop, `MutationStatus` also shows the error beside the title.
+  - The field grows with its text (`field-sizing: content`). A browser without it shows a field of a fixed width.
+  - Rule 9 (`track()`): the browser has no analytics path, so the Worker sends `epic_rename` when a person's socket sends `epic.rename` with a title. It does not say desktop or phone: that needs a new field in `shared/commands.ts` and a version change.
+- Other options: a `Drawer` from the bottom on phones; the item at the end of ⋮; the room's owner only; a `via` field on `epic.rename`.
+- Risk: low
+- Undo: revert the commit.
+- Status: open

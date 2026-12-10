@@ -11243,8 +11243,18 @@ export class Book extends DurableObject<Env> {
       case "decision.del":
         this.sql.exec(`DELETE FROM decisions WHERE id = ?`, Number(m.id));
         return this.broadcast({ t: "decisions", decisions: this.decisions() });
-      case "epic.rename":
-        return this.renameEpic(String(m.id), String(m.title ?? ""));
+      case "epic.rename": {
+        // The app's rename: the top bar's title (desktop) or ⋮ (phone). Agents rename through update_thread.
+        const title = String(m.title ?? "");
+        if (title.trim())
+          this.ctx.waitUntil(
+            track(this.env, "epic_rename", {
+              user: email,
+              dims: { book: this.get("book_id") ?? "" },
+            }),
+          );
+        return this.renameEpic(String(m.id), title);
+      }
       case "epic.del":
         return this.deleteEpic(String(m.id));
       case "epic.done":
