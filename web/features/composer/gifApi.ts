@@ -45,7 +45,7 @@ export const loadGifs: GifsLoad = async (q, pos, signal) => {
   try {
     const response = q
       ? await gifs.search.$get({ query: { q, pos } }, options)
-      : await gifs.trending.$get({ query: { q: undefined, pos } }, options);
+      : await gifs.trending.$get({ query: pos ? { pos } : {} }, options);
     const value = await json(response);
     if (response.status === 503) return { kind: "off" };
     if (!response.ok)

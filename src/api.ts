@@ -2720,9 +2720,13 @@ const gifsQuery = validator("query", (value, c) => {
   const r = GifsQuery.safeParse({ q: first(value.q), pos: first(value.pos) });
   const q = r.success ? (r.data.q ?? "").trim().slice(0, GIF_QUERY_MAX) : "";
   const pos = r.success ? r.data.pos || undefined : undefined;
-  return r.success && (pos === undefined || GIF_POS.test(pos))
-    ? { q: q || undefined, pos }
-    : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+  if (!r.success || (pos !== undefined && !GIF_POS.test(pos)))
+    return c.json({ error: "bad request" } satisfies ErrorBody, 400);
+  // Optional keys, as in GifsQuery: the client may leave both out.
+  const out: GifsQuery = {};
+  if (q) out.q = q;
+  if (pos) out.pos = pos;
+  return out;
 });
 const gifsOff = (en: boolean) =>
   ({

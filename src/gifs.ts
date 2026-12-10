@@ -22,6 +22,11 @@ export const GIF_CACHE_SECONDS = 600;
 /** The file types a picked GIF can have. Both are images that the app draws inline (shared/composition.ts). */
 export const GIF_TYPES = ["image/gif", "image/webp"];
 
+/** The fetch that the service and the adapter use (a test passes a fake). */
+export type GifFetch = (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) => Promise<Response>;
 /** What each call to the provider gets. */
 export type GifRequest = {
   /** GIF_API_KEY. */
@@ -34,7 +39,7 @@ export type GifRequest = {
   pos?: string;
   /** GIFs per page. */
   limit: number;
-  fetch: typeof fetch;
+  fetch: GifFetch;
 };
 /** One page as the provider gives it, before the checks of `createGifService`. */
 export type GifPage = { results: Gif[]; next: string | null };
@@ -63,12 +68,27 @@ const CachedPage = z.object({
   results: z.array(Gif),
   next: z.nullable(z.string()),
 });
-/** The Worker's Cache API (caches.default, one cache in each Cloudflare data center). None outside a Worker. */
+/** The part of the Worker's Cache API that the GIF cache uses. */
+type EdgeCache = {
+  match(request: Request): Promise<Response | undefined>;
+  put(request: Request, response: Response): Promise<void>;
+};
+const isEdgeCache = (value: unknown): value is EdgeCache =>
+  !!value &&
+  typeof value === "object" &&
+  typeof Reflect.get(value, "match") === "function" &&
+  typeof Reflect.get(value, "put") === "function";
+/** The Worker's Cache API (caches.default, one cache in each Cloudflare data center). None outside a Worker. Read
+ *  from globalThis, so the code also type-checks where the Cloudflare types are not loaded (the tooling tests). */
 export function edgeGifCache(
   seconds = GIF_CACHE_SECONDS,
 ): GifCache | undefined {
-  if (typeof caches === "undefined" || !("default" in caches)) return undefined;
-  const cache = caches.default;
+  const storage: unknown = Reflect.get(globalThis, "caches");
+  const cache: unknown =
+    storage && typeof storage === "object"
+      ? Reflect.get(storage, "default")
+      : undefined;
+  if (!isEdgeCache(cache)) return undefined;
   // The key is a URL that is never fetched; it holds no key and no person.
   const request = (key: string) =>
     new Request(`https://gif-cache.invalid/${encodeURIComponent(key)}`);
@@ -184,9 +204,9 @@ export function createGifService(o: {
   /** One request of this person for a page: false when over the limit. */
   allow: () => Promise<boolean>;
   cache?: GifCache;
-  fetch?: typeof fetch;
+  fetch?: GifFetch;
 }): GifService {
-  const fetcher = o.fetch ?? ((input, init) => fetch(input, init));
+  const fetcher: GifFetch = o.fetch ?? ((input, init) => fetch(input, init));
   async function page(q: string, raw?: string): Promise<GifsResult | "limit"> {
     if (!(await o.allow())) return "limit";
     const pos = raw && GIF_POS.test(raw) ? raw : undefined;

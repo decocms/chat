@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   cleanPage,
+  type GifFetch,
   createGifService,
   GIF_PAGE,
   gifName,
@@ -31,7 +32,7 @@ function provider(o: Partial<GifProvider> = {}): GifProvider {
     ...o,
   };
 }
-function service(p: GifProvider, fetcher?: typeof fetch, allow = true) {
+function service(p: GifProvider, fetcher?: GifFetch, allow = true) {
   return createGifService({
     key: "key",
     provider: p,
@@ -43,7 +44,7 @@ function service(p: GifProvider, fetcher?: typeof fetch, allow = true) {
 }
 const fetchOf = (handler: (url: string, init?: RequestInit) => Response) =>
   (async (input: RequestInfo | URL, init?: RequestInit) =>
-    handler(String(input), init)) as typeof fetch;
+    handler(String(input), init)) satisfies GifFetch;
 
 test("a page goes to the provider with the key, the language, the person's hash and the cursor", async () => {
   const seen: { q?: string; req: GifRequest }[] = [];
