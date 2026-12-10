@@ -52,3 +52,27 @@ export async function toggleThreadDone(
   );
   return ok;
 }
+
+/**
+ * "Fixar thread" / "Desafixar thread" (ThreadMenu): the pin is the room's, so the thread moves to the top of everyone's
+ * list (inboxOrder). The drawn pin decides, so a second press right after the first unpins. `say` shows the result.
+ */
+export async function toggleThreadPin(
+  owner: Pick<RoomMutations, "edit" | "drawn">,
+  epic: Epic,
+  say: (text: string) => void,
+  t: (text: string) => string,
+): Promise<boolean> {
+  const pinned = !owner.drawn(epic).pinned;
+  const ok = await owner.edit({ t: "epic.pin", id: epic.id, pinned });
+  say(
+    t(
+      ok
+        ? pinned
+          ? "Thread fixada"
+          : "Thread desafixada"
+        : "Não deu pra mudar o pin da thread. Tente de novo.",
+    ),
+  );
+  return ok;
+}

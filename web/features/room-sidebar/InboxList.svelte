@@ -33,6 +33,7 @@
     inboxDiff,
     inboxChips,
     inboxLoading,
+    inboxPasses,
     markParts,
     keepForYou,
     nextTask,
@@ -103,10 +104,8 @@
   const active = $derived(chipState.selected);
   // A chip filters the rows' data, and the list draws only the part on screen (inboxWindow): a switch makes about 30
   // rows, whatever the room's size (Gimenes: the chips felt slow; a room with 600 threads crashed the tab).
-  const passes = (row: InboxRowData, key: InboxFilter) =>
-    key === "all" ? true : key === "done" ? row.done : row.forYou;
   const view = $derived({
-    rows: whole.rows.filter((row) => passes(row, active)),
+    rows: whole.rows.filter((row) => inboxPasses(row, active)),
   });
 
   // The pinned items at the top, on or off per room (this browser).
@@ -748,6 +747,7 @@
                     strong={!!row.unread}
                     muted={row.done}
                     done={row.done}
+                    pinned={row.pinned}
                     draft={draft
                       ? { label: vb.t("Rascunho"), text: draft }
                       : null}
@@ -788,7 +788,7 @@
                     t={vb.t}
                     progress={{ value: row.progress.width, color: look.text }}
                     {tip}
-                    labels={{ you: vb.t("Você") }}
+                    labels={{ you: vb.t("Você"), pinned: vb.t("Fixada") }}
                     onopen={() => onopen(row.epic.id)}
                     menu={out ? undefined : onmenu?.(row.epic.id)}
                     menuOpen={menuThread === row.epic.id}

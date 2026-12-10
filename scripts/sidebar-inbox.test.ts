@@ -14,6 +14,7 @@ import {
   waitKinds,
   withLeaving,
   inboxOrder,
+  inboxPasses,
   inboxProgress,
   inboxRows,
   inboxView,
@@ -254,6 +255,36 @@ test("sort: open threads first in their order, then done threads, the latest don
       "all",
     ).rows.map((r) => r.epic.id),
   ).toEqual(["fresh", "open", "closed"]);
+});
+
+test("pinned threads (Gui #10652): on top of the open ones, in Pra você too; done or unpinned, back in place", () => {
+  const room = {
+    me: ME,
+    epics: [
+      epic("pinnedOld", { created: 1, pinned: true }),
+      epic("fresh", { created: 5 }),
+      epic("pinnedNew", { created: 3, pinned: true }),
+      epic("pinnedDone", { created: 9, pinned: true, done: true }),
+      epic("closed", { created: 7, done: true }),
+    ],
+    messages: [] as Message[],
+  };
+  const rows = inboxRows(room, () => false);
+  expect(inboxView(rows, "all").rows.map((r) => r.epic.id)).toEqual([
+    "pinnedNew",
+    "pinnedOld",
+    "fresh",
+    "pinnedDone",
+    "closed",
+  ]);
+  // Nothing of these is for me, yet the open pinned ones are in Pra você (and count for its chip).
+  const you = inboxView(rows, "you");
+  expect(you.rows.map((r) => r.epic.id)).toEqual(["pinnedNew", "pinnedOld"]);
+  expect(you.counts.you).toBe(2);
+  expect(
+    rows.filter((r) => inboxPasses(r, "done")).map((r) => r.epic.id),
+  ).toEqual(["pinnedDone", "closed"]);
+  expect(rows.find((r) => r.epic.id === "pinnedDone")!.pinned).toBe(false);
 });
 
 test("order: a thread goes up on a message from anyone, on the server's newer `last`, and on my send before its echo", () => {

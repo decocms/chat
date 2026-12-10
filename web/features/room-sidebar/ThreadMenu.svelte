@@ -22,9 +22,10 @@
     onclose,
     oncopy,
     onstatus,
+    onpin,
     onhooks,
   }: {
-    epic: Pick<Epic, "id" | "title" | "done">;
+    epic: Pick<Epic, "id" | "title" | "done" | "pinned">;
     point: MenuPoint;
     t: (text: string, vars?: Record<string, string | number>) => string;
     /** The menu closed (Escape, a click outside, or an item). */
@@ -32,6 +33,8 @@
     oncopy: () => void;
     /** Done, or open again. */
     onstatus: () => void;
+    /** Pin it on top of the room's thread list, for everyone (Gui #10652), or unpin it. */
+    onpin: () => void;
     /** Open the thread's webhooks (HooksDialog). */
     onhooks: () => void;
   } = $props();
@@ -86,6 +89,14 @@
           "Marcar como feita",
         )}{/if}<DropdownMenuShortcut>{threadDoneKeys()}</DropdownMenuShortcut
       ></DropdownMenuItem
+    >
+    <DropdownMenuItem
+      class={itemClass}
+      data-thread-menu-pin={epic.pinned ? "unpin" : "pin"}
+      onSelect={onpin}
+      ><Icon icon="pin-02" />{t(
+        epic.pinned ? "Desafixar thread" : "Fixar thread",
+      )}</DropdownMenuItem
     >
     <DropdownMenuItem
       class={itemClass}

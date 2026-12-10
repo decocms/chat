@@ -845,6 +845,13 @@ const EN: Readonly<Record<string, string>> = {
   "{n} agentes trabalhando": "{n} agents working",
   "Reabrir thread": "Reopen thread",
   "Thread reaberta": "Thread reopened",
+  "Fixar thread": "Pin thread",
+  "Desafixar thread": "Unpin thread",
+  "Thread fixada": "Thread pinned",
+  "Thread desafixada": "Thread unpinned",
+  "Não deu pra mudar o pin da thread. Tente de novo.":
+    "Couldn't change the thread's pin. Try again.",
+  Fixada: "Pinned",
   "Não deu pra reabrir a thread. Tente de novo.":
     "Couldn't reopen the thread. Try again.",
   "pronta pra fechar": "ready to close",

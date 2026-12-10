@@ -5862,3 +5862,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Files already stored keep their type.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-10 · feat/pin-threads · Pinned threads come back, on top of the list
+
+- Agent: claude-opus-5-5
+- Context: Gui asked to pin some threads so that he always finds them (#10652, thread 6f2e411d). The thread pin existed. #891 (Gimenes #8654) took "Fixar no topo" out of the status menu, because the new inbox did not sort by it, so the pin did nothing visible. The server kept the `pinned` column and the `epic.pin` command. Viktor's study (thread b7616004) proposed this as option A, without the drag.
+- Decision:
+  - "Fixar thread" / "Desafixar thread" (`pin-02`) is in the thread row's menu (`ThreadMenu`), not in the status menu of the top bar. It sends `epic.pin`, drawn at once (the optimistic overlay of #820 again).
+  - The pin is the room's (the server stores it on the epic), as before. Each person sees the pinned threads on top.
+  - `inboxOrder`: open pinned threads, then the other open threads, then the done ones. Inside the pinned group, the last interaction first. A pinned thread with a wait on you stays in the group (it has its badge).
+  - `inboxPasses`: an open pinned thread shows in "Pra você" too, and counts for that chip, so that it is at hand under the default chip. A done thread is only under Done.
+  - The group has no header row. Each pinned row has a pin before its time. A header would change the fixed row height that `inboxWindow` uses.
+  - No drag to order the pinned threads.
+  - The server sends `track("epic_pin", { book, pinned })` from the command, so the web and the desktop app count.
+  - The server does not send the pins stored before #891 (`PINS_SINCE`, 2026-12-03 18:00 UTC). Those pins were made when the pin did nothing visible, so nobody expects them on top.
+- Other options: a header "Fixadas" over the group; a pin for each person (the server has no place for it); pinned threads only under "Todas"; the drag order of the old sidebar.
+- Risk: low. A pin made between #891 and this change (by an older client) shows on top.
+- Undo: revert the pull request.
+- Status: open

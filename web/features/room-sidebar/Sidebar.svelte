@@ -24,7 +24,11 @@
   import HooksDialog from "../hooks/HooksDialog.svelte";
   import RoomActions from "./RoomActions.svelte";
   import { epicStatus } from "./model";
-  import { copyThreadLink, toggleThreadDone } from "./threadActions";
+  import {
+    copyThreadLink,
+    toggleThreadDone,
+    toggleThreadPin,
+  } from "./threadActions";
   import {
     roomMenuTrigger,
     type MenuPoint,
@@ -409,6 +413,7 @@
           onclose={closeMenu}
           oncopy={() => void copyThreadLink(room.id, epic.id, say, vb.t)}
           onstatus={() => void toggleThreadDone(owner, epic, "menu", say, vb.t)}
+          onpin={() => void toggleThreadPin(owner, epic, say, vb.t)}
           onhooks={() => (hooksFor = epic.id)}
         />{/if}{/key}
     {#if hooksFor}<HooksDialog
