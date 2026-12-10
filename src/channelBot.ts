@@ -419,7 +419,6 @@ export async function botPostRoute(c: Context<Ctx>) {
     false,
     seat.agent_id,
     undefined,
-    false,
   );
   if (!posted.ok) {
     if (posted.error?.startsWith("unknown thread"))
