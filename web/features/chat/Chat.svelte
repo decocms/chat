@@ -2,6 +2,7 @@
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { CALL_THREAD } from "../../../shared/call";
   import { onMount } from "svelte";
+  import { chatData, chatGone, chatRendered, markBoot } from "../rum/browser";
   import { SvelteSet } from "svelte/reactivity";
   import {
     createArrivals,
@@ -67,6 +68,7 @@
     onloadolder,
     live = true,
     outbox,
+    rum = true,
   }: ChatProps = $props();
   const none = readable<readonly OutboxItem[]>([]);
   const unsent = $derived(outbox?.items ?? none);
@@ -104,6 +106,19 @@
   );
   $effect(() => {
     optimisticReactions.sync(room.id, list, room.me);
+  });
+  // Browser RUM: the first messages drawn of the room the page opened on (only the first call counts), and the
+  // switches of room and thread until their messages are drawn.
+  // The room's own messages, not your unsent ones: an empty thread with a draft is not painted.
+  $effect.pre(() => {
+    if (rum) chatData(room.id, thread, list.length > 0);
+  });
+  $effect(() => {
+    if (rows.length) markBoot("room");
+    if (rum) chatRendered(room.id, thread, list.length ? rows.length : 0, live);
+  });
+  onMount(() => () => {
+    if (rum) chatGone(room.id, thread);
   });
   // The rows that pop in: appended after the first draw of this room and thread (arrivals.ts). `settled`: their
   // motion ended, so the row is a plain row again (no clip).

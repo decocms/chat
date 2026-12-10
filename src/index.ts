@@ -36,6 +36,7 @@ import { routeMessage } from "./route-home";
 import { startRoom } from "./start-room";
 import { growthReport, productReport } from "./reports";
 import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
+import { pruneRum, RUM_SCHEMA } from "./rum";
 import { mountConnections } from "./mcpconn";
 import { validUnsub } from "./mentionmail";
 import { sendDigests } from "./digest";
@@ -290,6 +291,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS rail_folders (email TEXT, id TEXT, name TEXT, tint TEXT, position INTEGER, created_at INTEGER, PRIMARY KEY (email, id))`,
   // What the cron keeps of the `events` rows it deletes, for the readers that need all time (src/eventRetention.ts).
   EVENT_TOTALS_SCHEMA,
+  // Browser RUM rolled up on arrival (src/rum.ts): hourly histograms by device class, and errors by fingerprint.
+  ...RUM_SCHEMA,
 ];
 let schemaReady: Promise<unknown> | undefined;
 // Columns added after launch; ALTER fails harmlessly once they exist.
@@ -1390,6 +1393,12 @@ export default {
         .then(() => pruneEvents(env))
         .then((n) => console.log("events pruned", { n }))
         .catch((e) => console.error("events prune", String(e))),
+    );
+    // Browser RUM keeps RUM_KEEP_DAYS (src/rum.ts).
+    ctx.waitUntil(
+      ensureSchema(env.DB)
+        .then(() => pruneRum(env))
+        .catch((e) => console.error("rum prune", String(e))),
     );
   },
 } satisfies ExportedHandler<Env>;

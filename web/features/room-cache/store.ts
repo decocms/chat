@@ -23,6 +23,8 @@ export function createRoomCache(
   options: {
     now?: () => number;
     schedule?: (fn: () => void, ms: number) => unknown;
+    /** After a keep: the rooms wanted and the ones saved (keys only), for browser RUM's coverage. */
+    onKept?: (wanted: readonly string[], saved: ReadonlySet<string>) => void;
   } = {},
 ): RoomCache {
   const now = options.now ?? Date.now;
@@ -82,13 +84,15 @@ export function createRoomCache(
       void run("readwrite", (store) => store.delete(roomId));
     },
     keep(account, roomIds) {
-      const wanted = new Set(roomIds);
+      const wanted = new Set(roomIds),
+        saved = new Set<string>();
       void run("readwrite", (store) => {
         const cursor = store.openCursor();
         cursor.onsuccess = () => {
           const at = cursor.result;
-          if (!at) return;
+          if (!at) return options.onKept?.(roomIds, saved);
           if (!keepsRow(at.value as ReplicaRow, account, wanted)) at.delete();
+          else saved.add((at.value as ReplicaRow).id);
           at.continue();
         };
         return cursor;

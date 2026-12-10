@@ -641,7 +641,7 @@ export const TOOLS = [
   {
     name: "metrics",
     description:
-      'deco.chat\'s own numbers for yesterday vs the week before, as markdown: "growth" (visitors, funnel, sources; from deco.chat\'s analytics) or "product" (Worker and zone traffic, errors, latency, bandwidth; from Cloudflare). Only in deco.chat\'s own report rooms (METRICS_ROOMS), for their members.',
+      'deco.chat\'s own numbers for yesterday vs the week before, as markdown: "growth" (visitors, funnel, sources; from deco.chat\'s analytics) or "product" (Worker and zone traffic, errors, latency, bandwidth from Cloudflare; message sends and browser RUM: JS errors, unclean exits, heap, Web Vitals and boot times by device class). Only in deco.chat\'s own report rooms (METRICS_ROOMS), for their members.',
     inputSchema: {
       type: "object",
       properties: {

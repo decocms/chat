@@ -357,6 +357,10 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       for (const r of sends)
         saved.push({ table: "send", value: `${r.sid}:${r.outcome}` });
     },
+    recordRum: async (report) => {
+      saved.push({ table: "rum", value: JSON.stringify(report) });
+      return true;
+    },
     infraMonitor: async (window) => ({
       window,
       days: [
@@ -1934,6 +1938,63 @@ test("send records: JSON from the app and text/plain from the beacon; anything e
     body: "not json",
   });
   expect(junk.status).toBe(400);
+});
+
+test("rum: the app's JSON or its text/plain beacon; bad, too many or too large reports are refused", async () => {
+  const report = {
+    dev: { os: "android", br: "chrome", app: "pwa", vw: "s" },
+    start: true,
+    sampled: true,
+    values: { lcp: 1800, heap_p95: 140 },
+    errors: [{ kind: "error", msg: "boom", src: "index.js", line: 3, n: 2 }],
+    unclean: [{ route: "room", heap: 900 }],
+  };
+  const f = fixture();
+  expect((await f.json("/api/metrics/rum", report)).status).toBe(200);
+  const beacon = await f.app.request("/api/metrics/rum", {
+    method: "POST",
+    headers: { "content-type": "text/plain;charset=UTF-8" },
+    body: JSON.stringify({ dev: report.dev, lt: { n: 1, ms: 80 } }),
+  });
+  expect(beacon.status).toBe(200);
+  expect(
+    f.saved.filter((x) => x.table === "rum").map((x) => JSON.parse(x.value)),
+  ).toEqual([report, { dev: report.dev, lt: { n: 1, ms: 80 } }]);
+  const bad = async (body: unknown) =>
+    (await f.json("/api/metrics/rum", body)).status;
+  // A raw user agent for a device class, a negative value, a long message, too many errors or dead pages.
+  expect(
+    await bad({ ...report, dev: { ...report.dev, os: "Mozilla/5.0" } }),
+  ).toBe(400);
+  expect(await bad({ ...report, values: { lcp: -1 } })).toBe(400);
+  expect(
+    await bad({
+      ...report,
+      errors: [{ ...report.errors[0], msg: "x".repeat(161) }],
+    }),
+  ).toBe(400);
+  expect(
+    await bad({ ...report, errors: Array(21).fill(report.errors[0]) }),
+  ).toBe(400);
+  expect(
+    await bad({ ...report, unclean: Array(6).fill(report.unclean[0]) }),
+  ).toBe(400);
+  expect(await bad({})).toBe(400);
+  const big = await f.app.request("/api/metrics/rum", {
+    method: "POST",
+    headers: { "content-type": "text/plain", "content-length": String(20_000) },
+    body: JSON.stringify({ dev: report.dev, pad: "x".repeat(19_900) }),
+  });
+  expect(big.status).toBe(413);
+  const junk = await f.app.request("/api/metrics/rum", {
+    method: "POST",
+    headers: { "content-type": "text/plain" },
+    body: "not json",
+  });
+  expect(junk.status).toBe(400);
+  // Over the person's rate limit.
+  const limited = fixture({ recordRum: async () => false });
+  expect((await limited.json("/api/metrics/rum", report)).status).toBe(429);
 });
 
 test("costs: only in the report rooms, for their members, 30 days by default", async () => {
