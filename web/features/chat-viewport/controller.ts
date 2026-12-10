@@ -8,7 +8,7 @@ import {
   heldByComposer,
   threadBody,
 } from "../composer/asks";
-import { replyIndex } from "../chat-interactive/eligibility";
+import { replyIndex, type ReplyIndex } from "../chat-interactive/eligibility";
 import { askAgent, presenceJoins } from "../chat/model";
 
 export const CHAT_WINDOW = 60,
@@ -114,10 +114,32 @@ export function createChatViewport(options: {
   const owns = (ticket: number) => current() && ticket === scope;
   const messages = () =>
     room?.messages.filter((message) => message.thread === thread) ?? [];
-  // What the thread body draws: your Claude's questions that the composer holds (and the answers their compact lines
-  // say) are left out, so the window counts only rows that show.
-  const visibleMessages = () =>
-    room ? threadBody(room, visibleChatMessages(room, thread)) : [];
+  // The viewport can select, grow and reveal many times between room updates. Read the current snapshot's
+  // history once. Do not keep old room or thread projections; sync, reset and dispose discard this cache.
+  let projection: {
+    shown: Room;
+    thread: string;
+    list: Message[];
+    replies: ReplyIndex;
+  } | null = null;
+  function project(shown: Room) {
+    if (
+      !projection ||
+      projection.shown !== shown ||
+      projection.thread !== thread
+    ) {
+      const replies = replyIndex(shown.messages);
+      projection = {
+        shown,
+        thread,
+        // Questions that the composer holds and the answers their compact lines say are not drawn.
+        list: threadBody(shown, visibleChatMessages(shown, thread), replies),
+        replies,
+      };
+    }
+    return projection;
+  }
+  const visibleMessages = () => (room ? project(room).list : []);
   const endOf = (all: Message[]) => {
     if (windowEnd === null) return all.length;
     const index = all.findIndex((message) => message.id === windowEnd);
@@ -125,7 +147,7 @@ export function createChatViewport(options: {
   };
   /** Whether the chat folds `current` into the row of `previous` (chat/model.ts foldMessages). */
   const joiner = (shown: Room) => {
-    const replies = replyIndex(shown.messages);
+    const replies = project(shown).replies;
     const approved = (message: Message) =>
       approvedPermission(shown, message, replies);
     return (previous: Message, current: Message) =>
@@ -372,6 +394,7 @@ export function createChatViewport(options: {
         detach();
         clearReads();
         room = null;
+        projection = null;
         done.clear();
         filled.clear();
         failedReads.clear();
@@ -413,6 +436,7 @@ export function createChatViewport(options: {
       }
       room = next;
       thread = selected;
+      projection = null;
       if (
         windowEnd !== null &&
         changedMessages &&
@@ -618,6 +642,7 @@ export function createChatViewport(options: {
       scope++;
       detach();
       room = null;
+      projection = null;
       clearReads();
       done.clear();
       filled.clear();
@@ -631,6 +656,7 @@ export function createChatViewport(options: {
       scope++;
       detach();
       room = null;
+      projection = null;
       clearReads();
       done.clear();
       filled.clear();

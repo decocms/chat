@@ -6000,3 +6000,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-10 · ops/renderer-evidence · Reuse the current chat viewport projection
+
+- Agent: GPT-6.2-sol
+- Context: Each selection and scroll step reads the same room history even when no room update arrived. A controlled 1,200-message test counted 72,000 source-array reads during 20 repeated selections after the first.
+- Decision: Keep the visible thread body and its reply index for one current room snapshot and thread. Clear them on every sync, reset or dispose. Reuse the index for the viewport's window fold checks.
+- Other options: Cache across room events, which needs a detailed list of invalidation dependencies, or change the shared reply index for all callers. Both have a larger scope.
+- Risk: low. Tests check new snapshots, acks and receipts, answers, origins, room and account changes, incomplete snapshots and scroll behavior. This does not prove a crash cause.
+- Undo: Revert the viewport cache and its tests.
+- Status: open
