@@ -5848,3 +5848,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only the home Inbox shows more rows.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-10 · feat/more-file-types · Work formats keep their type; video plays inline
+
+- Agent: claude-opus-5-5
+- Context: Rafael asked to accept more file types ("faz aceitar uma gama maior de files"). The desktop refused a `.docx` with "only images, PDF, HTML, Markdown, .txt, .csv and audio". The server already took any file, but stored a `.docx` as `application/octet-stream`. The brief asked for the right `Content-Type` on each file, and for office and unknown types to be served only as a download.
+- Decision:
+  - `DOWNLOAD_EXT` (`shared/composition.ts`) maps office (docx, doc, xlsx, xls, pptx, ppt), OpenDocument (odt, ods, odp), iWork (key, numbers, pages), RTF, ZIP, SVG and HEIC/HEIF to their own type, by extension first (browsers send iWork files with no type). `fileHeaders` serves them with that type, `attachment`, `nosniff` and the sandbox CSP. They also go through the secret filter when they are UTF-8 (SVG, RTF).
+  - Video (MP4, MOV, WebM) and AVIF join `FILE_TYPES` (inline). Video keeps the 10 MB limit. The chat plays a video with `<video>`; the viewer offers it as a download.
+  - `previewImage` decides which images the app draws (PNG, JPEG, WebP, GIF, AVIF). SVG and HEIC show as a file card. `get_file` gives the model an image part only for PNG, JPEG, GIF and WebP.
+  - JSON, XML and YAML stay `text/plain`, as before.
+- Other options: keep `application/octet-stream` for everything outside `FILE_TYPES` (the download gets no type, and the desktop can't tell a `.docx` from an `.exe`); serve SVG as an inline image (it can carry script).
+- Risk: low. Files already stored keep their type.
+- Undo: revert the pull request.
+- Status: open

@@ -62,6 +62,7 @@ import {
 } from "./codexWake";
 import { claudeHasPluginCache, decoChatBin, ensureStatusLine } from "./statusline";
 import { BOOT_HOLD } from "../shared/agentStage";
+import { uploadType } from "../shared/composition";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
 import {
   HUB_ERROR_HEADER,
@@ -5213,7 +5214,7 @@ async function main() {
           webm: "audio/webm",
           flac: "audio/flac",
         } as Record<string, string>
-      )[ext] ?? "application/octet-stream"; // any file: deco.chat opens other text as text, the rest is a download
+      )[ext] ?? uploadType("", basename(file)); // any file: a work format keeps its type, other text is text, the rest a download
       const args: Record<string, unknown> = {
         filename: basename(file),
         content_type: type,

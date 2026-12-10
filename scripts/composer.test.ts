@@ -154,8 +154,25 @@ test("file extension/MIME aliases and screenshot names preserve supported upload
     ["server.log", "", "text/plain"],
     ["config.yaml", "application/x-yaml", "text/plain"],
     ["feed.xml", "application/xml", "text/plain"],
-    ["logo.svg", "image/svg+xml", "application/octet-stream"],
-    ["app.zip", "application/zip", "application/octet-stream"],
+    ["logo.svg", "image/svg+xml", "image/svg+xml"],
+    ["app.zip", "application/zip", "application/zip"],
+    ["app.zip", "application/x-zip-compressed", "application/zip"],
+    [
+      "Case.docx",
+      "",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ],
+    [
+      "plan.xlsx",
+      "application/octet-stream",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ],
+    ["deck.key", "", "application/vnd.apple.keynote"],
+    ["notes.rtf", "text/rtf", "application/rtf"],
+    ["photo.heic", "image/heic", "image/heic"],
+    ["photo.avif", "", "image/avif"],
+    ["clip.mov", "", "video/quicktime"],
+    ["clip.webm", "video/webm", "video/webm"],
     ["setup.exe", "", "application/octet-stream"],
   ])
     expect(

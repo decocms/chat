@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { r2FileResponse } from "../src/r2FileResponse";
+import { DOWNLOAD_TYPES, uploadType } from "../shared/composition";
 // Header-policy fixtures, not a real browser HTTP-cache or R2 integration gate.
 import { expect, mock, test } from "bun:test";
 mock.module("cloudflare:workers", () => ({
@@ -49,7 +50,7 @@ test("plain text and unknown types retain non-executable serving policies", () =
     "inline; filename*=UTF-8''session.har",
   );
   const headers = fileHeaders("image/svg+xml", "unsafe.svg");
-  expect(headers["content-type"]).toBe("application/octet-stream");
+  expect(headers["content-type"]).toBe("image/svg+xml");
   expect(headers["content-disposition"]).toBe(
     "attachment; filename*=UTF-8''unsafe.svg",
   );
@@ -57,7 +58,7 @@ test("plain text and unknown types retain non-executable serving policies", () =
   for (const type of [
     "application/octet-stream",
     "text/javascript",
-    "application/zip",
+    "application/x-msdownload",
   ]) {
     const h = fileHeaders(type, "x");
     expect(h["content-type"]).toBe("application/octet-stream");
@@ -68,6 +69,68 @@ test("plain text and unknown types retain non-executable serving policies", () =
     "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
   );
   expect(headers.vary).toBe("Cookie");
+});
+
+test("work formats keep their type but are only a download; images, video and audio stay inline", () => {
+  for (const [name, type] of [
+    [
+      "Case.docx",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ],
+    [
+      "plan.xlsx",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ],
+    [
+      "deck.pptx",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ],
+    ["old.doc", "application/msword"],
+    ["old.xls", "application/vnd.ms-excel"],
+    ["old.ppt", "application/vnd.ms-powerpoint"],
+    ["a.odt", "application/vnd.oasis.opendocument.text"],
+    ["a.ods", "application/vnd.oasis.opendocument.spreadsheet"],
+    ["a.odp", "application/vnd.oasis.opendocument.presentation"],
+    ["a.rtf", "application/rtf"],
+    ["a.zip", "application/zip"],
+    ["a.key", "application/vnd.apple.keynote"],
+    ["a.numbers", "application/vnd.apple.numbers"],
+    ["a.pages", "application/vnd.apple.pages"],
+    ["a.svg", "image/svg+xml"],
+    ["a.heic", "image/heic"],
+  ]) {
+    const stored = uploadType("", name);
+    expect(stored).toBe(type);
+    expect(DOWNLOAD_TYPES).toContain(stored);
+    const h = fileHeaders(stored, name);
+    expect(h["content-type"]).toBe(type);
+    expect(h["content-disposition"]).toBe(
+      `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+    );
+    expect(h["x-content-type-options"]).toBe("nosniff");
+    expect(h["content-security-policy"]).toStartWith("sandbox;");
+  }
+  for (const [name, type] of [
+    ["clip.mp4", "video/mp4"],
+    ["clip.mov", "video/quicktime"],
+    ["clip.webm", "video/webm"],
+    ["photo.avif", "image/avif"],
+    ["photo.png", "image/png"],
+  ]) {
+    const stored = uploadType(type, name);
+    expect(stored).toBe(type);
+    expect(fileHeaders(stored, name)["content-type"]).toBe(type);
+    expect(fileHeaders(stored, name)["content-disposition"]).toStartWith(
+      "inline;",
+    );
+  }
+  // JSON, XML and YAML are text: shown as text/plain, never as markup.
+  for (const name of ["a.json", "a.xml", "a.yaml", "a.yml"]) {
+    expect(uploadType("", name)).toBe("text/plain");
+    expect(fileHeaders("text/plain", name)["content-type"]).toBe(
+      "text/plain; charset=utf-8",
+    );
+  }
 });
 
 // Actual production response constructor through Hono; R2 result bodies are

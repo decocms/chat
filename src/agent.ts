@@ -1616,6 +1616,8 @@ const WRITES_AS_MODEL = new Set([
 /** get_file returns a file that is not an image or text up to this size (base64 in the JSON answer, so about 33 MB
  *  on the wire). */
 const FILE_MAX = 25 * 1024 * 1024;
+/** Image types the model reads as an image part (the rest of the images go as files). */
+const MODEL_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const base64 = (bytes: Uint8Array) => {
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000)
@@ -3121,7 +3123,8 @@ async function call(
       if (!obj) throw new Error(`no file ${fid} in room ${id}`);
       const type = obj.httpMetadata?.contentType ?? "application/octet-stream";
       const name = obj.customMetadata?.name ?? fid;
-      if (type.startsWith("image/")) {
+      // Images the model reads (png, jpeg, gif, webp); an SVG, HEIC or AVIF goes as a file below.
+      if (MODEL_IMAGE_TYPES.includes(type)) {
         if (obj.size > 5 * 1024 * 1024)
           throw new Error(
             `${name} is ${Math.round(obj.size / 1e6)}MB; images over 5MB can't be returned`,

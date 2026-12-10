@@ -48,6 +48,7 @@
   import AttachmentCards from "./AttachmentCards.svelte";
   import { createTypingSender, typingLine } from "./typing";
   import TypingLine from "./TypingLine.svelte";
+  import { previewImage } from "../../../shared/composition";
   let {
     room,
     thread,
@@ -194,9 +195,9 @@
     });
   });
   function preview(item: PendingAttachment) {
-    if (item.meta && item.type.startsWith("image/"))
+    if (item.meta && previewImage(item.type))
       return `/api/books/${encodeURIComponent(room.id)}/files/${encodeURIComponent(item.meta.id)}`;
-    if (!item.file || !item.type.startsWith("image/")) return undefined;
+    if (!item.file || !previewImage(item.type)) return undefined;
     const previous = previews.get(item.id);
     if (previous?.file === item.file) return previous.url;
     if (previous) URL.revokeObjectURL(previous.url);
