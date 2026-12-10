@@ -5909,3 +5909,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only the card hides, and only for the deploy you dismissed.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-10 · ops/diagnose-browser-crash · Bound both history directions
+
+- Agent: GPT-6.2-sol
+- Context: The chat has a 300-row limit for older server pages, but a cached history can draw every row as the reader scrolls. A test with 1,200 messages drew 360 rows on the fifth step.
+- Decision: Slide the same bounded window in both directions. Keep the first visible message at the same offset when rows leave the opposite end. Keep all cached data and the existing navigation.
+- Other options: A hard cap that stops the scroll would hide older messages. Full row virtualization changes more code and needs height estimates for each message.
+- Risk: medium. A scroll anchor can be absent during a concurrent render. Tests cover the normal anchor, both directions, server pages, and old message links.
+- Undo: Revert the viewport change and its new tests.
+- Status: open

@@ -337,6 +337,64 @@ test("loaded off-window message expands only as needed then reveals/highlights a
   expect(h.commands).toHaveLength(0);
   h.view.dispose();
 });
+test("scrolling through cached history keeps the window bounded in both directions", () => {
+  const h = harness(1200);
+  const ids = () => h.view.selection().list.map((item) => item.id);
+  for (let i = 0; i < 20; i++) {
+    h.view.loadOlder();
+    expect(ids().length).toBeLessThanOrEqual(300);
+  }
+  expect(ids()[0]).toBe(1);
+  expect(ids().at(-1)).toBe(300);
+  expect(h.view.pinned()).toBe(false);
+  for (let i = 0; i < 20; i++) {
+    h.metrics.top = h.metrics.height - h.metrics.client;
+    h.scroll();
+    expect(ids().length).toBeLessThanOrEqual(300);
+  }
+  expect(ids().at(-1)).toBe(1200);
+  h.view.dispose();
+});
+test("an older server page slides a full window instead of hiding the page", () => {
+  const h = harness(600);
+  const recent = room(600).messages.slice(300);
+  h.sync({ ...room(600), messages: recent });
+  for (let i = 0; i < 4; i++) h.view.loadOlder();
+  expect(h.view.selection().list[0].id).toBe(301);
+  h.view.loadOlder();
+  expect(h.commands.at(-1)).toEqual({
+    t: "older",
+    thread: "main",
+    before: 301,
+  });
+  const older = room(600).messages.slice(200, 300);
+  h.sync({ ...room(600), messages: [...older, ...recent] });
+  h.view.older({ t: "older", thread: "main", messages: older, more: true });
+  const list = h.view.selection().list;
+  expect(list).toHaveLength(300);
+  expect(list[0].id).toBe(201);
+  expect(list.at(-1)?.id).toBe(500);
+  expect(h.renders.at(-1)).toBe("anchor");
+  h.view.dispose();
+});
+test("a sliding window restores the visible message offset, not the old total height", () => {
+  const h = harness(1200);
+  for (let i = 0; i < 4; i++) h.view.loadOlder();
+  const id = h.view.selection().list[0].id;
+  h.surface.anchor = () => ({ id, offset: 12 });
+  h.surface.offset = (messageId) => {
+    expect(messageId).toBe(id);
+    return 92;
+  };
+  h.metrics.top = 100;
+  const before = h.view.capture(true);
+  h.view.loadOlder();
+  expect(h.view.selection().list.some((m) => m.id === id)).toBe(true);
+  expect(h.renders.at(-1)).toBe("anchor");
+  h.view.afterRender("anchor", before);
+  expect(h.metrics.top).toBe(180);
+  h.view.dispose();
+});
 test("a jump to an old message draws a window around it, not every row to the newest (tab out of memory)", () => {
   const h = harness(1200);
   h.draw(true);
