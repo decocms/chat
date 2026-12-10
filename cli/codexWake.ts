@@ -105,6 +105,42 @@ const sameFolder = (a: string, b: string) => {
   }
 };
 
+/** The session_meta payload of a rollout's first record, read with a bounded read: rollouts reach GBs, and a whole-file
+ *  readFileSync throws above V8's max string size. Undefined when the file can't be read or its first record isn't a
+ *  session_meta. */
+export function codexSessionMeta(
+  file: string,
+): { id?: unknown; session_id?: unknown; cwd?: unknown; timestamp?: unknown } | undefined {
+  try {
+    const fd = openSync(file, "r");
+    const buf = Buffer.alloc(META_BYTES);
+    const n = readSync(fd, buf, 0, META_BYTES, 0);
+    closeSync(fd);
+    const line = JSON.parse(buf.subarray(0, n).toString("utf8").split("\n")[0]);
+    return line?.type === "session_meta" ? line.payload : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The durable root thread of a thread whose rollout session_meta is `meta`: payload.session_id when it is present and
+ *  differs from the thread id (a fork), else the thread id itself (the root's session_id === id). */
+export function codexRootOf(
+  tid: string,
+  meta: { session_id?: unknown } | undefined,
+): string {
+  const root = meta?.session_id;
+  return typeof root === "string" && /^[\w-]{8,80}$/.test(root) && root !== tid
+    ? root
+    : tid;
+}
+
+/** True when a `codex queue` error is permanent (the thread is gone for good), not transient: the real error for an
+ *  unloaded fork is `thread/queue/add failed: ... unloaded spawned sub-agents (code -32600)`. The generic
+ *  `thread/queue/add failed` prefix is NOT matched: a daemon restart or lock contention produces it transiently. */
+export const codexWakePermanent = (s: string) =>
+  /-32600|unloaded spawned sub-agent|no such thread/i.test(s);
+
 /** The thread of a new Codex conversation that the runner opened (no `codex resume`): it knows no thread id, so it
  * looks in ~/.codex/sessions/YYYY/MM/DD for a rollout whose session_meta says the terminal's folder (cwd) and a start
  * at or after the launch (less a few seconds of clock skew). The first such rollout after the launch is its thread; an
@@ -142,19 +178,13 @@ export function freshCodexThread(
     for (const name of names) {
       if (!/^rollout-.*\.jsonl$/.test(name)) continue;
       const file = join(dir, name);
-      let meta: { id?: unknown; cwd?: unknown; timestamp?: unknown } | undefined;
       try {
         if (statSync(file).mtimeMs < from) continue;
-        const fd = openSync(file, "r");
-        const buf = Buffer.alloc(META_BYTES);
-        const n = readSync(fd, buf, 0, META_BYTES, 0);
-        closeSync(fd);
-        const line = JSON.parse(buf.subarray(0, n).toString("utf8").split("\n")[0]);
-        if (line?.type !== "session_meta") continue;
-        meta = line.payload;
       } catch {
         continue;
       }
+      const meta = codexSessionMeta(file);
+      if (!meta) continue;
       const id = typeof meta?.id === "string" ? meta.id : "";
       const at = Date.parse(String(meta?.timestamp ?? ""));
       if (!/^[\w-]{8,80}$/.test(id) || taken.has(id) || !(at >= from)) continue;

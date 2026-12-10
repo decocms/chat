@@ -528,16 +528,22 @@ export interface ApiServices {
       botId: string,
     ): Promise<{ ok: boolean; why?: string }>;
     uninstall(roomId: string, botId: string): Promise<OkResult | BotFail>;
-    rotateToken(roomId: string, botId: string): Promise<InstalledBot | BotFail>;
+    rotateToken(
+      roomId: string,
+      botId: string,
+      proof?: string,
+    ): Promise<InstalledBot | BotFail>;
     rotateSecret(
       roomId: string,
       botId: string,
+      proof?: string,
     ): Promise<InstalledBot | BotFail>;
     resume(roomId: string, botId: string): Promise<Bot | BotFail>;
     setAvatar(
       roomId: string,
       botId: string,
       img: { type: string; body: ArrayBuffer } | null,
+      proof?: string,
     ): Promise<Bot | BotFail>;
     test(roomId: string, botId: string): Promise<BotTestResult | BotFail>;
   };
@@ -2729,7 +2735,12 @@ export const botsApi = hooksApi
     const img = await readImage(c.req.raw, svc);
     if ("error" in img)
       return c.json({ error: img.error } satisfies ErrorBody, img.status);
-    const r = await svc.bots.setAvatar(id, c.req.param("botId"), img);
+    const r = await svc.bots.setAvatar(
+      id,
+      c.req.param("botId"),
+      img,
+      c.req.header("x-bot-token"),
+    );
     return "error" in r
       ? c.json(botFail(r), r.status)
       : c.json(r satisfies Bot, 200, noStore);
@@ -2740,7 +2751,12 @@ export const botsApi = hooksApi
     if (!svc.sameOrigin)
       return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const r = await svc.bots.setAvatar(id, c.req.param("botId"), null);
+    const r = await svc.bots.setAvatar(
+      id,
+      c.req.param("botId"),
+      null,
+      c.req.header("x-bot-token"),
+    );
     return "error" in r
       ? c.json(botFail(r), r.status)
       : c.json(r satisfies Bot, 200, noStore);
@@ -2752,7 +2768,11 @@ export const botsApi = hooksApi
     if (!svc.sameOrigin)
       return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const r = await svc.bots.rotateToken(id, c.req.param("botId"));
+    const r = await svc.bots.rotateToken(
+      id,
+      c.req.param("botId"),
+      c.req.header("x-bot-token"),
+    );
     return "error" in r
       ? c.json(botFail(r), r.status)
       : c.json(r satisfies InstalledBot, 200, noStore);
@@ -2763,7 +2783,11 @@ export const botsApi = hooksApi
     if (!svc.sameOrigin)
       return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const r = await svc.bots.rotateSecret(id, c.req.param("botId"));
+    const r = await svc.bots.rotateSecret(
+      id,
+      c.req.param("botId"),
+      c.req.header("x-bot-token"),
+    );
     return "error" in r
       ? c.json(botFail(r), r.status)
       : c.json(r satisfies InstalledBot, 200, noStore);
