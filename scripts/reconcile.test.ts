@@ -153,3 +153,16 @@ test("trash: not gone while an older runner's terminal (no agent id) still close
   const old = term(null, null, { name: "vb-roomaaaaaaaa" });
   expect(reconcile(MAC, [], [old], [{ agent_id: A, epoch: 3 }]).map((a) => a.do)).toEqual(["close"]);
 });
+
+test("held: a Claude whose conversation is open in another Claude here is not opened a second time", () => {
+  const s = "3f1486cf-e3f7-4213-b66a-be2c95fbe9d7";
+  const held = new Set([s]);
+  // No terminal of the runner, its session live elsewhere (the Claude app): no second copy.
+  expect(kinds(reconcile(MAC, [want(A, { session: s })], [], [], held))).toEqual(["held:1"]);
+  // Another session, a new conversation (no session) or a Codex: opened as before.
+  expect(kinds(reconcile(MAC, [want(A, { session: "other-session-id" })], [], [], held))).toEqual(["open:1"]);
+  expect(kinds(reconcile(MAC, [want(A)], [], [], held))).toEqual(["open:1"]);
+  expect(kinds(reconcile(MAC, [want(A, { session: s, kind: "codex" })], [], [], held))).toEqual(["open:1"]);
+  // Its own terminal runs it: kept (the held set does not close what runs).
+  expect(kinds(reconcile(MAC, [want(A, { session: s })], [term(A, 1)], [], held))).toEqual(["keep:1"]);
+});

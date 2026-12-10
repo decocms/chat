@@ -121,8 +121,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.121" */
-const VERSION = "1.10.121";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.122" */
+const VERSION = "1.10.122";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1844,6 +1844,33 @@ function sessionFor(d: DesiredAgent): { session?: string; fresh: boolean } {
     ? { session: known, fresh: false }
     : { session: randomUUID(), fresh: true };
 }
+/** The Claude Code sessions that a live Claude process of this machine has open: Claude Code writes
+ *  ~/.claude/sessions/<pid>.json ({ pid, sessionId }) for each running Claude, the Claude app's ones too. The runner does
+ *  not resume such a session in a terminal of its own: two copies of one conversation are one agent, and the newer
+ *  listen stops the older one, the one the person talks to. */
+function heldClaudeSessions(): Set<string> {
+  const held = new Set<string>();
+  const dir = join(homedir(), ".claude", "sessions");
+  let files: string[];
+  try {
+    files = readdirSync(dir).filter((f) => /^\d+\.json$/.test(f));
+  } catch {
+    return held;
+  }
+  for (const f of files) {
+    const s = readJson<{ pid?: unknown; sessionId?: unknown }>(join(dir, f), {});
+    if (
+      typeof s.sessionId === "string" &&
+      typeof s.pid === "number" &&
+      s.pid > 1 &&
+      pidAlive(s.pid)
+    )
+      held.add(s.sessionId); // ponytail: a crash leaves the file and its pid may be reused; procStart would tell them apart
+  }
+  return held;
+}
+/** The agents whose "held" the runner already logged (once per agent and session). */
+const heldLogged = new Set<string>();
 /** Codex conversations that another Codex process holds (its shared app-server daemon, or the Codex app): `codex resume`
  *  stops at "This conversation is open in another app" (thread-store conflict: "already has an active writer"). The
  *  runner opens a new conversation for them instead. */
@@ -2932,7 +2959,17 @@ async function runnerPass(agent: string, tools: Tool[]) {
   const machine = machineId();
   for (const d of list) roomTitles.set(d.room_id, d.title);
   const { mine } = liveTerminals();
-  const actions = reconcile(machine, list, mine, kill);
+  // Only when an agent would be opened: a Claude of this machine that has its conversation open already holds it.
+  const held = list.some(
+    (d) =>
+      d.machine === machine &&
+      d.kind === "claude" &&
+      d.session &&
+      !mine.some((t) => t.agent_id === d.agent_id),
+  )
+    ? heldClaudeSessions()
+    : undefined;
+  const actions = reconcile(machine, list, mine, kill, held);
   // The Herdr app's spaces, only when there is a terminal to show (null: no app open, nothing changes).
   const spaces = actions.some(
     (a) =>
@@ -3002,6 +3039,24 @@ async function runnerPass(agent: string, tools: Tool[]) {
         epoch: a.agent.epoch,
         terminal: a.terminal.address,
         state: "closing",
+      });
+    } else if (a.do === "held") {
+      // A second copy of the conversation would take the agent's listen from the copy the person talks to (a
+      // Circulei report, Dec 2026): it runs, elsewhere. Its own listen makes it "ouvindo"; else the stage says why.
+      const key = `${a.agent.agent_id}:${a.agent.session}`;
+      if (!heldLogged.has(key)) {
+        heldLogged.add(key);
+        log(
+          "info",
+          "reconcile",
+          `${agentLabel(a.agent.name)} (${a.agent.title}): not opened: ${a.why}`,
+          { room: a.agent.room_id, agent: short(a.agent.agent_id, 10) },
+        );
+      }
+      pending.agents.push({
+        agent_id: a.agent.agent_id,
+        epoch: a.agent.epoch,
+        state: "running",
       });
     } else if (a.do === "open") {
       const ok = await openAgent(a.agent, a.why, spaces);
@@ -3369,9 +3424,10 @@ To update: npm i -g @decocms/chat@latest (or run bunx @decocms/chat@latest).
 
 Options: --model "Claude Opus 5.5" (or DECO_CHAT_MODEL) names the agent in the room; --role <name> (or DECO_CHAT_ROLE) makes it that role (a room file agents/<name>.md); --origin for a local server.`;
 
-/** The pid of the Claude Code or Codex process that runs this command (an ancestor named claude or codex), if any. */
-function agentAncestorPid(): number | undefined {
-  let pid = process.ppid;
+/** The pid of the Claude Code or Codex process that runs this command (an ancestor named claude or codex), if any.
+ *  `of`: another process's ancestor instead. */
+function agentAncestorPid(of?: number): number | undefined {
+  let pid = of ?? process.ppid;
   try {
     for (let i = 0; i < 8 && pid > 1; i++) {
       const [ppid, ...cmd] = execFileSync(
@@ -4435,15 +4491,20 @@ async function main() {
         });
       // One listener per agent and room: a new one stops the previous one by its pid (SIGUSR2), so nobody needs
       // `pkill -f "deco-chat listen"`, which killed every other room's listener on the machine (exit 144, Nov 2026).
+      // Its Claude reads this line: when the new listen is of another copy of this conversation (the deco.chat app
+      // reopened it, or the person resumed it elsewhere), the person may still be talking to this one, so it says so.
       process.on("SIGUSR2", () => {
         try {
           process.stdout.write(
-            "deco.chat listen: outro listen deste agent nesta sala assumiu; não rode de novo\n",
+            "deco.chat listen: outro listen deste agent nesta sala assumiu (another listen of this agent took this room); este listen saiu, não rode de novo. Se foi outra cópia desta conversa (outro processo do Claude com a mesma sessão), diga agora ao seu humano, nesta conversa, que você não ouve mais a sala: as mensagens dela vão para a outra cópia. / If it was another copy of this conversation, tell your human now that you no longer listen to the room.\n",
           );
         } catch {}
         process.exit(0);
       });
       const lock = join(HOME, `listen-${agent}-${room ?? "all"}.pid`);
+      /** The Claude of the listen this one stopped, when it is another process than ours: another copy of this
+       *  conversation, which the room is told about (below). */
+      let tookFrom: number | undefined;
       try {
         const old = Number(readFileSync(lock, "utf8"));
         if (
@@ -4454,14 +4515,30 @@ async function main() {
               encoding: "utf8",
             }),
           )
-        )
+        ) {
+          const theirs = agentAncestorPid(old);
+          const ours = agentAncestorPid();
+          if (theirs && ours && theirs !== ours) tookFrom = theirs;
           process.kill(old, "SIGUSR2");
+        }
       } catch {} // the ps check: a pid reused by another program is left alone
       try {
         mkdirSync(HOME, { recursive: true });
         writeFileSync(lock, String(process.pid));
       } catch {}
       const tools = await listTools(agent);
+      // Another copy of this conversation listened here and stopped now: the person may be talking to it, and only the
+      // room shows them both. Best effort: the listen goes on if the post fails.
+      if (tookFrom && room)
+        await callTool(
+          "post",
+          {
+            room_id: room,
+            text: `Esta conversa estava aberta em dois processos do Claude neste computador. A cópia que ouve a sala agora é a do processo ${claudePid()}; a do processo ${tookFrom} parou de ouvir e não recebe mais as mensagens daqui. Se você conversa com ela, feche-a ou fale com a outra. / This conversation was open in two Claude processes on this computer. The copy that listens to the room now is process ${claudePid()}; process ${tookFrom} stopped listening and gets no more messages from here.`,
+          },
+          agent,
+          tools,
+        ).catch(() => {});
       // --take @claude: this session takes that name in the room; the session that had it is evicted (src/roomAgents.ts).
       const take = flag("take")?.replace(/^@/, "").toLowerCase();
       if (take) {

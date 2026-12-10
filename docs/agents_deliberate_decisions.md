@@ -6045,3 +6045,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only the id (16 hex characters) is put in, and the existing SSRF checks run on the final URL.
 - Undo: Revert the placeholder code, tests and docs.
 - Status: open
+
+### 2026-12-10 · fix/listen-evicted-visible · Runner skips a conversation open elsewhere
+
+- Agent: Claude Opus 5.5
+- Context: A Circulei report (Dec 10 2026). At its start, the deco.chat app reopened a Claude conversation (`claude --resume`) that was also open in the Claude app. The two copies are one agent, so the newer listen stopped the older one, and the person talked to the copy that did not listen.
+- Decision: The runner reads `~/.claude/sessions/<pid>.json` and does not open an agent whose session a live process has. It reports that agent `running`, so the stage waits for its own listen (then "ouvindo") and fails with its usual reason if none comes. When a listen stops the listen of another Claude process, the new listen posts in the room which process listens now; the stopped listen tells its Claude to tell its human.
+- Other options: Use the server's `listening` field of the desired list (it can be late after a reopen, so the open waits, and it does not see a copy that is open and not listening); report `failed` (the app would show an error for an agent that runs); have the stopped listen post (it exits on a signal, and the post can be lost).
+- Risk: Low. Only the `open` of a Claude with a known session changes. A crashed Claude leaves its file, and a reused pid can delay the open of that agent while that process lives.
+- Undo: Revert the `held` action, `heldClaudeSessions` and the post after the takeover.
+- Status: open

@@ -43,6 +43,10 @@ export type Action =
   /** A terminal of an agent its person removed (the server's kill list): kill its process tree now (SIGTERM, then
    *  SIGKILL after a grace: cli/killTree.ts), not the gentle /exit. */
   | { do: "kill"; agent_id: string; epoch: number; terminal: LiveTerminal; why: string }
+  /** Desired, with no terminal of the runner, and its conversation is already open in another Claude on this machine
+   *  (the person resumed it in the Claude app or a terminal): no second copy, which would take the agent's listen from
+   *  the copy the person talks to. */
+  | { do: "held"; agent: DesiredAgent; why: string }
   /** An agent of the kill list with no live terminal here: it is gone, report it so. */
   | { do: "gone"; agent_id: string; epoch: number }
   /** It runs as desired. */
@@ -62,8 +66,16 @@ export type KillAgent = { agent_id: string; epoch: number };
 
 /** What to do so that this machine runs exactly `desired`. `machine`: this machine's id (an entry of another machine is
  *  ignored). `kill`: the agents its person removed: their terminals are killed, not closed (an agent in both lists is
- *  desired: the list wins). Kills come first, then closes, reopens and opens; keeps last. */
-export function reconcile(machine: string, desired: DesiredAgent[], terminals: LiveTerminal[], kill: KillAgent[] = []): Action[] {
+ *  desired: the list wins). `held`: the Claude sessions that a live Claude process outside the runner's terminals has
+ *  open (~/.claude/sessions): such an agent is not opened again. Kills come first, then closes, reopens and opens; keeps
+ *  last. */
+export function reconcile(
+  machine: string,
+  desired: DesiredAgent[],
+  terminals: LiveTerminal[],
+  kill: KillAgent[] = [],
+  held: ReadonlySet<string> = new Set(),
+): Action[] {
   const want = new Map<string, DesiredAgent>();
   for (const d of desired) if (d.machine === machine && !want.has(d.agent_id)) want.set(d.agent_id, d);
   const mine = terminals.filter(ownTerminal);
@@ -109,7 +121,12 @@ export function reconcile(machine: string, desired: DesiredAgent[], terminals: L
       served.add(d.agent_id);
     } else closes.push({ do: "close", terminal: t, why: "it has no agent id and no agent is desired in its room" });
   }
-  for (const d of want.values()) if (!served.has(d.agent_id)) opens.push({ do: "open", agent: d, why: "desired and not running" });
+  for (const d of want.values()) {
+    if (served.has(d.agent_id)) continue;
+    if (d.kind === "claude" && d.session && held.has(d.session))
+      opens.push({ do: "held", agent: d, why: "its conversation is already open in another Claude on this machine" });
+    else opens.push({ do: "open", agent: d, why: "desired and not running" });
+  }
   // Gone only when nothing of it can still run here: an older runner's terminal (no agent id) that is closing now may be
   // its terminal, so the report waits until that one is gone too.
   const legacyClosing = closes.some((a) => a.do === "close" && !a.terminal.agent_id);
