@@ -233,6 +233,30 @@ test("a webhook message shows its name, the BOT tag and a plain tile", async () 
   );
 });
 
+test("a channel bot shows just its name and the BOT tag, never the synthetic owner", async () => {
+  const email = "bot-0123456789abcdef@channel.invalid";
+  const h = render(
+    room([
+      {
+        ...message(1, "oi do slack"),
+        author: email,
+        kind: "agent",
+        agent_name: "teste-bot",
+        agent_kind: "channel",
+      },
+    ]),
+    vb("claude"),
+  );
+  await settle();
+  const m = row(h.target, 1);
+  expect(m.querySelector("[data-message-author]")?.textContent).toBe(
+    "teste-bot",
+  );
+  expect(m.querySelector("[data-webhook-mark]")).not.toBeNull();
+  expect(m.textContent).not.toContain(" de ");
+  expect(m.innerHTML).not.toContain("channel.invalid");
+});
+
 test("the marker is the message's agent_kind", () => {
   expect(isWebhook({ agent_kind: "webhook" })).toBe(true);
   expect(isWebhook({ agent_kind: "claude" })).toBe(false);

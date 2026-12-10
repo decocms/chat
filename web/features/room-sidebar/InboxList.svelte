@@ -7,7 +7,7 @@
   import { cn } from "../../lib/studio/utils";
   import type { SidebarBridge } from "../../app/sidebar";
   import { epicStatusLook } from "./model";
-  import { isWebhook } from "../chat/model";
+  import { isBot } from "../chat/model";
   import InboxRow from "./InboxRow.svelte";
   import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
   import InboxSkeleton from "./InboxSkeleton.svelte";
@@ -678,7 +678,7 @@
                         ><b class="font-medium"
                           >{hit.author === room.me && hit.kind !== "agent"
                             ? vb.t("Você")
-                            : isWebhook(hit)
+                            : isBot(hit)
                               ? hit.agent_name || vb.t("Webhook")
                               : vb.name(hit.author)}:</b
                         >{" "}{@render marked(hit.text)}</span

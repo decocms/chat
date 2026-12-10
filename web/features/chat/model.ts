@@ -662,7 +662,7 @@ export function messageAuthor(
       isCallNote(message)
       ? vb.t("Call")
       : "@vibe"
-    : isWebhook(message)
+    : isBot(message)
       ? // Its own name, not its creator's: a webhook is not a person's agent.
         message.agent_name || vb.t("Webhook")
       : message.kind === "agent"

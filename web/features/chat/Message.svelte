@@ -504,10 +504,10 @@
           )}{:else if m.author === "ai"}<VibeCube
             size="base"
             class="text-base"
-          />{:else if isWebhook(m)}<!-- A webhook is a system, not a person's agent: a plain tile, no person in the corner. -->
+          />{:else if isBot(m)}<!-- A webhook or a channel bot is a system, not a person's agent: a plain tile, no person in the corner. -->
           <HookAvatar
             data-avatar="webhook"
-            src={m.agent_id
+            src={isWebhook(m) && m.agent_id
               ? `/api/books/${encodeURIComponent(room.id)}/hook-avatar/${encodeURIComponent(m.agent_id)}`
               : null}
           />{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->
@@ -571,11 +571,11 @@
               class={[
                 // The name is as big as the message under it; only the weight differs.
                 "text-[0.875rem] leading-5 font-semibold max-md:text-[1.0625rem] max-md:leading-6",
-                m.kind === "agent" && !isWebhook(m)
+                m.kind === "agent" && !isBot(m)
                   ? AGENT_NAMES[agentProvider(agentVia(m))]
                   : "text-foreground",
               ]}>{author(m)}</span
-            >{/snippet}{#if m.author === "ai" || isWebhook(m)}{@render name()}{:else}<!-- A click on the name opens the same card as one on the avatar (Gimenes). --><CardPopover
+            >{/snippet}{#if m.author === "ai" || isBot(m)}{@render name()}{:else}<!-- A click on the name opens the same card as one on the avatar (Gimenes). --><CardPopover
               email={m.author}
               agent={agentCard}
               lang={vb.locale?.startsWith("en") ? "en" : "pt"}
