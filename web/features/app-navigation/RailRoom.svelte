@@ -25,6 +25,7 @@
     seen = 0,
     waiting = NOTHING_HERE,
     selected = false,
+    named = false,
     onnavigate,
     onmenu,
   }: {
@@ -35,6 +36,8 @@
     /** What waits on you here (waits/model.ts needsYouHere). */
     waiting?: NeedsYouHere;
     selected?: boolean;
+    /** The rail with names (railNames.ts): the whole row is the link, the name beside the tile, Slack's weights. */
+    named?: boolean;
     onnavigate: (target: RoomTarget) => void;
     /** Opens the room's menu (a right-click, a long press, Shift+F10). */
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
@@ -52,7 +55,10 @@
 <!-- Sorted by dnd-kit from the rail's list (AppNavigation); the browser's own drag of the link is off. -->
 <article
   data-room-id={room.id}
-  class="relative flex touch-pan-y items-center justify-center select-none"
+  class={cn(
+    "relative flex touch-pan-y items-center justify-center select-none",
+    named && "justify-start",
+  )}
   ondragstart={(event) => event.preventDefault()}
   use:roomMenuTrigger={onmenu
     ? (trigger, point) => onmenu(room.id, trigger, point)
@@ -71,6 +77,9 @@
           data-room-tint={room.tint ?? undefined}
           class={cn(
             "relative flex size-9 shrink-0 rounded-xl outline-offset-2 transition-opacity duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
+            named &&
+              "h-9 w-full min-w-0 shrink items-center gap-2.5 pr-2 text-sidebar-foreground no-underline hover:bg-sidebar-accent/70",
+            named && selected && "bg-sidebar-accent hover:bg-sidebar-accent",
           )}
           onclick={(event) => {
             if (
@@ -88,6 +97,17 @@
         >
           <RailPill state={pill} />
           <RoomAvatar {title} {icon} {lang} {busy} {waiting} {call} rail />
+          {#if named}<span
+              data-rail-name
+              class={cn(
+                "min-w-0 truncate text-sm",
+                selected
+                  ? "font-medium text-foreground"
+                  : news === "human" || waiting.count
+                    ? "font-semibold text-foreground"
+                    : "text-muted-foreground",
+              )}>{title}</span
+            >{/if}
         </a>
       {/snippet}
     </TooltipTrigger>

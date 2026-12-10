@@ -5384,6 +5384,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-08 · feat/rail-names · Rail names: no sidebar collapse, no track
+
+- Agent: claude-opus-5-5
+- Context: A human (Hugo) asked for a rail that shows the names of the rooms, as Slack does, as an option that each person turns on or off. The human was not sure that the room's sidebar must close when the names show. The desktop app has the same feature (decocms/chat-desktop#134).
+- Decision:
+  - The sidebar never closes because of the names. It is the room's own list. On a window that is narrower than `RAIL_NAMES_QUERY` (1084px: the rail 232, the sidebar 272, the chat 320, the doc 260), the rail keeps its icons and the choice waits. The button shows only on a window that can show the names.
+  - The choice is per device (`localStorage`), not per person on the server. The correct width depends on the screen.
+  - No `track()` event. The choice does not make a request to the server, and each `track()` is on the server. A new route only for this event adds an API.
+- Other options: close the sidebar when the names show. Keep the choice on the server (`/api/me`), with a track event on its route. Both change more for less.
+- Risk: low. A person who wants the names on a small screen does not get them.
+- Undo: revert the commit.
+- Status: open
+
 ### 2026-12-08 · feat/main-header-actions · The main thread's top bar shows the room's actions, not a name
 
 - Agent: claude-opus-5-5
