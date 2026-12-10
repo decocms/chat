@@ -2776,6 +2776,7 @@ try {
   if (flag("livepin")) await livePinScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
+  if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -9019,4 +9020,67 @@ async function emojiScreens(
   await sheet.locator('[data-emoji-jump-to="food"]').click();
   await shot(phone, "emoji-sheet-food-390.png");
   await phone.close();
+}
+
+/** --prodcard: the deploy card at a thread's end with its × (Valls: several PRs to prod in one thread). A test agent
+ *  records a deploy in a thread where you then ask for a change ("correções em andamento"). At 1440 px it saves the
+ *  card, the × with its tooltip, the thread after the ×, the same after a reload (kept on this device), and the card
+ *  back after the agent verifies the deploy (a new stage). The run fails if the × does not hide it, a reload brings it
+ *  back, or the verification does not. */
+async function prodCardScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const agent = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await agent("create_room", {
+    title: "Deploys",
+  })) as { room_id: string };
+  await agent.switchOn(room_id);
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  const epic = "d0000001";
+  await commands(page, room_id, [
+    { t: "epic", title: "Login que segura", id: epic },
+    { t: "epic.status", id: epic, status: "doing" },
+  ]);
+  await agent("post", {
+    room_id,
+    thread: epic,
+    text: "Subi a correção do login: PR #12 está no ar.",
+  });
+  await agent("update_thread", { room_id, epic_id: epic, prod: "deployed" });
+  await page.goto(`${base}/b/${room_id}?t=${epic}`, {
+    waitUntil: "networkidle",
+  });
+  await page.waitForTimeout(1100);
+  await send(page, "Ainda cai depois de uma hora, pode olhar de novo?");
+  const card = page.locator("[data-chat-production]");
+  await card.waitFor();
+  const shot = async (file: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  await page.mouse.move(0, 0);
+  await shot("prodcard-1440.png");
+  await card.locator("[data-chat-production-dismiss]").hover();
+  await shot("prodcard-x-1440.png");
+  await card.locator("[data-chat-production-dismiss]").click();
+  await page.mouse.move(0, 0);
+  if (await card.count()) throw new Error("prodcard: the × did not hide it");
+  await shot("prodcard-dismissed-1440.png");
+  await page.reload({ waitUntil: "networkidle" });
+  await page.locator("[data-chat-message]").first().waitFor();
+  await page.waitForTimeout(800);
+  if (await card.count()) throw new Error("prodcard: a reload brought it back");
+  await agent("update_thread", { room_id, epic_id: epic, prod: "verified" });
+  await card.waitFor({ timeout: 10000 });
+  await shot("prodcard-verified-1440.png");
+  await page.close();
 }

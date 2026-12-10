@@ -5861,4 +5861,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: keep `application/octet-stream` for everything outside `FILE_TYPES` (the download gets no type, and the desktop can't tell a `.docx` from an `.exe`); serve SVG as an inline image (it can carry script).
 - Risk: low. Files already stored keep their type.
 - Undo: revert the pull request.
+
+### 2026-12-10 · feat/dismiss-prod-card · Dismiss the deploy card at a thread's end
+
+- Agent: claude-opus-5-5
+- Context: Valls ships several PRs to prod from one thread, and the deploy card at its end ("🚀↻ Uma versão está no ar · correções em andamento") kept showing. He asked for a dismiss. The card is a presentation cue (`production.ts`); the server is not to change.
+- Decision:
+  - The card has an `x` `IconButton` ("Dispensar" / "Dismiss") in its top right. It hides the card in that thread, per account, on this device (localStorage `vb.prod.dismissed.<email>`, `web/features/chat/prodDismiss.ts`, the newest 200 kept).
+  - The key is the epic and the deploy it shows: `<epic>:<stage>:<at>`. A new deploy (`prod.at` moves) or its verification (`stage` turns `verified`) is another key, so the card shows again. A note added to the same deploy keeps it hidden. Your own messages after the deploy ("correções em andamento") do not bring it back: that is what the dismiss is for.
+  - No `track()` event: the browser app has none.
+  - The desktop app does the same (decocms/chat-desktop, its eframe storage).
+- Other options: keep the dismissal on the server (a per-person epic state: a server change, and not asked for); hide it until you leave the thread.
+- Risk: low. Only the card hides, and only for the deploy you dismissed.
+- Undo: Revert the commit.
 - Status: open

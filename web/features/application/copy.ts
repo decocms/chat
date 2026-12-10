@@ -1036,6 +1036,7 @@ const EN: Readonly<Record<string, string>> = {
   "No ar, falta verificar em prod": "Live, not yet verified in prod",
   "No ar": "Live",
   "Falta o agent verificar em prod.": "Agent hasn't verified it in prod yet.",
+  Dispensar: "Dismiss",
   "Agent fez": "Agent did it",
   "@vibe sugere": "@vibe suggests",
   "sugestão do @vibe, clique para ver": "suggested by @vibe, click to see",

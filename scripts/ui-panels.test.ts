@@ -2202,6 +2202,39 @@ describe("chat", () => {
       h.target.querySelector("[data-chat-production]")?.textContent,
     ).not.toContain("correções em andamento");
   });
+  test("the production endcard's × hides this deploy until a new one", async () => {
+    globalThis.localStorage?.clear();
+    const room = fixture();
+    room.epics = [
+      {
+        id: "e",
+        title: "Deployed",
+        tasks: [],
+        prod: { stage: "deployed", at: 1000 },
+      },
+    ];
+    const h = renderChat(room);
+    flushSync();
+    const dismiss = h.target.querySelector<HTMLButtonElement>(
+      "[data-chat-production-dismiss]",
+    );
+    expect(dismiss?.getAttribute("aria-label")).toBe("Dispensar");
+    dismiss?.click();
+    flushSync();
+    expect(h.target.querySelector("[data-chat-production]")).toBeNull();
+    h.update({ ...room, epics: [{ ...room.epics[0]! }] });
+    await tick();
+    flushSync();
+    expect(h.target.querySelector("[data-chat-production]")).toBeNull();
+    h.update({
+      ...room,
+      epics: [{ ...room.epics[0]!, prod: { stage: "deployed", at: 2000 } }],
+    });
+    await tick();
+    flushSync();
+    expect(h.target.querySelector("[data-chat-production]")).not.toBeNull();
+    globalThis.localStorage?.clear();
+  });
   test("older bare file chips request one canonical index and replace localized fallback with the exact escaped filename", async () => {
     const url = "https://deco-chat.test/api/books/abc123/files/aa11";
     const room: Room = {
