@@ -1,9 +1,15 @@
 import { z } from "zod";
 import { client } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
-import { Hook, HooksResult } from "../../../shared/schemas";
+import { Hook, HooksResult, type PatchHookBody } from "../../../shared/schemas";
+import {
+  HOOK_MENTIONS_MAX,
+  HOOK_NOTIFY,
+  type HookNotify,
+} from "../../../shared/webhookBot";
 
-export type { Hook };
+export type { Hook, HookNotify };
+export { HOOK_MENTIONS_MAX, HOOK_NOTIFY };
 
 /** The picture a hook may carry (PUT .../avatar): the server's limits, checked here to say it kindly. */
 export const AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
@@ -66,6 +72,9 @@ export function createHooksApi(
       (await read(await hooks.$get({ param: room }, init), HooksResult)).hooks,
     create: async (name: string) =>
       read(await hooks.$post({ param: room, json: { name } }, init), Hook),
+    /** Any of the name, the notify level and the allowed mentions (emails of the room's people). */
+    update: async (id: string, json: PatchHookBody) =>
+      read(await hooks[":hookId"].$patch({ param: one(id), json }, init), Hook),
     rename: async (id: string, name: string) =>
       read(
         await hooks[":hookId"].$patch({ param: one(id), json: { name } }, init),

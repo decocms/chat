@@ -147,6 +147,8 @@ test("one bold rule for the room and the replica: a card, an issue or call line,
   // The replica's rule is the same function (shared/threadForYou.ts unreadLine).
   expect(countsAsUnread({ ...base }, me)).toBe(true);
   expect(countsAsUnread({ ...base, card: "{}" }, me)).toBe(false);
+  // A webhook's card is its news (its notify level is the gate); anyone else's stays quiet.
+  expect(countsAsUnread({ ...base, card: "{}", agent_kind: "webhook" }, me)).toBe(true);
   expect(countsAsUnread({ ...base, tag: "issue" }, me)).toBe(false);
   expect(countsAsUnread({ ...base, deleted: 1 }, me)).toBe(false);
   expect(countsAsUnread({ ...base, quiet: true }, me)).toBe(false);

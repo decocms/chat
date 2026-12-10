@@ -5,6 +5,7 @@ import { AGENT_KINDS } from "./agentKinds";
 import { GROUP_MAX } from "./dm";
 import { AGENT_STAGE_REASONS } from "./agentStage";
 import { ClientIdSchema } from "./commands";
+import { HOOK_NOTIFY } from "./webhookBot";
 import { AckSchema, MessageSchema } from "./room";
 import {
   MESSAGE_FILE_LIMIT,
@@ -1644,6 +1645,10 @@ export const Hook = z.object({
   created_by: z.string(),
   created_at: z.number(),
   last_used_at: z.nullable(z.number()),
+  /** What its lines do for people (shared/webhookBot.ts HOOK_NOTIFY). Only a member sets it (PATCH). */
+  notify: z.enum(HOOK_NOTIFY),
+  /** The emails of the room's people that its lines may @mention (by their @handle), at most HOOK_MENTIONS_MAX. */
+  allowed_mentions: z.array(z.string()),
 });
 export type Hook = z.infer<typeof Hook>;
 export const HooksResult = z.object({ hooks: z.array(Hook) });
@@ -1652,11 +1657,19 @@ export type HookFail = { error: string; status: 400 | 403 | 404 | 413 | 415 };
 export type HooksResult = z.infer<typeof HooksResult>;
 export const CreateHookBody = z.object({ name: z.string() });
 export type CreateHookBody = z.infer<typeof CreateHookBody>;
-export const PatchHookBody = z.object({ name: z.string() });
+/** A member's change to a webhook: any of its name, its notify level and its allowed mentions. */
+export const PatchHookBody = z.object({
+  name: z.optional(z.string()),
+  notify: z.optional(z.enum(HOOK_NOTIFY)),
+  allowed_mentions: z.optional(z.array(z.string())),
+});
 export type PatchHookBody = z.infer<typeof PatchHookBody>;
-/** The body of POST /hooks/:id/:token. `username` is ignored: a webhook's name is fixed. */
+/** The body of POST /hooks/:id/:token. `username` is ignored: a webhook's name is fixed. `card` is checked by
+ *  src/hooks.ts hookCard (links and local state only); `choices` is read only to refuse it. */
 export const HookPostBody = z.object({
-  text: z.string(),
+  text: z.optional(z.string()),
+  card: z.optional(z.unknown()),
+  choices: z.optional(z.unknown()),
   username: z.optional(z.string()),
   client_id: z.optional(z.string()),
 });

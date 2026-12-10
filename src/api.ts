@@ -482,6 +482,7 @@ export interface ApiServices {
     create(roomId: string, thread: string, name: string): Promise<Hook | HookFail>;
     rotate(roomId: string, thread: string, id: string): Promise<Hook | HookFail>;
     rename(roomId: string, thread: string, id: string, name: string): Promise<Hook | HookFail>;
+    update(roomId: string, thread: string, id: string, patch: PatchHookBody): Promise<Hook | HookFail>;
     setAvatar(roomId: string, thread: string, id: string, img: { type: string; body: ArrayBuffer } | null): Promise<Hook | HookFail>;
     revoke(roomId: string, thread: string, id: string): Promise<OkResult | HookFail>;
   };
@@ -2504,7 +2505,8 @@ export const connectionsApi = sandboxApi
     return "error" in r ? c.json(connFail(r), r.status) : c.json(ok, 200);
   });
 
-// A thread's incoming webhooks: any member lists, makes, rotates and revokes them.
+// A thread's incoming webhooks: any member lists, makes, renames, sets the notify level and the allowed mentions of,
+// rotates and revokes them. The caller of the public POST sets none of these.
 const hookFail = (r: HookFail) => ({ error: r.error }) satisfies ErrorBody;
 // The hook's url holds its bearer token: no cache keeps it beyond the session.
 const noStore = { "cache-control": "private, no-store" };
@@ -2533,7 +2535,7 @@ export const hooksApi = connectionsApi
     const svc = c.get("svc"),
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const r = await svc.hooks.rename(id, c.req.param("thread"), c.req.param("hookId"), c.req.valid("json").name);
+    const r = await svc.hooks.update(id, c.req.param("thread"), c.req.param("hookId"), c.req.valid("json"));
     return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200, noStore);
   })
   // The bot's picture: raw bytes, content-type png, jpeg or webp (like /api/me/avatar); DELETE clears it.

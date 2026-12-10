@@ -50,12 +50,12 @@ function fixture() {
   // D1: the same SQL on a second in-memory database.
   const d1 = new Database(":memory:");
   d1.exec(
-    `CREATE TABLE thread_hooks (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, thread TEXT NOT NULL, name TEXT NOT NULL, agent_id TEXT NOT NULL REFERENCES agents (id), avatar INTEGER, token_hash TEXT NOT NULL, enc TEXT NOT NULL, iv TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER);
+    `CREATE TABLE thread_hooks (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, thread TEXT NOT NULL, name TEXT NOT NULL, agent_id TEXT NOT NULL REFERENCES agents (id), avatar INTEGER, notify TEXT, mentions TEXT, token_hash TEXT NOT NULL, enc TEXT NOT NULL, iv TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER);
      CREATE TABLE agents (id TEXT PRIMARY KEY, email TEXT, client TEXT, created_at INTEGER, kind TEXT, machine_id TEXT, folder TEXT, managed INTEGER, role TEXT, conn_id TEXT, prev_conn_id TEXT, claude_session_id TEXT, epoch INTEGER, state TEXT, started_at INTEGER, nonce TEXT, cli_version TEXT, launch_epoch INTEGER, ended_at INTEGER, end_reason TEXT, end_error TEXT, book_id TEXT);
      CREATE TABLE room_agents ${ROOM_AGENTS_TABLE};
      ${AGENT_NAMES_SCHEMA};
      CREATE TABLE members (book_id TEXT, email TEXT);
-     CREATE TABLE users (email TEXT, handle TEXT);`,
+     CREATE TABLE users (email TEXT, handle TEXT, uid TEXT);`,
   );
   for (const ix of ROOM_AGENTS_INDEXES) d1.exec(ix);
   const prepare = (query: string) => {
@@ -100,8 +100,19 @@ function fixture() {
     });
     return { bind: bound, ...bound() };
   };
+  // The people's pokes (src/person.ts poke): who, and the event.
+  const pokes: { to: string; body: Record<string, unknown> }[] = [];
   const bookEnv = {
     DB: { prepare: none, batch: async () => [] },
+    PEOPLE: {
+      idFromName: (n: string) => n,
+      get: (to: string) => ({
+        fetch: async (_url: string, init: { body: string }) => {
+          pokes.push({ to, body: JSON.parse(init.body) });
+          return new Response("ok");
+        },
+      }),
+    },
     DOC_ROOMS: {
       idFromName: () => "doc",
       get: () => ({ setText: async () => {} }),
@@ -113,6 +124,16 @@ function fixture() {
   const mailed: number[] = [];
   book.queueMentions = (async (m: { id: number }) =>
     void mailed.push(m.id)) as never;
+  // What each line did: the room event (quiet or not) and the poke's options (touch -> pokeMessage).
+  const events: { quiet?: boolean }[] = [];
+  const broadcast = book.broadcast.bind(book);
+  book.broadcast = ((e: { t: string; m?: { quiet?: boolean } }) => {
+    if (e.t === "msg") events.push({ quiet: e.m?.quiet });
+    return broadcast(e as never);
+  }) as never;
+  const poked: { wake: boolean; push: boolean }[] = [];
+  book.pokeMessage = ((_m: unknown, opts: { wake: boolean; push: boolean }) =>
+    void poked.push(opts)) as never;
   let allow = true;
   const env = {
     ...bookEnv,
@@ -171,6 +192,9 @@ function fixture() {
     post,
     messages,
     mailed,
+    events,
+    poked,
+    pokes,
     limit: (on: boolean) => (allow = on),
   };
 }
@@ -291,10 +315,10 @@ test("410 when the thread is gone", async () => {
   expect(f.messages()).toHaveLength(0);
 });
 
-test("a body over 16 KB is 413, and a bad body is 400", async () => {
+test("a body over 32 KB is 413, and a bad body is 400", async () => {
   const f = fixture();
   const { path } = await made(f);
-  expect((await f.post(path, { text: "x".repeat(17 * 1024) })).status).toBe(
+  expect((await f.post(path, { text: "x".repeat(33 * 1024) })).status).toBe(
     413,
   );
   expect((await f.post(path, "not json")).status).toBe(400);
@@ -408,15 +432,18 @@ test("the management API: a member lists, makes, rotates and revokes; a non-memb
     created_by: creator,
   });
   expect(Object.keys(created).sort()).toEqual([
+    "allowed_mentions",
     "avatar_url",
     "created_at",
     "created_by",
     "id",
     "last_used_at",
     "name",
+    "notify",
     "thread",
     "url",
   ]);
+  expect(created).toMatchObject({ notify: "silent", allowed_mentions: [] });
   expect(
     ((await (await member("GET", "")).json()) as { hooks: unknown[] }).hooks,
   ).toHaveLength(1);
@@ -425,6 +452,13 @@ test("the management API: a member lists, makes, rotates and revokes; a non-memb
   expect(
     await (await member("PATCH", `/${created.id}`, { name: "CI 2" })).json(),
   ).toMatchObject({ name: "CI 2" });
+  expect(
+    await (await member("PATCH", `/${created.id}`, { notify: "push" })).json(),
+  ).toMatchObject({ name: "CI 2", notify: "push" });
+  expect(
+    (await member("PATCH", `/${created.id}`, { notify: "loud" })).status,
+  ).toBe(400);
+  expect((await member("PATCH", `/${created.id}`, {})).status).toBe(400);
   expect((await member("DELETE", `/${created.id}/avatar`)).status).toBe(200);
   expect((await member("DELETE", `/${created.id}`)).status).toBe(200);
   expect((await member("DELETE", `/${created.id}`)).status).toBe(404);
@@ -763,4 +797,433 @@ test("a room read or search shows the hook's display name, not the bot's slug, a
   expect((await agentNamesById(db as never, room, [agent])).get(agent)).toBe(
     "Financeiro ERP",
   );
+});
+
+// ---- notify level, card and allowed mentions (feat/webhook-notify-card-mentions) ----
+
+const setNotify = async (
+  f: ReturnType<typeof fixture>,
+  id: string,
+  notify: "silent" | "unread" | "push",
+) => {
+  const r = await f.ops.update(room, "main", id, { notify });
+  if ("status" in r) throw Error(r.error);
+  return r;
+};
+
+test("notify: silent by default; unread and push are a member's setting, never the caller's; no level wakes an agent", async () => {
+  const f = fixture();
+  const { h, path } = await made(f);
+  expect(h.notify).toBe("silent");
+  // Silent: stored quiet, and nothing after the insert (no touch, so no poke).
+  expect(
+    await (await f.post(path, { text: "a", notify: "push" })).json(),
+  ).toMatchObject({ ok: true, notify: "silent" });
+  expect(f.events.at(-1)).toEqual({ quiet: true });
+  expect(f.poked).toEqual([]);
+  // Unread: not quiet, unread with no push, and the poke wakes no agent.
+  expect((await setNotify(f, h.id, "unread")).notify).toBe("unread");
+  expect(await (await f.post(path, { text: "b" })).json()).toMatchObject({
+    notify: "unread",
+  });
+  expect(f.events.at(-1)).toEqual({ quiet: undefined });
+  expect(f.poked.at(-1)).toEqual({ wake: false, push: false });
+  // Push: unread and the push, and still no wake.
+  await setNotify(f, h.id, "push");
+  expect(await (await f.post(path, { text: "c" })).json()).toMatchObject({
+    notify: "push",
+  });
+  expect(f.poked.at(-1)).toEqual({ wake: false, push: true });
+  expect((await f.ops.list(room, "main")).hooks[0]!.notify).toBe("push");
+});
+
+test("the hourly cap: after 10 notifying lines in an hour, the next ones are stored silent; old ones fall out of the hour", async () => {
+  const f = fixture();
+  const { h, path } = await made(f);
+  await setNotify(f, h.id, "push");
+  for (let i = 0; i < 10; i++)
+    expect(
+      await (await f.post(path, { text: `build ${i}` })).json(),
+    ).toMatchObject({ notify: "push" });
+  expect(await (await f.post(path, { text: "build 10" })).json()).toMatchObject(
+    { ok: true, notify: "silent" },
+  );
+  expect(f.events.at(-1)).toEqual({ quiet: true });
+  expect(f.messages()).toHaveLength(11);
+  // A refused post spends nothing, and lines older than an hour no longer count.
+  f.book.set(
+    `hook_notify:${webhookBotEmail(h.id)}`,
+    JSON.stringify(Array(10).fill(Date.now() - 3_700_000)),
+  );
+  expect(await (await f.post(path, { text: "build 11" })).json()).toMatchObject(
+    { notify: "push" },
+  );
+});
+
+test("a poke with no wake names no agent and never runs the wake plan (router), and unread goes with no push", async () => {
+  const f = fixture();
+  const people = ["ana@example.test", "bia@example.test"];
+  f.book.members = async () => people;
+  const pushes: boolean[] = [];
+  f.book.unreadWaits = (async (_m: unknown, _p: string[], withPush = true) =>
+    void pushes.push(withPush)) as never;
+  f.book.wakePlan = (async () => {
+    throw Error("the wake plan must not run for a webhook's line");
+  }) as never;
+  const { Book } = await import("../src/book");
+  Book.prototype.pokeMessage.call(
+    f.book,
+    {
+      id: 1,
+      thread: "main",
+      author: "hook-x@webhook.invalid",
+      kind: "agent",
+      tag: null,
+      for_who: null,
+      text: "deploy ok",
+      reply_to: null,
+      agent_name: "Deploys",
+      ts: Date.now(),
+    },
+    { wake: false, push: false },
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  expect(pushes).toEqual([false]);
+  expect(f.pokes.map((p) => p.to).sort()).toEqual(people);
+  for (const p of f.pokes)
+    expect(p.body).toEqual({ t: "me", book: room, msg: 1, to: [] });
+});
+
+const linkCard = {
+  root: "c",
+  elements: {
+    c: { type: "Card", props: { title: "Pedido 123" }, children: ["t", "a"] },
+    t: { type: "Text", props: { content: "Pago" } },
+    a: { type: "Actions", children: ["l", "m", "b"] },
+    l: {
+      type: "LinkButton",
+      props: { label: "Abrir", url: "https://erp.example.test/p/123" },
+    },
+    m: { type: "LinkButton", props: { label: "Mensagem", url: "#m12" } },
+    b: {
+      type: "Button",
+      props: { label: "Detalhes", action: { setState: { "/open": true } } },
+    },
+  },
+  state: { open: false },
+};
+const withEl = (id: string, el: Record<string, unknown>) => ({
+  ...linkCard,
+  elements: {
+    ...linkCard.elements,
+    a: { type: "Actions", children: [id] },
+    [id]: el,
+  },
+});
+
+test("a card with links and local state posts (with or without text); reply, callTool, a Button with no action, an Image, other links and choices are 400", async () => {
+  const f = fixture();
+  const { path } = await made(f);
+  expect((await f.post(path, { card: linkCard })).status).toBe(200);
+  expect((await f.post(path, { text: "pedido", card: linkCard })).status).toBe(
+    200,
+  );
+  // A dynamic Button with only a setState action is fine.
+  expect(
+    (
+      await f.post(path, {
+        card: withEl("d", {
+          type: "Button",
+          props: {
+            label: { $state: "/open" },
+            action: { setState: { "/open": true } },
+          },
+        }),
+      })
+    ).status,
+  ).toBe(200);
+  const stored = store(f);
+  expect(stored).toHaveLength(3);
+  expect(JSON.parse(stored[0]!).elements.l.props.url).toBe(
+    "https://erp.example.test/p/123",
+  );
+  const refused = [
+    withEl("x", {
+      type: "Button",
+      props: { label: "Sim", action: { reply: "sim" } },
+    }),
+    withEl("x", { type: "Button", props: { label: "Sim" } }),
+    // A dynamic prop turns the element's props into `dyn`: the action there is checked too.
+    withEl("x", {
+      type: "Button",
+      props: { label: { $state: "/open" }, action: { reply: "sim" } },
+    }),
+    withEl("x", {
+      type: "Button",
+      props: {
+        label: { $state: "/open" },
+        action: { callTool: { name: "deploy" } },
+      },
+    }),
+    withEl("x", {
+      type: "LinkButton",
+      props: { label: "Abrir", url: { $state: "/open" } },
+    }),
+    withEl("x", {
+      type: "Button",
+      props: { label: "Rodar", action: { callTool: { name: "deploy" } } },
+    }),
+    withEl("x", {
+      type: "LinkButton",
+      props: { label: "App", url: "#app:room/x.html" },
+    }),
+    withEl("x", { type: "LinkButton", props: { label: "Doc", url: "#doc" } }),
+    withEl("x", {
+      type: "LinkButton",
+      props: { label: "JS", url: "javascript:alert(1)" },
+    }),
+    { ...linkCard, state: { $file: "data/x.json" } },
+    {
+      root: "c",
+      elements: {
+        c: { type: "Card", props: {}, children: ["i"] },
+        i: { type: "Image", props: { url: `/api/books/${room}/files/abc123` } },
+      },
+    },
+  ];
+  for (const card of refused) {
+    const res = await f.post(path, { text: "x", card });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/^card: /);
+  }
+  const choices = await f.post(path, {
+    text: "ok?",
+    choices: { options: ["sim", "não"], multi: false },
+  });
+  expect(choices.status).toBe(400);
+  expect(((await choices.json()) as { error: string }).error).toContain(
+    "choices",
+  );
+  expect(f.messages()).toHaveLength(3);
+});
+
+test("the secret filter reads the card's text too", async () => {
+  const f = fixture();
+  const { path } = await made(f);
+  const card = {
+    root: "c",
+    elements: {
+      c: { type: "Card", props: {}, children: ["t"] },
+      t: {
+        type: "Text",
+        props: { content: "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789" },
+      },
+    },
+  };
+  expect((await f.post(path, { text: "ok", card })).status).toBe(422);
+  expect(f.messages()).toHaveLength(0);
+});
+
+const store = (f: ReturnType<typeof fixture>) =>
+  (
+    f.book.sql
+      .exec(`SELECT card FROM messages WHERE card IS NOT NULL ORDER BY id`)
+      .toArray() as { card: string }[]
+  ).map((r) => r.card);
+
+const people = [
+  ["ana@example.test", "ana", "u1"],
+  ["bia@example.test", "bia", "u2"],
+  ["caio@example.test", "caio", "u3"],
+  ["dani@example.test", "dani", "u4"],
+] as const;
+const seedPeople = (f: ReturnType<typeof fixture>) => {
+  for (const [email, handle, uid] of people) {
+    f.d1
+      .query(`INSERT INTO members (book_id, email) VALUES (?, ?)`)
+      .run(room, email);
+    f.d1
+      .query(`INSERT INTO users (email, handle, uid) VALUES (?, ?, ?)`)
+      .run(email, handle, uid);
+  }
+};
+
+test("allowed mentions: only people of the room, at most 10, set by a member", async () => {
+  const f = fixture();
+  seedPeople(f);
+  const { h } = await made(f);
+  expect(
+    await f.ops.update(room, "main", h.id, {
+      allowed_mentions: ["ana@example.test", "stranger@example.test"],
+    }),
+  ).toMatchObject({ status: 400 });
+  expect(
+    await f.ops.update(room, "main", h.id, {
+      allowed_mentions: Array.from(
+        { length: 11 },
+        (_, i) => `p${i}@example.test`,
+      ),
+    }),
+  ).toMatchObject({ status: 400 });
+  // The bot's own email is in no members: it can never be on the list.
+  expect(
+    await f.ops.update(room, "main", h.id, {
+      allowed_mentions: [webhookBotEmail(h.id)],
+    }),
+  ).toMatchObject({ status: 400 });
+  expect(
+    await f.ops.update(room, "main", h.id, {
+      allowed_mentions: [
+        "ana@example.test",
+        "ana@example.test",
+        "bia@example.test",
+      ],
+    }),
+  ).toMatchObject({
+    allowed_mentions: ["ana@example.test", "bia@example.test"],
+  });
+});
+
+test("allowed mentions: the listed people's @handle links (at most 3), every other @ stays inert, and they notify only when notify is not silent", async () => {
+  const f = fixture();
+  seedPeople(f);
+  const { h, path } = await made(f);
+  await f.ops.update(room, "main", h.id, {
+    allowed_mentions: people.map(([email]) => email),
+  });
+  // Dani leaves the room: still on the list, but no longer mentionable.
+  f.d1.query(`DELETE FROM members WHERE email = 'dani@example.test'`).run();
+  await f.post(path, {
+    text: "@ana @bia @dani @vibe @ana-claude @todos x@ana [@ana](https://chat.decocms.com/a/a_123) `@bia` @caio @Ana.",
+  });
+  const text = f.messages()[0]!.text;
+  expect(text).toContain("[@ana](https://chat.decocms.com/u/u1)");
+  expect(text).toContain("[@bia](https://chat.decocms.com/u/u2)");
+  expect(text).toContain("@​dani");
+  expect(text).toContain("@​vibe");
+  expect(text).toContain("@​ana-claude");
+  expect(text).toContain("@​todos");
+  expect(text).toContain("x@​ana");
+  expect(text).toContain("[​@​ana](https://chat.decocms.com/a/a_123)");
+  expect(text).toContain("`@​bia`");
+  // A third person (caio) fits; "@Ana." is ana again (already counted), with its dot.
+  expect(text).toContain("[@caio](https://chat.decocms.com/u/u3)");
+  expect(text).toMatch(/\[@ana\]\(https:\/\/chat\.decocms\.com\/u\/u1\)\.$/);
+  // Silent: no mention mail. Unread: still none. Push: the mention mail queues.
+  expect(f.mailed).toEqual([]);
+  await setNotify(f, h.id, "unread");
+  await f.post(path, { text: "@ana olha" });
+  expect(f.mailed).toEqual([]);
+  await setNotify(f, h.id, "push");
+  const pushed = (await (
+    await f.post(path, { text: "@ana olha de novo" })
+  ).json()) as { id: number };
+  expect(f.mailed).toEqual([pushed.id]);
+});
+
+test("at most 3 people are mentioned in one line", async () => {
+  const f = fixture();
+  seedPeople(f);
+  const { h, path } = await made(f);
+  await f.ops.update(room, "main", h.id, {
+    allowed_mentions: people.map(([email]) => email),
+  });
+  f.d1
+    .query(`INSERT INTO members (book_id, email) VALUES (?, ?)`)
+    .run(room, "eva@example.test");
+  await f.post(path, { text: "@ana @bia @caio @dani" });
+  const text = f.messages()[0]!.text;
+  expect(text.match(/\]\(https:\/\/chat\.decocms\.com\/u\//g)).toHaveLength(3);
+  expect(text).toContain("@​dani");
+});
+
+test("a webhook's card is news: at unread and push the thread is unread (with the push only at push), at silent it is not, and a poll's card still is not", async () => {
+  const f = fixture();
+  const ana = "ana@example.test";
+  f.book.members = async () => [ana];
+  const seen: { push: unknown }[] = [];
+  f.book.pingUnread = (async (
+    _to: string[],
+    _t: string,
+    _id: number,
+    _row: unknown,
+    opts: { push?: unknown },
+  ) => void seen.push({ push: opts.push })) as never;
+  const { h, path } = await made(f);
+  const lines = () =>
+    f.store.query(`SELECT * FROM messages ORDER BY id DESC LIMIT 1`).get() as {
+      id: number;
+      thread: string;
+      author: string;
+      kind: string;
+      tag: null;
+      for_who: null;
+      text: string;
+      reply_to: null;
+      agent_name: string;
+      ts: number;
+    };
+  const waits = async (withPush: boolean) => {
+    seen.length = 0;
+    await f.book.unreadWaits(lines() as never, [ana], withPush);
+    return seen.length;
+  };
+  // Silent: the line is stored quiet; the card never reaches here, and a cardless quiet line is not unread either.
+  await f.post(path, { card: linkCard });
+  expect(f.events.at(-1)).toEqual({ quiet: true });
+  await setNotify(f, h.id, "unread");
+  await f.post(path, { card: linkCard });
+  expect(await waits(false)).toBe(1);
+  expect(seen[0]!.push).toBeUndefined();
+  await setNotify(f, h.id, "push");
+  await f.post(path, { text: "pedido", card: linkCard });
+  expect(await waits(true)).toBe(1);
+  expect(seen[0]!.push).toMatchObject({ body: "pedido" });
+  // A card with no text pushes the card's title.
+  await f.post(path, { card: linkCard });
+  expect(await waits(true)).toBe(1);
+  expect(seen[0]!.push).toMatchObject({ body: "Pedido 123" });
+  // A card of anyone else (a poll, an app) is still no news.
+  f.store
+    .query(`UPDATE messages SET agent_kind = NULL WHERE id = ?`)
+    .run(lines().id);
+  expect(await waits(true)).toBe(0);
+});
+
+test("a notifying webhook line never moves books.last_msg_id (wait_for_messages and the agent inbox read it), and never wakes an agent", async () => {
+  const f = fixture();
+  const touched: Record<string, unknown>[] = [];
+  f.book.touch = (async (fields: Record<string, unknown>) =>
+    void touched.push(fields)) as never;
+  const { h, path } = await made(f);
+  for (const level of ["unread", "push"] as const) {
+    await setNotify(f, h.id, level);
+    await f.post(path, { text: `deploy ${level}` });
+  }
+  expect(touched).toHaveLength(2);
+  for (const t of touched) {
+    expect(t.lastId).toBeUndefined();
+    expect(t.agent).toBeUndefined();
+    expect(t.wake).toBe(false);
+  }
+  // A person's line still advances it.
+  f.book.addMessage("main", creator, "oi", {});
+  await new Promise((r) => setTimeout(r, 10));
+  expect(touched.at(-1)!.lastId).toBeGreaterThan(0);
+});
+
+test("a post that fails to store spends none of the hourly notifications", async () => {
+  const f = fixture();
+  const { h, path } = await made(f);
+  await setNotify(f, h.id, "push");
+  const addMessage = f.book.addMessage.bind(f.book);
+  f.book.addMessage = (() => {
+    throw Error("insert failed");
+  }) as never;
+  await f.post(path, { text: "boom" }).catch(() => {});
+  f.book.addMessage = addMessage;
+  const key = `hook_notify:${webhookBotEmail(h.id)}`;
+  expect(f.book.get(key) ?? "[]").toBe("[]");
+  await f.post(path, { text: "ok" });
+  expect(JSON.parse(f.book.get(key)!)).toHaveLength(1);
 });

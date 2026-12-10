@@ -68,6 +68,8 @@ export function fakeHooksFetch(seed: Hook[] = []): FetchLike {
         created_by: "me@example.test",
         created_at: Date.now(),
         last_used_at: null,
+        notify: "silent",
+        allowed_mentions: [],
       };
       store([made, ...list()]);
       return json(made);
@@ -91,11 +93,29 @@ export function fakeHooksFetch(seed: Hook[] = []): FetchLike {
     if (action === "avatar" && method === "DELETE")
       return put({ ...at, avatar_url: null });
     if (!action && method === "PATCH") {
-      const checked = checkName(
-        (JSON.parse(String(init?.body)) as { name: string }).name,
-      );
-      if ("error" in checked) return json(checked, 400);
-      return put({ ...at, name: checked.name });
+      const patch = JSON.parse(String(init?.body)) as {
+        name?: string;
+        notify?: Hook["notify"];
+        allowed_mentions?: string[];
+      };
+      let next = { ...at };
+      if (patch.name !== undefined) {
+        const checked = checkName(patch.name);
+        if ("error" in checked) return json(checked, 400);
+        next = { ...next, name: checked.name };
+      }
+      if (patch.notify !== undefined) {
+        if (!["silent", "unread", "push"].includes(patch.notify))
+          return json({ error: "notify: silent, unread or push" }, 400);
+        next = { ...next, notify: patch.notify };
+      }
+      if (patch.allowed_mentions !== undefined) {
+        const list = [...new Set(patch.allowed_mentions)];
+        if (list.length > 10)
+          return json({ error: "allowed_mentions: at most 10 people" }, 400);
+        next = { ...next, allowed_mentions: list };
+      }
+      return put(next);
     }
     if (!action && method === "DELETE") {
       store(list().filter((hook) => hook !== at));
