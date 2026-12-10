@@ -1151,6 +1151,17 @@ app.get("/api/books/:id/hook-avatar/:agent", async (c) => {
   });
 });
 
+// A channel bot's one picture (src/channelBot.ts): members of a room where the bot is seated only.
+app.get("/api/books/:id/bot-avatar/:bot", async (c) => {
+  const id = c.req.param("id");
+  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
+  const obj = await botAvatar(c.env, id, c.req.param("bot"));
+  if (!obj) return c.json({ error: "not found" }, 404);
+  return new Response(obj.body, {
+    headers: { ...fileHeaders(obj.httpMetadata?.contentType ?? "image/png", "avatar"), "cache-control": "private, no-cache" },
+  });
+});
+
 // Signed-in people only; the URL carries ?v=<version>, so it caches for good.
 app.get("/api/avatar/:email", (c) =>
   edgeCached(c, async () => {

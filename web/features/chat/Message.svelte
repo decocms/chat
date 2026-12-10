@@ -22,7 +22,6 @@
     issueParts,
     messageKind,
     messageAuthor,
-    isWebhook,
     isBot,
     mentionAuthor,
     quoteSnippet,
@@ -507,7 +506,7 @@
           />{:else if isBot(m)}<!-- A webhook or a channel bot is a system, not a person's agent: a plain tile, no person in the corner. -->
           <HookAvatar
             data-avatar="webhook"
-            src={isWebhook(m) && m.agent_id
+            src={m.agent_id
               ? `/api/books/${encodeURIComponent(room.id)}/hook-avatar/${encodeURIComponent(m.agent_id)}`
               : null}
           />{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->

@@ -41,6 +41,7 @@
     /** Its @name and kind when it posted (src/agentNames.ts); absent on older messages. */
     agent_name?: string | null;
     agent_kind?: string | null;
+    agent_id?: string | null;
     deleted?: number | null;
     files?: readonly { name: string }[] | null;
   };
@@ -98,6 +99,7 @@
     via: m.via,
     agent_name: m.agent_name,
     agent_kind: m.agent_kind,
+    agent_id: m.agent_id,
     files: m.files,
   });
   /** One page from the server, then `done` with it (null: it failed, the list keeps what it has), unless a newer
@@ -217,6 +219,9 @@
               class="text-sm"
             />{:else if isBot(hit)}<HookAvatar
               class="size-8 rounded-lg"
+              src={hit.agent_id
+                ? `/api/books/${encodeURIComponent(roomId)}/hook-avatar/${encodeURIComponent(hit.agent_id)}`
+                : null}
             />{:else if hit.kind === "agent"}<span
               class="relative size-8 shrink-0"
               ><AgentMark

@@ -90,6 +90,7 @@ const bot = (id: string, name: string) => ({
   created_by: "me@test",
   created_at: 1_000,
   status: "active" as const,
+  avatar_url: null,
 });
 const t = (s: string, vars?: Record<string, string | number>) =>
   s.replace(/\{(\w+)\}/g, (_, key) => String(vars?.[key] ?? ""));
@@ -193,6 +194,78 @@ test("a new bot shows its token and signing secret once, with copy buttons, and 
   await click("[data-bot-add]");
   expect(document.body.querySelector("[data-bot-secret]")).toBeNull();
   expect(document.body.textContent).not.toContain("tok_1");
+});
+
+const png = (size = 10) =>
+  new window.File([new Uint8Array(size)], "a.png", { type: "image/png" });
+const chooseFile = async (selector: string, file: File) => {
+  const input = q("[data-bot-file]") as HTMLInputElement;
+  q(selector).click();
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  input.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await settle();
+};
+
+test("a bot's picture is changed and removed from its row; no picture keeps the default tile", async () => {
+  await section();
+  const row = q("[data-bot=bot_1]");
+  expect(row.querySelector("[data-hook-face]")).not.toBeNull();
+  expect(row.querySelector("[data-webhook-picture]")).toBeNull();
+  expect(row.querySelector("[data-bot-image-remove]")).toBeNull();
+  await chooseFile("[data-bot-image=bot_1]", png());
+  expect(
+    q("[data-bot=bot_1] [data-webhook-picture]").getAttribute("src"),
+  ).toContain("/hook-avatar/a_bot_1");
+  await click("[data-bot-image-remove=bot_1]");
+  expect(
+    q("[data-bot=bot_1]").querySelector("[data-webhook-picture]"),
+  ).toBeNull();
+});
+
+test("a picture over 256 KB, empty or of another type is refused kindly before any upload", async () => {
+  const calls: string[] = [];
+  const fake = fakeBotsFetch([bot("bot_1", "Slack")]);
+  await section(async (input, init) => {
+    calls.push(init?.method ?? "GET");
+    return fake(input, init);
+  });
+  await chooseFile("[data-bot-image=bot_1]", png(256_001));
+  expect(q("[data-bots]").textContent).toContain("A imagem passa de 256 KB");
+  await chooseFile("[data-bot-image=bot_1]", png(0));
+  expect(q("[data-bots]").textContent).toContain("A imagem está vazia");
+  await chooseFile(
+    "[data-bot-image=bot_1]",
+    new window.File(["x"], "a.gif", { type: "image/gif" }),
+  );
+  expect(q("[data-bots]").textContent).toContain("PNG, JPEG ou WebP.");
+  expect(calls).toEqual(["GET"]);
+});
+
+test("Adicionar bot takes an optional picture, sent after the install; without one nothing is uploaded", async () => {
+  const calls: string[] = [];
+  const fake = fakeBotsFetch([]);
+  await section(async (input, init) => {
+    calls.push(init?.method ?? "GET");
+    return fake(input, init);
+  });
+  await click("[data-bot-add]");
+  await type("[data-bot-name]", "Slack");
+  await type("[data-bot-url]", "https://bots.example.test/deco");
+  await chooseFile("[data-bot-pick]", png());
+  expect(q("[data-bot-picked]").textContent).toBe("a.png");
+  await submit();
+  expect(calls).toEqual(["GET", "POST", "PUT"]);
+  expect(q("[data-bot-secret=token]").textContent).toBe("tok_1");
+  expect(
+    q("[data-bot=bot_1] [data-webhook-picture]").getAttribute("src"),
+  ).toContain("/hook-avatar/a_1");
+  await click("[data-bot-done]");
+  await click("[data-bot-add]");
+  expect(document.body.querySelector("[data-bot-picked]")).toBeNull();
+  await type("[data-bot-name]", "Discord");
+  await type("[data-bot-url]", "https://bots.example.test/d");
+  await submit();
+  expect(calls).toEqual(["GET", "POST", "PUT", "POST"]);
 });
 
 test("remove asks first and then drops the bot", async () => {

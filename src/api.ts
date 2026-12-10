@@ -494,6 +494,7 @@ export interface ApiServices {
     rotateToken(roomId: string, botId: string): Promise<InstalledBot | BotFail>;
     rotateSecret(roomId: string, botId: string): Promise<InstalledBot | BotFail>;
     resume(roomId: string, botId: string): Promise<Bot | BotFail>;
+    setAvatar(roomId: string, botId: string, img: { type: string; body: ArrayBuffer } | null): Promise<Bot | BotFail>;
     test(roomId: string, botId: string): Promise<BotTestResult | BotFail>;
   };
   /** The room's MCP connections as this person sees them (src/mcpconn.ts connOps); membership is checked by the route. */
@@ -2505,6 +2506,22 @@ export const connectionsApi = sandboxApi
     return "error" in r ? c.json(connFail(r), r.status) : c.json(ok, 200);
   });
 
+/** The raw picture of a PUT (webhook or channel bot): its content-type and bytes, up to 256 KB, and the upload rate limit. */
+async function readImage(
+  req: Request,
+  svc: { allowUpload(): Promise<boolean> },
+): Promise<{ type: string; body: ArrayBuffer } | { error: string; status: 413 | 429 }> {
+  const type = (req.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+  let body: ArrayBuffer;
+  try {
+    body = await requestBytes(req, 256_000);
+  } catch (error) {
+    if (error instanceof RequestBytesError) return { error: "Image empty or over 256 KB.", status: 413 };
+    throw error;
+  }
+  if (!(await svc.allowUpload())) return { error: "Too many uploads. Wait a minute.", status: 429 };
+  return { type, body };
+}
 // A thread's incoming webhooks: any member lists, makes, renames, sets the notify level and the allowed mentions of,
 // rotates and revokes them. The caller of the public POST sets none of these.
 const hookFail = (r: HookFail) => ({ error: r.error }) satisfies ErrorBody;
@@ -2544,16 +2561,9 @@ export const hooksApi = connectionsApi
       id = c.req.param("id");
     if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const type = (c.req.header("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-    let bytes: ArrayBuffer;
-    try {
-      bytes = await requestBytes(c.req.raw, 256_000);
-    } catch (error) {
-      if (error instanceof RequestBytesError) return c.json({ error: "Image empty or over 256 KB." } satisfies ErrorBody, 413);
-      throw error;
-    }
-    if (!(await svc.allowUpload())) return c.json({ error: "Too many uploads. Wait a minute." } satisfies ErrorBody, 429);
-    const r = await svc.hooks.setAvatar(id, c.req.param("thread"), c.req.param("hookId"), { type, body: bytes });
+    const img = await readImage(c.req.raw, svc);
+    if ("error" in img) return c.json({ error: img.error } satisfies ErrorBody, img.status);
+    const r = await svc.hooks.setAvatar(id, c.req.param("thread"), c.req.param("hookId"), img);
     return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200, noStore);
   })
   .delete("/api/books/:id/threads/:thread/hooks/:hookId/avatar", async (c) => {
@@ -2596,6 +2606,25 @@ export const botsApi = hooksApi
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.bots.uninstall(id, c.req.param("botId"));
     return "error" in r ? c.json(botFail(r), r.status) : c.json(ok, 200);
+  })
+  // The bot's picture in this room: the same raw body, limits and rate limit as a webhook's; the GET route is the webhook's.
+  .put("/api/books/:id/bots/:botId/avatar", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const img = await readImage(c.req.raw, svc);
+    if ("error" in img) return c.json({ error: img.error } satisfies ErrorBody, img.status);
+    const r = await svc.bots.setAvatar(id, c.req.param("botId"), img);
+    return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies Bot, 200, noStore);
+  })
+  .delete("/api/books/:id/bots/:botId/avatar", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.bots.setAvatar(id, c.req.param("botId"), null);
+    return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies Bot, 200, noStore);
   })
   // Rotations show the new token or secret once (noStore); resume and test only act on a bot you can already list.
   .post("/api/books/:id/bots/:botId/rotate-token", async (c) => {

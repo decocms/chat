@@ -290,6 +290,8 @@ export const RoomSearchResult = z.object({
       /** The agent's @name and kind when it posted (src/agentNames.ts); null on older messages. */
       agent_name: z.optional(z.nullable(z.string())),
       agent_kind: z.optional(z.nullable(z.string())),
+      /** The seat that posted it: a bot's picture is by this id (GET /api/books/:id/hook-avatar/:agent). */
+      agent_id: z.optional(z.nullable(z.string())),
       ts: z.number(),
       files: z.array(z.object({ id: z.string(), name: z.string() })),
       snippet: z.string(),
@@ -1684,6 +1686,8 @@ export const Bot = z.object({
   created_at: z.number(),
   /** `paused`: its URL failed too many times in a row (or it is switched off); no events go out until a resume or a test that works. */
   status: z.enum(["active", "paused"]),
+  /** The bot's picture in this room, on our own origin (the webhook's GET /api/books/:id/hook-avatar/:agent_id?v=), or null. */
+  avatar_url: z.nullable(z.string()),
 });
 export type Bot = z.infer<typeof Bot>;
 export const BotsResult = z.object({ bots: z.array(Bot) });
@@ -1704,7 +1708,10 @@ export const InstalledBot = z.object({
   signing_secret: z.optional(z.string()),
 });
 export type InstalledBot = z.infer<typeof InstalledBot>;
-export type BotFail = { error: string; status: 400 | 403 | 404 | 409 | 429 };
+export type BotFail = {
+  error: string;
+  status: 400 | 403 | 404 | 409 | 413 | 415 | 429;
+};
 /** What a test event returns: the delivery's result (never an error status: the receiver's answer is the answer) and the bot as it is after. */
 export const BotTestResult = z.object({
   ok: z.boolean(),

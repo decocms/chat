@@ -456,6 +456,30 @@ test("a webhook message draws the bot's picture from its id, and keeps the tile 
   ).not.toBeNull();
 });
 
+test("a channel bot message draws its picture from its seat id like a webhook's, and keeps the tile on a 404", async () => {
+  const h = render(
+    room([
+      {
+        ...message(1, "oi"),
+        kind: "agent",
+        agent_name: "slack",
+        agent_kind: "channel",
+        agent_id: "a_chan",
+      },
+    ]),
+    vb("claude"),
+  );
+  await settle();
+  const img = row(h.target, 1).querySelector("[data-webhook-picture]")!;
+  expect(img.getAttribute("src")).toBe("/api/books/r/hook-avatar/a_chan");
+  img.dispatchEvent(new window.Event("error"));
+  await settle();
+  expect(row(h.target, 1).querySelector("[data-webhook-picture]")).toBeNull();
+  expect(
+    row(h.target, 1).querySelector('[data-avatar="webhook"]'),
+  ).not.toBeNull();
+});
+
 test("avatarProblem: type, empty and size", () => {
   expect(avatarProblem({ type: "image/png", size: 10 })).toBeNull();
   expect(avatarProblem({ type: "image/png", size: 0 })).toBe("empty");

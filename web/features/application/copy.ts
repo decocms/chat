@@ -876,6 +876,11 @@ const EN: Readonly<Record<string, string>> = {
     "Couldn't save who can be mentioned. Try again.",
   "Trocar imagem": "Change image",
   "Remover imagem": "Remove image",
+  "Escolher imagem": "Choose image",
+  "Trocar imagem de {name}": "Change the image of {name}",
+  "Remover imagem de {name}": "Remove the image of {name}",
+  "O bot foi adicionado, mas a imagem não subiu. Troque a imagem na lista.":
+    "The bot was added, but the image did not upload. Change the image in the list.",
   Renomear: "Rename",
   "Iniciar chamada": "Start a call",
   "Ligar para {name}": "Call {name}",

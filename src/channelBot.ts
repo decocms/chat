@@ -25,7 +25,14 @@ import { removeAgent, type AdminDb } from "./agentAdmin";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
 import { safeEqual } from "./auth";
 import { LIVE_SEAT } from "./liveSeat";
-import { newToken, randomHex, RESERVED, sha, slug } from "./hooks";
+import {
+  avatarProblem,
+  newToken,
+  randomHex,
+  RESERVED,
+  sha,
+  slug,
+} from "./hooks";
 import { bookStub } from "./rooms";
 import { RequestBytesError, requestBytes } from "./requestBytes";
 import { findSecret } from "./secrets";
@@ -48,7 +55,13 @@ export type BotRec = {
   created_by: string;
   created_at: number;
   gen: number;
+  /** The version of the bot's one picture (R2 bot-avatars/<id>), shared by every room where it is installed. */
+  avatar?: number;
 };
+const avatarKey = (id: string) => `bot-avatars/${id}`;
+/** The picture's URL: by bot id, under the room asked, so the route can check that the bot is seated there. */
+const botAvatarUrl = (room: string, id: string, v: number) =>
+  `/api/books/${room}/bot-avatar/${id}?v=${v}`;
 export const botKey = (id: string) => `bot:${id}`;
 export async function getBot(
   env: Pick<Env, "OAUTH_KV">,
@@ -82,7 +95,7 @@ type Seat = { agent_id: string; name: string; email: string; on_: number };
  *  install and uninstall, like a webhook (Jonas, thread 27ee4743, msg 10261). */
 export function botOps(env: Env, email: string) {
   const db = env.DB as unknown as AgentDb;
-  const out = (s: Seat, r: BotRec, id: string): Bot => ({
+  const out = (room: string, s: Seat, r: BotRec, id: string): Bot => ({
     id,
     agent_id: s.agent_id,
     name: s.name,
@@ -90,6 +103,7 @@ export function botOps(env: Env, email: string) {
     created_by: r.created_by,
     created_at: r.created_at,
     status: s.on_ === 1 ? "active" : "paused",
+    avatar_url: r.avatar ? botAvatarUrl(room, id, r.avatar) : null,
   });
   const seatOf = (room: string, id: string) =>
     env.DB.prepare(
@@ -121,7 +135,7 @@ export function botOps(env: Env, email: string) {
       for (const s of results) {
         const id = /^bot-([0-9a-f]{16})@/.exec(s.email)?.[1];
         const r = id ? await getBot(env, id) : null;
-        if (id && r) bots.push(out(s, r, id));
+        if (id && r) bots.push(out(room, s, r, id));
       }
       return { bots };
     },
@@ -201,6 +215,7 @@ export function botOps(env: Env, email: string) {
       });
       return {
         ...out(
+          room,
           { agent_id: seat.id, name: seat.name, email: seat.email, on_: 1 },
           rec,
           id,
@@ -225,7 +240,7 @@ export function botOps(env: Env, email: string) {
         user: email,
         dims: { book: room, what: "token" },
       });
-      return { ...out(seat, next, id), token };
+      return { ...out(room, seat, next, id), token };
     },
     /** A new signing secret, sealed. The next delivery (a retry too) is signed with it: the old one stops at once. */
     async rotateSecret(
@@ -248,7 +263,7 @@ export function botOps(env: Env, email: string) {
         user: email,
         dims: { book: room, what: "secret" },
       });
-      return { ...out(seat, next, id), signing_secret: secret };
+      return { ...out(room, seat, next, id), signing_secret: secret };
     },
     /** Switch a paused bot on again in this room. */
     async resume(room: string, id: string): Promise<Bot | BotFail> {
@@ -260,7 +275,7 @@ export function botOps(env: Env, email: string) {
         user: email,
         dims: { book: room, by: "action" },
       });
-      return out(seat, rec, id);
+      return out(room, seat, rec, id);
     },
     /** One signed `test` event, now, with no retry. If it is acked and the bot was paused, the bot is on again. */
     async test(room: string, id: string): Promise<BotTestResult | BotFail> {
@@ -293,8 +308,38 @@ export function botOps(env: Env, email: string) {
         ok: r.ok,
         status: r.status,
         why: r.why,
-        bot: out(seat, rec, id),
+        bot: out(room, seat, rec, id),
       };
+    },
+    /** The bot's one picture (png, jpeg or webp, up to 256 KB), or `null` to clear it. Any member of a room where the
+     *  bot is seated may change it, and the change shows in every room of the bot. Same checks as a webhook's picture
+     *  (src/hooks.ts); only the version is kept, in the bot's key. */
+    async setAvatar(
+      room: string,
+      id: string,
+      img: { type: string; body: ArrayBuffer } | null,
+    ): Promise<Bot | BotFail> {
+      const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
+      const rec = seat ? await getBot(env, id) : null;
+      if (!seat || !rec) return { error: "bot not found", status: 404 };
+      const next = { ...rec };
+      if (img) {
+        const bad = avatarProblem(img);
+        if (bad) return bad;
+        await env.FILES.put(avatarKey(id), img.body, {
+          httpMetadata: { contentType: img.type },
+        });
+        next.avatar = Date.now();
+      } else {
+        await env.FILES.delete(avatarKey(id));
+        delete next.avatar;
+      }
+      await env.OAUTH_KV.put(botKey(id), JSON.stringify(next));
+      await track(env, "channel_bot_avatar", {
+        user: email,
+        dims: { book: room, set: !!img },
+      });
+      return out(room, seat, next, id);
     },
     /** Uninstall from this room: the seat is removed (soft delete). The key goes with the bot's last seat. */
     async uninstall(room: string, id: string): Promise<{ ok: true } | BotFail> {
@@ -316,7 +361,10 @@ export function botOps(env: Env, email: string) {
       )
         .bind(channelBotEmail(id))
         .first<{ n: number }>();
-      if (!left?.n) await env.OAUTH_KV.delete(botKey(id));
+      if (!left?.n) {
+        await env.OAUTH_KV.delete(botKey(id));
+        await env.FILES.delete(avatarKey(id));
+      }
       await track(env, "channel_bot_removed", {
         user: email,
         dims: { book: room },
@@ -440,4 +488,14 @@ export async function botPostRoute(c: Context<Ctx>) {
     200,
     headers,
   );
+}
+
+/** The bot's picture for `GET /api/books/:room/bot-avatar/:id` (the route checked that the caller is a member of the
+ *  room): only if the bot has a live seat in that room, so it is not an open read. */
+export async function botAvatar(env: Env, room: string, id: string) {
+  if (!BOT_ID.test(id)) return null;
+  const seat = await env.DB.prepare(`SELECT 1 AS x ${LIVE} AND ra.book_id = ? AND ra.email = ?`)
+    .bind(room, channelBotEmail(id))
+    .first();
+  return seat ? env.FILES.get(avatarKey(id)) : null;
 }
