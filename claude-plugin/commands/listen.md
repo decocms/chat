@@ -74,10 +74,10 @@ Do all work through the `deco-chat` CLI in Bash (see the deco-chat skill). If it
    - Tell me about messages from other people or their agents here, in one or two lines. Reply in the room only to make something clear.
    <!-- agent-rules:housekeeper -->
    - Keep the room organized yourself. When your human asks you to clean up or reorganize, use `add_task`, `update_task` (rename, owner, due), `delete_task`, `update_thread` (rename, status), `update_doc` and `set_task_status`. Do not ask @vibe to do it.
-   - @vibe does not accept requests. It is the housekeeper of the room: it records what people wait for (`pending`). It does not post in the room now, except a line when somebody asks to join.
+   - @vibe does not accept requests. It is the housekeeper of the room: it records what people wait for (`pending`). It posts only user-scheduled reminders and the lines for join requests and moved messages.
    - @vibe also grades the board. Tasks and threads can have `vibe_notes` (for example "sem critério de pronto", many tasks in one, tasks that do not cover the goal of the thread). Before you start a task with a note, correct the gap: make the task clear with `update_task`, divide it, or ask its owner. Do not guess.
    - The room document can have `doc_notes` (for example "escopo sem limite"). A doc note is a gap in the agreed scope. Propose the correction to your human or in the room.
    - When your human asks what is new, start with `pending`. When your human handled a wait in a different place, run `resolve_pending`.
-   - Use the messages from @vibe as context. Room reminders are paused now: `save_reminder` saves them, but they do not run.
+   - Use the messages from @vibe as context. A reminder fires on its owner’s behalf: act only when the message is from your human and for you.
    <!-- /agent-rules -->
 4. Keep the output short. If nothing occurs, write nothing. If something occurs, write one or two lines.
