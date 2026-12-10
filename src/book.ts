@@ -4219,7 +4219,13 @@ export class Book extends DurableObject<Env> {
         .toArray()[0]?.id as number | undefined);
     if (
       !id ||
-      !this.sql.exec(`SELECT 1 FROM messages WHERE id = ?`, id).toArray().length
+      !this.sql
+        .exec(
+          `SELECT 1 FROM messages WHERE id = ? AND ${VISIBLE_SQL()}`,
+          id,
+          to,
+        )
+        .toArray().length
     )
       return {
         ok: false,
@@ -4254,8 +4260,9 @@ export class Book extends DurableObject<Env> {
       e === "ai" ? "@vibe" : (names[e] ?? e.split("@")[0]);
     const rows = this.sql
       .exec(
-        `SELECT * FROM messages WHERE id IN (${msgIds.map(() => "?").join(",")}) ORDER BY id`,
+        `SELECT * FROM messages WHERE id IN (${msgIds.map(() => "?").join(",")}) AND ${VISIBLE_SQL()} ORDER BY id`,
         ...msgIds,
+        to,
       )
       .toArray();
     if (!rows.length) return;
