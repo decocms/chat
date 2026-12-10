@@ -480,23 +480,65 @@ export interface ApiServices {
   /** A thread's incoming webhooks (src/hooks.ts hookOps); membership is checked by the route. */
   hooks: {
     list(roomId: string, thread: string): Promise<HooksResult>;
-    create(roomId: string, thread: string, name: string): Promise<Hook | HookFail>;
-    rotate(roomId: string, thread: string, id: string): Promise<Hook | HookFail>;
-    rename(roomId: string, thread: string, id: string, name: string): Promise<Hook | HookFail>;
-    update(roomId: string, thread: string, id: string, patch: PatchHookBody): Promise<Hook | HookFail>;
-    setAvatar(roomId: string, thread: string, id: string, img: { type: string; body: ArrayBuffer } | null): Promise<Hook | HookFail>;
-    revoke(roomId: string, thread: string, id: string): Promise<OkResult | HookFail>;
+    create(
+      roomId: string,
+      thread: string,
+      name: string,
+    ): Promise<Hook | HookFail>;
+    rotate(
+      roomId: string,
+      thread: string,
+      id: string,
+    ): Promise<Hook | HookFail>;
+    rename(
+      roomId: string,
+      thread: string,
+      id: string,
+      name: string,
+    ): Promise<Hook | HookFail>;
+    update(
+      roomId: string,
+      thread: string,
+      id: string,
+      patch: PatchHookBody,
+    ): Promise<Hook | HookFail>;
+    setAvatar(
+      roomId: string,
+      thread: string,
+      id: string,
+      img: { type: string; body: ArrayBuffer } | null,
+    ): Promise<Hook | HookFail>;
+    revoke(
+      roomId: string,
+      thread: string,
+      id: string,
+    ): Promise<OkResult | HookFail>;
   };
   /** A room's channel bots (src/channelBot.ts botOps); membership is checked by the route. */
   bots: {
     list(roomId: string): Promise<BotsResult>;
     mine(): Promise<MyBotsResult>;
-    install(roomId: string, body: InstallBotBody): Promise<InstalledBot | BotFail>;
+    install(
+      roomId: string,
+      body: InstallBotBody,
+    ): Promise<InstalledBot | BotFail>;
+    /** The signed `installed` event to the bot, after an install (best effort). */
+    announce(
+      roomId: string,
+      botId: string,
+    ): Promise<{ ok: boolean; why?: string }>;
     uninstall(roomId: string, botId: string): Promise<OkResult | BotFail>;
     rotateToken(roomId: string, botId: string): Promise<InstalledBot | BotFail>;
-    rotateSecret(roomId: string, botId: string): Promise<InstalledBot | BotFail>;
+    rotateSecret(
+      roomId: string,
+      botId: string,
+    ): Promise<InstalledBot | BotFail>;
     resume(roomId: string, botId: string): Promise<Bot | BotFail>;
-    setAvatar(roomId: string, botId: string, img: { type: string; body: ArrayBuffer } | null): Promise<Bot | BotFail>;
+    setAvatar(
+      roomId: string,
+      botId: string,
+      img: { type: string; body: ArrayBuffer } | null,
+    ): Promise<Bot | BotFail>;
     test(roomId: string, botId: string): Promise<BotTestResult | BotFail>;
   };
   /** The room's MCP connections as this person sees them (src/mcpconn.ts connOps); membership is checked by the route. */
@@ -630,7 +672,9 @@ const beaconBody = <S extends z.ZodMiniType>(schema: S, max: number) =>
       }
     }
     const r = schema.safeParse(raw);
-    return r.success ? (r.data as z.output<S>) : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    return r.success
+      ? (r.data as z.output<S>)
+      : c.json({ error: "bad request" } satisfies ErrorBody, 400);
   });
 const sendReport = beaconBody(SendReportBody, 64 * 1024);
 const rumReport = beaconBody(RumReportBody, RUM_BODY_MAX);
@@ -974,7 +1018,8 @@ export const api = roomPosts
   })
   // The star on a room (yours only): a favorite room is pinned on top of your desktop sidebar (Favoritos).
   .post("/api/books/:id/favorite", body(FavoriteBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const { favorite } = c.req.valid("json");
     const email = c.get("email");
@@ -1120,9 +1165,7 @@ export const accountApi = api
       {
         books: zm
           .array(ArchivedRoom)
-          .parse(
-            rows.map((r) => ({ ...r, dm: !!r.dm, group: !!r.group })),
-          ),
+          .parse(rows.map((r) => ({ ...r, dm: !!r.dm, group: !!r.group }))),
       } satisfies ArchivedResult,
       200,
     );
@@ -1212,10 +1255,7 @@ export const accountApi = api
   )
   .get("/api/me/logins", async (c) => {
     const svc = c.get("svc");
-    const rows = await svc.sqlAll(
-      LOGINS_SQL,
-      c.get("email"),
-    );
+    const rows = await svc.sqlAll(LOGINS_SQL, c.get("email"));
     return c.json(
       LoginsResult.parse({ logins: rows }) satisfies LoginsResult,
       200,
@@ -2007,13 +2047,14 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
   // when one room stops; another room can still have a fresh agent_listeners row, which must keep its own room label.
   const listenRoom = `CASE WHEN ag.listen_room IS NULL AND coalesce(ag.listening_at, 0) > ?2 THEN NULL
     WHEN ${roomListenAt("ag", "?1")} > ?2 THEN ?1 ELSE ag.listen_room END`;
-  const [rows, machines, mine, sbx, own, removing, roster, gone] = await Promise.all([
-    // The sessions connected to this room: listening to it (or to all their rooms), or that read/posted here in the
-    // last hour. Yours also when they were here in the last 14 days: a Claude of yours that stopped (or now listens in
-    // another room) shows as "seen …", not as "no agent here yet" with the setup. Not every Claude of yours listening
-    // anywhere: with herdr that's one per room, and every room listed all of them (Gui #3100, 17 rows).
-    svc.sqlAll(
-      `SELECT ag.id, ag.client, ag.machine_id, ra_d.agent_id, ag.role, ra_d.name, ag.email, coalesce(ag.model, ag.client) AS who, ag.repo, ag.seen_at, ${roomListenAt("ag", "?1")} AS listening_at,
+  const [rows, machines, mine, sbx, own, removing, roster, gone] =
+    await Promise.all([
+      // The sessions connected to this room: listening to it (or to all their rooms), or that read/posted here in the
+      // last hour. Yours also when they were here in the last 14 days: a Claude of yours that stopped (or now listens in
+      // another room) shows as "seen …", not as "no agent here yet" with the setup. Not every Claude of yours listening
+      // anywhere: with herdr that's one per room, and every room listed all of them (Gui #3100, 17 rows).
+      svc.sqlAll(
+        `SELECT ag.id, ag.client, ag.machine_id, ra_d.agent_id, ag.role, ra_d.name, ag.email, coalesce(ag.model, ag.client) AS who, ag.repo, ag.seen_at, ${roomListenAt("ag", "?1")} AS listening_at,
          ${listenRoom} AS listen_room, ag.ctx_tokens, ag.ctx_window, ag.ctx_at, ag.ctx_limits, r.seen_at AS here_at, lb.title AS listen_title, ${seatOn("?1")} AS delivers
        FROM agents ag JOIN members m ON m.email = ag.email AND m.book_id = ?1
        LEFT JOIN agent_reads r ON r.agent = ag.id AND r.book_id = ?1
@@ -2022,77 +2063,77 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
        WHERE substr(ag.id, 1, 2) != 'n_' AND ((${roomListenAt("ag", "?1")} > ?2) OR r.seen_at > ?3
          OR (ag.email = ?4 AND r.seen_at > ?5))
        ORDER BY ag.seen_at DESC LIMIT 40`,
-      id,
-      now - svc.listenFresh,
-      now - 3600_000,
-      me0,
-      now - 14 * 86400_000,
-    ),
-    // Your computers that ran `deco-chat herdr` in the last 14 days, with their switch here: on when a seat of yours on
-    // that computer is on (src/delivery.ts: a machine's switch is its seats).
-    svc.sqlAll(
-      `SELECT x.id, x.name, x.kind, x.seen_at, x.kinds,
+        id,
+        now - svc.listenFresh,
+        now - 3600_000,
+        me0,
+        now - 14 * 86400_000,
+      ),
+      // Your computers that ran `deco-chat herdr` in the last 14 days, with their switch here: on when a seat of yours on
+      // that computer is on (src/delivery.ts: a machine's switch is its seats).
+      svc.sqlAll(
+        `SELECT x.id, x.name, x.kind, x.seen_at, x.kinds,
          coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = ?1 AND ra.email = ?2 AND ra.machine_id = x.id AND ${LIVE_SEAT("ra")}), 0) AS on_
        FROM machines x JOIN members m ON m.email = x.email AND m.book_id = ?1
        WHERE x.email = ?2 AND x.seen_at > ?3 ORDER BY x.created_at`,
-      id,
-      me0,
-      now - 14 * 86400_000,
-    ),
-    // Your membership (the check) and whether a seat of yours here (not a sandbox's) is on ("Ligar Claude" reads it).
-    svc.sqlAll(
-      `SELECT claude_on FROM (SELECT coalesce((SELECT max(on_) FROM room_agents WHERE book_id = ?1 AND email = ?2 AND coalesce(kind, '') != 'sandbox' AND ${LIVE_SEAT()}), 0) AS claude_on FROM members WHERE book_id = ?1 AND email = ?2)`,
-      id,
-      c.get("email"),
-    ),
-    // Everyone's cloud sandboxes in this room, as last seen by their owner's list (src/sandbox.ts): they cost money.
-    // Its switch: its seat (none = on, src/delivery.ts).
-    svc.sqlAll(
-      `SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id AND ${LIVE_SEAT("ra")}), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? ORDER BY s.created_at`,
-      id,
-    ),
-    // Your agents in this room (src/agentEntity.ts), one row each: the runner's (managed) and the ones a session opened
-    // by hand, its name and switch here, its opening stages, whether a live session runs it (bound), and whether that
-    // agent's own live session listens to this room (agentListens). No other process of the person counts.
-    svc.sqlAll(
-      `SELECT e.id, ra.name, coalesce(e.kind, ra.kind) AS kind, coalesce(e.machine_id, ra.machine_id) AS machine_id, x.name AS machine_name,
+        id,
+        me0,
+        now - 14 * 86400_000,
+      ),
+      // Your membership (the check) and whether a seat of yours here (not a sandbox's) is on ("Ligar Claude" reads it).
+      svc.sqlAll(
+        `SELECT claude_on FROM (SELECT coalesce((SELECT max(on_) FROM room_agents WHERE book_id = ?1 AND email = ?2 AND coalesce(kind, '') != 'sandbox' AND ${LIVE_SEAT()}), 0) AS claude_on FROM members WHERE book_id = ?1 AND email = ?2)`,
+        id,
+        c.get("email"),
+      ),
+      // Everyone's cloud sandboxes in this room, as last seen by their owner's list (src/sandbox.ts): they cost money.
+      // Its switch: its seat (none = on, src/delivery.ts).
+      svc.sqlAll(
+        `SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id AND ${LIVE_SEAT("ra")}), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? ORDER BY s.created_at`,
+        id,
+      ),
+      // Your agents in this room (src/agentEntity.ts), one row each: the runner's (managed) and the ones a session opened
+      // by hand, its name and switch here, its opening stages, whether a live session runs it (bound), and whether that
+      // agent's own live session listens to this room (agentListens). No other process of the person counts.
+      svc.sqlAll(
+        `SELECT e.id, ra.name, coalesce(e.kind, ra.kind) AS kind, coalesce(e.machine_id, ra.machine_id) AS machine_id, x.name AS machine_name,
          x.seen_at, x.runner_v, x.usage, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, e.conn_id,
          (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound, ${agentListens("e", "?1", "?3")} AS listening, ${agentWorking("e", "?3")} AS working,
          e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason
        FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id
        LEFT JOIN machines x ON x.id = coalesce(e.machine_id, ra.machine_id)
        WHERE ra.book_id = ?1 AND ra.email = ?2 AND coalesce(ra.kind, '') != 'sandbox' AND ${LIVE_SEAT("ra")} ORDER BY ra.name`,
-      id,
-      me0,
-      now - svc.listenFresh,
-    ),
-    // Your runner agents removed here in the last minute that their runner has not reported killed yet
-    // (src/desiredState.ts killFor): the app keeps their row as "encerrando…" until it does. One whose kill failed (even
-    // SIGKILL left a pid) stays for KILL_RETRY with its runner's reason.
-    svc.sqlAll(
-      `SELECT e.id, coalesce((SELECT ra.name FROM room_agents ra WHERE ra.agent_id = e.id), e.name) AS name, e.kind, e.machine_id, x.name AS machine_name, x.seen_at, x.runner_v, e.ended_at, e.end_reason, e.end_error
+        id,
+        me0,
+        now - svc.listenFresh,
+      ),
+      // Your runner agents removed here in the last minute that their runner has not reported killed yet
+      // (src/desiredState.ts killFor): the app keeps their row as "encerrando…" until it does. One whose kill failed (even
+      // SIGKILL left a pid) stays for KILL_RETRY with its runner's reason.
+      svc.sqlAll(
+        `SELECT e.id, coalesce((SELECT ra.name FROM room_agents ra WHERE ra.agent_id = e.id), e.name) AS name, e.kind, e.machine_id, x.name AS machine_name, x.seen_at, x.runner_v, e.ended_at, e.end_reason, e.end_error
        FROM agents e LEFT JOIN machines x ON x.id = e.machine_id
        WHERE e.email = ?2 AND e.book_id = ?1 AND ${killing("e.", 3)}
        ORDER BY name LIMIT 20`,
-      id,
-      me0,
-      now - 60_000,
-      now - KILL_RETRY,
-    ),
-    // Every agent of the room, of every member (its @name for its person here): the app shows only these (an ack, a
-    // "visto" face). A removed agent has no room row any more, so its old acks do not show "working" forever.
-    svc.sqlAll(
-      `SELECT ra.email, ra.name, ra.agent_id, ra.kind FROM room_agents ra JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")}`,
-      id,
-    ),
-    // The room's other agents by id, removed or of a past member (roster_removed): only so their old messages and acks
-    // show their name by id. The newest row of each id first.
-    svc.sqlAll(
-      `SELECT ra.email, ra.name, ra.agent_id, ra.kind FROM room_agents ra WHERE ra.book_id = ?1 AND ra.agent_id IS NOT NULL /* removed seats too: names of old rows */
+        id,
+        me0,
+        now - 60_000,
+        now - KILL_RETRY,
+      ),
+      // Every agent of the room, of every member (its @name for its person here): the app shows only these (an ack, a
+      // "visto" face). A removed agent has no room row any more, so its old acks do not show "working" forever.
+      svc.sqlAll(
+        `SELECT ra.email, ra.name, ra.agent_id, ra.kind FROM room_agents ra JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")}`,
+        id,
+      ),
+      // The room's other agents by id, removed or of a past member (roster_removed): only so their old messages and acks
+      // show their name by id. The newest row of each id first.
+      svc.sqlAll(
+        `SELECT ra.email, ra.name, ra.agent_id, ra.kind FROM room_agents ra WHERE ra.book_id = ?1 AND ra.agent_id IS NOT NULL /* removed seats too: names of old rows */
          ORDER BY ra.removed_at IS NULL DESC, ra.removed_at DESC LIMIT 500`,
-      id,
-    ),
-  ]);
+        id,
+      ),
+    ]);
   const me = zm
     .object({ claude_on: zm.optional(zm.unknown()) })
     .safeParse(mine[0]);
@@ -2316,9 +2357,13 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
   // Every @name you call here, with one rule for on and listening: the app's list, footer, count and @ read only this.
   out.callable = callableRows(out, me0);
   out.roster = rosterOf(roster, out.sandboxes);
-  const live = new Set(out.roster.flatMap((r) => (r.agent_id ? [r.agent_id] : [])));
+  const live = new Set(
+    out.roster.flatMap((r) => (r.agent_id ? [r.agent_id] : [])),
+  );
   out.roster_removed = rosterOf(
-    gone.filter((r) => !live.has(String((r as { agent_id?: unknown }).agent_id))),
+    gone.filter(
+      (r) => !live.has(String((r as { agent_id?: unknown }).agent_id)),
+    ),
     [],
     true,
   );
@@ -2512,16 +2557,23 @@ export const connectionsApi = sandboxApi
 async function readImage(
   req: Request,
   svc: { allowUpload(): Promise<boolean> },
-): Promise<{ type: string; body: ArrayBuffer } | { error: string; status: 413 | 429 }> {
-  const type = (req.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+): Promise<
+  { type: string; body: ArrayBuffer } | { error: string; status: 413 | 429 }
+> {
+  const type = (req.headers.get("content-type") ?? "")
+    .split(";")[0]!
+    .trim()
+    .toLowerCase();
   let body: ArrayBuffer;
   try {
     body = await requestBytes(req, 256_000);
   } catch (error) {
-    if (error instanceof RequestBytesError) return { error: "Image empty or over 256 KB.", status: 413 };
+    if (error instanceof RequestBytesError)
+      return { error: "Image empty or over 256 KB.", status: 413 };
     throw error;
   }
-  if (!(await svc.allowUpload())) return { error: "Too many uploads. Wait a minute.", status: 429 };
+  if (!(await svc.allowUpload()))
+    return { error: "Too many uploads. Wait a minute.", status: 429 };
   return { type, body };
 }
 // A thread's incoming webhooks: any member lists, makes, renames, sets the notify level and the allowed mentions of,
@@ -2534,52 +2586,103 @@ export const hooksApi = connectionsApi
     const svc = c.get("svc"),
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    return c.json(HooksResult.parse(await svc.hooks.list(id, c.req.param("thread"))), 200, noStore);
+    return c.json(
+      HooksResult.parse(await svc.hooks.list(id, c.req.param("thread"))),
+      200,
+      noStore,
+    );
   })
-  .post("/api/books/:id/threads/:thread/hooks", body(CreateHookBody), async (c) => {
-    const svc = c.get("svc"),
-      id = c.req.param("id");
-    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const r = await svc.hooks.create(id, c.req.param("thread"), c.req.valid("json").name);
-    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200, noStore);
-  })
+  .post(
+    "/api/books/:id/threads/:thread/hooks",
+    body(CreateHookBody),
+    async (c) => {
+      const svc = c.get("svc"),
+        id = c.req.param("id");
+      if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+      const r = await svc.hooks.create(
+        id,
+        c.req.param("thread"),
+        c.req.valid("json").name,
+      );
+      return "status" in r
+        ? c.json(hookFail(r), r.status)
+        : c.json(r satisfies Hook, 200, noStore);
+    },
+  )
   .post("/api/books/:id/threads/:thread/hooks/:hookId/rotate", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const r = await svc.hooks.rotate(id, c.req.param("thread"), c.req.param("hookId"));
-    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200, noStore);
+    const r = await svc.hooks.rotate(
+      id,
+      c.req.param("thread"),
+      c.req.param("hookId"),
+    );
+    return "status" in r
+      ? c.json(hookFail(r), r.status)
+      : c.json(r satisfies Hook, 200, noStore);
   })
-  .patch("/api/books/:id/threads/:thread/hooks/:hookId", body(PatchHookBody), async (c) => {
-    const svc = c.get("svc"),
-      id = c.req.param("id");
-    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const r = await svc.hooks.update(id, c.req.param("thread"), c.req.param("hookId"), c.req.valid("json"));
-    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200, noStore);
-  })
+  .patch(
+    "/api/books/:id/threads/:thread/hooks/:hookId",
+    body(PatchHookBody),
+    async (c) => {
+      const svc = c.get("svc"),
+        id = c.req.param("id");
+      if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+      const r = await svc.hooks.update(
+        id,
+        c.req.param("thread"),
+        c.req.param("hookId"),
+        c.req.valid("json"),
+      );
+      return "status" in r
+        ? c.json(hookFail(r), r.status)
+        : c.json(r satisfies Hook, 200, noStore);
+    },
+  )
   // The bot's picture: raw bytes, content-type png, jpeg or webp (like /api/me/avatar); DELETE clears it.
   .put("/api/books/:id/threads/:thread/hooks/:hookId/avatar", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
-    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const img = await readImage(c.req.raw, svc);
-    if ("error" in img) return c.json({ error: img.error } satisfies ErrorBody, img.status);
-    const r = await svc.hooks.setAvatar(id, c.req.param("thread"), c.req.param("hookId"), img);
-    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200, noStore);
+    if ("error" in img)
+      return c.json({ error: img.error } satisfies ErrorBody, img.status);
+    const r = await svc.hooks.setAvatar(
+      id,
+      c.req.param("thread"),
+      c.req.param("hookId"),
+      img,
+    );
+    return "status" in r
+      ? c.json(hookFail(r), r.status)
+      : c.json(r satisfies Hook, 200, noStore);
   })
   .delete("/api/books/:id/threads/:thread/hooks/:hookId/avatar", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const r = await svc.hooks.setAvatar(id, c.req.param("thread"), c.req.param("hookId"), null);
-    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200, noStore);
+    const r = await svc.hooks.setAvatar(
+      id,
+      c.req.param("thread"),
+      c.req.param("hookId"),
+      null,
+    );
+    return "status" in r
+      ? c.json(hookFail(r), r.status)
+      : c.json(r satisfies Hook, 200, noStore);
   })
   .delete("/api/books/:id/threads/:thread/hooks/:hookId", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const r = await svc.hooks.revoke(id, c.req.param("thread"), c.req.param("hookId"));
+    const r = await svc.hooks.revoke(
+      id,
+      c.req.param("thread"),
+      c.req.param("hookId"),
+    );
     return "status" in r ? c.json(hookFail(r), r.status) : c.json(ok, 200);
   });
 
@@ -2596,15 +2699,22 @@ export const botsApi = hooksApi
   .post("/api/books/:id/bots", body(InstallBotBody), async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
-    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.bots.install(id, c.req.valid("json"));
-    return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies InstalledBot, 200, noStore);
+    if ("error" in r) return c.json(botFail(r), r.status);
+    // The bot hears it was put here (to say hello), after the answer: a slow or failing bot never delays the install.
+    c.executionCtx.waitUntil(
+      svc.bots.announce(id, r.id).catch(() => undefined),
+    );
+    return c.json(r satisfies InstalledBot, 200, noStore);
   })
   .delete("/api/books/:id/bots/:botId", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
-    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.bots.uninstall(id, c.req.param("botId"));
     return "error" in r ? c.json(botFail(r), r.status) : c.json(ok, 200);
@@ -2613,59 +2723,80 @@ export const botsApi = hooksApi
   .put("/api/books/:id/bots/:botId/avatar", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
-    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const img = await readImage(c.req.raw, svc);
-    if ("error" in img) return c.json({ error: img.error } satisfies ErrorBody, img.status);
+    if ("error" in img)
+      return c.json({ error: img.error } satisfies ErrorBody, img.status);
     const r = await svc.bots.setAvatar(id, c.req.param("botId"), img);
-    return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies Bot, 200, noStore);
+    return "error" in r
+      ? c.json(botFail(r), r.status)
+      : c.json(r satisfies Bot, 200, noStore);
   })
   .delete("/api/books/:id/bots/:botId/avatar", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
-    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.bots.setAvatar(id, c.req.param("botId"), null);
-    return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies Bot, 200, noStore);
+    return "error" in r
+      ? c.json(botFail(r), r.status)
+      : c.json(r satisfies Bot, 200, noStore);
   })
   // Rotations show the new token or secret once (noStore); resume and test only act on a bot you can already list.
   .post("/api/books/:id/bots/:botId/rotate-token", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
-    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.bots.rotateToken(id, c.req.param("botId"));
-    return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies InstalledBot, 200, noStore);
+    return "error" in r
+      ? c.json(botFail(r), r.status)
+      : c.json(r satisfies InstalledBot, 200, noStore);
   })
   .post("/api/books/:id/bots/:botId/rotate-secret", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
-    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.bots.rotateSecret(id, c.req.param("botId"));
-    return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies InstalledBot, 200, noStore);
+    return "error" in r
+      ? c.json(botFail(r), r.status)
+      : c.json(r satisfies InstalledBot, 200, noStore);
   })
   .post("/api/books/:id/bots/:botId/resume", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
-    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.bots.resume(id, c.req.param("botId"));
-    return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies Bot, 200, noStore);
+    return "error" in r
+      ? c.json(botFail(r), r.status)
+      : c.json(r satisfies Bot, 200, noStore);
   })
   .post("/api/books/:id/bots/:botId/test", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
-    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.bots.test(id, c.req.param("botId"));
-    return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies BotTestResult, 200, noStore);
+    return "error" in r
+      ? c.json(botFail(r), r.status)
+      : c.json(r satisfies BotTestResult, 200, noStore);
   });
 
 // GET /api/me (POST /api/me sets your name).
 export const meApi = botsApi
   // The bots you can add to another room (the picker of "Adicionar bot existente"): see botOps.mine.
-  .get("/api/me/bots", async (c) => c.json(MyBotsResult.parse(await c.get("svc").bots.mine()), 200, noStore))
+  .get("/api/me/bots", async (c) =>
+    c.json(MyBotsResult.parse(await c.get("svc").bots.mine()), 200, noStore),
+  )
   .get("/api/me", async (c) =>
     c.json((await c.get("svc").me()) satisfies MeResult, 200),
   )
@@ -2941,7 +3072,7 @@ export const authApi = new Hono<AuthCtx>()
         q = c.req.valid("query");
       const error = q.error === "studio" ? q.error : null;
       const step =
-        error && LOGIN_STEPS.find((known) => known === q.step) || null;
+        (error && LOGIN_STEPS.find((known) => known === q.step)) || null;
       return c.json(
         { next: auth.safeNext(q.next), error, step } satisfies LoginContext,
         200,

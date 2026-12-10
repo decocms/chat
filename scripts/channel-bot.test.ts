@@ -249,6 +249,12 @@ test("the management API: a member lists, installs and uninstalls; a non-member 
           headers: { "content-type": "application/json" },
           body: body ? JSON.stringify(body) : undefined,
         }),
+        {},
+        // The install route says `installed` to the bot after answering (waitUntil).
+        {
+          waitUntil: (p: Promise<unknown>) => void p.catch(() => {}),
+          passThroughOnException() {},
+        } as never,
       );
   };
   const outsider = as(false);
