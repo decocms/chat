@@ -25,6 +25,7 @@ import {
   type BotFail,
   type BotTestResult,
   type InstalledBot,
+  type MyBotsResult,
 } from "../shared/schemas";
 import { removeAgent, type AdminDb } from "./agentAdmin";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
@@ -143,6 +144,47 @@ export function botOps(env: Env, email: string) {
         if (id && r) bots.push(out(room, s, r, id));
       }
       return { bots };
+    },
+    /** The bots you can add to another room: live seats in rooms where you are a member (not archived by you, never a
+     *  DM), grouped by bot. Only what the seat shows (name, picture, per-room title and state): the url, the secret and
+     *  the token never leave the record. */
+    async mine(): Promise<MyBotsResult> {
+      const { results } = await env.DB.prepare(
+        `SELECT ra.book_id, ra.name, ra.email, ra.on_, b.title ${LIVE.replace("room_agents ra", "room_agents ra JOIN members m ON m.book_id = ra.book_id JOIN books b ON b.id = ra.book_id")} AND m.email = ? AND m.archived_at IS NULL AND b.dm IS NULL ORDER BY ra.name, b.title`,
+      )
+        .bind(email)
+        .all<{
+          book_id: string;
+          name: string;
+          email: string;
+          on_: number;
+          title: string;
+        }>();
+      const byId = new Map<string, MyBotsResult["bots"][number]>();
+      for (const r of results) {
+        const id = /^bot-([0-9a-f]{16})@/.exec(r.email)?.[1];
+        if (!id) continue;
+        let b = byId.get(id);
+        if (!b) {
+          const rec = await getBot(env, id);
+          if (!rec) continue;
+          b = {
+            id,
+            name: r.name,
+            avatar_url: rec.avatar
+              ? botAvatarUrl(r.book_id, id, rec.avatar)
+              : null,
+            rooms: [],
+          };
+          byId.set(id, b);
+        }
+        b.rooms.push({
+          room: r.book_id,
+          title: r.title,
+          status: r.on_ === 1 ? "active" : "paused",
+        });
+      }
+      return { bots: [...byId.values()] };
     },
     async install(
       room: string,

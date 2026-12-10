@@ -300,6 +300,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     },
     bots: {
       list: async () => ({ bots: [] }),
+      mine: async () => ({ bots: [] }),
       install: async () => ({ error: "bot not found", status: 404 }),
       uninstall: async () => ({ error: "bot not found", status: 404 }),
       rotateToken: async () => ({ error: "bot not found", status: 404 }),

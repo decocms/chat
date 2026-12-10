@@ -13,7 +13,10 @@ import {
 } from "./channel-bot-fixture";
 const { botAvatar, botKey, checkBotUrl, getBot } =
   await import("../src/channelBot");
-const { botsApi } = await import("../src/api");
+const { botsApi, meApi } = await import("../src/api");
+const { botOps } = await import("../src/channelBot");
+const botOpsFor = (f: ReturnType<typeof fixture>) =>
+  botOps(f.env as never, person);
 const { channelBotId } = await import("../shared/channelBot");
 
 test("install: a bot seat with a synthetic email, kind channel, no machine, on; the token is shown once and only its hash is kept", async () => {
@@ -673,4 +676,56 @@ test("install race: an uninstall of the last seat between the proof and the seat
   expect(seats(f).filter((s) => s.book_id === other && !s.removed_at)).toEqual(
     [],
   );
+});
+
+test("GET /api/me/bots: bots with a live seat in my non-archived rooms, grouped, with no url, secret or token; not other people's rooms, DMs or removed seats", async () => {
+  const f = fixture();
+  const b = await install(f); // room
+  await f.ops.install(other, { name: "Slack", bot_id: b.id, token: b.token });
+  const alien = "aaaaaa";
+  const dm = "dm0123456789abcdef0123";
+  f.d1.exec(
+    `INSERT INTO books (id, title, dm) VALUES ('${room}', 'Alpha', NULL), ('${other}', 'Beta', NULL), ('${alien}', 'Alien', NULL), ('${dm}', 'pair', 'x');
+     INSERT INTO members (book_id, email) VALUES ('${room}', '${person}'), ('${other}', '${person}'), ('${dm}', '${person}');`,
+  );
+  // the same bot seated in a room I am not in, and in a DM: neither is listed
+  await f.ops.install(alien, { name: "Slack", bot_id: b.id, token: b.token });
+  await botOpsFor(f).install(dm, { name: "x", bot_id: b.id, token: b.token });
+  const res = await f.ops.mine();
+  expect(res.bots).toHaveLength(1);
+  expect(res.bots[0]).toMatchObject({ id: b.id, avatar_url: null });
+  expect(res.bots[0]!.rooms).toEqual([
+    { room, title: "Alpha", status: "active" },
+    { room: other, title: "Beta", status: "active" },
+  ]);
+  const text = JSON.stringify(res);
+  for (const leak of [
+    "hooks.example.com",
+    b.token!,
+    b.signing_secret!,
+    "hash",
+    "sig_",
+  ])
+    expect(text).not.toContain(leak);
+  // archived by me: gone from the list; removed seat: gone too
+  f.d1.exec(`UPDATE members SET archived_at = 1 WHERE book_id = '${other}'`);
+  expect((await f.ops.mine()).bots[0]!.rooms.map((r) => r.room)).toEqual([
+    room,
+  ]);
+  await f.ops.uninstall(room, b.id);
+  expect((await f.ops.mine()).bots).toEqual([]);
+});
+
+test("GET /api/me/bots over the route", async () => {
+  const f = fixture();
+  const app = new Hono();
+  app.use("*", async (c, next) => {
+    c.set("svc" as never, { bots: f.ops } as never);
+    await next();
+  });
+  app.route("/", meApi as never);
+  const res = await app.fetch(new Request("https://chat.test/api/me/bots"));
+  expect(res.status).toBe(200);
+  expect(res.headers.get("cache-control")).toBe("private, no-store");
+  expect(await res.json()).toEqual({ bots: [] });
 });
