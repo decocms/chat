@@ -108,6 +108,16 @@ export async function canDm(db: D1Database, a: string, b: string) {
     .first());
 }
 
+/** A group conversation's people (src/rooms.ts openGroup), split by the DM rule: whom you can DM without asking goes
+ *  in at once, as a DM opens at once; anyone else gets a room invite that waits for their yes. */
+export async function splitGroup(db: D1Database, me: string, people: readonly string[]) {
+  const can = await Promise.all(people.map((who) => canDm(db, me, who)));
+  return {
+    members: people.filter((_, i) => can[i]),
+    invite: people.filter((_, i) => !can[i]),
+  };
+}
+
 /** Makes (or reopens) your DM with `peer` and returns its id; null when you can't DM them without asking. */
 export async function openDmWith(
   env: Pick<Env, "SESSION_SECRET" | "DB">,

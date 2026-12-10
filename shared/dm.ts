@@ -61,3 +61,25 @@ export function corporateDomain(email: string): string | null {
     return null;
   return domain;
 }
+
+/** The most people a group conversation from "Nova mensagem" can start with, you not counted. */
+export const GROUP_MAX = 20;
+
+/** A group conversation's people: lower case, each once, without you, at most GROUP_MAX. */
+export function groupPeople(me: string, emails: readonly string[]) {
+  const self = me.toLowerCase();
+  return [...new Set(emails.map((email) => email.trim().toLowerCase()))]
+    .filter((email) => email && email !== self)
+    .slice(0, GROUP_MAX);
+}
+
+/** A group conversation's first title: everyone's first name, you first ("Ana, Bruno e Caio"). The room can be renamed. */
+export function groupTitle(firstNames: readonly string[], en: boolean) {
+  const names = firstNames.filter(Boolean);
+  if (names.length < 2) return names[0] ?? "";
+  const and = en ? " and " : " e ";
+  const shown = names.slice(0, 4);
+  const more = names.length - shown.length;
+  if (more > 0) return `${shown.join(", ")}${and}+${more}`.slice(0, 120);
+  return `${shown.slice(0, -1).join(", ")}${and}${shown.at(-1)}`.slice(0, 120);
+}

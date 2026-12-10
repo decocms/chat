@@ -296,7 +296,12 @@ import {
 import { decideMessage, type Routed } from "./router";
 import { recentLine } from "./router-jev";
 import { untrusted, withQuote } from "./replyQuote";
-import { type VibePost, VIBE_POSTS, vibeMayPost } from "./vibePosts";
+import {
+  type VibePost,
+  VIBE_POSTS,
+  VIBE_REMINDERS,
+  vibeMayPost,
+} from "./vibePosts";
 import { agentNamesById, linkAgents, roomSeats, seatIdsOf } from "./roomAgents";
 /** Agent → role wakes per owner per hour in a room (Book.roleWake): a planner and an executor of one person can't loop forever. */
 const ROLE_AGENT_CAP = 30;
@@ -307,7 +312,9 @@ const costOf = (usage: unknown) =>
 export type FileMeta = Attachment;
 // kind: null = a human in the app, "agent" = that person's connected agent (MCP). author "ai" is @vibe.
 type Msg = Message;
-const SEED_GOAL = "o que este épico entrega e por quê";
+const SEED_GOAL = "o que esta thread entrega e por quê";
+// Docs seeded before Threads replaced Epics (Dec 2026) still hold this goal.
+const OLD_SEED_GOAL = "o que este épico entrega e por quê";
 /** The room doc's grade row, and what Jev checks in it: [answer id, note when the answer is no, question]. */
 const DOC_GRADE = "_doc";
 const DOC_CHECKS: [string, string, string, string][] = [
@@ -501,8 +508,9 @@ export function coalesce(box: PersonEvent[], event: PersonEvent) {
 export class Book extends DurableObject<Env> {
   sql: SqlStorage;
   receiptsT: ReturnType<typeof setTimeout> | 0 = 0; // a coalesced receipts push is pending (receipt())
-  /** Can @vibe post in this room (src/vibePosts.ts)? The code's switch; a test sets it on one Book. */
+  /** Independent automatic post and user reminder switches (src/vibePosts.ts). Tests can set them on one Book. */
   vibePosts: boolean = VIBE_POSTS;
+  vibeReminders: boolean = VIBE_REMINDERS;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -1717,9 +1725,8 @@ export class Book extends DurableObject<Env> {
     return true;
   }
   async fireReminders() {
-    // @vibe's posts are off (src/vibePosts.ts): no reminder runs, and no alarm is set for one. The rows stay as they
-    // are; the next run after the switch is on again skips what it missed (REMINDER_LATE_MS).
-    if (!vibeMayPost("reminder", this.vibePosts)) return;
+    // A paused reminder sweep leaves the rows as they are. When it resumes, skip missed runs (REMINDER_LATE_MS).
+    if (!vibeMayPost("reminder", this.vibePosts, this.vibeReminders)) return;
     const now = Date.now();
     const due = this.reminders().filter(
       (r) => r.enabled && r.next_at && r.next_at <= now && r.cron,
@@ -2046,7 +2053,7 @@ export class Book extends DurableObject<Env> {
     text: string,
     extra: Parameters<Book["addMessage"]>[3] = {},
   ): Msg | null {
-    if (!vibeMayPost(kind, this.vibePosts)) return null;
+    if (!vibeMayPost(kind, this.vibePosts, this.vibeReminders)) return null;
     return this.addMessage(thread, "ai", text, extra);
   }
   /** The other writer with author "ai": a line of the call itself (the recording's summary, the recorder's notices, a
@@ -3280,6 +3287,8 @@ export class Book extends DurableObject<Env> {
     body: string,
     msgId: number,
     thread: string,
+    /** From pingUnread: the conversation is unread for them now, so the app draws its red number with the chime. */
+    unread = false,
   ) {
     const bookId = this.get("book_id");
     if (!bookId) return;
@@ -3297,6 +3306,7 @@ export class Book extends DurableObject<Env> {
         book: bookId,
         thread: thread || "main",
         msg: msgId,
+        ...(unread ? { unread: 1 as const } : {}),
       }),
     );
     // Each channel is a no-op without its secret: web push needs the VAPID keys, the Android app FCM_SERVICE_ACCOUNT.
@@ -3743,6 +3753,11 @@ export class Book extends DurableObject<Env> {
     // The D1 index keeps the newest id so the agent inbox is one query, not one DO call per room, and which kind
     // spoke last (people vs agents/@vibe) for the switcher's dots. People here now have seen it.
     const byPerson = !extra.kind && author !== "ai";
+    // News to the agent's own person (books.last_news_id): its done post, or its reply to a message they typed. Your
+    // own DM ("Você") comes up on the rail's unread DMs only for these, not for every routine line of your agents.
+    const news =
+      extra.kind === "agent" &&
+      (extra.tag === "done" || (replied?.author === author && !replied.kind));
     // A message for one person (a reminder) is not the room's last line for everyone else.
     const last = extra.forWho
       ? undefined
@@ -3759,6 +3774,7 @@ export class Book extends DurableObject<Env> {
           lastId: id,
           human: byPerson ? id : undefined,
           agent: byPerson ? undefined : id,
+          news: news ? id : undefined,
           last,
           msg: {
             id,
@@ -5313,8 +5329,10 @@ export class Book extends DurableObject<Env> {
         card: string | null;
         deleted: number | null;
         private_to: string | null;
+        thread: string;
+        tag: string | null;
       }>(
-        `SELECT author, kind, text, files, card, deleted, private_to FROM messages WHERE id = ?`,
+        `SELECT author, kind, text, files, card, deleted, private_to, thread, tag FROM messages WHERE id = ?`,
         id,
       )
       .toArray()[0];
@@ -5370,8 +5388,12 @@ export class Book extends DurableObject<Env> {
     }
     if (!author)
       return { ok: false, error: "only its author can edit a message" };
-    // The whole text linked again (PR 2), a person's edit or an agent's: no diff against the old one.
-    text = await this.linkText(clipText(text.trim(), MESSAGE_TEXT_LIMIT));
+    // The whole text linked again (PR 2), a person's edit or an agent's: no diff against the old one. With its author,
+    // as a new message is linked (addMessage), so the author's own short `@<agent>` links the same way.
+    text = await this.linkText(
+      clipText(text.trim(), MESSAGE_TEXT_LIMIT),
+      row.author,
+    );
     if (!text)
       return { ok: false, error: "empty message: to remove it, delete it" };
     const secret = findSecret(text);
@@ -5388,8 +5410,12 @@ export class Book extends DurableObject<Env> {
       by.agent ? `${by.email}#agent` : by.email,
       now,
     );
+    // Who the text mentioned before the edit, read before it changes (Cecilia: an edit notifies only who it adds).
+    const before = row.private_to
+      ? null
+      : await this.refsOf(row.text ?? "", row.author).catch(() => null); // raw-text: stored: refs index the stored text
     // The edited text carries its mentions as links (linkText above), so its old refs go (PR 3): they pointed at the
-    // old text. Its mentions are not re-woken (the plan's risk note).
+    // old text.
     this.sql.exec(
       `UPDATE messages SET text = ?, edited = ?, refs = NULL WHERE id = ?`,
       text,
@@ -5398,7 +5424,89 @@ export class Book extends DurableObject<Env> {
     );
     this.broadcastAbout(id, { t: "msgEdit", id, text, edited: now });
     this.ctx.waitUntil(this.relast(id));
+    if (before)
+      this.ctx.waitUntil(
+        this.editMentions(id, row, text, before).catch((e) =>
+          console.error("edit mentions", String(e)),
+        ),
+      );
     return { ok: true };
+  }
+  /** The people an edit adds as mentions (not the ones the text already had, nor its author) get what a new message's
+   *  mention gives them (Cecilia, thread 9e8ac7f6): the conversation unread for them with a push, also when they had
+   *  read past the message (`action`), and the mention mail (sent only if they have not read it by then). */
+  private async editMentions(
+    id: number,
+    row: {
+      author: string;
+      kind: string | null;
+      tag: string | null;
+      thread: string;
+    },
+    text: string,
+    before: MessageRefs,
+  ) {
+    const after = await this.refsOf(text, row.author);
+    const members = await this.members();
+    const had = new Set(before.people.map((p) => p.email));
+    if (before.room) for (const e of members) had.add(e);
+    const added = [
+      ...new Set([
+        ...after.people.map((p) => p.email),
+        // @room added by a person's edit: everyone who was not mentioned yet.
+        ...(after.room && !row.kind && row.author !== "ai" ? members : []),
+      ]),
+    ].filter(
+      (e) =>
+        !had.has(e) &&
+        members.includes(e) &&
+        !(e === row.author && !row.kind),
+    );
+    if (!added.length) return;
+    const delay = this.env.DEV_EMAIL ? 5_000 : MAIL_DELAY_MS;
+    const ts = Date.now();
+    for (const e of added)
+      this.sql.exec(
+        `INSERT OR IGNORE INTO mail_q (email, msg_id, due) VALUES (?, ?, ?)`,
+        e,
+        id,
+        ts + delay,
+      );
+    await this.wakeAt(ts + delay);
+    const seen = new Set(this.threadViewers(row.thread));
+    const to = added.filter((e) => !seen.has(e));
+    if (!to.length) return;
+    const topic =
+      row.thread === "main"
+        ? ""
+        : (this.sql
+            .exec<{ title: string }>(
+              `SELECT title FROM epics WHERE id = ?`,
+              row.thread,
+            )
+            .toArray()[0]?.title ?? "");
+    const nm = (await this.names())[row.author] || row.author.split("@")[0]!;
+    await this.pingUnread(
+      to,
+      row.thread,
+      id,
+      { topic, author: row.author, text, ts },
+      {
+        action: true,
+        poke: true,
+        push: {
+          title: (en) =>
+            notificationTitle({
+              from: notificationFrom(row),
+              name: nm,
+              room: null,
+              en,
+            }),
+          body: flatText(text).replace(/\s+/g, " "),
+          msg: id,
+        },
+      },
+    );
   }
   /** books.last_* again after message `changed` was edited or deleted (a deleted thread: its newest one), from the
    *  room's newest line the list can show, as addMessage's touch picks it (without this, the list of rooms kept
@@ -5662,6 +5770,8 @@ export class Book extends DurableObject<Env> {
   private outboxTimer: ReturnType<typeof setTimeout> | null = null;
   private outboxReady: Promise<unknown> = Promise.resolve();
   private flaggedMembers: Promise<string[]> | null = null;
+  /** When each person's typing_start event was last tracked (runCommand "typing.start"). */
+  private typingTracked = new Map<string, number>();
   // ---- the data flow's viewers: the room open over HTTP, without a socket (POST /api/rpc room.here) ----
   /** Who has this room open over HTTP, and on which thread, until when (a heartbeat every 30 s keeps it). In the DO's
    *  meta, so a wake from hibernation keeps it. */
@@ -6075,6 +6185,8 @@ export class Book extends DurableObject<Env> {
       lastId?: number;
       human?: number;
       agent?: number;
+      /** An agent line that is news to its own person (books.last_news_id). */
+      news?: number;
       last?: {
         by: string;
         text: string;
@@ -6099,7 +6211,8 @@ export class Book extends DurableObject<Env> {
          last_agent_name = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?12 ELSE last_agent_name END,
          last_agent_agent_id = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?13 ELSE last_agent_agent_id END,
          last_msg_id = max(coalesce(last_msg_id, 0), coalesce(?5, 0)),
-         last_human_id = max(coalesce(last_human_id, 0), coalesce(?6, 0)), last_agent_id = max(coalesce(last_agent_id, 0), coalesce(?7, 0)) WHERE id = ?8`,
+         last_human_id = max(coalesce(last_human_id, 0), coalesce(?6, 0)), last_agent_id = max(coalesce(last_agent_id, 0), coalesce(?7, 0)),
+         last_news_id = CASE WHEN ?14 IS NULL THEN last_news_id ELSE max(coalesce(last_news_id, 0), ?14) END WHERE id = ?8`,
     )
       .bind(
         Date.now(),
@@ -6115,6 +6228,7 @@ export class Book extends DurableObject<Env> {
         fields.last?.agent ? 1 : 0,
         fields.last?.agent ? (fields.last.name ?? null) : null,
         fields.last?.agent ? (fields.last.agentId ?? null) : null,
+        fields.news ?? null,
       )
       .run();
     // A new message brings an archived DM back to both lists (src/dm.ts); the poke below refreshes them.
@@ -6272,8 +6386,8 @@ export class Book extends DurableObject<Env> {
     const push = opts.push;
     if (push)
       this.ctx.waitUntil(
-        this.notify(to, push.title, push.body, push.msg, thread).catch((e) =>
-          console.error("unread push", String(e)),
+        this.notify(to, push.title, push.body, push.msg, thread, true).catch(
+          (e) => console.error("unread push", String(e)),
         ),
       );
     return this.unreadD1(async () => {
@@ -7822,7 +7936,7 @@ export class Book extends DurableObject<Env> {
     if (!this.knownThread(thread))
       return {
         ok: false,
-        error: `unknown thread ${thread}; use "main" or an epic id from read_room`,
+        error: `unknown thread ${thread}; use "main" or a thread id from read_room`,
       };
     const secret = findSecret(
       [text, ...(choices?.options ?? []), card ? cardText(card) : ""].join(
@@ -8595,7 +8709,9 @@ export class Book extends DurableObject<Env> {
         email,
         thread,
         topic,
-        text.split("\n").slice(0, 2).join(" ").slice(0, 300),
+        // The opener and the input of a permission (permission.sh: up to about 530 characters), whole: the user
+        // center's card shows all of the command (AskRow). 300 cut the command of a request with a long description.
+        text.split("\n").slice(0, 2).join(" ").slice(0, 600),
         Date.now(),
         choices,
         via,
@@ -8989,7 +9105,7 @@ export class Book extends DurableObject<Env> {
       return {
         ok: false,
         error:
-          "no such epic in this room (epic_id from start_thread / read_room)",
+          "no such thread in this room (epic_id from start_thread / read_room)",
       };
     const tabs = this.sendToPerson(email, event.data);
     return tabs
@@ -9341,7 +9457,7 @@ export class Book extends DurableObject<Env> {
       return {
         ok: false,
         error:
-          "A DM has no epics. Create it in the room it belongs to (start_thread with that room's room_id; inbox lists the rooms), then say in this DM where it went, with the link.",
+          "A DM has no threads. Create it in the room it belongs to (start_thread with that room's room_id; inbox lists the rooms), then say in this DM where it went, with the link.",
       };
     const t = title.trim().slice(0, 200);
     if (!t) return { ok: false, error: "title is required" };
@@ -9417,7 +9533,7 @@ export class Book extends DurableObject<Env> {
             title: x.title,
             status: x.status,
           })) ?? [],
-        note: "this question was already an answer epic, opened in your human's tabs: write the answer into its doc (update_doc with this epic_id)",
+        note: "this question was already an answer thread, opened in your human's tabs: write the answer into its doc (update_doc with this epic_id)",
       };
     }
     // One thread per message (Gimenes #5068): a message that already has a thread gets that one back, with the new
@@ -9670,7 +9786,7 @@ export class Book extends DurableObject<Env> {
             return {
               ok: false,
               error:
-                "an epic of this room (open or done) already covers this; look at read_room epics and continue that one instead",
+                "a thread of this room (open or done) already covers this; look at read_room epics and continue that one instead",
             };
           const list = [
             ...this.suggestions().filter(
@@ -9706,7 +9822,7 @@ export class Book extends DurableObject<Env> {
           const id = Number(a.message_id);
           const to = s("thread") === "main" ? "main" : epic(s("thread"));
           if (!to)
-            return { ok: false, error: 'thread must be "main" or an epic id' };
+            return { ok: false, error: 'thread must be "main" or a thread id' };
           const from = this.sql
             .exec<{
               thread: string;
@@ -10141,7 +10257,7 @@ export class Book extends DurableObject<Env> {
       this.vibeSay(
         "join_request",
         "main",
-        `${ownerName ? `@${ownerName} ` : ""}${label} ${this.en ? "asked to join this room. Let them in or decline under **People**, in the sidebar." : "pediu pra entrar nesta sala. Libere ou recuse em **Pessoas**, na lateral."}`,
+        `${ownerName ? `@${ownerName} ` : ""}${label} ${this.en ? "asked to join this room. Let them in or decline under **Team**, in the side pane." : "pediu pra entrar nesta sala. Libere ou recuse em **Equipe**, na lateral."}`,
       );
       this.broadcast({ t: "requests", requests: await this.requests() });
       return new Response("ok");
@@ -10647,6 +10763,46 @@ export class Book extends DurableObject<Env> {
         ws.serializeAttachment({ thread });
         return this.readThread(email, thread);
       }
+      case "typing.start":
+      case "typing.end": {
+        // Passed on to the others, never stored (the clients forget a typingStart after 5 s). One indexed read, not
+        // knownThread: it comes every few seconds from each person who types.
+        const thread = String(m.thread);
+        const known =
+          thread === "main" ||
+          (thread === CALL_THREAD && !this.isDm) ||
+          this.sql.exec(`SELECT 1 FROM epics WHERE id = ?`, thread).toArray()
+            .length > 0;
+        if (!known) return;
+        const start = m.t === "typing.start";
+        const event: RoomEvent = {
+          t: start ? "typingStart" : "typingEnd",
+          by: email,
+          thread,
+        };
+        // The room's other sockets (iOS, Android) cost nothing more: a Durable Object's outgoing WebSocket message
+        // has no charge. Each data-flow viewer (the web app, the desktop) costs one Person call per outbox flush, so
+        // only the viewers who can show the line get it: on this thread, not a look (peek), not the sender.
+        this.sendTo(this.sockets(ws), event);
+        const book = this.get("book_id");
+        const viewers = Object.entries(this.httpHere())
+          .filter(([e, v]) => e !== email && !v.peek && v.thread === thread)
+          .map(([e]) => e);
+        if (book && viewers.length)
+          this.pokeFlagged(viewers, { t: "live", book, event });
+        // Rule 9: once an hour per person and room (this DO's life), not one row per keystroke burst.
+        const now = Date.now();
+        if (start && now - (this.typingTracked.get(email) ?? 0) > 3_600_000) {
+          this.typingTracked.set(email, now);
+          this.ctx.waitUntil(
+            track(this.env, "typing_start", {
+              user: email,
+              dims: { book: this.get("book_id") ?? undefined },
+            }),
+          );
+        }
+        return;
+      }
       case "brief.dismiss":
         this.sql.exec(
           `DELETE FROM briefs WHERE id = ? AND email = ?`,
@@ -10949,7 +11105,7 @@ export class Book extends DurableObject<Env> {
               dims: {
                 book: this.get("book_id") ?? "",
                 status: m.status,
-                via: m.via === "menu" ? "menu" : "app",
+                via: m.via ?? "app",
               },
             }),
           );
@@ -11022,8 +11178,8 @@ export class Book extends DurableObject<Env> {
           "main",
           email,
           en
-            ? `I accept this epic suggestion: “${picked.title}”.${picked.why ? ` ${picked.why}` : ""}${tasks}\n\nIt may be stale: check what still makes sense, update it, improve the doc and tasks, and create the epic for me.`
-            : `Aceito esta sugestão de épico: “${picked.title}”.${picked.why ? ` ${picked.why}` : ""}${tasks}\n\nPode estar velha: confere o que ainda faz sentido, atualiza, melhora o doc e as tarefas e cria o épico pra mim.`,
+            ? `I accept this thread suggestion: “${picked.title}”.${picked.why ? ` ${picked.why}` : ""}${tasks}\n\nIt may be stale: check what still makes sense, update it, improve the doc and tasks, and create the thread for me.`
+            : `Aceito esta sugestão de thread: “${picked.title}”.${picked.why ? ` ${picked.why}` : ""}${tasks}\n\nPode estar velha: confere o que ainda faz sentido, atualiza, melhora o doc e as tarefas e cria a thread pra mim.`,
         );
         return this.wakeAt(Date.now() + CLASSIFY_DELAY_MS);
       }
@@ -11163,7 +11319,7 @@ export class Book extends DurableObject<Env> {
       const doc = goal(e.id);
       const q: Record<string, Question> = {};
       // Without a goal written down there is nothing to compare the tasks with.
-      if (doc.length > 80 && !doc.includes(SEED_GOAL))
+      if (doc.length > 80 && !doc.includes(SEED_GOAL) && !doc.includes(OLD_SEED_GOAL))
         q.cobre = {
           type: "noul",
           instructions:

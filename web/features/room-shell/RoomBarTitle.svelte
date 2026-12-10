@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isGroupBook } from "../room-scope/groupBook";
   import { CALL_THREAD } from "../../../shared/call";
   import type { Room } from "../../../shared/room";
   import type { SidebarBridge } from "../../app/sidebar";
@@ -8,6 +9,7 @@
   import MutationStatus from "../room-sidebar/MutationStatus.svelte";
   import { dmPeer } from "../room-scope/model";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
+  import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
   /**
    * The desktop top bar's title: what fills the middle. The room's name is in
    * the sidebar's header, so the bar names only the view: "Sala principal"
@@ -26,7 +28,7 @@
     thread: string;
     owner: RoomMutations;
     vb: SidebarBridge;
-    /** Show "Sala principal" in a room's main thread; the header leaves it out when its search stands there. */
+    /** Show "Sala principal" in a room's main thread; the header leaves it out where the room's actions stand. */
     quietLabel?: boolean;
   } = $props();
   const t = $derived(vb.t);
@@ -36,14 +38,22 @@
   // A DM's own conversation is the person; a room's main thread (or a thread
   // that is gone) is a quiet label, not a second copy of the room's name.
   const person = $derived(!epic && !suggestion ? peer : null);
+  // A group conversation's own conversation is its people, like a DM's person (book.group, from /api/me).
+  const group = $derived(
+    !epic &&
+      !suggestion &&
+      !room.book.dm &&
+      isGroupBook(room.book) &&
+      thread === "main",
+  );
   const title = $derived(
-    person
+    person || group
       ? room.book.title
       : thread === CALL_THREAD
         ? t("Chat da call")
         : (threadTitle(room, thread) ?? t("Sala principal")),
   );
-  const quiet = $derived(!epic && !suggestion && !person);
+  const quiet = $derived(!epic && !suggestion && !person && !group);
   // The face beside the title: the epic's owner, or the DM's person.
   const face = $derived((epic ? epic.owner : person) ?? undefined);
 </script>
@@ -60,7 +70,14 @@
         quiet && "text-muted-foreground",
       ]}
     >
-      {#if epic || person}<PersonAvatar
+      {#if group}<GroupAvatar
+          people={room.members
+            .filter((email) => email !== room.me)
+            .map((email) => ({ email, version: vb.avatarVersion(email) }))}
+          label={room.book.title ?? ""}
+          size="xs"
+          surface="background"
+        />{:else if epic || person}<PersonAvatar
           email={face}
           version={face ? vb.avatarVersion(face) : undefined}
           class="size-6"

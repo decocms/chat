@@ -1,5 +1,6 @@
 import { writable } from "svelte/store";
 import type { DocumentPane } from "../documents/types";
+import { isGroupBook } from "../room-scope/groupBook";
 
 /** What the room's search looks for: words of the text, a member's own messages, or both. */
 export type SearchFilter = { text: string; person: string };
@@ -134,12 +135,12 @@ export function personMatch(value: string, search: string) {
     : 0;
 }
 
-/** The field's placeholder: "Buscar em {room}", or "Buscar na conversa" in a DM. */
+/** The field's placeholder: "Buscar em {room}", or "Buscar na conversa" in a DM or a group conversation. */
 export function searchPlaceholder(
   book: { title: string; dm?: boolean | null },
   t: (text: string, vars?: Record<string, string | number>) => string,
 ) {
-  return book.dm
+  return book.dm || isGroupBook(book)
     ? t("Buscar na conversa")
     : book.title
       ? t("Buscar em {room}", { room: book.title })

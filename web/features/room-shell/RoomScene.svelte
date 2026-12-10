@@ -18,11 +18,12 @@
   import Chat from "../chat/Chat.svelte";
   import Composer from "../composer/Composer.svelte";
   import DocumentPanel from "../documents/DocumentPanel.svelte";
+  import { docDecisionsOpen } from "../documents/decisionsInDoc";
   import RoomSearch from "../chat/RoomSearch.svelte";
   import { searchPlaceholder } from "../chat/roomSearch";
   import { threadTitle } from "../room-sidebar/model";
   import DocumentToolbar from "../documents/DocumentToolbar.svelte";
-  import { isDmId } from "../../../shared/dm";
+  import { isConversationRoom } from "../home/model";
   import type { SendRoomCommand } from "../../../shared/commands";
   import AgentBanners from "../agents/AgentBanners.svelte";
   import AgentTrigger from "../agents/AgentTrigger.svelte";
@@ -46,6 +47,7 @@
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
   import PhoneRoomSection from "./PhoneRoomSection.svelte";
+  import InviteDialog from "../people/InviteDialog.svelte";
   import type { DocumentPane } from "../documents/types";
   import { attachRoomEdgeBack } from "./edgeBack";
   import type { RoomLayoutCells } from "../room-layout/types";
@@ -54,6 +56,11 @@
   import DialogHeader from "../../lib/studio/DialogHeader.svelte";
   import DialogTitle from "../../lib/studio/DialogTitle.svelte";
   import Button from "../../lib/studio/Button.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import Collapsible from "../../lib/studio/Collapsible.svelte";
+  import CollapsibleContent from "../../lib/studio/CollapsibleContent.svelte";
+  import CollapsibleTrigger from "../../lib/studio/CollapsibleTrigger.svelte";
+  import { roomAgentText } from "../agents/roomCopy";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import { viewerText } from "../file-viewer/copy";
   import { createDeferredModule } from "../deferred-view/module";
@@ -85,6 +92,10 @@
     captured = untrack(() => scope);
   const personal = untrack(() => services.personal.state),
     appInstalled = untrack(() => services.navigation.appInstalled);
+  // A DM, or a group conversation (MeBook.group): drawn with a DM's layout, no room sidebar, the pane closed.
+  const conversation = $derived(
+    isConversationRoom($personal.me, captured.roomId),
+  );
   let active = true,
     scoped: RoomScope | undefined;
   const current = () => active && services.ownsRoom(captured);
@@ -100,7 +111,9 @@
         captured.roomGeneration,
       ]),
       current,
-      documentHidden: isDmId(captured.roomId),
+      documentHidden: untrack(() =>
+        isConversationRoom(get(personal).me, captured.roomId),
+      ),
       onDocumentClosed: () => scoped?.actions.closeDocument(),
       onPane: (pane) => {
         if (current() && get(services.state).pane !== pane)
@@ -151,6 +164,9 @@
   // In the call, the stage is on show until a click elsewhere (a thread, a pane, a pin) closes it: the call goes on
   // (the voices keep playing) and the sidebar's call panel or the top bar's green phone open it again.
   let stageOpen = $state(false);
+  /** The top bar's "Convidar pessoas": the invite modal, also while People is closed. */
+  let inviteOpen = $state(false),
+    inviteTrigger = $state<HTMLElement | null>(null);
   const staged = $derived(inCall && stageOpen);
   // The chat column beside the stage: the person can hide it, so the call has all the width.
   let chatHidden = $state(false);
@@ -402,9 +418,10 @@
       if ($geometry.pane === "files") void filesModule.ensure();
       if ($geometry.pane === "view") void sideModule.ensure();
       if ($geometry.pane === "apps") void appsModule.ensure();
-      if ($geometry.pane === "decisions") void decisionsModule.ensure();
+      if ($geometry.pane === "doc" && $docDecisionsOpen)
+        void decisionsModule.ensure();
       if ($geometry.pane === "reminders") void remindersModule.ensure();
-      if ($geometry.pane === "agents") void agentsModule.ensure();
+      if ($geometry.pane === "people") void agentsModule.ensure();
     }
     if ($viewerState.open) void viewerModule.ensure();
   });
@@ -475,8 +492,13 @@
         ? "Room layout could not initialize. Reload the page to try again."
         : "Não foi possível iniciar o layout da sala. Recarregue a página para tentar novamente.",
   };
+  // A group that /api/me listed after the layout started (a first load): its room document column closes, as a DM's
+  // is never open on its own (Thales, after #1098).
   $effect(() => {
-    if (!isDmId(captured.roomId)) return;
+    if (conversation) untrack(() => layout.concealDocument());
+  });
+  $effect(() => {
+    if (!conversation) return;
     dmFoot.set(dmAgents);
     return () => {
       if (get(dmFoot) === dmAgents) dmFoot.set(null);
@@ -525,6 +547,52 @@
       onclose={fill ? closeStage : undefined}
       t={services.t}
     />{/if}{/snippet}
+{#snippet mine()}{#if $view?.trigger}<div data-team-mine>
+      <div class="ml-9">
+        <AgentFoot
+          owner={$view.trigger.owner}
+          onopen={$view.trigger.onopen}
+          origin={$view.trigger.origin ?? ""}
+          lang={$view.trigger.lang}
+          queue={$view.trigger.queue}
+          ago={$view.sidebar.vb.ago}
+          phone={$geometry.mobile}
+          inline
+        />
+      </div>
+      {#if $view.agents}<Collapsible>
+          <CollapsibleTrigger>
+            {#snippet child({ props })}<Button
+                {...props}
+                variant="ghost"
+                size="sm"
+                data-team-more
+                class="group ml-9 w-[calc(100%-2.25rem)] justify-start px-2.5 font-normal text-muted-foreground"
+                ><Icon
+                  icon="chevron-right"
+                  class="size-4 transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+                />{roomAgentText(
+                  services.language === "en" ? "en" : "pt",
+                  "moreAgent",
+                )}</Button
+              >{/snippet}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            {#if AgentsPane}<AgentsPane
+                {...$view.agents}
+                embedded
+              />{:else}<DeferredViewStatus
+                phase={$agentsView.phase}
+                lang={services.language}
+                label="Agents"
+                retry={() => {
+                  void agentsModule.retry();
+                }}
+                {current}
+              />{/if}
+          </CollapsibleContent>
+        </Collapsible>{/if}
+    </div>{/if}{/snippet}
 {#snippet callBeside()}{@render callStage(true)}{/snippet}
 <!-- A DM on a computer: the shell's user center draws this room's agents (dmFoot.ts), as the room sidebar's foot did. -->
 {#snippet dmAgents()}{#if $view?.trigger}<div
@@ -553,12 +621,24 @@
     </div>{:else}<AgentFootSkeleton
       title={services.language === "en" ? "Your agents" : "Seus agents"}
     />{/if}{/snippet}
+<!-- Decisões inside the Doc pane (chat-desktop #156): DocumentPanel draws it in place of the doc. -->
+{#snippet decisionLog()}{#if $view}{#if Decisions}<Decisions
+        {...$view.decisions}
+      />{:else}<DeferredViewStatus
+        phase={$decisionsView.phase}
+        lang={services.language}
+        label={services.language === "en" ? "Decisions" : "Decisões"}
+        retry={() => {
+          void decisionsModule.retry();
+        }}
+        {current}
+      />{/if}{/if}{/snippet}
 <RoomLayout
   controller={layout}
   stage={staged ? callBeside : undefined}
   stageOnly={chatHidden}
   {labels}
-  noSidebar={isDmId(captured.roomId)}
+  noSidebar={conversation}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
 >
@@ -640,6 +720,13 @@
         onPane={(pane) => {
           if (current()) owner.actions.setPane(pane, { open: true });
         }}
+        oninvite={!conversation &&
+        $view.sidebar.room.members.includes($view.sidebar.room.me)
+          ? (trigger) => {
+              inviteTrigger = trigger;
+              inviteOpen = true;
+            }
+          : undefined}
       />{/if}{/snippet}
   <!-- No strip under the bar in the sheet (Gimenes #6117): the ⋮ switches panes, ← closes the sheet. -->
   {#snippet peek()}{/snippet}
@@ -694,7 +781,7 @@
           : "hidden"}
         hidden={$geometry.pane !== "doc"}
       >
-        <DocumentPanel {...$view.document} />
+        <DocumentPanel {...$view.document} decisions={decisionLog} />
       </div>
       <div
         class={$geometry.pane === "view"
@@ -750,22 +837,6 @@
           />{/if}
       </div>
       <div
-        class={$geometry.pane === "decisions" ? "min-h-0" : "hidden"}
-        hidden={$geometry.pane !== "decisions"}
-      >
-        {#if Decisions}<Decisions
-            {...$view.decisions}
-          />{:else}<DeferredViewStatus
-            phase={$decisionsView.phase}
-            lang={services.language}
-            label={services.language === "en" ? "Decisions" : "Decisões"}
-            retry={() => {
-              void decisionsModule.retry();
-            }}
-            {current}
-          />{/if}
-      </div>
-      <div
         class={$geometry.pane === "reminders" ? "min-h-0" : "hidden"}
         hidden={$geometry.pane !== "reminders"}
       >
@@ -781,31 +852,16 @@
             {current}
           />{/if}
       </div>
-      {#if $geometry.pane === "agents" && $view.agents}{#if $geometry.mobile && $view.trigger}<!-- Phones have no sidebar foot: "Seus agents" and "Adicionar agent" open at the top of the Agents pane. -->
-          <div data-agent-footer-phone class="px-2 pt-2">
-            <AgentFoot
-              owner={$view.trigger.owner}
-              onopen={$view.trigger.onopen}
-              origin={$view.trigger.origin ?? ""}
-              lang={$view.trigger.lang}
-              queue={$view.trigger.queue}
-              ago={$view.sidebar.vb.ago}
-              phone
-            />
-          </div>{/if}{#if AgentsPane}<AgentsPane
-            {...$view.agents}
-          />{:else}<DeferredViewStatus
-            phase={$agentsView.phase}
-            lang={services.language}
-            label={services.language === "en" ? "Agents" : "Agents"}
-            retry={() => {
-              void agentsModule.retry();
-            }}
-            {current}
-          />{/if}{/if}
-      <!-- People beside the chat (desktop), or in the doc sheet (phone), like Discord's member list (the sidebar no longer has it). -->
+      <!-- Equipe beside the chat (desktop), or in the doc sheet (phone), like Discord's member list: each person with
+           their agents under the name. Under your own name: your agents with their switches, "Conectar agent", and
+           what the Agents pane had (queue, setup, cloud), so that pane is gone (Gui, thread 8590b528). -->
       {#if $geometry.pane === "people"}<div data-pane-people class="min-h-0">
-          <PhoneRoomSection part="people" sidebar={$view.sidebar} members />
+          <PhoneRoomSection
+            part="people"
+            sidebar={$view.sidebar}
+            members
+            mine={$view.trigger ? mine : undefined}
+          />
         </div>{/if}
       {#if $geometry.pane === "search"}<RoomSearch
           roomId={$view.sidebar.room.id}
@@ -895,6 +951,18 @@
         }}>{viewerText(services.language, "reload")}</Button
       >
     </aside>{/if}
+  {#key $view.sidebar.room.id}<InviteDialog
+      bind:open={inviteOpen}
+      room={$view.sidebar.room}
+      friends={$view.sidebar.friends ?? []}
+      vb={{
+        t: $view.sidebar.vb.t,
+        name: $view.sidebar.vb.name,
+        avatarVersion: $view.sidebar.vb.avatarVersion,
+        notice: $view.sidebar.vb.notice,
+      }}
+      returnFocus={() => inviteTrigger}
+    />{/key}
   <!-- Above the phone's drawer (z-50) and its backdrop: a thread menu in the drawer says "Copiado" here too. -->
   {#if $view.notice}<aside
       role="status"

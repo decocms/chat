@@ -23,6 +23,8 @@
   import { threadWait, type ThreadWait } from "../../../shared/threadWait";
   import { threadWaitLabel } from "../waits/model";
   import InboxControls from "./InboxControls.svelte";
+  import Requests from "../app-navigation/Requests.svelte";
+  import { homeText } from "../home/copy";
   import {
     roomInboxModel,
     inboxTopic,
@@ -35,6 +37,7 @@
    * A row (the room sidebar's InboxRow) opens its thread, whole, in the room; Responder opens it too.
    * "Resolve" waits INBOX_UNDO_MS before it reaches the server (Undo).
    * "Resolve all" lives in the home Inbox's bar (HomeInbox, InboxControls).
+   * Your room invites and message requests are on top of "Todos" (Requests), as on a desktop (HomeDesk).
    */
   let {
     owner,
@@ -150,6 +153,9 @@
     return rows.filter((row) => !row.wait || !hidden.has(waitKey(row.wait)));
   });
   let filter = $state<Filter>("all");
+  const lang = $derived(services.language === "en" ? "en" : "pt");
+  const invites = $derived($personal.me?.invites ?? []),
+    requests = $derived($personal.me?.requests ?? []);
   /** "Tudo" is what is for you now: not your tasks, and of your open threads only the ones ready to close or that
    *  @vibe called you about (the rest are in "Suas threads", so 60 open threads don't bury the asks). */
   const forYou = (row: Item) =>
@@ -512,6 +518,17 @@
         >
       </div>{/if}
     <div class="min-h-0 flex-1 overflow-auto">
+      {#if filter === "all"}<div data-home-invites class="px-2 pt-2">
+          <Requests
+            {invites}
+            {requests}
+            title={homeText(lang, "invitesAndRequests")}
+            {lang}
+            variant="list"
+            onjoin={services.navigation.callbacks.answerInvite}
+            onanswer={services.navigation.callbacks.answerRequest}
+          />
+        </div>{/if}
       {#if $inbox.error && $inbox.error !== "resolve"}<div class="p-4">
           <ErrorState
             title={t("Não foi possível carregar a caixa de entrada.")}
@@ -694,20 +711,20 @@
                 >
               </div>
             </div>{/each}
-        {:else}<div
-            class="flex animate-in flex-col items-center gap-1 p-10 text-center text-muted-foreground duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-scale:0.96] motion-reduce:animate-none"
-          >
-            <Icon icon="check-circle" size={20} />
-            <p class="m-0">
-              {t(
-                filter !== "all"
-                  ? "Nada aqui. ✓"
-                  : $inbox.all
-                    ? "Nada esperando você. ✓"
-                    : "Nada esperando você nesta sala. ✓",
-              )}
-            </p>
-          </div>{/each}
+        {:else}{#if filter !== "all" || !(invites.length || requests.length)}<div
+              class="flex animate-in flex-col items-center gap-1 p-10 text-center text-muted-foreground duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-scale:0.96] motion-reduce:animate-none"
+            >
+              <Icon icon="check-circle" size={20} />
+              <p class="m-0">
+                {t(
+                  filter !== "all"
+                    ? "Nada aqui. ✓"
+                    : $inbox.all
+                      ? "Nada esperando você. ✓"
+                      : "Nada esperando você nesta sala. ✓",
+                )}
+              </p>
+            </div>{/if}{/each}
       {/if}
     </div>
     <p

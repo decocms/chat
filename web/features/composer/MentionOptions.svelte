@@ -1,0 +1,66 @@
+<script lang="ts">
+  import Avatar from "../../lib/studio/Avatar.svelte";
+  import Badge from "../../lib/studio/Badge.svelte";
+  import AgentMark from "../../lib/components/AgentMark.svelte";
+  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
+  import type { ChatBridge } from "../../app/chatTypes";
+  import type { mentionPicks } from "./model";
+  /**
+   * The rows of the @ list (mentionPicks): a person, an agent, @room. The room's composer and the editor of a sent
+   * message show the same rows; each owns its listbox, its keys and what a pick inserts.
+   */
+  let {
+    items,
+    selected,
+    idPrefix,
+    vb,
+    onchoose,
+  }: {
+    items: NonNullable<ReturnType<typeof mentionPicks>>["items"];
+    selected: number;
+    /** Each row's id is `${idPrefix}-${index}`, for the field's aria-activedescendant. */
+    idPrefix: string;
+    vb: Pick<ChatBridge, "t" | "avatarVersion">;
+    onchoose: (index: number) => void;
+  } = $props();
+</script>
+
+{#each items as item, index}<button
+    id={`${idPrefix}-${index}`}
+    type="button"
+    role="option"
+    data-mention-agent={item.agent_id}
+    aria-selected={selected === index}
+    class={selected === index
+      ? "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-accent px-2 py-1.5 text-left"
+      : "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent"}
+    onpointerdown={(event) => {
+      event.preventDefault();
+      onchoose(index);
+    }}
+    onclick={() => onchoose(index)}
+    >{#if item.agent}<AgentMark
+        size="xs"
+        via={item.kind}
+      />{:else if item.email}<PersonAvatar
+        data-avatar="person"
+        size="xs"
+        email={item.email}
+        version={vb.avatarVersion(item.email)}
+      />{:else}<Avatar
+        shape="circle"
+        size="xs"
+        aria-hidden="true"
+        fallback="@"
+      />{/if}{#if item.email && !item.agent}<b class="font-medium"
+        >{item.label}</b
+      ><small class="text-muted-foreground">@{item.handle}</small
+      >{#if item.invite}<Badge
+          data-mention-invite
+          variant="muted"
+          size="sm"
+          class="ml-auto">{vb.t("Convidar")}</Badge
+        >{/if}{:else}<b>@{item.handle}</b><small class="text-muted-foreground"
+        >{vb.t(item.label)}</small
+      >{/if}</button
+  >{/each}

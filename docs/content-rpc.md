@@ -32,7 +32,9 @@ This document describes the content API and the ws-me data flow (the realtime da
      }
      ```
 
-     A live event is the room socket's event as it is (typing, streaming `delta`, `online`, the call, threads, files, members, doc, polls, receipts). Message events never go live: they go by id. Live events are not logged and have no seq.
+     A live event is the room socket's event as it is (typing, streaming `delta`, `online`, the typing indicator, the call, threads, files, members, doc, polls, receipts). Message events never go live: they go by id. Live events are not logged and have no seq.
+
+   - The typing indicator: while a person types, the app sends the command `typing.start` (`thread`) by `room.command`, at most once each 3 seconds (`TYPING_REFRESH_MS`). It sends `typing.end` when the box is empty, on a send, on a blur and when you go to another thread of the room. After a switch to another room or a closed tab, the 5 second expiry ends it. The app sends no typing command while the box answers a private request of your Claude. The `Book` stores nothing. It sends `{ t: "typingStart" | "typingEnd", by, thread }` to the room's other sockets (iOS and Android open a room socket). On the data flow (the web app and the desktop), it sends it only to the viewers whose `room.here` thread is that thread and that are not a look (`peek`), because each viewer costs one `Person` call. A viewer who goes to another thread gets no `typingEnd` for the old thread: the 5 second expiry removes it. If a person has the room open on two threads in two tabs, `room.here` keeps one thread for that person, so the other tab can miss the line. The sender's own socket and the sender's own app on the data flow do not get it; the sender's other room sockets get it and drop it. A thread that the room does not have is ignored. A client forgets a `typingStart` after 5 seconds (`TYPING_TTL_MS`), so a lost `typingEnd` does not stay. A new message of that person in that thread also ends it (a message of their agent, or a message that the room already had, sent again for an edit or a reaction, does not). A `typingEnd` for another thread than the person's last `typingStart` does not end it (another tab). After a `typingEnd` or a new message of a person, the client drops a `typingStart` of that person in that thread for 1.5 seconds (`TYPING_QUIET_MS`): over the data flow each command is its own request, so a start sent before the send can arrive after it. The app waits 1.5 seconds after its `typing.end` before its next `typing.start`.
 
    - A `state` event reads the room again (resumed, once for a burst of 500 ms).
    - Every command goes by `room.command`: the same commands as the room socket, with the same rules.
@@ -222,6 +224,7 @@ The `Book` does not call a `Person` for each event. It has an outbox: for each p
 - Message events of one kind for one room become one event with all the ids (one log entry).
 - The same lasting change (`state`, same `what`) is sent once, after the live events queued before it.
 - A live event that carries the whole value (`online`, `receipts`, `call`, `members`, `files`, `pins`, `reminders`, `decisions`, `suggestions`, `requests`, `conns`, `docNotes`, and `typing` and `delta` for one message) replaces the older one. Ten streaming chunks of one message are one event.
+- `typingStart` and `typingEnd` are not merged: each one is about one person, and the newest of one kind would drop another person's.
 - Live events are never logged.
 
 The open room skips its read again for a `state` event when a live event of the same kind is still pending, not yet matched with its state event (the Book queues the live event first): it has the change already. A resync forgets them.

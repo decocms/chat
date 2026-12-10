@@ -2,6 +2,7 @@
 // edit changes every consumer's type. Browser-safe: zod/mini only, no Worker or database types.
 import * as z from "zod/mini";
 import { AGENT_KINDS } from "./agentKinds";
+import { GROUP_MAX } from "./dm";
 import { AGENT_STAGE_REASONS } from "./agentStage";
 import { ClientIdSchema } from "./commands";
 import { AckSchema, MessageSchema } from "./room";
@@ -188,6 +189,8 @@ export const ArchivedRoom = z.object({
   members: z.nullable(z.string()),
   /** A DM: its title is the other person (src/dm.ts, ARCHIVED_SQL). */
   dm: z.optional(z.boolean()),
+  /** A group conversation (books.grp): listed with the DMs, under its own title. */
+  group: z.optional(z.boolean()),
 });
 export const ArchivedResult = z.object({ books: z.array(ArchivedRoom) });
 export type ArchivedResult = z.infer<typeof ArchivedResult>;
@@ -442,6 +445,16 @@ export type SetNameResult = z.infer<typeof SetNameResult>;
 export const CreateRoomBody = z.object({ title: z.optional(z.string()) });
 export const CreateRoomResult = z.object({ id: z.string() });
 export type CreateRoomResult = z.infer<typeof CreateRoomResult>;
+/** A private group conversation from "Nova mensagem" (src/rooms.ts openGroup): two or more people besides you. */
+export const GroupBody = z.object({
+  emails: z.array(z.string()).check(z.minLength(2), z.maxLength(GROUP_MAX)),
+});
+/** `invited` = the people who got an invite that waits for their yes (you can't DM them without asking). */
+export const GroupResult = z.object({
+  id: z.string(),
+  invited: z.array(z.string()),
+});
+export type GroupResult = z.infer<typeof GroupResult>;
 export const TextBody = z.object({ text: z.optional(z.string()) });
 export const StartRoomResult = z.object({
   id: z.string(),
@@ -522,6 +535,22 @@ export type RoomMachine = z.infer<typeof RoomMachine>;
 /** One of your agents in this room (src/agentEntity.ts): its name (its @ here), its kind, its machine, its switch here
  *  and how it is. managed: its machine's runner opens it (added in the app for that machine); else a session opened by
  *  hand (in a folder) runs it. */
+/** The subscription usage of the account an agent runs with on its machine (shared/subscriptionUsage.ts): account-level. */
+const UsageWindowSchema = z.object({ pct: z.number(), resets_at: z.number() });
+export const AgentUsage = z.object({
+  five_hour: z.optional(UsageWindowSchema),
+  seven_day: z.optional(UsageWindowSchema),
+  at: z.number(),
+  plan: z.optional(z.string()),
+  /** The account it belongs to: email, and plan and org when known. Absent from an older runner. */
+  account: z.optional(
+    z.object({
+      email: z.string(),
+      plan: z.optional(z.string()),
+      org: z.optional(z.string()),
+    }),
+  ),
+});
 export const RoomAgentRow = z.object({
   /** The agent's id (`a_…`). */
   id: z.string(),
@@ -555,6 +584,8 @@ export const RoomAgentRow = z.object({
   runner_at: z.optional(z.nullable(z.number())),
   started_at: z.optional(z.nullable(z.number())),
   server_now: z.optional(z.number()),
+  /** Its client's plan usage on its machine (5 hours, week), as its runner last reported it; absent when unknown. */
+  usage: z.optional(AgentUsage),
 });
 export type RoomAgentRow = z.infer<typeof RoomAgentRow>;
 /** One of your runner agents that you removed here and that its runner has not reported killed yet (src/desiredState.ts
@@ -839,6 +870,9 @@ export const MeBook = z.object({
   opened_at: num,
   last_human_id: z.number(),
   last_agent_id: z.number(),
+  /** The newest agent line that is news to its own person: a done post, or a reply to their message (src/book.ts
+   *  addMessage). Your own DM ("Você") is on the rail's unread DMs only while this is past read_id. */
+  last_news_id: z.optional(z.number()),
   read_id: z.number(),
   sandboxes_running: z.number(),
   /** The room's members' emails, comma-separated (D1 group_concat). */
@@ -847,6 +881,9 @@ export const MeBook = z.object({
   owner: z.optional(str),
   /** 1 = a direct-message room (src/dm.ts): listed with your DMs, not with the rooms. */
   dm: z.optional(num),
+  /** 1 = a private group conversation (src/rooms.ts openGroup, books.grp): an ordinary room, listed with your DMs
+   *  ("Conversas"), not with the rooms. Absent for every other room and for a DM. */
+  group: z.optional(z.literal(1)),
   /** A DM's other person's name and picture version (null in rooms and your own DM): your other lists may not know them. */
   peer_name: z.optional(str),
   peer_avatar: z.optional(num),
@@ -1061,9 +1098,25 @@ export type GlobalFailure = {
 
 // Public auth routes (/auth/*, src/api.ts authApi): what the login page needs, before anyone is signed in.
 /** The login page's context: where to go after (already made safe), and whether sign-in with deco Studio failed. */
+/** Where a sign-in with deco Studio failed (src/auth.ts): denied = the person said no on Studio; state = the
+ *  round trip came back without its cookie (it took over 10 minutes, or another tab); client, token, id_token, aud,
+ *  userinfo = Studio did not answer as a login needs; unverified = the account's email is not confirmed. */
+export const LOGIN_STEPS = [
+  "denied",
+  "state",
+  "client",
+  "token",
+  "id_token",
+  "aud",
+  "userinfo",
+  "unverified",
+] as const;
+export type LoginStep = (typeof LOGIN_STEPS)[number];
 export const LoginContext = z.object({
   next: z.string(),
   error: z.nullable(z.literal("studio")),
+  /** Where it failed, when `error` is set and the step is known. */
+  step: z.optional(z.nullable(z.enum(LOGIN_STEPS))),
 });
 export type LoginContext = z.infer<typeof LoginContext>;
 /** The newest deco.chat app release (GET /api/tray/latest and the download page's /auth/app; src/trayLatest.ts). */
@@ -1080,6 +1133,7 @@ export type AppRelease = z.infer<typeof AppRelease>;
 export const LoginContextQuery = z.object({
   next: z.optional(z.string()),
   error: z.optional(z.string()),
+  step: z.optional(z.string()),
 });
 /** A room link's page for someone who may not be in it (the access page): the title is readable by whoever holds the
  *  link, on purpose (the shared card). state: missing room, signed out, can ask, already asked, or already a member. */
@@ -1606,3 +1660,32 @@ export const HookPostBody = z.object({
   username: z.optional(z.string()),
   client_id: z.optional(z.string()),
 });
+
+/** A channel bot installed in a room (src/channelBot.ts). The token and the signing secret are never here after install. */
+export const Bot = z.object({
+  id: z.string(),
+  agent_id: z.string(),
+  name: z.string(),
+  url: z.string(),
+  created_by: z.string(),
+  created_at: z.number(),
+});
+export type Bot = z.infer<typeof Bot>;
+export const BotsResult = z.object({ bots: z.array(Bot) });
+export type BotsResult = z.infer<typeof BotsResult>;
+/** A new bot (`url` and `name`), or one more room for a bot you hold (`bot_id` and its `token`). */
+export const InstallBotBody = z.object({
+  name: z.string(),
+  url: z.optional(z.string()),
+  bot_id: z.optional(z.string()),
+  token: z.optional(z.string()),
+});
+export type InstallBotBody = z.infer<typeof InstallBotBody>;
+/** What install returns. `token` and `signing_secret` come once, with a new bot only. */
+export const InstalledBot = z.object({
+  ...Bot.shape,
+  token: z.optional(z.string()),
+  signing_secret: z.optional(z.string()),
+});
+export type InstalledBot = z.infer<typeof InstalledBot>;
+export type BotFail = { error: string; status: 400 | 403 | 404 | 409 };

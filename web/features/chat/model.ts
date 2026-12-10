@@ -19,6 +19,7 @@ import { isCallNote } from "../../../shared/call";
 import type { Ack, Room } from "../../../shared/room";
 import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
 import type { RichAuthor } from "../rich-text/types";
+import { isGroupBook } from "../room-scope/groupBook";
 type Receipt = NonNullable<Room["receipts"]>[number];
 function lastWhere<T>(
   rows: readonly T[],
@@ -37,6 +38,11 @@ export const prettyModel = (value: string) =>
 /** The marker of a message from a webhook (feat/webhook-server). One place, so a different marker is one line. */
 export const isWebhook = (m: { agent_kind?: string | null }) =>
   m.agent_kind === WEBHOOK_KIND;
+/** The `agent_kind` of a channel bot seat. Same value as CHANNEL_KIND in shared/channelBot.ts (not on main yet). */
+const CHANNEL_KIND = "channel";
+/** A bot's message (a webhook or a channel seat): it gets the generic "BOT" tag. */
+export const isBot = (m: { agent_kind?: string | null }) =>
+  isWebhook(m) || m.agent_kind === CHANNEL_KIND;
 /** An agent message's name in its row (messageAuthor): its @name, else the model of an older message. */
 const agentLabel = (m: ChatMessage) =>
   m.kind === "agent" ? m.agent_name || m.via || null : null;
@@ -237,7 +243,11 @@ export const threadFrom = (room: Room, m: ChatMessage) =>
       }),
   )?.id;
 export const canStartThread = (room: Room, m: ChatMessage) =>
-  !room.book.dm && !m.tag && m.author !== "ai" && !threadFrom(room, m);
+  !room.book.dm &&
+  !isGroupBook(room.book) &&
+  !m.tag &&
+  m.author !== "ai" &&
+  !threadFrom(room, m);
 /** Your own message (Gui #4276): you can change its text. */
 export const canEditMessage = (room: Room, m: ChatMessage) =>
   m.author === room.me && m.kind !== "agent" && !m.deleted && !!m.text;

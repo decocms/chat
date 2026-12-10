@@ -26,6 +26,8 @@
 import { agentListens } from "./agentEntity";
 import { cliTooOld } from "./minCli";
 import { LIVE_SEAT } from "./liveSeat";
+import { parseUsage, type SubscriptionUsage } from "../shared/subscriptionUsage";
+import { BOOT_HOLD } from "../shared/agentStage";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
 type Stmt = {
@@ -157,16 +159,19 @@ export async function desiredFor(db: DesiredDb, email: string, machine: string, 
  *  (an agent of the kill list: its process tree is gone, or it had none), `kill_failed` (an agent of the kill list: a
  *  pid of it still runs after SIGKILL; `error` says which), `asking` (its terminal waits at a menu whose question the
  *  runner posted in the room, a Codex's "Hooks need review" for one: the start counts from now, so the stage does not
- *  fail while a person answers; the runner sends it each pass, for at most ASK_HOLD in cli/deco-chat.ts). */
+ *  fail while a person answers; the runner sends it each pass, for at most ASK_HOLD in cli/deco-chat.ts), `booting` (a
+ *  new Codex whose process runs and that has no listener yet: the start counts from now too, but only for BOOT_HOLD
+ *  from the switch, shared/agentStage.ts). */
 export type RunnerAgentReport = {
   agent_id: string;
   epoch: number;
   terminal?: string;
-  state: "opening" | "running" | "asking" | "closing" | "failed" | "killed" | "kill_failed";
+  state: "opening" | "running" | "asking" | "booting" | "closing" | "failed" | "killed" | "kill_failed";
   error?: string;
 };
-const STATES = new Set<RunnerAgentReport["state"]>(["opening", "running", "asking", "closing", "failed", "killed", "kill_failed"]);
-export type RunnerReport = { v: string; agents: RunnerAgentReport[] };
+const STATES = new Set<RunnerAgentReport["state"]>(["opening", "running", "asking", "booting", "closing", "failed", "killed", "kill_failed"]);
+/** usage: the subscription usage of the accounts on its machine (shared/subscriptionUsage.ts), when it knows it. */
+export type RunnerReport = { v: string; agents: RunnerAgentReport[]; usage?: SubscriptionUsage };
 
 const AGENT = /^a_[a-f0-9]{32}$/;
 /** The report as the server takes it (from the socket or claude_rooms): anything odd is dropped. */
@@ -190,14 +195,20 @@ export function parseReport(raw: unknown): RunnerReport | null {
       },
     ];
   });
-  return { v, agents };
+  const usage = parseUsage(o.usage);
+  return usage ? { v, agents, usage } : { v, agents };
 }
 
 /** Apply a runner's report: its version on the machine, the runner's ack of each desired agent it has (runner_at), and
  *  the start of its process (started_at) for the agent's current epoch only. Returns whether a stage changed. */
 export async function applyRunnerReport(db: DesiredDb, email: string, machine: string, report: RunnerReport, now = Date.now()): Promise<boolean> {
   const writes: Stmt[] = [
-    db.prepare(`UPDATE machines SET runner_v = ?1, runner_acks = 1 WHERE id = ?2 AND email = ?3`).bind(report.v, machine, email),
+    // The usage only when sent: a report without it keeps the last one (the app shows its age).
+    report.usage
+      ? db
+          .prepare(`UPDATE machines SET runner_v = ?1, runner_acks = 1, usage = ?4 WHERE id = ?2 AND email = ?3`)
+          .bind(report.v, machine, email, JSON.stringify(report.usage))
+      : db.prepare(`UPDATE machines SET runner_v = ?1, runner_acks = 1 WHERE id = ?2 AND email = ?3`).bind(report.v, machine, email),
   ];
   for (const a of report.agents) {
     const removed = `id = ?1 AND email = ?2 AND machine_id = ?3 AND state = 'removed' AND end_reason IN ('removed', 'kill_failed')`;
@@ -226,6 +237,13 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
     // opening: a terminal it just opened (also a reopen after its Claude exited): the start is now. asking: its menu
     // waits for an answer in the room: the start is now too. running: a terminal it opened before (a report after a
     // restart of the runner): the start only when none is known for this switch.
+    // booting: its new Codex runs and has no listener yet: the start is now, while the switch is less than BOOT_HOLD old.
+    if (a.state === "booting")
+      writes.push(
+        db
+          .prepare(`UPDATE room_agents SET started_at = ?1, runner_at = coalesce(runner_at, ?1) WHERE ${mine} AND coalesce(switched_at, 0) >= ?6`)
+          .bind(now, a.agent_id, email, a.epoch, machine, now - BOOT_HOLD),
+      );
     if (a.state === "running" || a.state === "opening" || a.state === "asking")
       writes.push(
         db

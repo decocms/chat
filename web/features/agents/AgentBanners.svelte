@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isGroupBook } from "../room-scope/groupBook";
   import { untrack } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Dialog from "../../lib/studio/Dialog.svelte";
@@ -43,6 +44,7 @@
   const start = $derived(
     $view.room?.book.owner === owner.account &&
       !$view.room.book.dm &&
+      !isGroupBook($view.room.book) &&
       !$view.room.epics.length &&
       $view.thread === "main" &&
       !$view.startDismissed,

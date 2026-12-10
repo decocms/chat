@@ -41,10 +41,17 @@
     switcherDms,
     unreadDms,
     dmIds,
+    isGroupRoom,
     roomsOnly,
     roomRailTint,
   } from "../home/model";
   import { homeText, type HomeLanguage } from "../home/copy";
+  import { createApplicationCopy } from "../application/copy";
+  import { tour } from "../onboarding/tour";
+  import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
+  import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
+  import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
+  import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
   import { needsYouHere } from "../waits/model";
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
@@ -89,6 +96,7 @@
     mutations = $derived(controller.rooms.state),
     search = $derived(controller.search.state),
     company = $derived(controller.company);
+  const appText = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
   const text = (
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
@@ -331,7 +339,10 @@
   onDestroy(() => clearTimeout(localTimer));
   // A DM belongs to your home: there the home logo is the current one.
   const atHome = $derived(
-    !$nav.roomId || dmIds($personal.me).has($nav.roomId) || isDmId($nav.roomId),
+    !$nav.roomId ||
+      dmIds($personal.me).has($nav.roomId) ||
+      isDmId($nav.roomId) ||
+      isGroupRoom($personal.me, $nav.roomId),
   );
   const talkedDms = $derived(switcherDms($personal.me));
   // Desktop: DMs with something new sit under Home, a picture with a count each (like Discord).
@@ -368,7 +379,7 @@
       "max-md:hidden md:flex md:h-[51px] md:shrink-0 md:items-center",
       named && "md:pl-2",
     )}
-    ><span class="relative flex"
+    ><span class="relative flex" data-tour="inbox"
       ><RailButton
         bind:ref={homeButton}
         label={working
@@ -451,6 +462,7 @@
     )}
     role="list"
     aria-label={text("home")}
+    data-tour="rooms"
     bind:this={railList}
   >
     <SortableList ids={railIds} onmove={() => {}} manual={drag}>
@@ -552,20 +564,44 @@
       icon="search-md"
       label={text("search")}
       hint={searchShortcut}
+      data-tour="search"
       onclick={(event) => {
         if (event.currentTarget.isConnected)
           controller.openSearch(event.currentTarget);
       }}
     />
-    <!-- The guide is a room of your own (src/guide.ts): /guide makes or updates it and opens it. -->
-    <RailButton
-      icon="book-open-01"
-      label={text("guide")}
-      onclick={() => window.location.assign("/guide")}
-    />
+    <!-- The guide is a room of your own (src/guide.ts): /guide makes or updates it and opens it. Its menu also
+      shows the onboarding's tour again, as the deco.chat app's 📖 menu does. -->
+    <DropdownMenu>
+      <DropdownMenuTrigger>
+        {#snippet child({ props })}<RailButton
+            {...props}
+            icon="book-open-01"
+            label={text("guide")}
+            data-tour="guide"
+          />{/snippet}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        side="right"
+        align="end"
+        sideOffset={8}
+        data-guide-menu
+        class={cn(studioType, "w-48")}
+      >
+        <DropdownMenuItem onSelect={() => window.location.assign("/guide")}
+          ><Icon icon="book-open-01" />{appText(
+            "Abrir o guia",
+          )}</DropdownMenuItem
+        >
+        <DropdownMenuItem onSelect={() => tour.start()}
+          ><Icon icon="play" />{appText("Ver o tour")}</DropdownMenuItem
+        >
+      </DropdownMenuContent>
+    </DropdownMenu>
     <RailButton
       icon="plus"
       label={text("new")}
+      data-tour="new"
       onclick={(event) => {
         if (event.currentTarget.isConnected)
           controller.openCreate(event.currentTarget);
@@ -573,7 +609,7 @@
     />
     <!-- Names beside the tiles (railNames.ts), offered only on a window that can show them (namesFit). -->
     {#if namesFit}<RailButton
-        icon="layout-left"
+        icon="align-left"
         data-rail-names
         aria-pressed={$railNamesChosen}
         label={text($railNamesChosen ? "hideNames" : "showNames")}

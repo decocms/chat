@@ -148,7 +148,9 @@ test("Studio start without a client id (registration refused) goes back to the l
   );
   try {
     const start = await f.request("/studio/start");
-    expect(start.headers.get("location")).toBe("/login?error=studio");
+    expect(start.headers.get("location")).toBe(
+      "/login?error=studio&step=client",
+    );
     expect(start.headers.get("set-cookie")).toBeNull();
   } finally {
     provider.mockRestore();
@@ -178,7 +180,9 @@ test("Studio callback checks state, verifier and client before any provider or D
     ]) {
       const response = await f.request(path, cookie);
       expect(response.status).toBe(302);
-      expect(response.headers.get("location")).toBe("/login?error=studio");
+      expect(response.headers.get("location")).toMatch(
+        /^\/login\?error=studio&step=[a-z_]+$/,
+      );
       expect(response.headers.get("set-cookie")).toContain("vb_oauth=;");
       expect(response.headers.get("set-cookie")).not.toContain("vb_session=");
     }
@@ -240,7 +244,9 @@ test("Studio token and id_token boundaries reject malformed, foreign or unverifi
     calls.length = 0;
     const response = await f.request(callback, oauthCookie());
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("/login?error=studio");
+    expect(response.headers.get("location")).toMatch(
+      /^\/login\?error=studio&step=[a-z_]+$/,
+    );
     expect(response.headers.get("set-cookie")).not.toContain("vb_session=");
     expect(f.writes).toHaveLength(0);
     expect(calls.length).toBeLessThanOrEqual(1);
@@ -401,7 +407,9 @@ test("Studio userinfo, when it answers, is the identity; a 404 keeps the id_toke
       f.writes.length = 0;
       userinfo = bad;
       response = await f.request(callback, oauthCookie());
-      expect(response.headers.get("location")).toBe("/login?error=studio");
+      expect(response.headers.get("location")).toMatch(
+        /^\/login\?error=studio&step=[a-z_]+$/,
+      );
       expect(response.headers.get("set-cookie")).not.toContain("vb_session=");
       expect(f.writes).toHaveLength(0);
     }

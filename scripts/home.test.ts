@@ -25,6 +25,7 @@ import {
   inFan,
 } from "../web/features/home/deskHand";
 import { createPersonalSession } from "../web/features/home/personal";
+import { isGroupBook } from "../web/features/room-scope/groupBook";
 import {
   createHomeSession,
   createNewRoomSession,
@@ -50,6 +51,12 @@ import {
   roomMatches,
   waitGroups,
   dmEntries,
+  groupEntries,
+  isConversationRoom,
+  isGroupRoom,
+  markGroup,
+  roomsOnly,
+  unreadDms,
   titleOwnDm,
   personVersion,
   roomLabel,
@@ -68,6 +75,8 @@ import {
   settle,
   suggestion,
 } from "./home-fixtures";
+import { createOptimisticWaits } from "../web/features/waits/optimistic";
+import { CONFIRM_MS } from "../shared/sendMetrics";
 
 test("desktop placement and mobile recency remain distinct and unread respects seen highwater", () => {
   const rooms = [
@@ -152,6 +161,47 @@ test("invalidated in-flight Me cannot replace canonical state and coalesces refr
   await settle();
   expect(reads).toBe(2);
   expect(get(personal.state).me?.name).toBe("New");
+  personal.dispose();
+  expect(timer.jobs.size).toBe(0);
+});
+test("an unread alert draws the red number at once; the read after the next poke replaces it", async () => {
+  const timer = manualClock();
+  let counts: Record<string, Record<string, number>> = {};
+  let reads = 0;
+  const personal = createPersonalSession(
+    homeApi({
+      me: async () => {
+        reads++;
+        return me({ counts });
+      },
+    }),
+    { clock: timer.clock, waits: createOptimisticWaits(timer.clock) },
+  );
+  await personal.refresh();
+  // The chime's tick: the number is there before any poke, debounce or /api/me.
+  personal.alerted("bbbbbb", "e1");
+  expect(get(personal.state).me?.counts).toEqual({ bbbbbb: { e1: 1 } });
+  // The room writes the u row, then pokes: /api/me now counts it, and takes over.
+  counts = { bbbbbb: { e1: 1 } };
+  personal.observe({ kind: "account" });
+  timer.advance(600);
+  await settle();
+  expect(reads).toBe(2);
+  expect(get(personal.state).me?.counts).toEqual({ bbbbbb: { e1: 1 } });
+  // Read elsewhere: the server's copy wins, nothing of the guess is left.
+  counts = {};
+  personal.observe({ kind: "account" });
+  timer.advance(600);
+  await settle();
+  expect(get(personal.state).me?.counts).toEqual({});
+  // No poke after an alert (a lost notice): CONFIRM_MS later, /api/me decides.
+  personal.alerted("cccccc", "main");
+  expect(get(personal.state).me?.counts).toEqual({ cccccc: { main: 1 } });
+  timer.advance(CONFIRM_MS);
+  timer.advance(600);
+  await settle();
+  expect(reads).toBe(4);
+  expect(get(personal.state).me?.counts).toEqual({});
   personal.dispose();
   expect(timer.jobs.size).toBe(0);
 });
@@ -739,10 +789,10 @@ test("the ask's file and poll go to the chosen room: uploaded there, posted with
     );
   session.addFiles([
     new File(["%PDF"], "plano.pdf", { type: "application/pdf" }),
-    new File(["x"], "virus.exe", { type: "application/x-msdownload" }),
+    new File([], "vazio.txt", { type: "text/plain" }),
   ]);
   expect(get(session.state).files.map((f) => f.name)).toEqual(["plano.pdf"]);
-  expect(get(session.state).fileError).toContain("virus.exe");
+  expect(get(session.state).fileError).toContain("vazio.txt");
   session.setPoll({ question: "Qual?", options: ["A", "B"], multi: false });
   session.edit("veja isto");
   await session.suggest();
@@ -1484,6 +1534,122 @@ test("DMs: every conversation you've had is listed, named from your rooms' peopl
   ]);
   expect(dms.talked[1]!.version).toBe(3);
   expect("untalked" in dms).toBe(false);
+});
+test("a group conversation is listed with the DMs (its other people, newest first), never with the rooms", () => {
+  const value = me({
+    books: [
+      room("aaaaaaaaaaaa"),
+      room("bbbbbbbbbbbb", {
+        group: 1,
+        title: "Me, Ana e Bia",
+        members: "me@test.com,ana@test.com,bia@test.com",
+        updated_at: 50,
+      }),
+      room("cccccccccccc", {
+        group: 1,
+        members: "me@test.com,bia@test.com,caio@test.com",
+        updated_at: 90,
+      }),
+    ],
+    people: [
+      { email: "ana@test.com", name: "Ana", avatar: 3, rooms: ["Room aaaaaa"] },
+    ],
+  });
+  expect(roomsOnly(value.books).map((r) => r.id)).toEqual(["aaaaaaaaaaaa"]);
+  expect(
+    groupEntries(value).map((g) => [g.room.id, g.others.map((p) => p.name)]),
+  ).toEqual([
+    ["cccccccccccc", ["bia@test.com", "caio@test.com"]],
+    ["bbbbbbbbbbbb", ["Ana", "bia@test.com"]],
+  ]);
+  expect(isGroupRoom(value, "bbbbbbbbbbbb")).toBe(true);
+  expect(isGroupRoom(value, "aaaaaaaaaaaa")).toBe(false);
+  // The open group draws with a DM's layout: the browser marks its room from /api/me (the socket does not say it).
+  expect(isConversationRoom(value, "bbbbbbbbbbbb")).toBe(true);
+  expect(isConversationRoom(value, "dm00000000000000000001")).toBe(true);
+  expect(isConversationRoom(value, "aaaaaaaaaaaa")).toBe(false);
+  const open = { id: "bbbbbbbbbbbb", book: { title: "Me, Ana e Bia" } };
+  const marked = markGroup(open, value);
+  expect(isGroupBook(marked.book)).toBe(true);
+  expect(markGroup(marked, value)).toBe(marked);
+  const plain = { id: "aaaaaaaaaaaa", book: { title: "Room" } };
+  expect(markGroup(plain, value)).toBe(plain);
+  expect(isGroupBook(markGroup(marked, null).book)).toBe(false);
+});
+test("the rail's DMs: unread by message ids, or by the counts (an alert's number comes before /api/me has the message)", () => {
+  const dm = (id: string, extra = {}) =>
+    room(id, { dm: 1, members: "me@test.com,ana@test.com", ...extra });
+  const value = me({
+    books: [
+      dm("dm00000000000000000001", { last_human_id: 4, read_id: 3 }),
+      dm("dm00000000000000000002", { last_human_id: 4, read_id: 4 }),
+      dm("dm00000000000000000003", { last_human_id: 4, read_id: 4 }),
+    ],
+    counts: { dm00000000000000000002: { main: 1 } },
+  });
+  expect(unreadDms(value, {}, null).map((e) => [e.room.id, e.count])).toEqual([
+    ["dm00000000000000000001", 1],
+    ["dm00000000000000000002", 1],
+  ]);
+  // The open DM is never on the rail.
+  expect(
+    unreadDms(value, {}, "dm00000000000000000002").map((e) => e.room.id),
+  ).toEqual(["dm00000000000000000001"]);
+});
+test("the rail's DMs: your own (Você) only for your agents' news, never while open, gone once read", () => {
+  const own = (extra = {}) =>
+    me({
+      books: [
+        room("dm000000000000000000aa", {
+          dm: 1,
+          members: "me@test.com",
+          updated_at: 90,
+          ...extra,
+        }),
+        room("dm00000000000000000001", {
+          dm: 1,
+          members: "me@test.com,ana@test.com",
+          last_human_id: 4,
+          read_id: 3,
+          updated_at: 50,
+        }),
+      ],
+      // Every line of your agents is unread for you (u rows): not enough to bring Você up.
+      counts: { dm000000000000000000aa: { main: 1 } },
+    });
+  const ids = (value: ReturnType<typeof me>, current: string | null = null) =>
+    unreadDms(value, {}, current).map((e) => [e.room.id, e.count]);
+  // A routine line of your agent: Você stays off the rail.
+  expect(ids(own({ last_agent_id: 7, read_id: 5 }))).toEqual([
+    ["dm00000000000000000001", 1],
+  ]);
+  // A done post or a reply to you (last_news_id) past what you read: Você is there, newest first.
+  expect(ids(own({ last_agent_id: 7, last_news_id: 6, read_id: 5 }))).toEqual([
+    ["dm000000000000000000aa", 2],
+    ["dm00000000000000000001", 1],
+  ]);
+  // Not while it is the open DM.
+  expect(
+    ids(
+      own({ last_agent_id: 7, last_news_id: 6, read_id: 5 }),
+      "dm000000000000000000aa",
+    ),
+  ).toEqual([["dm00000000000000000001", 1]]);
+  // Read (on the server, or seen here): gone, even with a routine line after it.
+  expect(ids(own({ last_agent_id: 7, last_news_id: 6, read_id: 6 }))).toEqual([
+    ["dm00000000000000000001", 1],
+  ]);
+  expect(
+    unreadDms(
+      own({ last_agent_id: 6, last_news_id: 6, read_id: 5 }),
+      {
+        dm000000000000000000aa: 6,
+      },
+      null,
+    ).map((e) => e.room.id),
+  ).toEqual(["dm00000000000000000001"]);
+  // Its entry is your own (RailDm names it "Você"/"You", not with your name).
+  expect(unreadDms(own({ last_news_id: 6 }), {}, null)[0]!.self).toBe(true);
 });
 test("a person's picture URL always carries its version; none without one", () => {
   expect(avatarUrl("ana@test.com", 3)).toBe("/api/avatar/ana%40test.com?v=3");

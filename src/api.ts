@@ -13,6 +13,7 @@ import {
 import { agentListens, agentWorking, roomListenAt } from "./agentEntity";
 import { machineDown, machineDownSince, type HubSocket } from "./agentPresence";
 import { machineKinds } from "../shared/agentKinds";
+import { machineUsage } from "../shared/subscriptionUsage";
 import { isKind } from "../shared/agentKinds";
 import { KILL_RETRY, killing, kills, reconciles } from "./desiredState";
 import { AGENT_STAGE_REASONS } from "../shared/agentStage";
@@ -26,8 +27,9 @@ const kindsOf = (raw: unknown) => {
     return {};
   }
 };
-import type { HookFail } from "../shared/schemas";
+import type { BotFail, HookFail } from "../shared/schemas";
 import { requestBytes, RequestBytesError } from "./requestBytes";
+import { uploadType } from "../shared/composition";
 import {
   SttQuery,
   SttResult,
@@ -68,7 +70,10 @@ import {
   ConnectionContextBody,
   type ConnectionError,
   ConnectionsResult,
+  BotsResult,
   CreateHookBody,
+  InstallBotBody,
+  InstalledBot,
   PatchHookBody,
   type Hook,
   HooksResult,
@@ -108,6 +113,8 @@ import {
   FreestyleKeyBody,
   CreateRoomBody,
   type CreateRoomResult,
+  GroupBody,
+  type GroupResult,
   RouteResult,
   SetNameBody,
   type SetNameResult,
@@ -174,6 +181,7 @@ import {
   type UploadFileResult,
   type LoginContext,
   LoginContextQuery,
+  LOGIN_STEPS,
   type AccessContext,
   type AgentGrantsResult,
   RevokeAgentsBody,
@@ -190,6 +198,8 @@ import {
   type SendRecord,
 } from "../shared/schemas";
 import type { RoomStateEvent } from "../shared/events";
+import { LOGINS_SQL } from "./eventTotals";
+import { RUM_BODY_MAX, RumReportBody } from "../shared/rum";
 import { LIVE_SEAT } from "./liveSeat";
 
 export type Bind = string | number | null;
@@ -264,7 +274,6 @@ export interface ApiServices {
     body: ArrayBuffer,
     name: string,
   ): Promise<UploadFileResult>;
-  fileTypes: readonly string[];
   maxBytes(type: string): number;
   sizeError(type: string): string;
   typesError: string;
@@ -413,6 +422,8 @@ export interface ApiServices {
   /** A member approves (invites) or denies a pending request; false = no such pending request. */
   decideRequest(roomId: string, email: string, ok: boolean): Promise<boolean>;
   createRoom(title?: string): Promise<string>;
+  /** A private group conversation with these people (src/rooms.ts openGroup); null = fewer than two other people. */
+  openGroup(emails: string[]): Promise<GroupResult | null>;
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
   startRoom(text: string): Promise<unknown | false>;
   /** The home box: which room/epic this text belongs to; false = over the AI limit; throws when the model fails. */
@@ -473,6 +484,12 @@ export interface ApiServices {
     rename(roomId: string, thread: string, id: string, name: string): Promise<Hook | HookFail>;
     setAvatar(roomId: string, thread: string, id: string, img: { type: string; body: ArrayBuffer } | null): Promise<Hook | HookFail>;
     revoke(roomId: string, thread: string, id: string): Promise<OkResult | HookFail>;
+  };
+  /** A room's channel bots (src/channelBot.ts botOps); membership is checked by the route. */
+  bots: {
+    list(roomId: string): Promise<BotsResult>;
+    install(roomId: string, body: InstallBotBody): Promise<InstalledBot | BotFail>;
+    uninstall(roomId: string, botId: string): Promise<OkResult | BotFail>;
   };
   /** The room's MCP connections as this person sees them (src/mcpconn.ts connOps); membership is checked by the route. */
   connections: {
@@ -537,6 +554,8 @@ export interface ApiServices {
   infraMonitor(window: InfraWindow): Promise<InfraMonitor>;
   /** The send records of the signed-in person's browser (shared/sendMetrics.ts): D1 `send` events. */
   recordSends(sends: SendRecord[]): void;
+  /** Browser RUM (src/rum.ts): false = over the person's rate limit; else the report is rolled up in the background. */
+  recordRum(report: RumReportBody): Promise<boolean>;
   /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. */
   growthMetrics(window: InfraWindow): Promise<GrowthMetrics>;
   /** What deco.chat costs, by branch and leaf, per day (src/costs.ts costsReport), same rooms and people as aiSpend. */
@@ -586,24 +605,27 @@ const body = <S extends z.ZodMiniType>(schema: S, error = "bad request") =>
       ? (r.data as z.output<S>)
       : c.json({ error } satisfies ErrorBody, 400);
   });
-/** The send metrics' beacon (web/features/composer/sendMetrics.ts) posts text/plain: a JSON Blob type is not
- *  CORS-safelisted. The body is the same JSON, read here when the json validator saw none. */
-const SEND_BODY_MAX = 64 * 1024;
-const sendReport = validator("json", async (value, c) => {
-  let raw: unknown = value;
-  if (!(c.req.header("content-type") ?? "").includes("json")) {
-    if (Number(c.req.header("content-length") ?? 0) > SEND_BODY_MAX)
+/** A metrics report from the app: JSON, or text/plain from its beacon (web/features/composer/sendMetrics.ts,
+ *  web/features/rum/browser.ts): a JSON Blob type is not CORS-safelisted. The body is the same JSON, read here when
+ *  the json validator saw none, at most `max` bytes. */
+const beaconBody = <S extends z.ZodMiniType>(schema: S, max: number) =>
+  validator("json", async (value, c) => {
+    if (Number(c.req.header("content-length") ?? 0) > max)
       return c.json({ error: "too large" } satisfies ErrorBody, 413);
-    try {
-      const text = await c.req.text();
-      raw = text.length > SEND_BODY_MAX ? null : JSON.parse(text);
-    } catch {
-      raw = null;
+    let raw: unknown = value;
+    if (!(c.req.header("content-type") ?? "").includes("json")) {
+      try {
+        const text = await c.req.text();
+        raw = text.length > max ? null : JSON.parse(text);
+      } catch {
+        raw = null;
+      }
     }
-  }
-  const r = SendReportBody.safeParse(raw);
-  return r.success ? r.data : c.json({ error: "bad request" } satisfies ErrorBody, 400);
-});
+    const r = schema.safeParse(raw);
+    return r.success ? (r.data as z.output<S>) : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+  });
+const sendReport = beaconBody(SendReportBody, 64 * 1024);
+const rumReport = beaconBody(RumReportBody, RUM_BODY_MAX);
 /** The Android devices one person can register (fcm_tokens rows). */
 export const FCM_MAX_DEVICES = 20;
 /** The test push when you turn notifications on, in your language, with your first name if we know it. */
@@ -721,9 +743,8 @@ const roomPosts = new Hono<ApiCtx>()
         id = c.req.param("id");
       if (!(await svc.isMember(id))) return c.json(forbidden, 403);
       const h = c.req.valid("header");
-      const type = h["content-type"].split(";")[0].trim().toLowerCase();
-      if (!svc.fileTypes.includes(type))
-        return c.json({ error: svc.typesError } satisfies ErrorBody, 415);
+      // Any type: a supported one keeps its viewer, other text opens as text, the rest is a download.
+      const type = uploadType(h["content-type"], h["x-filename"] ?? "");
       try {
         const bytes = await requestBytes(c.req.raw, svc.maxBytes(type));
         if (!(await svc.isMember(id))) return c.json(forbidden, 403);
@@ -1091,7 +1112,9 @@ export const accountApi = api
       {
         books: zm
           .array(ArchivedRoom)
-          .parse(rows.map((r) => ({ ...r, dm: !!r.dm }))),
+          .parse(
+            rows.map((r) => ({ ...r, dm: !!r.dm, group: !!r.group })),
+          ),
       } satisfies ArchivedResult,
       200,
     );
@@ -1182,7 +1205,7 @@ export const accountApi = api
   .get("/api/me/logins", async (c) => {
     const svc = c.get("svc");
     const rows = await svc.sqlAll(
-      `SELECT COALESCE(json_extract(dims, '$.method'), 'email') AS method, MAX(ts) AS last, COUNT(*) AS n FROM events WHERE user = ? AND name = 'login' GROUP BY 1`,
+      LOGINS_SQL,
       c.get("email"),
     );
     return c.json(
@@ -1771,6 +1794,20 @@ export const homeApi = roomApi
     svc.track("book_created", { book: id });
     return c.json({ id } satisfies CreateRoomResult, 200);
   })
+  .post("/api/groups", body(GroupBody), async (c) => {
+    const svc = c.get("svc"),
+      out = await svc.openGroup(c.req.valid("json").emails);
+    if (!out)
+      return c.json(
+        {
+          error: svc.en
+            ? "Pick at least two people."
+            : "Escolha pelo menos duas pessoas.",
+        } satisfies ErrorBody,
+        400,
+      );
+    return c.json(out satisfies GroupResult, 200);
+  })
   .post("/api/books/start", body(TextBody), async (c) => {
     const svc = c.get("svc"),
       text = (c.req.valid("json").text ?? "").trim(); // raw-text: a new room's first text, from the request (stored as sent)
@@ -2011,7 +2048,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     // agent's own live session listens to this room (agentListens). No other process of the person counts.
     svc.sqlAll(
       `SELECT e.id, ra.name, coalesce(e.kind, ra.kind) AS kind, coalesce(e.machine_id, ra.machine_id) AS machine_id, x.name AS machine_name,
-         x.seen_at, x.runner_v, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, e.conn_id,
+         x.seen_at, x.runner_v, x.usage, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, e.conn_id,
          (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound, ${agentListens("e", "?1", "?3")} AS listening, ${agentWorking("e", "?3")} AS working,
          e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason
        FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id
@@ -2174,6 +2211,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         machine_name: string | null;
         seen_at: number | null;
         runner_v: string | null;
+        usage: string | null;
         managed: number;
         on_: number;
         listening: number;
@@ -2197,6 +2235,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         : null;
       const managed = p.managed === 1;
       const reason = AGENT_STAGE_REASONS.find((r) => r === p.off_reason);
+      const usage = machineUsage(p.usage, p.kind);
       return [
         {
           id: p.id,
@@ -2219,6 +2258,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           switched_at: p.switched_at ?? null,
           server_now: now,
           ...(reason && p.on_ !== 1 ? { off_reason: reason } : {}),
+          ...(usage ? { usage } : {}),
           ...(managed
             ? {
                 cli_old: !reconciles(p.runner_v),
@@ -2525,8 +2565,35 @@ export const hooksApi = connectionsApi
     return "status" in r ? c.json(hookFail(r), r.status) : c.json(ok, 200);
   });
 
+// A room's channel bots (src/channelBot.ts): any member lists, installs and uninstalls them. The token and the signing
+// secret come once, in the answer to the install: no cache keeps them.
+const botFail = (r: BotFail) => ({ error: r.error }) satisfies ErrorBody;
+export const botsApi = hooksApi
+  .get("/api/books/:id/bots", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    return c.json(BotsResult.parse(await svc.bots.list(id)), 200, noStore);
+  })
+  .post("/api/books/:id/bots", body(InstallBotBody), async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.bots.install(id, c.req.valid("json"));
+    return "status" in r ? c.json(botFail(r), r.status) : c.json(r satisfies InstalledBot, 200, noStore);
+  })
+  .delete("/api/books/:id/bots/:botId", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.bots.uninstall(id, c.req.param("botId"));
+    return "status" in r ? c.json(botFail(r), r.status) : c.json(ok, 200);
+  });
+
 // GET /api/me (POST /api/me sets your name).
-export const meApi = hooksApi
+export const meApi = botsApi
   .get("/api/me", async (c) =>
     c.json((await c.get("svc").me()) satisfies MeResult, 200),
   )
@@ -2539,7 +2606,7 @@ export const meApi = hooksApi
       200,
     );
   })
-  // "Aprovar tudo" (Gimenes, Dec 2026): from the user center's permission row (on) or Settings → Account (on or off).
+  // "Aprovar tudo" (Gimenes, Dec 2026): from Settings → Account (on or off).
   // The server then approves every permission question of your agents (src/agent.ts permission_wait).
   .post("/api/me/auto-approve", body(AutoApproveBody), async (c) => {
     const svc = c.get("svc"),
@@ -2727,6 +2794,13 @@ export const uploadsApi = meApi
     c.get("svc").recordSends(c.req.valid("json").sends);
     return c.json(ok, 200);
   })
+  // Browser RUM (web/features/rum/): errors, unclean exits, heap, Web Vitals, boot marks. Rolled up on arrival
+  // (src/rum.ts), rate-limited per person.
+  .post("/api/metrics/rum", rumReport, async (c) => {
+    if (!(await c.get("svc").recordRum(c.req.valid("json"))))
+      return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
+    return c.json(ok, 200);
+  })
   // The Worker and the site per day, for the report rooms' app apps/infra-monitor.html (deco_chat_infra).
   .get("/api/metrics/infra", async (c) => {
     const svc = c.get("svc"),
@@ -2794,8 +2868,10 @@ export const authApi = new Hono<AuthCtx>()
       const auth = c.get("auth"),
         q = c.req.valid("query");
       const error = q.error === "studio" ? q.error : null;
+      const step =
+        error && LOGIN_STEPS.find((known) => known === q.step) || null;
       return c.json(
-        { next: auth.safeNext(q.next), error } satisfies LoginContext,
+        { next: auth.safeNext(q.next), error, step } satisfies LoginContext,
         200,
       );
     },

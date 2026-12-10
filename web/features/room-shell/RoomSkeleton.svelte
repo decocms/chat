@@ -12,7 +12,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import RoomMark from "../room-sidebar/RoomMark.svelte";
-  import { isDmId } from "../../../shared/dm";
+  import { isConversationRoom } from "../home/model";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { roomIcon, switcherDms } from "../home/model";
@@ -38,8 +38,8 @@
     onhome(event: MouseEvent): void;
   } = $props();
   const personal = untrack(() => services.personal.state);
-  // A DM's sidebar is your DM list, already known: draw it for real, so it stays put.
-  const dm = $derived(!!roomId && isDmId(roomId));
+  // A DM's (or a group conversation's) sidebar is your DM list, already known: draw it for real, so it stays put.
+  const dm = $derived(!!roomId && isConversationRoom($personal.me, roomId));
   // Phone: a room's main thread reads its icon and name, like RoomHeader.
   const roomMain = $derived(thread === "main" && !dm);
   const room = $derived(
@@ -122,6 +122,11 @@
             {@render mark("size-6")}
             {#if title}<span class="min-w-0 flex-1 truncate">{title}</span
               >{:else}{@render line("w-32")}{/if}
+            <!-- RoomActions: star, link, webhooks. -->
+            {#each ["star-01", "link-01", "zap"] as const as icon (icon)}<span
+                class="grid size-7 shrink-0 place-items-center"
+                ><Icon {icon} size={16} class="text-muted-foreground" /></span
+              >{/each}
           </div>
           <!-- The inbox: its chips and rows as they will land (InboxList). -->
           <div class="-mx-2 flex flex-col">
@@ -169,12 +174,9 @@
       aria-hidden="true"
       class="hidden min-w-0 items-center gap-1 border-b border-border pr-3 pl-5 md:col-span-2 md:flex"
     >
-      <!-- What RoomHeader puts there: on the main thread the room's search; in an epic, its face and name. -->
+      <!-- What RoomHeader puts there: nothing on the main thread; in an epic, its face and name. -->
       <div class="flex min-w-0 flex-1 items-center">
-        {#if thread === "main" && !dm}<span
-            class="truncate pl-1 font-medium text-muted-foreground"
-            >{t("Sala principal")}</span
-          >{:else}{@render mark("size-6")}<span
+        {#if thread === "main" && !dm}{:else}{@render mark("size-6")}<span
             class="flex min-w-0 flex-1 items-center px-2"
             >{#if dm && title}<span class="truncate font-medium">{title}</span
               >{:else}{@render line("w-40")}{/if}</span

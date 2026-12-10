@@ -1054,6 +1054,49 @@ test("room.here: online and live events over /realtime for the flagged HTTP view
   expect(pokes.filter((p) => p.event.t === "live")).toEqual([]);
 });
 
+test("typing.start / typing.end: passed on to the others (socket and HTTP viewers) as typingStart / typingEnd, never stored", async () => {
+  // The data flow is on for all: the sender's own app is a viewer too.
+  const elsewhere = "elsewhere@example.test",
+    look = "look@example.test";
+  const { book, run, db, frames, pokes } = fixture(`${other},${email},${elsewhere},${look}`);
+  const settle = () => book.flushDataflow();
+  const typingFrames = () =>
+    frames
+      .map((f) => JSON.parse(f) as { jsonrpc?: string; method?: string; params?: object })
+      .filter((f) => f.method?.startsWith("typing"));
+  book.roomHere("abcdef", other, "main", true);
+  book.roomHere("abcdef", email, "main", true);
+  // Each Person call costs: a viewer on another thread, or a look from the Home (peek), cannot show the line.
+  book.roomHere("abcdef", elsewhere, "call", true);
+  book.roomHere("abcdef", look, "main", true, true);
+  await settle();
+  pokes.length = 0;
+  const before = (db.query(`SELECT count(*) AS n FROM messages`).get() as { n: number }).n;
+  expect(await run({ t: "typing.start", thread: "main" })).toEqual({ ok: true });
+  // A thread the room does not have: dropped, no error.
+  expect(await run({ t: "typing.start", thread: "nope" })).toEqual({ ok: true });
+  expect(await run({ t: "typing.end", thread: "main" })).toEqual({ ok: true });
+  await settle();
+  expect(pokes.filter((p) => p.who === other && p.event.t === "live").map((p) => p.event.event)).toEqual([
+    { t: "typingStart", by: email, thread: "main" },
+    { t: "typingEnd", by: email, thread: "main" },
+  ]);
+  // The sender's own socket does not get it back, nor the sender's own app over the data flow.
+  expect(typingFrames()).toEqual([]);
+  expect(pokes.filter((p) => p.who === email && p.event.t === "live")).toEqual([]);
+  expect(pokes.filter((p) => p.who === elsewhere || p.who === look)).toEqual([]);
+  // They are viewers: a live event for the whole room reaches them.
+  book.broadcast({ t: "typing", id: 1, mode: "writing" });
+  await settle();
+  expect(pokes.filter((p) => p.event.t === "live" && (p.who === elsewhere || p.who === look)).map((p) => p.who).sort()).toEqual([elsewhere, look]);
+  frames.length = 0;
+  // Over HTTP (room.command), the room's sockets get it.
+  expect(await book.httpCommand("abcdef", other, { t: "typing.start", thread: "main" })).toEqual({ ok: true, events: [] });
+  expect(typingFrames()).toEqual([{ jsonrpc: "2.0", method: "typingStart", params: { by: other, thread: "main" } }]);
+  expect((db.query(`SELECT count(*) AS n FROM messages`).get() as { n: number }).n).toBe(before);
+  expect(RoomEventSchemas.typingStart.safeParse({ t: "typingStart", by: other, thread: "main" }).success).toBe(true);
+});
+
 test("room.here with peek (the Home's look, as /ws/:id?peek=1 was): live events, not online, no read; never over the room open in a tab", async () => {
   const { book, pokes } = fixture();
   const settle = () => book.flushDataflow();
@@ -1199,4 +1242,60 @@ test("room.here: opened only on the open (services writes opened_at and pokes /a
   const { book } = fixture();
   const open = (here = true): boolean => book.roomHere("abcdef", other, "main", here).opened;
   expect([open(), open(), open(false), open()]).toEqual([true, false, false, true]);
+});
+
+test("an edit links its @tags as a new message does: people by uid, the author's own short @agent too", async () => {
+  const { book, db } = fixture();
+  const uid = "0123456789abcdef0123456789";
+  book.linkContext = async () => ({
+    members: [email, owner, other],
+    names: {},
+    handles: { [other]: "outro" },
+    uids: { [other]: uid },
+    agents: [{ agent_id: "a_1", owner: email, name: "claude" }],
+  });
+  const id = book.addMessage("main", email, "oi").id;
+  expect(
+    await book.changeMessage(
+      id,
+      { email, agent: false },
+      "oi @outro e @claude",
+    ),
+  ).toEqual({ ok: true });
+  expect(row(db, id).text).toBe(
+    `oi [@outro](https://chat.decocms.com/u/${uid}) e [@member-claude](https://chat.decocms.com/a/a_1)`,
+  );
+});
+
+test("an edit notifies only the people it adds: the mail queue and the unread ping, not who was mentioned already", async () => {
+  const { book, db } = fixture();
+  const id = book.addMessage("main", email, "oi @other").id;
+  // What the new message queued (the mail for @other) is not the edit's.
+  await new Promise((done) => setTimeout(done, 20));
+  db.exec(`DELETE FROM mail_q`);
+  expect(
+    await book.changeMessage(id, { email, agent: false }, "oi @other e @owner"),
+  ).toEqual({ ok: true });
+  await new Promise((done) => setTimeout(done, 50));
+  const mail = db
+    .query(`SELECT email FROM mail_q WHERE msg_id = ?`)
+    .all(id) as { email: string }[];
+  expect(mail.map((r) => r.email)).toEqual([owner]);
+  const pinged = db
+    .query(
+      `SELECT email FROM thread_reads WHERE thread = 'main' AND ping_id = ?`,
+    )
+    .all(id) as { email: string }[];
+  expect(pinged.map((r) => r.email)).toContain(owner);
+  // An edit that adds no one queues nothing.
+  db.exec(`DELETE FROM mail_q`);
+  expect(
+    await book.changeMessage(
+      id,
+      { email, agent: false },
+      "oi @other e @owner, tudo bem?",
+    ),
+  ).toEqual({ ok: true });
+  await new Promise((done) => setTimeout(done, 50));
+  expect(db.query(`SELECT count(*) AS n FROM mail_q`).get()).toEqual({ n: 0 });
 });

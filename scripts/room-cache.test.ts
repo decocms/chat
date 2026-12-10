@@ -243,3 +243,20 @@ test("with IndexedDB, memory keeps only the open room: going back to a room read
   expect(session.read().room?.messages[0]?.text).toBe("saved aaaaaa");
   session.dispose();
 });
+
+test("keep tells browser RUM which wanted rooms are saved (keys only)", async () => {
+  const { idb } = fakeIndexedDb();
+  const timers: (() => void)[] = [];
+  const kept: { wanted: readonly string[]; saved: string[] }[] = [];
+  const cache = createRoomCache(idb, {
+    schedule: (fn) => timers.push(fn),
+    onKept: (wanted, saved) => kept.push({ wanted, saved: [...saved].sort() }),
+  });
+  cache.save("a@test", room("r1"));
+  cache.save("a@test", room("r2"));
+  timers.shift()!();
+  await tick();
+  cache.keep("a@test", ["r1", "r3"]);
+  await tick();
+  expect(kept).toEqual([{ wanted: ["r1", "r3"], saved: ["r1"] }]);
+});

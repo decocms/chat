@@ -7,9 +7,11 @@ import type { PresenceUpdate } from "./connection";
 import { optimisticWaits, type OptimisticWaits } from "../waits/optimistic";
 import {
   needsYouCounts,
+  threadNeedsYou,
   withoutHidden,
   type NeedsYouCounts,
 } from "../../../shared/needsYou";
+import { CONFIRM_MS } from "../../../shared/sendMetrics";
 const ENSURE_MAX_AGE = 60_000;
 export type PersonalInvalidation =
   { kind: "account" } | { kind: "agents"; book?: string };
@@ -85,6 +87,8 @@ export function createPersonalSession(
     agentsEpoch = 0,
     agentsRequest = 0;
   let agentsTimer: unknown | null = null;
+  /** The backstop of the conversations an alert drew (alerted): a read of /api/me without waiting for a poke. */
+  let arrivedTimer: unknown | null = null;
   const clear = (handle: unknown | null) => {
     if (handle !== null) clock.cancel(handle);
   };
@@ -185,6 +189,7 @@ export function createPersonalSession(
         acceptIdentity(me.email, false);
         serverWaits = me.waits;
         serverCounts = me.counts ?? needsYouCounts(me.waits);
+        overlay.settleArrived(serverCounts);
         overlay.sync(mark);
         state.update((s) => ({
           ...s,
@@ -265,6 +270,7 @@ export function createPersonalSession(
     clear(refreshTimer);
     clear(clockTimer);
     clear(agentsTimer);
+    clear(arrivedTimer);
     agentsRequest++;
     agentsPromise = undefined;
     agentsOwner.dispose();
@@ -292,10 +298,26 @@ export function createPersonalSession(
     updateAvailable(value: boolean) {
       if (active) state.update((s) => ({ ...s, updateAvailable: value }));
     },
+    /** An alert said the conversation (room, thread) is unread for you now (src/book.ts pingUnread): its red number
+     *  shows at once, with the chime, not after the "me" poke, the debounce and /api/me. The next /api/me after a
+     *  "me" poke replaces it; without a poke, a read after CONFIRM_MS does. */
+    alerted(room: string, thread: string) {
+      if (!active || threadNeedsYou(serverCounts, room, thread)) return;
+      overlay.arrive(room, thread);
+      if (arrivedTimer === null)
+        arrivedTimer = clock.schedule(() => {
+          arrivedTimer = null;
+          overlay.armArrived();
+          invalidated();
+        }, CONFIRM_MS);
+    },
     observe(event: PersonalInvalidation) {
       if (!active) return;
-      if (event.kind === "account") invalidated();
-      else {
+      if (event.kind === "account") {
+        // The u row is written before the poke: the read it brings counts what arrived before it.
+        overlay.armArrived();
+        invalidated();
+      } else {
         agentsEpoch++;
         agentsDirty = true;
         if (agentsTimer === null)

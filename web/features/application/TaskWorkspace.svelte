@@ -149,7 +149,13 @@
     if (!next) return;
     room = next;
     // What lasts goes to the room's saved copy, as the open room does (typing, streaming and presence do not).
-    if (event.t !== "typing" && event.t !== "delta" && event.t !== "online")
+    if (
+      event.t !== "typing" &&
+      event.t !== "typingStart" &&
+      event.t !== "typingEnd" &&
+      event.t !== "delta" &&
+      event.t !== "online"
+    )
       replica.save(next);
     if (event.t === "state") {
       phase = "live";
@@ -595,6 +601,7 @@
               </div>{/each}
           </div>{/if}
       {:else}<Chat
+          rum={false}
           room={shownRoom ?? room}
           thread={selected}
           {list}

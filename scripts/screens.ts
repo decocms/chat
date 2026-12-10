@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--railnames] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--railnames] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -653,20 +653,24 @@ try {
       });
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       if (phone) {
-        await page.locator("[data-room-bar] [data-phone-more]").click();
-        await page.locator('[data-phone-more-item="agents"]').click();
+        // Phones: your agents are under your name in Equipe (no Agents pane).
+        await page
+          .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
+          .click();
       }
       const foot = page.locator(
-        phone ? "[data-agent-footer-phone]" : "[data-agent-footer]",
+        phone ? "[data-team-mine]" : "[data-agent-footer]",
       );
       const shot = async (step: string) => {
         await page.waitForTimeout(450);
         await page.screenshot({ path: join(out, `agents-${step}-${tag}.png`) });
         shots.push(`agents-${step}-${tag}.png`);
       };
-      await foot.locator("[data-agent-summary]").waitFor();
-      await shot("collapsed");
-      await foot.locator("[data-agent-summary]").click();
+      if (!phone) {
+        await foot.locator("[data-agent-summary]").waitFor();
+        await shot("collapsed");
+        await foot.locator("[data-agent-summary]").click();
+      }
       await foot.locator('[data-agent="a_codex"]').waitFor();
       await shot("expanded");
       await foot.locator("[data-agent-new]").click();
@@ -892,14 +896,18 @@ try {
       });
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       if (phone) {
-        await page.locator("[data-room-bar] [data-phone-more]").click();
-        await page.locator('[data-phone-more-item="agents"]').click();
+        // Phones: your agents are under your name in Equipe (no Agents pane).
+        await page
+          .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
+          .click();
       }
       const foot = page.locator(
-        phone ? "[data-agent-footer-phone]" : "[data-agent-footer]",
+        phone ? "[data-team-mine]" : "[data-agent-footer]",
       );
-      await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
-      await foot.locator("[data-agent-summary]").click();
+      if (!phone) {
+        await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
+        await foot.locator("[data-agent-summary]").click();
+      }
       await foot.locator('[data-agent="a_offline"]').first().waitFor();
       const want = {
         a_sending: "sending",
@@ -938,6 +946,29 @@ try {
         if (got !== stage)
           throw new Error(`agent-stages: ${pid} is ${got}, not ${stage}`);
       }
+      // Each error shows its whole status and its fix (shared/agentStageText.ts): nothing cut with an ellipsis.
+      for (const pid of [
+        "a_runner",
+        "a_bind",
+        "a_listen",
+        "a_cli",
+        "a_offline",
+        "a_ended",
+        "a_session",
+      ]) {
+        const wrap = foot.locator(`[data-agent-row-wrap="${pid}"]`);
+        const fix =
+          (await wrap.locator("[data-agent-fix]").textContent()) ?? "";
+        const cut = await wrap
+          .locator("[data-agent-status], [data-agent-fix]")
+          .evaluateAll((els) =>
+            els.some((el) => el.scrollWidth > el.clientWidth + 1),
+          );
+        if (!fix.trim() || cut)
+          throw new Error(
+            `agent-stages: ${pid} must show its whole status and its fix`,
+          );
+      }
       await page.waitForTimeout(450);
       await page.screenshot({ path: join(out, `agent-stages-${tag}.png`) });
       shots.push(`agent-stages-${tag}.png`);
@@ -946,6 +977,8 @@ try {
       await foot
         .locator('[data-agent-row-wrap="a_session"]')
         .scrollIntoViewIfNeeded();
+      // The scroll paints late: without the wait, the rows under it lose their tiles and switches in the screen.
+      await page.waitForTimeout(800);
       await page.screenshot({ path: join(out, `agent-stages-end-${tag}.png`) });
       shots.push(`agent-stages-end-${tag}.png`);
       await context.close();
@@ -1163,14 +1196,18 @@ try {
       });
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       if (phone) {
-        await page.locator("[data-room-bar] [data-phone-more]").click();
-        await page.locator('[data-phone-more-item="agents"]').click();
+        // Phones: your agents are under your name in Equipe (no Agents pane).
+        await page
+          .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
+          .click();
       }
       const foot = page.locator(
-        phone ? "[data-agent-footer-phone]" : "[data-agent-footer]",
+        phone ? "[data-team-mine]" : "[data-agent-footer]",
       );
-      await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
-      await foot.locator("[data-agent-summary]").click();
+      if (!phone) {
+        await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
+        await foot.locator("[data-agent-summary]").click();
+      }
       const trash = async (aid: string) => {
         await foot.locator(`[data-agent="${aid}"]`).first().hover();
         await foot.locator(`[data-agent-remove="${aid}"]`).first().click();
@@ -1255,14 +1292,18 @@ try {
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       if (phone) {
-        await page.locator("[data-room-bar] [data-phone-more]").click();
-        await page.locator('[data-phone-more-item="agents"]').click();
+        // Phones: your agents are under your name in Equipe (no Agents pane).
+        await page
+          .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
+          .click();
       }
       const foot = page.locator(
-        phone ? "[data-agent-footer-phone]" : "[data-agent-footer]",
+        phone ? "[data-team-mine]" : "[data-agent-footer]",
       );
-      await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
-      await foot.locator("[data-agent-summary]").click();
+      if (!phone) {
+        await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
+        await foot.locator("[data-agent-summary]").click();
+      }
       await foot.locator(`[data-agent="${entity}"]`).first().waitFor();
       const rows = await foot.locator(`[data-agent="${entity}"]`).count();
       if (rows !== 1 || errors.some((e) => e.includes("each_key_duplicate")))
@@ -1292,6 +1333,34 @@ try {
     await desk.waitForTimeout(300);
     await desk.screenshot({ path: join(out, "edit-room-1440.png") });
     shots.push("edit-room-1440.png");
+    await desk.keyboard.press("Escape");
+  }
+  if (flag("invite")) {
+    // The invite modal (Pamela, thread 9fea5a73): People's "Convidar pessoas" opens it; chips with an invalid one,
+    // then sent; the top bar's button opens it again with the pending invites.
+    const pane = desk.locator('[data-room-pane-button="people"]');
+    if ((await pane.getAttribute("aria-pressed")) !== "true")
+      await pane.click();
+    await desk.locator("[data-people-panel] [data-invite-toggle]").click();
+    const dialog = desk.locator("[data-invite-dialog]");
+    await dialog.waitFor();
+    const field = dialog.locator("[data-invite-input]");
+    await field.fill("bruno@example.test, carla@example.test, nao-e-email ");
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "invite-chips-1440.png") });
+    shots.push("invite-chips-1440.png");
+    await dialog.locator('[data-invite-chip="nao-e-email"] button').click();
+    await dialog.locator("[data-invite-send]").click();
+    await dialog.waitFor({ state: "detached" });
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "invite-sent-1440.png") });
+    shots.push("invite-sent-1440.png");
+    await desk.locator("[data-room-invite-button]").click();
+    await dialog.waitFor();
+    await dialog.locator('[data-invite-row="bruno@example.test"]').waitFor();
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "invite-pending-1440.png") });
+    shots.push("invite-pending-1440.png");
     await desk.keyboard.press("Escape");
   }
   if (flag("image")) {
@@ -2077,6 +2146,144 @@ try {
     await home.screenshot({ path: join(out, "dm-390.png") });
     shots.push("dm-390.png");
   }
+  if (flag("group")) {
+    // A private group conversation from "Nova mensagem" (Thales, thread e4f77560): two colleagues added as chips with
+    // their row's +, then "Criar grupo com 2 pessoas" makes a group room with both as members, listed in "Conversas"
+    // with the DMs. Local D1 only.
+    const domain =
+      ((await me.clone().json()) as { email: string }).email.split("@")[1] ??
+      "";
+    const people = [`bia@${domain}`, `caio@${domain}`];
+    for (const [email, name] of [
+      [people[0], "Bia Lima"],
+      [people[1], "Caio Reis"],
+    ])
+      await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${email}', '${name}')`}`.quiet();
+    const pickTwo = async (page: Page, file: string) => {
+      for (const email of people) {
+        await page.locator(`[data-add-to-group="${email}"]`).click();
+        await page.locator(`[data-picked="${email}"]`).waitFor();
+      }
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    const desk = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    await desk.goto(`${base}/`, { waitUntil: "networkidle" });
+    await desk.locator("[data-new-message]").first().click();
+    await desk.locator(`[data-add-to-group="${people[0]}"]`).waitFor();
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "group-list-1440.png") });
+    shots.push("group-list-1440.png");
+    await desk.locator(`[data-add-to-group="${people[0]}"]`).click();
+    await desk.locator(`[data-picked="${people[0]}"]`).waitFor();
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "group-one-1440.png") });
+    shots.push("group-one-1440.png");
+    await desk.locator(`[data-add-to-group="${people[1]}"]`).click();
+    await desk.locator(`[data-picked="${people[1]}"]`).waitFor();
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "group-pick-1440.png") });
+    shots.push("group-pick-1440.png");
+    await desk.locator("[data-new-message-confirm]").click();
+    await desk.waitForURL(/\/b\/[0-9a-f]{12}/);
+    const id = new URL(desk.url()).pathname.split("/")[2] ?? "";
+    const members =
+      await $`bunx wrangler d1 execute chat --local --json --command ${`SELECT email FROM members WHERE book_id = '${id}'`}`.text();
+    for (const email of people)
+      if (!members.includes(email))
+        throw new Error(`group: ${email} is not in the new room`);
+    // An open group has a DM's UI (Thales, "o chat em grupo deve aparecer na mesma UI de DMs"): the DM list as its
+    // sidebar with the group's row current, the group's faces in the bar, and no Doc, no Equipe and no room document
+    // column (section[data-room-document]), as in a DM (Thales, after #1098).
+    const docColumn = async (page: Page) =>
+      page.locator("section[data-room-document]:visible").count();
+    await desk
+      .locator(`[data-dm-nav] [data-group="${id}"] [aria-current]`)
+      .waitFor();
+    await desk.locator("[data-header-title] [data-group-avatar]").waitFor();
+    await send(desk, "Oi, grupo!");
+    await desk.waitForTimeout(800);
+    if (await desk.locator('[data-room-pane-button="people"]').count())
+      throw new Error("group: its bar has Equipe, a DM's has none");
+    if (await desk.locator("[data-room-invite-button]").count())
+      throw new Error(
+        'group: its bar has "Convidar pessoas", a DM\'s has none',
+      );
+    if (await desk.locator('[data-room-pane-button="doc"]').count())
+      throw new Error("group: its bar has a Doc, a DM's has none");
+    if (await docColumn(desk))
+      throw new Error("group: it shows the room document column");
+    await desk.screenshot({ path: join(out, "group-room-1440.png") });
+    shots.push("group-room-1440.png");
+    // From a room with its document column open, the group still opens without it.
+    await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await desk.locator("section[data-room-document]:visible").waitFor();
+    await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await desk.locator("[data-header-title] [data-group-avatar]").waitFor();
+    await desk.waitForTimeout(600);
+    if (await docColumn(desk))
+      throw new Error("group: it shows the room document column after a room");
+    // One click on a person still opens the DM at once (Thales, PR 1094).
+    await desk.goto(`${base}/`, { waitUntil: "networkidle" });
+    await desk.locator("[data-new-message]").first().click();
+    await desk.locator(`[data-contact="${people[0]}"]`).click();
+    await desk.waitForURL(/\/b\/dm[0-9a-f]{20}/);
+    const dmPath = new URL(desk.url()).pathname;
+    // The DM next to the group: the same UI.
+    await send(desk, "Oi, Bia!");
+    await desk.waitForTimeout(800);
+    await desk.screenshot({ path: join(out, "group-dm-1440.png") });
+    shots.push("group-dm-1440.png");
+    // The group is in "Conversas" with the DMs (Thales, PR 1094): its row, with the members' faces, and not on the
+    // rail with the rooms.
+    await desk.goto(`${base}/`, { waitUntil: "networkidle" });
+    const groupRow = desk.locator(`[data-dm-nav] [data-group="${id}"]`);
+    await groupRow.waitFor();
+    if (!(await groupRow.locator("[data-group-avatar]").count()))
+      throw new Error("group: its row in Conversas has no group face");
+    if (await desk.locator(`a[href="/b/${id}"]:not([data-dm-nav] a)`).count())
+      throw new Error("group: it is also listed with the rooms");
+    await desk.mouse.move(0, 0);
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "group-conversas-1440.png") });
+    shots.push("group-conversas-1440.png");
+    const phone = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    await phone.goto(`${base}/`, { waitUntil: "networkidle" });
+    await phone.locator("[data-home-new]").first().click();
+    await phone.locator("[data-new-message-sheet]").waitFor();
+    await pickTwo(phone, "group-pick-390.png");
+    // The phone's Conversas is its Chats list (rooms and DMs together): the group's row has the group face.
+    await phone.goto(`${base}/`, { waitUntil: "networkidle" });
+    await phone
+      .locator(`[data-home-chats] a[href="/b/${id}"] [data-group-avatar]`)
+      .waitFor();
+    await phone.waitForTimeout(400);
+    await phone.screenshot({ path: join(out, "group-conversas-390.png") });
+    shots.push("group-conversas-390.png");
+    // The open group on a phone: a DM's bar (the group's faces, the members' names under its title), and the DM.
+    await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await phone.locator("[data-phone-title] [data-group-avatar]").waitFor();
+    await phone.waitForTimeout(400);
+    if (await docColumn(phone))
+      throw new Error("group: the phone shows the room document column");
+    if (await phone.locator('[data-room-pane-button="people"]:visible').count())
+      throw new Error("group: the phone's bar has Equipe, a DM's has none");
+    if (await phone.locator("[data-room-invite-button]:visible").count())
+      throw new Error('group: the phone\'s bar has "Convidar pessoas"');
+    await phone.screenshot({ path: join(out, "group-room-390.png") });
+    shots.push("group-room-390.png");
+    await phone.goto(`${base}${dmPath}`, { waitUntil: "networkidle" });
+    await phone.waitForTimeout(600);
+    await phone.screenshot({ path: join(out, "group-dm-390.png") });
+    shots.push("group-dm-390.png");
+  }
   if (flag("people")) {
     // The email under each name (Gui #7256): a colleague with a name in the room's People, and in a DM with them the
     // email under their name in the home's list. Local D1 only.
@@ -2088,7 +2295,7 @@ try {
     });
     await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
     await page
-      .getByRole("button", { name: /^(People|Pessoas)$/ })
+      .getByRole("button", { name: /^(Team|Equipe)$/ })
       .first()
       .click();
     const row = page.locator("[data-person-email]", { hasText: colega });
@@ -2110,6 +2317,116 @@ try {
     await page.screenshot({ path: join(out, "dm-email-1440.png") });
     shots.push("dm-email-1440.png");
     await page.close();
+  }
+  if (flag("team")) {
+    // Equipe (Gui, thread 8590b528): each person with their agents under the name. You first, with your agents'
+    // switches and "Conectar agent"; a colleague's agent read-only. The room's agents answer is faked (test data only).
+    const email = ((await me.clone().json()) as { email: string }).email;
+    const colega = `colega@${email.split("@")[1]}`;
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colega}', 'Colega de Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${colega}')`}`.quiet();
+    const now = Date.now();
+    const machine = "m_" + "b".repeat(32);
+    const process = (
+      id: string,
+      who: string,
+      name: string,
+      of: string | null,
+      on = true,
+    ) => ({
+      email: who,
+      who: "claude-opus-5-5",
+      repo: null,
+      seen_at: now,
+      listening: on,
+      all_rooms: false,
+      context: null,
+      id,
+      client: "claude-code",
+      machine: who === email ? machine : null,
+      agent: of,
+      delivery: on,
+      room: null,
+      role: null,
+      name,
+    });
+    for (const [width, height, tag] of [
+      [1440, 900, "1440"],
+      [390, 844, "390"],
+    ] as const) {
+      const page = await browser.newPage({ viewport: { width, height } });
+      await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const data = (await response.json()) as Record<string, unknown>;
+        await route.fulfill({
+          response,
+          json: {
+            ...data,
+            callable: undefined,
+            agents: [
+              process("s_" + "5".repeat(32), email, "claude", "a_team1"),
+              process("s_" + "6".repeat(32), colega, "claude", null),
+            ],
+            machines: [
+              {
+                id: machine,
+                name: "testmac",
+                kind: "herdr-app",
+                online: true,
+                seen_at: now,
+                on: true,
+                kinds: { claude: "2.1.332", codex: "0.50.0" },
+              },
+            ],
+            mine: [
+              {
+                id: "a_team1",
+                name: "claude",
+                kind: "claude",
+                machine,
+                machine_name: "testmac",
+                managed: true,
+                online: true,
+                on: true,
+                listening: true,
+                process: "s_" + "5".repeat(32),
+              },
+              {
+                id: "a_team2",
+                name: "codex",
+                kind: "codex",
+                machine,
+                machine_name: "testmac",
+                managed: true,
+                online: true,
+                on: false,
+                listening: false,
+              },
+            ],
+          },
+        });
+      });
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      await page
+        .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
+        .click();
+      const mine = page.locator("[data-team-mine]");
+      await mine.locator('[data-agent="a_team2"]').first().waitFor();
+      await page
+        .locator(`[data-person="${colega}"] ~ [data-agent-presence]`)
+        .first()
+        .waitFor();
+      if (!(await mine.locator("[data-agent-new]").isVisible()))
+        throw new Error("team: no Conectar agent in your block");
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, `team-${tag}.png`) });
+      shots.push(`team-${tag}.png`);
+      await mine.locator("[data-team-more]").click();
+      await page.locator("[data-agents] [data-cloud-settings]").waitFor();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, `team-more-${tag}.png`) });
+      shots.push(`team-more-${tag}.png`);
+      await page.close();
+    }
   }
   if (flag("threads")) {
     // The sidebar's tabs Mine, Open and Done (Viktor): one room with threads of each kind, one where none is yours and
@@ -2422,16 +2739,22 @@ try {
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
+  if (flag("main-actions")) await mainActionsScreens(browser, shots);
+  if (flag("thread-actions")) await threadActionsScreens(browser, shots);
+  if (flag("favorite-menus")) await favoriteMenuScreens(browser, shots);
   if (flag("webhook-message")) await webhookMessageScreens(browser, shots);
   if (flag("webhook-identity")) await webhookIdentityScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
+  if (flag("pills")) await pillScreens(browser, shots);
   if (flag("ask")) await askScreens(browser, shots);
+  if (flag("permission-card")) await permissionCardScreens(browser, shots);
   if (flag("composer-ask")) await composerAskScreens(browser, shots);
   if (flag("approval-run")) await approvalRunScreens(browser, shots);
   if (flag("receipts")) await receiptsScreens(browser, shots);
+  if (flag("typing")) await typingScreens(browser, shots);
   if (flag("agentchip")) await agentChipScreens(browser, shots);
   if (flag("footer")) await footerScreens(browser, shots);
   if (flag("spacing")) await spacingScreens(browser, shots);
@@ -2445,12 +2768,15 @@ try {
   if (flag("threadlink")) await threadLinkScreens(browser, shots);
   if (flag("moved")) await movedScreens(browser, shots);
   if (flag("agentgroups")) await agentGroupsScreens(browser, shots);
+  if (flag("agent-usage")) await agentUsageScreens(browser, shots);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
   if (flag("sent-via")) await sentViaScreens(browser, shots);
   if (flag("favorites")) await favoritesScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
+  if (flag("longmd")) await longMdScreens(browser, shots, room);
+  if (flag("prodcard")) await prodCardScreens(browser, shots);
   if (flag("railnames")) await railNamesScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
@@ -2617,6 +2943,85 @@ try {
     await wide.waitForTimeout(400);
     await wide.screenshot({ path: join(out, "center-room-1440.png") });
     shots.push("center-room-1440.png");
+    await context.close();
+  }
+  if (flag("inbox-invites")) {
+    // Invites and message requests on top of the home Inbox (Pamela, 2026-12-09): a pending room invite and a
+    // message request, faked in the page's /api/me (test data only; a real one needs a second account's room).
+    // The home at 1440 px ("Pra você") in Portuguese and English, and the phone's Inbox (/?inbox) at 390 px.
+    const fake = (page: Page) =>
+      page.route(/\/api\/me(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const me = (await response.json()) as Record<string, unknown>;
+        await route.fulfill({
+          response,
+          json: {
+            ...me,
+            invites: [
+              {
+                book_id: "zzzzzz",
+                title: "Viagem de teste",
+                icon: null,
+                inviter: "bia@example.test",
+                inviter_name: "Bia Teste",
+                inviter_avatar: null,
+                people: 3,
+                created_at: Date.now(),
+              },
+            ],
+            requests: [
+              {
+                email: "caio@example.test",
+                name: "Caio Teste",
+                avatar: null,
+                msg: "Oi! Posso falar com você?",
+              },
+            ],
+          },
+        });
+      });
+    const invite = '[data-home-invites] [data-request="room:zzzzzz"]';
+    const request = '[data-home-invites] [data-request="dm:caio@example.test"]';
+    for (const locale of ["pt-BR", "en-US"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale,
+      });
+      const wide = await context.newPage();
+      await fake(wide);
+      await wide.goto(`${base}/`, { waitUntil: "networkidle" });
+      await wide.locator(invite).waitFor();
+      await wide.locator(request).waitFor();
+      await wide.waitForTimeout(400);
+      const file = `inbox-invites-${locale === "pt-BR" ? "pt" : "en"}-1440.png`;
+      await wide.screenshot({ path: join(out, file) });
+      shots.push(file);
+      await context.close();
+    }
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+    });
+    const phone = await context.newPage();
+    await fake(phone);
+    await phone.goto(`${base}/?inbox`, { waitUntil: "networkidle" });
+    await phone.locator(invite).waitFor();
+    await phone.locator(request).waitFor();
+    assert.equal(
+      await phone.locator("[data-home-inbox-zero]").count(),
+      0,
+      "the phone's Inbox shows Tudo em dia with an invite waiting",
+    );
+    assert.equal(
+      await phone.getByText("Nada esperando você").count(),
+      0,
+      "the phone's Inbox says nothing waits under an invite",
+    );
+    await phone.waitForTimeout(400);
+    await phone.screenshot({ path: join(out, "inbox-invites-390.png") });
+    shots.push("inbox-invites-390.png");
     await context.close();
   }
   if (flag("audio")) {
@@ -3647,14 +4052,9 @@ async function webhookScreens(
   await page.locator("[data-hook]").waitFor({ state: "detached" });
   await page.keyboard.press("Escape");
   await page.locator("[data-hooks]").waitFor({ state: "detached" });
-  // The main thread: a right-click on the room's name on top of the sidebar opens its menu (the room's link and
-  // Webhooks), and its dialog says "the room's main conversation".
-  await page.locator("[data-room-home]").click({ button: "right" });
-  await page.locator('[data-thread-menu="main"]').waitFor();
-  await shot("webhooks-main-menu-1440.png");
-  await page
-    .locator('[data-thread-menu="main"] [data-thread-menu-hooks]')
-    .click();
+  // The main thread: the Webhooks button after the room's name on top of the sidebar (RoomActions), and its dialog
+  // says "the room's main conversation".
+  await page.locator("[data-sidebar-header] [data-main-hooks]").click();
   await page
     .locator("[data-hooks]")
     .getByText("Nenhum webhook ainda")
@@ -3689,6 +4089,528 @@ async function webhookScreens(
     });
   await shot("webhooks-rail-dialog-1440.png");
   await context.close();
+}
+
+/**
+ * The main thread (--main-actions, Gimenes thread 9111186c): its top bar has no name and no buttons; the room's star,
+ * "Copiar link da sala" and "Webhooks" are icon buttons in the sidebar's top row (msg 10161). At 1440 px, light and
+ * dark: the room, the Webhooks tooltip, the star on, the room's "Copiado", the main thread's Webhooks dialog, a
+ * thread (it keeps its title), and the three menus with their icons (the room's name, a thread row, the rail). At
+ * 390 px the phone's bar, which does not change. With --before it saves only what main had. The run fails if a
+ * button is missing or does not act, if the top bar has them, or if the phone shows them.
+ */
+async function mainActionsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const before = flag("before");
+  const tag = before ? "before" : "after";
+  const thread = "e0000001";
+  const fake = fakeHooksFetch();
+  const hooks = async (page: Page) =>
+    page.route("**/threads/*/hooks**", async (route) => {
+      const request = route.request();
+      const answer = await fake(request.url(), {
+        method: request.method(),
+        headers: request.headers(),
+        body: request.postData() ?? undefined,
+      });
+      await route.fulfill({
+        status: answer.status,
+        contentType: "application/json",
+        body: await answer.text(),
+      });
+    });
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const id = await threadRoom(
+    "Sala do produto",
+    [{ id: thread, title: "Lançamento da versão 2", status: "doing" }],
+    setup,
+    "bia@example.test",
+  );
+  await send(setup, "Bom dia! Vamos revisar o lançamento hoje.");
+  await setup.close();
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    const page = await context.newPage();
+    await hooks(page);
+    const shot = async (file: string) => {
+      await page.waitForTimeout(400);
+      const path = `main-actions-${tag}-${file}-${scheme}-1440.png`;
+      await page.screenshot({ path: join(out, path) });
+      shots.push(path);
+    };
+    await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await page.locator("[data-room-sidebar] [data-room-home]").waitFor();
+    // A clean start: no pane open.
+    const chip = page.locator("[data-header-pane-chip]");
+    if (await chip.isVisible()) await chip.getByRole("button").click();
+    await page.mouse.move(700, 600);
+    await shot("bar");
+    if (!before) {
+      // The room's actions: in the sidebar's top row (Gimenes msg 10161), none in the top bar.
+      const bar = page.locator("[data-sidebar-header] [data-room-actions]");
+      await bar.waitFor();
+      if (
+        (await page.locator("[data-room-bar] [data-room-actions]").count()) > 0
+      )
+        throw new Error(
+          "main-actions: the top bar still has the room's actions",
+        );
+      // One star on the screen.
+      if ((await page.locator("[data-favorite-star]:visible").count()) !== 1)
+        throw new Error(
+          "main-actions: the screen does not have exactly one star",
+        );
+      if (
+        (await page.locator("[data-room-bar] [data-thread-title]").count()) > 0
+      )
+        throw new Error("main-actions: the main thread's bar still has a name");
+      if (scheme === "light") {
+        await bar.locator("[data-main-hooks]").hover();
+        await page.getByRole("tooltip", { name: "Webhooks" }).waitFor();
+        await shot("tooltip");
+        const star = bar.locator(`[data-favorite-star="${id}"]`);
+        await star.click();
+        await page
+          .locator(
+            `[data-sidebar-header] [data-favorite-star="${id}"][aria-pressed="true"]`,
+          )
+          .waitFor()
+          .catch(() => {
+            throw new Error("main-actions: the star did not turn on");
+          });
+        await page.mouse.move(700, 600);
+        await shot("star-on");
+        await bar.locator("[data-main-copy-link]").click();
+        await page
+          .locator("aside[role=status]", { hasText: "Copiado" })
+          .waitFor();
+        const link = await page.evaluate(() => navigator.clipboard.readText());
+        if (link !== `${base}/b/${id}`)
+          throw new Error(
+            `main-actions: the clipboard holds ${JSON.stringify(link)}`,
+          );
+        await shot("copied");
+        // Off again, so the dark run starts as the light one did.
+        await star.click();
+        await page
+          .locator(
+            `[data-sidebar-header] [data-favorite-star="${id}"][aria-pressed="false"]`,
+          )
+          .waitFor();
+      }
+      await bar.locator("[data-main-hooks]").click();
+      await page.getByText("conversa principal da sala, sem conta").waitFor();
+      await shot("webhooks");
+      await page.keyboard.press("Escape");
+      await page.locator("[data-hooks]").waitFor({ state: "detached" });
+    }
+    // The menus, with their icons: a thread row, the room in the rail. The room's name has no menu (Gimenes 10178).
+    await page
+      .locator("[data-room-sidebar] [data-room-home]")
+      .click({ button: "right" });
+    await page.waitForTimeout(300);
+    if (!before && (await page.locator("[data-thread-menu]").count()) > 0)
+      throw new Error("main-actions: the room's name still opens a menu");
+    await page.locator("[data-inbox-chip=all]").click();
+    const row = page.locator(
+      `[data-room-sidebar] [data-inbox-row="${thread}"]`,
+    );
+    await row.click({ button: "right" });
+    await page.locator(`[data-thread-menu="${thread}"]`).waitFor();
+    await shot("menu-thread");
+    await page.keyboard.press("Escape");
+    await page
+      .locator(`[data-room-id="${id}"]`)
+      .first()
+      .click({ button: "right" });
+    await page.locator(`[data-room-menu="${id}"]`).waitFor();
+    await shot("menu-rail");
+    await page.keyboard.press("Escape");
+    // A thread keeps its title; the room's actions stay in the sidebar's top row.
+    await row.click();
+    await page
+      .locator("[data-room-bar] [data-thread-title]", { hasText: "Lançamento" })
+      .waitFor();
+    if (
+      !before &&
+      ((await page.locator("[data-room-bar] [data-room-actions]").count()) >
+        0 ||
+        (await page
+          .locator("[data-sidebar-header] [data-room-actions]")
+          .count()) !== 1)
+    )
+      throw new Error(
+        "main-actions: a thread's room actions are not only in the sidebar",
+      );
+    await page.mouse.move(700, 600);
+    await shot("thread");
+    // In a thread, the star is in the rail's room menu.
+    if (!before) {
+      await page
+        .locator(`[data-room-id="${id}"]`)
+        .first()
+        .click({ button: "right" });
+      await page
+        .locator(`[data-room-menu="${id}"] [data-room-menu-favorite]`)
+        .waitFor();
+      await shot("thread-menu-rail");
+      await page.keyboard.press("Escape");
+    }
+    await context.close();
+  }
+  // The phone's bar: the room's name and subtitle, Doc, Pessoas, search and ⋮, as before.
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    locale: "pt-BR",
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await phone.newPage();
+  await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  await page.locator("[data-phone-title]").waitFor();
+  if (
+    !before &&
+    (await page.locator("[data-room-actions]:visible").count()) > 0
+  )
+    throw new Error("main-actions: the phone's bar shows the room's actions");
+  await page.waitForTimeout(400);
+  const file = `main-actions-${tag}-bar-light-390.png`;
+  await page.screenshot({ path: join(out, file) });
+  shots.push(file);
+  await phone.close();
+}
+
+/**
+ * The room's actions (--thread-actions, Gimenes thread 9111186c, msgs 10096 and 10161): the star, "Copiar link da
+ * sala" and "Webhooks" always sit in the sidebar's top row right after the room's name, in a thread and in the main
+ * thread; the main thread's top bar has no name and no buttons. At 1440 px, light and dark, a short and a very long room name: the thread, and the
+ * main thread. The run fails (without --before) if the buttons are missing in a thread, show twice, leave the row, or
+ * if the long name is not cut with an ellipsis.
+ */
+async function threadActionsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const before = flag("before");
+  const tag = before ? "before" : "after";
+  const thread = "f0000001";
+  const rooms: [string, string][] = [];
+  for (const [kind, title] of [
+    ["short", "Sala do produto"],
+    [
+      "long",
+      "Sala de planejamento do lançamento da versão 2 com o time de produto e marketing",
+    ],
+  ] as const) {
+    const setup = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    const id = await threadRoom(
+      title,
+      [{ id: thread, title: "Lançamento da versão 2", status: "doing" }],
+      setup,
+      "bia@example.test",
+    );
+    await setup.close();
+    rooms.push([kind, id]);
+  }
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const page = await context.newPage();
+    for (const [kind, id] of rooms) {
+      const shot = async (file: string) => {
+        await page.mouse.move(700, 600);
+        await page.waitForTimeout(400);
+        const path = `thread-actions-${tag}-${file}-${kind}-${scheme}-1440.png`;
+        await page.screenshot({ path: join(out, path) });
+        shots.push(path);
+      };
+      const header = page.locator("[data-sidebar-header]");
+      // The room's actions right after its name, inside the row, once on the screen, and the long name cut.
+      const placed = async (kind: string, id: string) => {
+        const actions = header.locator("[data-room-actions]");
+        await actions.waitFor();
+        const row = await header.boundingBox();
+        for (const button of [
+          `[data-favorite-star="${id}"]`,
+          "[data-main-copy-link]",
+          "[data-main-hooks]",
+        ]) {
+          const box = await actions.locator(button).boundingBox();
+          if (!box || !row || box.x + box.width > row.x + row.width + 0.5)
+            throw new Error(
+              `thread-actions: ${button} is missing or outside the row (${kind})`,
+            );
+        }
+        if ((await page.locator("[data-room-actions]:visible").count()) !== 1)
+          throw new Error("thread-actions: the actions show twice");
+        if (
+          (await page.locator("[data-room-bar] [data-favorite-star]").count()) >
+          0
+        )
+          throw new Error("thread-actions: the top bar has a star");
+        const title = header.locator("[data-room-home] h2");
+        if (
+          kind === "long" &&
+          !(await title.evaluate((node) => node.scrollWidth > node.clientWidth))
+        )
+          throw new Error("thread-actions: the long name is not cut");
+      };
+      await page.goto(`${base}/b/${id}?t=${thread}`, {
+        waitUntil: "networkidle",
+      });
+      await page
+        .locator("[data-room-bar] [data-thread-title]", {
+          hasText: "Lançamento",
+        })
+        .waitFor();
+      if (!before) await placed(kind, id);
+      await shot("thread");
+      if (!before && kind === "short" && scheme === "light") {
+        await header.locator("[data-main-hooks]").hover();
+        await page.getByRole("tooltip", { name: "Webhooks" }).waitFor();
+        await page.waitForTimeout(300);
+        const path = `thread-actions-after-tooltip-${kind}-${scheme}-1440.png`;
+        await page.screenshot({ path: join(out, path) });
+        shots.push(path);
+      }
+      // The main thread: the same row, and nothing in the top bar (Gimenes msg 10161).
+      await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      await header.locator("[data-room-home]").waitFor();
+      if (!before) await placed(kind, id);
+      await shot("main");
+    }
+    await context.close();
+  }
+}
+
+/**
+ * The buttons inside a message (--pills, Valls): a card with its links (a place in the room →, a site ↗) and its
+ * buttons, then a question with choices under it, at 1440 px and 390 px, light and dark. Every one is the same DS pill:
+ * the run fails if one is not round, or if two differ in height or font.
+ */
+async function pillScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala de teste",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const { id: first } = (await tool("post", {
+    room_id,
+    text: "Proposta: o login do Dex passa a ser pelo WhatsApp.",
+  })) as { id: number };
+  await tool("post", {
+    room_id,
+    text: "Status do Dex no WhatsApp.",
+    card: {
+      root: "c",
+      elements: {
+        c: {
+          type: "Card",
+          props: {
+            title: "Dex no WhatsApp: status",
+            subtitle: "Login, envio e leitura",
+          },
+          children: ["t", "a"],
+        },
+        t: {
+          type: "Text",
+          props: {
+            content:
+              "O envio e a leitura funcionam. Falta o login por WhatsApp.",
+          },
+        },
+        a: { type: "Actions", children: ["l1", "l2"] },
+        l1: {
+          type: "LinkButton",
+          props: { label: "Proposta login WhatsApp", url: `#m${first}` },
+        },
+        l2: {
+          type: "LinkButton",
+          props: {
+            label: "studio#8886",
+            url: "https://github.com/decocms/studio/pull/8886",
+          },
+        },
+      },
+    },
+  });
+  await tool("post", {
+    room_id,
+    text: "Sobe o envio pra produção?",
+    card: {
+      root: "c",
+      elements: {
+        c: {
+          type: "Card",
+          props: { title: "Envio por WhatsApp" },
+          children: ["a"],
+        },
+        a: { type: "Actions", children: ["b1", "b2"] },
+        b1: {
+          type: "Button",
+          props: { label: "Sobe", style: "primary" },
+        },
+        b2: { type: "Button", props: { label: "Depois" } },
+      },
+    },
+  });
+  await tool("post", {
+    room_id,
+    text: "Faço o login por WhatsApp agora ou seguro?",
+    choices: ["Faz o login por WhatsApp", "Segura"],
+  });
+  let answered = false;
+  for (const width of [1440, 390])
+    for (const scheme of ["light", "dark"] as const) {
+      const page = await browser.newPage({
+        viewport: { width, height: 900 },
+        colorScheme: scheme,
+      });
+      await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+      const choices = page.locator("[data-choices]:visible").last();
+      await choices.waitFor();
+      // The second card answered (its buttons are chips then, the picked one with ✓).
+      if (!answered) {
+        await page
+          .locator("section", { hasText: "Envio por WhatsApp" })
+          .last()
+          .getByRole("button", { name: "Depois" })
+          .click();
+        await page.locator("[data-card-picked]:visible").first().waitFor();
+        answered = true;
+      }
+      const card = page
+        .locator("section", { hasText: "Dex no WhatsApp: status" })
+        .last();
+      const buttons = [
+        card.locator("a, button", { hasText: "Proposta login WhatsApp" }),
+        card.locator("a, button", { hasText: "studio#8886" }),
+        choices.locator('[role="radio"]', { hasText: "Faz o login" }),
+        choices.locator('[role="radio"]', { hasText: "Segura" }),
+      ];
+      const looks = [];
+      for (const button of buttons)
+        looks.push(
+          await button.first().evaluate((node) => {
+            const s = getComputedStyle(node);
+            return {
+              round:
+                parseFloat(s.borderTopLeftRadius) >=
+                node.getBoundingClientRect().height / 2,
+              height: Math.round(node.getBoundingClientRect().height),
+              font: `${s.fontSize} ${s.fontWeight}`,
+            };
+          }),
+        );
+      if (!flag("before")) {
+        if (looks.some((look) => !look.round))
+          throw new Error(
+            `pills: a button is not round (${JSON.stringify(looks)})`,
+          );
+        if (new Set(looks.map((l) => `${l.height} ${l.font}`)).size !== 1)
+          throw new Error(
+            `pills: the buttons differ (${JSON.stringify(looks)})`,
+          );
+      }
+      await choices.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+      const file = `pills-${flag("before") ? "before" : "after"}-${scheme}-${width}.png`;
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+      await page.close();
+    }
+}
+
+/**
+ * The room's menu in the rail with the star (--favorite-menus, Gimenes msgs 10114 and 10178), in the main thread and
+ * in a thread, light and dark, at 1440 px: "Favoritar sala", "Copiar link da sala" and "Webhooks" in the order and
+ * icons of the room's buttons. The room's name has no menu. The run fails if not.
+ */
+async function favoriteMenuScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const thread = "f1000001";
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const id = await threadRoom(
+    "Sala do produto",
+    [{ id: thread, title: "Lançamento da versão 2", status: "doing" }],
+    setup,
+    "bia@example.test",
+  );
+  await setup.close();
+  const expected = ["star-01", "link-01", "zap"];
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const page = await context.newPage();
+    const shot = async (file: string) => {
+      await page.waitForTimeout(400);
+      const path = `favorite-menus-${file}-${scheme}-1440.png`;
+      await page.screenshot({ path: join(out, path) });
+      shots.push(path);
+    };
+    const icons = async (menu: string, from: number) =>
+      page
+        .locator(`${menu} [role="menuitem"] use`)
+        .evaluateAll(
+          (uses, from) =>
+            uses
+              .slice(from as number, (from as number) + 3)
+              .map((use) => use.getAttribute("href")?.split("#")[1]),
+          from,
+        );
+    for (const [view, url] of [
+      ["main", `${base}/b/${id}`],
+      ["thread", `${base}/b/${id}?t=${thread}`],
+    ] as const) {
+      await page.goto(url, { waitUntil: "networkidle" });
+      await page.locator("[data-room-sidebar] [data-room-home]").waitFor();
+      await page
+        .locator("[data-room-sidebar] [data-room-home]")
+        .click({ button: "right" });
+      await page.waitForTimeout(300);
+      if ((await page.locator("[data-thread-menu]").count()) > 0)
+        throw new Error("favorite-menus: the room's name opens a menu");
+      await page
+        .locator(`[data-room-id="${id}"]`)
+        .first()
+        .click({ button: "right" });
+      await page.locator(`[data-room-menu="${id}"]`).waitFor();
+      // After "Marcar como lido", "Editar sala…" and "Mover" (with its chevron).
+      const rail = await icons(`[data-room-menu="${id}"]`, 4);
+      if (rail.join() !== expected.join())
+        throw new Error(`favorite-menus: the rail's menu has ${rail.join()}`);
+      await shot(`rail-${view}`);
+      await page.keyboard.press("Escape");
+    }
+    await context.close();
+  }
 }
 
 /**
@@ -3758,7 +4680,7 @@ async function webhookMessageScreens(
       const mark = row.locator("[data-webhook-mark]");
       await mark.waitFor();
       if (!flag("before")) {
-        const label = "Mensagem enviada por webhook";
+        const label = "Mensagem enviada por um bot";
         if (
           (await mark.locator('[aria-hidden="true"]').textContent()) !==
             "BOT" ||
@@ -5251,6 +6173,65 @@ async function enterScreens(
   await desk.close();
 }
 
+/** --longmd: a text over 4000 characters goes as a .md file (Cecilia). At 1440 px and 390 px it fills the composer
+ *  with a long text and saves the line "Vai como arquivo .md" under the box, then sends it and saves the message with
+ *  `mensagem.md` and no text. Then the same in English (`message.md`). The run fails if the line does not show, if
+ *  it shows for a text of 4000, or if the message has no file or has text. */
+async function longMdScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const paragraph =
+    "Este é um texto longo de teste para a sala. Ele tem várias linhas e passa do limite de uma mensagem.";
+  const text = `# Notas da reunião\n\n${Array.from(
+    { length: 45 },
+    (_, i) => `- ${i + 1}. ${paragraph}`,
+  ).join("\n")}`;
+  if (text.length <= 4000) throw new Error("longmd: the test text is short");
+  for (const [lang, width, file] of [
+    ["pt", 1440, "mensagem.md"],
+    ["pt", 390, "mensagem.md"],
+    ["en", 1440, "message.md"],
+  ] as const) {
+    const page = await browser.newPage({
+      viewport: { width, height: width > 400 ? 900 : 844 },
+      ...(width < 400 ? { isMobile: true, hasTouch: true } : {}),
+      locale: lang === "en" ? "en-US" : "pt-BR",
+    });
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    const box = page.locator("[data-composer] textarea:visible").first();
+    const hint = page.locator("[data-composer-as-file]");
+    await box.fill("x".repeat(4000));
+    await page.waitForTimeout(200);
+    if (await hint.count())
+      throw new Error("longmd: the line shows for a text of 4000");
+    await box.fill(text);
+    await hint.waitFor();
+    await page.waitForTimeout(300);
+    const tag = `${lang}-${width}`;
+    const sent = page.locator("[data-chat-message]", { hasText: file });
+    const before = await sent.count();
+    await page.screenshot({ path: join(out, `longmd-hint-${tag}.png`) });
+    shots.push(`longmd-hint-${tag}.png`);
+    if (width < 400)
+      await page.locator('[data-composer] button[type="submit"]:visible').tap();
+    else {
+      await box.click();
+      await page.keyboard.press("Enter");
+    }
+    await sent.nth(before).waitFor({ timeout: 15_000 });
+    if ((await box.inputValue()) !== "")
+      throw new Error("longmd: the box did not empty");
+    if ((await sent.nth(before).innerText()).includes("Notas da reunião"))
+      throw new Error("longmd: the message has the text");
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(out, `longmd-sent-${tag}.png`) });
+    shots.push(`longmd-sent-${tag}.png`);
+    await page.close();
+  }
+}
+
 async function tweetScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -5781,6 +6762,143 @@ async function agentGroupsScreens(
         `agentgroups ${width}: ${continuous} continued rows, heads ${JSON.stringify(heads)}`,
       );
     await page.close();
+  }
+}
+
+/** --agent-usage: the plan usage of your agent's account (shared/subscriptionUsage.ts) on its card, the popover a
+ *  click on its avatar opens, and not under its row in "Seus agents". A test agent of the test email posts in a new
+ *  room; the room's agents answer is faked with a usage on its row (`mine[].usage`: a fake account dev@example.com on
+ *  Max 5x, 42% of the 5 hours, 17% of the week, and 31% of the context window). At 1440 px (Portuguese) it saves
+ *  "Seus agents" open; at 1440 px and 390 px (English) the card, with a close-up of the card. The run fails if the
+ *  card has no account line under the kind (or has it in the "Usage" section), no "Usage" section with both meters,
+ *  no "Context" section after it with 31%, or a row of "Seus agents" shows usage (`--before` takes the same screens
+ *  without the checks). */
+async function agentUsageScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const before = flag("before");
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const agent = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await agent("create_room", {
+    title: "Uso do plano",
+  })) as { room_id: string };
+  await agent.switchOn(room_id);
+  await agent("post", { room_id, text: "Terminei o PR. Os testes passam." });
+  for (const [width, height, locale, tag] of [
+    [1440, 900, "pt-BR", "1440"],
+    [390, 844, "en-US", "390"],
+  ] as const) {
+    const phone = width < 900;
+    const context = await browser.newContext({
+      viewport: { width, height },
+      locale,
+      ...(phone ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const page = await context.newPage();
+    const now = Date.now();
+    const usage = {
+      five_hour: { pct: 42, resets_at: Math.round(now / 1000) + 2 * 3600 },
+      seven_day: { pct: 17, resets_at: Math.round(now / 1000) + 3 * 86400 },
+      at: now - 4 * 60_000,
+      account: { email: "dev@example.com", plan: "Max 5x", org: "Acme" },
+    };
+    const window = { tokens: 62_000, window: 200_000, at: now, limits: null };
+    let rows = 0;
+    await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const data = (await response.json()) as {
+        mine?: Record<string, unknown>[];
+        callable?: Record<string, unknown>[];
+        agents?: Record<string, unknown>[];
+      };
+      rows = data.mine?.length ?? 0;
+      // 31% of the context window, on the room's rows the card reads it from.
+      const withContext = (r: Record<string, unknown>) => ({
+        ...r,
+        context: window,
+      });
+      await route.fulfill({
+        response,
+        json: {
+          ...data,
+          mine: data.mine?.map((r) => ({ ...r, usage })),
+          callable: data.callable?.map(withContext),
+          agents: data.agents?.map(withContext),
+        },
+      });
+    });
+    await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    if (!before && rows === 0)
+      throw new Error("agent-usage: the test agent has no row in mine");
+    // "Seus agents", open: no usage under the rows. Desktop only: the phone has no "Seus agents" sheet since the
+    // agents moved into Equipe (#1089).
+    const foot = page.locator("[data-agent-footer]");
+    if (!phone) {
+      await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
+      await foot.locator("[data-agent-summary]").click();
+      await foot.locator("[data-agent-row-wrap]").first().waitFor();
+      await page.waitForTimeout(450);
+      await page.screenshot({ path: join(out, `agent-usage-rows-${tag}.png`) });
+      shots.push(`agent-usage-rows-${tag}.png`);
+      if (!before && (await foot.locator("[data-agent-usage]").count()) !== 0)
+        throw new Error("agent-usage: a row of Seus agents shows usage");
+      await foot.locator("[data-agent-summary]").click();
+    }
+    // The agent's card: a click on its avatar.
+    await page
+      .locator("[data-message-avatar] [data-card-trigger]")
+      .first()
+      .click();
+    const card = page.locator("[data-card-content] [data-agent-card]");
+    await card.waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(500);
+    if (!before) {
+      const meters = await card
+        .locator("[data-agent-usage-meter]")
+        .evaluateAll((els) =>
+          els.map((el) => el.getAttribute("data-agent-usage-meter")),
+        );
+      if (meters.join() !== "five_hour,seven_day")
+        throw new Error(`agent-usage: the card's meters are ${meters}`);
+      const account = await card
+        .locator("[data-agent-usage-account]")
+        .textContent();
+      if (
+        (await card
+          .locator("[data-agent-usage-section] [data-agent-usage-account]")
+          .count()) !== 0
+      )
+        throw new Error(
+          "agent-usage: the account line is in the Usage section",
+        );
+      if (!account?.includes("dev@example.com") || !account.includes("Max 5x"))
+        throw new Error(`agent-usage: the card's account line is ${account}`);
+      // The context window in its own titled section, after Usage.
+      const order = await card
+        .locator("[data-agent-usage-section], [data-agent-context-section]")
+        .evaluateAll((els) =>
+          els.map((el) =>
+            el.hasAttribute("data-agent-usage-section") ? "usage" : "context",
+          ),
+        );
+      if (order.join() !== "usage,context")
+        throw new Error(`agent-usage: the card's sections are ${order}`);
+      const percent = await card
+        .locator("[data-agent-context-section] [data-agent-context-percent]")
+        .textContent();
+      if (percent?.trim() !== "31%")
+        throw new Error(`agent-usage: the card's context is ${percent}`);
+    }
+    await page.screenshot({ path: join(out, `agent-usage-card-${tag}.png`) });
+    shots.push(`agent-usage-card-${tag}.png`);
+    await card.screenshot({
+      path: join(out, `agent-usage-card-close-${tag}.png`),
+    });
+    shots.push(`agent-usage-card-close-${tag}.png`);
+    await context.close();
   }
 }
 
@@ -6422,8 +7540,8 @@ async function approvalRunScreens(
 
 /**
  * Your agent waiting on you, in the user center (--ask, Gimenes #6617, #6719): a question with its own options shows
- * only "Responder", which opens it in its room. A permission question shows Aprovar and Aprovar tudo; Aprovar answers it
- * there: permission_wait gets "Aprovar" and the row goes. The phone's Chats list shows the same row in its box.
+ * only "Responder", which opens it in its room. A permission question shows Aprovar and Negar (see --permission-card); Aprovar
+ * answers it there: permission_wait gets "Aprovar" and the row goes. The phone's Chats list shows the same row in its box.
  */
 async function askScreens(
   browser: import("playwright").Browser,
@@ -6569,6 +7687,200 @@ async function askScreens(
 }
 
 /**
+ * The permission card of the user center (--permission-card): a test agent in a room named "Example Agent" asks for
+ * a long Bash command and for an MCP tool, as claude-plugin/hooks/permission.sh does. It saves the home at 1440 px and
+ * a close-up of the card, the card with its command open, the card in a narrow window (1024 px), and the phone's
+ * Chats list at 390 px, each in light and dark. Then it checks the actions at 1440 px: "Ver na sala" opens the room
+ * at the message, "Aprovar os 2 pedidos" lists both requests before it approves, Negar reaches permission_wait as a
+ * deny (and the bulk button goes with one request left), and the bulk approval reaches permission_wait as allow for
+ * each request. `--before` takes the same screens without the new controls and checks.
+ */
+async function permissionCardScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const before = flag("before");
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Example Agent",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const ask = async (head: string, input: string) =>
+    (
+      (await tool("post", {
+        room_id,
+        text: `⏸ Seu Claude pede permissão: ${head}\n\`${input}\`\n\nSó vale a resposta da sua conta logada aqui.`,
+        choices: ["Aprovar", "Negar"],
+      })) as { id: number }
+    ).id;
+  const command =
+    "bun run db:migrate --env staging && bun scripts/report.ts --out reports/weekly-summary.md --format markdown --include-charts --since 2026-12-01";
+  const shot = async (target: Page | Locator, file: string) => {
+    await target.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const open = async (
+    width: number,
+    height: number,
+    scheme: "light" | "dark",
+    locale: "pt" | "en" = "pt",
+  ) => {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      colorScheme: scheme,
+      locale: locale === "en" ? "en-US" : "pt-BR",
+      ...(width < 600 ? { isMobile: true, hasTouch: true } : {}),
+    });
+    await context.addCookies([
+      { name: "dev_as", value: email, url: base },
+      { name: "vb_lang", value: locale, url: base },
+    ]);
+    const page = await context.newPage();
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    return { context, page };
+  };
+  // Asks left by an earlier run come first (the oldest shows): approve them, so the card shows this run's.
+  {
+    const { context, page } = await open(1440, 900, "light");
+    const left = page.locator("[data-agent-ask]:visible");
+    for (let i = 0; i < 20 && (await left.count()); i++) {
+      const ref = await left.getAttribute("data-agent-ask");
+      const approve = left.getByRole("button", {
+        name: "Aprovar",
+        exact: true,
+      });
+      if (!(await approve.count())) break;
+      await approve.click();
+      await page
+        .locator(`[data-agent-ask="${ref}"]`)
+        .waitFor({ state: "detached", timeout: 15_000 });
+    }
+    await context.close();
+  }
+  const bash = await ask(
+    "**Bash** · Roda as migrações no banco de teste e gera o relatório da semana com os gráficos de vendas por canal e por região",
+    command,
+  );
+  const mcp = await ask(
+    "**mcp__example__create_issue**",
+    "title: Revisar o fluxo de checkout · labels: bug, checkout · body: O botão de pagar fica desabilitado depois de trocar o endereço de entrega no celular.",
+  );
+  for (const scheme of ["light", "dark"] as const) {
+    for (const [width, height] of [
+      [1440, 900],
+      [1024, 768],
+    ] as const) {
+      const { context, page } = await open(width, height, scheme);
+      const card = page.locator(`[data-agent-ask="a${bash}"]:visible`);
+      await card.waitFor();
+      await page.waitForTimeout(400);
+      const center = page.locator("[data-user-center]:visible").first();
+      if (width === 1440)
+        await shot(page, `permission-card-${scheme}-1440.png`);
+      await shot(center, `permission-card-closeup-${scheme}-${width}.png`);
+      if (!before) {
+        const toggle = card.locator("[data-agent-ask-input-toggle]");
+        await toggle.click();
+        if ((await toggle.getAttribute("aria-expanded")) !== "true")
+          throw new Error("permission-card: the command did not open");
+        const full = card.locator("[data-agent-ask-input]");
+        if (!(await full.innerText()).includes("--since 2026-12-01"))
+          throw new Error("permission-card: the open command is not complete");
+        const box = await full.evaluate((node) => ({
+          scroll: node.scrollWidth > node.clientWidth + 1,
+        }));
+        if (box.scroll)
+          throw new Error("permission-card: the command scrolls sideways");
+        await page.waitForTimeout(200);
+        await shot(center, `permission-card-open-${scheme}-${width}.png`);
+      }
+      await context.close();
+    }
+    const { context, page } = await open(390, 844, scheme);
+    await page.locator(`[data-agent-ask="a${bash}"]:visible`).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, `permission-card-${scheme}-390.png`);
+    await context.close();
+  }
+  if (before) return;
+  const { context, page } = await open(1440, 900, "light");
+  const card = () => page.locator("[data-agent-ask]:visible");
+  await card().waitFor();
+  // "Ver na sala": the room opens at the request.
+  await card().locator("[data-agent-ask-open]").click();
+  await page.waitForURL((url) => url.href.includes(room_id), {
+    timeout: 15_000,
+    waitUntil: "commit",
+  });
+  await page.waitForTimeout(800);
+  await shot(page, "permission-card-room-1440.png");
+  await page.goto(`${base}/`, { waitUntil: "networkidle" });
+  // "Aprovar os 2 pedidos" first lists what it approves; Cancelar keeps both.
+  const all = card().getByRole("button", { name: "Aprovar os 2 pedidos" });
+  await all.click();
+  const confirm = card().locator("[data-agent-ask-confirm]");
+  await confirm.waitFor();
+  if ((await confirm.locator("li").count()) !== 2)
+    throw new Error(
+      "permission-card: the confirmation does not list 2 requests",
+    );
+  await shot(
+    page.locator("[data-user-center]:visible").first(),
+    "permission-card-confirm-light-1440.png",
+  );
+  await confirm.getByRole("button", { name: "Cancelar" }).click();
+  // Negar: permission_wait reads a deny; one request is left, so the bulk button goes.
+  await card().getByRole("button", { name: "Negar", exact: true }).click();
+  const denied = await tool("permission_wait", {
+    room_id,
+    message_id: bash,
+    timeout_seconds: 8,
+  });
+  if (denied.decision !== "deny")
+    throw new Error(
+      `permission-card: Negar did not reach permission_wait (${JSON.stringify(denied)})`,
+    );
+  await page
+    .locator(`[data-agent-ask="a${mcp}"]:visible`)
+    .waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(400);
+  if (
+    await card()
+      .getByRole("button", { name: /Aprovar os/ })
+      .count()
+  )
+    throw new Error("permission-card: the bulk button shows for one request");
+  await shot(
+    page.locator("[data-user-center]:visible").first(),
+    "permission-card-mcp-light-1440.png",
+  );
+  // A third request: the bulk approval approves the two left, each as Aprovar.
+  const third = await ask("**Read**", "docs/agents_deliberate_decisions.md");
+  await page.reload({ waitUntil: "networkidle" });
+  await card().getByRole("button", { name: "Aprovar os 2 pedidos" }).click();
+  await card()
+    .locator("[data-agent-ask-confirm]")
+    .getByRole("button", { name: "Aprovar os 2", exact: true })
+    .click();
+  for (const id of [mcp, third]) {
+    const answer = await tool("permission_wait", {
+      room_id,
+      message_id: id,
+      timeout_seconds: 8,
+    });
+    if (answer.decision !== "allow")
+      throw new Error(
+        `permission-card: the bulk approval did not approve a${id} (${JSON.stringify(answer)})`,
+      );
+  }
+  await card().waitFor({ state: "detached", timeout: 15_000 });
+  await context.close();
+}
+
+/**
  * Read receipts (--receipts): people's "seen" faces beside agents', and the DM setting. In a new room, Ana (the test
  * email) writes, her test agent reads it and Bruno opens the room: the message shows Bruno and the agent, and the
  * popover names them. The agent then replies while Bruno is away, and Bruno's face moves to the reply live when he
@@ -6665,6 +7977,96 @@ async function agentChipScreens(
   }
 }
 
+/** The typing indicator: a colleague types in the composer of another browser; the line over your composer names
+ *  them, goes when the box is empty again, and goes after 5 s when their tab closes without a typing.end. */
+async function typingScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const ana = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const bruno = `bruno-${Date.now().toString(36)}@example.test`;
+  const post = async (path: string, body: unknown, email = ana) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`typing ${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  const { id: room } = await post("/api/books", { title: "Digitando · teste" });
+  await post(`/api/books/${room}/members`, { email: bruno });
+  await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+  await post(`/api/books/${room}/post`, {
+    text: "Bom dia! Alguém revisou o plano?",
+    thread: "main",
+  });
+  const brunoContext = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  });
+  await brunoContext.addCookies([
+    { name: "dev_as", value: encodeURIComponent(bruno), url: base },
+  ]);
+  const brunoPage = await brunoContext.newPage();
+  await brunoPage.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  // The line in both languages: Portuguese on the computer, English on the phone.
+  const desk = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const phone = await browser.newPage({
+    locale: "en-US",
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  for (const page of [desk, phone])
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const field = brunoPage.locator('[contenteditable="true"], textarea').first();
+  // A new account's first room opens the welcome tour.
+  const skip = brunoPage.getByRole("button", { name: /^(Skip|Pular)$/ });
+  if (await skip.isVisible()) await skip.click();
+  await field.click();
+  await brunoPage.keyboard.type("Revisei sim, só um detalhe", { delay: 30 });
+  for (const [page, file] of [
+    [desk, "typing-1440.png"],
+    [phone, "typing-390.png"],
+  ] as const) {
+    const line = page.locator("[data-typing-indicator]");
+    await line.waitFor({ timeout: 5000 });
+    assert.match((await line.textContent()) ?? "", /Bruno/);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  }
+  // Never your own line.
+  assert.equal(await brunoPage.locator("[data-typing-indicator]").count(), 0);
+  // An empty box is a typing.end: the line goes at once.
+  await brunoPage.keyboard.press(
+    process.platform === "darwin" ? "Meta+A" : "Control+A",
+  );
+  await brunoPage.keyboard.press("Backspace");
+  await desk
+    .locator("[data-typing-indicator]")
+    .waitFor({ state: "detached", timeout: 2000 });
+  // Their tab closes while they type (no typing.end): the line goes within 5 s.
+  await brunoPage.keyboard.type("De novo");
+  await desk.locator("[data-typing-indicator]").waitFor({ timeout: 5000 });
+  await brunoContext.close();
+  await desk
+    .locator("[data-typing-indicator]")
+    .waitFor({ state: "detached", timeout: 7000 });
+  await desk.screenshot({ path: join(out, "typing-gone-1440.png") });
+  shots.push("typing-gone-1440.png");
+  await desk.close();
+  await phone.close();
+}
 async function receiptsScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -7412,7 +8814,7 @@ async function favoritesScreens(
       const page = await context.newPage();
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       const star = page.locator(
-        `[data-sidebar-header] [data-favorite-star="${room}"]`,
+        `[data-room-bar] [data-favorite-star="${room}"]`,
       );
       const section = page.locator("[data-favorite-rooms]");
       await star.waitFor();
@@ -7431,9 +8833,7 @@ async function favoritesScreens(
         await page.waitForFunction(
           (id) =>
             document
-              .querySelector(
-                `[data-sidebar-header] [data-favorite-star="${id}"]`,
-              )
+              .querySelector(`[data-room-bar] [data-favorite-star="${id}"]`)
               ?.getAttribute("aria-pressed") === "true",
           room,
         );
@@ -7687,4 +9087,67 @@ async function emojiScreens(
   await sheet.locator('[data-emoji-jump-to="food"]').click();
   await shot(phone, "emoji-sheet-food-390.png");
   await phone.close();
+}
+
+/** --prodcard: the deploy card at a thread's end with its × (Valls: several PRs to prod in one thread). A test agent
+ *  records a deploy in a thread where you then ask for a change ("correções em andamento"). At 1440 px it saves the
+ *  card, the × with its tooltip, the thread after the ×, the same after a reload (kept on this device), and the card
+ *  back after the agent verifies the deploy (a new stage). The run fails if the × does not hide it, a reload brings it
+ *  back, or the verification does not. */
+async function prodCardScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const agent = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await agent("create_room", {
+    title: "Deploys",
+  })) as { room_id: string };
+  await agent.switchOn(room_id);
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  const epic = "d0000001";
+  await commands(page, room_id, [
+    { t: "epic", title: "Login que segura", id: epic },
+    { t: "epic.status", id: epic, status: "doing" },
+  ]);
+  await agent("post", {
+    room_id,
+    thread: epic,
+    text: "Subi a correção do login: PR #12 está no ar.",
+  });
+  await agent("update_thread", { room_id, epic_id: epic, prod: "deployed" });
+  await page.goto(`${base}/b/${room_id}?t=${epic}`, {
+    waitUntil: "networkidle",
+  });
+  await page.waitForTimeout(1100);
+  await send(page, "Ainda cai depois de uma hora, pode olhar de novo?");
+  const card = page.locator("[data-chat-production]");
+  await card.waitFor();
+  const shot = async (file: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  await page.mouse.move(0, 0);
+  await shot("prodcard-1440.png");
+  await card.locator("[data-chat-production-dismiss]").hover();
+  await shot("prodcard-x-1440.png");
+  await card.locator("[data-chat-production-dismiss]").click();
+  await page.mouse.move(0, 0);
+  if (await card.count()) throw new Error("prodcard: the × did not hide it");
+  await shot("prodcard-dismissed-1440.png");
+  await page.reload({ waitUntil: "networkidle" });
+  await page.locator("[data-chat-message]").first().waitFor();
+  await page.waitForTimeout(800);
+  if (await card.count()) throw new Error("prodcard: a reload brought it back");
+  await agent("update_thread", { room_id, epic_id: epic, prod: "verified" });
+  await card.waitFor({ timeout: 10000 });
+  await shot("prodcard-verified-1440.png");
+  await page.close();
 }

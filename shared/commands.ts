@@ -56,6 +56,10 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("brief.dismiss"), id: num }),
   /** The tab now shows this thread: it is read (the sidebar's bold names). */
   z.object({ t: z.literal("thread.open"), thread: z.string() }),
+  // The typing indicator: you type in this thread (sent again every few seconds while you type), or you stopped.
+  // Never stored: the room passes it on as typingStart / typingEnd to the others who have it open.
+  z.object({ t: z.literal("typing.start"), thread: z.string() }),
+  z.object({ t: z.literal("typing.end"), thread: z.string() }),
   z.object({ t: z.literal("title"), title: z.string() }),
   // A new thread (Gimenes #4123): from a message (`from`), or from the sidebar. The client may pick its id, so it can
   // open it and a retry with the same id does not make a second one.
@@ -120,12 +124,12 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     done: z.optional(z.boolean()),
   }),
   // The epic bar's status menu: "done" and "dismissed" mark it done, the open ones reopen it (Book.setEpicStatus).
-  // via "menu": the sidebar's thread menu sent it (only the analytics event differs).
+  // via "menu": the sidebar's thread menu sent it; "shortcut": ⌘⇧E (only the analytics event differs).
   z.object({
     t: z.literal("epic.status"),
     id,
     status: z.enum(EPIC_STATUSES),
-    via: z.optional(z.literal("menu")),
+    via: z.optional(z.enum(["menu", "shortcut"])),
   }),
   z.object({ t: z.literal("epic.order"), ids: z.array(z.string()) }),
   z.object({ t: z.literal("epic.pin"), id: z.string(), pinned: z.boolean() }),

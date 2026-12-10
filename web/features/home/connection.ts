@@ -9,7 +9,8 @@ export type PresenceUpdate = {
 export type PersonalNotice =
   | { kind: "account"; book?: string; message?: boolean }
   | { kind: "agents"; book: string }
-  | { kind: "alert"; book: string }
+  /** `unread`: the conversation (`thread`) became unread for you (src/book.ts pingUnread). */
+  | { kind: "alert"; book: string; thread?: string; unread?: boolean }
   | {
       kind: "ring";
       book: string;
@@ -39,7 +40,12 @@ export function decodePersonalNotice(raw: unknown): PersonalNotice | null {
     : event?.t === "agents"
       ? { kind: "agents", book: event.book }
       : event?.t === "alert"
-        ? { kind: "alert", book: event.book }
+        ? {
+            kind: "alert",
+            book: event.book,
+            ...(event.thread ? { thread: event.thread } : {}),
+            ...(event.unread ? { unread: true } : {}),
+          }
         : event?.t === "presence"
           ? { kind: "presence", people: event.people, all: event.all === 1 }
           : event?.t === "room"
@@ -77,8 +83,9 @@ export function createPersonalConnection(options: {
   decode?: (raw: unknown) => PersonalNotice | null;
   onAccount: () => void;
   onAgents: (book: string) => void;
-  /** Something in another room is for you (src/book.ts notify): play the chime. */
-  onAlert?: (book: string) => void;
+  /** Something in another room is for you (src/book.ts notify): play the chime. `unread`: the thread that became
+   *  unread for you, when the alert says so: its red number shows at once. */
+  onAlert?: (book: string, unread?: string) => void;
   /** A DM's call rings me, or stopped ringing (no `from`). */
   onRing?: (
     ring: Omit<Extract<PersonalNotice, { kind: "ring" }>, "kind">,
@@ -147,7 +154,11 @@ export function createPersonalConnection(options: {
         ))
           options.onAccount();
       } else if (notice.kind === "agents") options.onAgents(notice.book);
-      else if (notice.kind === "alert") options.onAlert?.(notice.book);
+      else if (notice.kind === "alert")
+        options.onAlert?.(
+          notice.book,
+          notice.unread ? (notice.thread ?? "main") : undefined,
+        );
       else if (notice.kind === "ring") {
         const { kind: _kind, ...ring } = notice;
         options.onRing?.(ring);

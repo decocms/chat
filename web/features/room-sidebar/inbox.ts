@@ -77,10 +77,15 @@ export function inboxProgress(epic: Pick<Epic, "tasks">) {
   ).length;
   return { done, total, width: total ? done / total : 1 };
 }
-/** The latest interaction first, like a messenger (Gimenes): a message from anyone, you and agents too, moves its
- *  thread to the top. Nothing else pins a row; what waits on you shows in its badge. */
-export function inboxOrder(a: Pick<InboxRow, "at">, b: Pick<InboxRow, "at">) {
-  return b.at - a.at;
+/** Open threads first, then the done ones (Pamela: the open ones matter more). In each part, the latest interaction
+ *  first, like a messenger (Gimenes): a message from anyone, you and agents too, moves its thread up. The server keeps
+ *  no time of completion, so a done thread goes by its last interaction too (its last message, mostly the one that
+ *  closed it). Nothing else pins a row; what waits on you shows in its badge. */
+export function inboxOrder(
+  a: Pick<InboxRow, "at" | "done">,
+  b: Pick<InboxRow, "at" | "done">,
+) {
+  return Number(a.done) - Number(b.done) || b.at - a.at;
 }
 
 /** The rows of one room, kept between draws (InboxList makes one per room and drops it on a room switch): a thread
@@ -280,6 +285,8 @@ export function dmInbox(
   _peerName: string,
   here: { count: number; waits: readonly BadgeWait[] },
   unread: number | "dot" | null,
+  /** A group conversation: another person's line names them (a DM's other person is implied). */
+  group = false,
 ) {
   const text = room.last_text ?? "";
   const by = room.last_by ?? "";
@@ -291,8 +298,10 @@ export function dmInbox(
         ? { kind: "agent", name: "vibe" }
         : by === me
           ? { kind: "you" }
-          : // A DM's other person is implied: their line is the text alone.
-            null;
+          : group
+            ? { kind: "person", name: room.last_by_name || by }
+            : // A DM's other person is implied: their line is the text alone.
+              null;
   // Its one StateBadge (waits/badge.ts): what waits on you in it, else its unread.
   const badge: StateBadgeInput = {
     waits: here.waits,

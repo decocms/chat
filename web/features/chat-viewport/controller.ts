@@ -18,6 +18,11 @@ export const CHAT_WINDOW = 60,
    *  once was about half of a room switch's longest frame (local profile: 150-180 ms with 60, 82-88 ms with 20). */
   CHAT_WINDOW_DRAW = 20,
   MESSAGE_SEARCH_PAGES = 15,
+  /** How many rows a jump to a message draws after it. The window ends there: a jump to an old message drew every
+   *  row from it to the newest, and a #m1 link in a room of 1,200 messages drew 1,200 rows (250k DOM nodes). */
+  JUMP_AFTER = 20,
+  /** The most rows that pages from the server add to the window: each page is 100 messages. */
+  MAX_DRAWN = 300,
   /** How long a jump to a message owns the scroll: long enough for a smooth scroll to land. */
   JUMP_SETTLE_MS = 900;
 export type KeepChat = "stay" | boolean | undefined;
@@ -76,7 +81,9 @@ export function createChatViewport(options: {
     live = false,
     count = size(),
     pinned = true,
-    windowEnd: number | null = null;
+    windowEnd: number | null = null,
+    // The window ends before the newest message because of a jump: at its bottom, the next rows draw, not the newest.
+    jumped = false;
   const reads = new Map<string, { fill: boolean; timer: unknown | null }>(),
     done = new Set<string>(),
     filled = new Set<string>(),
@@ -110,28 +117,41 @@ export function createChatViewport(options: {
     const index = all.findIndex((message) => message.id === windowEnd);
     return index < 0 ? all.length : index + 1;
   };
+  /** Whether the chat folds `current` into the row of `previous` (chat/model.ts foldMessages). */
+  const joiner = (shown: Room) => {
+    const replies = replyIndex(shown.messages);
+    const approved = (message: Message) =>
+      approvedPermission(shown, message, replies);
+    return (previous: Message, current: Message) =>
+      presenceJoins(previous, current) ||
+      (askAgent(previous) === askAgent(current) &&
+        approved(current) &&
+        approved(previous));
+  };
   /** The window over what the thread body draws: its end, and a start `count` drawn rows before it. */
   const range = (all: Message[]) => {
     const end = endOf(all);
     if (!room || end <= count) return { start: Math.max(0, end - count), end };
-    const shown = room,
-      replies = replyIndex(shown.messages);
-    const approved = (message: Message) =>
-      approvedPermission(shown, message, replies);
-    return {
-      start: windowStart(
-        all,
-        end,
-        count,
-        (previous, current) =>
-          presenceJoins(previous, current) ||
-          (askAgent(previous) === askAgent(current) &&
-            approved(current) &&
-            approved(previous)),
-      ),
-      end,
-    };
+    return { start: windowStart(all, end, count, joiner(room)), end };
   };
+  /** At the bottom of a window that a jump ended before the newest message: draw the next step of rows below it, and
+   *  keep the rows above, so the reader does not skip to the newest message. False when nothing is below. */
+  function newer() {
+    const all = visibleMessages(),
+      index = all.findIndex((message) => message.id === windowEnd);
+    if (!room || index < 0 || index === all.length - 1) {
+      jumped = false;
+      return false;
+    }
+    const end = Math.min(all.length - 1, index + size()),
+      joins = joiner(room);
+    for (let at = index + 1; at <= end; at++)
+      if (!joins(all[at - 1], all[at])) count++;
+    windowEnd = all[end].id;
+    if (end === all.length - 1) jumped = false;
+    options.render("stay");
+    return true;
+  }
   const freezeWindow = () => {
     windowEnd ??= visibleMessages().at(-1)?.id ?? null;
   };
@@ -279,11 +299,16 @@ export function createChatViewport(options: {
       return;
     }
     if (message) {
-      const all = visibleChatMessages(room, thread),
+      const all = visibleMessages(),
         index = all.findIndex((value) => value.id === id);
       if (index >= 0) {
-        windowEnd = null;
-        count = Math.max(count, all.length - index + 10);
+        // Draw a window around the message, not every row from it to the newest.
+        const end = Math.min(all.length, index + 1 + JUMP_AFTER);
+        windowEnd = end < all.length ? all[end - 1].id : null;
+        jumped = windowEnd !== null;
+        count = CHAT_WINDOW;
+        // The rows draw after this call: until the reveal unpins, a render at the bottom would drop the window.
+        if (jumped) pinned = false;
         options.render(true);
         if (!owns(ticket)) return;
         const shown = reveal(id);
@@ -345,6 +370,7 @@ export function createChatViewport(options: {
           count = size();
           pinned = true;
           windowEnd = null;
+          jumped = false;
         }
       }
       if (changed || fresh) clearReads();
@@ -359,8 +385,10 @@ export function createChatViewport(options: {
         windowEnd !== null &&
         changedMessages &&
         !visibleMessages().some((message) => message.id === windowEnd)
-      )
+      ) {
         windowEnd = null;
+        jumped = false;
+      }
       connectionGeneration = generation;
       live = authoritative;
       // detach() above dropped the search; later() runs only while this scope still owns the viewport.
@@ -416,11 +444,17 @@ export function createChatViewport(options: {
       failedReads.delete(event.thread);
       if (!event.more) done.add(event.thread);
       if (event.thread !== thread) return;
-      count += event.messages.length;
       const ticket = scope,
         search = pending;
-      options.render(read?.fill ? false : true);
-      if (!owns(ticket) || !search || pending !== search) return;
+      // A search for a message draws nothing while it pages back: once found, the jump draws the window around it.
+      if (!search) {
+        count = Math.max(
+          count,
+          Math.min(count + event.messages.length, MAX_DRAWN),
+        );
+        options.render(read?.fill ? false : true);
+        return;
+      }
       if (
         room &&
         visibleChatMessages(room, thread).some(
@@ -439,6 +473,7 @@ export function createChatViewport(options: {
       } else {
         pending = null;
         options.notice("missing");
+        options.render("stay");
       }
     },
     go,
@@ -456,15 +491,22 @@ export function createChatViewport(options: {
             lastTop = value.top;
             return;
           }
-          const wasPinned = pinned;
-          if (value.height - value.top - value.client < 80) pinned = true;
+          const wasPinned = pinned,
+            atBottom = value.height - value.top - value.client < 80;
+          if (atBottom && jumped && windowEnd !== null && newer()) {
+            lastTop = next.metrics().top;
+            return;
+          }
+          if (atBottom) pinned = true;
           else if (value.top < lastTop - 2) {
             pinned = false;
             freezeWindow();
           }
           lastTop = value.top;
           if (pinned && !wasPinned && windowEnd !== null) {
+            // Back at the newest message: the rows that the reader drew above go (a window that fills the chat stays).
             windowEnd = null;
+            count = Math.min(count, CHAT_WINDOW);
             options.render();
             return;
           }
@@ -508,6 +550,7 @@ export function createChatViewport(options: {
         );
       else if (!jump) {
         windowEnd = null;
+        jumped = false;
         pinned = true;
         bottom();
       }
@@ -522,7 +565,10 @@ export function createChatViewport(options: {
     followLatest() {
       if (current()) {
         endJump();
+        // From a scrolled-back or jumped window to the newest message: the rows drawn above go.
+        if (!pinned) count = Math.min(count, CHAT_WINDOW);
         windowEnd = null;
+        jumped = false;
         pinned = true;
       }
     },

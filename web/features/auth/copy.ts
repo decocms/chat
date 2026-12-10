@@ -1,5 +1,16 @@
+import type { LoginStep } from "../../../shared/schemas";
 const pt = {
   login: "Entrar",
+  hello: "Boas-vindas ao deco.chat",
+  tryAgain: "Tentar de novo",
+  details: "Ver detalhes",
+  hideDetails: "Ocultar detalhes",
+  detailsHelp: "O erro original, pra mandar pra quem for te ajudar.",
+  offline: "Não consegui conectar ao deco.chat. Confira sua internet.",
+  cancelled: "Você cancelou o login no navegador.",
+  expired: "O login no navegador expirou.",
+  server: "O deco.chat está com problema agora. Tente daqui a pouco.",
+  unknown: "Não deu pra entrar.",
   welcome: "Suas salas e seus amigos te esperando.",
   deco: "Entrar com a deco",
   retry: "Tentar novamente",
@@ -59,6 +70,16 @@ const pt = {
 } as const;
 const en: Record<keyof typeof pt, string> = {
   login: "Sign in",
+  hello: "Welcome to deco.chat",
+  tryAgain: "Try again",
+  details: "Show details",
+  hideDetails: "Hide details",
+  detailsHelp: "The original error, to send to whoever helps you.",
+  offline: "Couldn't reach deco.chat. Check your internet.",
+  cancelled: "You cancelled the sign-in in the browser.",
+  expired: "The sign-in in the browser timed out.",
+  server: "deco.chat is having trouble. Try again in a bit.",
+  unknown: "Couldn't sign in.",
   welcome: "Your rooms and friends are waiting for you.",
   deco: "Sign in with deco",
   retry: "Try again",
@@ -139,3 +160,38 @@ export function authIssue(lang: AuthLanguage, error: string) {
     ? authText(lang, keys[error as keyof typeof keys])
     : error;
 }
+/** A failed sign-in in a person's words (the deco.chat app's login screen, decocms/chat-desktop src/login.rs `Issue`),
+ * from the login page's error and the step where Studio's round trip failed. */
+export function loginIssue(
+  lang: AuthLanguage,
+  error: string,
+  step: LoginStep | null | undefined,
+): string {
+  if (error !== "studio") return authText(lang, "offline");
+  switch (step) {
+    case "denied":
+      return authText(lang, "cancelled");
+    case "state":
+      return authText(lang, "expired");
+    case "client":
+    case "token":
+    case "id_token":
+    case "aud":
+    case "userinfo":
+      return authText(lang, "server");
+    case "unverified":
+      return authText(lang, "studioError");
+    case null:
+    case undefined:
+      return authText(lang, "unknown");
+    default: {
+      const never: never = step;
+      throw new Error(`Unknown login step ${String(never)}`);
+    }
+  }
+}
+/** The raw error under "Ver detalhes". */
+export const loginDetails = (
+  error: string,
+  step: LoginStep | null | undefined,
+) => (error === "studio" ? `studio login failed: ${step ?? "unknown"}` : error);

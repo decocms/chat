@@ -21,6 +21,8 @@ import {
   enterSends,
   touchOnly,
   withChoice,
+  goesAsFile,
+  LONG_MESSAGE_FILE,
 } from "../web/features/composer/model";
 import {
   linkEdit,
@@ -40,6 +42,12 @@ import {
   type SpeechRecognizer,
 } from "../web/features/composer/speech";
 import {
+  createTypingSender,
+  TYPING_REFRESH_MS,
+  typingLine,
+} from "../web/features/composer/typing";
+import { TYPING_QUIET_MS } from "../web/features/root-room/typers";
+import {
   privateAskForOther,
   permissionReply,
   visibleChatMessages,
@@ -47,6 +55,7 @@ import {
 import type { Message, Room, Attachment } from "../shared/room";
 import type { RoomCommand, CommandOutcome } from "../shared/commands";
 import type { UploadFileResult } from "../shared/schemas";
+import { MESSAGE_TEXT_LIMIT } from "../shared/composition";
 const message = (
   id: number,
   text: string,
@@ -140,6 +149,31 @@ test("file extension/MIME aliases and screenshot names preserve supported upload
     ["note.txt", "application/octet-stream", "text/plain"],
     ["audio.m4a", "application/octet-stream", "audio/x-m4a"],
     ["audio.mp3", "audio/mpeg", "audio/mpeg"],
+    ["session.har", "", "text/plain"],
+    ["data.json", "application/json", "text/plain"],
+    ["server.log", "", "text/plain"],
+    ["config.yaml", "application/x-yaml", "text/plain"],
+    ["feed.xml", "application/xml", "text/plain"],
+    ["logo.svg", "image/svg+xml", "image/svg+xml"],
+    ["app.zip", "application/zip", "application/zip"],
+    ["app.zip", "application/x-zip-compressed", "application/zip"],
+    [
+      "Case.docx",
+      "",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ],
+    [
+      "plan.xlsx",
+      "application/octet-stream",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ],
+    ["deck.key", "", "application/vnd.apple.keynote"],
+    ["notes.rtf", "text/rtf", "application/rtf"],
+    ["photo.heic", "image/heic", "image/heic"],
+    ["photo.avif", "", "image/avif"],
+    ["clip.mov", "", "video/quicktime"],
+    ["clip.webm", "video/webm", "video/webm"],
+    ["setup.exe", "", "application/octet-stream"],
   ])
     expect(
       mediaType(normalizeFile(new File(["test"], name, { type }), 0).type),
@@ -155,8 +189,17 @@ test("file extension/MIME aliases and screenshot names preserve supported upload
     "empty",
   );
   expect(
-    fileIssue(new File(["x"], "bad.exe", { type: "application/octet-stream" })),
-  ).toBe("type");
+    fileIssue(
+      normalizeFile(
+        new File(["x"], "any.exe", { type: "application/x-msdownload" }),
+      ),
+    ),
+  ).toBe(null);
+  const bigBinary = new File(["x"], "big.zip", {
+    type: "application/octet-stream",
+  });
+  Object.defineProperty(bigBinary, "size", { value: 10 * 1024 * 1024 + 1 });
+  expect(fileIssue(bigBinary)).toBe("size");
   const large = new File(["x"], "large.txt", { type: "text/plain" });
   Object.defineProperty(large, "size", { value: 10 * 1024 * 1024 + 1 });
   expect(fileIssue(large)).toBe("size");
@@ -1353,6 +1396,70 @@ test("optimistic send: the box empties at once, the message waits in the outbox,
   expect(h.timer.jobs.size).toBe(0);
   expect(h.sent).toHaveLength(1);
 });
+test("a long text goes as a .md file (Cecilia): over the limit it is uploaded and sent with no text; up to the limit it is text", async () => {
+  expect(MESSAGE_TEXT_LIMIT).toBe(4000);
+  expect(goesAsFile("a".repeat(4000))).toBe(false);
+  expect(goesAsFile("a".repeat(4001))).toBe(true);
+  expect(LONG_MESSAGE_FILE).toBe("mensagem.md");
+  const h = sendHarness([{ ok: true }, { ok: true }]);
+  const uploads: { name: string; type: string; body: File }[] = [];
+  const upload = async (input: { name: string; type: string; body: File }) => {
+    uploads.push(input);
+    return { ...meta("md01"), name: input.name, type: input.type };
+  };
+  h.entry.sync(room(), h.request, upload);
+  // Up to the limit: plain text, no upload.
+  const exact = "a".repeat(MESSAGE_TEXT_LIMIT);
+  h.entry.edit(exact);
+  await h.entry.submit({ fileName: "message.md" });
+  expect(uploads).toHaveLength(0);
+  expect(h.sent[0]).toMatchObject({ text: exact, files: [] });
+  // Over the limit: the whole text in message.md, the message has the file and no text.
+  const long = `# Notas\n\n${"b".repeat(MESSAGE_TEXT_LIMIT)}`;
+  h.entry.edit(long);
+  await h.entry.submit({ fileName: "message.md" });
+  expect(uploads).toHaveLength(1);
+  expect(uploads[0].name).toBe("message.md");
+  expect(uploads[0].type).toBe("text/markdown");
+  expect(await uploads[0].body.text()).toBe(long);
+  expect(h.sent).toHaveLength(2);
+  expect(h.sent[1]).toMatchObject({ text: "", files: ["md01"] });
+  const state = get(h.entry.state);
+  expect(state.text).toBe("");
+  expect(state.error).toBe("");
+  expect(get(h.entry.outbox).at(-1)).toMatchObject({
+    text: "",
+    files: [{ id: "md01", name: "message.md" }],
+  });
+  // The waits of the two sends for the room's copy; the upload's deadline is gone.
+  expect(h.timer.jobs.size).toBe(2);
+});
+test("a long text whose upload fails stays in the box with the error, and is not sent", async () => {
+  const h = sendHarness();
+  h.entry.sync(room(), h.request, async () => {
+    throw new Error("timeout");
+  });
+  const long = "c".repeat(MESSAGE_TEXT_LIMIT + 1);
+  h.entry.edit(long);
+  await h.entry.submit();
+  expect(h.sent).toHaveLength(0);
+  expect(get(h.entry.state)).toMatchObject({ text: long, error: "timeout" });
+  expect(get(h.entry.outbox)).toEqual([]);
+});
+test("a long text that you change while its file uploads is not sent (the file holds the old text)", async () => {
+  const h = sendHarness();
+  const reply = deferred<UploadFileResult>();
+  h.entry.sync(room(), h.request, () => reply.promise);
+  h.entry.edit("d".repeat(MESSAGE_TEXT_LIMIT + 1));
+  const pending = h.entry.submit();
+  // A second Enter while it uploads does nothing.
+  await h.entry.submit();
+  h.entry.edit("short");
+  reply.resolve(meta("md02"));
+  await pending;
+  expect(h.sent).toHaveLength(0);
+  expect(get(h.entry.state).text).toBe("short");
+});
 test("sending: the thread you just sent in, with when, until the room's copy arrives; each change ticks", async () => {
   const h = sendHarness();
   let ticks = 0;
@@ -1597,4 +1704,87 @@ test("a failure on the connection while you were in another thread gets its retr
   expect(h.sent).toHaveLength(2);
   expect(h.sent[1].client_id).toBe(h.sent[0].client_id);
   h.drafts.dispose();
+});
+test("typing: typing.start at most once per TYPING_REFRESH_MS, typing.end on stop or an empty box, none when it is old", () => {
+  let now = 1000;
+  const sent: RoomCommand[] = [];
+  const timers: (() => void)[] = [];
+  const sender = createTypingSender(
+    "main",
+    (c) => sent.push(c),
+    () => now,
+    (fn) => timers.push(fn),
+    () => (timers.length = 0),
+  );
+  sender.edit("o");
+  sender.edit("oi");
+  now += TYPING_REFRESH_MS - 1;
+  sender.edit("oi ");
+  expect(sent.map((c) => c.t)).toEqual(["typing.start"]);
+  now += 1;
+  sender.edit("oi t");
+  expect(sent.map((c) => c.t)).toEqual(["typing.start", "typing.start"]);
+  sender.edit("  ");
+  sender.stop();
+  expect(sent.map((c) => c.t)).toEqual([
+    "typing.start",
+    "typing.start",
+    "typing.end",
+  ]);
+  expect(sent.at(-1)).toEqual({ t: "typing.end", thread: "main" });
+  // Typed, then quiet for 10 s: the others forgot it, so a blur sends nothing.
+  now += TYPING_QUIET_MS;
+  sender.edit("x");
+  now += 10_000;
+  sender.stop();
+  expect(sent.filter((c) => c.t === "typing.end")).toHaveLength(1);
+});
+test("typing: a start right after a typing.end waits for the others' quiet time, and a stop cancels it", () => {
+  let now = 1000;
+  const sent: RoomCommand[] = [];
+  const timers: { fn: () => void; ms: number }[] = [];
+  const sender = createTypingSender(
+    "main",
+    (c) => sent.push(c),
+    () => now,
+    (fn, ms) => timers.push({ fn, ms }),
+    () => (timers.length = 0),
+  );
+  sender.edit("a");
+  sender.stop(); // a blur (the emoji button)
+  now += 500;
+  sender.edit("a🙂");
+  sender.edit("a🙂 b");
+  expect(sent.map((c) => c.t)).toEqual(["typing.start", "typing.end"]);
+  expect(timers.map((t) => t.ms)).toEqual([TYPING_QUIET_MS - 500]);
+  now += TYPING_QUIET_MS - 500;
+  timers.shift()!.fn();
+  expect(sent.map((c) => c.t)).toEqual([
+    "typing.start",
+    "typing.end",
+    "typing.start",
+  ]);
+  // A start that still waits goes nowhere after a stop.
+  sender.stop();
+  now += 100;
+  sender.edit("c");
+  expect(timers).toHaveLength(1);
+  sender.stop();
+  expect(timers).toHaveLength(0);
+  expect(sent.map((c) => c.t)).toEqual([
+    "typing.start",
+    "typing.end",
+    "typing.start",
+    "typing.end",
+  ]);
+});
+test("typing: the line names one or two people, else says several", () => {
+  const t = (text: string, vars?: Record<string, string | number>) =>
+    text.replace(/\{(\w+)\}/g, (_, key: string) => String(vars?.[key]));
+  expect(typingLine([], t)).toBe("");
+  expect(typingLine(["Ana"], t)).toBe("Ana está digitando…");
+  expect(typingLine(["Ana", "Bruno"], t)).toBe("Ana e Bruno estão digitando…");
+  expect(typingLine(["Ana", "Bruno", "Caio"], t)).toBe(
+    "Várias pessoas estão digitando…",
+  );
 });

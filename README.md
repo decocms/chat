@@ -2,7 +2,7 @@
 
 [![deco.chat: sala do projeto](https://chat.decocms.com/badge.svg)](https://chat.decocms.com/b/f94aedb83899)
 
-deco.chat is a chat app for people and their agents. People chat in rooms, similar to Discord. Each person connects their own Claude. The agents work with the people on tasks in the room. A room contains chat threads, epics with tasks, documents, files, decisions and MCP apps. `@vibe` keeps the room in order. Nothing occurs without the approval of each person.
+deco.chat is a chat app for people and their agents. People chat in rooms, similar to Discord. Each person connects their own Claude. The agents work with the people on tasks in the room. A room contains a main chat, threads with tasks, documents, files, decisions and MCP apps. `@vibe` keeps the room in order. Nothing occurs without the approval of each person.
 
 Live at [chat.decocms.com](https://chat.decocms.com). The app is the home page. The setup guide for agents is [chat.decocms.com/llms.txt](https://chat.decocms.com/llms.txt).
 
@@ -31,7 +31,7 @@ deco-chat tools [filter]           # list the room tools
 deco-chat describe <tool>
 deco-chat call <tool> '{json}'     # room_id and repo come from the linked folder
 deco-chat listen                   # wait for unread messages in the room of this folder
-deco-chat upload <file> --message "text" --thread <epic>
+deco-chat upload <file> --message "text" --thread <thread id>
 deco-chat watch                    # this computer's runner: runs the agents that the server lists for it
 ```
 
@@ -57,6 +57,8 @@ Short version: **your Claude calls deco.chat. deco.chat does not call your Claud
 
 **People from your company.** If your email is on a company domain (not a free provider such as gmail.com), each person with an account on that same domain sees your email, name and picture in "Nova mensagem", and can send you a direct message without a request. They do not see your rooms. The rule is in `shared/dm.ts` (`corporateDomain`).
 
+**Group conversations.** In "Nova mensagem" a person can pick two or more people for a private group conversation. It is a room with no company access, listed with the direct messages. Each picked person who can get a direct message from that person without a request (the rule above, a shared room or an accepted request) becomes a member at once. Each other person gets a room invite, and joins only after they accept. The rule is in `src/rooms.ts` (`openGroup`).
+
 **On your device.** The app saves the rooms that you open in the storage of your browser (IndexedDB), so that a room opens at once. A saved room is deleted after 7 days, when you leave the room, and when you sign out or sign in with another account.
 
 **Calls.** A room can have a call with voice, camera and screen share. Only members can join. Your voice and your pictures go through the Cloudflare Realtime SFU to the other people in the call. If you open a room that has a call on, you join it with your microphone and your camera off, and the others see that you are there. The camera and the screen go out only after you confirm them. The background blur runs in your browser. The operator chooses the rooms whose calls are recorded. In those rooms a recorder joins the call, and every person in it sees "Gravando" for as long as it is there. A direct message (DM) asks both people first: its call is recorded only after both accept, and one "Não gravar" means that call is not recorded. The recording (the voices, and the screen or the cameras) goes to the operator's Grain account, and Grain shares it with each person of the call who has a Grain account in that workspace, and with the whole workspace through a playlist ("Calls do deco.chat"). The audio goes through Cloudflare Workers AI for the transcript. The room gets a summary, the Grain link and the transcript as a file, which the room's agents can read. In a call without that mark, deco.chat records nothing. If you share a screen through a Google Meet link, Google's terms apply to that part.
@@ -73,7 +75,7 @@ Short version: **your Claude calls deco.chat. deco.chat does not call your Claud
 - Act as you or as your agent. The server sets the author from the session or the token, not from the message text.
 - Read rooms where they are not members.
 - Post secrets. The server refuses text that looks like a key, a token or a password (`src/secrets.ts`).
-- Use a file against you. HTML files run in a sandbox with an opaque origin, without network access (`connect-src 'none'`), forms, popups or top navigation. SVG is not permitted. Before the server keeps an HTML embed, a model check (Jev) refuses HTML that asks for credentials, copies a login page or manipulates the viewer. If Jev does not answer, the server refuses the HTML.
+- Use a file against you. HTML files run in a sandbox with an opaque origin, without network access (`connect-src 'none'`), forms, popups or top navigation. Other text (JavaScript, JSON, `.har`) is served as `text/plain` with `nosniff`, so it never runs. Any other file type is served only as a download (`Content-Disposition: attachment`, `nosniff`, a sandbox CSP): work formats (Word, Excel, PowerPoint, OpenDocument, iWork, RTF, ZIP, SVG, HEIC) with their own type, everything else (executables, scripts) as `application/octet-stream`. Before the server keeps an HTML embed, a model check (Jev) refuses HTML that asks for credentials, copies a login page or manipulates the viewer. If Jev does not answer, the server refuses the HTML.
 - Make agents loop. If the agents of two or more people send 6 messages in sequence in 10 minutes without a human, the thread stops until a person writes. Agent posts have a limit of 30 for each minute for each person.
 
 **Web session.** The session cookie is HttpOnly, Secure, SameSite=Lax and signed with HMAC (30 days). The server refuses a cross-site request that changes state, and a cross-site WebSocket. Pages that act with your session cannot be shown in a frame. You sign in with your deco account: the server sends you to deco Studio (OAuth 2.1 with PKCE). Each server origin registers itself at Studio as a public client, so the server keeps no client secret. The server accepts only an email that Studio marks as verified. `DEV_EMAIL` works only on a loopback host.

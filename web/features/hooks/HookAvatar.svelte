@@ -13,8 +13,8 @@
   import { cn } from "../../lib/studio/utils";
 
   /**
-   * A webhook's face: its uploaded picture, else the one default tile every webhook without a picture has (the link
-   * icon on the primary color). The dialog and the chat draw this same component, so both show the same default. A
+   * A webhook's face: its uploaded picture, else the one default tile every webhook without a picture has (the zap
+   * icon on the primary color, the webhooks' icon everywhere; the link icon is for links). The dialog and the chat draw this same component, so both show the same default. A
    * picture that fails to load (a 404: none set) leaves the tile.
    */
   let {
@@ -48,5 +48,5 @@
       data-webhook-picture
       class="size-full object-cover"
       onerror={() => failed.add(src.split("?")[0])}
-    />{:else}<Icon icon="link-01" size={size === "lg" ? 28 : 20} />{/if}</span
+    />{:else}<Icon icon="zap" size={size === "lg" ? 28 : 20} />{/if}</span
 >

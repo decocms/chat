@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { isGroupBook } from "../room-scope/groupBook";
+  import { onDestroy, tick, untrack } from "svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
-  import FavoriteStar from "../app-navigation/FavoriteStar.svelte";
   import UserCenter from "../user-center/UserCenter.svelte";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import { navRow } from "../../lib/components/navRow";
@@ -22,13 +22,13 @@
   import { createRoomMutations } from "./session";
   import ThreadMenu from "./ThreadMenu.svelte";
   import HooksDialog from "../hooks/HooksDialog.svelte";
-  import { epicStatus, threadLink, threadMenuStatus } from "./model";
-  import { copyChatText } from "../chat/clipboard";
+  import RoomActions from "./RoomActions.svelte";
+  import { epicStatus } from "./model";
+  import { copyThreadLink, toggleThreadDone } from "./threadActions";
   import {
     roomMenuTrigger,
     type MenuPoint,
   } from "../app-navigation/roomMenuTrigger";
-  import type { Epic } from "../../../shared/room";
   import { dmPeer } from "../room-scope/model";
   import type { SidebarProps } from "../../app/sidebar";
   let {
@@ -62,8 +62,9 @@
     callPanel,
   }: SidebarProps = $props();
   const external = untrack(() => !!mutations);
-  // A DM (src/dm.ts): its sidebar is your DM list; the DM is only a conversation (no threads, views or epics).
-  const dm = $derived(!!room.book.dm);
+  // A DM (src/dm.ts), or a group conversation (book.group, from /api/me): its sidebar is your DM list; it is only a
+  // conversation (no threads, views or epics in the list).
+  const dm = $derived(!!room.book.dm || isGroupBook(room.book));
   const peer = $derived(dmPeer(room));
   const owner = untrack(
     () => mutations ?? createRoomMutations(room.me, room.id),
@@ -103,7 +104,6 @@
     thread !== "main" && !!room.unread?.includes("main"),
   );
   // A thread row's menu (ThreadMenu): a right-click, a long press or Shift+F10 on the row (roomMenuTrigger).
-  // The room's name on top opens the same menu for the main thread.
   let menu = $state<{
     id: string;
     trigger: HTMLElement;
@@ -127,12 +127,6 @@
     const epic = menu && drawnRoom.epics.find((item) => item.id === menu!.id);
     return epic ? { ...epic, done: epicStatus(epic) === "done" } : undefined;
   });
-  // What the menu is about: that thread, or the room's main thread (never done).
-  const menuTarget = $derived(
-    menu?.id === "main"
-      ? { id: "main", title: room.book.title, done: false }
-      : menuEpic,
-  );
   const openMenu =
     (id: string) => (trigger: HTMLElement, point?: MenuPoint) => {
       if (!active) return;
@@ -145,44 +139,21 @@
         keyboard: !point,
       };
     };
-  // The main thread's menu: the room's link and its webhooks. A DM has none (it is a conversation, not a room).
-  const mainMenu = $derived(dm ? undefined : openMenu("main"));
   // Opened from the keyboard, the focus goes back to the row. After a pointer, it does not: the row's
-  // tooltip opens on focus and stays open over the list.
+  // tooltip opens on focus and stays open over the list. The focus goes back after the draw: "Marcar como feita" moves
+  // the row under the open threads (inboxOrder), and a row that moves loses its focus.
   function closeMenu() {
     const trigger = menu?.keyboard ? menu.trigger : null;
     menu = null;
-    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    if (!trigger) return;
+    void tick().then(() => {
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    });
   }
   function say(text: string) {
     if (!active) return;
     if (vb.notice) vb.notice(text);
     else announcement = text;
-  }
-  async function copyThreadLink(id: string) {
-    try {
-      await copyChatText(threadLink(location.href, room.id, id));
-      navigator.vibrate?.(15);
-      say(vb.t("Copiado"));
-    } catch {
-      say(vb.t("Não consegui copiar o link."));
-    }
-  }
-  /** Done (its open tasks close, like "Mark as done"), or open again. */
-  async function toggleDone(epic: Epic) {
-    const reopen = !!epic.done;
-    const ok = await owner.edit(threadMenuStatus(epic));
-    say(
-      vb.t(
-        reopen
-          ? ok
-            ? "Thread reaberta"
-            : "Não deu pra reabrir a thread. Tente de novo."
-          : ok
-            ? "Thread marcada como feita"
-            : "Não deu pra marcar como feita. Tente de novo.",
-      ),
-    );
   }
   function sheetHandle(node: HTMLElement) {
     return { destroy: mountSheetHandle?.(node) };
@@ -302,14 +273,9 @@
         ><button
           type="button"
           data-room-home
-          use:roomMenuTrigger={mainMenu}
-          aria-keyshortcuts={mainMenu ? "Shift+F10" : undefined}
           aria-current={thread === "main" ? "page" : undefined}
           class={cn(
             "flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left font-sans text-sidebar-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            mainMenu &&
-              "pointer-coarse:select-none [-webkit-touch-callout:none]",
-            menu?.id === "main" && "bg-sidebar-accent",
           )}
           title={room.book.summary
             ? `${room.book.title}\n${room.book.summary}`
@@ -333,12 +299,11 @@
             input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
             t={vb.t}
           />
-        </button>{#if appNavigation}<!-- The star: the room in or out of your Favoritos (yours only). -->
-          <FavoriteStar
-            controller={appNavigation.controller}
-            lang={appNavigation.lang}
+        </button><!-- The room's actions, always right after its name, which is cut first (Gimenes msg 10161). -->{#if !dm}<RoomActions
             roomId={room.id}
-            class="mr-1"
+            {vb}
+            {appNavigation}
+            current={() => active}
           />{/if}</SidebarHeader
       >{/if}
     <!-- The main thread holds an unsent draft and is not the open thread: the pencil of the inbox's rows (InboxRow). -->
@@ -437,15 +402,14 @@
         t={vb.t}
       />{/snippet}
     <MutationStatus {owner} t={vb.t} />
-    {#key menu}{#if menu && menuTarget}{@const target =
-          menuTarget}{@const epic = menuEpic}<ThreadMenu
-          epic={target}
+    {#key menu}{#if menu && menuEpic}{@const epic = menuEpic}<ThreadMenu
+          {epic}
           point={menu.point}
           t={vb.t}
           onclose={closeMenu}
-          oncopy={() => void copyThreadLink(target.id)}
-          onstatus={epic ? () => void toggleDone(epic) : undefined}
-          onhooks={() => (hooksFor = target.id)}
+          oncopy={() => void copyThreadLink(room.id, epic.id, say, vb.t)}
+          onstatus={() => void toggleThreadDone(owner, epic, "menu", say, vb.t)}
+          onhooks={() => (hooksFor = epic.id)}
         />{/if}{/key}
     {#if hooksFor}<HooksDialog
         open

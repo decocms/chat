@@ -47,13 +47,21 @@ test("a failed Studio callback returns to the login with its error", async () =>
   const cookie = (value: string) => ({
     headers: { cookie: `vb_oauth=${encodeURIComponent(value)}` },
   });
+  // The step that failed goes along, for the login page's "Ver detalhes".
   expect(
     (await go("/studio/callback?state=x&code=y", cookie("s|/|v"))).location,
-  ).toBe("/login?error=studio");
+  ).toBe("/login?error=studio&step=state");
   expect(
     (await go("/studio/callback?state=s&code=y", cookie("s|/"))).location,
-  ).toBe("/login?error=studio");
-  expect((await go("/studio/callback")).location).toBe("/login?error=studio");
+  ).toBe("/login?error=studio&step=state");
+  expect((await go("/studio/callback")).location).toBe(
+    "/login?error=studio&step=state",
+  );
+  // The person said no on Studio's consent.
+  expect(
+    (await go("/studio/callback?error=access_denied&state=s", cookie("s|/|v")))
+      .location,
+  ).toBe("/login?error=studio&step=denied");
 });
 
 test("the consent page's sign-out form returns to the login with its next", async () => {
@@ -123,11 +131,22 @@ test("login context: a safe next and only the known Studio error", async () => {
     query: { next: "https://evil.example/", error: "studio" },
   });
   expect(r.status).toBe(200);
-  expect(await r.json()).toEqual({ next: "/", error: "studio" });
+  expect(await r.json()).toEqual({ next: "/", error: "studio", step: null });
   const r2 = await client.auth.context.$get({
-    query: { next: "/b/abc", error: "<script>" },
+    query: { next: "/b/abc", error: "<script>", step: "token" },
   });
-  expect(await r2.json()).toEqual({ next: "/b/abc", error: null });
+  expect(await r2.json()).toEqual({ next: "/b/abc", error: null, step: null });
+  // Only a known step, and only with the Studio error.
+  const step = async (value: string) => {
+    const body = await (
+      await client.auth.context.$get({
+        query: { error: "studio", step: value },
+      })
+    ).json();
+    return "step" in body ? body.step : undefined;
+  };
+  expect(await step("token")).toBe("token");
+  expect(await step("<script>")).toBe(null);
 });
 
 test("a room link's context for the access page", async () => {

@@ -21,6 +21,8 @@
     callableOf,
     liveAgents,
     agentStatus,
+    footState,
+    type FootState,
   } from "./model";
   import AgentRows from "./AgentRows.svelte";
   import { agentStage } from "../../../shared/agentStage";
@@ -43,6 +45,7 @@
     queue = [],
     ago = (ts: number) => new Date(ts).toLocaleTimeString(),
     phone = false,
+    inline = false,
   }: {
     owner: RoomAgentSession;
     onopen(): void;
@@ -52,6 +55,8 @@
     ago?: (ts: number) => string;
     /** The wizard is a bottom drawer on a phone. */
     phone?: boolean;
+    /** The Equipe pane, under your name: the list always open, no summary row, and "Conectar agent" at its end. */
+    inline?: boolean;
   } = $props();
   type Agent = AgentsResult["agents"][number];
   const view = untrack(() => owner.state);
@@ -78,17 +83,19 @@
   /** Your agents here (src/agentEntity.ts: the runner's and the ones a session opened by hand), as their rows say,
    *  with their computer's state from `mine`. */
   const own = $derived(
-    rows.flatMap((row) =>
-      row.source === "agent"
-        ? [
-            {
-              on: row.on,
-              online: data?.mine?.find((p) => p.id === row.id)?.online ?? false,
-              kind: "computer",
-            },
-          ]
-        : [],
-    ),
+    rows.flatMap((row) => {
+      if (row.source !== "agent") return [];
+      const p = data?.mine?.find((x) => x.id === row.id);
+      return [
+        {
+          on: row.on,
+          online: p?.online ?? false,
+          // Its row's stage (AgentRows): a session that works now is no agent being opened.
+          working: p ? agentStage(p, $view.now).stage === "working" : false,
+          kind: "computer",
+        },
+      ];
+    }),
   );
   /** An agent of yours whose name a sandbox here has is no row, but it is still yours to list and rename. A removed
    *  one that is still closing (or did not stop) keeps the list open, so its row shows. */
@@ -101,16 +108,15 @@
   const empty = $derived(!sandboxes.length && !hasAgents);
   /** Your names that listen here (shared/callable.ts): one per agent, switch on, a process waiting. */
   const live = $derived(liveAgents(data, owner.account));
-  type Foot =
-    "none" | "off" | "working" | "listening" | "opening" | "down" | "paused";
-  const foot = $derived.by((): Foot => {
-    if (empty) return "none";
-    const on = [...own, ...sandboxes].filter((m) => m.on);
-    if (!on.length) return "off";
-    if (live.length) return mark.state === "busy" ? "working" : "listening";
-    if (on.some((m) => m.online)) return "opening";
-    return on.some((m) => m.kind !== "sandbox") ? "down" : "paused";
-  });
+  type Foot = FootState;
+  const foot = $derived(
+    footState(
+      empty,
+      [...own, ...sandboxes].filter((m) => m.on),
+      live.length,
+      mark.state === "busy",
+    ),
+  );
   const DOT: Record<Foot, string> = {
     none: "",
     off: "bg-muted-foreground",
@@ -284,9 +290,38 @@
     ></span
   >{/snippet}
 
+{#snippet addRow(label: string)}<button
+    type="button"
+    data-agent-new
+    class="flex h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent pr-2 pl-2.5 text-left font-sans text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+    onclick={startAdd}
+    ><span
+      class={cn(
+        FOOT_FACE,
+        "flex items-center justify-center border-[1.5px] border-dashed border-muted-foreground/60",
+      )}><Icon icon="plus" class="size-4" /></span
+    >{label}</button
+  >{/snippet}
 {#if !data}<AgentFootSkeleton
     title={L("Seus agents", "Your agents")}
-  />{:else if empty}
+  />{:else if inline}
+  <div
+    data-agent-foot="team"
+    data-agent-status={foot}
+    class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-px"
+  >
+    {#if !empty}<AgentRows
+        {owner}
+        {data}
+        {lang}
+        {fresh}
+        {late}
+        onretry={(id) => void retry(id)}
+        oncopyfix={() => void copyFix()}
+        {fixLabel}
+      />{/if}{@render addRow(text("connectAgent"))}
+  </div>
+{:else if empty}
   <!-- No agent yet: no accordion, one way in ("Conectar", the wizard). -->
   <div
     data-agent-foot="setup"
@@ -342,18 +377,7 @@
             oncopyfix={() => void copyFix()}
             {fixLabel}
           />
-          <button
-            type="button"
-            data-agent-new
-            class="flex h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent pr-2 pl-2.5 text-left font-sans text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-            onclick={startAdd}
-            ><span
-              class={cn(
-                FOOT_FACE,
-                "flex items-center justify-center border-[1.5px] border-dashed border-muted-foreground/60",
-              )}><Icon icon="plus" class="size-4" /></span
-            >{text("agentAdd")}</button
-          >
+          {@render addRow(text("agentAdd"))}
         </div>
       </CollapsibleContent>
     </div>

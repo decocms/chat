@@ -18,7 +18,6 @@
   import type { ComposerProps } from "./types";
   import type { PendingAttachment } from "./model";
   import {
-    FILE_ACCEPT,
     knownMention,
     mentionInvitesIn,
     mentionPicks,
@@ -31,14 +30,12 @@
     appLinksIn,
     quoteSnippet,
     composerError,
+    composedText,
+    goesAsFile,
   } from "./model";
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
-  import Badge from "../../lib/studio/Badge.svelte";
-  import Avatar from "../../lib/studio/Avatar.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Chip from "../../lib/studio/Chip.svelte";
   import RoomMark from "../room-sidebar/RoomMark.svelte";
@@ -47,7 +44,11 @@
   import { linkResolver } from "../rich-text/linkResolver";
   import PollCreateDialog from "./PollCreateDialog.svelte";
   import ComposerMenuItems from "./ComposerMenuItems.svelte";
+  import MentionOptions from "./MentionOptions.svelte";
   import AttachmentCards from "./AttachmentCards.svelte";
+  import { createTypingSender, typingLine } from "./typing";
+  import TypingLine from "./TypingLine.svelte";
+  import { previewImage } from "../../../shared/composition";
   let {
     room,
     thread,
@@ -61,6 +62,8 @@
     rooms = [],
     colleagues = [],
     hidden = false,
+    typing = [],
+    sendTyping,
     speechFactory,
     mediaFactory,
     voice: voicePort,
@@ -71,6 +74,11 @@
   );
   const draft = entry.state;
   const uid = $props.id();
+  // Yours to the others (typing.start / typing.end); a refused or lost one only shows less.
+  const typingSender = untrack(() =>
+    createTypingSender(thread, (command) => sendTyping?.(command)),
+  );
+  const typingNow = $derived(typingLine(typing, vb.t));
   let dictating = $state(false),
     refining = $state(false),
     voiceWaiting = $state(false),
@@ -129,6 +137,8 @@
         )
       : null,
   );
+  // Over the room's limit the text goes as a .md file (drafts.ts submit): a quiet line says so, not an error.
+  const asFile = $derived(goesAsFile(composedText($draft)));
   // The people picked with "Convidar" in this draft (@handle → email): the send brings the ones still named in.
   let invitePicks = $state(new Map<string, string>());
   // Any link to this app in the draft asks the chat's resolver where it goes, so the field draws its chip (the plain
@@ -185,9 +195,9 @@
     });
   });
   function preview(item: PendingAttachment) {
-    if (item.meta && item.type.startsWith("image/"))
+    if (item.meta && previewImage(item.type))
       return `/api/books/${encodeURIComponent(room.id)}/files/${encodeURIComponent(item.meta.id)}`;
-    if (!item.file || !item.type.startsWith("image/")) return undefined;
+    if (!item.file || !previewImage(item.type)) return undefined;
     const previous = previews.get(item.id);
     if (previous?.file === item.file) return previous.url;
     if (previous) URL.revokeObjectURL(previous.url);
@@ -201,6 +211,7 @@
   let blurTimer: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => {
     active = false;
+    typingSender.stop();
     detachVoice?.();
     clearTimeout(blurTimer);
     detachFocus();
@@ -457,6 +468,7 @@
     >
       {vb.t("Anexar arquivo")}
     </div>{/if}
+  {#if typingNow && !items.length}<TypingLine text={typingNow} />{/if}
   {#if items.length}<div
       id={`${uid}-mentions`}
       role="listbox"
@@ -524,46 +536,13 @@
               />{/if}<span class="min-w-0 truncate font-medium"
               >{item.title}</span
             ></button
-          >{/each}{:else}
-        {#each mentions?.items || [] as item, index}<button
-            id={`${uid}-mention-${index}`}
-            type="button"
-            role="option"
-            data-mention-agent={item.agent_id}
-            aria-selected={selected === index}
-            class={selected === index
-              ? "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-accent px-2 py-1.5 text-left"
-              : "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent"}
-            onpointerdown={(event) => {
-              event.preventDefault();
-              choose(index);
-            }}
-            onclick={() => choose(index)}
-            >{#if item.agent}<AgentMark
-                size="xs"
-                via={item.kind}
-              />{:else if item.email}<PersonAvatar
-                data-avatar="person"
-                size="xs"
-                email={item.email}
-                version={vb.avatarVersion(item.email)}
-              />{:else}<Avatar
-                shape="circle"
-                size="xs"
-                aria-hidden="true"
-                fallback="@"
-              />{/if}{#if item.email && !item.agent}<b class="font-medium"
-                >{item.label}</b
-              ><small class="text-muted-foreground">@{item.handle}</small
-              >{#if item.invite}<Badge
-                  data-mention-invite
-                  variant="muted"
-                  size="sm"
-                  class="ml-auto">{vb.t("Convidar")}</Badge
-                >{/if}{:else}<b>@{item.handle}</b><small
-                class="text-muted-foreground">{vb.t(item.label)}</small
-              >{/if}</button
-          >{/each}{/if}
+          >{/each}{:else}<MentionOptions
+          items={mentions?.items || []}
+          {selected}
+          idPrefix={`${uid}-mention`}
+          {vb}
+          onchoose={choose}
+        />{/if}
     </div>{/if}
   {#if refining || voiceWaiting}<p
       role="status"
@@ -589,6 +568,7 @@
     revision={$draft.revision}
     onedit={(text) => {
       entry.edit(text);
+      typingSender.edit(text);
       mentionClosed = true;
     }}
     oninputtext={() => {
@@ -597,12 +577,14 @@
       mentionClosed = false;
     }}
     onblurfield={() => {
+      typingSender.stop();
       blurTimer = setTimeout(() => {
         if (active) mentionClosed = true;
       }, 100);
     }}
     onsubmit={() => {
       if (!canInteract()) return;
+      typingSender.stop();
       if (
         /\S/.test($draft.text) ||
         $draft.quotes.length ||
@@ -611,7 +593,7 @@
         onsend?.();
       const invite = mentionInvitesIn($draft.text, invitePicks, room);
       if (invite.length) invitePicks = new Map();
-      void entry.submit({ invite });
+      void entry.submit({ invite, fileName: vb.t("mensagem.md") });
     }}
     onkeydown={keydown}
     mention={(handle) =>
@@ -754,7 +736,6 @@
     bind:this={fileInput}
     type="file"
     class="hidden"
-    accept={FILE_ACCEPT}
     multiple
     hidden
     onchange={(event) => {
@@ -763,6 +744,15 @@
       event.currentTarget.value = "";
     }}
   />
+  {#if asFile}<p
+      data-composer-as-file
+      role="status"
+      class="m-0 flex items-center gap-1 text-xs text-muted-foreground"
+    >
+      <Icon icon="file-02" size={12} class="shrink-0" />{vb.t(
+        "Vai como arquivo .md",
+      )}
+    </p>{/if}
   {#if $draft.error}<p
       role="alert"
       class="m-0 break-words text-xs text-destructive"

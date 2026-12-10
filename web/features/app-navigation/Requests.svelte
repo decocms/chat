@@ -22,6 +22,8 @@
    * a touch screen (docs/design.md, "The user center"; Gimenes #5064).
    * Rooms open to your company that you did not join are not here: they
    * wait behind the rail's 2×2 grid (CompanyRooms), out of the list.
+   * `title` names the section when it is not "Pedidos": the home Inbox shows
+   * it as "Convites e pedidos", on top of its list.
    */
   let {
     invites,
@@ -29,6 +31,7 @@
     lang,
     variant = "sidebar",
     center = false,
+    title,
     onjoin,
     onanswer,
   }: {
@@ -37,6 +40,7 @@
     lang: HomeLanguage;
     variant?: NavRowVariant;
     center?: boolean;
+    title?: string;
     onjoin?: (room: string, yes: boolean) => Promise<void>;
     onanswer?: (email: string, accept: boolean) => Promise<void>;
   } = $props();
@@ -160,7 +164,10 @@
 
 <Notice show={!!count}
   ><section data-requests={center ? "center" : ""}>
-    {#if !center}<SectionHeader level={4} title={homeText(lang, "requests")}>
+    {#if !center}<SectionHeader
+        level={4}
+        title={title ?? homeText(lang, "requests")}
+      >
         {#snippet action()}<span
             class="px-1.5 text-xs leading-4 text-muted-foreground tabular-nums"
             >{count}</span

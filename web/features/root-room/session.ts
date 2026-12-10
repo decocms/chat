@@ -13,6 +13,16 @@ import type { RoomCache } from "../room-cache/store";
 import { resumeOf } from "../../../shared/replica/sync";
 import { classify, createOverlay } from "../optimistic";
 import { optimisticWaits } from "../waits/optimistic";
+import { roomOpened, roomRead, roomSynced } from "../rum/browser";
+import {
+  pruneTypers,
+  sameTypers,
+  shownTypers,
+  typersAfter,
+  TYPING_TTL_MS,
+  type Typers,
+  type TypersShown,
+} from "./typers";
 
 export type RootConnection = ReturnType<typeof createRoomConnection>;
 export type RootRoomSnapshot = {
@@ -24,6 +34,8 @@ export type RootRoomSnapshot = {
   snapshotGeneration: number;
   connection: RootConnection | null;
   typingNotes: ReadonlyMap<number, string>;
+  /** Who types in this room now (typingStart / typingEnd): view state, never reduced or saved. */
+  typers: TypersShown;
 };
 export type RootRoomTransition = {
   event: RoomEvent;
@@ -31,7 +43,13 @@ export type RootRoomTransition = {
   snapshot: RootRoomSnapshot;
 };
 /** Events that are only true now: a saved room never waits on them. */
-const TRANSIENT = new Set<RoomEvent["t"]>(["typing", "delta", "online"]);
+const TRANSIENT = new Set<RoomEvent["t"]>([
+  "typing",
+  "typingStart",
+  "typingEnd",
+  "delta",
+  "online",
+]);
 export function createRootRoomSession(options: {
   url(
     roomId: string,
@@ -80,6 +98,7 @@ export function createRootRoomSession(options: {
     snapshotGeneration: 0,
     connection: null,
     typingNotes: new Map(),
+    typers: new Map(),
   });
   const state = writable<RootRoomSnapshot>(blank(0));
   const cache = new Map<string, Room>();
@@ -121,6 +140,29 @@ export function createRootRoomSession(options: {
   });
   const owns = (ticket: number, connection: RootConnection) =>
     active && ticket === generation && read().connection === connection;
+  // The typers with their times, for the room of `ticket`. The snapshot gets only who types where (TypersShown), so a
+  // typingStart that only moves a shown typer's time (every 3 s while they type) redraws nothing.
+  let typing: { ticket: number; typers: Typers } = {
+    ticket: -1,
+    typers: new Map(),
+  };
+  function typersAt(ticket: number, next: (typers: Typers) => Typers) {
+    typing = {
+      ticket,
+      typers: next(typing.ticket === ticket ? typing.typers : new Map()),
+    };
+    const before = read().typers,
+      shown = shownTypers(typing.typers, Date.now());
+    return sameTypers(shown, before) ? before : shown;
+  }
+  function pruneLater(ticket: number, connection: RootConnection) {
+    // A typingStart that is not sent again leaves when its time is up, also with no other event to redraw the room.
+    (options.schedule ?? setTimeout)(() => {
+      if (!owns(ticket, connection)) return;
+      const typers = typersAt(ticket, (all) => pruneTypers(all, Date.now()));
+      if (typers !== read().typers) state.set({ ...read(), typers });
+    }, TYPING_TTL_MS + 50);
+  }
   function leave() {
     const connection = read().connection;
     creating.clear();
@@ -157,6 +199,16 @@ export function createRootRoomSession(options: {
     if (!owns(ticket, connection)) return;
     const before = read(),
       previous = canonical(before.room);
+    // Typing changes only the typers: no reduce, no saved copy, no transition (the room view redraws from the state).
+    if (event.t === "typingStart" || event.t === "typingEnd") {
+      if (!previous) return;
+      const typers = typersAt(ticket, (all) =>
+        typersAfter(all, event, Date.now()),
+      );
+      if (typers !== before.typers) state.set({ ...before, typers });
+      if (event.t === "typingStart") pruneLater(ticket, connection);
+      return;
+    }
     if (event.t === "epicsPatch" && previous) {
       const known = new Set([
         ...previous.epics.map((epic) => epic.id),
@@ -208,8 +260,29 @@ export function createRootRoomSession(options: {
       snapshotGeneration:
         before.snapshotGeneration + (event.t === "state" ? 1 : 0),
       typingNotes: notes,
+      // Only a new message ends its author's typing: the data flow sends `msg` again for an edit or a reaction.
+      typers:
+        event.t === "msg" && !previous?.messages.some((m) => m.id >= event.m.id)
+          ? typersAt(ticket, (all) => typersAfter(all, event, Date.now()))
+          : before.typers,
     };
-    if (event.t === "state") cache.delete(roomId);
+    if (event.t === "state") {
+      cache.delete(roomId);
+      // Browser RUM: the first answer after a room drawn from the local replica, and how many messages it added.
+      // Only the thread on screen: a saved room keeps a window of each thread, so other threads can gain old
+      // messages that are not news.
+      if (before.phase === "cached" && previous) {
+        const newest = previous.messages.reduce(
+          (m, x) => (x.thread === shown ? Math.max(m, x.id) : m),
+          0,
+        );
+        roomSynced(
+          roomId,
+          room.messages.filter((x) => x.thread === shown && x.id > newest)
+            .length,
+        );
+      } else roomSynced(roomId, null);
+    }
     if (isRoomMember(room) && (options.cacheAllowed?.(room) ?? true)) {
       cache.set(roomId, room);
       // Durable changes only: typing, streaming deltas and presence are never written.
@@ -315,6 +388,8 @@ export function createRootRoomSession(options: {
         (account === null || cached.me === account)
           ? cached
           : null;
+      // Browser RUM (web/features/rum/): where this room's first messages come from.
+      roomOpened(roomId, !!room);
       const thread =
         room &&
         selected !== "main" &&
@@ -417,20 +492,28 @@ export function createRootRoomSession(options: {
               resolve(null);
             }, 300);
           });
+      let readAt = 0;
       void who
-        .then((who) => (who && !started ? persist.load(who, roomId) : null))
+        .then((who) => {
+          if (!who || started) return null;
+          // Only a read that happens is timed (not the 300 ms timeout without an account).
+          readAt = performance.now();
+          return persist.load(who, roomId);
+        })
         .then((saved) => {
-          if (
+          const drawn = !!(
             saved &&
             !started &&
             owns(ticket, connection) &&
             !read().room &&
             isRoomMember(saved) &&
             (account === null || saved.me === account)
-          )
+          );
+          if (readAt) roomRead(roomId, performance.now() - readAt, drawn);
+          if (drawn)
             state.update((current) => ({
               ...current,
-              room: options.present ? options.present(saved) : saved,
+              room: options.present ? options.present(saved!) : saved,
               phase: "cached",
             }));
           start();
@@ -505,6 +588,15 @@ export function createRootRoomSession(options: {
     },
     resync() {
       if (active) read().connection?.resync();
+    },
+    /** `present` again on the open room, with no event: what it reads outside the room changed (/api/me says the
+     *  room is a group conversation, markGroup). Same room when nothing changes, so nothing redraws. */
+    represent() {
+      const room = read().room;
+      if (!active || !room || !options.present) return;
+      const next = options.present(room);
+      if (next !== room)
+        state.update((current) => ({ ...current, room: next }));
     },
     leave,
     resetAccount() {

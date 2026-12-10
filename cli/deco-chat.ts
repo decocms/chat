@@ -41,6 +41,7 @@ import { agentCallEnv, agentCallSession } from "./agentEnv";
 import {
   codexDaemonArgs,
   codexResumeHelp,
+  CODEX_LAUNCH_ARGS,
   codexShellArgs,
   readCodexIncludeOnly,
 } from "./codexShellPolicy";
@@ -52,9 +53,16 @@ import { hubWake } from "./hubWake";
 import {
   codexNewsKey,
   codexWakeFallbackDelay,
+  codexListenerArgs,
+  codexOpenIn,
+  codexPidIn,
   deliverCodexWake,
+  freshCodexThread,
   listenerPresencePid,
 } from "./codexWake";
+import { claudeHasPluginCache, decoChatBin, ensureStatusLine } from "./statusline";
+import { BOOT_HOLD } from "../shared/agentStage";
+import { uploadType } from "../shared/composition";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
 import {
   HUB_ERROR_HEADER,
@@ -97,9 +105,24 @@ import {
   type MachineKinds,
 } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
+import {
+  claudeUsageFromStatus,
+  codexUsageFromRollout,
+  parseUsageEntry,
+  usageKey,
+  type SubscriptionUsage,
+} from "../shared/subscriptionUsage";
+import { localAccounts } from "./usageAccount";
+import {
+  HC_ERROR_MAX,
+  hcErrorText,
+  isNoHolder,
+  parseHcError,
+  shouldRestartHc,
+} from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.101" */
-const VERSION = "1.10.101";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.118" */
+const VERSION = "1.10.118";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -271,13 +294,9 @@ const codexThread = () =>
  *  stays up after the person closes Codex, so it doesn't count. */
 function codexOpen() {
   try {
-    return execFileSync("ps", ["-axo", "command="], { encoding: "utf8" })
-      .split("\n")
-      .some(
-        (c) =>
-          /Codex\.app\/Contents\/MacOS\//.test(c) ||
-          (/(^|\/)codex(\s|$)/.test(c) && !/app-server|exec-server|code-mode|deco-chat|(^|\/)codex\s+(queue|exec|e|mcp|plugin|features|login|doctor)(\s|$)/.test(c)),
-      );
+    return codexOpenIn(
+      execFileSync("ps", ["-axo", "command="], { encoding: "utf8" }).split("\n"),
+    );
   } catch {
     return true;
   }
@@ -658,6 +677,8 @@ function sessionUsage(sid: string): number | undefined {
 // limits (5-hour and weekly, % used + reset). `deco-chat statusline [your command]` keeps them per session in
 // ~/.deco-chat/status/<session>.json, then runs your command with the same input (its output is the statusline).
 const STATUS = join(HOME, "status");
+/** The Claude account's plan usage, as the statusline wrapper last saw it (`{five_hour, seven_day, at}`). */
+const CLAUDE_USAGE = join(HOME, "usage-claude.json");
 type Status = {
   window?: number;
   limits?: Record<string, { p: number; r: number }>;
@@ -678,6 +699,9 @@ function statusline() {
           };
       }
       mkdirSync(STATUS, { recursive: true });
+      // The account's usage too (not per session): the runner sends it with its report (shared/subscriptionUsage.ts).
+      const usage = claudeUsageFromStatus(j);
+      if (usage) writeFileSync(CLAUDE_USAGE, JSON.stringify(usage));
       writeFileSync(
         join(STATUS, `${j.session_id}.json`),
         JSON.stringify({
@@ -783,16 +807,13 @@ function codexContext(): Record<string, string> {
         const h: Record<string, string> = {
           "x-deco-chat-context": `${Number(u.input_tokens) || 0}/${w}`,
         };
+        // By window length, not primary/secondary (a plan with only the weekly limit sends it as primary).
         const limits: Record<string, { p: number; r: number }> = {};
-        for (const [k, l] of [
-          ["five_hour", p.rate_limits?.primary],
-          ["seven_day", p.rate_limits?.secondary],
-        ] as const)
-          if (typeof l?.used_percent === "number")
-            limits[k] = {
-              p: Math.round(l.used_percent),
-              r: Number(l.resets_at) || 0,
-            };
+        const u2 = codexUsageFromRollout(lines[i]);
+        for (const k of ["five_hour", "seven_day"] as const) {
+          const l = u2?.[k];
+          if (l) limits[k] = { p: l.pct, r: l.resets_at };
+        }
         if (Object.keys(limits).length)
           h["x-deco-chat-limits"] = JSON.stringify(limits);
         return h;
@@ -800,6 +821,51 @@ function codexContext(): Record<string, string> {
     }
   } catch {}
   return {};
+}
+/** The plan usage of the accounts on this computer, for the runner's report: Claude's from the statusline wrapper's
+ *  file (only while it is less than 7 days old), Codex's from the newest rollout of the last 7 days (its end only).
+ *  Each entry also says the account it belongs to (email, plan, org; cli/usageAccount.ts), even before any usage. */
+function localUsage(): SubscriptionUsage | undefined {
+  const out: SubscriptionUsage = {};
+  const claude = parseUsageEntry(readJson<unknown>(CLAUDE_USAGE, null));
+  if (claude && Date.now() - claude.at < 7 * 864e5) out.claude = claude;
+  try {
+    let newest: { f: string; m: number } | undefined;
+    for (let d = 0; d < 7 && !newest; d++) {
+      const dir = codexDay(d);
+      if (!existsSync(dir)) continue;
+      for (const n of readdirSync(dir)) {
+        if (!n.endsWith(".jsonl")) continue;
+        const m = statSync(join(dir, n)).mtimeMs;
+        if (!newest || m > newest.m) newest = { f: join(dir, n), m };
+      }
+    }
+    if (newest) {
+      const fd = openSync(newest.f, "r");
+      try {
+        const size = fstatSync(fd).size;
+        for (const n of [256 << 10, 4 << 20]) {
+          const k = Math.min(size, n);
+          const buf = Buffer.alloc(k);
+          readSync(fd, buf, 0, k, size - k);
+          const codex = codexUsageFromRollout(buf.toString("utf8"));
+          if (codex) {
+            out.codex = { ...codex, at: codex.at || Math.round(newest.m) };
+            break;
+          }
+          if (k === size) break;
+        }
+      } finally {
+        closeSync(fd);
+      }
+    }
+  } catch {}
+  const accounts = localAccounts(homedir());
+  for (const c of ["claude", "codex"] as const) {
+    const a = accounts[c];
+    if (a) out[c] = { ...(out[c] ?? { at: a.at }), account: a.account };
+  }
+  return out.claude || out.codex ? out : undefined;
 }
 const myContext = (): Record<string, string> => {
   const sid = process.env.CLAUDE_CODE_SESSION_ID;
@@ -1172,11 +1238,12 @@ const agentArgs = (
       ? [
           "resume",
           BYPASS.codex,
+          ...CODEX_LAUNCH_ARGS,
           ...codexFlags,
           ...codexShellArgs(vars, includeOnly),
           session,
         ]
-      : [BYPASS.codex, ...codexFlags, ...codexShellArgs(vars, includeOnly)]
+      : [BYPASS.codex, ...CODEX_LAUNCH_ARGS, ...codexFlags, ...codexShellArgs(vars, includeOnly)]
     : [
         BYPASS.claude,
         "--settings",
@@ -1210,6 +1277,13 @@ function acceptBypass() {
     cfg.skipDangerousModePermissionPrompt = true;
     return true;
   });
+}
+/** Claude Code's statusLine runs `deco-chat statusline [the old command]` (cli/statusline.ts), so the agent's card shows
+ *  Claude's plan usage. The deco-chat command's absolute path: Claude Code's shell can lack ~/.local/bin. True when it
+ *  changed ~/.claude/settings.json. Throws on a write error. */
+function ensureClaudeStatusLine(): boolean {
+  const bin = decoChatBin(process.env.PATH, homedir(), COMPILED ? process.execPath : undefined);
+  return !!bin && ensureStatusLine(join(homedir(), ".claude", "settings.json"), bin);
 }
 /** Mark a room folder as trusted, so the agent that the runner opens there does not stop at "Do you trust the files
  *  in this folder?": Claude Code `projects[folder].hasTrustDialogAccepted` in ~/.claude.json, Codex `[projects."<folder>"]
@@ -1688,6 +1762,14 @@ type Tended = {
   closing_at?: number;
   blocked_since?: number;
   session?: string;
+  /** When the runner last checked its Codex's detached listener (ensureCodexListener). */
+  listener_checked_at?: number;
+  /** What that check found: a listener runs. */
+  listener_live?: boolean;
+  /** A Codex opened with no thread (a new conversation): the runner finds its thread in its rollouts. */
+  fresh?: boolean;
+  /** Its Codex's pid at the last check, while it has no listener: the runner reports it `booting`. */
+  codex_pid?: number;
   ask?: { id: number; sig: string; options: string[] };
 };
 const tended = new Map<string, Tended>();
@@ -1774,6 +1856,13 @@ const ASK_AFTER = 20_000;
 /** While a menu's question waits in the room, the runner reports the agent `asking`, so the server's "starting" limit
  *  (2 min) does not turn its switch off before a person answers. For at most this long from when the menu showed. */
 const ASK_HOLD = 10 * 60_000;
+/** Whether the new Codex of this terminal runs and has no listener yet (reported `booting`), for at most BOOT_HOLD from
+ *  its launch. The server also stops it BOOT_HOLD after the switch. */
+const booting = (e: Tended | undefined) =>
+  !!e?.fresh &&
+  !e.listener_live &&
+  !!e.codex_pid &&
+  Date.now() - (e.opened_at ?? 0) < BOOT_HOLD;
 /** Whether the agent of this terminal waits for an answer in the room (reported `asking`). */
 const asking = (e: Tended | undefined) =>
   !!e?.ask && Date.now() - (e.blocked_since ?? 0) < ASK_HOLD;
@@ -2181,6 +2270,7 @@ async function closeTerminal(t: CoreTerminal, why: string, label: string) {
   }
 }
 let codexReady = false;
+let claudeReady = false;
 /** The runner's Codex flags (codexDaemonArgs), read once from a Codex that answered. */
 let codexHelp = "";
 const codexFlags = () =>
@@ -2196,6 +2286,15 @@ async function openAgent(
   if (d.kind === "codex" && !codexReady) {
     codexReady = true;
     ensureCodex();
+  }
+  if (d.kind === "claude" && !claudeReady) {
+    claudeReady = true;
+    try {
+      if (ensureClaudeStatusLine())
+        log("info", "claude", "Claude Code's statusLine now runs deco-chat statusline (~/.claude/settings.json)");
+    } catch (e) {
+      log("warn", "claude", `could not write ~/.claude/settings.json: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
+    }
   }
   const folder = folderFor(d.room_id, d.title);
   try {
@@ -2241,6 +2340,7 @@ async function openAgent(
       opened_at: Date.now(),
       prompted_at: Date.now(),
       session: o.session,
+      ...(d.kind === "codex" && !o.session ? { fresh: true } : {}),
     });
     log(
       "info",
@@ -2256,13 +2356,17 @@ async function openAgent(
     );
     return true;
   } catch (err) {
+    // Parse the whole stderr: a long JSON error cut at HC_ERROR_MAX does not parse.
+    const e = parseHcError(hcErrorText(err, Infinity));
+    const text = hcErrorText(err);
     lastError.set(
       d.agent_id,
-      String(
-        (err as { stderr?: Buffer }).stderr ?? (err as Error).message ?? err,
-      )
-        .split("\n")[0]
-        .slice(0, 160),
+      e
+        ? `${e.kind}: ${e.message}${e.hint ? ` (${e.hint})` : ""}`.slice(
+            0,
+            HC_ERROR_MAX,
+          )
+        : text,
     );
     log(
       "error",
@@ -2270,10 +2374,45 @@ async function openAgent(
       `${agentLabel(d.name)} (${d.title}): could not open a ${kindName(d.kind)}: ${lastError.get(d.agent_id)}`,
       { room: d.room_id, agent: short(d.agent_id, 10) },
     );
+    if (isNoHolder(e)) restartHcCore();
     return false;
   }
 }
 const lastError = new Map<string, string>();
+/** When the runner last restarted herdr-core because it had no holder (cli/hcHolder.ts). 0: never. */
+let hcRestartedAt = 0;
+/** `hc server restart` (its programs keep running), at most once in HC_RESTART_BACKOFF_MS. The next reconcile pass
+ *  opens the agent. */
+function restartHcCore(): void {
+  const now = Date.now();
+  if (!shouldRestartHc(hcRestartedAt, now)) return;
+  hcRestartedAt = now;
+  const bin = process.env.DECO_CHAT_HC || "hc";
+  log(
+    "info",
+    "reconcile",
+    "herdr-core has no holder (after an app update?): restarting it (hc server restart); the agents keep running",
+    { hc: tilde(bin) },
+  );
+  const env = { ...process.env };
+  for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"])
+    delete env[k];
+  try {
+    execFileSync(bin, ["server", "restart"], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env,
+      timeout: 60_000,
+      windowsHide: true,
+    });
+    log("info", "reconcile", "herdr-core restarted: the next pass opens the agents");
+  } catch (err) {
+    log(
+      "error",
+      "reconcile",
+      `could not restart herdr-core: ${hcErrorText(err)}`,
+    );
+  }
+}
 // ---- The Herdr desktop app (cli/appSpace.ts): each terminal of the runner shows in its room's space there ----
 /** The app's spaces on this machine when the app is installed and open (`herdr-app ls` answers), else null: no app
  *  (Linux, BugMachine), or its window is closed. Then the runner does exactly what it did without it. */
@@ -2403,6 +2542,131 @@ function placeKept(
     );
   }
 }
+/** The live detached listener of this Codex thread in this room, from its lock (listen-<agent>-<room>.pid). */
+function codexListenerLive(thread: string, room: string): boolean {
+  const agent = `s_${createHash("sha256").update(`codex:${thread}`).digest("hex").slice(0, 32)}`;
+  try {
+    const pid = Number(
+      readFileSync(join(HOME, `listen-${agent}-${room}.pid`), "utf8"),
+    );
+    return (
+      pid > 1 &&
+      /(deco-chat|cli\.mjs).*listen.*--codex-wake/.test(
+        execFileSync("ps", ["-p", String(pid), "-o", "command="], {
+          encoding: "utf8",
+        }),
+      )
+    );
+  } catch {
+    return false; // no lock, or its process ended (ps exits 1)
+  }
+}
+/** The Codex process of a runner terminal (its program, its foreground, or a child of theirs named codex). */
+function terminalCodexPid(address: string): number | undefined {
+  const info = hc("get", address) as {
+    pid?: unknown;
+    foreground?: { pid?: unknown } | null;
+  };
+  const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,comm="], {
+    encoding: "utf8",
+  })
+    .split("\n")
+    .flatMap((line) => {
+      const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
+      return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), comm: m[3] }] : [];
+    });
+  return codexPidIn(rows, [Number(info.foreground?.pid), Number(info.pid)]);
+}
+/** A Codex the runner runs has its detached listener (`listen --codex-wake <thread> --codex-pid=<pid>`), the one a
+ *  foreground listen inside it would ask the hub for. A resumed Codex often took "listen to the room" as already done
+ *  and never ran listen: no listener, no presence, and after a hub blip the desired list came without it and the runner
+ *  closed its terminal. So the runner starts it itself, once the thread and the Codex pid are known; a listener already
+ *  there (its lock) is left alone, and a new one replaces an older one by the lock (SIGUSR2). At most every 30 s.
+ *  True when a listener runs (it was there, or was just started). */
+function ensureCodexListener(
+  d: DesiredAgent,
+  t: CoreTerminal,
+  e: Tended,
+  label: string,
+): boolean {
+  let thread = agentCallSession(
+    "codex",
+    e.session,
+    d.session,
+    !!d.session && heldElsewhere.has(d.session),
+  );
+  // A new conversation (no `codex resume`): its thread is the rollout it writes in its folder after the launch. Until
+  // Codex writes it, the runner reports it `booting` while its process runs, and looks again at the next pass.
+  if (!thread && e.fresh && e.opened_at) {
+    if (Date.now() - (e.listener_checked_at ?? 0) < 5_000) return false;
+    e.listener_checked_at = Date.now();
+    const taken = new Set(
+      [...tended.values()].flatMap((x) =>
+        x !== e && x.session ? [x.session] : [],
+      ),
+    );
+    thread = freshCodexThread(
+      CODEX_SESSIONS,
+      t.cwd ?? folderFor(d.room_id, d.title),
+      e.opened_at,
+      taken,
+    );
+    if (!thread) {
+      e.codex_pid = terminalCodexPid(t.address);
+      return false;
+    }
+    e.session = thread;
+    e.listener_checked_at = 0;
+    log(
+      "info",
+      "reconcile",
+      `${label}: its new Codex conversation is ${short(thread, 8)}`,
+      { room: d.room_id },
+    );
+  }
+  if (!thread || !/^[\w-]{8,80}$/.test(thread)) return false;
+  if (Date.now() - (e.listener_checked_at ?? 0) < 30_000)
+    return !!e.listener_live;
+  e.listener_checked_at = Date.now();
+  e.listener_live = codexListenerLive(thread, d.room_id);
+  if (e.listener_live) return true;
+  const codexPid = terminalCodexPid(t.address);
+  e.codex_pid = codexPid;
+  if (!codexPid) return false;
+  e.listener_live = true;
+  const env = agentCallEnv(process.env, {
+    kind: "codex",
+    session: thread,
+    room: d.room_id,
+    token: d.token,
+  });
+  // `codex queue` from the listener: the Codex the runner found, also when the runner's PATH is short (an app).
+  const codex = findAgent("codex");
+  if (codex)
+    env.PATH = [dirname(codex), env.PATH].filter(Boolean).join(delimiter);
+  const child = spawnCodexListener(
+    thread,
+    t.cwd ?? folderFor(d.room_id, d.title),
+    codexListenerArgs(thread, { room: d.room_id }, codexPid),
+    env,
+  );
+  child.once("error", (err) => {
+    e.listener_live = false;
+    log(
+      "warn",
+      "reconcile",
+      `${label}: could not start its Codex listener: ${err.message}`,
+      { room: d.room_id },
+    );
+  });
+  log(
+    "info",
+    "reconcile",
+    `${label}: its Codex had no listener, started one (listen --codex-wake ${short(thread, 8)} --codex-pid=${codexPid})`,
+    { room: d.room_id, terminal: t.address, pid: child.pid },
+  );
+  return true;
+}
 /** A kept terminal: its agent's program ended (a shell is left), a question nobody sees, a full context, or a free
  *  agent that does not listen. */
 function tend(d: DesiredAgent, t: CoreTerminal) {
@@ -2458,6 +2722,9 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
         else delete e.blocked_since;
         screenAsk(e, t.address, d);
         if (atMenu) return;
+        // A new Codex that herdr does not know yet: its thread and listener as below; while its process runs it boots.
+        ensureCodexListener(d, t, e, label);
+        if (booting(e)) return;
       }
       // Still a shell after 2 minutes (it did not start, or it exited and a shell stayed): end it, the next pass opens it.
       if (Date.now() - (e.opened_at ?? 0) > 2 * 60_000) {
@@ -2513,6 +2780,9 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       );
       return;
     }
+    // A Codex's listener is the runner's to start (ensureCodexListener): typed words are only the fallback, when its
+    // thread or its pid is not known yet.
+    if (d.kind === "codex" && ensureCodexListener(d, t, e, label)) return;
     // Free and not listening (its listen ended): ask it to listen again, at most every 3 minutes.
     if (
       !d.listening &&
@@ -2614,12 +2884,14 @@ type RunnerReport = {
       | "opening"
       | "running"
       | "asking"
+      | "booting"
       | "closing"
       | "failed"
       | "killed"
       | "kill_failed";
     error?: string;
   }[];
+  usage?: SubscriptionUsage;
 };
 /** The terminal of each room's agent here, for the app's ↗ (herdrServer). */
 const roomTerminal = new Map<string, string>();
@@ -2749,7 +3021,11 @@ async function runnerPass(agent: string, tools: Tool[]) {
         agent_id: a.agent.agent_id,
         epoch: a.agent.epoch,
         terminal: a.terminal.address,
-        state: asking(tended.get(a.terminal.address)) ? "asking" : "running",
+        state: asking(tended.get(a.terminal.address))
+          ? "asking"
+          : booting(tended.get(a.terminal.address))
+            ? "booting"
+            : "running",
       });
     }
   }
@@ -2796,6 +3072,8 @@ async function runnerPass(agent: string, tools: Tool[]) {
       if (a.state === "killed") reportedKilled.add(a.agent_id);
 }
 let lastReport: RunnerReport = { v: VERSION, agents: [] };
+/** When a report last went out (a usage-only change waits a minute after it). */
+let usageSentAt = 0;
 /** Tell the server what runs: over the hub's socket, else in a check-in. Only when it changed (an `opening` or an
  *  `asking` always: each one moves the agent's start). */
 /** True when the server got it (or already had it). A report that did not arrive is sent again on the next pass. */
@@ -2805,20 +3083,32 @@ async function sendReport(
   tools: Tool[],
   report: RunnerReport,
 ): Promise<boolean> {
+  // The plan usage rides along (shared/subscriptionUsage.ts): a change of it alone sends again, at most once a minute.
+  const usage = localUsage();
+  if (usage) report = { ...report, usage };
   lastReport = {
     v: report.v,
     agents: report.agents.map((a) =>
-      a.state === "opening" || a.state === "asking"
+      a.state === "opening" || a.state === "asking" || a.state === "booting"
         ? { ...a, state: "running" as const }
         : a,
     ),
+    ...(usage ? { usage } : {}),
   };
-  const key = JSON.stringify(report.agents);
+  const agentsKey = JSON.stringify(report.agents);
+  const key = `${agentsKey}\n${usageKey(usage)}`;
+  const urgent = report.agents.some(
+    (a) =>
+      a.state === "opening" || a.state === "asking" || a.state === "booting",
+  );
   if (
-    key === reportKey &&
-    !report.agents.some((a) => a.state === "opening" || a.state === "asking")
+    !urgent &&
+    (key === reportKey ||
+      (agentsKey === reportKey.split("\n")[0] &&
+        Date.now() - usageSentAt < 60_000))
   )
     return true;
+  usageSentAt = Date.now();
   if (port)
     try {
       const r = await hubFetch(port, "/report", {
@@ -2958,7 +3248,7 @@ function ensureCodex() {
   // The hooks, in ~/.codex/hooks.json with commands that stay the same in each release (cli/codexHooks.ts).
   try {
     if (ensureCodexHooks())
-      log("info", "codex", "added the deco-chat hooks to ~/.codex/hooks.json");
+      log("info", "codex", "added and trusted the deco-chat hooks in ~/.codex/hooks.json");
   } catch (e) {
     log("warn", "codex", `could not write ~/.codex/hooks.json: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
   }
@@ -3071,7 +3361,8 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  the deco.chat app runs; --menu is its old name) it prints nothing on stdout and
                                  ends when its stdin ends (the app quit) or reads {"click":"quit"}
   deco-chat statusline [command] as Claude Code's statusLine: keeps the session's context window and plan
-                                 limits for the room, then runs your own statusline command (if any) with the same input
+                                 limits for the room, then runs your own statusline command (if any) with the same input;
+                                 the CLI sets it up in ~/.claude/settings.json (your old command is kept inside it)
   deco-chat hook <name>          Codex runs this (~/.codex/hooks.json): the plugin's hook of that name, from its newest copy
 
 To update: npm i -g @decocms/chat@latest (or run bunx @decocms/chat@latest).
@@ -3257,6 +3548,35 @@ const CODEX_LISTENER_ENV = [
   "DECO_CHAT_MODEL",
   "DECO_CHAT_ROLE",
 ] as const;
+
+/** Start the detached Codex listener (`listen --codex-wake <thread>`, args from codexListenerArgs) in `cwd`, its
+ *  lines in ~/.deco-chat/codex-wake.log. `env`: its env before the thread's (CODEX_THREAD_ID, DECO_CHAT_HOME). */
+function spawnCodexListener(
+  thread: string,
+  cwd: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+) {
+  const childEnv: NodeJS.ProcessEnv = {
+    ...env,
+    CODEX_THREAD_ID: thread,
+    DECO_CHAT_HOME: HOME,
+  };
+  delete childEnv.CLAUDE_CODE_SESSION_ID;
+  const log = runnerLog("codex-wake");
+  try {
+    const child = spawn(process.execPath, [...SELF, ...args], {
+      cwd,
+      env: childEnv,
+      detached: true,
+      stdio: ["ignore", log, log],
+    });
+    child.unref();
+    return child;
+  } finally {
+    if (log !== "ignore") closeSync(log);
+  }
+}
 
 async function hub() {
   if (hubPort()) return; // one per machine
@@ -3445,45 +3765,21 @@ async function hub() {
               (typeof room !== "string" || !/^[a-z0-9]{6,40}$/.test(room)))
           )
             return send(400, { error: "invalid listener registration" });
-          const args = ["listen", "--codex-wake", thread];
-          for (const [key, value] of Object.entries({
-            room,
-            model,
-            role,
-            take,
-          })) {
-            if (typeof value === "string") args.push("--" + key + "=" + value);
-          }
-          // The Codex process that asked for this listener: the listener registers it with the hub, so the session
-          // lives as long as the Codex, not as long as one listener process.
-          if (Number.isSafeInteger(codexPid) && codexPid > 1)
-            args.push("--codex-pid=" + codexPid);
-          const childEnv: NodeJS.ProcessEnv = {
-            ...process.env,
-            CODEX_THREAD_ID: thread,
-            DECO_CHAT_HOME: HOME,
-          };
-          delete childEnv.CLAUDE_CODE_SESSION_ID;
+          const args = codexListenerArgs(
+            thread,
+            { room, model, role, take },
+            codexPid,
+          );
+          const childEnv: NodeJS.ProcessEnv = { ...process.env };
           for (const key of CODEX_LISTENER_ENV) {
             delete childEnv[key];
             if (typeof env?.[key] === "string") childEnv[key] = env[key];
           }
-          const log = runnerLog("codex-wake");
-          try {
-            const child = spawn(process.execPath, [...SELF, ...args], {
-              cwd,
-              env: childEnv,
-              detached: true,
-              stdio: ["ignore", log, log],
-            });
-            child.once("spawn", () => send(200, { ok: true }));
-            child.once("error", () =>
-              send(500, { error: "could not start Codex listener" }),
-            );
-            child.unref();
-          } finally {
-            if (log !== "ignore") closeSync(log);
-          }
+          const child = spawnCodexListener(thread, cwd, args, childEnv);
+          child.once("spawn", () => send(200, { ok: true }));
+          child.once("error", () =>
+            send(500, { error: "could not start Codex listener" }),
+          );
         } catch {
           send(400, { error: "invalid listener registration" });
         }
@@ -3936,7 +4232,14 @@ async function main() {
   try {
     if (codexHasPluginCache() && ensureCodexHooks())
       process.stderr.write(
-        "deco.chat: hooks do deco-chat em ~/.codex/hooks.json; o Codex pede para revisar uma vez / added the deco-chat hooks to ~/.codex/hooks.json; Codex asks you to review them once\n",
+        "deco.chat: hooks do deco-chat em ~/.codex/hooks.json e marcados como confiáveis / added the deco-chat hooks to ~/.codex/hooks.json and trusted them\n",
+      );
+  } catch {}
+  // Claude Code with the deco-chat plugin: its statusLine runs `deco-chat statusline` (cli/statusline.ts). A no-op when it does.
+  try {
+    if (claudeHasPluginCache(homedir()) && ensureClaudeStatusLine())
+      process.stderr.write(
+        "deco.chat: o statusLine do Claude Code agora roda deco-chat statusline (~/.claude/settings.json) / Claude Code's statusLine now runs deco-chat statusline (~/.claude/settings.json)\n",
       );
   } catch {}
   const root = repoRoot();
@@ -4082,11 +4385,17 @@ async function main() {
             return 0;
           }
         })();
+      // The Codex it was started for (--codex-pid, from the hub or the runner) still running counts as open too.
+      const codexPid = Number(flag("codex-pid"));
       let codexSeen = Date.now();
       setInterval(() => {
         if (!wake && process.ppid !== parent) process.exit(0);
         if (wake) {
-          if (codexOpen()) codexSeen = Date.now();
+          if (
+            (Number.isSafeInteger(codexPid) && codexPid > 1 && pidAlive(codexPid)) ||
+            codexOpen()
+          )
+            codexSeen = Date.now();
           else if (Date.now() - codexSeen > 15 * 60_000) process.exit(0);
         }
         let now = born;
@@ -4905,11 +5214,7 @@ async function main() {
           webm: "audio/webm",
           flac: "audio/flac",
         } as Record<string, string>
-      )[ext];
-      if (!type)
-        return die(
-          "only png, jpg, webp, gif, pdf, html, md or audio (m4a, mp3, wav, aac, ogg, webm, flac)",
-        );
+      )[ext] ?? uploadType("", basename(file)); // any file: a work format keeps its type, other text is text, the rest a download
       const args: Record<string, unknown> = {
         filename: basename(file),
         content_type: type,
