@@ -1299,3 +1299,23 @@ test("an edit notifies only the people it adds: the mail queue and the unread pi
   await new Promise((done) => setTimeout(done, 50));
   expect(db.query(`SELECT count(*) AS n FROM mail_q`).get()).toEqual({ n: 0 });
 });
+
+test("the room owner cannot delete another person's private line or read its history", async () => {
+  const { book, db } = fixture();
+  const ask = book.addMessage("main", email, "⏸ Seu Claude pede permissão: rm -rf ./private-dir").id;
+  db.query(`UPDATE messages SET private_to = ? WHERE id = ?`).run(email, ask);
+  expect(
+    await book.changeMessage(ask, { email: owner, agent: false }, null),
+  ).toMatchObject({ ok: false });
+  expect(row(db, ask).deleted).toBeNull();
+  expect(await book.messageHistory(ask, owner)).toEqual([]);
+  // A history written before this rule (an owner deleted it earlier) is not returned to the owner either.
+  db.query(
+    `INSERT INTO message_edits (msg_id, kind, text, files, card, by, ts) VALUES (?, 'delete', 'old private text', NULL, NULL, ?, 1)`,
+  ).run(ask, owner);
+  expect(await book.messageHistory(ask, owner)).toEqual([]);
+  // The person it was for still deletes it.
+  expect(
+    await book.changeMessage(ask, { email, agent: false }, null),
+  ).toEqual({ ok: true });
+});
