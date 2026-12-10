@@ -438,3 +438,38 @@ test("a new thread opens before its create is answered; a refused create brings 
   expect(get(h.owner.state)?.notice).toBe("Couldn't create the thread.");
   h.dispose();
 });
+
+test("a canonical send echo settles its outbox after switching threads", async () => {
+  const h = await roomScopeFixture();
+  try {
+    const entry = h.resources.composer.entry({
+      account: h.room.me,
+      roomId: h.room.id,
+      thread: "main",
+    });
+    const detach = entry.attachFocus(() => {});
+    entry.edit("One message");
+    await entry.submit();
+    const [item] = get(entry.outbox);
+    expect(item?.status).toBe("sending");
+    detach();
+    h.owner.actions.setThread("other");
+    expect(h.app.services.rootRoom.read().thread).toBe("other");
+    expect(h.app.services.rootRoom.read().phase).toBe("live");
+    const message = {
+      id: 2,
+      thread: "main",
+      author: h.room.me,
+      ts: 2,
+      text: item.text,
+      client_id: item.clientId,
+    };
+    h.serverEvent({ t: "msg", m: message });
+    expect(get(entry.outbox)).toEqual([]);
+    expect(
+      h.app.roomCommands.filter((command) => command.t === "msg"),
+    ).toHaveLength(1);
+  } finally {
+    h.dispose();
+  }
+});
