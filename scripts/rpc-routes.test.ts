@@ -17,6 +17,7 @@ import {
   type ConnectionIdentityPorts,
 } from "../src/connectionIdentity";
 import type { StoredConnection } from "../src/connectionRows";
+import { GifProviderError } from "../src/gifs";
 
 // Compile-time route contracts must come from the actual validator chain, not a
 // client-side query cast/wrapper that could hide missing server inference.
@@ -206,6 +207,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     search: async () => ({ rooms: 0, epics: [], messages: [] }),
     roomSearch: async () => ({ messages: [], more: false }),
     tweet: async () => null,
+    gifs: null,
     records: async () => [],
     inbox: async () => ({ waits: [], mentions: [], tasks: [] }),
     threadDone: async () => true,
@@ -3052,6 +3054,129 @@ test("the card of a post on X: a bad id, no post, the limit and a post (Viktor #
   expect(asked).toEqual(["11", "22"]);
   const limited = fixture({ tweet: async () => false });
   expect((await limited.app.request("/api/tweets/11")).status).toBe(429);
+});
+
+test("the GIF tab: 503 while GIF_API_KEY is unset, pages, the query checks, the limit and a failing provider", async () => {
+  const off = fixture();
+  for (const path of ["/api/gifs/trending", "/api/gifs/search?q=oi"]) {
+    const res = await off.app.request(path);
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { error: string }).error).toContain("GIFs");
+  }
+  expect(
+    (
+      await off.json("/api/books/room/gifs", {
+        url: "https://media.example/a.gif",
+        title: "a",
+      })
+    ).status,
+  ).toBe(503);
+  const gif = {
+    id: "g1",
+    title: "Oi",
+    preview: { url: "https://media.example/g1-small.gif", w: 200, h: 150 },
+    full: { url: "https://media.example/g1.gif", w: 480, h: 360 },
+  };
+  const asked: string[] = [];
+  const page = (next: string | null) => ({
+    results: [gif],
+    next,
+    attribution: "Powered by Example",
+  });
+  const f = fixture({
+    gifs: {
+      trending: async (pos) => {
+        asked.push(`trending:${pos ?? ""}`);
+        return page("24");
+      },
+      search: async (q, pos) => {
+        asked.push(`search:${q}:${pos ?? ""}`);
+        if (q === "limit") return "limit";
+        if (q === "down") throw new GifProviderError("down");
+        return page(null);
+      },
+      file: async () => "bad",
+    },
+  });
+  const rpc = hc<typeof api>("http://localhost", { fetch: f.app.request });
+  const trending = await rpc.api.gifs.trending.$get({ query: {} });
+  expect(trending.status).toBe(200);
+  expect(await trending.json()).toEqual(page("24"));
+  expect(trending.headers.get("cache-control")).toBe("private, max-age=300");
+  const second = await rpc.api.gifs.search.$get({
+    query: { q: "  gato  ", pos: "24" },
+  });
+  expect(await second.json()).toEqual(page(null));
+  expect((await f.app.request("/api/gifs/search")).status).toBe(400);
+  expect((await f.app.request("/api/gifs/search?q=%20")).status).toBe(400);
+  expect(
+    (await f.app.request("/api/gifs/trending?pos=%3Cscript%3E")).status,
+  ).toBe(400);
+  expect((await f.app.request("/api/gifs/search?q=limit")).status).toBe(429);
+  expect((await f.app.request("/api/gifs/search?q=down")).status).toBe(502);
+  expect(asked).toEqual([
+    "trending:",
+    "search:gato:24",
+    "search:limit:",
+    "search:down:",
+  ]);
+});
+
+test("POST /api/books/:id/gifs: the picked GIF becomes a file of the room", async () => {
+  const urls: string[] = [];
+  const service = (
+    file: Awaited<ReturnType<NonNullable<ApiServices["gifs"]>["file"]>>,
+  ): NonNullable<ApiServices["gifs"]> => ({
+    trending: async () => "limit",
+    search: async () => "limit",
+    file: async (url) => {
+      urls.push(url);
+      return file;
+    },
+  });
+  const gif = {
+    url: "https://media.example/g1.gif",
+    title: "Bom dia, café!",
+  };
+  const f = fixture({
+    gifs: service({ type: "image/gif", body: new ArrayBuffer(3) }),
+  });
+  const rpc = hc<typeof api>("http://localhost", { fetch: f.app.request });
+  const ok = await rpc.api.books[":id"].gifs.$post({
+    param: { id: "room" },
+    json: gif,
+  });
+  expect(ok.status).toBe(200);
+  expect(await ok.json()).toMatchObject({
+    name: "bom-dia-cafe.gif",
+    type: "image/gif",
+    size: 3,
+  });
+  expect(f.uploaded).toEqual([
+    { room: "room", type: "image/gif", size: 3, name: "bom-dia-cafe.gif" },
+  ]);
+  expect(urls).toEqual([gif.url]);
+  expect((await f.json("/api/books/room/gifs", { url: 3 })).status).toBe(400);
+  const bad = fixture({ gifs: service("bad") });
+  expect((await bad.json("/api/books/room/gifs", gif)).status).toBe(400);
+  const large = fixture({ gifs: service("large") });
+  expect((await large.json("/api/books/room/gifs", gif)).status).toBe(413);
+  const stranger = fixture({
+    isMember: async () => false,
+    gifs: service({ type: "image/gif", body: new ArrayBuffer(3) }),
+  });
+  expect((await stranger.json("/api/books/room/gifs", gif)).status).toBe(403);
+  expect(stranger.uploaded).toEqual([]);
+  const slow = fixture({
+    allowUpload: async () => false,
+    gifs: service({ type: "image/gif", body: new ArrayBuffer(3) }),
+  });
+  expect((await slow.json("/api/books/room/gifs", gif)).status).toBe(429);
+  const cross = fixture({
+    sameOrigin: false,
+    gifs: service({ type: "image/gif", body: new ArrayBuffer(3) }),
+  });
+  expect((await cross.json("/api/books/room/gifs", gif)).status).toBe(403);
 });
 
 test("GET /api/records: deco.records' songs for the hold music; no cache while the site is down", async () => {

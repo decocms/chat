@@ -129,6 +129,9 @@ export type Env = {
   FILES: R2Bucket;
   LOGIN_LIMIT: RateLimit;
   OPENROUTER_API_KEY: string;
+  /** The GIF provider's API key (src/gifs.ts, src/gifProvider.ts), a secret. Missing: the GIF tab of the emoji picker
+   *  says that GIFs are off (the /api/gifs routes answer 503). */
+  GIF_API_KEY?: string;
   SESSION_SECRET: string;
   PUBLIC_ORIGIN?: string;
   /** Domain the emails come from (login@, mention@, convite@); default: PUBLIC_ORIGIN's host (src/host.ts). */

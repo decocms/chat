@@ -7,9 +7,10 @@ export class RequestBytesError extends Error {
 }
 
 /** Bound raw HTTP uploads before allocating their complete body. Headers are
- * only an early rejection; actual streamed bytes remain authoritative. */
+ * only an early rejection; actual streamed bytes remain authoritative. A
+ * Response works too (src/gifs.ts reads a provider's file with it). */
 export async function requestBytes(
-  request: Request,
+  request: Pick<Request, "headers" | "body">,
   maximum: number,
 ): Promise<ArrayBuffer> {
   if (!Number.isSafeInteger(maximum) || maximum < 1)
