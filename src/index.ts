@@ -1,5 +1,5 @@
 import { r2FileResponse } from "./r2FileResponse";
-import { botPostRoute } from "./channelBot";
+import { botAvatar, botPostRoute } from "./channelBot";
 import { hookRoute } from "./hooks";
 import {
   mountAppDocumentFiles,

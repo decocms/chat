@@ -11,7 +11,8 @@ import {
   room,
   seats,
 } from "./channel-bot-fixture";
-const { botKey, checkBotUrl, getBot } = await import("../src/channelBot");
+const { botAvatar, botKey, checkBotUrl, getBot } =
+  await import("../src/channelBot");
 const { botsApi } = await import("../src/api");
 const { channelBotId } = await import("../shared/channelBot");
 
@@ -256,31 +257,41 @@ const avatarApp = (f: ReturnType<typeof fixture>, member = true) => {
     );
 };
 
-test("the picture: set, versioned URL on the webhook's route and key, only the version in KV, cleared on request; its room only", async () => {
+test("the picture: one object for the bot, version in its KV record, shown in every room, cleared for all", async () => {
   const f = fixture();
   const b = await install(f);
+  await f.ops.install(other, { name: "Slack", bot_id: b.id, token: b.token });
   const put = avatarApp(f);
   const set = await put("PUT", b.id, png);
   expect(set.status).toBe(200);
   expect(set.headers.get("cache-control")).toBe("private, no-store");
   const bot = (await set.json()) as { avatar_url: string };
   expect(bot.avatar_url).toMatch(
-    new RegExp(`^/api/books/${room}/hook-avatar/${b.agent_id}\\?v=\\d+$`),
+    new RegExp(`^/api/books/${room}/bot-avatar/${b.id}\\?v=\\d+$`),
   );
-  expect(f.files.get(`hook-avatars/${room}/${b.agent_id}`)?.type).toBe(
-    "image/png",
+  expect([...f.files.keys()]).toEqual([`bot-avatars/${b.id}`]);
+  expect(f.files.get(`bot-avatars/${b.id}`)?.type).toBe("image/png");
+  expect((await getBot(f.env as never, b.id))!.avatar).toEqual(
+    expect.any(Number),
   );
+  // The same picture in the other room; a member of that room may serve it and change it.
   expect((await f.ops.list(room)).bots[0]!.avatar_url).toBe(bot.avatar_url);
-  expect((await getBot(f.env as never, b.id))!.avatars).toEqual({
-    [room]: expect.any(Number),
-  });
-  // The same bot in another room has no picture there.
-  await f.ops.install(other, { name: "Slack", bot_id: b.id, token: b.token });
-  expect((await f.ops.list(other)).bots[0]!.avatar_url).toBeNull();
+  expect((await f.ops.list(other)).bots[0]!.avatar_url).toMatch(
+    new RegExp(`^/api/books/${other}/bot-avatar/${b.id}\\?v=\\d+$`),
+  );
+  expect(
+    (
+      (await botAvatar(f.env as never, other, b.id)) as never as {
+        type: string;
+      }
+    )?.type,
+  ).toBe("image/png");
+  expect((await botAvatar(f.env as never, "zzzzzz", b.id)) ?? null).toBeNull();
+  expect(await botAvatar(f.env as never, room, "not-an-id")).toBeNull();
   const cleared = await put("DELETE", b.id);
   expect((await cleared.json()).avatar_url).toBeNull();
   expect(f.files.size).toBe(0);
-  expect((await getBot(f.env as never, b.id))!.avatars).toEqual({});
+  expect((await f.ops.list(other)).bots[0]!.avatar_url).toBeNull();
 });
 
 test("the picture: type, size, content, non-member and removed bot are refused", async () => {
@@ -298,25 +309,23 @@ test("the picture: type, size, content, non-member and removed bot are refused",
   expect(f.files.size).toBe(0);
   await put("PUT", b.id, png);
   await f.ops.uninstall(room, b.id);
-  // Uninstall takes the picture with the seat; a removed bot cannot be changed.
+  // The last seat takes the picture with it; a removed bot cannot be changed or read.
   expect(f.files.size).toBe(0);
   expect((await put("PUT", b.id, png)).status).toBe(404);
   expect((await put("DELETE", b.id)).status).toBe(404);
+  expect(await botAvatar(f.env as never, room, b.id)).toBeNull();
 });
 
-test("uninstalling from one room keeps the bot's picture in another", async () => {
+test("a room where the bot is not seated cannot read its picture; uninstalling from one room keeps it for another", async () => {
   const f = fixture();
   const b = await install(f);
-  const o = await f.ops.install(other, {
-    name: "Slack",
-    bot_id: b.id,
-    token: b.token,
-  });
   await f.ops.setAvatar(room, b.id, { type: "image/png", body: png.buffer });
-  await f.ops.uninstall(other, b.id);
-  expect(o.agent_id).not.toBe(b.agent_id);
-  expect((await f.ops.list(room)).bots[0]!.avatar_url).toMatch(/hook-avatar/);
-  expect(f.files.has(`hook-avatars/${room}/${b.agent_id}`)).toBe(true);
+  expect(await botAvatar(f.env as never, other, b.id)).toBeNull();
+  await f.ops.install(other, { name: "Slack", bot_id: b.id, token: b.token });
+  await f.ops.uninstall(room, b.id);
+  expect(await botAvatar(f.env as never, room, b.id)).toBeNull();
+  expect(await botAvatar(f.env as never, other, b.id)).not.toBeNull();
+  expect(f.files.has(`bot-avatars/${b.id}`)).toBe(true);
 });
 
 // ---- The reply route (POST /bot/:id/rooms/:room/post) ----

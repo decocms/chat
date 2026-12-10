@@ -110,6 +110,10 @@ export function fixture() {
   const env = {
     ...bookEnv,
     FILES: {
+      get: async (k: string) => {
+        const o = files.get(k);
+        return o ? { body: o.body, type: o.type } : null;
+      },
       put: async (
         k: string,
         body: ArrayBuffer,

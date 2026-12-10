@@ -215,7 +215,7 @@ test("a bot's picture is changed and removed from its row; no picture keeps the 
   await chooseFile("[data-bot-image=bot_1]", png());
   expect(
     q("[data-bot=bot_1] [data-webhook-picture]").getAttribute("src"),
-  ).toContain("/hook-avatar/a_bot_1");
+  ).toContain("/bot-avatar/bot_1");
   await click("[data-bot-image-remove=bot_1]");
   expect(
     q("[data-bot=bot_1]").querySelector("[data-webhook-picture]"),
@@ -258,7 +258,7 @@ test("Adicionar bot takes an optional picture, sent after the install; without o
   expect(q("[data-bot-secret=token]").textContent).toBe("tok_1");
   expect(
     q("[data-bot=bot_1] [data-webhook-picture]").getAttribute("src"),
-  ).toContain("/hook-avatar/a_1");
+  ).toContain("/bot-avatar/bot_1");
   await click("[data-bot-done]");
   await click("[data-bot-add]");
   expect(document.body.querySelector("[data-bot-picked]")).toBeNull();

@@ -39,9 +39,7 @@ export function fakeBotsFetch(seed: Bot[] = []): FetchLike {
       const next: Bot = {
         ...at,
         avatar_url:
-          method === "PUT"
-            ? `/api/books/r/hook-avatar/${at.agent_id}?v=${++v}`
-            : null,
+          method === "PUT" ? `/api/books/r/bot-avatar/${at.id}?v=${++v}` : null,
       };
       list = list.map((bot) => (bot.id === id ? next : bot));
       return json(next);

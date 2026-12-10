@@ -10255,12 +10255,11 @@ export class Book extends DurableObject<Env> {
         via: string | null;
         agent_name: string | null;
         agent_kind: string | null;
-        agent_id: string | null;
         text: string | null;
         files: string | null;
         ts: number;
       }>(
-        `SELECT id, thread, author, kind, via, agent_name, agent_kind, agent_id, text, files, ts FROM messages
+        `SELECT id, thread, author, kind, via, agent_name, agent_kind, text, files, ts FROM messages
          WHERE author != 'ai' AND thread != '${CALL_THREAD}' AND ${VISIBLE_SQL()} AND ${match}
          ${from ? `AND author = ? AND coalesce(kind, '') != 'agent'` : ""} ${before ? "AND id < ?" : ""}
          ORDER BY id DESC LIMIT ?`,
@@ -10299,7 +10298,6 @@ export class Book extends DurableObject<Env> {
         via: m.via,
         agent_name: m.agent_name,
         agent_kind: m.agent_kind,
-        agent_id: m.agent_id,
         ts: m.ts,
         files,
         snippet:

@@ -290,8 +290,6 @@ export const RoomSearchResult = z.object({
       /** The agent's @name and kind when it posted (src/agentNames.ts); null on older messages. */
       agent_name: z.optional(z.nullable(z.string())),
       agent_kind: z.optional(z.nullable(z.string())),
-      /** The seat that posted it: a bot's picture is by this id (GET /api/books/:id/hook-avatar/:agent). */
-      agent_id: z.optional(z.nullable(z.string())),
       ts: z.number(),
       files: z.array(z.object({ id: z.string(), name: z.string() })),
       snippet: z.string(),
@@ -1686,7 +1684,7 @@ export const Bot = z.object({
   created_at: z.number(),
   /** `paused`: its URL failed too many times in a row (or it is switched off); no events go out until a resume or a test that works. */
   status: z.enum(["active", "paused"]),
-  /** The bot's picture in this room, on our own origin (the webhook's GET /api/books/:id/hook-avatar/:agent_id?v=), or null. */
+  /** The bot's one picture, on our own origin (GET /api/books/:id/bot-avatar/:bot_id?v=), or null. */
   avatar_url: z.nullable(z.string()),
 });
 export type Bot = z.infer<typeof Bot>;

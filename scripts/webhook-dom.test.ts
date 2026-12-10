@@ -456,7 +456,7 @@ test("a webhook message draws the bot's picture from its id, and keeps the tile 
   ).not.toBeNull();
 });
 
-test("a channel bot message draws its picture from its seat id like a webhook's, and keeps the tile on a 404", async () => {
+test("a channel bot message draws the bot's one picture from the bot id in its author, and keeps the tile on a 404", async () => {
   const h = render(
     room([
       {
@@ -464,6 +464,7 @@ test("a channel bot message draws its picture from its seat id like a webhook's,
         kind: "agent",
         agent_name: "slack",
         agent_kind: "channel",
+        author: "bot-0123456789abcdef@channel.invalid",
         agent_id: "a_chan",
       },
     ]),
@@ -471,7 +472,9 @@ test("a channel bot message draws its picture from its seat id like a webhook's,
   );
   await settle();
   const img = row(h.target, 1).querySelector("[data-webhook-picture]")!;
-  expect(img.getAttribute("src")).toBe("/api/books/r/hook-avatar/a_chan");
+  expect(img.getAttribute("src")).toBe(
+    "/api/books/r/bot-avatar/0123456789abcdef",
+  );
   img.dispatchEvent(new window.Event("error"));
   await settle();
   expect(row(h.target, 1).querySelector("[data-webhook-picture]")).toBeNull();
