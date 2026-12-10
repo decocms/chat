@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2744,6 +2744,7 @@ try {
   if (flag("favorite-menus")) await favoriteMenuScreens(browser, shots);
   if (flag("webhook-message")) await webhookMessageScreens(browser, shots);
   if (flag("webhook-identity")) await webhookIdentityScreens(browser, shots);
+  if (flag("bot-avatar")) await botAvatarScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
@@ -4712,6 +4713,132 @@ async function webhookMessageScreens(
         shots.push("webhook-search-390.png");
         await hit.screenshot({ path: join(out, "webhook-search-hit-390.png") });
         shots.push("webhook-search-hit-390.png");
+      }
+      await context.close();
+    }
+}
+
+/**
+ * The channel bot's picture (--bot-avatar): a new room with two bots on the local Worker, one with a picture and one
+ * without, and a line from the first. It saves People's Bots section and the "Adicionar bot" dialog with the picker
+ * at 1440 px, and the bot's line (picture and BOT tag) at 1440 px and 390 px, light and dark. Test data only: the
+ * picture is drawn here and the bots' URL is a made-up https one (nothing calls it).
+ */
+async function botAvatarScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const call = async (path: string, init: RequestInit) => {
+    const response = await fetch(`${base}${path}`, {
+      ...init,
+      headers: {
+        origin: base,
+        ...(init.headers as Record<string, string> | undefined),
+      },
+    });
+    if (!response.ok) throw new Error(`bot-avatar ${path}: ${response.status}`);
+    return response;
+  };
+  const made = await call("/api/books", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title: "Sala com bots" }),
+  });
+  const { id } = (await made.json()) as { id: string };
+  const install = async (name: string) =>
+    (await (
+      await call(`/api/books/${id}/bots`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name, url: "https://bot.example.com/deco" }),
+      })
+    ).json()) as { id: string; token: string };
+  const deploy = await install("Deploy bot");
+  await install("Alertas");
+  // A 128 px picture drawn in the browser, so no file is kept.
+  const draw = await browser.newPage();
+  const png = Buffer.from(
+    (await draw.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 128;
+      const g = canvas.getContext("2d")!;
+      const fill = g.createLinearGradient(0, 0, 128, 128);
+      fill.addColorStop(0, "#6366f1");
+      fill.addColorStop(1, "#ec4899");
+      g.fillStyle = fill;
+      g.fillRect(0, 0, 128, 128);
+      g.fillStyle = "#fff";
+      g.beginPath();
+      g.arc(64, 64, 28, 0, Math.PI * 2);
+      g.fill();
+      return canvas.toDataURL("image/png").split(",")[1]!;
+    }))!,
+    "base64",
+  );
+  await draw.close();
+  const picture = join(out, "bot-picture.png");
+  await Bun.write(picture, png);
+  await call(`/api/books/${id}/bots/${deploy.id}/avatar`, {
+    method: "PUT",
+    headers: { "content-type": "image/png" },
+    body: png,
+  });
+  await call(`/bot/${deploy.id}/rooms/${id}/post`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${deploy.token}`,
+    },
+    body: JSON.stringify({ text: "Deploy da versão 4.2 concluído sem erros." }),
+  });
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const)
+    for (const scheme of ["light", "dark"] as const) {
+      const phone = width < 768;
+      const context = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      const row = page
+        .locator("[data-chat-message]", { hasText: "Deploy da versão 4.2" })
+        .first();
+      await row.waitFor();
+      await row.locator("img").first().waitFor();
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(500);
+      const message = `bot-message-${scheme}-${width}.png`;
+      await page.screenshot({ path: join(out, message) });
+      shots.push(message);
+      if (!phone) {
+        const pane = page.locator('[data-room-pane-button="people"]');
+        if ((await pane.getAttribute("aria-pressed")) !== "true")
+          await pane.click();
+        const bots = page.locator("[data-bots]");
+        await bots.waitFor();
+        await bots.locator("[data-bot-image] img").first().waitFor();
+        await page.waitForTimeout(500);
+        const section = `bot-section-${scheme}-${width}.png`;
+        await page.screenshot({ path: join(out, section) });
+        shots.push(section);
+        await bots.locator("[data-bot-add]").click();
+        const dialog = page.locator("[data-bot-dialog]");
+        await dialog.waitFor();
+        await dialog.locator("[data-bot-name]").fill("Novo bot");
+        await dialog
+          .locator("[data-bot-url]")
+          .fill("https://bot.example.com/novo");
+        await page.locator("[data-bot-file]").setInputFiles(picture);
+        await dialog.locator("[data-bot-picked]").waitFor();
+        await page.waitForTimeout(400);
+        const adding = `bot-add-${scheme}-${width}.png`;
+        await page.screenshot({ path: join(out, adding) });
+        shots.push(adding);
       }
       await context.close();
     }
