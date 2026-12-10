@@ -266,6 +266,43 @@ export const TweetResult = z.object({
   media: z.array(TweetMedia),
 });
 export type TweetResult = z.infer<typeof TweetResult>;
+/** One file of a GIF: its URL on the provider's CDN and its size in pixels. */
+export const GifFile = z.object({
+  url: z.string(),
+  w: z.number(),
+  h: z.number(),
+});
+export type GifFile = z.infer<typeof GifFile>;
+/** One GIF of the emoji picker's GIF tab, the same shape for every provider (src/gifs.ts). `preview` is the small
+ *  file for the grid; `full` is the file that goes into the message. */
+export const Gif = z.object({
+  id: z.string(),
+  title: z.string(),
+  preview: GifFile,
+  full: GifFile,
+});
+export type Gif = z.infer<typeof Gif>;
+/** One page of GIFs (GET /api/gifs/trending, /api/gifs/search). `next`: the `pos` of the next page, null at the end.
+ *  `attribution`: the text the provider's terms ask the picker to show ("Powered by …"), or null. */
+export const GifsResult = z.object({
+  results: z.array(Gif),
+  next: z.nullable(z.string()),
+  attribution: z.nullable(z.string()),
+});
+export type GifsResult = z.infer<typeof GifsResult>;
+/** `q`: the search text (search only). `pos`: the `next` of the page before. Strings, like every query value. */
+export const GifsQuery = z.object({
+  q: z.optional(z.string()),
+  pos: z.optional(z.string()),
+});
+export type GifsQuery = z.infer<typeof GifsQuery>;
+/** A GIF picked in the composer (POST /api/books/:id/gifs): the server copies `url` (a `full` file of the provider)
+ *  into the room's files. */
+export const GifSendBody = z.object({
+  url: z.string().check(z.maxLength(2048)),
+  title: z.string().check(z.maxLength(200)),
+});
+export type GifSendBody = z.infer<typeof GifSendBody>;
 /** Query values remain permissive strings; the existing handler trims/slices q. */
 export const SearchQuery = z.object({ q: z.optional(z.string()) });
 export type SearchQuery = z.infer<typeof SearchQuery>;

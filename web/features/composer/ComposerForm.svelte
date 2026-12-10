@@ -48,7 +48,12 @@
   import AttachmentCards from "./AttachmentCards.svelte";
   import { createTypingSender, typingLine } from "./typing";
   import TypingLine from "./TypingLine.svelte";
-  import { previewImage } from "../../../shared/composition";
+  import {
+    MESSAGE_FILE_LIMIT,
+    previewImage,
+  } from "../../../shared/composition";
+  import type { Gif } from "../../../shared/schemas";
+  import { sendGif } from "./gifApi";
   let {
     room,
     thread,
@@ -233,6 +238,19 @@
           event.currentTarget instanceof HTMLElement &&
           event.currentTarget.isConnected))
     );
+  }
+  /** A GIF from the emoji picker's GIF tab: the server copies it into the room's files, and it joins the draft's
+   *  attachments as a ready file, like an upload. The message goes when you send, with any text you add. */
+  async function attachGif(gif: Gif): Promise<string | null> {
+    if (!canInteract()) return vb.t("Não deu pra anexar o GIF.");
+    if ($draft.attachments.length >= MESSAGE_FILE_LIMIT)
+      return vb.t("Anexe no máximo 10 arquivos por mensagem.");
+    const answer = await sendGif(room.id, gif);
+    if (!answer.ok) return answer.error;
+    if (!canInteract() || !entry.attach(answer.meta))
+      return vb.t("Não deu pra anexar o GIF.");
+    void field?.focus();
+    return null;
   }
   function choose(index: number) {
     if (!active || !allowed) return;
@@ -596,6 +614,7 @@
       void entry.submit({ invite, fileName: vb.t("mensagem.md") });
     }}
     onkeydown={keydown}
+    ongif={attachGif}
     mention={(handle) =>
       knownMention(handle, room, vb.knownNames) ||
       invitePicks.has(handle.toLowerCase()) ||

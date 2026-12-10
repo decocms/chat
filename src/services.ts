@@ -5,6 +5,8 @@ import { CONTENT_READS, type ContentPorts } from "./contentRpc";
 import { linkAgents } from "./roomAgents";
 import { transcribeSpeech, WHISPER_MODEL } from "./speechToText";
 import { readTweet } from "./tweets";
+import { createGifService, edgeGifCache, gifUser } from "./gifs";
+import { gifProvider } from "./gifProvider";
 import { readRecords } from "./records";
 // The services the typed routes (src/api.ts) get, built per request from the Worker's bindings for the signed-in
 // person. This is the one place that knows both Env and ApiServices; the routes and their browser-facing types don't.
@@ -638,6 +640,20 @@ export function services(
       );
       return { messages, more };
     },
+    // The GIF tab of the emoji picker: off without the key. A person's pages have a limit (RPC_LIMIT's 600 a minute,
+    // under their own key); the provider's limit is kept by the Worker's cache of each page (GIF_CACHE_SECONDS).
+    gifs: env.GIF_API_KEY
+      ? createGifService({
+          key: env.GIF_API_KEY,
+          provider: gifProvider,
+          lang: en ? "en" : "pt",
+          user: () => gifUser(env.SESSION_SECRET, email),
+          allow: async () =>
+            !env.RPC_LIMIT ||
+            (await env.RPC_LIMIT.limit({ key: `gif:${email}` })).success,
+          cache: edgeGifCache(),
+        })
+      : null,
     tweet: async (id) => {
       if (!(await env.AGENT_LIMIT.limit({ key: `tweet:${email}` })).success)
         return false;

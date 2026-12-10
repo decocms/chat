@@ -357,6 +357,17 @@ const EN: Readonly<Record<string, string>> = {
   "Categorias de emoji": "Emoji categories",
   "Nenhum emoji encontrado": "No emoji found",
   Emoji: "Emoji",
+  // The picker's GIF tab (web/features/composer/GifGrid.svelte).
+  GIFs: "GIFs",
+  GIF: "GIF",
+  "Buscar GIFs…": "Search GIFs…",
+  "Nenhum GIF encontrado": "No GIF found",
+  "Mais GIFs": "More GIFs",
+  "Não deu pra carregar os GIFs": "Couldn't load the GIFs",
+  "GIFs ainda não estão disponíveis": "GIFs aren't available yet",
+  "Este servidor ainda não tem um serviço de GIFs. Os emojis continuam aqui.":
+    "This server has no GIF service yet. The emojis are still here.",
+  "Não deu pra anexar o GIF.": "Couldn't attach the GIF.",
   "Não consegui abrir este arquivo.": "Couldn't open this file.",
   Desafixar: "Unpin",
   "Abrir em nova aba": "Open in new tab",

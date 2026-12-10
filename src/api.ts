@@ -45,6 +45,13 @@ import {
   type SttQuery as SttQueryType,
 } from "../shared/schemas";
 import { speechAudio } from "./speechToText";
+import {
+  GIF_POS,
+  GIF_QUERY_MAX,
+  gifName,
+  GifProviderError,
+  type GifService,
+} from "./gifs";
 import { roomSandbox } from "./sandboxRows";
 import { isDmId } from "../shared/dm";
 import { humanSentVia, type SentVia } from "../shared/sentVia";
@@ -148,6 +155,9 @@ import {
   SearchQuery,
   type RoomSearchResult,
   type TweetResult,
+  type GifsResult,
+  GifsQuery,
+  GifSendBody,
   type RecordSong,
   type RecordsResult,
   RoomSearchQuery,
@@ -317,6 +327,8 @@ export interface ApiServices {
     from?: string,
     before?: number,
   ): Promise<RoomSearchResult | false>;
+  /** The GIF tab of the composer's emoji picker (src/gifs.ts). Null: GIF_API_KEY is not set. */
+  gifs: GifService | null;
   /** One post on X for the card under a message that links to it (src/tweets.ts). Null: X has no visible post with this
    *  id. False: over the person's limit. */
   tweet(id: string): Promise<TweetResult | null | false>;
@@ -2701,6 +2713,33 @@ const slowDown = (en: boolean) =>
       ? "Too many uploads. Wait a minute."
       : "Muitos uploads. Espera um minuto.",
   }) satisfies ErrorBody;
+// The GIF tab's routes (below): the query, and the answers when GIFs are off or the provider failed.
+const gifsQuery = validator("query", (value, c) => {
+  const first = (v: string | string[] | undefined) =>
+    Array.isArray(v) ? v[0] : v;
+  const r = GifsQuery.safeParse({ q: first(value.q), pos: first(value.pos) });
+  const q = r.success ? (r.data.q ?? "").trim().slice(0, GIF_QUERY_MAX) : "";
+  const pos = r.success ? r.data.pos || undefined : undefined;
+  if (!r.success || (pos !== undefined && !GIF_POS.test(pos)))
+    return c.json({ error: "bad request" } satisfies ErrorBody, 400);
+  // Optional keys, as in GifsQuery: the client may leave both out.
+  const out: GifsQuery = {};
+  if (q) out.q = q;
+  if (pos) out.pos = pos;
+  return out;
+});
+const gifsOff = (en: boolean) =>
+  ({
+    error: en
+      ? "GIFs are not set up on this server yet."
+      : "Os GIFs ainda não estão configurados neste servidor.",
+  }) satisfies ErrorBody;
+const gifsFailed = (en: boolean) =>
+  ({
+    error: en
+      ? "The GIF service did not answer. Try again."
+      : "O serviço de GIFs não respondeu. Tente de novo.",
+  }) satisfies ErrorBody;
 export const uploadsApi = meApi
   .post("/api/me/avatar", imageHeaders, async (c) => {
     const svc = c.get("svc");
@@ -2772,6 +2811,82 @@ export const uploadsApi = meApi
       return c.json(failed(e), 400);
     }
   })
+  // The GIF tab of the composer's emoji picker (web/features/composer/GifGrid.svelte): the provider's popular GIFs,
+  // a search, and the copy of a picked GIF into the room's files (src/gifs.ts). 503 while GIF_API_KEY is not set.
+  .get("/api/gifs/trending", gifsQuery, async (c) => {
+    const svc = c.get("svc"),
+      { pos } = c.req.valid("query");
+    if (!svc.gifs) return c.json(gifsOff(svc.en), 503);
+    try {
+      const out = await svc.gifs.trending(pos);
+      if (out === "limit")
+        return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
+      if (!pos)
+        svc.track("gif_list", { search: false, hits: out.results.length });
+      c.header("cache-control", "private, max-age=300");
+      return c.json(out satisfies GifsResult, 200);
+    } catch (e) {
+      if (!(e instanceof GifProviderError)) throw e;
+      return c.json(gifsFailed(svc.en), 502);
+    }
+  })
+  .get("/api/gifs/search", gifsQuery, async (c) => {
+    const svc = c.get("svc"),
+      { q, pos } = c.req.valid("query");
+    if (!svc.gifs) return c.json(gifsOff(svc.en), 503);
+    if (!q) return c.json({ error: "q is required" } satisfies ErrorBody, 400);
+    try {
+      const out = await svc.gifs.search(q, pos);
+      if (out === "limit")
+        return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
+      if (!pos)
+        svc.track("gif_list", { search: true, hits: out.results.length });
+      c.header("cache-control", "private, max-age=300");
+      return c.json(out satisfies GifsResult, 200);
+    } catch (e) {
+      if (!(e instanceof GifProviderError)) throw e;
+      return c.json(gifsFailed(svc.en), 502);
+    }
+  })
+  .post(
+    "/api/books/:id/gifs",
+    body(GifSendBody, "url and title are required"),
+    async (c) => {
+      const svc = c.get("svc"),
+        id = c.req.param("id");
+      if (!svc.sameOrigin)
+        return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+      if (!svc.gifs) return c.json(gifsOff(svc.en), 503);
+      if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+      if (!(await svc.allowUpload())) return c.json(slowDown(svc.en), 429);
+      const { url, title } = c.req.valid("json");
+      try {
+        const file = await svc.gifs.file(url);
+        if (file === "bad")
+          return c.json(
+            { error: "not a GIF of the provider" } satisfies ErrorBody,
+            400,
+          );
+        if (file === "large")
+          return c.json(
+            { error: svc.sizeError("image/gif") } satisfies ErrorBody,
+            413,
+          );
+        const meta = await svc.storeFile(
+          id,
+          file.type,
+          file.body,
+          gifName(title, file.type),
+        );
+        svc.track("gif_sent", { book: id, type: file.type, size: meta.size });
+        return c.json(meta satisfies UploadFileResult, 200);
+      } catch (e) {
+        if (e instanceof GifProviderError)
+          return c.json(gifsFailed(svc.en), 502);
+        return c.json(failed(e), 400);
+      }
+    },
+  )
   // Your connected Claudes (OAuth grants), moved from src/connect.ts.
   .get("/api/agents", async (c) =>
     c.json((await c.get("svc").grants.list()) satisfies AgentGrantsResult, 200),

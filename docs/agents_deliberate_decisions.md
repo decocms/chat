@@ -5985,3 +5985,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. The old token can still be accepted at another edge for up to about a minute (KV). The queue holds a public line for up to about 12 minutes. The `Book` alarm now runs a D1 read for each due retry. A bot with a bad URL is paused after about 8 calls and stays paused until someone acts.
 - Undo: revert the commit. `bot_q` and `bot_fail` stay in the rooms' storage, empty; paused seats stay `on_ = 0` (resume by hand).
 - Status: open
+
+### 2026-12-10 · feat/gif-picker-tab · GIF tab: copy into the room, cache
+
+- Agent: claude-opus-5-5
+- Context: Viktor asked for a GIFs tab next to the emojis in the composer's picker. The coordinator chose GIPHY, the route shapes, the secret, the 503 when it is not set, and a cache of 5 to 10 minutes. These details were not given.
+- Decision:
+  - A picked GIF goes into the draft as a file of the room, not as a link: the Worker copies the `full` file from GIPHY's CDN (`POST /api/books/:id/gifs`, only the hosts of `ownsMedia`, no redirects, GIF or WebP, at most 10 MB) through `storeFile`, and the draft gets it as a ready attachment (`ComposerEntry.attach`). The chat draws no Markdown images, and the native clients already show attachments. The person can add text and sends with Enter; the click does not send at once.
+  - Only the room's composer has the tab (`ComposerForm`). The reactions' picker, the message editor and the home's ask box do not.
+  - The secret stays `GIF_API_KEY`, not `GIPHY_API_KEY`: a change of provider changes only `src/gifProvider.ts`.
+  - The cache is the Worker's Cache API (`caches.default`, 10 minutes, one cache in each Cloudflare data center), keyed by the provider, the language, the search text in lower case and the cursor. No person is in the key. A person's pages have their own key in the existing `RPC_LIMIT` (no `wrangler.jsonc` change).
+  - Renditions: the grid shows `fixed_width` (its WebP if any); the message gets `downsized_medium`, else `downsized`, else `original`. Rating `pg-13`.
+  - The attribution is the text "Powered by GIPHY" under the grid, not GIPHY's logo.
+- Other options: insert the GIF's URL in the text and add a link card (a GIPHY request from each reader, and no card in the native clients); send at once on click; a KV cache (global, but a write for each new search); GIPHY's logo.
+- Risk: medium. GIPHY's terms may limit how long a copy of a GIF can be kept; check them before the production key. A beta key allows about 100 calls an hour for the whole Worker; the cache is per data center, so the real limit is lower. The previews load from GIPHY in the browser, so GIPHY sees the reader's IP address (README, Security model).
+- Undo: revert the commits. The GIFs already sent stay as files in their rooms.
+- Status: open

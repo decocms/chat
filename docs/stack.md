@@ -11,6 +11,7 @@
 | Realtime SFU | Voice, camera and screen share in a room's call (`src/calls.ts`). No SDK: the Worker calls its HTTPS API. |
 | Email Sending | Invites and mention emails. |
 | OpenRouter | Text models and Jev (`MODEL_*` variables). |
+| GIPHY | The GIF tab of the composer's emoji picker (`src/gifs.ts`, the adapter `src/gifProvider.ts`, the secret `GIF_API_KEY`). Without the secret the tab says that GIFs are off. |
 
 ## Languages and libraries
 
