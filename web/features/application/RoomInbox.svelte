@@ -711,20 +711,20 @@
                 >
               </div>
             </div>{/each}
-        {:else}<div
-            class="flex animate-in flex-col items-center gap-1 p-10 text-center text-muted-foreground duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-scale:0.96] motion-reduce:animate-none"
-          >
-            <Icon icon="check-circle" size={20} />
-            <p class="m-0">
-              {t(
-                filter !== "all"
-                  ? "Nada aqui. ✓"
-                  : $inbox.all
-                    ? "Nada esperando você. ✓"
-                    : "Nada esperando você nesta sala. ✓",
-              )}
-            </p>
-          </div>{/each}
+        {:else}{#if filter !== "all" || !(invites.length || requests.length)}<div
+              class="flex animate-in flex-col items-center gap-1 p-10 text-center text-muted-foreground duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-scale:0.96] motion-reduce:animate-none"
+            >
+              <Icon icon="check-circle" size={20} />
+              <p class="m-0">
+                {t(
+                  filter !== "all"
+                    ? "Nada aqui. ✓"
+                    : $inbox.all
+                      ? "Nada esperando você. ✓"
+                      : "Nada esperando você nesta sala. ✓",
+                )}
+              </p>
+            </div>{/if}{/each}
       {/if}
     </div>
     <p
