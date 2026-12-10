@@ -5,7 +5,7 @@
 
 <script lang="ts">
   import { visibleMessage } from "../chat/privacy";
-  import { isWebhook, lastEditable } from "../chat/model";
+  import { isBot, lastEditable } from "../chat/model";
   import { startEditing } from "../chat/editing";
   import { roomHasThread } from "../../../shared/call";
   import { COMPOSER_FRAME } from "./shape";
@@ -654,7 +654,7 @@
                 ><b class="font-semibold text-foreground"
                   >{reply.author === "ai"
                     ? "@vibe"
-                    : isWebhook(reply)
+                    : isBot(reply)
                       ? reply.agent_name || vb.t("Webhook")
                       : reply.kind === "agent"
                         ? vb.t("{via} de {who}", {

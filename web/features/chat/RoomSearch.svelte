@@ -23,7 +23,7 @@
   import RoomSearchField from "./RoomSearchField.svelte";
   import HookAvatar from "../hooks/HookAvatar.svelte";
   import BotTag from "../hooks/BotTag.svelte";
-  import { isBot, isWebhook } from "./model";
+  import { isBot } from "./model";
   /**
    * The room's message search, in the pane beside the chat (like Discord's): by words, by a person, or both. It lists
    * the matches this room has loaded and the server's pages of the room's history, newest first, with "Mostrar mais"
@@ -215,7 +215,7 @@
           {#if hit.author === "ai"}<VibeCube
               size="sm"
               class="text-sm"
-            />{:else if isWebhook(hit)}<HookAvatar
+            />{:else if isBot(hit)}<HookAvatar
               class="size-8 rounded-lg"
             />{:else if hit.kind === "agent"}<span
               class="relative size-8 shrink-0"
@@ -240,12 +240,12 @@
                 class={[
                   "truncate text-sm font-semibold",
                   hit.kind === "agent" &&
-                    !isWebhook(hit) &&
+                    !isBot(hit) &&
                     AGENT_NAMES[agentProvider(agentVia(hit))],
                 ]}
                 >{hit.author === "ai"
                   ? "@vibe"
-                  : isWebhook(hit)
+                  : isBot(hit)
                     ? hit.agent_name || vb.t("Webhook")
                     : hit.kind === "agent"
                       ? vb.t("{via} de {who}", {
