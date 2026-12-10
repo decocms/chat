@@ -18,6 +18,7 @@
   import Chat from "../chat/Chat.svelte";
   import Composer from "../composer/Composer.svelte";
   import DocumentPanel from "../documents/DocumentPanel.svelte";
+  import { docDecisionsOpen } from "../documents/decisionsInDoc";
   import RoomSearch from "../chat/RoomSearch.svelte";
   import { searchPlaceholder } from "../chat/roomSearch";
   import { threadTitle } from "../room-sidebar/model";
@@ -417,7 +418,8 @@
       if ($geometry.pane === "files") void filesModule.ensure();
       if ($geometry.pane === "view") void sideModule.ensure();
       if ($geometry.pane === "apps") void appsModule.ensure();
-      if ($geometry.pane === "decisions") void decisionsModule.ensure();
+      if ($geometry.pane === "doc" && $docDecisionsOpen)
+        void decisionsModule.ensure();
       if ($geometry.pane === "reminders") void remindersModule.ensure();
       if ($geometry.pane === "people") void agentsModule.ensure();
     }
@@ -619,6 +621,18 @@
     </div>{:else}<AgentFootSkeleton
       title={services.language === "en" ? "Your agents" : "Seus agents"}
     />{/if}{/snippet}
+<!-- Decisões inside the Doc pane (chat-desktop #156): DocumentPanel draws it in place of the doc. -->
+{#snippet decisionLog()}{#if $view}{#if Decisions}<Decisions
+        {...$view.decisions}
+      />{:else}<DeferredViewStatus
+        phase={$decisionsView.phase}
+        lang={services.language}
+        label={services.language === "en" ? "Decisions" : "Decisões"}
+        retry={() => {
+          void decisionsModule.retry();
+        }}
+        {current}
+      />{/if}{/if}{/snippet}
 <RoomLayout
   controller={layout}
   stage={staged ? callBeside : undefined}
@@ -767,7 +781,7 @@
           : "hidden"}
         hidden={$geometry.pane !== "doc"}
       >
-        <DocumentPanel {...$view.document} />
+        <DocumentPanel {...$view.document} decisions={decisionLog} />
       </div>
       <div
         class={$geometry.pane === "view"
@@ -818,22 +832,6 @@
             label={services.language === "en" ? "Apps" : "Apps"}
             retry={() => {
               void appsModule.retry();
-            }}
-            {current}
-          />{/if}
-      </div>
-      <div
-        class={$geometry.pane === "decisions" ? "min-h-0" : "hidden"}
-        hidden={$geometry.pane !== "decisions"}
-      >
-        {#if Decisions}<Decisions
-            {...$view.decisions}
-          />{:else}<DeferredViewStatus
-            phase={$decisionsView.phase}
-            lang={services.language}
-            label={services.language === "en" ? "Decisions" : "Decisões"}
-            retry={() => {
-              void decisionsModule.retry();
             }}
             {current}
           />{/if}

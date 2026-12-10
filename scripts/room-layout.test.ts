@@ -22,6 +22,8 @@ import type {
   RoomSheet,
 } from "../web/features/room-layout/types";
 import { auditPresentation, auditTailwind } from "./style-policy";
+import { get } from "svelte/store";
+import { docDecisionsOpen } from "../web/features/documents/decisionsInDoc";
 
 function fixture() {
   const entries: { href: string; state: unknown }[] = [
@@ -585,14 +587,32 @@ test("a phone room's panes are the desktop bar's, in its order; a DM has no doc 
     "doc",
     "files",
     "apps",
-    "decisions",
     "reminders",
     "people",
   ]);
-  expect([...phonePanes(true)]).toEqual([
-    "files",
-    "apps",
-    "decisions",
-    "reminders",
-  ]);
+  expect([...phonePanes(true)]).toEqual(["files", "apps", "reminders"]);
+});
+test("Decisões is inside the Doc pane: asking for the decisions pane opens the Doc with the log shown; a new room starts on its doc (chat-desktop #156)", () => {
+  const f = fixture();
+  const owner = createRoomLayout({
+    scopeKey: "decisions",
+    current: () => true,
+    browser: f.browser,
+    onDocumentClosed() {},
+  });
+  docDecisionsOpen.set(false);
+  owner.setPane("files");
+  owner.setPane("decisions");
+  expect(owner.read().pane).toBe("doc");
+  expect(owner.read().documentVisible).toBe(true);
+  expect(get(docDecisionsOpen)).toBe(true);
+  owner.dispose();
+  const next = createRoomLayout({
+    scopeKey: "next-room",
+    current: () => true,
+    browser: f.browser,
+    onDocumentClosed() {},
+  });
+  expect(get(docDecisionsOpen)).toBe(false);
+  next.dispose();
 });
