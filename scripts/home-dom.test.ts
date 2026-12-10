@@ -125,6 +125,8 @@ const { default: RoomShellHarness } =
 const { createRoomResources } =
   await import("../web/features/application/roomResources");
 const { createCallHub, setCallHub } = await import("../web/features/call/hub");
+const { canRenameThread } =
+  await import("../web/features/room-sidebar/threadActions");
 import type { Room, RoomEvent } from "../shared/room";
 import type { OrgRoom } from "../shared/schemas";
 import type { CallApi } from "../web/features/call/callApi";
@@ -912,6 +914,162 @@ test("the room's star, link and webhooks are always in the sidebar's top row aft
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
   );
   await flush();
+});
+test("a thread's title in the desktop top bar renames it in place: Enter or blur saves, Esc cancels, a refused rename rolls back", async () => {
+  const h = await actualRoomShell();
+  h.publish(h.canonical);
+  await flush();
+  const bar = () => h.target.querySelector<HTMLElement>("[data-room-bar]")!;
+  const renames = () =>
+    h.roomCommands.filter((command) => command.t === "epic.rename");
+  // The main thread has no title to rename.
+  expect(bar().querySelector("[data-thread-title-edit]")).toBe(null);
+  h.services.actions.navigate({ roomId: "aaaaaa", thread: "e" });
+  await flush();
+  await waitForView(h.target, "[data-room-bar] [data-thread-title-edit]");
+  const shown = () =>
+    bar().querySelector("[data-thread-title]")!.textContent!.trim();
+  const open = async () => {
+    bar().querySelector<HTMLButtonElement>("[data-thread-title-edit]")!.click();
+    await flush();
+    const field = bar().querySelector<HTMLInputElement>(
+      "[data-thread-title-input]",
+    )!;
+    expect(field !== null).toBe(true);
+    return field;
+  };
+  const key = (field: HTMLInputElement, name: string) =>
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: name,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  const type = (field: HTMLInputElement, value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  // Prefilled and all selected.
+  let field = await open();
+  expect(field.value).toBe("Canonical epic");
+  expect(document.activeElement).toBe(field);
+  expect([field.selectionStart, field.selectionEnd]).toEqual([
+    0,
+    "Canonical epic".length,
+  ]);
+  // Esc puts the old title back and sends nothing.
+  type(field, "Not saved");
+  key(field, "Escape");
+  await flush();
+  expect(bar().querySelector("[data-thread-title-input]")).toBe(null);
+  expect(shown()).toBe("Canonical epic");
+  expect(renames()).toEqual([]);
+  // Empty, only spaces, or the same title: nothing to save.
+  for (const value of ["", "   ", " Canonical epic "]) {
+    field = await open();
+    type(field, value);
+    key(field, "Enter");
+    await flush();
+    expect(shown()).toBe("Canonical epic");
+  }
+  expect(renames()).toEqual([]);
+  // Enter saves the trimmed title, drawn at once.
+  field = await open();
+  type(field, "  Renamed epic ");
+  key(field, "Enter");
+  await flush();
+  expect(renames()).toEqual([
+    { t: "epic.rename", id: "e", title: "Renamed epic" },
+  ]);
+  expect(shown()).toBe("Renamed epic");
+  // The room broadcasts the new title to everyone.
+  const renamed: Room = {
+    ...h.canonical,
+    epics: h.canonical.epics.map((epic) => ({
+      ...epic,
+      title: "Renamed epic",
+    })),
+  };
+  h.publish(renamed);
+  await flush();
+  // A click away saves too; a refused rename rolls back to the room's title.
+  h.answerRoom(async () => ({ ok: false, error: "refused" }));
+  field = await open();
+  type(field, "Refused title");
+  field.dispatchEvent(new Event("blur"));
+  await flush();
+  expect(renames().at(-1)).toEqual({
+    t: "epic.rename",
+    id: "e",
+    title: "Refused title",
+  });
+  expect(shown()).toBe("Renamed epic");
+  // Only a member renames, and only an epic: not the main thread, the call's chat or a thread that is gone.
+  expect(canRenameThread(renamed, "e")).toBe(true);
+  expect(
+    canRenameThread({ ...renamed, members: ["other@test.com"] }, "e"),
+  ).toBe(false);
+  for (const thread of ["main", CALL_THREAD, "gone"])
+    expect(canRenameThread(renamed, thread)).toBe(false);
+});
+test("a phone renames the open thread from ⋮ (Renomear thread), with the same command; the main thread has no Rename", async () => {
+  environment.happyDOM.setViewport({ width: 400, height: 800 });
+  cleanups.push(() =>
+    environment.happyDOM.setViewport({ width: 1024, height: 768 }),
+  );
+  const h = await actualRoomShell();
+  h.publish(h.canonical);
+  await flush();
+  const openMenu = async () => {
+    h.target
+      .querySelector<HTMLElement>("[data-room-bar] [data-phone-more]")!
+      .dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          pointerType: "mouse",
+        }),
+      );
+    await flush();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flush();
+    return document.querySelector<HTMLElement>("[data-phone-more-menu]")!;
+  };
+  let menu = await openMenu();
+  expect(menu.querySelector('[data-phone-more-item="rename"]')).toBe(null);
+  document.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
+  await flush();
+  h.services.actions.navigate({ roomId: "aaaaaa", thread: "e" });
+  await flush();
+  menu = await openMenu();
+  const item = menu.querySelector<HTMLElement>(
+    '[data-phone-more-item="rename"]',
+  )!;
+  expect(item.textContent!.trim()).toBe("Rename thread");
+  item.click();
+  await flush();
+  await waitForView(document, "[data-thread-rename-input]");
+  const field = document.querySelector<HTMLInputElement>(
+    "[data-thread-rename-input]",
+  )!;
+  expect(field.value).toBe("Canonical epic");
+  field.value = "Phone title";
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  await flush();
+  document
+    .querySelector<HTMLFormElement>("[data-thread-rename-form]")!
+    .requestSubmit();
+  await flush();
+  expect(
+    h.roomCommands.filter((command) => command.t === "epic.rename"),
+  ).toEqual([{ t: "epic.rename", id: "e", title: "Phone title" }]);
+  expect(
+    h.target.querySelector("[data-phone-thread]")!.textContent!.trim(),
+  ).toBe("Phone title");
 });
 test("the room's name has no right-click menu: its buttons are beside it, and the rail's room menu keeps star, link and webhooks (Gimenes 10178)", async () => {
   const h = await actualRoomShell();

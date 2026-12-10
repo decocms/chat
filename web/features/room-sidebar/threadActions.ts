@@ -1,5 +1,6 @@
 import { copyChatText } from "../chat/clipboard";
-import type { Epic } from "../../../shared/room";
+import { CALL_THREAD } from "../../../shared/call";
+import type { Epic, Room } from "../../../shared/room";
 import { epicStatus, threadLink, threadMenuStatus } from "./model";
 import type { RoomMutations } from "./session";
 
@@ -50,5 +51,43 @@ export async function toggleThreadDone(
           : "Não deu pra marcar como feita. Tente de novo.",
     ),
   );
+  return ok;
+}
+
+/**
+ * Who can rename the open thread: a member of the room, in a thread that is an epic. The room's main thread, the
+ * call's chat and a suggestion have no title to rename.
+ */
+export function canRenameThread(
+  room: Pick<Room, "me" | "members" | "epics">,
+  thread: string,
+): boolean {
+  return (
+    thread !== "main" &&
+    thread !== CALL_THREAD &&
+    room.members.includes(room.me) &&
+    room.epics.some((epic) => epic.id === thread)
+  );
+}
+
+/** The title to send, or null when there is nothing to save: an empty title, only spaces, or the title shown now. */
+export function renamedTitle(draft: string, shown: string): string | null {
+  const title = draft.trim();
+  return !title || title === shown.trim() ? null : title;
+}
+
+/**
+ * Renames a thread (`epic.rename`, broadcast to the room): the top bar's title (desktop) and the phone's ⋮ call it.
+ * The new title is drawn at once (RoomMutations); a refused one rolls back and `say` tells why.
+ */
+export async function renameThread(
+  owner: Pick<RoomMutations, "edit">,
+  epic: Pick<Epic, "id">,
+  title: string,
+  say: (text: string) => void,
+  t: (text: string) => string,
+): Promise<boolean> {
+  const ok = await owner.edit({ t: "epic.rename", id: epic.id, title });
+  if (!ok) say(t("Não deu pra renomear a thread. Tente de novo."));
   return ok;
 }

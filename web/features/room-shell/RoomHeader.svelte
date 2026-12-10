@@ -23,7 +23,15 @@
   import type { SidebarProps } from "../../app/sidebar";
   import { dmPeer, roomAvatarVersion } from "../room-scope/model";
   import { isPanelToggleKey, phoneMenuPanes } from "./panelViews";
-  import { toggleThreadDone } from "../room-sidebar/threadActions";
+  import {
+    canRenameThread,
+    renamedTitle,
+    renameThread,
+    toggleThreadDone,
+  } from "../room-sidebar/threadActions";
+  import TitledDialog from "../../lib/components/TitledDialog.svelte";
+  import { localTimes } from "../chat/time";
+  import Input from "../../lib/studio/Input.svelte";
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
@@ -145,16 +153,58 @@
   // under it the room with the epic's progress (Gimenes #3739). In a room's
   // main thread, the room's icon and name on one line, like a DM's face and
   // name (Gimenes #5919, #5923).
-  const phoneTitle = $derived(
-    (!conversation && threadTitle(header.room, header.thread)) ||
-      header.room.book.title,
-  );
+  // A rename in flight shows at once (RoomMutations), as in the sidebar.
+  const edits = untrack(() => header.owner.edits);
+  const phoneTitle = $derived.by(() => {
+    void $edits;
+    const epic = header.room.epics.find((item) => item.id === header.thread);
+    return (
+      (!conversation &&
+        (epic
+          ? localTimes(header.owner.drawn(epic).title)
+          : threadTitle(header.room, header.thread))) ||
+      header.room.book.title
+    );
+  });
   const searchLabel = $derived(
     searchPlaceholder(header.room.book, presentation.services.t),
   );
   const phoneEpic = $derived(
     header.room.epics.find((epic) => epic.id === header.thread),
   );
+  // Phone: the open thread is renamed from ⋮ (desktop: a click on the title, RoomBarTitle). A member, in an epic.
+  const phoneRenamable = $derived(
+    !!phoneEpic && canRenameThread(header.room, header.thread),
+  );
+  let renameOpen = $state(false),
+    renameDraft = $state(""),
+    renameShown = $state(""),
+    renameThreadId = $state(""),
+    renameField = $state<HTMLInputElement | null>(null);
+  function openRename() {
+    if (!current() || !phoneEpic || !phoneRenamable) return;
+    renameShown = localTimes(header.owner.drawn(phoneEpic).title);
+    renameThreadId = phoneEpic.id;
+    renameDraft = renameShown;
+    renameOpen = true;
+  }
+  function saveRename() {
+    renameOpen = false;
+    if (!current() || renameThreadId !== header.thread) return;
+    const title = renamedTitle(renameDraft, renameShown);
+    if (title)
+      void renameThread(
+        header.owner,
+        { id: renameThreadId },
+        title,
+        (text) => header.vb.notice?.(text),
+        header.vb.t,
+      );
+  }
+  // Another thread, or the right to rename gone: the dialog closes without saving.
+  $effect(() => {
+    if (!phoneRenamable || header.thread !== renameThreadId) renameOpen = false;
+  });
   // Phone, one bar (B, Gimenes #6016, #6030, #6052): the main thread's subtitle is like a WhatsApp group's. With
   // someone online, "3 online · 2 agentes"; with only agents, "2 agentes trabalhando"; else the members' names.
   const mainSubtitle = $derived.by(() => {
@@ -612,7 +662,11 @@
           sideOffset={6}
           data-phone-more-menu
           class={[studioType, "w-56"].join(" ")}
-          >{#if onstartcall}<DropdownMenuItem
+          >{#if phoneRenamable}<DropdownMenuItem
+              data-phone-more-item="rename"
+              onSelect={openRename}
+              ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
+            ><DropdownMenuSeparator />{/if}{#if onstartcall}<DropdownMenuItem
               data-phone-more-item="call"
               onSelect={() => {
                 if (current()) onstartcall();
@@ -641,3 +695,40 @@
       >{/if}
   </div>
 </header>
+{#if phoneRenamable}<TitledDialog
+    bind:open={renameOpen}
+    title={t("Renomear thread")}
+    closeLabel={t("Fechar")}
+    initialFocus={() => renameField}
+  >
+    <form
+      data-thread-rename-form
+      class="space-y-3"
+      onsubmit={(event) => {
+        event.preventDefault();
+        if (event.currentTarget.isConnected) saveRename();
+      }}
+    >
+      <Input
+        bind:ref={renameField}
+        bind:value={renameDraft}
+        data-thread-rename-input
+        aria-label={t("Nome da thread")}
+        required
+        maxlength={200}
+        autocomplete="off"
+      />
+      <div class="flex flex-wrap justify-end gap-2">
+        <Button
+          variant="outline"
+          onclick={(event) => {
+            if (event.currentTarget.isConnected) renameOpen = false;
+          }}>{t("Cancelar")}</Button
+        ><Button
+          type="submit"
+          disabled={!renamedTitle(renameDraft, renameShown)}
+          >{t("Salvar")}</Button
+        >
+      </div>
+    </form>
+  </TitledDialog>{/if}

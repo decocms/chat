@@ -1202,6 +1202,11 @@ const EN: Readonly<Record<string, string>> = {
   "esperando OK": "waiting for OK",
   "a fazer": "to do",
   "Nome da thread:": "Thread name:",
+  "Nome da thread": "Thread name",
+  "Renomear thread": "Rename thread",
+  "{title} · clique para renomear": "{title} · click to rename",
+  "Não deu pra renomear a thread. Tente de novo.":
+    "Couldn't rename the thread. Try again.",
   "Nome da sala:": "Room name:",
   'Apagar a thread "{title}", as tasks e a discussão dela? Não dá pra desfazer.':
     'Delete the thread "{title}", its tasks and its discussion? This can\'t be undone.',
