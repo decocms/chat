@@ -35,6 +35,7 @@ import { handleMcp, isAdminMcp } from "./mcp";
 import { routeMessage } from "./route-home";
 import { startRoom } from "./start-room";
 import { growthReport, productReport } from "./reports";
+import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { mountConnections } from "./mcpconn";
 import { validUnsub } from "./mentionmail";
 import { sendDigests } from "./digest";
@@ -287,6 +288,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS thread_hooks (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, thread TEXT NOT NULL, name TEXT NOT NULL, agent_id TEXT NOT NULL REFERENCES agents (id), avatar INTEGER, token_hash TEXT NOT NULL, enc TEXT NOT NULL, iv TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS thread_hooks_thread ON thread_hooks (book_id, thread)`,
   `CREATE TABLE IF NOT EXISTS rail_folders (email TEXT, id TEXT, name TEXT, tint TEXT, position INTEGER, created_at INTEGER, PRIMARY KEY (email, id))`,
+  // What the cron keeps of the `events` rows it deletes, for the readers that need all time (src/eventRetention.ts).
+  EVENT_TOTALS_SCHEMA,
 ];
 let schemaReady: Promise<unknown> | undefined;
 // Columns added after launch; ALTER fails harmlessly once they exist.
@@ -1380,6 +1383,13 @@ export default {
       ensureSchema(env.DB)
         .then(() => sendDigests(env))
         .catch((e) => console.error("digest", String(e))),
+    );
+    // events keeps EVENTS_KEEP_DAYS; what some readers need for all time goes to event_totals (src/eventRetention.ts).
+    ctx.waitUntil(
+      ensureSchema(env.DB)
+        .then(() => pruneEvents(env))
+        .then((n) => console.log("events pruned", { n }))
+        .catch((e) => console.error("events prune", String(e))),
     );
   },
 } satisfies ExportedHandler<Env>;

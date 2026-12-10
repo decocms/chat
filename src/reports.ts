@@ -412,16 +412,20 @@ export const COST_EVENTS: Record<string, "jev" | "llm"> = {
   reminder_parse: "llm",
   mention_mail: "llm",
   mention_mail_preview: "llm",
-  // ai_run (the old @vibe chat, removed Nov 2026) is left out: its history stays in D1 and the admin.
+  // ai_run (the old @vibe chat, removed Nov 2026) is left out; its rows go after EVENTS_KEEP_DAYS like the others.
 };
 export async function aiSpend(env: Env, now = Date.now()): Promise<AiSpend> {
   const names = Object.keys(COST_EVENTS);
   const marks = names.map(() => "?").join(",");
   // name IN (…) and ts: the (name, ts) index covers both.
   const byEvent = await env.DB.prepare(
-    `SELECT name, coalesce(json_extract(dims, '$.model'), '') AS model, count(*) AS n, sum(coalesce(json_extract(dims, '$.cost'), 0)) AS cost, min(ts) AS first FROM events WHERE name IN (${marks}) GROUP BY name, model ORDER BY cost DESC`,
+    // All time: the rows the cron deleted are in event_totals (src/eventRetention.ts).
+    `SELECT name, model, sum(n) AS n, sum(cost) AS cost, min(first) AS first FROM (
+       SELECT name, coalesce(json_extract(dims, '$.model'), '') AS model, count(*) AS n, sum(coalesce(json_extract(dims, '$.cost'), 0)) AS cost, min(ts) AS first FROM events WHERE name IN (${marks}) GROUP BY name, model
+       UNION ALL SELECT name, k AS model, n, cost, first FROM event_totals WHERE user = '' AND name IN (${marks})
+     ) GROUP BY name, model ORDER BY cost DESC`,
   )
-    .bind(...names)
+    .bind(...names, ...names)
     .all<{ name: string; model: string; n: number; cost: number; first: number }>();
   const from = now - 30 * DAY;
   const daily = await env.DB.prepare(

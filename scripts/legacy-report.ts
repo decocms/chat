@@ -1,7 +1,7 @@
 // Who still opens the deprecated routes: the `legacy_use` events (shared/legacy.ts, src/legacy.ts) per week (SQLite %W,
 // weeks start on Monday), kind, v and client (route_* kinds only: web, ios, android, desktop, cli, other), with the distinct people (or visitors) and the person-days. A kind with no people
 // for some weeks can go.
-//   bun scripts/legacy-report.ts [--weeks 8] [--json]
+//   bun scripts/legacy-report.ts [--weeks 8] [--json] (13 weeks at most: `events` keeps 91 days, src/eventRetention.ts)
 // Reads production D1 (`chat`) with wrangler: it needs a wrangler login or CLOUDFLARE_API_TOKEN (D1 read).
 // Test people (shared/testPeople.ts) are left out. It prints counts only, never who.
 import { execFileSync } from "node:child_process";
@@ -9,7 +9,7 @@ import { LEGACY_EVENT, LEGACY_KINDS } from "../shared/legacy";
 import { notTestEmail } from "../shared/testPeople";
 
 const args = process.argv.slice(2);
-const weeks = Math.max(1, Math.min(52, Number(args[args.indexOf("--weeks") + 1]) || 8));
+const weeks = Math.max(1, Math.min(13, Number(args[args.indexOf("--weeks") + 1]) || 8));
 
 /** The query, also for the docs (docs/workflow.md, "Deprecated routes"). `?1` is the start in ms. */
 export const LEGACY_REPORT_SQL = `SELECT strftime('%Y-W%W', ts / 1000, 'unixepoch') AS week,

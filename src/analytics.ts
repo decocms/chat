@@ -204,8 +204,9 @@ export async function adminOverview(env: Pick<Env, "DB">, daysIn?: number) {
     db
       .prepare(
         `SELECT u.email, u.name, u.created_at, (SELECT count(*) FROM members m WHERE m.email = u.email) AS books,
-           (SELECT max(ts) FROM events e WHERE e.user = u.email) AS last_seen,
-           (SELECT max(ts) FROM events e WHERE e.user = u.email AND e.name = 'agent_connected') AS agent_at
+           -- With what the cron folded into event_totals (src/eventRetention.ts) before it deleted the rows.
+           nullif(max(coalesce((SELECT max(ts) FROM events e WHERE e.user = u.email), 0), coalesce((SELECT last FROM event_totals t WHERE t.name = '*' AND t.user = u.email AND t.k = ''), 0)), 0) AS last_seen,
+           nullif(max(coalesce((SELECT max(ts) FROM events e WHERE e.user = u.email AND e.name = 'agent_connected'), 0), coalesce((SELECT last FROM event_totals t WHERE t.name = 'agent_connected' AND t.user = u.email AND t.k = ''), 0)), 0) AS agent_at
          FROM users u ORDER BY u.created_at DESC LIMIT 20`,
       )
       .all(),
