@@ -493,10 +493,10 @@ export interface ApiServices {
     mine(): Promise<MyBotsResult>;
     install(roomId: string, body: InstallBotBody): Promise<InstalledBot | BotFail>;
     uninstall(roomId: string, botId: string): Promise<OkResult | BotFail>;
-    rotateToken(roomId: string, botId: string): Promise<InstalledBot | BotFail>;
-    rotateSecret(roomId: string, botId: string): Promise<InstalledBot | BotFail>;
+    rotateToken(roomId: string, botId: string, proof?: string): Promise<InstalledBot | BotFail>;
+    rotateSecret(roomId: string, botId: string, proof?: string): Promise<InstalledBot | BotFail>;
     resume(roomId: string, botId: string): Promise<Bot | BotFail>;
-    setAvatar(roomId: string, botId: string, img: { type: string; body: ArrayBuffer } | null): Promise<Bot | BotFail>;
+    setAvatar(roomId: string, botId: string, img: { type: string; body: ArrayBuffer } | null, proof?: string): Promise<Bot | BotFail>;
     test(roomId: string, botId: string): Promise<BotTestResult | BotFail>;
   };
   /** The room's MCP connections as this person sees them (src/mcpconn.ts connOps); membership is checked by the route. */
@@ -2617,7 +2617,7 @@ export const botsApi = hooksApi
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const img = await readImage(c.req.raw, svc);
     if ("error" in img) return c.json({ error: img.error } satisfies ErrorBody, img.status);
-    const r = await svc.bots.setAvatar(id, c.req.param("botId"), img);
+    const r = await svc.bots.setAvatar(id, c.req.param("botId"), img, c.req.header("x-bot-token"));
     return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies Bot, 200, noStore);
   })
   .delete("/api/books/:id/bots/:botId/avatar", async (c) => {
@@ -2625,7 +2625,7 @@ export const botsApi = hooksApi
       id = c.req.param("id");
     if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const r = await svc.bots.setAvatar(id, c.req.param("botId"), null);
+    const r = await svc.bots.setAvatar(id, c.req.param("botId"), null, c.req.header("x-bot-token"));
     return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies Bot, 200, noStore);
   })
   // Rotations show the new token or secret once (noStore); resume and test only act on a bot you can already list.
@@ -2634,7 +2634,7 @@ export const botsApi = hooksApi
       id = c.req.param("id");
     if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const r = await svc.bots.rotateToken(id, c.req.param("botId"));
+    const r = await svc.bots.rotateToken(id, c.req.param("botId"), c.req.header("x-bot-token"));
     return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies InstalledBot, 200, noStore);
   })
   .post("/api/books/:id/bots/:botId/rotate-secret", async (c) => {
@@ -2642,7 +2642,7 @@ export const botsApi = hooksApi
       id = c.req.param("id");
     if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const r = await svc.bots.rotateSecret(id, c.req.param("botId"));
+    const r = await svc.bots.rotateSecret(id, c.req.param("botId"), c.req.header("x-bot-token"));
     return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies InstalledBot, 200, noStore);
   })
   .post("/api/books/:id/bots/:botId/resume", async (c) => {

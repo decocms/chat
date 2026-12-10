@@ -12,7 +12,7 @@
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import { copyChatText } from "../chat/clipboard";
-  import { avatarProblem } from "./api";
+  import { avatarProblem, HooksFailure } from "./api";
   import {
     botUrlProblem,
     createBotsApi,
@@ -83,6 +83,13 @@
           ? t("A imagem passa de 256 KB. Escolha uma menor.")
           : "";
   };
+  /** A bot in more than one room: only its creator (or the token) may change its picture (403). */
+  const locked = (e: unknown) =>
+    e instanceof HooksFailure && e.status === 403
+      ? t(
+          "Este bot está em mais de uma sala: só quem o criou pode trocar a imagem.",
+        )
+      : null;
   function pickImage(id: string) {
     pickerFor = id;
     picker?.click();
@@ -110,15 +117,15 @@
     error = "";
     try {
       replace(await api.setAvatar(pickerFor, file));
-    } catch {
-      error = t("Não deu pra enviar a imagem. Tente de novo.");
+    } catch (e) {
+      error = locked(e) ?? t("Não deu pra enviar a imagem. Tente de novo.");
     }
   }
   async function removeImage(bot: Bot) {
     try {
       replace(await api.clearAvatar(bot.id));
-    } catch {
-      error = t("Não deu pra remover a imagem. Tente de novo.");
+    } catch (e) {
+      error = locked(e) ?? t("Não deu pra remover a imagem. Tente de novo.");
     }
   }
 

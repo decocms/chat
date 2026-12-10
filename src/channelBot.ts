@@ -130,6 +130,28 @@ export function botOps(env: Env, email: string) {
     );
     s.on_ = 1;
   };
+  /** One bot, many rooms: a rotation or a picture change reaches every room, so with 2 or more live seats only the
+   *  bot's creator, or someone who proves the token (`x-bot-token`), may do it. With one seat any member may, as
+   *  before. Returns the 403 to answer, or null. */
+  const mayChange = async (
+    id: string,
+    rec: BotRec,
+    token: string | undefined,
+  ): Promise<BotFail | null> => {
+    const n = await env.DB.prepare(
+      `SELECT count(*) AS n ${LIVE} AND ra.email = ?`,
+    )
+      .bind(channelBotEmail(id))
+      .first<{ n: number }>();
+    if ((n?.n ?? 0) < 2) return null;
+    if (email.toLowerCase() === rec.created_by.toLowerCase()) return null;
+    if (token && safeEqual(await sha(token), rec.hash)) return null;
+    return {
+      error:
+        "this bot is in more than one room: only the person who created it, or someone with its token, can do this",
+      status: 403,
+    };
+  };
   return {
     async list(room: string): Promise<{ bots: Bot[] }> {
       const { results } = await env.DB.prepare(
@@ -313,10 +335,13 @@ export function botOps(env: Env, email: string) {
     async rotateToken(
       room: string,
       id: string,
+      proof?: string,
     ): Promise<InstalledBot | BotFail> {
       const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
       const rec = seat ? await getBot(env, id) : null;
       if (!seat || !rec) return { error: "bot not found", status: 404 };
+      const no = await mayChange(id, rec, proof);
+      if (no) return no;
       const token = newToken();
       const next = { ...rec, hash: await sha(token), gen: rec.gen + 1 };
       await env.OAUTH_KV.put(botKey(id), JSON.stringify(next));
@@ -330,10 +355,13 @@ export function botOps(env: Env, email: string) {
     async rotateSecret(
       room: string,
       id: string,
+      proof?: string,
     ): Promise<InstalledBot | BotFail> {
       const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
       const rec = seat ? await getBot(env, id) : null;
       if (!seat || !rec) return { error: "bot not found", status: 404 };
+      const no = await mayChange(id, rec, proof);
+      if (no) return no;
       const secret = newToken();
       const sealed = await seal(env, secret);
       const next = {
@@ -395,17 +423,20 @@ export function botOps(env: Env, email: string) {
         bot: out(room, seat, rec, id),
       };
     },
-    /** The bot's one picture (png, jpeg or webp, up to 256 KB), or `null` to clear it. Any member of a room where the
-     *  bot is seated may change it, and the change shows in every room of the bot. Same checks as a webhook's picture
+    /** The bot's one picture (png, jpeg or webp, up to 256 KB), or `null` to clear it. With one seat any member of
+     *  its room may change it; with more, `mayChange`. The change shows in every room of the bot. Same checks as a webhook's picture
      *  (src/hooks.ts); only the version is kept, in the bot's key. */
     async setAvatar(
       room: string,
       id: string,
       img: { type: string; body: ArrayBuffer } | null,
+      proof?: string,
     ): Promise<Bot | BotFail> {
       const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
       const rec = seat ? await getBot(env, id) : null;
       if (!seat || !rec) return { error: "bot not found", status: 404 };
+      const no = await mayChange(id, rec, proof);
+      if (no) return no;
       const next = { ...rec };
       if (img) {
         const bad = avatarProblem(img);
