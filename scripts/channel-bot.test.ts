@@ -608,3 +608,69 @@ test("a deleted line cannot be answered", async () => {
     404,
   );
 });
+
+test("from_room: a member of a room where the bot has a seat adds it to another room, with no token", async () => {
+  const f = fixture();
+  const b = await install(f);
+  f.d1.exec(
+    `INSERT INTO members (book_id, email) VALUES ('${room}', '${person}')`,
+  );
+  const r = await f.ops.install(other, {
+    name: "Slack",
+    bot_id: b.id,
+    from_room: room,
+  });
+  expect(r).toMatchObject({ id: b.id });
+  expect("token" in r && r.token).toBeFalsy();
+  expect(seats(f).map((s) => s.book_id)).toEqual([room, other]);
+  // already there: 409
+  expect(
+    await f.ops.install(other, {
+      name: "Slack",
+      bot_id: b.id,
+      from_room: room,
+    }),
+  ).toMatchObject({ status: 409 });
+});
+
+test("from_room: not a member, a room without the bot's seat, a DM or a bad id are the same 404 as a wrong token", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const add = (from_room: string) =>
+    f.ops.install(other, { name: "x", bot_id: b.id, from_room });
+  expect(await add(room)).toMatchObject({ status: 404 }); // not a member of `room`
+  f.d1.exec(
+    `INSERT INTO members (book_id, email) VALUES ('${room}', '${person}'), ('zzzzzz', '${person}')`,
+  );
+  expect(await add("zzzzzz")).toMatchObject({ status: 404 }); // member, but no seat there
+  expect(await add("zzzzzz")).toEqual(
+    await f.ops.install(other, { name: "x", bot_id: b.id, token: "wrong" }),
+  );
+  expect(await add("dm0123456789abcdef0123")).toMatchObject({ status: 404 });
+  expect(await add("../x")).toMatchObject({ status: 404 });
+  expect(seats(f)).toHaveLength(1);
+  // an uninstalled seat in `room` proves nothing
+  await f.ops.uninstall(room, b.id);
+  expect(await add(room)).toMatchObject({ status: 404 });
+});
+
+test("install race: an uninstall of the last seat between the proof and the seat leaves no seat and answers 404", async () => {
+  const f = fixture();
+  const b = await install(f);
+  f.d1.exec(
+    `INSERT INTO members (book_id, email) VALUES ('${room}', '${person}')`,
+  );
+  const realGet = f.env.OAUTH_KV.get;
+  let n = 0;
+  // The record is read for the proof, then gone when it is read again after the seat was made.
+  f.env.OAUTH_KV.get = async (k: string) => (++n > 1 ? null : realGet(k));
+  const r = await f.ops.install(other, {
+    name: "Slack",
+    bot_id: b.id,
+    from_room: room,
+  });
+  expect(r).toMatchObject({ status: 404 });
+  expect(seats(f).filter((s) => s.book_id === other && !s.removed_at)).toEqual(
+    [],
+  );
+});

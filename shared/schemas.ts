@@ -1690,12 +1690,14 @@ export const Bot = z.object({
 export type Bot = z.infer<typeof Bot>;
 export const BotsResult = z.object({ bots: z.array(Bot) });
 export type BotsResult = z.infer<typeof BotsResult>;
-/** A new bot (`url` and `name`), or one more room for a bot you hold (`bot_id` and its `token`). */
+/** A new bot (`url` and `name`), or one more room for a bot you hold: `bot_id` and its `token`, or `bot_id` and
+ *  `from_room`, a room where you are a member and the bot has a seat. */
 export const InstallBotBody = z.object({
   name: z.string(),
   url: z.optional(z.string()),
   bot_id: z.optional(z.string()),
   token: z.optional(z.string()),
+  from_room: z.optional(z.string()),
 });
 export type InstallBotBody = z.infer<typeof InstallBotBody>;
 /** What install and a rotation return. `token` and `signing_secret` come once: with a new bot, a token rotation (`token`)
