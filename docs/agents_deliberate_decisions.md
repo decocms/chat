@@ -6010,3 +6010,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Tests check new snapshots, acks and receipts, answers, origins, room and account changes, incomplete snapshots and scroll behavior. This does not prove a crash cause.
 - Undo: Revert the viewport cache and its tests.
 - Status: open
+
+### 2026-12-10 · ops/send-evidence · Confirm messages after a thread switch
+
+- Agent: GPT-6.2-sol
+- Context: A room-scope transport fixture reproduced an acknowledged send whose canonical echo reaches the open room after its composer unmounts. The outbox stays in "sending". The confirmation deadline can classify the successful send as unconfirmed. We do not know the share of production send trouble from this path.
+- Decision: When the room is live, settle outboxes in its other threads by exact client ID and own non-agent author. Do not attach a request port, change membership, settle polls, retry, or match by text in inactive entries. The selected thread keeps its existing reconciliation and retry behavior.
+- Other options: Keep request ports attached to old composers (would let stale composers dispatch); wait until the original thread is reopened (false failure and inflated confirmation latency meanwhile).
+- Risk: Low. The observer reads only the room data already present, and only outboxes in memory for the same room and account. Unit tests cover live deltas, wrong identity, missing ID, duplicate echoes, and echoed-before-answer behavior.
+- Undo: Revert the passive observer and its tests.
+- Status: open

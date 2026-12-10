@@ -121,6 +121,8 @@ export interface ComposerEntry {
     upload: ComposerUpload,
     live?: boolean,
   ): void;
+  /** Settles exact canonical echoes without attaching a request port or retrying. */
+  observeEcho(room: Room): void;
   edit(text: string): void;
   /** Adds an app's quote (the same text once), up to MAX_COMPOSER_QUOTES. */
   quote(quote: ComposerQuote): void;
@@ -389,17 +391,16 @@ export function createComposerDrafts(
     }
     /** The room's copy of an unsent message: by its client_id at once (also before the room's answer); by its
      *  content only after an ok answer, for a message without an id (an older server). */
-    function echoOf(item: OutboxItem) {
-      if (!room) return undefined;
-      const me = room.me;
-      const byId = room.messages.find(
+    function echoOf(item: OutboxItem, snapshot: Room, legacy: boolean) {
+      const me = snapshot.me;
+      const byId = snapshot.messages.find(
         (message) =>
           message.client_id === item.clientId &&
           message.author === me &&
           message.kind !== "agent",
       );
-      if (byId || !sends.get(item.clientId)?.ack) return byId;
-      return matchingMessage(room, item.thread, {
+      if (byId || !legacy || !sends.get(item.clientId)?.ack) return byId;
+      return matchingMessage(snapshot, item.thread, {
         text: item.text,
         fileIds: item.files.map((file) => file.id),
         replyId: item.replyId,
@@ -407,8 +408,11 @@ export function createComposerDrafts(
         revision: 0,
       });
     }
-    function settleMessage() {
-      const echoed = get(outbox).filter((item) => echoOf(item));
+    function settleMessage(snapshot = room, legacy = true) {
+      if (!snapshot) return;
+      const echoed = get(outbox).filter((item) =>
+        echoOf(item, snapshot, legacy),
+      );
       if (!echoed.length) return;
       const ids = new Set(echoed.map((item) => item.clientId));
       for (const id of ids) {
@@ -646,6 +650,20 @@ export function createComposerDrafts(
             patch(item.clientId, { retried: true });
             void deliver(item.clientId);
           }
+      },
+      observeEcho(snapshot: Room) {
+        if (
+          !alive ||
+          !active ||
+          !storageAvailable ||
+          snapshot.id !== scope.roomId ||
+          snapshot.me !== scope.account ||
+          !snapshot.members.includes(scope.account)
+        )
+          return;
+        // Leaving a thread drops its command port, not its pending sends. Match only by client_id here:
+        // an offscreen draft must never claim a different send of the same text.
+        settleMessage(snapshot, false);
       },
       edit(text: string) {
         if (!storageAvailable || !alive || !active) return;
@@ -1134,6 +1152,17 @@ export function createComposerDrafts(
       );
       lastSending = { at, map };
       return map;
+    },
+    /** Observe echoes already in the live room snapshot, including threads without a mounted composer. */
+    observeRoomEchoes(room: Room, selected: string) {
+      for (const entry of entries.values())
+        if (
+          entry.scope.roomId === room.id &&
+          entry.scope.account === room.me &&
+          entry.scope.thread !== selected &&
+          get(entry.outbox).length
+        )
+          entry.observeEcho(room);
     },
     entry(scope: ComposerScope) {
       const id = key(scope);
