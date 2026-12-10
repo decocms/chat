@@ -805,8 +805,8 @@ const EN: Readonly<Record<string, string>> = {
     "This bot receives what is addressed to it in this room (public messages only).",
   "Nome do bot": "Bot name",
   "URL do bot": "Bot URL",
-  "https, porta 443. Recebe os eventos assinados.":
-    "https, port 443. It receives the signed events.",
+  "https, porta 443. Recebe os eventos assinados. Use {bot_id} no caminho ou na query para pôr o id do bot na URL (ex.: https://exemplo.com/events/{bot_id}).":
+    "https, port 443. It receives the signed events. Use {bot_id} in the path or the query to put the bot's id in the URL (for example https://example.com/events/{bot_id}).",
   "Dê um nome ao bot.": "Give the bot a name.",
   "Use uma URL https (porta 443), como https://exemplo.com/deco.":
     "Use an https URL (port 443), like https://example.com/deco.",

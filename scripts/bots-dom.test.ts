@@ -175,6 +175,10 @@ test("Adicionar bot validates name and URL (https, port 443) before any request"
   expect(calls).toEqual(["GET"]);
   expect(botUrlProblem("https://a.test:443/x")).toBe(false);
   expect(botUrlProblem("https://a.test/x")).toBe(false);
+  expect(botUrlProblem("https://a.test/events/{bot_id}")).toBe(false);
+  expect(botUrlProblem("https://a.test/e?b={bot_id}&c={bot_id}")).toBe(false);
+  expect(botUrlProblem("https://{bot_id}.a.test/x")).toBe(true);
+  expect(botUrlProblem("https://a.test:{bot_id}/x")).toBe(true);
 });
 
 test("a new bot shows its token and signing secret once, with copy buttons, and then they are gone", async () => {

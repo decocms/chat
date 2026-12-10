@@ -9,7 +9,12 @@
 // vault key (it must come back to sign), who made it and when. KV is eventually consistent (about 60 s), so the strong
 // cut is in D1: every call checks that the bot still has a live seat in the room asked for (a removed seat = no access,
 // at once). Uninstall = the seat is removed; the key goes when the bot's last seat does.
-import { channelBotEmail, CHANNEL_KIND } from "../shared/channelBot";
+import {
+  botIdInAuthority,
+  channelBotEmail,
+  CHANNEL_KIND,
+  fillBotId,
+} from "../shared/channelBot";
 import { isDmId } from "../shared/dm";
 import * as z from "zod/mini";
 import type { Context } from "hono";
@@ -181,10 +186,17 @@ export function botOps(env: Env, email: string) {
         id = body.bot_id;
         rec = known;
       } else {
-        const checked = checkBotUrl(body.url ?? "");
+        const raw = body.url ?? "";
+        if (botIdInAuthority(raw))
+          return {
+            error: "url: {bot_id} only in the path or the query, not the host",
+            status: 400,
+          };
+        id = randomHex(8);
+        // The id is known only now: fill it in, then check the URL that will be stored and called.
+        const checked = checkBotUrl(fillBotId(raw, id));
         if ("error" in checked)
           return { error: `url: ${checked.error}`, status: 400 };
-        id = randomHex(8);
         token = newToken();
         secret = newToken();
         const sealed = await seal(env, secret);
@@ -494,7 +506,9 @@ export async function botPostRoute(c: Context<Ctx>) {
  *  room): only if the bot has a live seat in that room, so it is not an open read. */
 export async function botAvatar(env: Env, room: string, id: string) {
   if (!BOT_ID.test(id)) return null;
-  const seat = await env.DB.prepare(`SELECT 1 AS x ${LIVE} AND ra.book_id = ? AND ra.email = ?`)
+  const seat = await env.DB.prepare(
+    `SELECT 1 AS x ${LIVE} AND ra.book_id = ? AND ra.email = ?`,
+  )
     .bind(room, channelBotEmail(id))
     .first();
   return seat ? env.FILES.get(avatarKey(id)) : null;

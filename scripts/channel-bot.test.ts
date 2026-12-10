@@ -121,6 +121,58 @@ test("uninstall removes the seat; the key stays while another room has the bot a
   });
 });
 
+test("{bot_id} in the URL: filled with the new id in the path and the query (every copy), final URL stored and returned; none keeps the URL; not in the host; SSRF check on the final URL", async () => {
+  const f = fixture();
+  const url = (r: unknown) => (r as { url: string }).url;
+  const plain = (await f.ops.install(room, {
+    name: "a",
+    url: "https://hooks.example.com/events/x",
+  })) as { id: string; url: string };
+  expect(plain.url).toBe("https://hooks.example.com/events/x");
+  const path = (await f.ops.install(room, {
+    name: "b",
+    url: "https://hooks.example.com/events/{bot_id}",
+  })) as { id: string; url: string };
+  expect(path.url).toBe(`https://hooks.example.com/events/${path.id}`);
+  const twice = (await f.ops.install(room, {
+    name: "c",
+    url: "https://hooks.example.com/{bot_id}?b={bot_id}&x={BOT_ID}",
+  })) as { id: string; url: string };
+  expect(twice.url).toBe(
+    `https://hooks.example.com/${twice.id}?b=${twice.id}&x={BOT_ID}`,
+  );
+  expect(url(await f.ops.list(room).then((l) => l.bots[2]))).toBe(twice.url);
+  expect(JSON.parse(f.kv.get(botKey(path.id))!).url).toBe(path.url);
+  const n = seats(f).length;
+  for (const bad of [
+    "https://{bot_id}.hooks.example.com/",
+    "https://hooks.example.com:{bot_id}/",
+    "https://hooks.example.com{bot_id}/",
+    "https://x@{bot_id}.example.com/",
+    "{bot_id}://hooks.example.com/",
+    "https://{bot_id}",
+    "https://{bot_id}\\.example.com/",
+  ])
+    expect(
+      await f.ops.install(room, { name: "d", url: bad }),
+      bad,
+    ).toMatchObject({ status: 400, error: expect.stringContaining("host") });
+  // The final URL is checked: the id can't make a bad URL good.
+  expect(
+    await f.ops.install(room, {
+      name: "d",
+      url: "http://hooks.example.com/{bot_id}",
+    }),
+  ).toMatchObject({ status: 400 });
+  expect(
+    await f.ops.install(room, {
+      name: "d",
+      url: `https://hooks.example.com/${"{bot_id}".repeat(200)}`,
+    }),
+  ).toMatchObject({ status: 400, error: expect.stringContaining("longa") });
+  expect(seats(f).length).toBe(n);
+});
+
 test("a DM cannot have a bot", async () => {
   const f = fixture();
   expect(

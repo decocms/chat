@@ -13,3 +13,21 @@ export const channelBotEmail = (botId: string) =>
 /** The id inside such an email, or null (any other email, a person's or a webhook's). */
 export const channelBotId = (email: string) =>
   /^bot-([0-9a-f]{16})@channel\.invalid$/.exec(email)?.[1] ?? null;
+
+/** The token that an install URL can hold for the bot's id, which exists only after the install: the server replaces
+ *  each exact, case-sensitive copy of it. Allowed in the path and the query, never in the scheme, host or port. */
+export const BOT_ID_TOKEN = "{bot_id}";
+/** True when the token is where the host could be composed from the id (before the path, the query or the fragment). */
+export const botIdInAuthority = (raw: string): boolean => {
+  const url = raw.trim();
+  const i = url.indexOf("://");
+  if (i < 0) return url.includes(BOT_ID_TOKEN);
+  const rest = url.slice(i + 3);
+  return (
+    url.slice(0, i).includes(BOT_ID_TOKEN) ||
+    rest.slice(0, rest.search(/[/?#\\]|$/)).includes(BOT_ID_TOKEN)
+  );
+};
+/** The URL with the id in place of every token. */
+export const fillBotId = (raw: string, botId: string) =>
+  raw.trim().replaceAll(BOT_ID_TOKEN, botId);

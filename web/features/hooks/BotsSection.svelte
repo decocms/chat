@@ -326,7 +326,9 @@
         <Field
           id="bot-url"
           label={t("URL do bot")}
-          hint={t("https, porta 443. Recebe os eventos assinados.")}
+          hint={t(
+            "https, porta 443. Recebe os eventos assinados. Use {bot_id} no caminho ou na query para pôr o id do bot na URL (ex.: https://exemplo.com/events/{bot_id}).",
+          )}
           error={formError}
         >
           {#snippet children(props)}
