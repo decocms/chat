@@ -823,7 +823,6 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu pra remover o bot. Tente de novo.":
     "Couldn't remove the bot. Try again.",
   "Não deu pra carregar os bots.": "Couldn't load the bots.",
-  "Não consegui copiar.": "Couldn't copy.",
   "usado {when}": "used {when}",
   "nunca usado": "never used",
   Girar: "Rotate",
