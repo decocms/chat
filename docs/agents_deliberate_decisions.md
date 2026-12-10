@@ -6080,3 +6080,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Additive columns and one optional wire field; a killed thread can always be restored.
 - Undo: Revert the branch. Rows with `killed` set then show again as normal threads.
 - Status: open
+
+### 2026-12-10 · feat/agent-drop-tracking · Server events for why agents stop
+
+- Agent: Claude Opus 5.5
+- Context: The product owner asked for tracking that explains why the agents in the rooms stop during the day. `room_agents.off_reason` keeps only the last reason, and a new turn on clears it, so the history is lost.
+- Decision: Three server-side `track()` events, no CLI change: `agent_off` (each switch that `settleSwitches` turns off, with the reason, who ran the settle, the session's state and end reason, the stage ages and the batch size), `agent_session_end` (each hub report that ends or downs agents: the agent ids, the cause, how many sessions the hub sent) and `runner_agent` (the runner's `opening`, `failed` and `closing` reports). `track()` no longer imports `src/index.ts`, so the modules that type-check without the Worker's `Env` can call it.
+- Other options: A new table for the agent history (a schema change for the same data); also send from the CLI why a `listen` or a Claude exited (needs a release of the CLI; a later step if these events do not explain the drops); track every runner report (one row each pass, most of them `running`).
+- Risk: Low. Only rows in `events` (pruned after 91 days). A hub socket that closes writes one row for each machine with live agents, so each deploy adds about one row for each connected machine.
+- Undo: Revert the commit.
+- Status: open

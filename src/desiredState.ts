@@ -28,6 +28,7 @@ import { cliTooOld } from "./minCli";
 import { LIVE_SEAT } from "./liveSeat";
 import { parseUsage, type SubscriptionUsage } from "../shared/subscriptionUsage";
 import { BOOT_HOLD } from "../shared/agentStage";
+import { track } from "./track";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
 type Stmt = {
@@ -199,9 +200,24 @@ export function parseReport(raw: unknown): RunnerReport | null {
   return usage ? { v, agents, usage } : { v, agents };
 }
 
+/** The runner's reports that say what it did to an agent's terminal, each one a `runner_agent` event (src/track.ts):
+ *  opening (it opened a Claude: the agent was not running there, so a second one for the same launch is a reopen after
+ *  its Claude exited), failed (it could not open it, with the error), closing (it closed it to open the new launch). */
+const TRACKED: ReadonlySet<RunnerAgentReport["state"]> = new Set(["opening", "failed", "closing"]);
+
 /** Apply a runner's report: its version on the machine, the runner's ack of each desired agent it has (runner_at), and
  *  the start of its process (started_at) for the agent's current epoch only. Returns whether a stage changed. */
 export async function applyRunnerReport(db: DesiredDb, email: string, machine: string, report: RunnerReport, now = Date.now()): Promise<boolean> {
+  await Promise.all(
+    report.agents
+      .filter((a) => TRACKED.has(a.state))
+      .map((a) =>
+        track({ DB: db }, "runner_agent", {
+          user: email,
+          dims: { machine, runner_v: report.v, agent: a.agent_id, epoch: a.epoch, state: a.state, terminal: a.terminal, error: a.error },
+        }),
+      ),
+  );
   const writes: Stmt[] = [
     // The usage only when sent: a report without it keeps the last one (the app shows its age).
     report.usage

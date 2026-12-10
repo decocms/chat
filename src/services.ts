@@ -606,6 +606,7 @@ export function services(
       settle: async (book, downSince) => {
         const n = await settleSwitches(env.DB, { email, book }, Date.now(), {
           downSince,
+          via: "app",
         });
         // The machines' runners get their desired list again (the Person DO pushes it on this poke), and the apps read again.
         if (n) ctx.waitUntil(poke(env, [email], { t: "agents", book }));

@@ -2,7 +2,8 @@ import { record } from "../shared/validation";
 // First-party analytics: the Worker is the collector, events are D1 rows
 // (same pattern as holocard). track() never breaks a request: errors are logged.
 // Every new surface ships with at least one track() call.
-import type { Env } from "./index";
+// No import of ./index: the switches and the hub's reports (src/switchSettle.ts, src/agentPresence.ts) import this, and
+// their tests type-check without the Worker's Env.
 
 type Dims = Record<string, string | number | boolean | undefined>;
 
@@ -30,7 +31,11 @@ export function fitDims(dims: Record<string, unknown>, max = 512) {
   return s;
 }
 
-export async function track(env: Pick<Env, "DB">, name: string, opts: TrackOpts = {}): Promise<void> {
+/** The part of D1 that track() uses. Code that holds a narrower D1 type (its tests run without the Workers types, e.g.
+ *  src/switchSettle.ts) passes that one. */
+export type TrackDb = { prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown> } } };
+
+export async function track(env: { DB: TrackDb }, name: string, opts: TrackOpts = {}): Promise<void> {
   try {
     const dims = opts.dims ? Object.fromEntries(Object.entries(opts.dims).filter(([, v]) => v !== undefined)) : null;
     await env.DB.prepare(`INSERT INTO events (name, path, visitor, country, user, dims, ts) VALUES (?, ?, ?, ?, ?, ?, ?)`)
@@ -50,7 +55,7 @@ export async function track(env: Pick<Env, "DB">, name: string, opts: TrackOpts 
 }
 
 /** Cookieless daily visitor id: hash of secret + UTC day + ip + ua. Rotates daily, never follows a person across days. */
-export async function visitorHash(env: Pick<Env, "SESSION_SECRET">, request: Request): Promise<string> {
+export async function visitorHash(env: { SESSION_SECRET: string }, request: Request): Promise<string> {
   const ip = request.headers.get("cf-connecting-ip") ?? "";
   const ua = request.headers.get("user-agent") ?? "";
   const day = new Date().toISOString().slice(0, 10);
@@ -63,7 +68,7 @@ const ipRange = (ip: string) =>
   !ip ? undefined : ip.includes(":") ? `${ip.split(":").slice(0, 3).join(":")}::/48` : `${ip.split(".").slice(0, 3).join(".")}.0/24`;
 
 /** Request-level context for a page view: visitor, country and the dims the traffic screen slices by. */
-export async function requestContext(env: Pick<Env, "SESSION_SECRET">, request: Request, response?: Response): Promise<TrackOpts> {
+export async function requestContext(env: { SESSION_SECRET: string }, request: Request, response?: Response): Promise<TrackOpts> {
   const raw:unknown=Reflect.get(request,"cf");
   const cf=record(raw)?raw:{};
   const asn=cf.asn;

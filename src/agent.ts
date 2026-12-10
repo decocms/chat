@@ -2348,7 +2348,12 @@ async function call(
         };
       // First the machine's switches whose agent does not listen past its time limit go off (src/switchSettle.ts).
       if (
-        await settleSwitches(db, { email: me.email, machine: mid }).catch(
+        await settleSwitches(
+          db,
+          { email: me.email, machine: mid },
+          Date.now(),
+          { via: "checkin" },
+        ).catch(
           (e) => (console.error("settle", String(e)), 0),
         )
       )
