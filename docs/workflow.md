@@ -241,11 +241,19 @@ keep the exact bytes, so `shared/legacyProduct.ts` builds those values without s
 
 `scripts/legacy-product.test.ts` pins each value to its old bytes. `bun run check:legacy-names` (part of `bun run check`) fails when the old name (in any case) is in a tracked or new file, or in its path. There is no allowlist.
 
+## Retention of `events`
+
+The cron deletes the rows of D1 `events` that are older than 91 days (`EVENTS_KEEP_DAYS`, `src/eventRetention.ts`). It deletes 2000 rows in each batch and 25 batches at most in each run.
+
+- 91 days covers the longest window that reads `events`: the admin traffic and the last use of agents read 90 days.
+- Some readers need all time. The cron folds their rows into `event_totals` in the same transaction: logins by method, the cost events by model, the last `digest_mail`, the last `agent_connected` and the last event of each person.
+- If you add a reader of `events` with a window longer than 90 days, or for all time, change `src/eventRetention.ts` first.
+
 ## Deprecated routes
 
 The room socket `/ws/:id` and `/ws-me` are deprecated (docs/content-rpc.md, "The old routes"). Each open sends one `legacy_use` event to D1 `events` (at most one for each kind, person, dims and UTC day, `src/legacy.ts`). `shared/legacy.ts` lists the kinds.
 
-1. Run `bun scripts/legacy-report.ts --weeks 8`. It needs a wrangler login or `CLOUDFLARE_API_TOKEN` (D1 read).
+1. Run `bun scripts/legacy-report.ts --weeks 8` (13 weeks at most: `events` keeps 91 days). It needs a wrangler login or `CLOUDFLARE_API_TOKEN` (D1 read).
 2. Read the people for each week, kind and client. The last line names the kinds that nobody used in the window.
 3. If a route has no people for some weeks, ask a human before you remove it.
 

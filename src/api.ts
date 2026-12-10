@@ -198,6 +198,7 @@ import {
   type SendRecord,
 } from "../shared/schemas";
 import type { RoomStateEvent } from "../shared/events";
+import { LOGINS_SQL } from "./eventTotals";
 import { LIVE_SEAT } from "./liveSeat";
 
 export type Bind = string | number | null;
@@ -1198,7 +1199,7 @@ export const accountApi = api
   .get("/api/me/logins", async (c) => {
     const svc = c.get("svc");
     const rows = await svc.sqlAll(
-      `SELECT COALESCE(json_extract(dims, '$.method'), 'email') AS method, MAX(ts) AS last, COUNT(*) AS n FROM events WHERE user = ? AND name = 'login' GROUP BY 1`,
+      LOGINS_SQL,
       c.get("email"),
     );
     return c.json(

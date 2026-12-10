@@ -5847,6 +5847,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: make each one an Inbox card (`HomeInboxCard`) that opens in the workspace on the right (the workspace opens a room that you are in, and you are not in it yet); take them out of the user center.
 - Risk: low. Only the home Inbox shows more rows.
 - Undo: Revert the commit.
+### 2026-12-10 · feat/events-retention · Delete `events` rows older than 91 days
+
+- Agent: claude-opus-5-5
+- Context: The D1 `events` table had no retention. Gimenes asked for retention (task 9a8fa485), in its own pull request: max(90 days, the longest window that reads `events`), small batches from the cron, and all-time readers kept with a small rollup or reported.
+- Decision:
+  - 91 days (`EVENTS_KEEP_DAYS`). The longest windows are 90 days (admin traffic in `src/analytics.ts`, the last agent use in `src/connect.ts`); 1 day more is margin. `scripts/legacy-report.ts --weeks` is now 13 at most (it was 52).
+  - All-time readers fold into a new table `event_totals` (name, person, key: count, cost, first, last) in the same D1 batch as the delete: `/api/me/logins` (by method), `aiSpend`'s totals (cost events by model, all people together), the last `digest_mail` (else the catch-up e-mail can send old waits again), and the admin's `last_seen` and `agent_at`.
+  - Each run deletes 25 batches of 2000 rows at most (50,000 rows, twice a day). A batch is the 2000 lowest ids among the rows older than the cutoff. Its two edge ids are read before the transaction, so each statement reads only that id range (a test checks the query plan). The old `ai_run` rows also go.
+  - A row whose `dims` is not valid JSON is deleted without a fold (it would stop the batch).
+- Other options: no retention for some event names; a rollup of every event per day (more rows, no reader needs it).
+- Risk: medium (it deletes production rows; the deleted rows do not come back).
+- Undo: Revert the commit. Rows that a run deleted are gone; only their folded totals stay in `event_totals`.
 - Status: open
 
 ### 2026-12-10 · feat/more-file-types · Work formats keep their type; video plays inline
