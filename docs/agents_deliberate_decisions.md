@@ -6090,3 +6090,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: Low. Only rows in `events` (pruned after 91 days). A hub socket that closes writes one row for each machine with live agents, so each deploy adds about one row for each connected machine.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-10 · fix/mention-search-substring · Ranked substring search in the @ list
+
+- Agent: Claude Opus 5.5
+- Context: The @ list matched only the start of a handle, a name or an email, and the label. A piece of a surname that is only in the handle found no one. The request gave the tiers (exact handle, handle start, name start, word start, anywhere) and asked to keep your own agents above other people's agents.
+- Decision: A new `mentionRank` in `web/features/composer/model.ts`, next to `mentionPicks`. The search helpers of Cmd+K, contacts and room search only test "contains every word" and do not rank, so no one of them can do this. The email counts only before the @ (so a company domain does not match all of its people). A handle also matches without `.`, `_` and `-` (`@anaclaude` finds `@ana-claude`). The label stays searchable (`@todos` finds `@room`). Another person's agent never ranks above the worst of your own agents that match.
+- Other options: Move the matcher to `shared/` (the native clients do not run TypeScript, so no reuse); keep strict groups (people, your agents, other agents) above the match tier (a better match could show below a worse one).
+- Risk: low. Only the order and the set of rows of the @ list change. Unit tests in `scripts/composer.test.ts` cover the tiers, accents, agents and your agents first.
+- Undo: Revert `mentionRank` and `ranked` and use the old `matches` filter.
+- Status: open

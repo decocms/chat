@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--mention-search] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2780,6 +2780,7 @@ try {
   if (flag("livepin")) await livePinScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
+  if (flag("mention-search")) await mentionSearchScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
@@ -6720,6 +6721,66 @@ async function enterScreens(
     throw new Error("enter: Enter on a computer did not send");
   await desk.screenshot({ path: join(out, "enter-sent-1440.png") });
   shots.push("enter-sent-1440.png");
+  await desk.close();
+}
+
+/** --mention-search: the @ list finds a piece of a handle, name or email, accents and case ignored, best match first.
+ *  A test room with four test members (one whose name is only "Lucas" and whose handle is `lucasferreira`). At
+ *  1440 px it types `@ferr` (a piece of the handle only), `@luc` (a handle start, a name word, a piece of a handle)
+ *  and `@joao` (the name is "João Teste") and saves the list each time. The run fails if a list does not have the
+ *  expected row first. */
+async function mentionSearchScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const people = [
+    ["m.silva", "Marlúcio", "marlucio"],
+    ["ana.lucia", "Ana Lúcia", "analucia"],
+    ["joao", "João Teste", "joaoteste"],
+    ["lucas", "Lucas", "lucasferreira"],
+  ] as const;
+  const made = await fetch(`${base}/api/books`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({ title: "Sala de menções" }),
+  });
+  if (!made.ok) throw new Error(`create room: ${made.status}`);
+  const { id } = (await made.json()) as { id: string };
+  for (const [local, person, handle] of people) {
+    const email = `${local}@${domain}`;
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO users (email, name, handle) VALUES ('${email}', '${person}', '${handle}') ON CONFLICT(email) DO UPDATE SET name = excluded.name, handle = excluded.handle`}`.quiet();
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO members (book_id, email) VALUES ('${id}', '${email}')`}`.quiet();
+  }
+  const desk = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  const editor = desk.locator("[contenteditable], textarea").last();
+  for (const [typed, first, file] of [
+    ["@ferr", "@lucasferreira", "mention-search-handle-piece-1440.png"],
+    ["@luc", "@lucasferreira", "mention-search-ranked-1440.png"],
+    ["@joao", "João Teste", "mention-search-accent-1440.png"],
+  ] as const) {
+    await editor.fill("");
+    await editor.click();
+    await desk.keyboard.type(typed);
+    const rows = desk.locator('[role="listbox"]:visible [role="option"]');
+    await rows.first().waitFor();
+    const top = await rows.first().innerText();
+    if (!top.includes(first))
+      throw new Error(
+        `mention-search: ${typed} lists ${JSON.stringify(await rows.allInnerTexts())}, not ${first} first`,
+      );
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, file) });
+    shots.push(file);
+  }
+  await editor.fill("");
   await desk.close();
 }
 
