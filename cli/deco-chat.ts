@@ -112,9 +112,16 @@ import {
   type SubscriptionUsage,
 } from "../shared/subscriptionUsage";
 import { localAccounts } from "./usageAccount";
+import {
+  HC_ERROR_MAX,
+  hcErrorText,
+  isNoHolder,
+  parseHcError,
+  shouldRestartHc,
+} from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.115" */
-const VERSION = "1.10.115";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.116" */
+const VERSION = "1.10.116";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -2348,13 +2355,17 @@ async function openAgent(
     );
     return true;
   } catch (err) {
+    // Parse the whole stderr: a long JSON error cut at HC_ERROR_MAX does not parse.
+    const e = parseHcError(hcErrorText(err, Infinity));
+    const text = hcErrorText(err);
     lastError.set(
       d.agent_id,
-      String(
-        (err as { stderr?: Buffer }).stderr ?? (err as Error).message ?? err,
-      )
-        .split("\n")[0]
-        .slice(0, 160),
+      e
+        ? `${e.kind}: ${e.message}${e.hint ? ` (${e.hint})` : ""}`.slice(
+            0,
+            HC_ERROR_MAX,
+          )
+        : text,
     );
     log(
       "error",
@@ -2362,10 +2373,45 @@ async function openAgent(
       `${agentLabel(d.name)} (${d.title}): could not open a ${kindName(d.kind)}: ${lastError.get(d.agent_id)}`,
       { room: d.room_id, agent: short(d.agent_id, 10) },
     );
+    if (isNoHolder(e)) restartHcCore();
     return false;
   }
 }
 const lastError = new Map<string, string>();
+/** When the runner last restarted herdr-core because it had no holder (cli/hcHolder.ts). 0: never. */
+let hcRestartedAt = 0;
+/** `hc server restart` (its programs keep running), at most once in HC_RESTART_BACKOFF_MS. The next reconcile pass
+ *  opens the agent. */
+function restartHcCore(): void {
+  const now = Date.now();
+  if (!shouldRestartHc(hcRestartedAt, now)) return;
+  hcRestartedAt = now;
+  const bin = process.env.DECO_CHAT_HC || "hc";
+  log(
+    "info",
+    "reconcile",
+    "herdr-core has no holder (after an app update?): restarting it (hc server restart); the agents keep running",
+    { hc: tilde(bin) },
+  );
+  const env = { ...process.env };
+  for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"])
+    delete env[k];
+  try {
+    execFileSync(bin, ["server", "restart"], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env,
+      timeout: 60_000,
+      windowsHide: true,
+    });
+    log("info", "reconcile", "herdr-core restarted: the next pass opens the agents");
+  } catch (err) {
+    log(
+      "error",
+      "reconcile",
+      `could not restart herdr-core: ${hcErrorText(err)}`,
+    );
+  }
+}
 // ---- The Herdr desktop app (cli/appSpace.ts): each terminal of the runner shows in its room's space there ----
 /** The app's spaces on this machine when the app is installed and open (`herdr-app ls` answers), else null: no app
  *  (Linux, BugMachine), or its window is closed. Then the runner does exactly what it did without it. */
