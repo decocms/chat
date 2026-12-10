@@ -21,11 +21,11 @@ export const CHAT_WINDOW = 60,
   /** How many rows a jump to a message draws after it. The window ends there: a jump to an old message drew every
    *  row from it to the newest, and a #m1 link in a room of 1,200 messages drew 1,200 rows (250k DOM nodes). */
   JUMP_AFTER = 20,
-  /** The most rows that pages from the server add to the window: each page is 100 messages. */
+  /** The most unfolded rows in the chat window, also when it moves through cached history. */
   MAX_DRAWN = 300,
   /** How long a jump to a message owns the scroll: long enough for a smooth scroll to land. */
   JUMP_SETTLE_MS = 900;
-export type KeepChat = "stay" | boolean | undefined;
+export type KeepChat = "stay" | "anchor" | boolean | undefined;
 /** Where a window that ends at `end` starts, so it holds `count` rows as the chat draws them: messages that `joins`
  *  folds into the row before them (a run of approvals or of presence lines, chat/model.ts foldMessages) count as that one row, and the
  *  window never starts inside such a run. A run of 22 approvals is one row, not 22: else it filled the window and the
@@ -46,11 +46,17 @@ export function windowStart<M>(
   return start;
 }
 export type ScrollMetrics = { top: number; height: number; client: number };
-export type ScrollCapture = ScrollMetrics & { scope: number };
+export type ScrollAnchor = { id: number; offset: number };
+export type ScrollCapture = ScrollMetrics & {
+  scope: number;
+  anchor?: ScrollAnchor;
+};
 export type ChatSurface = {
   connected(): boolean;
   metrics(): ScrollMetrics;
   top(value: number): void;
+  anchor?(): ScrollAnchor | undefined;
+  offset?(id: number): number | undefined;
   message(id: number): {
     /** Scrolls the message to the middle of the chat: smoothly, or at once (instant, or reduced motion). */
     reveal(instant?: boolean): void;
@@ -147,9 +153,35 @@ export function createChatViewport(options: {
       joins = joiner(room);
     for (let at = index + 1; at <= end; at++)
       if (!joins(all[at - 1], all[at])) count++;
+    const sliding = count > MAX_DRAWN;
+    count = Math.min(count, MAX_DRAWN);
     windowEnd = all[end].id;
     if (end === all.length - 1) jumped = false;
-    options.render("stay");
+    options.render(sliding ? "anchor" : "stay");
+    return true;
+  }
+  /** Prepend cached/server rows, dropping rows at the opposite end once the window is full. */
+  function extendOlder(amount: number) {
+    if (count + amount <= MAX_DRAWN) {
+      count += amount;
+      return false;
+    }
+    const all = visibleMessages();
+    const { start, end } = range(all);
+    if (!room) return false;
+    const joins = joiner(room);
+    const first = windowStart(all, start, amount, joins);
+    let added = 0;
+    for (let at = first; at < start; at++)
+      if (at === first || !joins(all[at - 1], all[at])) added++;
+    const drop = Math.max(0, count + added - MAX_DRAWN);
+    count = Math.min(count + amount, MAX_DRAWN);
+    if (!drop) return false;
+    const nextEnd = windowStart(all, end, drop, joins);
+    if (!nextEnd) return false;
+    windowEnd = all[nextEnd - 1].id;
+    jumped = nextEnd < all.length;
+    pinned = false;
     return true;
   }
   const freezeWindow = () => {
@@ -430,8 +462,7 @@ export function createChatViewport(options: {
     loadOlder() {
       if (!current() || thread.startsWith("pre:") || reads.has(thread)) return;
       if (room && range(visibleMessages()).start > 0) {
-        count += size();
-        options.render(true);
+        options.render(extendOlder(size()) ? "anchor" : true);
         return;
       }
       if (!complete() && (messages().length || failedReads.has(thread))) pull();
@@ -448,11 +479,8 @@ export function createChatViewport(options: {
         search = pending;
       // A search for a message draws nothing while it pages back: once found, the jump draws the window around it.
       if (!search) {
-        count = Math.max(
-          count,
-          Math.min(count + event.messages.length, MAX_DRAWN),
-        );
-        options.render(read?.fill ? false : true);
+        const sliding = extendOlder(event.messages.length);
+        options.render(read?.fill ? false : sliding ? "anchor" : true);
         return;
       }
       if (
@@ -524,10 +552,10 @@ export function createChatViewport(options: {
     detachSurface(expected: ChatSurface) {
       if (surface === expected) detach();
     },
-    capture(): ScrollCapture | null {
-      return current() && surface?.connected()
-        ? { ...surface.metrics(), scope }
-        : null;
+    capture(withAnchor = false): ScrollCapture | null {
+      if (!current() || !surface?.connected()) return null;
+      const anchor = withAnchor ? surface.anchor?.() : undefined;
+      return { ...surface.metrics(), scope, ...(anchor ? { anchor } : {}) };
     },
     afterRender(keep: KeepChat, before: ScrollCapture | null) {
       if (
@@ -542,7 +570,16 @@ export function createChatViewport(options: {
       // A jump in flight owns the position: holding it here would cancel its smooth scroll. A bottom intent measured
       // before the jump waits too: on a cold #m link it sent the reader back to the bottom (Gimenes #4843). A real
       // bottom intent (own send, "latest") ends the jump first (followLatest).
-      if (keep === "stay") {
+      if (keep === "anchor") {
+        const offset = before.anchor
+          ? ownedSurface.offset?.(before.anchor.id)
+          : undefined;
+        if (offset !== undefined && before.anchor)
+          ownedSurface.top(
+            ownedSurface.metrics().top + offset - before.anchor.offset,
+          );
+        else ownedSurface.top(before.top);
+      } else if (keep === "stay") {
         if (!jump) ownedSurface.top(before.top);
       } else if (keep)
         ownedSurface.top(
