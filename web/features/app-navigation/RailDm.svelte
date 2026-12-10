@@ -32,9 +32,10 @@
     /** Opens the DM's menu (a right-click, a long press, Shift+F10). */
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
   } = $props();
+  const name = $derived(entry.self ? homeText(lang, "you") : entry.name);
   const label = $derived(
     homeText(lang, "dmUnread", {
-      name: entry.self ? homeText(lang, "you") : entry.name,
+      name,
       n: count,
     }),
   );
@@ -90,7 +91,7 @@
           >
           {#if named}<span
               data-rail-name
-              class="min-w-0 truncate text-sm font-semibold">{entry.name}</span
+              class="min-w-0 truncate text-sm font-semibold">{name}</span
             >{/if}
         </a>
       {/snippet}
