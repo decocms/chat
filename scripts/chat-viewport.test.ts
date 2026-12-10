@@ -194,6 +194,90 @@ test("window grows sixty locally then requests actual older boundary, preserving
   expect(h.commands).toEqual([{ t: "older", thread: "main", before: 1 }]);
   h.view.dispose();
 });
+test("repeated viewport selections reuse the current room projection without rescanning history", () => {
+  const h = harness();
+  let reads = 0;
+  const value = room(1200);
+  value.messages = new Proxy(value.messages, {
+    get(target, key, receiver) {
+      if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  h.sync(value);
+  expect(h.view.selection().list.map((m) => m.id)).toEqual(
+    Array.from({ length: 60 }, (_, i) => i + 1141),
+  );
+  reads = 0;
+  for (let i = 0; i < 20; i++) {
+    expect(h.view.selection().list[0]?.id).toBe(1141);
+  }
+  expect(reads).toBe(0);
+  h.view.loadOlder();
+  expect(h.view.selection().list[0]?.id).toBe(1081);
+  expect(reads).toBe(0);
+  // A new snapshot (even if the same message array) owns its own projection.
+  h.sync({ ...value, acks: [] });
+  reads = 0;
+  expect(h.view.selection().list[0]?.id).toBe(1081);
+  expect(reads).toBeGreaterThan(0);
+  h.sync({ ...value, receipts: [] });
+  reads = 0;
+  h.view.selection();
+  expect(reads).toBeGreaterThan(0);
+  h.view.dispose();
+});
+test("a new snapshot discards the cached projection even when the room and thread are the same", () => {
+  const h = harness();
+  const ask: Message = {
+    ...message(2),
+    author: "a@test",
+    kind: "agent",
+    text: "⏸ Seu Claude pede permissão: **Bash** · Test",
+    choices: JSON.stringify({ options: ["Aprovar", "Negar"] }),
+  };
+  const reply: Message = { ...message(3), text: "Aprovar", reply_to: 2 };
+  const other = { ...message(4), thread: "other" };
+  const value = {
+    ...room(0),
+    members: ["a@test", "b@test"],
+    messages: [message(1), ask, other],
+  };
+  const ids = () => h.view.selection().list.map((message) => message.id);
+  h.sync(value);
+  expect(ids()).toEqual([1]); // The open ask is in the composer.
+  const answered = { ...value, messages: [message(1), ask, reply, other] };
+  h.sync(answered);
+  expect(ids()).toEqual([1, 2]); // The reply closes the ask; its compact line is now visible.
+  h.sync(answered, false, "other");
+  expect(ids()).toEqual([4]);
+  h.sync({ ...answered, me: "b@test" }, true, "main", 2);
+  expect(ids()).toEqual([1]); // Neither the private ask nor its reply leaks across accounts.
+  h.sync({ ...value, me: "b@test", members: ["a@test"] });
+  expect(ids()).toEqual([]);
+  h.view.dispose();
+});
+test("an origin loaded in the next snapshot updates the visibility of its reply", () => {
+  const h = harness();
+  const reply = { ...message(3), reply_to: 2, author: "b@test" };
+  const value = {
+    ...room(0),
+    members: ["a@test", "b@test"],
+    messages: [message(1), reply],
+  };
+  h.sync(value);
+  expect(h.view.selection().list.map((message) => message.id)).toEqual([1, 3]);
+  const ask: Message = {
+    ...message(2),
+    author: "b@test",
+    kind: "agent",
+    text: "⏸ Seu Claude pede permissão: **Bash** · Test",
+    choices: JSON.stringify({ options: ["Aprovar", "Negar"] }),
+  };
+  h.sync({ ...value, origins: [ask] });
+  expect(h.view.selection().list.map((message) => message.id)).toEqual([1]);
+  h.view.dispose();
+});
 test("a phone draws eight messages, and eight more per scroll-back step (Gimenes #6050, #6064)", () => {
   const h = harness(120, () => CHAT_WINDOW_PHONE);
   expect(CHAT_WINDOW_PHONE).toBe(8);

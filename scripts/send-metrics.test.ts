@@ -593,3 +593,61 @@ test("composer: a lost answer and Apagar", async () => {
   ]);
   h.drafts.dispose();
 });
+
+test("composer: an offscreen echo confirms exactly once before the deadline without retrying", async () => {
+  const h = composer([{ ok: true }]);
+  try {
+    const detach = h.entry.attachFocus(() => {});
+    h.entry.edit("hello");
+    await h.entry.submit();
+    const id = h.sent[0].client_id!;
+    detach();
+    const canonical = room([message(11, "hello", { client_id: id })]);
+    h.clock.advance(500);
+    for (const snapshot of [
+      { ...canonical, id: "another-room" },
+      { ...canonical, me: "other@test", members: ["other@test"] },
+      { ...canonical, members: ["other@test"] },
+      room([message(11, "hello")]),
+      room([message(11, "hello", { client_id: id, author: "other@test" })]),
+      room([message(11, "hello", { client_id: id, kind: "agent" })]),
+    ]) {
+      h.drafts.observeRoomEchoes(snapshot, "other");
+      expect(get(h.entry.outbox)).toHaveLength(1);
+    }
+    h.drafts.observeRoomEchoes(canonical, "other");
+    h.drafts.observeRoomEchoes(canonical, "other");
+    expect(get(h.entry.outbox)).toEqual([]);
+    h.clock.advance(CONFIRM_MS);
+    expect(h.spy.calls).toEqual(["request abc123", "answer ok", "confirmed"]);
+    // The passive observer does not restore the detached request port.
+    h.entry.edit("next draft");
+    await h.entry.submit();
+    expect(h.sent).toHaveLength(1);
+    expect(get(h.entry.state).text).toBe("next draft");
+  } finally {
+    h.drafts.dispose();
+  }
+});
+
+test("composer: an offscreen echo can confirm before the RPC answer arrives", async () => {
+  const h = composer([{ ok: true }]);
+  try {
+    const detach = h.entry.attachFocus(() => {});
+    h.entry.edit("hello");
+    const pending = h.entry.submit();
+    const id = h.sent[0].client_id!;
+    detach();
+    h.drafts.observeRoomEchoes(
+      room([message(11, "hello", { client_id: id })]),
+      "other",
+    );
+    await pending;
+    h.clock.advance(CONFIRM_MS);
+    expect(get(h.entry.outbox)).toEqual([]);
+    expect(h.sent).toHaveLength(1);
+    expect(h.spy.calls).toEqual(["request abc123", "confirmed", "answer ok"]);
+  } finally {
+    h.drafts.dispose();
+  }
+});

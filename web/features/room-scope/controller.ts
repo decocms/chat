@@ -937,6 +937,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           upload,
           snapshot.phase === "live",
         );
+      if (snapshot.phase === "live")
+        resources.composer.observeRoomEchoes(value, snapshot.thread);
       fillForward(snapshot.thread);
       lastThread = snapshot.thread;
       lastGeneration = snapshot.snapshotGeneration;
