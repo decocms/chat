@@ -1,11 +1,17 @@
 import { z } from "zod";
 import { client } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
-import { Bot, BotsResult, InstalledBot } from "../../../shared/schemas";
+import {
+  Bot,
+  BotsResult,
+  InstalledBot,
+  MyBotsResult,
+  type MyBot,
+} from "../../../shared/schemas";
 import { BOT_ID_TOKEN, botIdInAuthority } from "../../../shared/channelBot";
 import { HooksFailure } from "./api";
 
-export type { Bot, InstalledBot };
+export type { Bot, InstalledBot, MyBot };
 
 /** A bot URL the server would accept: https on port 443. Checked here to say it kindly; the server checks it again. */
 export const botUrlProblem = (raw: string): boolean => {
@@ -49,6 +55,17 @@ export function createBotsApi(roomId: string, fetcher?: FetchLike) {
         await bots.$post({ param: room, json: { name, url } }, init),
         InstalledBot,
       ),
+    /** One more room for a bot that exists: by a room of yours where it is seated, or by its token. */
+    installExisting: async (
+      name: string,
+      proof:
+        | { bot_id: string; from_room: string }
+        | { bot_id: string; token: string },
+    ) =>
+      read(
+        await bots.$post({ param: room, json: { name, ...proof } }, init),
+        InstalledBot,
+      ),
     /** The bot's picture in this room: raw bytes with their own content-type, like a webhook's (same limits). */
     setAvatar: async (botId: string, file: Blob) =>
       read(
@@ -77,3 +94,14 @@ export function createBotsApi(roomId: string, fetcher?: FetchLike) {
     },
   };
 }
+
+/** The bots you have a seat in, in any of your rooms (GET /api/me/bots): the picker of "Bot existente". */
+export const listMyBots = async (fetcher?: FetchLike): Promise<MyBot[]> => {
+  const response = await client("/", fetcher).api.me.bots.$get(
+    {},
+    { init: { cache: "no-store" } },
+  );
+  if (!response.ok)
+    throw new HooksFailure(`HTTP ${response.status}`, response.status);
+  return MyBotsResult.parse(await response.json()).bots;
+};
