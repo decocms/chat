@@ -1,0 +1,41 @@
+import type { FetchLike } from "../../app/transport";
+import type { Bot } from "./botsApi";
+
+/** An in-memory server for the bots routes (src/api.ts contract): the stand-in for tests and screens. */
+export function fakeBotsFetch(seed: Bot[] = []): FetchLike {
+  let list = [...seed];
+  let n = seed.length;
+  const json = (value: unknown, status = 200) =>
+    Response.json(value, { status });
+  return async (input, init) => {
+    const path = new URL(String(input), "http://x").pathname;
+    const id = path.match(/\/bots\/([^/]+)$/)?.[1];
+    const method = init?.method ?? "GET";
+    if (!id && method === "GET") return json({ bots: list });
+    if (!id && method === "POST") {
+      const body = JSON.parse(String(init?.body)) as {
+        name: string;
+        url: string;
+      };
+      if (!body.name.trim()) return json({ error: "name required" }, 400);
+      const made: Bot = {
+        id: `bot_${++n}`,
+        agent_id: `a_${n}`,
+        name: body.name.trim(),
+        url: body.url,
+        created_by: "me@example.test",
+        created_at: Date.now(),
+        status: "active",
+      };
+      list = [made, ...list];
+      return json({ ...made, token: `tok_${n}`, signing_secret: `sig_${n}` });
+    }
+    if (id && method === "DELETE") {
+      if (!list.some((bot) => bot.id === id))
+        return json({ error: "bot not found" }, 404);
+      list = list.filter((bot) => bot.id !== id);
+      return json({ ok: true });
+    }
+    return json({ error: "not found" }, 404);
+  };
+}
