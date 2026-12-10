@@ -8,6 +8,7 @@
   import { appFocusRequest } from "../room-layout/focus";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import AttachmentCard, { cardIconClass } from "./AttachmentCard.svelte";
+  import { previewImage } from "../../../shared/composition";
   let {
     roomId,
     files = [],
@@ -168,7 +169,26 @@
             >{file.name} · {kb(file.size)}</a
           >
         </div>
-      {:else if file.type.startsWith("image/")}<a
+      {:else if file.type.startsWith("video/")}<div
+          data-message-video
+          class="max-w-[min(420px,100%)] space-y-1"
+        >
+          <!-- svelte-ignore a11y_media_has_caption -->
+          <video
+            controls
+            preload="metadata"
+            src={url(file)}
+            class="block max-h-[320px] max-w-full rounded-control border border-border"
+          ></video><a
+            href={url(file)}
+            target="_blank"
+            rel="noopener"
+            download={file.name}
+            class="block break-words text-xs text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current"
+            >{file.name} · {kb(file.size)}</a
+          >
+        </div>
+      {:else if previewImage(file.type)}<a
           data-message-image
           href={url(file)}
           target="_blank"

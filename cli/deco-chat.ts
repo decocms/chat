@@ -62,6 +62,7 @@ import {
 } from "./codexWake";
 import { claudeHasPluginCache, decoChatBin, ensureStatusLine } from "./statusline";
 import { BOOT_HOLD } from "../shared/agentStage";
+import { uploadType } from "../shared/composition";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
 import {
   HUB_ERROR_HEADER,
@@ -120,8 +121,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.116" */
-const VERSION = "1.10.116";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.117" */
+const VERSION = "1.10.117";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -5213,7 +5214,7 @@ async function main() {
           webm: "audio/webm",
           flac: "audio/flac",
         } as Record<string, string>
-      )[ext] ?? "application/octet-stream"; // any file: deco.chat opens other text as text, the rest is a download
+      )[ext] ?? uploadType("", basename(file)); // any file: a work format keeps its type, other text is text, the rest a download
       const args: Record<string, unknown> = {
         filename: basename(file),
         content_type: type,

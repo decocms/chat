@@ -56,7 +56,11 @@ export function normalizeFile(input: File, now = Date.now()): File {
   if (!type && extension === "md") type = "text/markdown";
   if (extension === "txt") type = "text/plain";
   if (extension === "csv") type = "text/csv";
-  if (AUDIO_EXT[extension] && !type.startsWith("audio/"))
+  if (
+    AUDIO_EXT[extension] &&
+    !type.startsWith("audio/") &&
+    !type.startsWith("video/")
+  )
     type = AUDIO_EXT[extension];
   type = uploadType(type, file.name); // any file: other text as text/plain, the rest a download
   const name =

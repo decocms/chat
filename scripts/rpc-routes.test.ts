@@ -796,7 +796,8 @@ test("binary upload validates metadata, encoded names and limits", async () => {
     author: "test@example.com",
     ts: 1,
   });
-  // Any type: other text is stored as text/plain, the rest as a download (application/octet-stream).
+  // Any type: other text is stored as text/plain, a work format (SVG, office…) with its own type, the rest as
+  // application/octet-stream; all but FILE_TYPES are served only as a download.
   expect((await request("", "s.har", "{}")).status).toBe(200);
   expect((await request("image/svg+xml", "a.svg", "x")).status).toBe(200);
   expect((await request("text/plain", "large.txt", "large", "5")).status).toBe(
@@ -808,7 +809,7 @@ test("binary upload validates metadata, encoded names and limits", async () => {
   expect(f.uploaded).toEqual([
     { room: "room", type: "text/plain", size: 2, name: "a b.txt" },
     { room: "room", type: "text/plain", size: 2, name: "s.har" },
-    { room: "room", type: "application/octet-stream", size: 1, name: "a.svg" },
+    { room: "room", type: "image/svg+xml", size: 1, name: "a.svg" },
   ]);
 });
 

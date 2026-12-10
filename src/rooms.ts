@@ -1,5 +1,5 @@
 import "server-only";
-import { maxBytes, uploadType } from "../shared/composition";
+import { DOWNLOAD_TYPES, maxBytes, uploadType } from "../shared/composition";
 import { isRecorderOf } from "../shared/call";
 export {
   AUDIO_TYPES,
@@ -318,10 +318,10 @@ export async function setRoomIcon(
   return v;
 }
 
-// Files: any type (uploadType). Images, PDF, HTML, Markdown, plain text, CSV and audio open in the app; other text
-// (.har, .json, .log, .yaml…) is stored as text/plain; anything else (SVG too: it can carry script) as
-// application/octet-stream, served only as a download. HTML is served under a sandbox CSP with no same-origin (see
-// fileHeaders), so it can't touch the app origin.
+// Files: any type (uploadType). Images, PDF, HTML, Markdown, plain text, CSV, audio and video open in the app; other
+// text (.har, .json, .log, .yaml…) is stored as text/plain; a work format (office, iWork, zip, SVG, HEIC) keeps its
+// own type and anything else is application/octet-stream, both served only as a download. HTML is served under a
+// sandbox CSP with no same-origin (see fileHeaders), so it can't touch the app origin.
 // Audio: recordings already made (iPhone's Voice Memos exports .m4a, recorders .mp3/.wav); played with <audio> in the app.
 /** reminders/<name>.md: a room reminder (Book.reminderFile reads its schedule). */
 export const REMINDER_FILE = /^reminders\/([^\\/\u0000-\u001f]{1,60})\.md$/i;
@@ -358,10 +358,10 @@ export async function storeFile(
   type = uploadType(type, rawName);
   if (!body.byteLength || body.byteLength > maxBytes(type))
     throw new Error(sizeError(type, en));
-  // Text, and a download that is valid UTF-8 (.env, .pem…), passes the secret filter.
+  // Text, and a download that is valid UTF-8 (.env, .pem, an SVG…), passes the secret filter.
   const text = type.startsWith("text/")
     ? new TextDecoder().decode(body)
-    : type === "application/octet-stream"
+    : type === "application/octet-stream" || DOWNLOAD_TYPES.includes(type)
       ? utf8(body)
       : "";
   if (text) {
