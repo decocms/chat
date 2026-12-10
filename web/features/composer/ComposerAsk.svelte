@@ -11,7 +11,10 @@
   import RichContent from "../rich-text/RichContent.svelte";
   import { permissionParts } from "../chat-interactive/permissionInput";
   import AskInput from "./AskInput.svelte";
-  import { answerText, askChoices, askView } from "./asks";
+  import Tooltip from "../../lib/studio/Tooltip.svelte";
+  import TooltipContent from "../../lib/studio/TooltipContent.svelte";
+  import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
+  import { answerText, askChoices, askRule, askView, ruleText } from "./asks";
   import { sentViaHere } from "../pwa/platform";
   import { COMPOSER_BOX, COMPOSER_FRAME } from "./shape";
   import {
@@ -104,6 +107,11 @@
   );
   const view = $derived(current ? askView(current) : undefined);
   const choices = $derived(current ? askChoices(current) : undefined);
+  /** "Aprovar sempre": the rule that this permission makes (its tool and the host of its URLs), or none. */
+  const rule = $derived(current ? askRule(current) : null);
+  const approveOption = $derived(
+    choices?.options.find((option) => option === "Aprovar"),
+  );
   /** A permission's body: what it does, and its input read as a command or fields (an empty one draws no box). */
   const parts = $derived(
     view?.kind === "permission"
@@ -329,6 +337,32 @@
       return;
     }
     answer(choices.options[index]!);
+  }
+  /** "Aprovar sempre": the room keeps the rule (yours, for your agents in this room), then this ask is approved as with
+   *  Aprovar. A later ask that the rule matches is approved by the room and never shows. */
+  async function always() {
+    const ask = current,
+      made = rule,
+      approve = approveOption;
+    if (!ask || !made || !approve || sending) return;
+    onsend?.();
+    sending = true;
+    failed = "";
+    const result = await request({
+      t: "approveRule.add",
+      tool: made.tool,
+      host: made.host ?? null,
+    }).catch((error: unknown) => ({
+      ok: false as const,
+      error: error instanceof Error ? error.message : "failed",
+    }));
+    if (!active) return;
+    sending = false;
+    if (!result.ok) {
+      failed = vb.t("Não deu pra criar a regra. Tente de novo.");
+      return;
+    }
+    answer(approve);
   }
   function confirmMulti() {
     const ask = current;
@@ -664,7 +698,29 @@
             >{slider
               ? vb.t("1–9 escolhe · ←/→ muda de pedido · Esc escreve")
               : vb.t("1–9 escolhe · Enter confirma · Esc escreve")}</small
-          >{#if choices.multi}<Button
+          >{#if rule && approveOption}<Tooltip>
+              <TooltipTrigger>
+                {#snippet child({ props })}<Button
+                    {...props}
+                    variant="outline"
+                    size="sm"
+                    data-ask-always
+                    class="ml-auto"
+                    disabled={sending}
+                    aria-busy={sending || undefined}
+                    onclick={() => void always()}
+                    ><Icon icon="zap" size={14} />{vb.t(
+                      "Aprovar sempre",
+                    )}</Button
+                  >{/snippet}
+              </TooltipTrigger>
+              <TooltipContent side="top" sideOffset={6} class="max-w-72"
+                >{vb.t(
+                  "Aprova agora e cria a regra: {rule}. Só para os seus agents nesta sala.",
+                  { rule: ruleText(rule, vb.t) },
+                )}</TooltipContent
+              >
+            </Tooltip>{/if}{#if choices.multi}<Button
               size="sm"
               data-ask-confirm
               disabled={sending || !(picked[current.id] ?? []).length}

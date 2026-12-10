@@ -4,6 +4,9 @@
   import Button from "../../lib/studio/Button.svelte";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import Checkbox from "../../lib/studio/Checkbox.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import IconButton from "../../lib/studio/IconButton.svelte";
+  import { ruleText } from "../composer/asks";
   import AgentPresenceRows from "../room-sidebar/AgentPresenceRows.svelte";
   import { presenceRows } from "../room-sidebar/model";
   import SetupInstructions from "./SetupInstructions.svelte";
@@ -50,6 +53,20 @@
         )
       : [],
   );
+  /** Your "Aprovar sempre" rules in this room (the room sends them to you alone). */
+  const rules = $derived($view.room?.approveRules ?? []);
+  let removing = $state(""),
+    ruleFailed = $state(false);
+  const ruleKey = (rule: { tool: string; host?: string }) =>
+    `${rule.tool} ${rule.host ?? ""}`;
+  async function removeRule(rule: { tool: string; host?: string }) {
+    if (removing || !owner.current()) return;
+    removing = ruleKey(rule);
+    ruleFailed = false;
+    const ok = await owner.removeRule(rule);
+    removing = "";
+    ruleFailed = !ok;
+  }
   const path = $derived(runnerPath($runner.where));
   const busy = $derived(["pending", "unconfirmed"].includes($view.togglePhase));
   function navigate(id: number, thread: string) {
@@ -207,6 +224,40 @@
       <Button variant="outline" onclick={() => owner.reviewDismiss()}
         >{text("reviewed")}</Button
       >{/if}
+  </section>
+  <section class="space-y-2" aria-label={text("rulesTitle")} data-approve-rules>
+    <Heading
+      level={3}
+      class="m-0 font-sans text-base font-semibold tracking-normal"
+      >{text("rulesTitle")} {rules.length || ""}</Heading
+    >
+    <p class="m-0 text-xs text-muted-foreground">{text("rulesHelp")}</p>
+    {#each rules as rule (ruleKey(rule))}<div
+        data-approve-rule={ruleKey(rule)}
+        class="flex items-center gap-2 rounded-control border border-border px-3 py-2"
+      >
+        <Icon icon="zap" size={14} />
+        <div class="min-w-0 flex-1">
+          <span class="block break-words font-mono text-xs"
+            >{ruleText(rule, vb.t)}</span
+          ><small class="block text-muted-foreground"
+            >{rule.hits
+              ? `${text("ruleHits").replace("{n}", String(rule.hits))}${rule.last_at ? ` · ${vb.ago(rule.last_at)}` : ""}`
+              : text("ruleUnused")}</small
+          >
+        </div>
+        <IconButton
+          label={text("ruleRemove")}
+          disabled={!!removing}
+          onclick={() => void removeRule(rule)}
+          ><Icon icon="x" size={14} /></IconButton
+        >
+      </div>{:else}<p class="m-0 text-muted-foreground">
+        {text("rulesEmpty")}
+      </p>{/each}
+    {#if ruleFailed}<p role="alert" class="m-0 text-destructive">
+        {text("failed")}
+      </p>{/if}
   </section>
   {#if !embedded && $view.data && presenceRows($view.data, owner.account, owner.account).length}<section
       aria-label={text("connected")}

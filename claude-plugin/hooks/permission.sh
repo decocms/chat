@@ -29,10 +29,16 @@ if printf %s "$input" | grep -q '"transcript_path":"[^"]*/rollout-'; then
 else
   [ -n "$sid" ] && [ -z "$CLAUDE_CODE_SESSION_ID" ] && export CLAUDE_CODE_SESSION_ID="$sid"
 fi
+# permission: the tool and the hosts of the URLs in its input (permission-target.cjs), for the room's "Aprovar sempre"
+# rules (shared/approveRules.ts): a matching ask comes back auto_approved, as with "Aprovar tudo". An older server
+# ignores the field and asks as usual.
+export DC_PERMISSION_TARGET="$(cd "$(dirname "$0")" && pwd)/permission-target.cjs"
 q=$(printf %s "$input" | node -e '
 let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{
   let j={};try{j=JSON.parse(d)}catch{}
   const tool=String(j.tool_name||"uma ferramenta"), i=j.tool_input||{};
+  let target=null;try{target=require(process.env.DC_PERMISSION_TARGET)(j.tool_name,j.tool_input)}catch{}
+  const permission=target?{permission:target}:{};
   // What it will do: the verb first (action/operation/method: a delete must not show as just a URL), then the
   // command or path, else every short field as key: value. Bash adds its own description above the command.
   const one=(v)=>String(v).replace(/\s+/g," ").trim();
@@ -43,10 +49,10 @@ let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{
   const head=[verb&&"**"+verb.slice(0,40).replace(/\*/g,"")+"**",i.description&&one(i.description).slice(0,160)].filter(Boolean).join(" · ");
   // A plan to approve (ExitPlanMode) shows as the plan itself, not a cut JSON.
   if(tool==="ExitPlanMode"&&i.plan){process.stdout.write(JSON.stringify({text:"⏸ Seu Claude quer seguir com este plano:\n\n"+String(i.plan).slice(0,3000),choices:["Aprovar","Negar"]}));return}
-  process.stdout.write(JSON.stringify({text:"⏸ Seu Claude pede permissão: **"+tool+"**"+(head?" · "+head:"")+"\n`"+what.replace(/`/g,"ʼ")+"`\n\nSó vale a resposta da sua conta logada aqui.",choices:["Aprovar","Negar"]}));
+  process.stdout.write(JSON.stringify({text:"⏸ Seu Claude pede permissão: **"+tool+"**"+(head?" · "+head:"")+"\n`"+what.replace(/`/g,"ʼ")+"`\n\nSó vale a resposta da sua conta logada aqui.",choices:["Aprovar","Negar"],...permission}));
 })') || exit 0
-# "Aprovar tudo" on: the server approves the ask as it is posted (auto_approved, a quiet closed record), so allow
-# now with no wait. An older server leaves it out and permission_wait answers instead.
+# "Aprovar tudo" on, or a room rule ("Aprovar sempre") matches: the server approves the ask as it is posted
+# (auto_approved, no message), so allow now with no wait. An older server leaves it out and permission_wait answers.
 r=$("$VB" call post "$q" 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);if(j.ok&&j.id)process.stdout.write(String(j.id)+(j.auto_approved?" auto":""))}catch{}})')
 if [ "${r#* }" = "auto" ]; then
   printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}\n'

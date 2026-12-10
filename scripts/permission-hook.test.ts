@@ -133,3 +133,13 @@ test("Claude Code ending the hook closes the room question", async () => {
   await hook.proc.exited;
   expect(f.calls()).toContain(closed);
 }, 15_000);
+
+test("the post carries the tool and the URL hosts for the room's Aprovar sempre rules", async () => {
+  const f = fixture();
+  const hook = f.start({ command: "curl https://example.com", description: "Fetch" });
+  await sleep(1500);
+  hook.proc.kill("SIGTERM");
+  await hook.proc.exited;
+  // The fake CLI's log is `echo`, which may turn the text's \n into lines: look for the field itself.
+  expect(f.calls()).toContain('"permission":{"tool":"Bash","hosts":[]}');
+}, 15_000);

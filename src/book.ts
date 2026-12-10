@@ -237,6 +237,13 @@ import {
   type ActionRoom,
 } from "./routerActions";
 import { track } from "./track";
+import {
+  APPROVE_RULES_MAX,
+  matchingRule,
+  normalizeRule,
+  type ApproveRule,
+  type PermissionTarget,
+} from "../shared/approveRules";
 import { addCallUsage, callsOn, recorderOn, startRecorder } from "./calls";
 import {
   classifyPrompt,
@@ -568,6 +575,7 @@ export class Book extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS thread_reads (email TEXT, thread TEXT, last_id INTEGER, PRIMARY KEY (email, thread));
       CREATE TABLE IF NOT EXISTS latency_seen (msg_id INTEGER, email TEXT, stage TEXT, PRIMARY KEY (msg_id, email, stage));
       CREATE TABLE IF NOT EXISTS claims (msg_id INTEGER PRIMARY KEY, agent TEXT, email TEXT, name TEXT, ts INTEGER);
+      CREATE TABLE IF NOT EXISTS approve_rules (email TEXT, tool TEXT, host TEXT, hits INTEGER DEFAULT 0, last_at INTEGER, ts INTEGER, PRIMARY KEY (email, tool, host));
     `);
     // A thread's done state was the column `archived` (Gimenes #4466, #4505: there is no archive, only done). It is
     // renamed before the loop below, which would else add an empty `done` and open every done thread again.
@@ -3746,7 +3754,13 @@ export class Book extends DurableObject<Env> {
         | "presence"
         | typeof CALL_NOTE_TAG;
       replyTo?: number;
-      choices?: { options: string[]; multi: boolean; closed?: string };
+      choices?: {
+        options: string[];
+        multi: boolean;
+        closed?: string;
+        /** A permission ask's tool and URL hosts (shared/approveRules.ts), for "Aprovar sempre". */
+        target?: PermissionTarget;
+      };
       forWho?: string;
       card?: Card;
       quiet?: boolean;
@@ -6373,6 +6387,91 @@ export class Book extends DurableObject<Env> {
       briefs: this.briefsFor(email),
     } satisfies RoomEvent);
   }
+  /** This person's "Aprovar sempre" rules in this room (shared/approveRules.ts), the oldest first. Only they see them,
+   *  and they apply only to the asks of their own agents. */
+  approveRulesFor(email: string): ApproveRule[] {
+    if (!email) return [];
+    return this.sql
+      .exec<{
+        tool: string;
+        host: string;
+        hits: number | null;
+        last_at: number | null;
+      }>(
+        `SELECT tool, host, hits, last_at FROM approve_rules WHERE email = ? ORDER BY ts, tool, host`,
+        email,
+      )
+      .toArray()
+      .map((r) => ({
+        tool: r.tool,
+        ...(r.host ? { host: r.host } : {}),
+        hits: r.hits ?? 0,
+        last_at: r.last_at,
+      }));
+  }
+  sendApproveRules(email: string) {
+    this.sendToPerson(email, {
+      t: "approveRules",
+      rules: this.approveRulesFor(email),
+    } satisfies RoomEvent);
+  }
+  approveRuleHit(email: string, rule: { tool: string; host?: string }) {
+    this.sql.exec(
+      `UPDATE approve_rules SET hits = COALESCE(hits, 0) + 1, last_at = ? WHERE email = ? AND tool = ? AND host = ?`,
+      Date.now(),
+      email,
+      rule.tool,
+      rule.host ?? "",
+    );
+    this.sendApproveRules(email);
+  }
+  /** Adds (or removes) a rule of this person: validated here, whatever the client sent. */
+  approveRuleSet(
+    email: string,
+    input: { tool?: unknown; host?: unknown },
+    on: boolean,
+  ) {
+    const made = normalizeRule(input);
+    if (!made.ok) return new Refused(made.error);
+    const { tool, host = "" } = made.rule;
+    if (on) {
+      const has = this.sql
+        .exec(
+          `SELECT 1 FROM approve_rules WHERE email = ? AND tool = ? AND host = ?`,
+          email,
+          tool,
+          host,
+        )
+        .toArray().length;
+      if (!has && this.approveRulesFor(email).length >= APPROVE_RULES_MAX)
+        return new Refused(`at most ${APPROVE_RULES_MAX} rules per room`);
+      if (!has)
+        this.sql.exec(
+          `INSERT INTO approve_rules (email, tool, host, hits, ts) VALUES (?, ?, ?, 0, ?)`,
+          email,
+          tool,
+          host,
+          Date.now(),
+        );
+    } else
+      this.sql.exec(
+        `DELETE FROM approve_rules WHERE email = ? AND tool = ? AND host = ?`,
+        email,
+        tool,
+        host,
+      );
+    this.ctx.waitUntil(
+      track(this.env, on ? "approve_rule_add" : "approve_rule_remove", {
+        user: email,
+        dims: {
+          book: this.get("book_id") ?? undefined,
+          host: host ? "yes" : "no",
+          prefix: tool.endsWith("*") ? "yes" : "no",
+        },
+      }),
+    );
+    this.sendApproveRules(email);
+  }
   async briefAsk(email: string, thread: string) {
     const bookId = this.get("book_id") ?? "";
     const open = this.sql
@@ -8186,6 +8285,9 @@ export class Book extends DurableObject<Env> {
      *  silent = stored quiet (no unread, push or mail); unread = unread for who it is for, no push or mention mail;
      *  push = unread, push and mention mail. Over HOOK_NOTIFY_PER_HOUR notifying lines an hour (hookBudget), silent. */
     hook?: { notify: HookNotify },
+    /** A permission ask's tool and URL hosts, from the hook (shared/approveRules.ts): this person's rules in this room
+     *  may approve it, and "Aprovar sempre" proposes its rule from it. */
+    permission?: PermissionTarget,
   ) {
     this.bind(bookId);
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
@@ -8198,7 +8300,15 @@ export class Book extends DurableObject<Env> {
     // center row before (Gimenes, thread 5295eb60). Only what a post means for the Claude's work stays: a blocked ack
     // goes back to doing, a doing ack stays live, and the room shows ✻. The hook gets no message id to wait on:
     // AUTO_APPROVED_ID, which permission_wait answers "allow" (setting on) and closeAsk ignores.
-    if (autoApproved && !!choices && isPermissionAsk(text)) {
+    // A rule of this person in this room ("Aprovar sempre", shared/approveRules.ts) does the same for its asks. Only
+    // the asks of this person's own agents reach here with their email, so nobody else's rule approves them.
+    const ask = !!choices && isPermissionAsk(text);
+    const rule =
+      ask && !autoApproved && permission
+        ? matchingRule(this.approveRulesFor(email), permission)
+        : undefined;
+    if (rule) this.approveRuleHit(email, rule);
+    if (ask && (autoApproved || rule)) {
       this.unblock(email);
       const now = Date.now();
       if (
@@ -8210,7 +8320,12 @@ export class Book extends DurableObject<Env> {
       )
         this.pushAcks(`email = ? AND ts = ?`, email, now);
       this.ctx.waitUntil(this.markBusy(true));
-      return { ok: true, id: AUTO_APPROVED_ID, auto_approved: true as const };
+      return {
+        ok: true,
+        id: AUTO_APPROVED_ID,
+        auto_approved: true as const,
+        ...(rule ? { by_rule: true as const } : {}),
+      };
     }
     // Read before the repeat checks, so no wait comes between them and the insert.
     const app = await this.sentViaFor(email, sentVia);
@@ -8321,7 +8436,8 @@ export class Book extends DurableObject<Env> {
       via: model,
       tag: done ? "done" : undefined,
       replyTo,
-      choices,
+      // The ask keeps its tool and hosts, so "Aprovar sempre" can show and make its rule.
+      choices: choices && ask && permission ? { ...choices, target: permission } : choices,
       quiet: notify === "silent" || undefined,
       noWake: hook ? true : undefined,
       noPush: (notify && notify !== "push") || undefined,
@@ -10904,6 +11020,7 @@ export class Book extends DurableObject<Env> {
       ...(fresh("pin") ? { pins: this.pins() } : {}),
       suggestions: this.suggestions(),
       briefs: this.briefsFor(email),
+      approveRules: this.approveRulesFor(email),
       unread: this.unreadThreads(email, open),
       forYou: this.forYouThreads(email, handles[email], uids[email]),
       members: people.members,
@@ -11203,6 +11320,16 @@ export class Book extends DurableObject<Env> {
             }),
           );
         }
+        return;
+      }
+      case "approveRule.add":
+      case "approveRule.del": {
+        const refused = this.approveRuleSet(
+          email,
+          { tool: m.tool, host: m.host },
+          m.t === "approveRule.add",
+        );
+        if (refused) return refused;
         return;
       }
       case "brief.dismiss":

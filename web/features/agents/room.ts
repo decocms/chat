@@ -595,6 +595,17 @@ export function createRoomAgentSession(
           ),
       );
     },
+    /** Removes one of your "Aprovar sempre" rules in this room; the room sends the list back (Room.approveRules). */
+    async removeRule(rule: { tool: string; host?: string }) {
+      const send = request;
+      if (!mutable() || !send) return false;
+      const result = await send({
+        t: "approveRule.del",
+        tool: rule.tool,
+        host: rule.host ?? null,
+      }).catch(() => ({ ok: false as const }));
+      return active && result.ok;
+    },
     reviewDismiss() {
       if (active && get(state).dismissPhase === "unconfirmed")
         dismissing.reset();

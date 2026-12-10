@@ -65,6 +65,7 @@ import {
 import { agentMessageFromWire } from "./bookMessages";
 import { signedInTo } from "./mcpauth";
 import { ASK_OPENER, isPermissionAsk, sendAsk } from "./privateAsk";
+import { permissionTarget } from "../shared/approveRules";
 import { cardOf } from "./card";
 import { LISTEN_FRESH, markListening, poke } from "./person";
 import {
@@ -2887,6 +2888,10 @@ async function call(
           self.id,
           // Where it posts from (a sandbox, the CLI or another MCP client): shown when its person shows it.
           agentSentVia(me),
+          undefined,
+          // The hook's `permission` (claude-plugin/hooks/permission.sh, not in the tool's schema: only the hook sends
+          // it): the tool and URL hosts that this person's "Aprovar sempre" rules in the room match.
+          permissionTarget(a.permission),
         );
       const posted = await sendAsk(
         !!choices && isPermissionAsk(str(a.text).trim()), // raw-text: the hook's opener prefix of a tool's input
@@ -2903,7 +2908,7 @@ async function call(
         ctx.waitUntil(
           track(env, "permission_auto_approved", {
             user: me.email,
-            dims: { book: id, at: "post" },
+            dims: { book: id, at: "by_rule" in posted ? "rule" : "post" },
           }),
         );
         return posted;
