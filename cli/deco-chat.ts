@@ -58,6 +58,9 @@ import {
   codexPidIn,
   deliverCodexWake,
   freshCodexThread,
+  codexSessionMeta,
+  codexRootOf,
+  codexWakePermanent,
   listenerPresencePid,
 } from "./codexWake";
 import { claudeHasPluginCache, decoChatBin, ensureStatusLine } from "./statusline";
@@ -121,8 +124,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.121" */
-const VERSION = "1.10.121";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.122" */
+const VERSION = "1.10.122";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -754,6 +757,20 @@ function codexRollout(tid: string) {
   }
   return undefined;
 }
+/** The durable root thread of CODEX_THREAD_ID: Codex 0.17x hands each turn / spawned sub-agent an ephemeral fork of
+ *  the agent's root session, and a fork unloads (its `codex queue` then fails -32600 forever), so registration and wake
+ *  must target the root. The rollout's first record (session_meta) carries payload.session_id (the root); for the root
+ *  itself session_id === id. The session_meta is read with a bounded read (codexSessionMeta), not readFileSync, since
+ *  rollouts reach GBs. Falls back to CODEX_THREAD_ID when the rollout can't be read. */
+const codexRootThread = () => {
+  const tid = codexThread();
+  if (!tid) return tid;
+  try {
+    const f = codexRollout(tid);
+    if (f) return codexRootOf(tid, codexSessionMeta(f));
+  } catch {}
+  return tid;
+};
 function codexContext(): Record<string, string> {
   try {
     if (!existsSync(CODEX_SESSIONS)) return {};
@@ -4324,7 +4341,9 @@ async function main() {
       // that printed and exited woke nobody, and Codex killed it at the end of the turn (Viktor, 25/11). Inside Codex,
       // listen starts itself detached with --codex-wake and returns at once. That child stays, and on news it queues a
       // message into the Codex thread (`codex queue --resume`), which starts a turn there.
-      const tid = codexThread();
+      // The durable root thread, not the ephemeral per-turn fork CODEX_THREAD_ID holds: a fork unloads and its
+      // `codex queue` then fails forever (-32600), so we register and wake the root, which stays loaded.
+      const tid = codexRootThread();
       const wake = tid && flag("codex-wake") === tid ? tid : undefined;
       if (tid && !wake && !flags.once) {
         let queue = false;
@@ -4662,7 +4681,11 @@ async function main() {
             execFileSync(
               "codex",
               ["queue", "--thread", wake, "--message", text, "--resume"],
-              { stdio: "ignore", timeout: 60_000, cwd: process.cwd() },
+              {
+                stdio: ["ignore", "ignore", "pipe"],
+                timeout: 60_000,
+                cwd: process.cwd(),
+              },
             );
             sent = key;
             sentAt = Date.now();
@@ -4670,10 +4693,20 @@ async function main() {
               `${new Date().toISOString()} queued ${lines.length} line(s) into ${wake}\n`,
             );
           } catch (e) {
-            retryWake = true;
+            const detail = `${(e as Error).message}\n${(e as { stderr?: Buffer }).stderr ?? ""}`;
             process.stdout.write(
-              `${new Date().toISOString()} codex queue failed: ${(e as Error).message.split("\n")[0]}\n`,
+              `${new Date().toISOString()} codex queue failed: ${detail.split("\n")[0]}\n`,
             );
+            // The thread is gone for good (an unloaded fork, a deleted thread): retrying it every 5 s never succeeds
+            // (5467 failures on one machine, Nov 2026). Leave, as when the Codex pid is gone, so a fresh `listen` can
+            // register the live thread. Transient errors (a daemon restart, lock contention) keep retrying.
+            if (codexWakePermanent(detail)) {
+              process.stdout.write(
+                `${new Date().toISOString()} thread ${wake} is unavailable; this wake-listener is leaving (run listen again to re-register)\n`,
+              );
+              process.exit(0);
+            }
+            retryWake = true;
           }
         }
         if (retryWake)

@@ -7,6 +7,9 @@ import {
   codexWakeFallbackDelay,
   deliverCodexWake,
   freshCodexThread,
+  codexSessionMeta,
+  codexRootOf,
+  codexWakePermanent,
   listenerPresencePid,
 } from "../cli/codexWake";
 import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -165,4 +168,45 @@ test("a new Codex's thread: the first rollout of its folder written after the la
   expect(freshCodexThread(root, link, launch)).toBe("mine-thread-001");
   // No launch time known (a runner that restarted): no guess.
   expect(freshCodexThread(root, folder, 0)).toBeUndefined();
+});
+
+test("the durable root thread: session_id when it is a fork, the thread id when it is the root", () => {
+  // A fork: session_id points at the root.
+  expect(codexRootOf("fork-0001", { session_id: "root-0001" })).toBe("root-0001");
+  // The root: session_id === id, so the thread id stands.
+  expect(codexRootOf("root-0001", { session_id: "root-0001" })).toBe("root-0001");
+  // No session_meta / no session_id (an old rollout, an unreadable file): fall back to the thread id.
+  expect(codexRootOf("fork-0002", undefined)).toBe("fork-0002");
+  expect(codexRootOf("fork-0003", {})).toBe("fork-0003");
+});
+
+test("codexSessionMeta reads the first record of a rollout with a bounded read", () => {
+  const dir = mkdtempSync(join(tmpdir(), "codex-meta-"));
+  const file = join(dir, "rollout-x-fork-0001.jsonl");
+  writeFileSync(
+    file,
+    JSON.stringify({ type: "session_meta", payload: { id: "fork-0001", session_id: "root-0001" } }) + "\n{}\n",
+  );
+  const meta = codexSessionMeta(file);
+  expect(meta?.session_id).toBe("root-0001");
+  expect(codexRootOf("fork-0001", meta)).toBe("root-0001");
+  // A missing file: undefined, so callers fall back to CODEX_THREAD_ID.
+  expect(codexSessionMeta(join(dir, "nope.jsonl"))).toBeUndefined();
+  // A first record that is not a session_meta: undefined.
+  const other = join(dir, "rollout-x-other.jsonl");
+  writeFileSync(other, JSON.stringify({ type: "message" }) + "\n");
+  expect(codexSessionMeta(other)).toBeUndefined();
+});
+
+test("permanent codex-queue failures are told from transient ones", () => {
+  // The real unloaded-fork error: permanent (do not retry; the wake-listener leaves).
+  expect(
+    codexWakePermanent(
+      "thread/queue/add failed: direct app-server input is not allowed for unloaded spawned sub-agents (code -32600)",
+    ),
+  ).toBe(true);
+  expect(codexWakePermanent("no such thread: root-0001")).toBe(true);
+  // The generic queue-RPC prefix on its own (a daemon restart, lock contention): transient, keep retrying.
+  expect(codexWakePermanent("thread/queue/add failed: timeout")).toBe(false);
+  expect(codexWakePermanent("Command failed: codex queue --thread x --resume")).toBe(false);
 });
