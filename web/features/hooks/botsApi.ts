@@ -2,6 +2,7 @@ import { z } from "zod";
 import { client } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
 import { Bot, BotsResult, InstalledBot } from "../../../shared/schemas";
+import { BOT_ID_TOKEN, botIdInAuthority } from "../../../shared/channelBot";
 import { HooksFailure } from "./api";
 
 export type { Bot, InstalledBot };
@@ -9,7 +10,11 @@ export type { Bot, InstalledBot };
 /** A bot URL the server would accept: https on port 443. Checked here to say it kindly; the server checks it again. */
 export const botUrlProblem = (raw: string): boolean => {
   try {
-    const url = new URL(raw.trim());
+    // {bot_id} is filled in by the server: check the URL as it will be, and never in the host.
+    if (botIdInAuthority(raw)) return true;
+    const url = new URL(
+      raw.trim().replaceAll(BOT_ID_TOKEN, "0123456789abcdef"),
+    );
     return url.protocol !== "https:" || (url.port !== "" && url.port !== "443");
   } catch {
     return true;

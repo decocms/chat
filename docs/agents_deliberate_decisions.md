@@ -6035,3 +6035,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: Low. The observer reads only the room data already present, and only outboxes in memory for the same room and account. Unit tests cover live deltas, wrong identity, missing ID, duplicate echoes, and echoed-before-answer behavior.
 - Undo: Revert the passive observer and its tests.
 - Status: open
+
+### 2026-12-10 · feat/bot-id-url-placeholder · Channel bot URL placeholder `{bot_id}`
+
+- Agent: Claude Sonnet 5.5
+- Context: The bot id exists only after the install, but the receiving Worker finds the bot by the id in the URL path. Jonas approved a placeholder.
+- Decision: The server replaces each exact `{bot_id}` with the new id, and the token is allowed only in the path and the query. A token in the scheme, host or port is a 400. `checkBotUrl` runs on the final URL, which is the one stored. The form checks the URL with a dummy id, because URL parsing percent-encodes the braces.
+- Other options: Allow the token in the host (an attacker could compose the host from the id); let the receiver look the bot up by another key (needs a new route to edit the URL).
+- Risk: low. Only the id (16 hex characters) is put in, and the existing SSRF checks run on the final URL.
+- Undo: Revert the placeholder code, tests and docs.
+- Status: open
