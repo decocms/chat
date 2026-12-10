@@ -6,7 +6,11 @@ import { plugin } from "bun";
 import { readFileSync } from "node:fs";
 import { compile, compileModule } from "svelte/compiler";
 import { Window as HappyDOMWindow } from "happy-dom";
-import { createBotsApi, botUrlProblem } from "../web/features/hooks/botsApi";
+import {
+  createBotsApi,
+  botUrlProblem,
+  listMyBots,
+} from "../web/features/hooks/botsApi";
 import { fakeBotsFetch } from "../web/features/hooks/botsFake";
 const window = new HappyDOMWindow({
   url: "http://localhost/",
@@ -120,7 +124,12 @@ async function section(fake = fakeBotsFetch([bot("bot_1", "Slack")])) {
     await import("../web/features/hooks/BotsSection.svelte");
   const view = mount(BotsSection, {
     target: document.body,
-    props: { roomId: "r", t, api: createBotsApi("r", fake) },
+    props: {
+      roomId: "r",
+      t,
+      api: createBotsApi("r", fake),
+      myBots: () => listMyBots(fake),
+    },
   });
   active.push({ destroy: () => void unmount(view) });
   await settle();
@@ -325,4 +334,78 @@ test("the people panel has the bots section in a room and none in a DM", async (
     unmount(view);
     document.body.innerHTML = "";
   }
+});
+
+const mineBot = {
+  id: "0123456789abcdef",
+  name: "Deploy bot",
+  avatar_url: null,
+  rooms: [{ room: "other", title: "Outra sala", status: "active" as const }],
+};
+
+test("Adicionar bot existente: picks one of my bots, shows the privacy notice, installs it by from_room with no token and lists it", async () => {
+  const calls: { method: string; body: string }[] = [];
+  const fake = fakeBotsFetch([], [mineBot]);
+  await section(async (input, init) => {
+    calls.push({
+      method: init?.method ?? "GET",
+      body: String(init?.body ?? ""),
+    });
+    return fake(input, init);
+  });
+  await click("[data-bot-add]");
+  await click("[data-bot-mode-existing]");
+  expect(q("[data-bot-choice]").textContent).toContain("Outra sala");
+  expect(q("[data-bot-privacy]").textContent).toContain("mensagens públicas");
+  await submit();
+  expect(q("[data-bot-dialog]").textContent).toContain("Escolha um bot.");
+  await click(`[data-bot-choice="${mineBot.id}"]`);
+  expect((q("[data-bot-name]") as HTMLInputElement).value).toBe("Deploy bot");
+  await submit();
+  expect(q(`[data-bot=${mineBot.id}]`).textContent).toContain("Deploy bot");
+  const post = calls.find((c) => c.method === "POST")!;
+  expect(JSON.parse(post.body)).toEqual({
+    name: "Deploy bot",
+    bot_id: mineBot.id,
+    from_room: "other",
+  });
+});
+
+test("Adicionar bot existente: 'Tenho o token' asks for id and token; a wrong one says so, a good one adds the bot", async () => {
+  await section(fakeBotsFetch([], []));
+  await click("[data-bot-add]");
+  await click("[data-bot-mode-existing]");
+  expect(q("[data-bot-none]")).not.toBeNull();
+  await click("[data-bot-token-toggle]");
+  await type("[data-bot-name]", "Slack");
+  await submit();
+  expect(q("[data-bot-dialog]").textContent).toContain(
+    "Informe o id e o token",
+  );
+  await type("[data-bot-token-id]", "0123456789abcdef");
+  await type("[data-bot-token]", "wrong");
+  await submit();
+  expect(q("[data-bot-dialog]").textContent).toContain(
+    "confira o id e o token",
+  );
+  await type("[data-bot-token]", "good");
+  await submit();
+  expect(q("[data-bot=0123456789abcdef]")).not.toBeNull();
+});
+
+test("a bot already in this room is not offered again, and removing says that the last room deletes the bot", async () => {
+  await section(
+    fakeBotsFetch([{ ...bot(mineBot.id, "Deploy bot") }], [mineBot]),
+  );
+  await click("[data-bot-add]");
+  await click("[data-bot-mode-existing]");
+  expect(document.body.querySelector("[data-bot-choice]")).toBeNull();
+});
+
+test("removing a bot says that the last room deletes it", async () => {
+  await section();
+  await click("[data-bot-remove=bot_1]");
+  expect(document.body.textContent).toContain(
+    "Se esta for a última sala do bot, o bot é apagado e o token deixa de valer.",
+  );
 });
