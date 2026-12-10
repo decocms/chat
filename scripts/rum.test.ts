@@ -585,6 +585,20 @@ test("render: data ready (before the DOM changes) → paint, apart from the wait
   expect(x.measured).toEqual([
     ["room", "idb_full", 200, { render: 100, rows: 40 }],
   ]);
+  // Room → Home (the chat goes) → the same room: its data is marked again, not taken from the first visit.
+  x.t.gone("r2", "main");
+  x.at(3000);
+  x.t.opened("r2", true);
+  x.t.intent(3000);
+  x.at(3010);
+  x.t.data("r2", "main", true);
+  x.at(3040);
+  x.t.rendered("r2", "main", 40, true);
+  x.at(3050);
+  x.paint();
+  expect(x.measured[1]![2]).toBe(50);
+  expect(x.measured[1]![3]).toEqual({ render: 40, rows: 40 });
+  x.measured.splice(1);
   // Data marked long before (the view kept it): render starts no earlier than the switch.
   x.at(5000);
   x.t.data("r3", "main", true);
@@ -595,7 +609,7 @@ test("render: data ready (before the DOM changes) → paint, apart from the wait
   expect(x.measured[1]![3]).toEqual({ render: 50, rows: 10 });
 });
 
-test("typing: keystroke latency one at a time, and frames only while typing and visible", () => {
+test("typing: every keystroke before a frame is measured; frames from the keystroke while typing and visible", () => {
   let now = 0,
     visible = true;
   const frames: ((at: number) => void)[] = [],
@@ -616,18 +630,30 @@ test("typing: keystroke latency one at a time, and frames only while typing and 
   };
   m.input(0);
   now = 5;
-  // A second keystroke while the first is measured: not measured.
+  // A second keystroke before the frame (a long task): both are measured, in one callback.
   m.input(5);
+  expect(paints).toHaveLength(1);
   frame(16);
   frame(33);
   frame(100); // a janky frame (67 ms)
   now = 120;
   paints.splice(0).forEach((fn) => fn());
-  expect(lat).toEqual([120]);
-  expect(took).toEqual([17, 67]);
+  expect(lat).toEqual([120, 115]);
+  // The first frame counts from the keystroke.
+  expect(took).toEqual([16, 17, 67]);
   // The typing stopped: the loop ends after BURST_MS.
   frame(5 + BURST_MS + 1);
   expect(frames).toHaveLength(0);
+  // A hide drops the keystroke being measured and stops the loop; a stale frame callback counts nothing.
+  m.input(now);
+  m.hidden();
+  visible = false;
+  now += 3000;
+  visible = true;
+  paints.splice(0).forEach((fn) => fn());
+  frame(now + 1);
+  expect(lat).toHaveLength(2);
+  expect(took).toHaveLength(3);
   // Hidden: no measure.
   visible = false;
   m.input(now);
@@ -652,6 +678,7 @@ test("typing histograms ride the reports with a hide, once", async () => {
   p.rum.frame(16);
   p.rum.frame(70);
   p.rum.frame(-1);
+  p.rum.frame(5_000); // not a frame of typing (over 1 s)
   // Typing alone waits for a hide.
   const posted = p.posts.length;
   await p.rum.flush();
@@ -663,6 +690,7 @@ test("typing histograms ride the reports with a hide, once", async () => {
   expect(p.beacons[0]!.typing?.lat).toEqual({ b: lat, sum: 52 });
   expect(p.beacons[0]!.typing?.frame?.sum).toBe(86);
   expect(p.beacons[0]!.typing?.frame?.b.reduce((t, c) => t + c, 0)).toBe(2);
+  expect(p.beacons[0]!.typing?.slow).toBe(70);
   p.rum.show();
   p.rum.hide();
   expect(p.beacons).toHaveLength(1);
@@ -878,6 +906,7 @@ test("the server rolls navigations up by kind and source, with the IndexedDB rea
           b: [0, 0, 90, 0, 0, 0, 0, 0, 5, 5, 0, 0, 0, 0, 0, 0],
           sum: 2_400,
         },
+        slow: 720,
       },
     },
     now,
@@ -925,11 +954,11 @@ test("the server rolls navigations up by kind and source, with the IndexedDB rea
   expect(line).toContain("(room ");
   expect(line).toContain("mensagens desenhadas por troca p50 / p95 30 / ");
   expect(line).toContain("(10 teclas)");
-  // 10 of 100 frames over 50 ms; 100 frames in 2.4 s.
+  // 720 ms of 2.4 s in frames over 50 ms (10 of 100 frames); 100 frames in 2.4 s.
   expect(line).toContain(
-    "quadros > 50 ms ao digitar: **10%** de 100 · 42 fps efetivos",
+    "tempo em quadros > 50 ms ao digitar: **30%** (10 de 100 quadros) · 42 fps efetivos",
   );
-  expect(line).toContain("quadros lentos ao digitar 10%");
+  expect(line).toContain("tempo em quadros lentos ao digitar 30%");
   expect(
     db
       .query(
@@ -941,6 +970,7 @@ test("the server rolls navigations up by kind and source, with the IndexedDB rea
     { metric: "render:room", n: 2, sum: 80 },
     { metric: "type_jank", n: 100, sum: 2400 },
     { metric: "type_lat", n: 10, sum: 180 },
+    { metric: "type_slow", n: 0, sum: 720 },
   ]);
 });
 
@@ -988,6 +1018,7 @@ test("the largest valid report fits the 16 KB body cap", () => {
     typing: {
       lat: { b: new Array(16).fill(1_000_000), sum: 86_400_000 },
       frame: { b: new Array(16).fill(1_000_000), sum: 86_400_000 },
+      slow: 86_400_000,
     },
   };
   expect(RumReportBody.safeParse(body).success).toBe(true);

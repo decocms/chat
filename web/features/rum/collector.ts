@@ -21,6 +21,7 @@ import {
   RUM_BUCKETS,
   TYPE_LAT_BOUNDS,
   FRAME_BOUNDS,
+  JANK_MS,
   bucketOf,
   type RumHist,
 } from "../../../shared/rum";
@@ -139,6 +140,8 @@ export function createRum(env: RumEnvironment): Rum {
     sum: 0,
   });
   const typing = { lat: emptyHist(), frame: emptyHist() };
+  /** Typing time in frames over JANK_MS, ms. */
+  let typingSlow = 0;
   const histOut = (h: { b: number[]; sum: number }): RumHist | undefined =>
     h.b.some((c) => c > 0)
       ? { b: [...h.b], sum: Math.min(86_400_000, Math.round(h.sum)) }
@@ -150,7 +153,7 @@ export function createRum(env: RumEnvironment): Rum {
   ) => {
     if (!d) return;
     d.b.forEach((c, i) => {
-      h.b[i] = Math.max(0, (h.b[i] ?? 0) + sign * c);
+      h.b[i] = Math.min(1_000_000, Math.max(0, (h.b[i] ?? 0) + sign * c));
     });
     h.sum = Math.max(0, h.sum + sign * d.sum);
   };
@@ -250,7 +253,12 @@ export function createRum(env: RumEnvironment): Rum {
           ? {
               typing: {
                 ...(lat ? { lat } : {}),
-                ...(frame ? { frame } : {}),
+                ...(frame
+                  ? {
+                      frame,
+                      slow: Math.min(86_400_000, Math.round(typingSlow)),
+                    }
+                  : {}),
               },
             }
           : {};
@@ -298,6 +306,7 @@ export function createRum(env: RumEnvironment): Rum {
     syncs.splice(0, b.syncs?.length ?? 0);
     histMove(typing.lat, b.typing?.lat, -1);
     histMove(typing.frame, b.typing?.frame, -1);
+    typingSlow = Math.max(0, typingSlow - (b.typing?.slow ?? 0));
     counts = {
       navs: Math.max(0, counts.navs - (b.counts?.navs ?? 0)),
       inputs: Math.max(0, counts.inputs - (b.counts?.inputs ?? 0)),
@@ -322,6 +331,7 @@ export function createRum(env: RumEnvironment): Rum {
     syncs = [...(b.syncs ?? []), ...syncs].slice(0, RUM_REPORT_NAVS);
     histMove(typing.lat, b.typing?.lat, 1);
     histMove(typing.frame, b.typing?.frame, 1);
+    typingSlow += b.typing?.slow ?? 0;
     counts = {
       navs: counts.navs + (b.counts?.navs ?? 0),
       inputs: counts.inputs + (b.counts?.inputs ?? 0),
@@ -381,12 +391,14 @@ export function createRum(env: RumEnvironment): Rum {
       if (syncs.length < RUM_REPORT_NAVS) syncs.push({ kind, fresh });
     },
     keystroke(ms) {
-      if (Number.isFinite(ms) && ms >= 0 && ms <= 60_000)
+      // Over 10 s is not typing (a sleep the page did not see as a hide).
+      if (Number.isFinite(ms) && ms >= 0 && ms <= 10_000)
         histAdd(typing.lat, TYPE_LAT_BOUNDS, ms);
     },
     frame(ms) {
-      if (Number.isFinite(ms) && ms > 0 && ms <= 60_000)
-        histAdd(typing.frame, FRAME_BOUNDS, ms);
+      if (!Number.isFinite(ms) || ms <= 0 || ms > 1_000) return;
+      histAdd(typing.frame, FRAME_BOUNDS, ms);
+      if (ms > JANK_MS) typingSlow += ms;
     },
     input() {
       counts.inputs = Math.min(1_000_000, counts.inputs + 1);

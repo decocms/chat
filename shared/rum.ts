@@ -230,6 +230,8 @@ export const RumReportBody = z.object({
     z.object({
       lat: z.optional(Hist),
       frame: z.optional(Hist),
+      /** Of the frames' time, the ms in frames over JANK_MS. */
+      slow: z.optional(value(86_400_000)),
     }),
   ),
   /** Since the last report: switches started (measured or not) and input events (pointerdown, keydown). */

@@ -249,8 +249,9 @@ function install(win: Window & typeof globalThis): Rum {
     opts,
   );
   const hide = (final: boolean) => {
-    // A switch that the page did not paint while visible is no measure.
+    // A switch that the page did not paint while visible is no measure; nor is a keystroke or a frame.
     nav.hidden();
+    typing.hidden();
     if (boot) boot.hiddenEarly = true;
     firstHidden = Math.min(firstHidden, win.performance.now());
     vitals?.settle();

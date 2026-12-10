@@ -5,7 +5,7 @@
 //   unclean:<route> (heap at exit in the buckets), each value in RUM_VALUES, nav:<kind>:<source> (switch time),
 //   idb_read (ms), render:<kind> (messages ready → paint, ms), nav_rows:<kind> (messages drawn), sync:<room|dm>
 //   (n = syncs after a local draw, sum = fresh ones), type_lat (keystroke → screen, ms), type_jank (frame durations
-//   while typing, ms), navs and inputs (counters).
+//   while typing, ms), type_slow (sum = ms in frames over JANK_MS while typing), navs and inputs (counters).
 // - rum_errors: one row per error fingerprint (kind, message, file, line): count, first and last seen. At most
 //   RUM_NEW_ERRORS_PER_DAY new fingerprints a day; past that an error only counts in the rollup.
 // The cron (src/index.ts scheduled) deletes rows older than RUM_KEEP_DAYS.
@@ -84,6 +84,8 @@ export function rollupOf(body: RumReportBody): Add[] {
     const count = h?.b.reduce((t, c) => t + c, 0) ?? 0;
     if (h && count) out.push({ metric, n: count, sum: h.sum, b: Object.fromEntries(h.b.map((c, i) => [i, c]).filter(([, c]) => c)) });
   }
+  // Typing time in janky frames (sum, ms); its share of type_jank's sum does not depend on the refresh rate.
+  if (body.typing?.frame && body.typing.slow !== undefined) out.push({ metric: "type_slow", n: 0, sum: Math.min(body.typing.slow, body.typing.frame.sum) });
   out.push(...hist.values());
   // Syncs after a local draw: n = syncs, sum = the fresh ones (no new message).
   for (const kind of ["room", "dm"] as const) {
@@ -215,11 +217,16 @@ export async function rumLine(env: { DB: Db }, now = Date.now()) {
     return n(all, k) ? [`${kind} ${q(all, k, 0.5, " ms")} / ${q(all, k, 0.95, " ms")} (${n(all, k)})`] : [];
   }).join(" · ");
   // Frames while typing: the share over JANK_MS (the buckets past its bound) and the frames per second.
+  // Typing: the share of typing time in frames over JANK_MS, and the frames over it.
   const jank = (m: Map<string, Agg>) => {
     const a = m.get("type_jank");
-    if (!a?.n) return { share: "?", fps: "?" };
+    if (!a?.n) return { share: "?", frames: 0, fps: "?" };
     const slow = a.b.slice(bucketOf(FRAME_BOUNDS, JANK_MS) + 1).reduce((t, c) => t + c, 0);
-    return { share: pct(slow, a.n), fps: a.sum ? Math.round((a.n * 1000) / a.sum).toString() : "?" };
+    return {
+      share: pct(m.get("type_slow")?.sum ?? 0, a.sum),
+      frames: slow,
+      fps: a.sum ? Math.round((a.n * 1000) / a.sum).toString() : "?",
+    };
   };
   const typing = jank(all);
   const devs = [...byDev]
@@ -227,7 +234,7 @@ export async function rumLine(env: { DB: Db }, now = Date.now()) {
     .slice(0, 6)
     .map(([dev, m]) => {
       const s = n(m, "session");
-      return `\n  - \`${dev}\` ${s} sessões · erros ${per1k(n(m, "error"), s)}/1k · saídas sujas ${per1k(n(m, "unclean"), s)}/1k · LCP p75 ${q(m, "lcp", 0.75, " ms")} · INP p75 ${q(m, "inp", 0.75, " ms")} · heap p95 ${q(m, "heap_p95", 0.95, " MB")} · boot sala p50 ${q(m, "boot_room", 0.5, " ms")} · troca p50 / p95 ${q(m, "nav", 0.5, " ms")} / ${q(m, "nav", 0.95, " ms")} (${n(m, "nav")}) · render p50 / p95 ${q(m, "render", 0.5, " ms")} / ${q(m, "render", 0.95, " ms")} · digitação p50 / p95 ${q(m, "type_lat", 0.5, " ms")} / ${q(m, "type_lat", 0.95, " ms")} · quadros lentos ao digitar ${jank(m).share}`;
+      return `\n  - \`${dev}\` ${s} sessões · erros ${per1k(n(m, "error"), s)}/1k · saídas sujas ${per1k(n(m, "unclean"), s)}/1k · LCP p75 ${q(m, "lcp", 0.75, " ms")} · INP p75 ${q(m, "inp", 0.75, " ms")} · heap p95 ${q(m, "heap_p95", 0.95, " MB")} · boot sala p50 ${q(m, "boot_room", 0.5, " ms")} · troca p50 / p95 ${q(m, "nav", 0.5, " ms")} / ${q(m, "nav", 0.95, " ms")} (${n(m, "nav")}) · render p50 / p95 ${q(m, "render", 0.5, " ms")} / ${q(m, "render", 0.95, " ms")} · digitação p50 / p95 ${q(m, "type_lat", 0.5, " ms")} / ${q(m, "type_lat", 0.95, " ms")} · tempo em quadros lentos ao digitar ${jank(m).share}`;
     })
     .join("");
   return (
@@ -240,7 +247,7 @@ export async function rumLine(env: { DB: Db }, now = Date.now()) {
     (navLine ? `\n  - Troca p50 / p95 por tipo e origem: ${navLine}` : "") +
     `\n  - Salas e DMs servidas do IndexedDB (ou da memória) sem esperar o servidor: **${pct(fromIdb, navN)}** de ${navN} · IndexedDB em dia na abertura (o servidor não trouxe mensagem nova): **${pct(sync?.sum ?? 0, sync?.n ?? 0)}**${syncLine ? ` (${syncLine})` : ""} · leitura do IndexedDB p50 / p95 ${q(all, "idb_read", 0.5, " ms")} / ${q(all, "idb_read", 0.95, " ms")}` +
     `\n  - Render (mensagens prontas → pintadas; o resto da troca é espera pelos dados) p50 / p95: **${q(all, "render", 0.5, " ms")} / ${q(all, "render", 0.95, " ms")}**${renderLine ? ` (${renderLine})` : ""} · mensagens desenhadas por troca p50 / p95 ${q(all, "nav_rows", 0.5)} / ${q(all, "nav_rows", 0.95)}` +
-    `\n  - Digitação no composer: tecla → tela p50 / p95 **${q(all, "type_lat", 0.5, " ms")} / ${q(all, "type_lat", 0.95, " ms")}** (${n(all, "type_lat")} teclas) · quadros > ${JANK_MS} ms ao digitar: **${typing.share}** de ${n(all, "type_jank")} · ${typing.fps} fps efetivos` +
+    `\n  - Digitação no composer: tecla → tela p50 / p95 **${q(all, "type_lat", 0.5, " ms")} / ${q(all, "type_lat", 0.95, " ms")}** (${n(all, "type_lat")} teclas) · tempo em quadros > ${JANK_MS} ms ao digitar: **${typing.share}** (${typing.frames} de ${n(all, "type_jank")} quadros) · ${typing.fps} fps efetivos` +
     `\n  - Cobertura do IndexedDB no início da sessão (salas e DMs suas salvas; threads não contadas): salas p50 ${q(all, "cov_room", 0.5, "%")} · DMs p50 ${q(all, "cov_dm", 0.5, "%")}` +
     `\n  - Por dispositivo (os/navegador/app/largura):${devs}` +
     (errors.length ? `\n  - Erros mais comuns (total desde a 1ª vez): ${errors.map((e) => `\`${e.msg.slice(0, 100)}\` ${e.src}:${e.line} ×${e.n}`).join(" · ")}` : "")

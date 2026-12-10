@@ -55,7 +55,7 @@ export function createNavTracker(env: NavEnvironment) {
   let pending: Pending | undefined;
   let lastIntent = -Infinity;
   /** The last view that got its messages, and when (data() runs before rendered() for the same update). */
-  let lastData: { key: string; at: number } | undefined;
+  let lastData: { key: string; at: number; rows: boolean } | undefined;
   const opens = new Map<string, Open>();
   /** At the render that has the messages: where they came from. */
   function sourceOf(p: Pending): RumNavSource {
@@ -86,13 +86,10 @@ export function createNavTracker(env: NavEnvironment) {
      *  the DOM changes). The first time with messages marks when its data was there. */
     data(roomId: string, thread: string, hasRows: boolean) {
       const key = keyOf(roomId, thread);
-      if (!hasRows) {
-        if (lastData?.key === key) lastData = undefined;
-        return;
-      }
-      if (lastData?.key === key) return;
-      lastData = { key, at: env.now() };
-      if (pending?.key === key && pending.dataAt === undefined)
+      // The same view, still with (or still without) messages: nothing new.
+      if (lastData?.key === key && (lastData.rows || !hasRows)) return;
+      lastData = { key, at: env.now(), rows: hasRows };
+      if (hasRows && pending?.key === key && pending.dataAt === undefined)
         pending.dataAt = lastData.at;
     },
     /** `rows`: the messages drawn; `live`: the room is the server's (not the copy from IndexedDB). */
@@ -121,7 +118,7 @@ export function createNavTracker(env: NavEnvironment) {
           cached: hasRows,
           painting: false,
           // The data came in the same update (before this render): not before the switch's start.
-          ...(hasRows && lastData?.key === key
+          ...(hasRows && lastData?.key === key && lastData.rows
             ? { dataAt: Math.max(lastData.at, start) }
             : {}),
         };
@@ -155,6 +152,7 @@ export function createNavTracker(env: NavEnvironment) {
      *  it is still the one on record (the next chat can mount before this one goes). */
     gone(roomId: string, thread: string) {
       const key = keyOf(roomId, thread);
+      if (lastData?.key === key) lastData = undefined;
       if (shown !== key) return;
       shown = "";
       gone = { key, reopened: false };
