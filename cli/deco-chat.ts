@@ -58,6 +58,9 @@ import {
   codexPidIn,
   deliverCodexWake,
   freshCodexThread,
+  codexSessionMeta,
+  codexRootOf,
+  codexWakePermanent,
   listenerPresencePid,
 } from "./codexWake";
 import { claudeHasPluginCache, decoChatBin, ensureStatusLine } from "./statusline";
@@ -757,18 +760,14 @@ function codexRollout(tid: string) {
 /** The durable root thread of CODEX_THREAD_ID: Codex 0.17x hands each turn / spawned sub-agent an ephemeral fork of
  *  the agent's root session, and a fork unloads (its `codex queue` then fails -32600 forever), so registration and wake
  *  must target the root. The rollout's first record (session_meta) carries payload.session_id (the root); for the root
- *  itself session_id === id. Falls back to CODEX_THREAD_ID when the rollout can't be read. */
+ *  itself session_id === id. The session_meta is read with a bounded read (codexSessionMeta), not readFileSync, since
+ *  rollouts reach GBs. Falls back to CODEX_THREAD_ID when the rollout can't be read. */
 const codexRootThread = () => {
   const tid = codexThread();
   if (!tid) return tid;
   try {
     const f = codexRollout(tid);
-    if (f) {
-      const meta = JSON.parse(readFileSync(f, "utf8").split("\n")[0]);
-      const root = meta?.payload?.session_id;
-      if (typeof root === "string" && /^[\w-]{8,80}$/.test(root) && root !== tid)
-        return root;
-    }
+    if (f) return codexRootOf(tid, codexSessionMeta(f));
   } catch {}
   return tid;
 };
@@ -4700,12 +4699,8 @@ async function main() {
             );
             // The thread is gone for good (an unloaded fork, a deleted thread): retrying it every 5 s never succeeds
             // (5467 failures on one machine, Nov 2026). Leave, as when the Codex pid is gone, so a fresh `listen` can
-            // register the live thread. Transient errors keep retrying.
-            if (
-              /-32600|unloaded spawned sub-agent|no such thread|thread\/queue\/add failed/i.test(
-                detail,
-              )
-            ) {
+            // register the live thread. Transient errors (a daemon restart, lock contention) keep retrying.
+            if (codexWakePermanent(detail)) {
               process.stdout.write(
                 `${new Date().toISOString()} thread ${wake} is unavailable; this wake-listener is leaving (run listen again to re-register)\n`,
               );
