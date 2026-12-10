@@ -5342,6 +5342,9 @@ export class Book extends DurableObject<Env> {
           ok: false,
           error: "only its author or the room owner can delete a message",
         };
+      // A private line (a Claude's ⏸/❓ for one person) is that person's alone: the owner's history would copy its text.
+      if (row.private_to && row.private_to !== by.email)
+        return { ok: false, error: "no such message in this room" };
       // A thread started from this message keeps its origin (Gimenes #4621): delete the thread first.
       if (
         this.sql.exec(`SELECT 1 FROM epics WHERE from_msg = ?`, id).toArray()
@@ -5590,8 +5593,9 @@ export class Book extends DurableObject<Env> {
         by: string;
         ts: number;
       }>(
-        `SELECT kind, text, files, by, ts FROM message_edits WHERE msg_id = ? ORDER BY ts`,
+        `SELECT e.kind, e.text, e.files, e.by, e.ts FROM message_edits e JOIN messages m ON m.id = e.msg_id WHERE e.msg_id = ? AND ${VISIBLE_SQL("m")} ORDER BY e.ts`, // raw-text: stored: the owner's edit history, rendered as markdown
         id,
+        email,
       )
       .toArray()
       .map((v) => ({
