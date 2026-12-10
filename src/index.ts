@@ -1136,17 +1136,11 @@ app.get("/api/books/:id/icon", async (c) => {
 // carries the bot's agent_id, not the picture's version.
 app.get("/api/books/:id/hook-avatar/:agent", async (c) => {
   const id = c.req.param("id");
-  if (!(await isMember(c.env.DB, id, c.get("email"))))
-    return c.json({ error: "forbidden" }, 403);
-  const obj = await c.env.FILES.get(
-    `hook-avatars/${id}/${c.req.param("agent")}`,
-  );
+  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
+  const obj = await c.env.FILES.get(`hook-avatars/${id}/${c.req.param("agent")}`);
   if (!obj) return c.json({ error: "not found" }, 404);
   return new Response(obj.body, {
-    headers: {
-      ...fileHeaders(obj.httpMetadata?.contentType ?? "image/png", "avatar"),
-      "cache-control": "private, no-cache",
-    },
+    headers: { ...fileHeaders(obj.httpMetadata?.contentType ?? "image/png", "avatar"), "cache-control": "private, no-cache" },
   });
 });
 

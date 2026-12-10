@@ -65,6 +65,7 @@ function install(win: Window & typeof globalThis): Rum {
         width: win.innerWidth,
         touchMac: win.navigator.maxTouchPoints > 1,
       }),
+    hidden: doc.visibilityState === "hidden",
     heapMb: () => {
       const m: unknown = Reflect.get(win.performance, "memory");
       const used =
@@ -88,49 +89,57 @@ function install(win: Window & typeof globalThis): Rum {
     path: win.location.pathname,
     hiddenEarly: doc.visibilityState === "hidden",
   };
+  // The listeners never throw (an error here would come back to them).
   win.addEventListener("error", (event) => {
-    // A failed <img> or <script> load reaches here only in the capture phase: this listener sees script errors.
-    const error: unknown = event.error;
-    const frame =
-      event.filename || !(error instanceof Error)
-        ? null
-        : stackFrame(error.stack);
-    r.error(
-      "error",
-      event.message,
-      event.filename || frame?.file,
-      event.lineno || frame?.line,
-    );
+    try {
+      // A failed <img> or <script> load reaches here only in the capture phase: this listener sees script errors.
+      const error: unknown = event.error;
+      const frame =
+        event.filename || !(error instanceof Error)
+          ? null
+          : stackFrame(error.stack);
+      r.error(
+        "error",
+        event.message,
+        event.filename || frame?.file,
+        event.lineno || frame?.line,
+      );
+    } catch {}
   });
   win.addEventListener("unhandledrejection", (event) => {
-    const reason: unknown = event.reason;
-    // Only an Error's own text: a rejected string or object can carry anything (a message being sent).
-    if (reason instanceof Error) {
-      const frame = stackFrame(reason.stack);
-      r.error(
-        "rejection",
-        `${reason.name}: ${reason.message}`,
-        frame?.file,
-        frame?.line,
-      );
-    } else
-      r.error(
-        "rejection",
-        `non-Error rejection (${reason === null ? "null" : typeof reason})`,
-      );
+    try {
+      const reason: unknown = event.reason;
+      // Only an Error's own text: a rejected string or object can carry anything (a message being sent).
+      if (reason instanceof Error) {
+        const frame = stackFrame(reason.stack);
+        r.error(
+          "rejection",
+          `${reason.name}: ${reason.message}`,
+          frame?.file,
+          frame?.line,
+        );
+      } else
+        r.error(
+          "rejection",
+          `non-Error rejection (${reason === null ? "null" : typeof reason})`,
+        );
+    } catch {}
   });
-  const vitals = r.sampled ? observeVitals(win, r) : null;
-  const hide = () => {
+  // When the page was first hidden (ms since navigation start): LCP after it is not a load the person saw.
+  let firstHidden = doc.visibilityState === "hidden" ? 0 : Infinity;
+  const vitals = r.sampled ? observeVitals(win, r, () => firstHidden) : null;
+  const hide = (final: boolean) => {
     if (boot) boot.hiddenEarly = true;
+    firstHidden = Math.min(firstHidden, win.performance.now());
     vitals?.settle();
-    r.hide();
+    r.hide(final);
   };
-  win.addEventListener("pagehide", hide);
+  win.addEventListener("pagehide", () => hide(true));
   win.addEventListener("pageshow", (event) => {
     if (event.persisted) r.show();
   });
   doc.addEventListener("visibilitychange", () => {
-    if (doc.visibilityState === "hidden") hide();
+    if (doc.visibilityState === "hidden") hide(false);
     else r.show();
   });
   const beat = () => {
@@ -148,7 +157,11 @@ type LayoutShift = PerformanceEntry & {
 };
 /** Minimal Web Vitals (no dependency): the same entries the web-vitals library reads, without its edge cases
  *  (prerender, back/forward cache restores). `settle` gives the values at the first hide; later ones are not sent. */
-function observeVitals(win: Window & typeof globalThis, r: Rum) {
+function observeVitals(
+  win: Window & typeof globalThis,
+  r: Rum,
+  firstHidden: () => number,
+) {
   const supported = win.PerformanceObserver?.supportedEntryTypes ?? [];
   const observe = (
     type: string,
@@ -170,8 +183,8 @@ function observeVitals(win: Window & typeof globalThis, r: Rum) {
     windowLast = 0;
   const interactions = new Map<number, number>();
   observe("largest-contentful-paint", (entries) => {
-    const last = entries[entries.length - 1];
-    if (!lcpDone && last) lcp = last.startTime;
+    for (const e of entries)
+      if (!lcpDone && e.startTime < firstHidden()) lcp = e.startTime;
   });
   // LCP stops at the first input, as in Chrome.
   const stopLcp = () => {
@@ -197,7 +210,8 @@ function observeVitals(win: Window & typeof globalThis, r: Rum) {
       cls = Math.max(cls, windowCls);
     }
   });
-  // INP: the slowest interaction, or about the 98th percentile when there are 50 or more.
+  // INP: the slowest interaction, or about the 98th percentile when there are 50 or more. 16 ms is the lowest
+  // threshold the browser takes; a page whose interactions are all faster sends no INP (a small upward skew).
   observe(
     "event",
     (entries) => {
@@ -214,7 +228,7 @@ function observeVitals(win: Window & typeof globalThis, r: Rum) {
         }
       }
     },
-    { durationThreshold: 40 },
+    { durationThreshold: 16 },
   );
   observe("longtask", (entries) => {
     for (const e of entries) r.longTask(e.duration);

@@ -18,6 +18,8 @@ export const RUM_NEW_ERRORS_PER_DAY = 200;
 /** Days of RUM rows the cron keeps. */
 export const RUM_KEEP_DAYS = 30;
 export const RUM_BODY_MAX = 16 * 1024;
+/** The longest normalized error message (UTF-16 units, as zod and JSON count). */
+export const RUM_MSG_MAX = 160;
 
 export const RUM_OS = ["ios", "android", "desktop"] as const;
 export const RUM_BROWSERS = [
@@ -91,7 +93,7 @@ export const RumError = z.object({
   /** error = window.onerror; rejection = an unhandled promise rejection. */
   kind: z.enum(["error", "rejection"]),
   /** normalizeErrorMessage's output. */
-  msg: z.string().check(z.maxLength(160)),
+  msg: z.string().check(z.maxLength(RUM_MSG_MAX)),
   /** The script's file name (no path, no query, no build hash), "inline" or "". */
   src: z.string().check(z.maxLength(80)),
   line: z.int().check(z.minimum(0), z.maximum(10_000_000)),
@@ -166,36 +168,58 @@ export function histQuantile(
 
 const EMAIL = /[^\s@"'<>()]+@[^\s@"'<>()]+\.[a-z]{2,}/gi;
 const URL_RE =
-  /\b(?:https?|wss?|blob|chrome-extension|moz-extension|safari-web-extension):\/\/[^\s"'<>()]+/gi;
-const QUOTED = /(["'`])((?:(?!\1).){25,}?)\1/g;
-const HEXISH = /\b(?=[0-9a-f_-]*\d)[0-9a-f_-]{8,}\b/gi;
+  /\b(?:https?|wss?|blob|data|chrome-extension|moz-extension|safari-web-extension):(?:\/\/)?[^\s"'<>()]+/gi;
+/** An app path with an id or a handle in it: "/b/f94aedb83899/…", "/u/ana". */
+const PATH = /(^|[\s(:'"`])\/[\w.~%@-]+(?:\/[\w.~%@-]*)+/g;
+const QUOTED = /(["'`])((?:(?!\1).)*?)\1/g;
+/** A quoted name that says what failed (a property, a method, a type), not data: an identifier, 40 characters at most. */
+const NAME = /^[A-Za-z_$][\w$.]{0,39}$/;
+/** Errors that quote their input (JSON.parse, a selector): every quote goes, also a single word of a message. */
+const QUOTES_INPUT = /JSON|selector|token|identifier|character/i;
+/** Hex ids, and mixed letter-and-digit tokens of 10+ characters (base62 ids, nanoids, keys). */
+const IDISH =
+  /\b(?:(?=[0-9a-f_-]*\d)[0-9a-f_-]{8,}|(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{10,})\b/gi;
 const LONG_NUM = /\d{4,}/g;
-/** An error message without personal data or ids: emails, URLs, long quoted text (it can be a message's text),
- *  hex ids and long numbers become placeholders; whitespace collapses; at most 160 characters. */
+/** An error message without personal data or ids: emails, URLs, app paths, ids and long numbers become
+ *  placeholders; quoted text becomes "…" unless it is a short name (all quotes go when the error quotes its input);
+ *  whitespace collapses; at most RUM_MSG_MAX UTF-16 units (no half emoji). */
 export function normalizeErrorMessage(raw: unknown) {
   const text = typeof raw === "string" ? raw : String(raw ?? "");
-  return Array.from(
-    text
-      .replace(URL_RE, "<url>")
-      .replace(EMAIL, "<email>")
-      .replace(QUOTED, "$1…$1")
-      .replace(HEXISH, "<id>")
-      .replace(LONG_NUM, "<n>")
-      .replace(/\s+/g, " ")
-      .trim(),
-  )
-    .slice(0, 160)
-    .join("");
+  const all = QUOTES_INPUT.test(text);
+  const out = text
+    .slice(0, 2000)
+    .replace(URL_RE, "<url>")
+    .replace(EMAIL, "<email>")
+    .replace(PATH, "$1<path>")
+    .replace(QUOTED, (m, q: string, inner: string) =>
+      !all && NAME.test(inner) ? m : `${q}…${q}`,
+    )
+    .replace(IDISH, "<id>")
+    .replace(LONG_NUM, "<n>")
+    .replace(/\s+/g, " ")
+    .trim();
+  let cut = out.slice(0, RUM_MSG_MAX);
+  // A cut between the two halves of an emoji leaves a lone high surrogate.
+  if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
+  return cut;
 }
 /** A script's file name for an error: no origin, path, query or fragment, and the build hash out of a Vite chunk
- *  ("index-B3x9_kQa.js" → "index.js"). "" when none, "inline" for the page itself, "ext" for an extension. */
+ *  ("index-B3x9_kQa.js" → "index.js"). "" when none, "inline" for the page itself, "ext" for an extension, "blob"
+ *  for a blob or data script, "other" for a name that is not a plain file name. The server runs it again. */
 export function errorSource(file: unknown, pageUrl = "") {
   if (typeof file !== "string" || !file) return "";
   if (/^(chrome|moz|safari-web)-extension:/.test(file)) return "ext";
+  if (/^(blob|data):/.test(file)) return "blob";
   const path = file.split(/[?#]/)[0]!;
   if (pageUrl && path === pageUrl.split(/[?#]/)[0]) return "inline";
-  const base = path.slice(path.lastIndexOf("/") + 1) || "inline";
-  return base.replace(/-[A-Za-z0-9_]{8}(?=\.m?js$)/, "").slice(0, 80);
+  const base = (path.slice(path.lastIndexOf("/") + 1) || "inline").replace(
+    /-[A-Za-z0-9_]{8}(?=\.m?js$)/,
+    "",
+  );
+  return /^[\w.-]{1,80}$/.test(base) &&
+    !new RegExp(IDISH.source, "i").test(base.replace(/\.m?js$/, ""))
+    ? base
+    : "other";
 }
 /** The route kind of a path: "/" home, "/b/…" a room, "/u/…" a profile. */
 export function routeKind(path: string): RumRoute {

@@ -20,11 +20,14 @@ import {
  *
  * - Each page writes a marker in localStorage (KEY): its route kind, last heap sample and heartbeat time, and `clean`
  *   while the page is hidden or gone (pagehide, visibilitychange hidden). A marker that is not clean and has no
- *   heartbeat for DEAD_MS is a page that died (a crash, an OOM, a kill): the next page on this device reports it once.
- *   Pages in other tabs have fresh heartbeats, so they stay.
+ *   heartbeat for DEAD_MS is a page that died (a crash, an OOM, a kill): a page on this device reports it once, at
+ *   its heartbeat (not at its start: after a machine wakes, the other live pages may not have beaten yet). A page
+ *   whose own last heartbeat is older than DEAD_MS slept too, so it does not judge the others on that heartbeat.
  * - A page reports once soon after it starts (it counts the session, with the boot marks), then when it is hidden
- *   (navigator.sendBeacon), and RUN_SOON_MS after a new error or a dead page it found.
- * - Each value (LCP, INP, CLS, heap, boot) goes once; the counters (errors, long tasks) go as what is new.
+ *   (navigator.sendBeacon), and SOON_MS after a new error or a dead page it found. What a report carries counts as
+ *   sent when the report leaves; a failed POST puts it back, so a hide during a POST does not send it twice.
+ * - Each value (LCP, INP, CLS, heap, boot) goes once; the counters (errors, long tasks) go as what is new. Heap goes
+ *   at pagehide, or at a hide after HEAP_MIN_SAMPLES heartbeats (a phone seldom fires pagehide).
  */
 type Store = Pick<Storage, "getItem" | "setItem">;
 export type RumEnvironment = {
@@ -35,7 +38,10 @@ export type RumEnvironment = {
   /** The page's path now, and its URL without query (for errors in the page itself). */
   path(): string;
   pageUrl(): string;
+  /** Read once: a resize does not move the page to another class. */
   device(): RumDevice;
+  /** The page is hidden at its start (a background tab). */
+  hidden: boolean;
   /** performance.memory.usedJSHeapSize in MB (Chrome), else undefined. */
   heapMb(): number | undefined;
   /** true = the browser queued it. */
@@ -57,8 +63,8 @@ export type Rum = {
   longTask(ms: number): void;
   /** A heap sample and a fresh heartbeat; dead pages of the device are looked for. */
   beat(): void;
-  /** The page is hidden or goes away: its marker is clean, the report goes by beacon. */
-  hide(): void;
+  /** The page is hidden (`final`: it goes away, pagehide): its marker is clean, the report goes by beacon. */
+  hide(final?: boolean): void;
   /** The page is visible again (also back from the back/forward cache). */
   show(): void;
   flush(): Promise<void>;
@@ -77,18 +83,20 @@ export const DEAD_MS = 120_000;
 export const START_MS = 15_000;
 export const SOON_MS = 10_000;
 const MAX_MARKERS = 10;
-/** Heap samples kept (two hours of heartbeats); the max covers the whole page. */
+/** Heap samples kept for the p95 (the last two hours of heartbeats); the max covers the whole page. */
 const MAX_HEAP_SAMPLES = 360;
-/** Heap values wait for this many samples (40 s of life), else the first hide sends a heap at boot. */
-const HEAP_MIN_SAMPLES = 3;
+/** A hide sends the heap values only after this many samples (5 minutes of life); pagehide sends them at once. */
+const HEAP_MIN_SAMPLES = 15;
 /** Error texts that say nothing about the app. */
 const IGNORED = /^(ResizeObserver loop|Script error\.?$)/;
 
 export function createRum(env: RumEnvironment): Rum {
   const page = Math.floor(env.random() * 2 ** 48).toString(36);
   const sampled = env.random() < RUM_VITALS_SAMPLE;
+  const dev = env.device();
   let started = false,
-    hidden = false,
+    hidden = env.hidden,
+    lastBeat: number | undefined,
     errorsSeen = 0,
     lt = { n: 0, ms: 0 },
     timer: unknown,
@@ -109,14 +117,14 @@ export function createRum(env: RumEnvironment): Rum {
       return {};
     }
   }
-  /** Writes this page's marker and takes the dead pages out (each one is reported by the page that finds it). */
-  function mark() {
+  /** Writes this page's marker; `sweep`: takes the dead pages out (each one is reported by the page that finds it). */
+  function mark(sweep = false) {
     const markers = read(),
       now = env.now();
     for (const [id, m] of Object.entries(markers)) {
       if (id === page) continue;
-      if (typeof m?.at !== "number" || m.clean) delete markers[id];
-      else if (now - m.at > DEAD_MS) {
+      if (!m || typeof m.at !== "number" || m.clean) delete markers[id];
+      else if (sweep && now - m.at > DEAD_MS) {
         delete markers[id];
         if (unclean.length < RUM_REPORT_UNCLEAN)
           unclean.push({
@@ -154,8 +162,9 @@ export function createRum(env: RumEnvironment): Rum {
       void rum.flush();
     }, ms);
   }
-  function heapValues() {
-    if (heap.length < HEAP_MIN_SAMPLES || values.has("heap_p95")) return;
+  function heapValues(final: boolean) {
+    if (!heap.length || values.has("heap_p95")) return;
+    if (!final && heap.length < HEAP_MIN_SAMPLES) return;
     const p95 = sampleQuantile(heap, 0.95);
     if (p95 !== undefined) values.set("heap_p95", { v: p95, sent: false });
     values.set("heap_max", { v: heapMax, sent: false });
@@ -168,7 +177,7 @@ export function createRum(env: RumEnvironment): Rum {
     const errs = [...errors.values()].slice(0, RUM_REPORT_ERRORS);
     const dead = unclean.slice(0, RUM_REPORT_UNCLEAN);
     const b: RumReportBody = {
-      dev: env.device(),
+      dev,
       ...(!started ? { start: true, sampled } : {}),
       ...(Object.keys(vals).length ? { values: vals } : {}),
       ...(lt.n ? { lt: { n: lt.n, ms: Math.round(lt.ms) } } : {}),
@@ -177,16 +186,15 @@ export function createRum(env: RumEnvironment): Rum {
     };
     return b.start || b.values || b.lt || b.errors || b.unclean ? b : null;
   }
-  /** The server (or the beacon) took `b`: what it carried is sent. */
-  function taken(b: RumReportBody) {
+  /** `b` leaves: what it carries is sent. */
+  function take(b: RumReportBody) {
     if (b.start) started = true;
     for (const k of Object.keys(b.values ?? {}) as RumValue[]) {
       const x = values.get(k);
       if (x) x.sent = true;
     }
-    if (b.lt) {
-      lt = { n: lt.n - b.lt.n, ms: Math.max(0, lt.ms - b.lt.ms) };
-    }
+    if (b.lt)
+      lt = { n: Math.max(0, lt.n - b.lt.n), ms: Math.max(0, lt.ms - b.lt.ms) };
     for (const e of b.errors ?? []) {
       const key = errorKey(e),
         now = errors.get(key);
@@ -195,6 +203,22 @@ export function createRum(env: RumEnvironment): Rum {
       else errors.set(key, { ...now, n: now.n - e.n });
     }
     unclean.splice(0, b.unclean?.length ?? 0);
+  }
+  /** `b` did not arrive: what it carried is not sent again. */
+  function putBack(b: RumReportBody) {
+    if (b.start) started = false;
+    for (const k of Object.keys(b.values ?? {}) as RumValue[]) {
+      const x = values.get(k);
+      if (x) x.sent = false;
+    }
+    if (b.lt) lt = { n: lt.n + b.lt.n, ms: lt.ms + b.lt.ms };
+    for (const e of b.errors ?? []) {
+      const key = errorKey(e),
+        now = errors.get(key);
+      errors.set(key, now ? { ...now, n: Math.min(10_000, now.n + e.n) } : e);
+    }
+    unclean.unshift(...(b.unclean ?? []));
+    unclean.splice(RUM_REPORT_UNCLEAN);
   }
   const rum: Rum = {
     sampled,
@@ -235,19 +259,23 @@ export function createRum(env: RumEnvironment): Rum {
         if (heap.length > MAX_HEAP_SAMPLES) heap.shift();
         heapMax = Math.max(heapMax, v);
       }
-      mark();
+      const now = env.now();
+      // A late own heartbeat: the machine slept, so the other pages' markers are old for the same reason.
+      mark(lastBeat !== undefined && now - lastBeat <= DEAD_MS);
+      lastBeat = now;
     },
-    hide() {
+    hide(final = false) {
       hidden = true;
       mark();
-      heapValues();
+      heapValues(final);
       const b = body();
       if (!b) return;
+      take(b);
       let queued = false;
       try {
         queued = env.beacon(b);
       } catch {}
-      if (queued) taken(b);
+      if (!queued) putBack(b);
     },
     show() {
       hidden = false;
@@ -258,14 +286,18 @@ export function createRum(env: RumEnvironment): Rum {
       const b = body();
       if (!b) return;
       flushing = true;
+      take(b);
       let ok = false;
       try {
         ok = await env.post(b);
       } catch {}
       flushing = false;
-      if (ok) taken(b);
+      // A failed POST waits for the next error or hide (the beacon); what came meanwhile goes soon.
+      if (!ok) putBack(b);
+      else if (body()) soon(SOON_MS);
     },
   };
+  // The first marker; dead pages are looked for at the next heartbeat.
   rum.beat();
   soon(START_MS);
   return rum;

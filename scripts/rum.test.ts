@@ -16,6 +16,7 @@ import {
 import {
   createRum,
   stackFrame,
+  BEAT_MS,
   DEAD_MS,
   RUM_KEY,
   SOON_MS,
@@ -40,6 +41,33 @@ test("error messages lose emails, urls, ids, long quoted text and long numbers",
   ).toBe("Cannot read properties of undefined (reading 'id')");
   expect(normalizeErrorMessage("x".repeat(500))).toHaveLength(160);
   expect(normalizeErrorMessage({ toString: () => "a\n\n b" })).toBe("a b");
+});
+
+test("errors that quote their input lose every quote; paths, base62 ids and half emoji go too", () => {
+  expect(
+    normalizeErrorMessage(
+      `Unexpected token 'H', "Hello, can"... is not valid JSON`,
+    ),
+  ).toBe(`Unexpected token '…', "…"... is not valid JSON`);
+  expect(
+    normalizeErrorMessage(`JSON Parse error: Unexpected identifier "Bom"`),
+  ).toBe(`JSON Parse error: Unexpected identifier "…"`);
+  expect(normalizeErrorMessage(`'#joao' is not a valid selector`)).toBe(
+    `'…' is not a valid selector`,
+  );
+  expect(
+    normalizeErrorMessage("no room at /b/f94aedb83899/t/2 for /u/ana"),
+  ).toBe("no room at <path> for <path>");
+  expect(normalizeErrorMessage("key V1StGXR8_Z5jdHi6B refused")).toBe(
+    "key <id> refused",
+  );
+  // 160 UTF-16 units at most, as the server's schema counts, without half an emoji.
+  const cut = normalizeErrorMessage("a" + "😀".repeat(100));
+  expect(cut.length).toBeLessThanOrEqual(160);
+  expect(/[\uD800-\uDBFF]$/.test(cut)).toBe(false);
+  expect(errorSource("blob:https://chat.decocms.com/0b6f-uuid")).toBe("blob");
+  expect(errorSource("https://h/assets/V1StGXR8Z5jdHi6B.js")).toBe("other");
+  expect(errorSource("ana@example.com secret text")).toBe("other");
 });
 
 test("error sources are file names without path, query or build hash", () => {
@@ -124,12 +152,14 @@ function page(opts: {
   random?: number;
   path?: string;
   heap?: number;
+  hidden?: boolean;
 }) {
   const timers: { fn: () => void; at: number }[] = [];
   const posts: RumReportBody[] = [],
     beacons: RumReportBody[] = [];
   let postOk = true,
-    calls = 0;
+    calls = 0,
+    hold: Promise<void> | undefined;
   const rum = createRum({
     now: opts.now,
     // The first draw is the page's own id (unique), the second its sampling.
@@ -145,29 +175,47 @@ function page(opts: {
     path: () => opts.path ?? "/b/room1",
     pageUrl: () => "https://chat.decocms.com/b/room1",
     device: () => ({ os: "desktop", br: "chrome", app: "web", vw: "l" }),
+    hidden: opts.hidden ?? false,
     heapMb: () => opts.heap,
     beacon: (b) => {
       // Each body must pass the server's schema.
       expect(
         RumReportBody.safeParse(JSON.parse(JSON.stringify(b))).success,
       ).toBe(true);
-      beacons.push(b);
+      beacons.push(structuredClone(b));
       return true;
     },
     post: async (b) => {
       expect(RumReportBody.safeParse(b).success).toBe(true);
-      posts.push(b);
+      posts.push(structuredClone(b));
+      await hold;
       return postOk;
     },
   });
+  /** Fires the timers due by `until` (the others stay). */
   const run = async (until: number) => {
-    for (const t of timers.splice(0).filter((t) => t.at <= until)) t.fn();
+    const due = timers.filter((t) => t.at <= until);
+    for (const t of due) timers.splice(timers.indexOf(t), 1);
+    for (const t of due) t.fn();
+    await Promise.resolve();
     await Promise.resolve();
   };
-  return { rum, posts, beacons, run, failPosts: () => (postOk = false) };
+  return {
+    rum,
+    posts,
+    beacons,
+    run,
+    failPosts: () => (postOk = false),
+    /** POSTs wait until the returned function is called. */
+    holdPosts: () => {
+      let release!: () => void;
+      hold = new Promise((r) => (release = r));
+      return release;
+    },
+  };
 }
 
-test("a page that died visible is reported once by the next page; a hidden or live one is not", async () => {
+test("a page that died visible is reported once, at another page's heartbeat; a hidden or live one is not", async () => {
   let now = 1_000_000;
   const storage = new Map<string, string>();
   const a = page({ storage, now: () => now, heap: 812.4 });
@@ -175,21 +223,47 @@ test("a page that died visible is reported once by the next page; a hidden or li
   // Another tab, hidden (clean): never an unclean exit.
   const b = page({ storage, now: () => now, path: "/" });
   b.rum.hide();
-  // A third tab still beating: alive.
+  // A tab that starts in the background writes a clean marker.
+  const bg = page({ storage, now: () => now, hidden: true });
+  expect(bg.rum).toBeDefined();
   now += DEAD_MS + 1;
   const c = page({ storage, now: () => now });
-  expect(c.rum).toBeDefined();
-  // a stopped beating while visible: a crash. c finds it at its start and reports it.
+  // Not at its start: after a machine wakes, the live pages may not have beaten yet.
   await c.run(now + START_MS);
-  expect(c.posts).toHaveLength(1);
-  expect(c.posts[0]!.start).toBe(true);
-  expect(c.posts[0]!.unclean).toEqual([{ route: "room", heap: 812 }]);
+  expect(c.posts[0]!.unclean).toBeUndefined();
+  // a stopped beating while visible: a crash. c finds it at its heartbeat.
+  now += BEAT_MS;
+  c.rum.beat();
+  await c.run(now + SOON_MS);
+  expect(c.posts[1]!.unclean).toEqual([{ route: "room", heap: 812 }]);
   // Nobody reports it again.
   const d = page({ storage, now: () => now });
+  now += BEAT_MS;
+  c.rum.beat();
+  d.rum.beat();
   await d.run(now + START_MS);
   expect(d.posts[0]!.unclean).toBeUndefined();
   // c and d beat; both are alive, so neither is unclean for the other.
   expect(Object.keys(JSON.parse(storage.get(RUM_KEY)!))).toHaveLength(2);
+});
+
+test("after a machine sleep, a page does not call the other sleeping pages dead", async () => {
+  let now = 0;
+  const storage = new Map<string, string>();
+  const a = page({ storage, now: () => now });
+  const b = page({ storage, now: () => now });
+  now += BEAT_MS;
+  a.rum.beat();
+  b.rum.beat();
+  // The lid closes for an hour: no heartbeat, no visibilitychange.
+  now += 3_600_000;
+  a.rum.beat(); // a's own last beat is an hour old: it slept, b too.
+  now += BEAT_MS;
+  b.rum.beat();
+  a.rum.beat();
+  await a.run(now + START_MS);
+  await b.run(now + START_MS);
+  expect([...a.posts, ...b.posts].some((p) => p.unclean)).toBe(false);
 });
 
 test("a marker from an unknown build cannot break the report", async () => {
@@ -204,7 +278,9 @@ test("a marker from an unknown build cannot break the report", async () => {
     ],
   ]);
   const p = page({ storage, now: () => now });
-  await p.run(now + START_MS);
+  now += BEAT_MS;
+  p.rum.beat();
+  await p.run(now + SOON_MS);
   expect(p.posts[0]!.unclean).toEqual([{ route: "other" }]);
   storage.set(RUM_KEY, "{not json");
   expect(() => page({ storage, now: () => now })).not.toThrow();
@@ -252,7 +328,41 @@ test("errors are deduplicated, normalized, sent soon, and counted once", async (
   expect(p.beacons).toHaveLength(0);
 });
 
-test("values go once, long tasks as what is new; a failed post keeps them for the beacon", async () => {
+test("a hide while a POST is in flight does not send the same things again; a failed POST puts them back", async () => {
+  let now = 0;
+  const p = page({ storage: new Map(), now: () => now });
+  p.rum.error("error", "boom", "a.js", 1);
+  p.rum.longTask(100);
+  const release = p.holdPosts();
+  await p.run(START_MS);
+  expect(p.posts).toHaveLength(1);
+  p.rum.longTask(50);
+  p.rum.hide();
+  // Only what came after the POST left.
+  expect(p.beacons).toEqual([
+    {
+      dev: { os: "desktop", br: "chrome", app: "web", vw: "l" },
+      lt: { n: 1, ms: 50 },
+    },
+  ]);
+  release();
+  await Promise.resolve();
+  await Promise.resolve();
+
+  const q = page({ storage: new Map(), now: () => now });
+  q.failPosts();
+  q.rum.longTask(100);
+  await q.run(START_MS);
+  q.rum.hide();
+  expect(q.beacons[0]).toEqual({
+    dev: { os: "desktop", br: "chrome", app: "web", vw: "l" },
+    start: true,
+    sampled: false,
+    lt: { n: 1, ms: 100 },
+  });
+});
+
+test("values go once, long tasks as what is new; heap waits for pagehide or 5 minutes", async () => {
   let now = 0;
   const p = page({
     storage: new Map(),
@@ -268,22 +378,21 @@ test("values go once, long tasks as what is new; a failed post keeps them for th
   p.rum.longTask(120);
   p.rum.longTask(80);
   p.rum.beat();
-  p.rum.beat();
   p.rum.hide();
   expect(p.beacons[0]).toEqual({
     dev: { os: "desktop", br: "chrome", app: "web", vw: "l" },
     start: true,
     sampled: true,
-    values: { boot_app: 813, heap_p95: 100, heap_max: 100 },
+    values: { boot_app: 813 },
     lt: { n: 2, ms: 200 },
   });
   p.rum.show();
   p.rum.longTask(60);
   p.rum.value("lcp", 1200);
-  p.rum.hide();
+  p.rum.hide(true);
   expect(p.beacons[1]).toEqual({
     dev: { os: "desktop", br: "chrome", app: "web", vw: "l" },
-    values: { lcp: 1200 },
+    values: { lcp: 1200, heap_p95: 100, heap_max: 100 },
     lt: { n: 1, ms: 60 },
   });
 });
@@ -336,7 +445,7 @@ test("the server rolls reports up by hour, metric and device class, and caps new
         {
           kind: "error",
           msg: "boom ana@example.com",
-          src: "index.js",
+          src: "https://chat.decocms.com/assets/index-B3x9_kQa.js",
           line: 3,
           n: 2,
         },
@@ -384,10 +493,11 @@ test("the server rolls reports up by hour, metric and device class, and caps new
   ).toEqual({ h: 1, d: 1 });
   // The server normalizes again: a report can come from anything.
   expect(
-    db.query("SELECT msg, n, first_seen, last_seen FROM rum_errors").all(),
+    db.query("SELECT msg, src, n, first_seen, last_seen FROM rum_errors").all(),
   ).toEqual([
     {
       msg: "boom <email>",
+      src: "index.js",
       n: 3,
       first_seen: now + 120_000,
       last_seen: now + 180_000,

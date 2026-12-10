@@ -14,6 +14,7 @@ import {
   bucketOf,
   deviceKey,
   histQuantile,
+  errorSource,
   normalizeErrorMessage,
   type RumReportBody,
   type RumValue,
@@ -63,13 +64,14 @@ export async function recordRum(env: { DB: Db }, body: RumReportBody, now = Date
   for (const e of body.errors ?? []) {
     // The page normalized it already; again here, since a report can come from anything.
     const msg = normalizeErrorMessage(e.msg),
-      fp = `${e.kind}|${msg}|${e.src}|${e.line}`.slice(0, 300);
+      src = errorSource(e.src),
+      fp = `${e.kind}|${msg}|${src}|${e.line}`;
     stmts.push(
       env.DB.prepare(`UPDATE rum_errors SET n = n + ?, last_seen = ? WHERE fp = ?`).bind(e.n, now, fp),
       env.DB.prepare(
         `INSERT INTO rum_errors (fp, kind, msg, src, line, dev, n, first_seen, last_seen) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
          WHERE NOT EXISTS (SELECT 1 FROM rum_errors WHERE fp = ?) AND (SELECT count(*) FROM rum_errors WHERE first_seen >= ?) < ${RUM_NEW_ERRORS_PER_DAY}`,
-      ).bind(fp, e.kind, msg, e.src, e.line, dev, e.n, now, now, fp, dayStart),
+      ).bind(fp, e.kind, msg, src, e.line, dev, e.n, now, now, fp, dayStart),
     );
   }
   if (!stmts.length) return;
