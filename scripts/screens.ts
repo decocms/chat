@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2940,6 +2940,85 @@ try {
     await wide.waitForTimeout(400);
     await wide.screenshot({ path: join(out, "center-room-1440.png") });
     shots.push("center-room-1440.png");
+    await context.close();
+  }
+  if (flag("inbox-invites")) {
+    // Invites and message requests on top of the home Inbox (Pamela, 2026-12-09): a pending room invite and a
+    // message request, faked in the page's /api/me (test data only; a real one needs a second account's room).
+    // The home at 1440 px ("Pra você") in Portuguese and English, and the phone's Inbox (/?inbox) at 390 px.
+    const fake = (page: Page) =>
+      page.route(/\/api\/me(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const me = (await response.json()) as Record<string, unknown>;
+        await route.fulfill({
+          response,
+          json: {
+            ...me,
+            invites: [
+              {
+                book_id: "zzzzzz",
+                title: "Viagem de teste",
+                icon: null,
+                inviter: "bia@example.test",
+                inviter_name: "Bia Teste",
+                inviter_avatar: null,
+                people: 3,
+                created_at: Date.now(),
+              },
+            ],
+            requests: [
+              {
+                email: "caio@example.test",
+                name: "Caio Teste",
+                avatar: null,
+                msg: "Oi! Posso falar com você?",
+              },
+            ],
+          },
+        });
+      });
+    const invite = '[data-home-invites] [data-request="room:zzzzzz"]';
+    const request = '[data-home-invites] [data-request="dm:caio@example.test"]';
+    for (const locale of ["pt-BR", "en-US"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale,
+      });
+      const wide = await context.newPage();
+      await fake(wide);
+      await wide.goto(`${base}/`, { waitUntil: "networkidle" });
+      await wide.locator(invite).waitFor();
+      await wide.locator(request).waitFor();
+      await wide.waitForTimeout(400);
+      const file = `inbox-invites-${locale === "pt-BR" ? "pt" : "en"}-1440.png`;
+      await wide.screenshot({ path: join(out, file) });
+      shots.push(file);
+      await context.close();
+    }
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+    });
+    const phone = await context.newPage();
+    await fake(phone);
+    await phone.goto(`${base}/?inbox`, { waitUntil: "networkidle" });
+    await phone.locator(invite).waitFor();
+    await phone.locator(request).waitFor();
+    assert.equal(
+      await phone.locator("[data-home-inbox-zero]").count(),
+      0,
+      "the phone's Inbox shows Tudo em dia with an invite waiting",
+    );
+    assert.equal(
+      await phone.getByText("Nada esperando você").count(),
+      0,
+      "the phone's Inbox says nothing waits under an invite",
+    );
+    await phone.waitForTimeout(400);
+    await phone.screenshot({ path: join(out, "inbox-invites-390.png") });
+    shots.push("inbox-invites-390.png");
     await context.close();
   }
   if (flag("audio")) {
