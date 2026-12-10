@@ -8289,8 +8289,33 @@ async function autoApproveScreens(
     await rule.waitFor();
     if (!(await rule.innerText()).includes(en ? "approved 1" : "aprovou 1"))
       throw new Error("auto-approve: the rule list does not count the ask");
-    await rule.scrollIntoViewIfNeeded();
-    await shot(page, `auto-approve-rules-${width}`);
+    // The list is low in the Equipe pane's own scroll box: let the pane settle (its sections load and can reset the
+    // scroll), then scroll the box so the section is in view, check that the rule is on screen, and save at once.
+    await page.locator("[data-agents] [data-cloud-settings]").waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(600);
+    const viewport = page.viewportSize()!;
+    let visible = false;
+    for (let attempt = 0; attempt < 5 && !visible; attempt++) {
+      await page
+        .locator("[data-approve-rules]")
+        .evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(300);
+      const box = await rule.boundingBox();
+      visible =
+        !!box &&
+        box.y >= 0 &&
+        box.x >= 0 &&
+        box.y + box.height <= viewport.height &&
+        box.x + box.width <= viewport.width;
+    }
+    if (!visible)
+      throw new Error(
+        `auto-approve: the rule is not on screen at ${width} px (${JSON.stringify(await rule.boundingBox())})`,
+      );
+    const file = `auto-approve-rules-${width}`;
+    await page.screenshot({ path: join(out, `${file}.png`) });
+    shots.push(`${file}.png`);
   };
   for (const [width, height, locale] of [
     [1440, 900, "pt-BR"],
