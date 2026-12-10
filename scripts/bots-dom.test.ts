@@ -89,6 +89,7 @@ const bot = (id: string, name: string) => ({
   url: "https://bots.example.test/deco",
   created_by: "me@test",
   created_at: 1_000,
+  status: "active" as const,
 });
 const t = (s: string, vars?: Record<string, string | number>) =>
   s.replace(/\{(\w+)\}/g, (_, key) => String(vars?.[key] ?? ""));
