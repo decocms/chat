@@ -146,7 +146,13 @@ export function botOps(env: Env, email: string) {
     },
     async install(
       room: string,
-      body: { name: string; url?: string; bot_id?: string; token?: string },
+      body: {
+        name: string;
+        url?: string;
+        bot_id?: string;
+        token?: string;
+        from_room?: string;
+      },
     ): Promise<InstalledBot | BotFail> {
       // A DM is for two people: nothing outside reads it (the bot gets only public lines of a room).
       if (isDmId(room))
@@ -168,13 +174,27 @@ export function botOps(env: Env, email: string) {
         token: string | undefined,
         secret: string | undefined;
       if (body.bot_id) {
-        // One more room for a bot that exists: only its token proves you hold it (a member of the room is not enough).
+        // One more room for a bot that exists. Proof of ownership: its token, or `from_room`, a room (not a DM) where
+        // you are a member and the bot has a live seat. Being a member of this room is not enough. Every miss is the
+        // same 404, so nobody can probe which ids exist.
         const known = await getBot(env, body.bot_id);
-        if (
-          !known ||
-          !body.token ||
-          !safeEqual(await sha(body.token), known.hash)
-        )
+        const byToken =
+          !!known &&
+          !!body.token &&
+          safeEqual(await sha(body.token), known.hash);
+        const from = body.from_room;
+        const byRoom =
+          !!known &&
+          !byToken &&
+          !!from &&
+          /^[\w-]{1,64}$/.test(from) &&
+          !isDmId(from) &&
+          !!(await env.DB.prepare(
+            `SELECT 1 AS x FROM members m WHERE m.book_id = ? AND m.email = ? AND EXISTS (SELECT 1 ${LIVE} AND ra.book_id = m.book_id AND ra.email = ?)`,
+          )
+            .bind(from, email, channelBotEmail(body.bot_id))
+            .first());
+        if (!known || !(byToken || byRoom))
           return { error: "bot not found", status: 404 };
         const here = await env.DB.prepare(
           `SELECT 1 AS x ${LIVE} AND ra.book_id = ? AND ra.email = ?`,
@@ -221,6 +241,16 @@ export function botOps(env: Env, email: string) {
       });
       if (!seat) return { error: "could not make the bot's seat", status: 400 };
       if (!body.bot_id) await env.OAUTH_KV.put(botKey(id), JSON.stringify(rec));
+      else if (!(await getBot(env, id))) {
+        // A concurrent uninstall of the last seat deleted the record after we read it: no seat without a record.
+        await removeAgent(
+          env.DB as unknown as AdminDb,
+          seat.email,
+          room,
+          seat.id,
+        );
+        return { error: "bot not found", status: 404 };
+      }
       await track(env, "channel_bot_installed", {
         user: email,
         dims: { book: room, new: !body.bot_id },
