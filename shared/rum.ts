@@ -1,0 +1,241 @@
+// Browser RUM (real-user monitoring): what the app's page sees of itself (web/features/rum/), sent with
+// POST /api/metrics/rum and rolled up on arrival (src/rum.ts) into D1 `rum_rollup` (one row per hour, metric and
+// device class, with fixed histogram buckets) and `rum_errors` (one row per error fingerprint). No session ids, no
+// emails, no URLs, no message text: the device class, coarse numbers, and normalized error messages.
+// Browser-safe, no I/O: the schemas, the buckets, the quantiles and the error normalization.
+import * as z from "zod/mini";
+
+/** Share of page sessions that watch Web Vitals (PerformanceObserver: LCP, INP, CLS, long tasks). Errors, unclean
+ *  exits, boot marks and heap (one read per heartbeat, which the unclean-exit marker needs anyway) are 100%. */
+export const RUM_VITALS_SAMPLE = 0.2;
+/** The most errors one report carries, and the most one page sends in its life. */
+export const RUM_REPORT_ERRORS = 20;
+export const RUM_SESSION_ERRORS = 100;
+/** The most unclean exits of earlier pages one report carries. */
+export const RUM_REPORT_UNCLEAN = 5;
+/** New error fingerprints a UTC day may add to `rum_errors` (more still count in the rollup). */
+export const RUM_NEW_ERRORS_PER_DAY = 200;
+/** Days of RUM rows the cron keeps. */
+export const RUM_KEEP_DAYS = 30;
+export const RUM_BODY_MAX = 16 * 1024;
+
+export const RUM_OS = ["ios", "android", "desktop"] as const;
+export const RUM_BROWSERS = [
+  "chrome",
+  "safari",
+  "firefox",
+  "edge",
+  "samsung",
+  "other",
+] as const;
+/** web = a browser tab; pwa = the installed web app (display-mode standalone). The desktop app is native, not this page. */
+export const RUM_APPS = ["web", "pwa"] as const;
+/** Viewport width: s < 640 px, m < 901 px (the app's mobile breakpoint), l otherwise. */
+export const RUM_VIEWPORTS = ["s", "m", "l"] as const;
+export const RUM_ROUTES = ["home", "room", "profile", "other"] as const;
+export type RumRoute = (typeof RUM_ROUTES)[number];
+
+export const RumDevice = z.object({
+  os: z.enum(RUM_OS),
+  br: z.enum(RUM_BROWSERS),
+  app: z.enum(RUM_APPS),
+  vw: z.enum(RUM_VIEWPORTS),
+});
+export type RumDevice = z.infer<typeof RumDevice>;
+/** The rollup's device key: "ios/safari/pwa/s". */
+export const deviceKey = (d: RumDevice) => `${d.os}/${d.br}/${d.app}/${d.vw}`;
+
+// Histogram upper bounds (15 bounds + one overflow bucket = 16 columns b0…b15 in `rum_rollup`).
+const MS_BOUNDS = [
+  50, 100, 200, 300, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 8000,
+  15000,
+];
+const HEAP_BOUNDS = [
+  25, 50, 75, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000, 3000, 4000,
+];
+/** CLS × 1000 (0.1 = 100). */
+const CLS_BOUNDS = [
+  10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2500,
+];
+export const RUM_BUCKETS = 16;
+/** The measured values (one per page session, at most): their unit and histogram bounds. */
+export const RUM_VALUES = {
+  /** Largest Contentful Paint, ms. */
+  lcp: MS_BOUNDS,
+  /** Interaction to Next Paint (approximate: the worst interaction, or the 98th percentile past 50), ms. */
+  inp: MS_BOUNDS,
+  /** Cumulative Layout Shift × 1000. */
+  cls: CLS_BOUNDS,
+  /** Navigation start → the app's first frame (performance.mark "vb:app"), ms. */
+  boot_app: MS_BOUNDS,
+  /** Navigation start → the first messages of the room the page opened on ("vb:room"), ms. */
+  boot_room: MS_BOUNDS,
+  /** The page's JS heap (performance.memory, Chrome only), p95 and max of its samples, MB. */
+  heap_p95: HEAP_BOUNDS,
+  heap_max: HEAP_BOUNDS,
+} as const;
+export type RumValue = keyof typeof RUM_VALUES;
+const value = (max: number) => z.number().check(z.minimum(0), z.maximum(max));
+export const RumValues = z.object({
+  lcp: z.optional(value(600_000)),
+  inp: z.optional(value(600_000)),
+  cls: z.optional(value(100_000)),
+  boot_app: z.optional(value(600_000)),
+  boot_room: z.optional(value(600_000)),
+  heap_p95: z.optional(value(65_536)),
+  heap_max: z.optional(value(65_536)),
+});
+export type RumValues = z.infer<typeof RumValues>;
+
+export const RumError = z.object({
+  /** error = window.onerror; rejection = an unhandled promise rejection. */
+  kind: z.enum(["error", "rejection"]),
+  /** normalizeErrorMessage's output. */
+  msg: z.string().check(z.maxLength(160)),
+  /** The script's file name (no path, no query, no build hash), "inline" or "". */
+  src: z.string().check(z.maxLength(80)),
+  line: z.int().check(z.minimum(0), z.maximum(10_000_000)),
+  /** How many times this page saw it since its last report. */
+  n: z.int().check(z.minimum(1), z.maximum(10_000)),
+});
+export type RumError = z.infer<typeof RumError>;
+export const RumUnclean = z.object({
+  /** The route kind the dead page was on, and its last heap sample (MB), if the browser has one. */
+  route: z.enum(RUM_ROUTES),
+  heap: z.optional(value(65_536)),
+});
+export type RumUnclean = z.infer<typeof RumUnclean>;
+
+/** POST /api/metrics/rum (also the body of the page's beacon). Each value goes once per page session; the counters
+ *  (errors, long tasks) are what is new since the page's last report. */
+export const RumReportBody = z.object({
+  dev: RumDevice,
+  /** The first report of this page session: it counts one session. */
+  start: z.optional(z.boolean()),
+  /** This session watches Web Vitals (RUM_VITALS_SAMPLE). Counted on `start`. */
+  sampled: z.optional(z.boolean()),
+  values: z.optional(RumValues),
+  /** Long tasks since the last report: how many, and their total duration (ms). */
+  lt: z.optional(
+    z.object({
+      n: z.int().check(z.minimum(0), z.maximum(100_000)),
+      ms: value(86_400_000),
+    }),
+  ),
+  errors: z.optional(z.array(RumError).check(z.maxLength(RUM_REPORT_ERRORS))),
+  /** Earlier pages on this device that ended without pagehide or a hidden page (a crash, an OOM, a kill). */
+  unclean: z.optional(
+    z.array(RumUnclean).check(z.maxLength(RUM_REPORT_UNCLEAN)),
+  ),
+});
+export type RumReportBody = z.infer<typeof RumReportBody>;
+
+/** The histogram bucket of a value (0 … RUM_BUCKETS - 1). */
+export function bucketOf(bounds: readonly number[], v: number) {
+  const i = bounds.findIndex((b) => v <= b);
+  return i < 0 ? bounds.length : i;
+}
+
+/** A quantile from histogram counts, linear inside its bucket; `over`: it is past the last bound (the value is that
+ *  bound). null without counts. */
+export function histQuantile(
+  bounds: readonly number[],
+  counts: readonly number[],
+  q: number,
+): { v: number; over: boolean } | null {
+  const total = counts.reduce((a, b) => a + b, 0);
+  if (!total) return null;
+  const rank = Math.max(1, Math.ceil(q * total));
+  let seen = 0;
+  for (let i = 0; i < counts.length; i++) {
+    const c = counts[i] ?? 0;
+    if (seen + c >= rank) {
+      if (i >= bounds.length)
+        return { v: bounds[bounds.length - 1] ?? 0, over: true };
+      const lo = i === 0 ? 0 : bounds[i - 1]!,
+        hi = bounds[i]!;
+      return {
+        v: Math.round(lo + ((hi - lo) * (rank - seen)) / c),
+        over: false,
+      };
+    }
+    seen += c;
+  }
+  return null;
+}
+
+const EMAIL = /[^\s@"'<>()]+@[^\s@"'<>()]+\.[a-z]{2,}/gi;
+const URL_RE =
+  /\b(?:https?|wss?|blob|chrome-extension|moz-extension|safari-web-extension):\/\/[^\s"'<>()]+/gi;
+const QUOTED = /(["'`])((?:(?!\1).){25,}?)\1/g;
+const HEXISH = /\b(?=[0-9a-f_-]*\d)[0-9a-f_-]{8,}\b/gi;
+const LONG_NUM = /\d{4,}/g;
+/** An error message without personal data or ids: emails, URLs, long quoted text (it can be a message's text),
+ *  hex ids and long numbers become placeholders; whitespace collapses; at most 160 characters. */
+export function normalizeErrorMessage(raw: unknown) {
+  const text = typeof raw === "string" ? raw : String(raw ?? "");
+  return Array.from(
+    text
+      .replace(URL_RE, "<url>")
+      .replace(EMAIL, "<email>")
+      .replace(QUOTED, "$1…$1")
+      .replace(HEXISH, "<id>")
+      .replace(LONG_NUM, "<n>")
+      .replace(/\s+/g, " ")
+      .trim(),
+  )
+    .slice(0, 160)
+    .join("");
+}
+/** A script's file name for an error: no origin, path, query or fragment, and the build hash out of a Vite chunk
+ *  ("index-B3x9_kQa.js" → "index.js"). "" when none, "inline" for the page itself, "ext" for an extension. */
+export function errorSource(file: unknown, pageUrl = "") {
+  if (typeof file !== "string" || !file) return "";
+  if (/^(chrome|moz|safari-web)-extension:/.test(file)) return "ext";
+  const path = file.split(/[?#]/)[0]!;
+  if (pageUrl && path === pageUrl.split(/[?#]/)[0]) return "inline";
+  const base = path.slice(path.lastIndexOf("/") + 1) || "inline";
+  return base.replace(/-[A-Za-z0-9_]{8}(?=\.m?js$)/, "").slice(0, 80);
+}
+/** The route kind of a path: "/" home, "/b/…" a room, "/u/…" a profile. */
+export function routeKind(path: string): RumRoute {
+  if (path === "/" || path === "") return "home";
+  if (path.startsWith("/b/")) return "room";
+  if (path.startsWith("/u/")) return "profile";
+  return "other";
+}
+/** The coarse device class from the user agent (the agent string itself is not sent). */
+export function deviceClass(
+  ua: string,
+  opts: { standalone: boolean; width: number; touchMac?: boolean },
+): RumDevice {
+  const ios = /iP(hone|ad|od)/.test(ua) || (!!opts.touchMac && /Mac/.test(ua));
+  const os = ios ? "ios" : /Android/.test(ua) ? "android" : "desktop";
+  const br = /SamsungBrowser/.test(ua)
+    ? "samsung"
+    : /Edg(e|A|iOS)?\//.test(ua)
+      ? "edge"
+      : /Firefox\/|FxiOS/.test(ua)
+        ? "firefox"
+        : /Chrome\/|CriOS/.test(ua)
+          ? "chrome"
+          : /Safari\//.test(ua) && /Version\//.test(ua)
+            ? "safari"
+            : ios
+              ? "safari" // an iOS in-app web view: WebKit
+              : "other";
+  return {
+    os,
+    br,
+    app: opts.standalone ? "pwa" : "web",
+    vw: opts.width < 640 ? "s" : opts.width < 901 ? "m" : "l",
+  };
+}
+/** Nearest-rank quantile of samples (any order); undefined without samples. */
+export function sampleQuantile(values: readonly number[], q: number) {
+  if (!values.length) return undefined;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[
+    Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))
+  ];
+}

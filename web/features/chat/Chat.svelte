@@ -2,6 +2,7 @@
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { CALL_THREAD } from "../../../shared/call";
   import { onMount } from "svelte";
+  import { markBoot } from "../rum/browser";
   import { SvelteSet } from "svelte/reactivity";
   import {
     createArrivals,
@@ -104,6 +105,10 @@
   );
   $effect(() => {
     optimisticReactions.sync(room.id, list, room.me);
+  });
+  // Browser RUM: the first messages drawn of the room the page opened on (only the first call counts).
+  $effect(() => {
+    if (rows.length) markBoot("room");
   });
   // The rows that pop in: appended after the first draw of this room and thread (arrivals.ts). `settled`: their
   // motion ended, so the row is a plain row again (no clip).

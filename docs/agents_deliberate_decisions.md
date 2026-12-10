@@ -5861,6 +5861,24 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit. Rows that a run deleted are gone; only their folded totals stay in `event_totals`.
 - Status: open
 
+### 2026-12-10 · feat/browser-rum · Browser RUM rolled up in D1
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked for browser RUM (task 9a8fa485), so the operations agent can measure the browser. He picked a D1 rollup over raw `events` rows (the `events` table has no retention). The details were not given.
+- Decision:
+  - No new dependency: minimal Web Vitals from `PerformanceObserver` (`web/features/rum/browser.ts`). INP is approximate (the slowest interaction, or about the 98th percentile past 50). LCP, INP and CLS go once, at the first hide of the page; later changes are not sent.
+  - Sampling: errors, unclean exits, boot marks and heap are 100%. Web Vitals (the observers, with the event-timing and long-task cost) are 20% (`RUM_VITALS_SAMPLE`). Heap is one `performance.memory` read per 20 s heartbeat, which unclean-exit detection needs anyway, so it is not sampled.
+  - Each page sends a first report 15 s after it starts, so a page that crashes before it is hidden still counts as a session.
+  - An unclean exit is a `localStorage` marker that is not clean and has no heartbeat for 2 minutes. A page that is hidden is clean: a phone that kills a hidden tab is not a crash.
+  - Error texts: emails, URLs, hex ids, long numbers and quoted text of 25+ characters become placeholders; 160 characters at most. A rejection that is not an `Error` sends only its type. Extension scripts, `ResizeObserver loop` and `Script error.` are dropped.
+  - Device class: os (ios, android, desktop), browser family, web or pwa, viewport bucket. No user agent string is stored. The desktop app is native, so it has no class here.
+  - Storage: `rum_rollup` (hour, metric, device class: count, sum, 16 fixed histogram buckets, UPSERT) and `rum_errors` (one row per fingerprint, at most 200 new ones a day). The report's percentiles come from the buckets (linear inside a bucket). The cron deletes rows older than 30 days.
+  - Rate limit: the existing `AGENT_LIMIT` binding with the key `rum:<email>` (30 a minute), so no wrangler change.
+- Other options: raw rows in `events` (no retention; rejected by Gimenes); Analytics Engine (a new binding); the `web-vitals` package (a new dependency).
+- Risk: low
+- Undo: Revert the commit. Drop the tables `rum_rollup` and `rum_errors`.
+- Status: open
+
 ### 2026-12-10 · feat/more-file-types · Work formats keep their type; video plays inline
 
 - Agent: claude-opus-5-5

@@ -73,6 +73,7 @@ import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
 import { setHandle, setProfilePublic } from "./profile";
 import { aiSpend, growthMetrics, infraMonitor, recordSends } from "./reports";
+import { recordRum } from "./rum";
 import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
 import { addAgent, removeAgent, renameAgent } from "./agentAdmin";
@@ -1032,6 +1033,13 @@ export function services(
     aiSpend: () => aiSpend(env),
     infraMonitor: (window) => infraMonitor(env, window),
     recordSends: (sends) => ctx.waitUntil(recordSends(env, email, sends)),
+    // AGENT_LIMIT's 30 a minute per key: a page reports a few times a minute at most (start, hides, errors).
+    recordRum: async (report) => {
+      if (!(await env.AGENT_LIMIT.limit({ key: `rum:${email}` })).success)
+        return false;
+      ctx.waitUntil(recordRum(env, report));
+      return true;
+    },
     growthMetrics: (window) => growthMetrics(env, window),
     costs: (window) => costsReport(env, window),
   };
