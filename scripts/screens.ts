@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2748,6 +2748,7 @@ try {
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
+  if (flag("pills")) await pillScreens(browser, shots);
   if (flag("ask")) await askScreens(browser, shots);
   if (flag("permission-card")) await permissionCardScreens(browser, shots);
   if (flag("composer-ask")) await composerAskScreens(browser, shots);
@@ -4392,6 +4393,150 @@ async function threadActionsScreens(
     }
     await context.close();
   }
+}
+
+/**
+ * The buttons inside a message (--pills, Valls): a card with its links (a place in the room →, a site ↗) and its
+ * buttons, then a question with choices under it, at 1440 px and 390 px, light and dark. Every one is the same DS pill:
+ * the run fails if one is not round, or if two differ in height or font.
+ */
+async function pillScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala de teste",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const { id: first } = (await tool("post", {
+    room_id,
+    text: "Proposta: o login do Dex passa a ser pelo WhatsApp.",
+  })) as { id: number };
+  await tool("post", {
+    room_id,
+    text: "Status do Dex no WhatsApp.",
+    card: {
+      root: "c",
+      elements: {
+        c: {
+          type: "Card",
+          props: {
+            title: "Dex no WhatsApp: status",
+            subtitle: "Login, envio e leitura",
+          },
+          children: ["t", "a"],
+        },
+        t: {
+          type: "Text",
+          props: {
+            content:
+              "O envio e a leitura funcionam. Falta o login por WhatsApp.",
+          },
+        },
+        a: { type: "Actions", children: ["l1", "l2"] },
+        l1: {
+          type: "LinkButton",
+          props: { label: "Proposta login WhatsApp", url: `#m${first}` },
+        },
+        l2: {
+          type: "LinkButton",
+          props: {
+            label: "studio#8886",
+            url: "https://github.com/decocms/studio/pull/8886",
+          },
+        },
+      },
+    },
+  });
+  await tool("post", {
+    room_id,
+    text: "Sobe o envio pra produção?",
+    card: {
+      root: "c",
+      elements: {
+        c: {
+          type: "Card",
+          props: { title: "Envio por WhatsApp" },
+          children: ["a"],
+        },
+        a: { type: "Actions", children: ["b1", "b2"] },
+        b1: {
+          type: "Button",
+          props: { label: "Sobe", style: "primary" },
+        },
+        b2: { type: "Button", props: { label: "Depois" } },
+      },
+    },
+  });
+  await tool("post", {
+    room_id,
+    text: "Faço o login por WhatsApp agora ou seguro?",
+    choices: ["Faz o login por WhatsApp", "Segura"],
+  });
+  let answered = false;
+  for (const width of [1440, 390])
+    for (const scheme of ["light", "dark"] as const) {
+      const page = await browser.newPage({
+        viewport: { width, height: 900 },
+        colorScheme: scheme,
+      });
+      await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+      const choices = page.locator("[data-choices]:visible").last();
+      await choices.waitFor();
+      // The second card answered (its buttons are chips then, the picked one with ✓).
+      if (!answered) {
+        await page
+          .locator("section", { hasText: "Envio por WhatsApp" })
+          .last()
+          .getByRole("button", { name: "Depois" })
+          .click();
+        await page.locator("[data-card-picked]:visible").first().waitFor();
+        answered = true;
+      }
+      const card = page
+        .locator("section", { hasText: "Dex no WhatsApp: status" })
+        .last();
+      const buttons = [
+        card.locator("a, button", { hasText: "Proposta login WhatsApp" }),
+        card.locator("a, button", { hasText: "studio#8886" }),
+        choices.locator('[role="radio"]', { hasText: "Faz o login" }),
+        choices.locator('[role="radio"]', { hasText: "Segura" }),
+      ];
+      const looks = [];
+      for (const button of buttons)
+        looks.push(
+          await button.first().evaluate((node) => {
+            const s = getComputedStyle(node);
+            return {
+              round:
+                parseFloat(s.borderTopLeftRadius) >=
+                node.getBoundingClientRect().height / 2,
+              height: Math.round(node.getBoundingClientRect().height),
+              font: `${s.fontSize} ${s.fontWeight}`,
+            };
+          }),
+        );
+      if (!flag("before")) {
+        if (looks.some((look) => !look.round))
+          throw new Error(
+            `pills: a button is not round (${JSON.stringify(looks)})`,
+          );
+        if (new Set(looks.map((l) => `${l.height} ${l.font}`)).size !== 1)
+          throw new Error(
+            `pills: the buttons differ (${JSON.stringify(looks)})`,
+          );
+      }
+      await choices.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+      const file = `pills-${flag("before") ? "before" : "after"}-${scheme}-${width}.png`;
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+      await page.close();
+    }
 }
 
 /**
