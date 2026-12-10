@@ -736,6 +736,7 @@
         </div>{/if}
       <Textarea
         bind:ref={textarea}
+        data-rum-composer
         {id}
         rows={lines}
         {maxlength}

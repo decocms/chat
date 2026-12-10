@@ -9,20 +9,21 @@ import { unarchiveDm } from "../src/dm";
 
 const DM = "dm" + "a".repeat(20),
   SELF = "dm" + "b".repeat(20),
-  ROOM = "room1";
+  ROOM = "room1",
+  GROUP = "group1";
 
 function world() {
   const sqlite = new Database(":memory:");
   sqlite.run(`CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT)`);
   sqlite.run(
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, folder TEXT, summary TEXT, updated_at INTEGER, dm TEXT, last_msg_id INTEGER)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, folder TEXT, summary TEXT, updated_at INTEGER, dm TEXT, last_msg_id INTEGER, grp INTEGER)`,
   );
   sqlite.run(
     `CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER)`,
   );
   sqlite.run(`INSERT INTO users VALUES ('ana@deco.cx', 'Ana Souza')`);
   const book = (id: string, title: string, dm: string | null) =>
-    sqlite.run(`INSERT INTO books VALUES (?, ?, NULL, '', 1, ?, 5)`, [
+    sqlite.run(`INSERT INTO books VALUES (?, ?, NULL, '', 1, ?, 5, NULL)`, [
       id,
       title,
       dm,
@@ -30,12 +31,19 @@ function world() {
   book(DM, "Ana · camudo", pairKey("ana@deco.cx", "camudo@deco.cx"));
   book(SELF, "Ana", pairKey("ana@deco.cx", "ana@deco.cx"));
   book(ROOM, "Sala de teste", null);
+  // A group conversation (src/rooms.ts openGroup): a room with books.grp = 1, and no message yet.
+  sqlite.run(
+    `INSERT INTO books VALUES (?, 'Ana, Camudo e Bia', NULL, '', 1, NULL, NULL, 1)`,
+    [GROUP],
+  );
   for (const [id, email] of [
     [DM, "ana@deco.cx"],
     [DM, "camudo@deco.cx"],
     [SELF, "ana@deco.cx"],
     [ROOM, "ana@deco.cx"],
     [ROOM, "camudo@deco.cx"],
+    [GROUP, "ana@deco.cx"],
+    [GROUP, "camudo@deco.cx"],
   ])
     sqlite.run(`INSERT INTO members VALUES (?, ?, NULL)`, [id, email]);
   const db = {
@@ -62,7 +70,9 @@ function world() {
   const archivedAt = (id: string, email: string) =>
     (
       sqlite
-        .query(`SELECT archived_at FROM members WHERE book_id = ? AND email = ?`)
+        .query(
+          `SELECT archived_at FROM members WHERE book_id = ? AND email = ?`,
+        )
         .get(id, email) as { archived_at: number | null }
     ).archived_at;
   return { sqlite, db, archive, archivedAt };
@@ -124,4 +134,26 @@ test("a new message in a room leaves its archive alone", async () => {
   archive(ROOM, "ana@deco.cx");
   await unarchiveDm(db, ROOM);
   expect(archivedAt(ROOM, "ana@deco.cx")).toBe(10);
+});
+
+test("a group conversation is archived with the DMs, under its own title, and counts even with no message", () => {
+  const { sqlite, archive } = world();
+  archive(GROUP, "ana@deco.cx");
+  const rows = sqlite.query(ARCHIVED_SQL).all("ana@deco.cx", "Você") as {
+    id: string;
+    title: string;
+    dm: number;
+    group: number;
+  }[];
+  expect(rows.map((r) => [r.id, r.title, r.dm, r.group])).toEqual([
+    [GROUP, "Ana, Camudo e Bia", 0, 1],
+  ]);
+  expect(
+    Object.values(
+      sqlite.query(ARCHIVED_DMS_SQL).get("ana@deco.cx") as Record<
+        string,
+        number
+      >,
+    )[0],
+  ).toBe(1);
 });

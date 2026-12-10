@@ -168,7 +168,7 @@ export function agentRows(presence: Presence, email: string) {
     })
     .slice(0, Math.max(3, roomListenerCount(presence, email)));
 }
-/** One agent row under a person (sidebar, members, Agents pane). */
+/** One agent row under a person (sidebar, Equipe). */
 export type PresenceRow = {
   key: string;
   /** Its @name here (claude, claude-2, a role). */
@@ -300,9 +300,29 @@ export const threadLink = (origin: string, roomId: string, thread: string) =>
  */
 export const threadMenuStatus = (
   epic: Pick<Epic, "id" | "done" | "status">,
+  via: "menu" | "shortcut" = "menu",
 ): Extract<RoomCommand, { t: "epic.status" }> => ({
   t: "epic.status",
   id: epic.id,
   status: epicStatus(epic) === "done" ? "doing" : "done",
-  via: "menu",
+  via,
 });
+
+/** Whether a key press marks the open thread done or reopens it (like WhatsApp): ⌘⇧E on a Mac, Ctrl+Shift+E elsewhere. */
+export const isThreadDoneKey = (
+  event: Pick<
+    KeyboardEvent,
+    "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
+  >,
+  mac: boolean,
+) =>
+  event.code === "KeyE" &&
+  event.shiftKey &&
+  !event.altKey &&
+  (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
+
+/** The keys of isThreadDoneKey, as this computer writes them. */
+export const threadDoneKeys = (
+  mac = typeof navigator !== "undefined" &&
+    /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent),
+) => (mac ? "⌘⇧E" : "Ctrl+Shift+E");

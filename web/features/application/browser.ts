@@ -1,3 +1,4 @@
+import { roomsCovered } from "../rum/browser";
 import { tick } from "svelte";
 import { createApplicationServices } from "./services";
 import type { ApplicationBrowser } from "./types";
@@ -165,7 +166,7 @@ export function createBrowserApplicationServices(options: {
     agentsApi: createAgentsApi(fetcher),
     messagesApi: createMessagesApi(fetcher),
     contentRpc: createContentRpcClient(fetcher),
-    roomCache: createRoomCache(readIndexedDb(win)),
+    roomCache: createRoomCache(readIndexedDb(win), { onKept: roomsCovered }),
     runnerFetch: fetcher,
     onIdentityReset: options.onIdentityReset,
     visits: roomVisits,

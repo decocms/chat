@@ -8,16 +8,13 @@
   import ChatField from "../composer/ChatField.svelte";
   import ComposerMenuItems from "../composer/ComposerMenuItems.svelte";
   import AttachmentCards from "../composer/AttachmentCards.svelte";
-  import {
-    FILE_ACCEPT,
-    composerError,
-    type PendingAttachment,
-  } from "../composer/model";
+  import { composerError, type PendingAttachment } from "../composer/model";
   import { createApplicationCopy } from "../application/copy";
   import type { PersonalSession } from "./personal";
   import { createHomeSession } from "./session";
   import { homeText, homeIssue, type HomeLanguage } from "./copy";
   import { destinations, type RoomTarget } from "./model";
+  import { previewImage } from "../../../shared/composition";
   /**
    * The home's ask box: the room's chat box, as is. What you write goes to the
    * room and thread it fits (the home session routes it), shown as one line
@@ -63,7 +60,7 @@
   // Images show as the composer shows them: a preview of the picked file, revoked when it leaves the ask.
   const previews = new Map<number, string>();
   function preview(item: PendingAttachment) {
-    if (!item.file || !item.type.startsWith("image/")) return undefined;
+    if (!item.file || !previewImage(item.type)) return undefined;
     let url = previews.get(item.id);
     if (!url) previews.set(item.id, (url = URL.createObjectURL(item.file)));
     return url;
@@ -161,7 +158,6 @@
     bind:this={fileInput}
     type="file"
     class="hidden"
-    accept={FILE_ACCEPT}
     multiple
     hidden
     onchange={(event) => {

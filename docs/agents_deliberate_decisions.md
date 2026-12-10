@@ -5473,6 +5473,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: names with an underscore (`typing_start`), as the request wrote them (not the style of the other commands and events). One `typers` event with the full list, kept in the `Book` with a server timer (it survives a lost event and gives a new viewer the list at once, but it adds state, an alarm and a broadcast for each change). Show the line in the chat under the last message (it moves the chat). No `track()` event.
 - Risk: medium. The native clients (iOS, desktop) get two new events on the room socket and in `{ t: "live" }`. A client that refuses an unknown event can log an error. Each person who types sends one `room.command` each 3 s (the limit is 600 a minute). The room's sockets cost no more requests: a Durable Object's outgoing WebSocket message has no charge. On the data flow, each `typingStart` and `typingEnd` goes to the `Person` of each HTTP viewer on that thread (`http_here`, not `peek`, not the sender). The outbox sends one `Person` call for each viewer each 150 ms at most (`DATAFLOW_FLUSH_MS`). For each thread t, with V_t such viewers and P_t people who type there, it is about V_t × min(P_t / 3, 6.7) `Person` calls a second. On the sender's side, each `typing.start` and `typing.end` over HTTP is one Worker request, one D1 read (`isMember`) and one call to the `Book`: about 20 a minute for each person who types. Example, at $0.15 for each million Durable Object requests and $0.30 for each million Worker requests: a room with 100 viewers on one thread and 3 people who type all the time for 8 h a day. That is about 100 `Person` calls a second, 2.9 million a day ($0.43), plus about 1 command a second from the senders, 28,800 Worker requests ($0.009) and 28,800 `Book` requests ($0.004) a day. Total: about $0.45 a day, $13 a month (30 days). It is the highest value: the cost is linear with the time that people type, and a viewer on another thread or a look costs nothing. Durable Object duration and D1 reads are not included. A human must accept this cost before merge.
 - Undo: revert the commit.
+
 ### 2026-12-09 · feat/channel-bot-install · Channel bots: install, one KV key, no table
 
 - Agent: claude-sonnet-5-5
@@ -5562,6 +5563,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Keep the old assets of earlier deploys: Workers Static Assets cannot do it, and a copy in R2 changes the deploy and needs a new Cloudflare resource (ask a human first). Load the new chunk names from a fresh manifest: the old modules of the tab cannot safely mix with the new ones. `<link rel="prefetch">` tags: Safari (the iOS PWA) ignores them. Ask before the reload, or keep the page state across it: the person still does not get the view they opened.
 - Risk: low. Each new build costs one download of its changed lazy chunks per browser (about 585 KB gzip when none are in the cache; most chunk names do not change between deploys).
 - Undo: Revert the commit.
+
+### 2026-12-09 · fix/chat-jump-window · A jump draws a window, not the whole tail
+
+- Agent: claude-opus-5-5
+- Context: A jump to an old message (a #m link, a quote, a pin, a search hit) drew every row from that message to the newest. In a room of 1,200 messages, one #m1 link drew 1,201 rows (about 250k DOM nodes, 185 MB of heap after GC), and the tab ran out of memory. The task gave the frozen window (about 20 rows after the message, 60 rows), the cap on server pages (300) and "no draw while a search pages back".
+- Decision:
+  - At the bottom of a jump window, the next 20 rows (60 in tests) draw below it and the rows above stay. The reader does not skip to the newest message. The step is only for a window that a jump froze: the window that a scroll up freezes still goes to the newest message, as before.
+  - Back at the newest message (scroll to the bottom, own send), the window goes down to at most 60 rows (`CHAT_WINDOW`), not to the first step (`size()`, 20 on a computer). With 20, the "Carregando…" line came into view again on a tall screen and drew 20 more, one extra render each time.
+  - A jump window unpins the chat before the rows draw. The chat draws after `render()` returns, so the first reveal misses, and the room's next render at the bottom dropped the window.
+- Other options: Trim the rows above while the reader steps down (a constant number of rows): the scroll position must then move by the height of the rows that go, and that is more code than the bug needs. A "Ver mais recentes" button: a new control and new text.
+- Risk: low. Rows that a reader draws by hand (scroll up, or step down) still add up until the reader goes back to the newest message or changes thread, as before.
+- Undo: Revert the commit.
 - Status: open
 
 ### 2026-12-09 · fix/codex-fresh-listener · Report booting while a new Codex has no thread
@@ -5606,4 +5619,317 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: quiet posts (no unread or push: the plan wanted the line to count); a wake rule in `address()` (`src/router-rule.ts`, a router file: it would need the router bench).
 - Risk: medium. The wake path is hot. Another person's agent still wakes other agents in the old way.
 - Undo: revert the commit.
+
+### 2026-12-07 · fix/upload-any-type · Any file type: other text as text/plain
+
+- Agent: claude-opus-5-5
+- Context: Gui asked to accept a `.har` upload ("libera aí"). The brief said to map `.har` to a type such as `application/json`, to open text formats in the viewer, and to keep other files as a download.
+- Decision:
+  - `uploadType` (`shared/composition.ts`) is the one place that sets the stored type, for the browser, the API, `upload_file`, `upload_link` and the CLI. A type in `FILE_TYPES` stays. Other text (by extension: `.har`, `.json`, `.log`, `.yaml`, `.xml`…; or by type: `text/*`, `application/*json`, `*xml`, `*yaml`) is stored as `text/plain`, not as `application/json`. Thus the viewer, the serving headers and the secret filter need no change.
+  - Every other type (SVG too) is stored as `application/octet-stream`. `fileHeaders` serves a type outside `FILE_TYPES` with `attachment`. The declared type is not kept.
+  - A download that decodes as UTF-8 (`.env`, `.pem`) also goes through the secret filter, so the new types do not open a way around it.
+  - The file inputs have no `accept` attribute now. The "file-type" error and its copy are removed.
+- Other options: store the declared type (`application/json`) and teach the viewer each one (more code, and each new type needs a serving rule); keep an allowlist and add `.har` only (the next format asks again).
+- Risk: low
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-09 · fix/usage-in-agent-card · Plan usage on the agent's card, not in "Seus agents"
+
+- Agent: claude-opus-5-5
+- Context: The owner said the plan usage meters of entry 2026-12-09 · agent-usage-meters were in the wrong place: under each row of "Seus agents" in the user center. He wants them in the agent's own card (the popover a click on its avatar, name or mention opens).
+- Decision:
+  - The rows in `AgentRows.svelte` no longer show usage. `AgentCard.svelte` shows the two meters under the context bar, in the card's own style (`text-holo-muted` lines, a thin `bg-holo-line` track, the lime `brand` tone on the bar, the percent in the card's foreground, not lime text).
+  - No new data path: `agentLive` (the room's data under each card) now also carries `mine[].usage` from the same `GET /api/books/:id/agents` answer. So only your own agents' cards show it, as before (the server sends usage only in `mine`).
+  - The account-level note ("all of the account's agents") and the reading's age move to the meters' tooltip, to keep the card compact. A reading older than 1 hour is still dimmed.
+- Other options: show it on every agent's card (the server would send other people's plan usage); a line of its own for the age (the card has a fixed 5:7 shape).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+## 2026-12-09: the runner trusts its own Codex hooks and skips Codex's update screen
+
+- Agent: claude-opus-5-5
+- Context: Codex 0.171 opened by the runner stopped at "Hooks need review" (the deco-chat hooks in ~/.codex/hooks.json had no trust in `[hooks.state]`) and at "Update available". The launch prompt is an argument, so Codex never started its first turn, and the hub dropped the agent after 120 s.
+- Decision:
+  - `ensureCodexHooks` writes `[hooks.state."<hooks.json>:<event>:<group>:0"] trusted_hash` for each deco-chat hook, with Codex's own hash (sha256 of the sorted compact JSON of event, matcher and handler, from `hook_hash` and `version_for_toml` in openai/codex). Tests pin the hashes that Codex 0.171 wrote. Only groups that are exactly a deco-chat hook get trust; a person's hook, or a changed deco-chat hook, never does.
+  - The edit is by line, like the folder trust: the rest of config.toml stays.
+  - The runner launches Codex with `-c check_for_update_on_startup=false`.
+- Other options: answer "Trust all and continue" on the screen, which would also trust hooks that are not deco-chat's.
+- Risk: low. If Codex changes its hash, the screen comes back (as before), and nothing else breaks.
+- Undo: revert the commit.
+
+### 2026-12-09 · feat/threads-naming · Threads, not epics: the text changes, the API names stay
+
+- Agent: claude-opus-5-5
+- Context: Gui decided that the product calls a conversation with its doc and tasks a **thread** (PT: "a thread"), not an epic ("épico"). Tasks ("Tarefas") stay. The browser app already said "thread". The agent rules, the plugin prompts, `public/llms.txt`, `README.md`, the guide, tool descriptions, some agent errors, the mention e-mail prompt and the seeded doc goal still said epic.
+- Decision:
+  - Each text that a person or an agent reads says thread. Where prose explains a field, it names the field: "a thread (`epic_id`)".
+  - The API names stay: `epic_id`, the `epics` field of `read_room`, `#e<id>` links, D1 and SQLite columns, RPC routes, short error codes (`unknown epic`), code names, test ids and internal LLM prompts. Installed CLIs and plugins keep working.
+  - The seeded doc goal is now "o que esta thread entrega e por quê". The Jev grade also skips docs that still hold the old goal (`OLD_SEED_GOAL` in `src/book.ts`).
+  - The guide chapter "Salas, threads e épicos" is now "Salas, threads e tarefas". `syncGuide` makes a new chapter and marks the old one done in each guide room.
+- Other options: Rename the API too (`thread_id`, `start_thread` already exists): it breaks the CLIs that are installed. Add aliases later, then rename.
+- Risk: low. An agent can read "thread" for both the main thread and a work thread. The rules say "the main thread" for the first.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-09 · feat/long-message-md · A long text goes as a .md file
+
+- Agent: claude-opus-5-5
+- Context: Cecilia asked (approved by Rafael) that a text over 4000 characters go as a file `mensagem.md`, as Discord's message.txt, and not show the error "A mensagem pode ter no máximo 4000 caracteres.". The room keeps its limit: it cuts a longer text (`clipText`, `src/book.ts`) and takes a message with files and no text.
+- Decision:
+  - The conversion happens on send (`submit` in `web/features/composer/drafts.ts`), not on paste or on each keystroke. The draft keeps the full text until the file is uploaded.
+  - The message has the file and no text: no preview of the first lines. So an `@agent` in a long text does not call the agent.
+  - The file is uploaded at once with the composer's `upload` (the same call and 20 s deadline as an attachment), not through the attachment queue, so it does not show as a card in the box. The box empties only after the upload. If the upload fails, the text stays in the box with the error.
+  - The whole text that would be sent goes in the file: the quotes and the "Negar: " of a reply to an ask too.
+  - If the text changes while its file uploads, the message is not sent (the file has the old text). The next Enter sends again.
+  - With 10 files in the box already, a long text shows "Anexe no máximo 10 arquivos por mensagem.".
+  - The file name goes through `t()`: `mensagem.md`, `message.md` in English. The line under the box is "Vai como arquivo .md" (status, muted, with the `file-02` icon).
+- Other options: Keep a short preview of the text in the message (Cecilia asked for no text); make the file a card in the box at paste time (the paste must stay as it is); a counter of characters (more noise than one line).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-09 · feat/statusline-auto · The CLI puts `deco-chat statusline` in Claude Code's statusLine
+
+- Agent: claude-opus-5-5
+- Context: The agent's card shows Claude's 5-hour and weekly plan usage only when Claude Code's statusLine runs `deco-chat statusline` (entry "Plan usage on agent rows, from the runner": "The CLI does not change Claude Code's settings."). Nothing set it up, so a person with no statusLine, or with another tool's (Orca), never saw it. The owner asked the CLI to set it up.
+- Decision:
+  - `cli/statusline.ts` `wrapStatusLine`: no statusLine gives `<bin> statusline`. A command statusLine gives `<bin> statusline '<old command>'`: the old command is one single-quoted word, so `statusline()` gets the same text and runs it with `sh` as before (quotes, `;`, `&&`, `if … fi`, new lines). A test runs both through the real wrapper and compares the output. A statusLine that already runs `deco-chat statusline` (any path) or that is not a command stays. Padding and other fields stay.
+  - `<bin>` is the absolute path of the first `deco-chat` on PATH (what the Codex hooks' `command -v deco-chat` finds), then `~/.local/bin` and `~/.deco-chat/bin`, else the compiled binary's own path. The link, not its target, so app and install.sh updates follow.
+  - Where: the runner, before it opens its first Claude (as `ensureCodex` for Codex), and `main()` for each command when Claude Code has the deco-chat plugin in its cache (as the Codex hooks). One log line or one stderr line when it changes the file.
+  - Safety: nothing when `~/.claude` does not exist or `settings.json` is not a JSON object. One backup of the first file (`settings.json.bak-deco-chat`). The write goes through a temporary file and a rename, next to the real file when `settings.json` is a link, with the same file mode.
+- Other options: pass the old command as plain words after `statusline` (the shell of Claude Code splits `;` and `&&` out of the wrapper, and removes quotes); only print a hint (the person must still edit the file); only in the runner (a hand-opened Claude would not get it).
+- Risk: low. A person who removes the wrapper gets it again on the next `deco-chat` command.
+- Undo: revert the commit; `settings.json.bak-deco-chat` has the first file.
+
+### 2026-12-09 · feat/thread-done-shortcut · ⌘⇧E marks the open thread done
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for ⌘⇧E (Ctrl+Shift+E elsewhere) to mark the open thread done, like WhatsApp. It must not take the keys from a field that already uses them.
+- Decision:
+  - The keys send the same command as the thread menu's "Marcar como feita" / "Reabrir thread" (`toggleThreadDone` in `threadActions.ts`, now shared by the menu and the keys) and show the same room notice. On a done thread, they reopen it.
+  - The listener is the room header's window `keydown`, next to ⌥⌘B. The main thread has no thread to mark, so the keys do nothing there.
+  - The composer and the message editor keep ⌘⇧E for the code block (`markdownShortcut` stops the event). So the keys do not work while the focus is in the composer. The CodeMirror document editor does not bind ⌘⇧E.
+  - The keys show in the thread menu's status item (`DropdownMenuShortcut`) and in a new tooltip on the status pill. The app has no list of all shortcuts, so there is no other place.
+  - `epic.status` takes `via: "shortcut"`, so the `epic_status` event counts the keys apart from the menu.
+- Other options: take ⌘⇧E from the composer when its text is empty (two meanings for one key); give the composer's code block other keys (changes a shortcut that people use).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-09 · feat/usage-account · The account's email on the agent's card, in a "Usage" section
+
+- Agent: claude-opus-5-5
+- Context: The owner asked for the email (and plan) of the account each agent runs with on its card, next to its plan usage, in a clearly titled "Usage" section. He decided that the email is shown to everyone who opens the card.
+- Decision:
+  - The runner reads the account of each client (`cli/usageAccount.ts`) and adds `account: { email, plan?, org? }` to each usage entry. Claude Code: `oauthAccount` in `~/.claude.json`. Codex: the `id_token` payload in `~/.codex/auth.json`, decoded without a signature check (it is a label, not a proof). No token leaves the computer. The files are parsed again only when their size or time changes (`~/.claude.json` can be large).
+  - Claude's plan label is derived from `organizationType` (`claude_max`, `claude_pro`, `claude_team`, `claude_enterprise`), else from `seatTier` or `userRateLimitTier`; "Max" gets "5x" or "20x" from the tier. With none of these, no plan. `billingType` and `organizationRateLimitTier` are not used (their values do not name a plan).
+  - The org is sent, but the card shows it only in the account line's tooltip, to keep the card compact.
+  - An entry with an account and no usage is kept (the card shows the account line and no "Usage" section). The server's parse accepts only a sane email, a plan of letters, digits, spaces, `_` or `-`, and an org of at most 80 characters.
+  - Who sees it: the card shows the section to every viewer, by the owner's decision. The data path does not change: the server still sends usage only in `mine` (your own agents), so today only the agent's own person gets the data. To show it to other people in the room, the server must also send it for other people's agents (not done here).
+  - The account line (email · plan) is in the card's header, centered, right under the kind/model line, in the same muted style (the owner's follow-up on #1103: "claude · claude code (test)" then "dev@example.com · max 5x"). It shows whenever there is an account.
+  - The "Usage" section is a panel like "Fazendo agora" (`bg-holo-line`, `ring-holo-line`), with a `h3` title in the card's foreground, then the 5h and week meters. It shows only with usage. The context window follows in its own panel of the same look, titled "Context" (#1103).
+- Other options: show the account only to the agent's own person (the owner decided against it); send the org's name on the card face (less room for the meters); send the whole `oauthAccount` (more personal data than needed).
+- Risk: low. The email of the account is personal data; it goes only where the usage already goes.
+
+### 2026-12-09 · feat/sidebar-done-threads-last · Room inbox: done threads after the open ones
+
+- Agent: claude-opus-5-5
+- Context: Pamela (product owner) asked that the room sidebar shows open threads first, in their current order, and done threads after them, the most recently completed first. The server keeps no time of completion: `epics` has `done`, `status` and `ts`, and `setDone` writes no time.
+- Decision:
+  - `inboxOrder` puts open rows before done rows. In each part the order is the row's `at` (the latest interaction), newest first, as before.
+  - The time of completion is the row's `at` (its last message, the epic's `last` or when it was made). A thread is mostly closed in its last message, so this is close. A thread that is done with no new message keeps the time of its last message.
+  - All chips use this order. In "Pra você" and "Done" all rows are open or all are done, so only "Todas" changes.
+  - The desktop (decocms/chat-desktop `inbox_order`) gets the same order in its own pull request.
+- Other options: add a `done_at` column to `epics` and send it in the epic (a core and protocol change, and old done threads have no value); keep done threads mixed in with the open ones.
+- Risk: low. Only the order of the rows changes.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-09 · feat/inbox-group-dm · A group conversation is a room
+
+- Agent: claude-opus-5-5
+- Context: Thales asked for a private group conversation from the Inbox, with several names picked in the "Nova mensagem" field (deco.chat thread e4f77560). He did not say how to store it or who goes in at once.
+- Human decisions (Thales, on PR 1094; not agent decisions):
+  - A click on a person, or Enter on a match, opens the DM at once, as before.
+  - A separate `+` on each person's row adds them as a chip (with an `x`). With one chip or more, the "Criar grupo com N pessoas" button shows.
+  - Groups show in "Conversas" with the DMs (DmNav), with the members' names and a group avatar, not with the rooms.
+  - Option A (approved by Thales, 2026-12-09): a new D1 column `books.grp INTEGER` (the `ALTERS` list in `src/index.ts`), set to 1 by `openGroup`, and an optional field `group: 1` on each group's row of `/api/me` (`MeBook.group`). The field is absent on every other row. `/api/archived` rows get `group: true | false`, next to `dm`.
+- Decision (agent):
+  - New component `GroupAvatar` (`web/lib/components/`): two `PersonAvatar` faces on the diagonal of the square that a DM's face takes (32 px in "Conversas", 56 px in the phone's Chats list). `AvatarStack` is not used: it puts the faces in a row (16 px faces in a 28 px strip), which does not line up with the DM rows. `RoomAvatar` draws one person or one room, not two people. The row has no presence dot: presence is a DM's.
+  - The row's title is the room's title (the first names until someone renames it). A line of another person names that person ("Bia: …"), as in a room.
+  - The archived groups are under the Archive's DM heading, and count in the "Arquivadas" row of the DM list, also with no message.
+  - On a phone, "Conversas" is the Chats list (rooms and DMs together, `AppShell` does not draw the DM list under it). A group's row there has the `GroupAvatar` face. Inside a group, the sidebar is the room's (threads), because the room socket does not send `group` and this branch does not change the socket. The rail's home logo is current there, as in a DM.
+  - A group is an ordinary private room (`src/rooms.ts` `openGroup`, `POST /api/groups`), with the first names as its title ("Ana, Bia e Caio"). It is not a DM: a DM keeps one room for each pair (`books.dm`, and its id is an HMAC of the pair). The clients, the presence, the calls and the native apps read a DM as one other person.
+  - Each picked person who can get a DM from you without a request (`canDm`) becomes a member at once, as a DM opens at once. Each other person gets a room invite that waits for their yes (`inviteMember`).
+  - With one chip, the button reads "Criar grupo" and is disabled, with the line "Adicione mais uma pessoa para criar o grupo privado." (the server needs two people). Enter in an empty field with two chips or more makes the group. Backspace in an empty field removes the last chip.
+  - The chips are a `Badge` with an `x` button, as in `TagsInput`. `TagsInput` is not used because it adds the typed text as a tag on Enter and on blur, and this field picks from a list.
+- Other options:
+  - Store a group as a DM with more than two emails in `books.dm`. Each place that reads "the other person" must change: the title, the face, presence, the call ring and its recording consent, `openDm`, and the native clients.
+  - Invite each picked person: nobody is in the group until they accept, thus it is not a conversation.
+- Risk: medium
+- Undo: Revert the commit. Groups made before that stay as ordinary rooms.
+- Status: open
+
+### 2026-12-09 · feat/team-tab · Equipe replaces Pessoas and the Agents pane
+
+- Agent: claude-opus-5-5
+- Context: Gui asked that the People tab become Team, with the people and their agents on one screen, and that the Agents pane goes away without losing a function (thread 8590b528). He did not say where each part of the Agents pane goes.
+- Decision:
+  - The pane keeps its id `people`. Only its label changes: "Equipe" / "Team". The pane `agents` is removed from `DocumentPane`. The ✻ trigger and the agent banners open Equipe.
+  - You are first in Online. Under your name: `AgentFoot` with the new `inline` prop (your agents always open, each with state, switch, rename and remove, then "Conectar agent", which opens the same wizard). Under it, a closed section "Fila, setup e agents na nuvem" holds `AgentsPane` with the new `embedded` prop (no title and no "Conectados", because the list above has them): the local switch, the focus button, the setup, the queue and the cloud settings link.
+  - The other people's agents stay read-only (`AgentPresenceRows`).
+  - The desktop sidebar foot ("Seus agents") does not change.
+  - No `track()` event: the browser app has no event path (see the earlier entries), and the pane is not a new surface.
+- Other options: Keep the Agents pane and add a link to it (Gui asked to remove it). Show the queue and the setup always open (the block gets long and pushes the other people down). A new component for your block (AgentFoot and AgentsPane already do the work).
+- Risk: low
+
+### 2026-12-09 · feat/invite-modal · The invite modal replaces the invite row
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved a modal for "Convidar pessoas" (deco.chat room f94aedb83899, thread 9fea5a73), with the existing backend only. The custom message, roles and links that expire are out of scope.
+- Decision:
+  - New component `InviteDialog` (`web/features/people/`). It uses the Studio `Dialog` parts directly, not `TitledDialog`, because it needs a footer outside the scroll and Esc must close the suggestions before the modal. The chips are drawn in the dialog (as in `NewMessage`), not with `TagsInput`, because Enter must pick a suggestion first.
+  - The People pane and the top bar each mount their own `InviteDialog`, so the top bar's button opens it without the People pane. The "Aberta pra @domínio" switch moved to `OpenToCompany` with one state per room (`roomOrg.ts`), so the pane and the modal show the same value.
+  - Cancel on a pending invite asks in its row ("Cancelar convite" / "Manter"), not with an "Desfazer" toast as in the mockup: an undo would send the invite email again.
+  - The pending rows do not show "há 2 dias": the room does not send when an invite went out.
+  - The success notice is the room's notice (`vb.notice`) with no "Desfazer", for the same reason.
+  - No `track()` event: the browser app has no event path, and each invite is still the server's `POST /api/books/:id/members`.
+- Other options: keep the inline row and add chips to it; one shared modal mounted in `RoomScene` only (the People tests mount the pane alone).
+- Risk: low. The requests are the same as before.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-09 · feat/group-dm-ui · An open group has a DM's UI
+
+- Agent: claude-opus-5-5
+- Context: Thales asked that an open group conversation has the same UI as a DM ("o chat em grupo deve aparecer na mesma UI de DMs"), not the room's UI with its threads. The coordinator asked for no API or socket change and for main actions that stay visible (AGENTS.md rule 14).
+- Human decisions (Thales): an open group has a DM's UI on a computer and on a phone. The DM-only behaviors (presence dot, call ring, the DM's recording consent) stay off.
+- Decision (agent):
+  - The browser marks the open room as a group (`book.group`) from `/api/me` (`markGroup` in the root room's `present`, and `represent()` when `/api/me` changes). The socket does not change. `book.group` is not in the shared room schema (`shared/room.ts` ships in the CLI bundle, and a change there needs a new CLI version): the web reads it only through `isGroupBook` (`web/features/room-scope/groupBook.ts`).
+  - A group uses the DM's layout everywhere a DM does: the DM list as its sidebar (its row current), no room sidebar, the pane closed at the start, the search in the bar, the DM's "agents" foot, and "Buscar na conversa".
+  - Its bar is a DM's, with the group's faces (`GroupAvatar`) and title. On a phone the members' first names are under the title.
+  - Equipe (the people pane, `people`) stays a button in the bar (rule 14), and its pane opens (`peopleAllowed` in the room layout). A DM has no Equipe. Doc is not in the menus, as in a DM.
+  - Threads: DM-like. A message has no "start a thread" action, the list shows no threads, and the room onboarding banner does not show. The threads that a group already has stay in the room and their links still open them.
+  - The new group's maker reads `/api/me` again before the group opens (`personal.refresh`), and `openGroup` waits for its `me` poke. Thus the group opens with the DM's layout, not the room's.
+- Other options: keep the room's sidebar with threads in a group (Thales asked for the DM's UI); a `group` field on the room socket (a payload change for the native clients, not needed).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-09 · fix/group-no-room-doc · A group has no room document column
+
+- Agent: claude-opus-5-5
+- Context: After #1098, an open group conversation still showed the room document column (`section[data-room-document]`); a DM does not. The group kept Equipe as a button, which opens that column, and a group that `/api/me` listed after the room's layout started (a first load) opened with the room's remembered column.
+- Human decision (Thales): hide the column for groups exactly as for DMs, on a computer and on a phone, with the buttons that open it. Keep what a DM keeps (AGENTS.md rule 14). This replaces the earlier agent decision of #1098 that a group keeps Equipe.
+- Human decision (Thales): a group has no "Convidar pessoas" button either (#1102 added it to rooms and groups), the same as a DM. `RoomScene` and `RoomHeader` give it only to a room that is not a conversation (`isConversationRoom`).
+- Decision (agent):
+  - A group has a DM's panes: no Doc and no Equipe in the bar or in ⋮ (`phonePanes`, `RoomHeader`). The ⋮ items that a DM keeps (Arquivos, Apps, Decisões, Lembretes) stay, as in a DM.
+  - `concealDocument()` (room layout) closes the column when the room turns out to be a conversation after the layout started. It is not remembered, so the rooms keep your choice. `revealDocument()` does nothing in a DM or a group.
+  - The members of a group stay visible under its title on a phone and in its row in "Conversas"; the Equipe pane is not reachable in a group.
+- Other options: keep Equipe in a group and hide only the column at the start (Thales asked for exactly a DM's UI).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-09 · feat/decisions-in-doc · Decisões opens inside the Doc pane
+
+- Agent: claude-opus-5-5
+- Context: The desktop app moved Decisões out of the top bar into the Doc pane (decocms/chat-desktop #156). The web still had it in the top bar's ⋮ (`panelViews.ts`, `RoomHeader`).
+- Human decision (Rafael): do the same on the web. The doc bar's ⋯ has "Decisões", in the main thread too; it draws the decision log (with ×) in the Doc pane in place of the doc; the doc bar shows ← and the doc's name to go back. Decisões leaves the top bar and its ⋮.
+- Decision (agent):
+  - The `decisions` pane value stays as a request, not a pane on screen: `setPane("decisions")` (room layout) opens the Doc with the log shown (`docDecisionsOpen`, `web/features/documents/decisionsInDoc.ts`), so an old caller or link still works. A new room starts on its doc.
+  - While the log is shown, the doc stays mounted (its editor too) and the doc bar hides Editar and the versions picker; Expandir and ⋯ stay.
+  - The log's icon is `flag-01` (the mark of a decision in the log), not `check`: in a menu, `check` reads as the selected item.
+  - A DM and a group have no Doc, so they no longer reach Decisões, as in the desktop app.
+- Other options: keep a hidden `decisions` pane beside the Doc (the top bar's Doc button would not show pressed, and ← would need its own pane history).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-09 · feat/inbox-room-invites · Invites and message requests on top of the Inbox
+
+- Agent: claude-opus-5-5
+- Context: Pamela (product owner) got a room invite that showed only in the user center (the box over your name) and asked to see it in the Inbox (deco.chat room f94aedb83899). Later she asked that the message requests (people outside your rooms) go in the same section, with the same actions, and that email and push notifications do not change. She did not say where in the Inbox or how it looks.
+- Decision:
+  - The home Inbox shows your room invites and message requests in one section "Convites e pedidos" / "Invites and requests" on top of "Pra você" (desktop, `HomeDesk`) and of "Todos" (phone, `RoomInbox` at `/?inbox`). Each row is the user center's row (`Requests`, variant `list`): an invite has the room's avatar with the inviter's face, the room's name, "{who} te convidou", Entrar and Recusar (`x`); a message request has the person's face, their name, their first message, Aceitar and Recusar (`x`). The actions are the user center's (`answerInvite`, `answerRequest`).
+  - `Requests` gets an optional `title` for its section header. No new component.
+  - The "Pra você" count includes them. The phone's "Tudo em dia" does not show while one waits.
+  - They stay in the user center too.
+  - No new `track()` event: the server already sends `invite_accepted` / `invite_declined` and `dm_request_accepted`.
+- Other options: make each one an Inbox card (`HomeInboxCard`) that opens in the workspace on the right (the workspace opens a room that you are in, and you are not in it yet); take them out of the user center.
+- Risk: low. Only the home Inbox shows more rows.
+- Undo: Revert the commit.
+### 2026-12-10 · feat/events-retention · Delete `events` rows older than 91 days
+
+- Agent: claude-opus-5-5
+- Context: The D1 `events` table had no retention. Gimenes asked for retention (task 9a8fa485), in its own pull request: max(90 days, the longest window that reads `events`), small batches from the cron, and all-time readers kept with a small rollup or reported.
+- Decision:
+  - 91 days (`EVENTS_KEEP_DAYS`). The longest windows are 90 days (admin traffic in `src/analytics.ts`, the last agent use in `src/connect.ts`); 1 day more is margin. `scripts/legacy-report.ts --weeks` is now 13 at most (it was 52).
+  - All-time readers fold into a new table `event_totals` (name, person, key: count, cost, first, last) in the same D1 batch as the delete: `/api/me/logins` (by method), `aiSpend`'s totals (cost events by model, all people together), the last `digest_mail` (else the catch-up e-mail can send old waits again), and the admin's `last_seen` and `agent_at`.
+  - Each run deletes 25 batches of 2000 rows at most (50,000 rows, twice a day). A batch is the 2000 lowest ids among the rows older than the cutoff. Its two edge ids are read before the transaction, so each statement reads only that id range (a test checks the query plan). The old `ai_run` rows also go.
+  - A row whose `dims` is not valid JSON is deleted without a fold (it would stop the batch).
+- Other options: no retention for some event names; a rollup of every event per day (more rows, no reader needs it).
+- Risk: medium (it deletes production rows; the deleted rows do not come back).
+- Undo: Revert the commit. Rows that a run deleted are gone; only their folded totals stay in `event_totals`.
+- Status: open
+
+### 2026-12-10 · feat/browser-rum · Browser RUM rolled up in D1
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked for browser RUM (task 9a8fa485), so the operations agent can measure the browser. He picked a D1 rollup over raw `events` rows (the `events` table has no retention). The details were not given.
+- Decision:
+  - No new dependency: minimal Web Vitals from `PerformanceObserver` (`web/features/rum/browser.ts`). INP is approximate (the slowest interaction, or about the 98th percentile past 50; a page whose interactions all take less than 16 ms sends none). LCP, INP and CLS go once, at the first hide of the page; later changes are not sent. Heap goes at pagehide, or at a hide after 5 minutes of life.
+  - Sampling: errors, unclean exits, boot marks and heap are 100%. Web Vitals (the observers, with the event-timing and long-task cost) are 20% (`RUM_VITALS_SAMPLE`). Heap is one `performance.memory` read per 20 s heartbeat, which unclean-exit detection needs anyway, so it is not sampled.
+  - Each page sends a first report 15 s after it starts, so a page that crashes before it is hidden still counts as a session.
+  - An unclean exit is a `localStorage` marker that is not clean and has no heartbeat for 2 minutes. A page that is hidden is clean: a phone that kills a hidden tab is not a crash. Pages look for dead markers at their heartbeat, not at their start, and not when their own last heartbeat is also old (the machine slept).
+  - Error texts: emails, URLs, app paths, ids, long numbers and quoted text become placeholders (a short quoted name such as `'id'` stays, except in errors that quote their input, such as JSON or selector errors); 160 characters at most. The server normalizes the text and the file name again. Unquoted free text in an error that our code builds can still pass. A rejection that is not an `Error` sends only its type. Extension scripts, `ResizeObserver loop` and `Script error.` are dropped.
+  - Device class: os (ios, android, desktop), browser family, web or pwa, viewport bucket. No user agent string is stored. The desktop app is native, so it has no class here.
+  - Storage: `rum_rollup` (hour, metric, device class: count, sum, 16 fixed histogram buckets, UPSERT) and `rum_errors` (one row per fingerprint, at most 200 new ones a day). The report's percentiles come from the buckets (linear inside a bucket). The cron deletes rows older than 30 days.
+  - Rate limit: the existing `AGENT_LIMIT` binding with the key `rum:<email>` (30 a minute), so no wrangler change. The cap of 200 new error fingerprints a day is global, so one person can fill it; past it, errors still count in the rollup.
+  - A small device class in one hour can be few people. The report is only for the members of the report rooms.
+  - Navigation (Gimenes asked for it; the details are mine): a switch is a new room, thread or DM in the message list (`Chat.svelte`). It starts at the last press (`pointerdown`), key (not typing in a field, except Enter and Escape) or back in the 5 s before it, else at the switch; one input starts one switch. It ends after the frame that draws the room's first messages (`requestAnimationFrame`, then a task; your unsent messages do not count). Dropped: another switch or a hidden page before the paint, a room or DM still empty after the server's answer, a view the person types in before it painted, and a time over 30 s. The page's first chat is a switch only when the page did not open on a room (else `boot_room` times it). A chat mounted again without its room opened again (a layout change) is no switch. The Home's peek (`TaskWorkspace`) has its own socket and is not timed. The report's share "served from IndexedDB" counts rooms and DMs only (a thread of an open room is always local), and it includes a room that was still in memory.
+  - Render and typing (Gimenes: "typing must always be fluid; a room must always render fast"): `render:<kind>` is each switch's time from its messages being ready (a Svelte `$effect.pre` in `Chat.svelte`, before the DOM changes) to their paint, so the rest of the switch is the wait for the data; it is not before the switch's start. `nav_rows:<kind>` counts the messages drawn at that paint. Typing is measured on the composer's field only (`data-rum-composer` on ChatField's textarea, no visible change) from its `input` events, never the text: `type_lat` is each keystroke from its `input` event's timestamp to the next frame on screen (the keystrokes before one frame share one callback, so a slow stretch keeps all its samples; ChatField's keydown handlers before `input`, and keys that type nothing such as Enter, are not in it). `type_jank` is the duration of each frame while typing (a rAF loop from the keystroke until 200 ms after the last one, only while the page is visible; frames over 1 s are dropped), and `type_slow` the ms in frames over 50 ms. The report shows the share of typing time in frames over 50 ms (by time, so a 120 Hz screen does not halve it) and the effective fps. A hide drops the keystroke and frames being measured. The page sends both as histograms (16 buckets and a sum), so a session costs a few hundred bytes however much is typed. 100% of pages: it is a few timestamps, and a 20% sample would make the time for each kind, source and device too thin.
+  - Navigation source: `idb_full` = the first messages came from the local replica (IndexedDB, or the open room in memory) before the server answered; `idb_partial_plus_network` = the room was local but the view waited for the server; `network_only` = nothing local. "Fresh" = the server's first answer after a local draw added no message (`sync:<room|dm>`, sum = fresh). `idb_read` is the time of `persist.load` for the room. Coverage = the share of your rooms and DMs saved in IndexedDB at the first `keep` (keys only, at the start of the page); threads are not counted, because that needs each room's body.
+- Other options: raw rows in `events` (no retention; rejected by Gimenes); Analytics Engine (a new binding); the `web-vitals` package (a new dependency).
+- Risk: low
+- Undo: Revert the commit. Drop the tables `rum_rollup` and `rum_errors`.
+- Status: open
+
+### 2026-12-10 · feat/more-file-types · Work formats keep their type; video plays inline
+
+- Agent: claude-opus-5-5
+- Context: Rafael asked to accept more file types ("faz aceitar uma gama maior de files"). The desktop refused a `.docx` with "only images, PDF, HTML, Markdown, .txt, .csv and audio". The server already took any file, but stored a `.docx` as `application/octet-stream`. The brief asked for the right `Content-Type` on each file, and for office and unknown types to be served only as a download.
+- Decision:
+  - `DOWNLOAD_EXT` (`shared/composition.ts`) maps office (docx, doc, xlsx, xls, pptx, ppt), OpenDocument (odt, ods, odp), iWork (key, numbers, pages), RTF, ZIP, SVG and HEIC/HEIF to their own type, by extension first (browsers send iWork files with no type). `fileHeaders` serves them with that type, `attachment`, `nosniff` and the sandbox CSP. They also go through the secret filter when they are UTF-8 (SVG, RTF).
+  - Video (MP4, MOV, WebM) and AVIF join `FILE_TYPES` (inline). Video keeps the 10 MB limit. The chat plays a video with `<video>`; the viewer offers it as a download.
+  - `previewImage` decides which images the app draws (PNG, JPEG, WebP, GIF, AVIF). SVG and HEIC show as a file card. `get_file` gives the model an image part only for PNG, JPEG, GIF and WebP.
+  - JSON, XML and YAML stay `text/plain`, as before.
+- Other options: keep `application/octet-stream` for everything outside `FILE_TYPES` (the download gets no type, and the desktop can't tell a `.docx` from an `.exe`); serve SVG as an inline image (it can carry script).
+- Risk: low. Files already stored keep their type.
+- Undo: revert the pull request.
+
+### 2026-12-10 · feat/dismiss-prod-card · Dismiss the deploy card at a thread's end
+
+- Agent: claude-opus-5-5
+- Context: Valls ships several PRs to prod from one thread, and the deploy card at its end ("🚀↻ Uma versão está no ar · correções em andamento") kept showing. He asked for a dismiss. The card is a presentation cue (`production.ts`); the server is not to change.
+- Decision:
+  - The card has an `x` `IconButton` ("Dispensar" / "Dismiss") in its top right. It hides the card in that thread, per account, on this device (localStorage `vb.prod.dismissed.<email>`, `web/features/chat/prodDismiss.ts`, the newest 200 kept).
+  - The key is the epic and the deploy it shows: `<epic>:<stage>:<at>`. A new deploy (`prod.at` moves) or its verification (`stage` turns `verified`) is another key, so the card shows again. A note added to the same deploy keeps it hidden. Your own messages after the deploy ("correções em andamento") do not bring it back: that is what the dismiss is for.
+  - No `track()` event: the browser app has none.
+  - The desktop app does the same (decocms/chat-desktop, its eframe storage).
+- Other options: keep the dismissal on the server (a per-person epic state: a server change, and not asked for); hide it until you leave the thread.
+- Risk: low. Only the card hides, and only for the deploy you dismissed.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-10 · ops/diagnose-browser-crash · Bound both history directions
+
+- Agent: GPT-6.2-sol
+- Context: The chat has a 300-row limit for older server pages, but a cached history can draw every row as the reader scrolls. A test with 1,200 messages drew 360 rows on the fifth step.
+- Decision: Slide the same bounded window in both directions. Keep the first visible message at the same offset when rows leave the opposite end. Keep all cached data and the existing navigation.
+- Other options: A hard cap that stops the scroll would hide older messages. Full row virtualization changes more code and needs height estimates for each message.
+- Risk: medium. A scroll anchor can be absent during a concurrent render. Tests cover the normal anchor, both directions, server pages, and old message links.
+- Undo: Revert the viewport change and its new tests.
 - Status: open

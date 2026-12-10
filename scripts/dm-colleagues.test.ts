@@ -3,8 +3,13 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { ORG_DOMAINS_SCHEMA } from "../src/orgDomains";
-import { corporateDomain } from "../shared/dm";
-import { canDm } from "../src/dm";
+import {
+  corporateDomain,
+  GROUP_MAX,
+  groupPeople,
+  groupTitle,
+} from "../shared/dm";
+import { canDm, splitGroup } from "../src/dm";
 import { contacts } from "../web/features/app-navigation/contacts";
 import type { MeResult } from "../shared/schemas";
 
@@ -96,4 +101,39 @@ test("the picker lists colleagues after the people from your rooms, once", () =>
     ["eva@other.com", false],
     ["bia@deco.cx", true],
   ]);
+});
+
+// A group conversation from "Nova mensagem" (Thales, deco.chat thread e4f77560): whom you can DM goes in at once,
+// anyone else gets an invite that waits for their yes.
+test("a group's people: lower case, once each, without you, at most GROUP_MAX", () => {
+  expect(
+    groupPeople("Ana@deco.cx", [
+      "bia@deco.cx",
+      " BIA@deco.cx ",
+      "ana@deco.cx",
+      "",
+      "eva@other.com",
+    ]),
+  ).toEqual(["bia@deco.cx", "eva@other.com"]);
+  expect(
+    groupPeople(
+      "ana@deco.cx",
+      Array.from({ length: GROUP_MAX + 5 }, (_, i) => `p${i}@x.com`),
+    ),
+  ).toHaveLength(GROUP_MAX);
+});
+
+test("a group's people you can DM are members at once; the others get an invite", async () => {
+  const db = world();
+  expect(
+    await splitGroup(db, "ana@deco.cx", ["bia@deco.cx", "eva@other.com"]),
+  ).toEqual({ members: ["bia@deco.cx"], invite: ["eva@other.com"] });
+});
+
+test("a group's first title names everyone, in the creator's language", () => {
+  expect(groupTitle(["Ana", "Bia", "Caio"], false)).toBe("Ana, Bia e Caio");
+  expect(groupTitle(["Ana", "Bia", "Caio"], true)).toBe("Ana, Bia and Caio");
+  expect(
+    groupTitle(["Ana", "Bia", "Caio", "Dani", "Eva", "Fábio"], false),
+  ).toBe("Ana, Bia, Caio, Dani e +2");
 });

@@ -22,6 +22,8 @@ import type {
   RoomSheet,
 } from "../web/features/room-layout/types";
 import { auditPresentation, auditTailwind } from "./style-policy";
+import { get } from "svelte/store";
+import { docDecisionsOpen } from "../web/features/documents/decisionsInDoc";
 
 function fixture() {
   const entries: { href: string; state: unknown }[] = [
@@ -381,6 +383,42 @@ test("viewer-first deferral and exact gate cleanup cannot apply into a replaced 
   owner.dispose();
   expect(owner.read().active).toBe(false);
 });
+test("a DM or a group conversation never opens the room document column on its own; a late group closes it, not remembered (Thales, after #1098)", () => {
+  const f = fixture();
+  const hidden = createRoomLayout({
+    scopeKey: "conversation",
+    current: () => true,
+    browser: f.browser,
+    documentHidden: true,
+    onDocumentClosed() {},
+  });
+  expect(hidden.read().documentVisible).toBe(false);
+  hidden.revealDocument();
+  expect(hidden.read().documentVisible).toBe(false);
+  hidden.setPane("people");
+  expect(hidden.read().documentVisible).toBe(false);
+  hidden.dispose();
+  // A group that /api/me listed after the layout started: the room's column was open, it closes.
+  const late = createRoomLayout({
+    scopeKey: "late-group",
+    current: () => true,
+    browser: f.browser,
+    onDocumentClosed() {},
+  });
+  expect(late.read().documentVisible).toBe(true);
+  late.concealDocument();
+  expect(late.read().documentVisible).toBe(false);
+  late.dispose();
+  // Not remembered: the next room opens its column as before.
+  const next = createRoomLayout({
+    scopeKey: "next-room",
+    current: () => true,
+    browser: f.browser,
+    onDocumentClosed() {},
+  });
+  expect(next.read().documentVisible).toBe(true);
+  next.dispose();
+});
 test("production geometry stays in the sole stylesheet with no authored JS presentation", () => {
   for (const file of [
     "types.ts",
@@ -543,21 +581,38 @@ test("initially inactive reload owner only claims its unchanged captured entry o
   adopter.dispose();
 });
 
-test("a phone room's panes are the desktop bar's, in its order; a DM has no doc, people or agents; no search (Gimenes #4075, #4076)", async () => {
+test("a phone room's panes are the desktop bar's, in its order; a DM has no doc or Equipe; the agents are in Equipe; no search (Gimenes #4075, #4076)", async () => {
   const { phonePanes } = await import("../web/features/room-shell/panelViews");
   expect([...phonePanes(false)]).toEqual([
     "doc",
     "files",
     "apps",
-    "decisions",
     "reminders",
     "people",
-    "agents",
   ]);
-  expect([...phonePanes(true)]).toEqual([
-    "files",
-    "apps",
-    "decisions",
-    "reminders",
-  ]);
+  expect([...phonePanes(true)]).toEqual(["files", "apps", "reminders"]);
+});
+test("Decisões is inside the Doc pane: asking for the decisions pane opens the Doc with the log shown; a new room starts on its doc (chat-desktop #156)", () => {
+  const f = fixture();
+  const owner = createRoomLayout({
+    scopeKey: "decisions",
+    current: () => true,
+    browser: f.browser,
+    onDocumentClosed() {},
+  });
+  docDecisionsOpen.set(false);
+  owner.setPane("files");
+  owner.setPane("decisions");
+  expect(owner.read().pane).toBe("doc");
+  expect(owner.read().documentVisible).toBe(true);
+  expect(get(docDecisionsOpen)).toBe(true);
+  owner.dispose();
+  const next = createRoomLayout({
+    scopeKey: "next-room",
+    current: () => true,
+    browser: f.browser,
+    onDocumentClosed() {},
+  });
+  expect(get(docDecisionsOpen)).toBe(false);
+  next.dispose();
 });

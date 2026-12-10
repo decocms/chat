@@ -42,6 +42,28 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
     top(value) {
       if (visible()) element.scrollTop = value;
     },
+    anchor() {
+      if (!visible()) return undefined;
+      const frame = element.getBoundingClientRect();
+      for (const row of element.querySelectorAll<HTMLElement>(
+        "[data-chat-message]",
+      )) {
+        const box = row.getBoundingClientRect();
+        if (box.bottom <= frame.top || box.top >= frame.bottom) continue;
+        const id = Number(row.dataset.chatMessage);
+        if (Number.isSafeInteger(id) && id > 0)
+          return { id, offset: box.top - frame.top };
+      }
+      return undefined;
+    },
+    offset(id) {
+      const row = element.querySelector<HTMLElement>(
+        `[data-chat-message="${id}"]`,
+      );
+      return visible() && row
+        ? row.getBoundingClientRect().top - element.getBoundingClientRect().top
+        : undefined;
+    },
     message(id) {
       const target = element.querySelector<HTMLElement>(`#m${id}`);
       return target

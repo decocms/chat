@@ -1,7 +1,6 @@
 import { chatMoment, deviceLocale } from "../chat/time";
-import { flatLength, flatText } from "../../../shared/inline/flatten";
+import { flatText } from "../../../shared/inline/flatten";
 import {
-  MESSAGE_TEXT_LIMIT,
   MESSAGE_FILE_LIMIT,
   POLL_QUESTION_LIMIT,
   POLL_OPTION_LIMIT,
@@ -23,6 +22,8 @@ import {
   MAX_COMPOSER_QUOTES,
   mediaType,
   fileIssue,
+  goesAsFile,
+  LONG_MESSAGE_FILE,
   matchingMessage,
   maxMessageId,
   normalizeFile,
@@ -136,8 +137,10 @@ export interface ComposerEntry {
   uploaded(id: number, meta: Attachment): void;
   uploadError(id: number, error: string): void;
   /** `invite`: people of your company the text @mentions who are not in the room (src/mentionInvite.ts). The box
-   *  empties at once and the message waits in the outbox (outbox.ts) until the room's copy arrives. */
-  submit(o?: { invite?: readonly string[] }): Promise<void>;
+   *  empties at once and the message waits in the outbox (outbox.ts) until the room's copy arrives. A text over
+   *  MESSAGE_TEXT_LIMIT is uploaded first as `fileName` (LONG_MESSAGE_FILE, translated) and goes as that file
+   *  alone, with no text: the box empties when the upload is done. */
+  submit(o?: { invite?: readonly string[]; fileName?: string }): Promise<void>;
   /** Your unsent messages of this thread (composer/outbox.ts), oldest first. */
   outbox: Readable<readonly OutboxItem[]>;
   /** Sends a failed message again with the same client_id (a new one only after "idempotency conflict"). */
@@ -354,6 +357,8 @@ export function createComposerDrafts(
     >();
     const restores = new Map<string, Restore>();
     let live = false;
+    // A long text being uploaded as its .md file (submit): a second Enter meanwhile does nothing.
+    let converting = false;
     const uploadOwners = new Map<number, AbortController>();
     const valid = () =>
       storageAvailable &&
@@ -508,6 +513,46 @@ export function createComposerDrafts(
       }
       forget(clientId);
       patch(clientId, { status: "failed", error });
+    }
+    /** A text too long for a message, uploaded as a Markdown file through the composer's upload (the 20 s deadline
+     *  of `pump`). The file's metadata, or the error the composer shows (composerError). */
+    async function uploadText(
+      text: string,
+      name: string,
+    ): Promise<Attachment | string> {
+      const send = upload;
+      if (!send) return "offline";
+      const file = normalizeFile(
+          new File([text], name, { type: "text/markdown" }),
+        ),
+        issue = fileIssue(file);
+      if (issue) return `file-${issue}: ${file.name}`;
+      const controller = new AbortController();
+      controllers.add(controller);
+      let deadline: unknown;
+      try {
+        const meta = await new Promise<Attachment>((resolve, reject) => {
+          controller.signal.addEventListener(
+            "abort",
+            () => reject(new Error("cancelled")),
+            { once: true },
+          );
+          deadline = clock.schedule(() => {
+            reject(new Error("timeout"));
+            controller.abort();
+          }, 20_000);
+          send(
+            { name: file.name, type: mediaType(file.type), body: file },
+            controller.signal,
+          ).then(resolve, reject);
+        });
+        return meta.author === scope.account ? meta : "account-changed";
+      } catch (error) {
+        return error instanceof Error ? error.message : "failed";
+      } finally {
+        if (deadline !== undefined) clock.cancel(deadline);
+        controllers.delete(controller);
+      }
     }
     /** Sends an unsent message (again) with its client_id: the room answers a retry with the first copy. */
     async function deliver(clientId: string) {
@@ -798,8 +843,8 @@ export function createComposerDrafts(
           ),
         }));
       },
-      async submit(o?: { invite?: readonly string[] }) {
-        if (!valid() || !request) return;
+      async submit(o?: { invite?: readonly string[]; fileName?: string }) {
+        if (!valid() || !request || converting) return;
         const draft = get(state),
           text = composedText(draft);
         if (
@@ -810,10 +855,10 @@ export function createComposerDrafts(
           state.update((s) => ({ ...s, error: "attachments-pending" }));
           return;
         }
-        const fileIds = draft.attachments.flatMap((item) =>
-          item.meta ? [item.meta.id] : [],
+        const files = draft.attachments.flatMap((item) =>
+          item.meta ? [item.meta] : [],
         );
-        if (!text && !fileIds.length) return;
+        if (!text && !files.length) return;
         const reply = draft.replyId
           ? [...room!.messages, ...(room!.origins || [])].find(
               (m) =>
@@ -827,15 +872,30 @@ export function createComposerDrafts(
           return;
         }
         // A typed reply to your Claude's permission or plan goes as a deny ("Negar: <text>"), never as an approval.
-        const payload = {
-          text: askReplyText(room!, reply, text),
-          fileIds,
-          replyId: reply?.id,
-        };
-        // The limit counts the text as people read it: a mention link counts as its @name.
-        if (flatLength(payload.text) > MESSAGE_TEXT_LIMIT) {
-          state.update((s) => ({ ...s, error: "text-limit" }));
-          return;
+        let sendText = askReplyText(room!, reply, text);
+        // Too long for a message (Cecilia, approved by Rafael): like Discord's message.txt, the text goes as a .md
+        // file and the message has no text. The room keeps its limit and cuts a longer text, so it never gets one.
+        if (goesAsFile(sendText)) {
+          if (files.length >= MESSAGE_FILE_LIMIT) {
+            state.update((s) => ({ ...s, error: "attachments-limit" }));
+            return;
+          }
+          converting = true;
+          state.update((s) => ({ ...s, error: "" }));
+          const meta = await uploadText(
+            sendText,
+            o?.fileName || LONG_MESSAGE_FILE,
+          );
+          converting = false;
+          if (!valid()) return;
+          if (typeof meta === "string") {
+            state.update((s) => ({ ...s, error: meta }));
+            return;
+          }
+          // Changed while it uploaded: that text is not the one in the file. The next Enter sends the new one.
+          if (get(state).revision !== draft.revision) return;
+          files.push(meta);
+          sendText = "";
         }
         // Optimistic send (like Discord): the message is in the thread at once (outbox.ts) and the box is empty for
         // the next one. Nothing waits on the room; its copy takes the place of the unsent row.
@@ -843,10 +903,8 @@ export function createComposerDrafts(
         const item: OutboxItem = {
           clientId,
           thread: scope.thread,
-          text: payload.text,
-          files: draft.attachments.flatMap((one) =>
-            one.meta ? [one.meta] : [],
-          ),
+          text: sendText,
+          files,
           replyId: reply?.id,
           invite: o?.invite?.length ? [...o.invite] : undefined,
           ts: Date.now(),

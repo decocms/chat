@@ -56,32 +56,35 @@ export async function browserFixtures(context: BrowserContext, base: string) {
   return ["Google CSS isolated", "local runner: no active rooms/directory"];
 }
 
-/** The sidebar foot's control that opens the Agents pane on desktop (see openRoomPane). */
-const DESKTOP_AGENTS_OPENER =
-  "[data-agent-footer] [data-agent-row] button, [data-agent-footer] > button";
-/** On desktop, the Agents pane opens only from an agent's row: false when the room has no agent yet, and false when
- *  "Seus agents" opens in place at the foot (#681: its accordion, no pane to open). */
-export async function desktopAgentsPane(page: Page) {
-  if (
-    await page
-      .locator('[data-agent-footer] [data-agent-foot="setup"]')
-      .isVisible()
-  )
-    return false;
-  return (await page.locator(DESKTOP_AGENTS_OPENER).count()) > 0;
-}
-
 /** Actual document controls. Never click an already-selected phone tab: that closes its history-owned sheet. */
 export async function openRoomPane(
   page: Page,
   pane: Exclude<DocumentPane, "view">,
 ) {
   const layout = page.locator("[data-room-layout]");
+  if (pane === "decisions") {
+    // Decisões is inside the Doc pane (chat-desktop #156): the doc bar's ⋯ opens it in place of the doc.
+    if (
+      !(await page
+        .locator("[data-document] [data-decisions-panel]")
+        .isVisible())
+    ) {
+      await openRoomPane(page, "doc");
+      await page.locator("[data-document] [data-document-more]").click();
+      await page.locator("[data-document-decisions]").click();
+    }
+    await expect(
+      page.locator("[data-document] [data-decisions-panel]"),
+    ).toBeVisible();
+    return;
+  }
+  const back = page.locator("[data-document-decisions-back]");
+  // The doc, not the decision log that the ⋯ left open in its place.
+  if (pane === "doc" && (await back.isVisible())) await back.click();
   const content: Record<Exclude<DocumentPane, "view">, string> = {
     doc: "[data-document]",
     files: '[data-view="files"]',
     apps: "[data-apps]",
-    agents: "[data-agents]",
     decisions: "[data-decisions-panel]",
     reminders: "[data-reminders-panel]",
     people: "[data-pane-people]",
@@ -108,19 +111,12 @@ export async function openRoomPane(
     await expect(layout).toHaveAttribute("data-sheet", "doc");
     await expect(layout).toHaveAttribute("data-pane", pane);
   } else {
-    // The top bar's ⋮ holds the panes (Gimenes #6099) and opens the pane when it's closed;
-    // your Claude (the Agents pane) opens from its row at the foot of the
-    // sidebar. With no agent the foot has only setup options (the cloud one
-    // links to /settings), so callers skip the pane: see desktopAgentsPane.
-    const button =
-      pane === "agents" ? page.locator(DESKTOP_AGENTS_OPENER).first() : null;
+    // The top bar's ⋮ holds the panes (Gimenes #6099) and opens the pane when it's closed.
     if (
       (await layout.getAttribute("data-pane")) !== pane ||
       !(await page.locator(content[pane]).isVisible())
-    ) {
-      if (button) await button.click();
-      else await pickDesktopPane(page, pane);
-    }
+    )
+      await pickDesktopPane(page, pane);
   }
   await expect(layout).toHaveAttribute("data-pane", pane);
   // A selected pane or a loading placeholder is not feature readiness. Include

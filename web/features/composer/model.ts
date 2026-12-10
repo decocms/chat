@@ -6,9 +6,11 @@ import {
   parseRefs,
 } from "../../../shared/refs";
 import {
-  FILE_TYPES as UPLOAD_FILE_TYPES,
+  MESSAGE_TEXT_LIMIT,
   maxBytes,
+  uploadType,
 } from "../../../shared/composition";
+import { flatLength } from "../../../shared/inline/flatten";
 import { EMOJI } from "../../../shared/emoji";
 import type { Attachment, Message, Room } from "../../../shared/room";
 import type {
@@ -38,9 +40,12 @@ export const AUDIO_EXT: Readonly<Record<string, string>> = {
   webm: "audio/webm",
   flac: "audio/flac",
 };
-export const FILE_TYPES = new Set(UPLOAD_FILE_TYPES);
-export const FILE_ACCEPT =
-  "image/png,image/jpeg,image/webp,image/gif,application/pdf,text/html,.html,.htm,text/markdown,.md,text/plain,.txt,text/csv,.csv,audio/*,.m4a,.mp3,.wav,.aac,.ogg,.opus,.webm,.flac";
+/** The name of the file a long text goes as (Cecilia, approved by Rafael): like Discord's message.txt. The composer
+ *  passes it through `t()`, so it is `message.md` in English. */
+export const LONG_MESSAGE_FILE = "mensagem.md";
+/** A text longer than the room takes (MESSAGE_TEXT_LIMIT, counted as people read it) goes as a .md file. */
+export const goesAsFile = (text: string) =>
+  flatLength(text) > MESSAGE_TEXT_LIMIT;
 export const mediaType = (value: string) =>
   value.split(";")[0].trim().toLowerCase();
 export function normalizeFile(input: File, now = Date.now()): File {
@@ -51,8 +56,13 @@ export function normalizeFile(input: File, now = Date.now()): File {
   if (!type && extension === "md") type = "text/markdown";
   if (extension === "txt") type = "text/plain";
   if (extension === "csv") type = "text/csv";
-  if (AUDIO_EXT[extension] && !type.startsWith("audio/"))
+  if (
+    AUDIO_EXT[extension] &&
+    !type.startsWith("audio/") &&
+    !type.startsWith("video/")
+  )
     type = AUDIO_EXT[extension];
+  type = uploadType(type, file.name); // any file: other text as text/plain, the rest a download
   const name =
     !file.name || file.name === "image.png"
       ? `print-${new Date(now).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.png`
@@ -63,13 +73,11 @@ export function normalizeFile(input: File, now = Date.now()): File {
   return file;
 }
 export const fileIssue = (file: File) =>
-  !FILE_TYPES.has(mediaType(file.type))
-    ? "type"
-    : file.size > maxBytes(mediaType(file.type))
-      ? "size"
-      : file.size === 0
-        ? "empty"
-        : null;
+  file.size > maxBytes(mediaType(file.type))
+    ? "size"
+    : file.size === 0
+      ? "empty"
+      : null;
 export const fold = (value: string) =>
   value
     .toLowerCase()
@@ -420,8 +428,6 @@ export function composerError(
     return t("A conta mudou; selecione o arquivo novamente.");
   if (error === "forbidden") return t("Você não tem acesso a esta sala.");
   if (error === "offline") return t("Sem conexão. Seu rascunho foi mantido.");
-  if (error === "text-limit")
-    return t("A mensagem pode ter no máximo 4000 caracteres.");
   if (error === "attachments-limit")
     return t("Anexe no máximo 10 arquivos por mensagem.");
   if (error === "attachments-pending")
@@ -444,8 +450,6 @@ export function composerError(
       "Não enviei: parece {reason}. Segredo não entra na sala, nem pra você nem pros agents. Manda por um canal seguro.",
       { reason: error.slice(8).trim() },
     );
-  if (error.startsWith("file-type:"))
-    return `${error.slice(11).trim()}: ${t("só imagens (png, jpg, webp, gif), PDF, HTML, Markdown, .txt, .csv e áudio.")}`;
   if (error.startsWith("file-size:"))
     return `${error.slice(10).trim()}: ${t("Arquivo maior que o limite: 10MB, ou 50MB para áudio.")}`;
   if (error.startsWith("file-empty:"))

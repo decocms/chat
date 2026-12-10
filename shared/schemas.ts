@@ -2,6 +2,7 @@
 // edit changes every consumer's type. Browser-safe: zod/mini only, no Worker or database types.
 import * as z from "zod/mini";
 import { AGENT_KINDS } from "./agentKinds";
+import { GROUP_MAX } from "./dm";
 import { AGENT_STAGE_REASONS } from "./agentStage";
 import { ClientIdSchema } from "./commands";
 import { AckSchema, MessageSchema } from "./room";
@@ -188,6 +189,8 @@ export const ArchivedRoom = z.object({
   members: z.nullable(z.string()),
   /** A DM: its title is the other person (src/dm.ts, ARCHIVED_SQL). */
   dm: z.optional(z.boolean()),
+  /** A group conversation (books.grp): listed with the DMs, under its own title. */
+  group: z.optional(z.boolean()),
 });
 export const ArchivedResult = z.object({ books: z.array(ArchivedRoom) });
 export type ArchivedResult = z.infer<typeof ArchivedResult>;
@@ -442,6 +445,16 @@ export type SetNameResult = z.infer<typeof SetNameResult>;
 export const CreateRoomBody = z.object({ title: z.optional(z.string()) });
 export const CreateRoomResult = z.object({ id: z.string() });
 export type CreateRoomResult = z.infer<typeof CreateRoomResult>;
+/** A private group conversation from "Nova mensagem" (src/rooms.ts openGroup): two or more people besides you. */
+export const GroupBody = z.object({
+  emails: z.array(z.string()).check(z.minLength(2), z.maxLength(GROUP_MAX)),
+});
+/** `invited` = the people who got an invite that waits for their yes (you can't DM them without asking). */
+export const GroupResult = z.object({
+  id: z.string(),
+  invited: z.array(z.string()),
+});
+export type GroupResult = z.infer<typeof GroupResult>;
 export const TextBody = z.object({ text: z.optional(z.string()) });
 export const StartRoomResult = z.object({
   id: z.string(),
@@ -529,6 +542,14 @@ export const AgentUsage = z.object({
   seven_day: z.optional(UsageWindowSchema),
   at: z.number(),
   plan: z.optional(z.string()),
+  /** The account it belongs to: email, and plan and org when known. Absent from an older runner. */
+  account: z.optional(
+    z.object({
+      email: z.string(),
+      plan: z.optional(z.string()),
+      org: z.optional(z.string()),
+    }),
+  ),
 });
 export const RoomAgentRow = z.object({
   /** The agent's id (`a_…`). */
@@ -860,6 +881,9 @@ export const MeBook = z.object({
   owner: z.optional(str),
   /** 1 = a direct-message room (src/dm.ts): listed with your DMs, not with the rooms. */
   dm: z.optional(num),
+  /** 1 = a private group conversation (src/rooms.ts openGroup, books.grp): an ordinary room, listed with your DMs
+   *  ("Conversas"), not with the rooms. Absent for every other room and for a DM. */
+  group: z.optional(z.literal(1)),
   /** A DM's other person's name and picture version (null in rooms and your own DM): your other lists may not know them. */
   peer_name: z.optional(str),
   peer_avatar: z.optional(num),

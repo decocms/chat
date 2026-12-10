@@ -13,6 +13,7 @@ import type { RoomCache } from "../room-cache/store";
 import { resumeOf } from "../../../shared/replica/sync";
 import { classify, createOverlay } from "../optimistic";
 import { optimisticWaits } from "../waits/optimistic";
+import { roomOpened, roomRead, roomSynced } from "../rum/browser";
 import {
   pruneTypers,
   sameTypers,
@@ -265,7 +266,23 @@ export function createRootRoomSession(options: {
           ? typersAt(ticket, (all) => typersAfter(all, event, Date.now()))
           : before.typers,
     };
-    if (event.t === "state") cache.delete(roomId);
+    if (event.t === "state") {
+      cache.delete(roomId);
+      // Browser RUM: the first answer after a room drawn from the local replica, and how many messages it added.
+      // Only the thread on screen: a saved room keeps a window of each thread, so other threads can gain old
+      // messages that are not news.
+      if (before.phase === "cached" && previous) {
+        const newest = previous.messages.reduce(
+          (m, x) => (x.thread === shown ? Math.max(m, x.id) : m),
+          0,
+        );
+        roomSynced(
+          roomId,
+          room.messages.filter((x) => x.thread === shown && x.id > newest)
+            .length,
+        );
+      } else roomSynced(roomId, null);
+    }
     if (isRoomMember(room) && (options.cacheAllowed?.(room) ?? true)) {
       cache.set(roomId, room);
       // Durable changes only: typing, streaming deltas and presence are never written.
@@ -371,6 +388,8 @@ export function createRootRoomSession(options: {
         (account === null || cached.me === account)
           ? cached
           : null;
+      // Browser RUM (web/features/rum/): where this room's first messages come from.
+      roomOpened(roomId, !!room);
       const thread =
         room &&
         selected !== "main" &&
@@ -473,20 +492,28 @@ export function createRootRoomSession(options: {
               resolve(null);
             }, 300);
           });
+      let readAt = 0;
       void who
-        .then((who) => (who && !started ? persist.load(who, roomId) : null))
+        .then((who) => {
+          if (!who || started) return null;
+          // Only a read that happens is timed (not the 300 ms timeout without an account).
+          readAt = performance.now();
+          return persist.load(who, roomId);
+        })
         .then((saved) => {
-          if (
+          const drawn = !!(
             saved &&
             !started &&
             owns(ticket, connection) &&
             !read().room &&
             isRoomMember(saved) &&
             (account === null || saved.me === account)
-          )
+          );
+          if (readAt) roomRead(roomId, performance.now() - readAt, drawn);
+          if (drawn)
             state.update((current) => ({
               ...current,
-              room: options.present ? options.present(saved) : saved,
+              room: options.present ? options.present(saved!) : saved,
               phase: "cached",
             }));
           start();
@@ -561,6 +588,15 @@ export function createRootRoomSession(options: {
     },
     resync() {
       if (active) read().connection?.resync();
+    },
+    /** `present` again on the open room, with no event: what it reads outside the room changed (/api/me says the
+     *  room is a group conversation, markGroup). Same room when nothing changes, so nothing redraws. */
+    represent() {
+      const room = read().room;
+      if (!active || !room || !options.present) return;
+      const next = options.present(room);
+      if (next !== room)
+        state.update((current) => ({ ...current, room: next }));
     },
     leave,
     resetAccount() {

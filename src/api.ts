@@ -29,6 +29,7 @@ const kindsOf = (raw: unknown) => {
 };
 import type { BotFail, HookFail } from "../shared/schemas";
 import { requestBytes, RequestBytesError } from "./requestBytes";
+import { uploadType } from "../shared/composition";
 import {
   SttQuery,
   SttResult,
@@ -112,6 +113,8 @@ import {
   FreestyleKeyBody,
   CreateRoomBody,
   type CreateRoomResult,
+  GroupBody,
+  type GroupResult,
   RouteResult,
   SetNameBody,
   type SetNameResult,
@@ -195,6 +198,8 @@ import {
   type SendRecord,
 } from "../shared/schemas";
 import type { RoomStateEvent } from "../shared/events";
+import { LOGINS_SQL } from "./eventTotals";
+import { RUM_BODY_MAX, RumReportBody } from "../shared/rum";
 import { LIVE_SEAT } from "./liveSeat";
 
 export type Bind = string | number | null;
@@ -269,7 +274,6 @@ export interface ApiServices {
     body: ArrayBuffer,
     name: string,
   ): Promise<UploadFileResult>;
-  fileTypes: readonly string[];
   maxBytes(type: string): number;
   sizeError(type: string): string;
   typesError: string;
@@ -418,6 +422,8 @@ export interface ApiServices {
   /** A member approves (invites) or denies a pending request; false = no such pending request. */
   decideRequest(roomId: string, email: string, ok: boolean): Promise<boolean>;
   createRoom(title?: string): Promise<string>;
+  /** A private group conversation with these people (src/rooms.ts openGroup); null = fewer than two other people. */
+  openGroup(emails: string[]): Promise<GroupResult | null>;
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
   startRoom(text: string): Promise<unknown | false>;
   /** The home box: which room/epic this text belongs to; false = over the AI limit; throws when the model fails. */
@@ -548,6 +554,8 @@ export interface ApiServices {
   infraMonitor(window: InfraWindow): Promise<InfraMonitor>;
   /** The send records of the signed-in person's browser (shared/sendMetrics.ts): D1 `send` events. */
   recordSends(sends: SendRecord[]): void;
+  /** Browser RUM (src/rum.ts): false = over the person's rate limit; else the report is rolled up in the background. */
+  recordRum(report: RumReportBody): Promise<boolean>;
   /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. */
   growthMetrics(window: InfraWindow): Promise<GrowthMetrics>;
   /** What deco.chat costs, by branch and leaf, per day (src/costs.ts costsReport), same rooms and people as aiSpend. */
@@ -597,24 +605,27 @@ const body = <S extends z.ZodMiniType>(schema: S, error = "bad request") =>
       ? (r.data as z.output<S>)
       : c.json({ error } satisfies ErrorBody, 400);
   });
-/** The send metrics' beacon (web/features/composer/sendMetrics.ts) posts text/plain: a JSON Blob type is not
- *  CORS-safelisted. The body is the same JSON, read here when the json validator saw none. */
-const SEND_BODY_MAX = 64 * 1024;
-const sendReport = validator("json", async (value, c) => {
-  let raw: unknown = value;
-  if (!(c.req.header("content-type") ?? "").includes("json")) {
-    if (Number(c.req.header("content-length") ?? 0) > SEND_BODY_MAX)
+/** A metrics report from the app: JSON, or text/plain from its beacon (web/features/composer/sendMetrics.ts,
+ *  web/features/rum/browser.ts): a JSON Blob type is not CORS-safelisted. The body is the same JSON, read here when
+ *  the json validator saw none, at most `max` bytes. */
+const beaconBody = <S extends z.ZodMiniType>(schema: S, max: number) =>
+  validator("json", async (value, c) => {
+    if (Number(c.req.header("content-length") ?? 0) > max)
       return c.json({ error: "too large" } satisfies ErrorBody, 413);
-    try {
-      const text = await c.req.text();
-      raw = text.length > SEND_BODY_MAX ? null : JSON.parse(text);
-    } catch {
-      raw = null;
+    let raw: unknown = value;
+    if (!(c.req.header("content-type") ?? "").includes("json")) {
+      try {
+        const text = await c.req.text();
+        raw = text.length > max ? null : JSON.parse(text);
+      } catch {
+        raw = null;
+      }
     }
-  }
-  const r = SendReportBody.safeParse(raw);
-  return r.success ? r.data : c.json({ error: "bad request" } satisfies ErrorBody, 400);
-});
+    const r = schema.safeParse(raw);
+    return r.success ? (r.data as z.output<S>) : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+  });
+const sendReport = beaconBody(SendReportBody, 64 * 1024);
+const rumReport = beaconBody(RumReportBody, RUM_BODY_MAX);
 /** The Android devices one person can register (fcm_tokens rows). */
 export const FCM_MAX_DEVICES = 20;
 /** The test push when you turn notifications on, in your language, with your first name if we know it. */
@@ -732,9 +743,8 @@ const roomPosts = new Hono<ApiCtx>()
         id = c.req.param("id");
       if (!(await svc.isMember(id))) return c.json(forbidden, 403);
       const h = c.req.valid("header");
-      const type = h["content-type"].split(";")[0].trim().toLowerCase();
-      if (!svc.fileTypes.includes(type))
-        return c.json({ error: svc.typesError } satisfies ErrorBody, 415);
+      // Any type: a supported one keeps its viewer, other text opens as text, the rest is a download.
+      const type = uploadType(h["content-type"], h["x-filename"] ?? "");
       try {
         const bytes = await requestBytes(c.req.raw, svc.maxBytes(type));
         if (!(await svc.isMember(id))) return c.json(forbidden, 403);
@@ -1102,7 +1112,9 @@ export const accountApi = api
       {
         books: zm
           .array(ArchivedRoom)
-          .parse(rows.map((r) => ({ ...r, dm: !!r.dm }))),
+          .parse(
+            rows.map((r) => ({ ...r, dm: !!r.dm, group: !!r.group })),
+          ),
       } satisfies ArchivedResult,
       200,
     );
@@ -1193,7 +1205,7 @@ export const accountApi = api
   .get("/api/me/logins", async (c) => {
     const svc = c.get("svc");
     const rows = await svc.sqlAll(
-      `SELECT COALESCE(json_extract(dims, '$.method'), 'email') AS method, MAX(ts) AS last, COUNT(*) AS n FROM events WHERE user = ? AND name = 'login' GROUP BY 1`,
+      LOGINS_SQL,
       c.get("email"),
     );
     return c.json(
@@ -1781,6 +1793,20 @@ export const homeApi = roomApi
       id = await svc.createRoom(c.req.valid("json").title);
     svc.track("book_created", { book: id });
     return c.json({ id } satisfies CreateRoomResult, 200);
+  })
+  .post("/api/groups", body(GroupBody), async (c) => {
+    const svc = c.get("svc"),
+      out = await svc.openGroup(c.req.valid("json").emails);
+    if (!out)
+      return c.json(
+        {
+          error: svc.en
+            ? "Pick at least two people."
+            : "Escolha pelo menos duas pessoas.",
+        } satisfies ErrorBody,
+        400,
+      );
+    return c.json(out satisfies GroupResult, 200);
   })
   .post("/api/books/start", body(TextBody), async (c) => {
     const svc = c.get("svc"),
@@ -2766,6 +2792,13 @@ export const uploadsApi = meApi
   // its beacon. Its own small route: it works when the send path (/api/rpc, the Book) does not.
   .post("/api/metrics/sends", sendReport, (c) => {
     c.get("svc").recordSends(c.req.valid("json").sends);
+    return c.json(ok, 200);
+  })
+  // Browser RUM (web/features/rum/): errors, unclean exits, heap, Web Vitals, boot marks. Rolled up on arrival
+  // (src/rum.ts), rate-limited per person.
+  .post("/api/metrics/rum", rumReport, async (c) => {
+    if (!(await c.get("svc").recordRum(c.req.valid("json"))))
+      return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
     return c.json(ok, 200);
   })
   // The Worker and the site per day, for the report rooms' app apps/infra-monitor.html (deco_chat_infra).

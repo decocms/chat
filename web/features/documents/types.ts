@@ -10,7 +10,6 @@ export type DocumentPane =
   | "apps"
   | "decisions"
   | "reminders"
-  | "agents"
   | "people"
   | "search"
   | "view";

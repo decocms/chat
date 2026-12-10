@@ -7,8 +7,8 @@
   import { mergeProps } from "bits-ui";
   import TapTooltip from "../../lib/components/TapTooltip.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { buttonVariants } from "../../lib/studio/button";
   import { cn } from "../../lib/studio/utils";
+  import { pill, quietPill } from "./pill";
   let {
     choices,
     message,
@@ -71,7 +71,8 @@
     const text = trigger.querySelector<HTMLElement>("[data-choice-label]");
     return !!text && text.scrollWidth > text.clientWidth;
   };
-  const OPTION = "h-auto min-h-8 min-w-0 max-w-full justify-start text-left";
+  // The message's pill (./pill.ts), one line: a long option ends in "…".
+  const OPTION = "min-w-0 justify-start";
 </script>
 
 <!-- The options are real buttons in every state: yours to pick (they fill the reply box), the one picked (filled,
@@ -84,11 +85,9 @@
   )}<span
       {...props}
       class={cn(
-        buttonVariants({ variant: on ? "default" : "outline", size: "sm" }),
+        disabled ? quietPill(on) : pill(on ? "primary" : "outline"),
         OPTION,
-        "cursor-default active:translate-y-0",
-        on ? "hover:bg-primary" : "hover:bg-card data-[state=open]:bg-card",
-        disabled && !on && "text-muted-foreground hover:text-muted-foreground",
+        !on && "data-[state=open]:bg-card",
       )}
       >{#if on}<Icon icon="check" size={14} />{/if}{@render text(label)}</span
     >{/snippet}<TapTooltip {label} show={cut} trigger={chip} />{/snippet}
@@ -120,13 +119,7 @@
             type="button"
             role={choices.multi ? "checkbox" : "radio"}
             aria-checked={on}
-            class={cn(
-              buttonVariants({
-                variant: on ? "default" : "outline",
-                size: "sm",
-              }),
-              OPTION,
-            )}
+            class={cn(pill(on ? "primary" : "outline"), OPTION)}
             >{#if on && value !== -1}<Icon
                 icon="check"
                 size={14}

@@ -5,11 +5,13 @@
 //   and, in the zone CF_ZONE, only the requests to our own host (by kind, bandwidth by route, 5xx). The zone holds
 //   other sites too, so the zone-wide daily totals are not used. Needs CF_ANALYTICS_TOKEN (Account Analytics: Read,
 //   Zone Analytics: Read, Zone: Read); without it the report says so instead of showing numbers. It also has the
-//   message sends as the browsers saw them (D1 `send` events, shared/sendMetrics.ts), which need no token.
+//   message sends as the browsers saw them (D1 `send` events, shared/sendMetrics.ts) and the browser RUM rollup
+//   (src/rum.ts: errors, unclean exits, heap, Web Vitals, boot), which need no token.
 // Test people (shared/testPeople.ts) are left out. Check: bun scripts/reports-check.ts (formatting only).
 import { AiSpend, SendRecord, type GrowthMetrics, type InfraMonitor, type InfraWindow, type SendHealth } from "../shared/schemas";
 import { SEND_ALERT, SEND_EVENT, newestSends, sendAlert, sendHealth, sendHours } from "../shared/sendMetrics";
 import { fitDims } from "./track";
+import { rumLine } from "./rum";
 import { retention } from "./analytics";
 import type { Env } from "./index";
 import { publicHost } from "./host";
@@ -310,7 +312,7 @@ export async function sendsLine(env: Env, now: number) {
 
 export async function productReport(env: Env, now = Date.now()) {
   const { start, end } = yesterday(now);
-  const head = `**⚙️ Produto · ${day(end - 1)}** (ontem, vs média diária dos 7 dias antes)\n\n${await issuesLine(env, start, end).catch((e: unknown) => `- Falhas reportadas pelos Claudes: não consegui ler (${reportError(e).slice(0, 160)})`)}${await sendsLine(env, now).catch((e: unknown) => `\n- Envios de mensagem: não consegui ler (${reportError(e).slice(0, 160)})`)}${await unblockLine(env, start, end).catch(() => "")}${await wsStateLine(env, now - DAY, now).catch(() => "")}${await agentCallLine(env, now - DAY, now).catch(() => "")}`;
+  const head = `**⚙️ Produto · ${day(end - 1)}** (ontem, vs média diária dos 7 dias antes)\n\n${await issuesLine(env, start, end).catch((e: unknown) => `- Falhas reportadas pelos Claudes: não consegui ler (${reportError(e).slice(0, 160)})`)}${await sendsLine(env, now).catch((e: unknown) => `\n- Envios de mensagem: não consegui ler (${reportError(e).slice(0, 160)})`)}${await rumLine(env, now).catch((e: unknown) => `\n- Navegador (RUM): não consegui ler (${reportError(e).slice(0, 160)})`)}${await unblockLine(env, start, end).catch(() => "")}${await wsStateLine(env, now - DAY, now).catch(() => "")}${await agentCallLine(env, now - DAY, now).catch(() => "")}`;
   if (!env.CF_ANALYTICS_TOKEN) return `${head}\n\nSem números da Cloudflare ainda: falta o token de analytics (secret \`CF_ANALYTICS_TOKEN\`, leitura de analytics da conta e da zona ${env.CF_ZONE || "decocms.com"}).`;
   try {
     const iso = (ms: number) => new Date(ms).toISOString();
@@ -412,16 +414,20 @@ export const COST_EVENTS: Record<string, "jev" | "llm"> = {
   reminder_parse: "llm",
   mention_mail: "llm",
   mention_mail_preview: "llm",
-  // ai_run (the old @vibe chat, removed Nov 2026) is left out: its history stays in D1 and the admin.
+  // ai_run (the old @vibe chat, removed Nov 2026) is left out; its rows go after EVENTS_KEEP_DAYS like the others.
 };
 export async function aiSpend(env: Env, now = Date.now()): Promise<AiSpend> {
   const names = Object.keys(COST_EVENTS);
   const marks = names.map(() => "?").join(",");
   // name IN (…) and ts: the (name, ts) index covers both.
   const byEvent = await env.DB.prepare(
-    `SELECT name, coalesce(json_extract(dims, '$.model'), '') AS model, count(*) AS n, sum(coalesce(json_extract(dims, '$.cost'), 0)) AS cost, min(ts) AS first FROM events WHERE name IN (${marks}) GROUP BY name, model ORDER BY cost DESC`,
+    // All time: the rows the cron deleted are in event_totals (src/eventRetention.ts).
+    `SELECT name, model, sum(n) AS n, sum(cost) AS cost, min(first) AS first FROM (
+       SELECT name, coalesce(json_extract(dims, '$.model'), '') AS model, count(*) AS n, sum(coalesce(json_extract(dims, '$.cost'), 0)) AS cost, min(ts) AS first FROM events WHERE name IN (${marks}) GROUP BY name, model
+       UNION ALL SELECT name, k AS model, n, cost, first FROM event_totals WHERE user = '' AND name IN (${marks})
+     ) GROUP BY name, model ORDER BY cost DESC`,
   )
-    .bind(...names)
+    .bind(...names, ...names)
     .all<{ name: string; model: string; n: number; cost: number; first: number }>();
   const from = now - 30 * DAY;
   const daily = await env.DB.prepare(

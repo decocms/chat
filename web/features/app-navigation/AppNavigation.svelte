@@ -41,6 +41,7 @@
     switcherDms,
     unreadDms,
     dmIds,
+    isGroupRoom,
     roomsOnly,
     roomRailTint,
   } from "../home/model";
@@ -319,7 +320,10 @@
   onDestroy(() => clearTimeout(localTimer));
   // A DM belongs to your home: there the home logo is the current one.
   const atHome = $derived(
-    !$nav.roomId || dmIds($personal.me).has($nav.roomId) || isDmId($nav.roomId),
+    !$nav.roomId ||
+      dmIds($personal.me).has($nav.roomId) ||
+      isDmId($nav.roomId) ||
+      isGroupRoom($personal.me, $nav.roomId),
   );
   const talkedDms = $derived(switcherDms($personal.me));
   // Desktop: DMs with something new sit under Home, a picture with a count each (like Discord).

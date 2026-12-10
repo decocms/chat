@@ -42,6 +42,8 @@ export type AppNavigationCallbacks = {
   answerInvite?: (room: string, yes: boolean) => Promise<void>;
   /** Writes to someone: resolves with the DM's id when it opened (and goes there), nothing when it went as a request. */
   connect?: (email: string, text?: string) => Promise<string | undefined>;
+  /** Opens a private group conversation with these people and goes there: resolves with its room's id. */
+  group?: (emails: string[]) => Promise<string>;
   /** Cancels your message request to someone. */
   dismiss?: (email: string) => Promise<void>;
   /** The rooms open to your company domain that you did not join (GET /api/org/rooms). */

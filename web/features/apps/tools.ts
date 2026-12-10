@@ -9,7 +9,7 @@ export const roomTools: Tool[] = [
   {
     name: "deco_chat_read",
     description:
-      "The room: title, doc, epics with tasks, members and the newest messages of a thread (default main).",
+      "The room: title, doc, threads with tasks, members and the newest messages of a thread (default main).",
     inputSchema: {
       type: "object",
       properties: { thread: { type: "string" }, limit: { type: "number" } },
@@ -29,7 +29,7 @@ export const roomTools: Tool[] = [
   {
     name: "deco_chat_add_task",
     description:
-      "Add a task to an epic (epic_id) or to the room (main); the person confirms.",
+      "Add a task to a thread (epic_id) or to the room (main); the person confirms.",
     inputSchema: {
       type: "object",
       properties: { title: { type: "string" }, epic_id: { type: "string" } },
@@ -263,7 +263,7 @@ export function createRoomAppTools(options: {
             .slice(0, 4000);
         if (!target || !text)
           return toolError(
-            "text and a valid thread (main or an epic id) needed",
+            "text and a valid thread (main or a thread id) needed",
           );
         if (!(await ask(t("postar"), text)))
           return toolError("the person cancelled");
@@ -271,7 +271,7 @@ export function createRoomAppTools(options: {
           target !== "main" &&
           !options.room()?.epics.some((epic) => epic.id === target)
         )
-          return toolError("no such epic");
+          return toolError("no such thread");
         const key = JSON.stringify([target, text]);
         const result = await options.request({
           t: "msg",
@@ -295,7 +295,7 @@ export function createRoomAppTools(options: {
           title = String(args.title || "")
             .trim()
             .slice(0, 200);
-        if (!target) return toolError("no such epic");
+        if (!target) return toolError("no such thread");
         if (
           !title ||
           !(await ask(
@@ -308,7 +308,7 @@ export function createRoomAppTools(options: {
           target !== "main" &&
           !options.room()?.epics.some((epic) => epic.id === target)
         )
-          return toolError("no such epic");
+          return toolError("no such thread");
         const before = new Set(
           [
             ...(options.room()?.epics.flatMap((epic) => epic.tasks) || []),

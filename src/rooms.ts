@@ -1,5 +1,5 @@
 import "server-only";
-import { FILE_TYPES, maxBytes } from "../shared/composition";
+import { DOWNLOAD_TYPES, maxBytes, uploadType } from "../shared/composition";
 import { isRecorderOf } from "../shared/call";
 export {
   AUDIO_TYPES,
@@ -21,6 +21,8 @@ import { track } from "./track";
 import { roomClashCount } from "./refsNames";
 import { INBOX_MENTIONS_SQL } from "./digestItems";
 import { DECLINE_HOLD_MS } from "./inviteHold";
+import { groupPeople, groupTitle } from "../shared/dm";
+import { splitGroup } from "./dm";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
 // signed gives a session for it (src/calls.ts).
@@ -226,6 +228,54 @@ export async function inviteMember(
   });
 }
 
+/**
+ * A private group conversation from "Nova mensagem": an ordinary room (not a DM: src/dm.ts keeps one room per pair),
+ * titled with everyone's first name and marked `books.grp = 1`, so the apps list it with the DMs (MeBook.group). Whom you can DM without asking is a member at once, as in a DM; anyone else gets
+ * an invite that waits for their yes, so the group can't pull a stranger in. Null = fewer than two other people.
+ */
+export async function openGroup(
+  env: Env,
+  ctx: { waitUntil(p: Promise<unknown>): void },
+  origin: string,
+  email: string,
+  emails: readonly string[],
+  lang: Lang,
+) {
+  const me = email.toLowerCase();
+  const people = groupPeople(me, emails);
+  if (people.length < 2) return null;
+  const { members, invite } = await splitGroup(env.DB, me, people);
+  const names = await env.DB.prepare(
+    `SELECT email, name FROM users WHERE email IN (SELECT value FROM json_each(?))`,
+  )
+    .bind(JSON.stringify([me, ...people]))
+    .all<{ email: string; name: string | null }>();
+  const first = (e: string) =>
+    names.results.find((u) => u.email === e)?.name?.split(" ")[0] ||
+    e.split("@")[0];
+  const id = await createBook(
+    env,
+    me,
+    groupTitle([me, ...people].map(first), lang === "en"),
+  );
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE books SET grp = 1 WHERE id = ?`).bind(id),
+    ...members.map((who) =>
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO members (book_id, email) VALUES (?, ?)`,
+      ).bind(id, who),
+    ),
+  ]);
+  for (const who of invite)
+    await inviteMember(env, ctx, origin, me, id, who, lang);
+  await bookStub(env, id).fetch("https://book/members-changed", {
+    method: "POST",
+  });
+  // Awaited: the maker's app reads /api/me right after this answer, and must see the group (a DM's layout).
+  await poke(env, [me, ...members], { t: "me" });
+  return { id, invited: invite };
+}
+
 // A room's icon (e.g. its site's favicon), shared by the room: R2 `icons/<book>`, books.icon = version (null = none).
 export const ICON_TYPES = [
   "image/png",
@@ -268,22 +318,31 @@ export async function setRoomIcon(
   return v;
 }
 
-// Files: images, PDF, HTML, Markdown, plain text, CSV and audio (no SVG: it can carry script without our sandbox applying to <img>).
-// HTML is served under a sandbox CSP with no same-origin (see fileHeaders), so it can't touch the app origin.
+// Files: any type (uploadType). Images, PDF, HTML, Markdown, plain text, CSV, audio and video open in the app; other
+// text (.har, .json, .log, .yaml…) is stored as text/plain; a work format (office, iWork, zip, SVG, HEIC) keeps its
+// own type and anything else is application/octet-stream, both served only as a download. HTML is served under a
+// sandbox CSP with no same-origin (see fileHeaders), so it can't touch the app origin.
 // Audio: recordings already made (iPhone's Voice Memos exports .m4a, recorders .mp3/.wav); played with <audio> in the app.
 /** reminders/<name>.md: a room reminder (Book.reminderFile reads its schedule). */
 export const REMINDER_FILE = /^reminders\/([^\\/\u0000-\u001f]{1,60})\.md$/i;
 // Agents get the Portuguese (en = false); a person's upload follows their language (src/services.ts).
 export const typesError = (en = false) =>
   en
-    ? "File type not supported (images, PDF, HTML, Markdown, text, CSV and audio)."
-    : "Tipo de arquivo não suportado (imagens, PDF, HTML, Markdown, texto, CSV e áudio).";
+    ? "Upload without a content-type header."
+    : "Upload sem o cabeçalho content-type.";
 export const TYPES_ERROR = typesError();
 export const sizeError = (type: string, en = false) =>
   en
     ? `File empty or over ${maxBytes(type) / 1024 / 1024}MB.`
     : `Arquivo vazio ou maior que ${maxBytes(type) / 1024 / 1024}MB.`;
 export type StoredFile = UploadFileResponse;
+const utf8 = (body: ArrayBuffer) => {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(body);
+  } catch {
+    return "";
+  }
+};
 
 /** Validates and stores one file in R2 + the room's index. Throws an Error whose message is user-facing. */
 export async function storeFile(
@@ -296,10 +355,15 @@ export async function storeFile(
   authority?: { requireMember: true },
   en = false,
 ): Promise<StoredFile> {
-  if (!FILE_TYPES.includes(type)) throw new Error(typesError(en));
+  type = uploadType(type, rawName);
   if (!body.byteLength || body.byteLength > maxBytes(type))
     throw new Error(sizeError(type, en));
-  const text = type.startsWith("text/") ? new TextDecoder().decode(body) : "";
+  // Text, and a download that is valid UTF-8 (.env, .pem, an SVG…), passes the secret filter.
+  const text = type.startsWith("text/")
+    ? new TextDecoder().decode(body)
+    : type === "application/octet-stream" || DOWNLOAD_TYPES.includes(type)
+      ? utf8(body)
+      : "";
   if (text) {
     const secret = findSecret(text);
     if (secret)
@@ -342,7 +406,7 @@ export async function storeFile(
           ? `${json[1].toLowerCase()}/${json[2]}.json`
           : (
               rawName ||
-              `arquivo.${{ "text/html": "html", "text/markdown": "md", "text/plain": "txt", "text/csv": "csv" }[type] ?? type.split("/")[1]}`
+              `arquivo.${{ "text/html": "html", "text/markdown": "md", "text/plain": "txt", "text/csv": "csv", "application/octet-stream": "bin" }[type] ?? type.split("/")[1]}`
             )
               .replace(/[\\/\u0000-\u001f]/g, "_")
               .slice(0, 120);

@@ -9,6 +9,7 @@
   import Switch from "../../lib/studio/Switch.svelte";
   import { prettyModel } from "../chat/model";
   import { contextPercent } from "../room-sidebar/model";
+  import { usageMeters } from "../agents/model";
   import { fetchProfile } from "./api";
   import type { AgentLive } from "./agentLive";
   import { profileText, type ProfileLang } from "./copy";
@@ -65,6 +66,22 @@
       ? contextPercent(live.context.tokens, live.context.window)
       : null,
   );
+  // Its client's plan usage on its machine (5 hours, week), as its runner last reported it: your own agents only.
+  const usage = $derived(
+    usageMeters(live?.usage ?? undefined, lang === "pt" ? "pt-BR" : "en"),
+  );
+  // The account that usage belongs to (email, plan): every viewer of the card sees it (the owner's decision,
+  // docs/agents_deliberate_decisions.md). The plan from the account, else Codex's plan_type from its usage.
+  const account = $derived.by(() => {
+    const a = live?.usage?.account;
+    if (!a) return null;
+    const plan = a.plan ?? live?.usage?.plan;
+    return {
+      email: a.email,
+      org: a.org ?? null,
+      plan: plan ? plan[0].toUpperCase() + plan.slice(1) : null,
+    };
+  });
   const layer = "pointer-events-none absolute inset-0 z-10";
   const line = "truncate text-[0.6875rem] text-holo-muted";
 </script>
@@ -122,6 +139,24 @@
       <span data-agent-kind class={line}
         >{kindLabel}{live?.model ? ` · ${prettyModel(live.model)}` : ""}</span
       >
+      {#if account}<span
+          data-agent-usage-account
+          title={[
+            profileText(lang, "agentUsageAccount", {
+              client: kindLabel,
+              machine: live?.machine ?? "",
+            }),
+            account.org,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          class="flex max-w-full min-w-0 items-baseline justify-center gap-1 {line}"
+          ><span data-agent-usage-email class="min-w-0 truncate"
+            >{account.email}</span
+          >{#if account.plan}<span data-agent-usage-plan class="shrink-0"
+              >· {account.plan}</span
+            >{/if}</span
+        >{/if}
     </div>
 
     <div class="relative mt-3 flex flex-col gap-1.5 text-xs">
@@ -164,14 +199,72 @@
               >{live.task.note || `#${live.task.msg_id}`}</span
             >
           </button>{/if}
-        {#if percent !== null}<div data-agent-context class="flex flex-col">
-            <span class="flex justify-between {line}"
-              ><span>{profileText(lang, "agentContext")}</span><span
-                class="tabular-nums">{percent}%</span
-              ></span
+        {#if usage}<section
+            data-agent-usage-section
+            aria-label={profileText(lang, "agentUsage")}
+            class="flex flex-col gap-1.5 rounded-lg bg-holo-line px-2 py-1.5 ring-1 ring-holo-line"
+          >
+            <h3 class="m-0 text-[0.6875rem] font-semibold text-holo-foreground">
+              {profileText(lang, "agentUsage")}
+            </h3>
+            <div
+              data-agent-usage
+              data-agent-usage-stale={usage.stale ? "" : undefined}
+              title={profileText(lang, "agentUsageTitle", {
+                client: kindLabel,
+                machine: live.machine ?? "",
+                ago: usage.age,
+              })}
+              class={["flex flex-col gap-1.5", usage.stale && "opacity-60"]}
             >
-            <Progress value={percent} class="mt-1 h-0.5 bg-holo-line" />
-          </div>{/if}
+              {#each usage.meters as m (m.key)}
+                {@const label = profileText(
+                  lang,
+                  m.key === "five_hour" ? "agentUsage5h" : "agentUsageWeek",
+                )}
+                <div data-agent-usage-meter={m.key} class="flex flex-col">
+                  <span class="flex justify-between gap-2 {line}"
+                    ><span class="truncate"
+                      >{label}{m.resets
+                        ? ` · ${profileText(lang, "resets", { when: m.resets })}`
+                        : ""}</span
+                    ><span class="tabular-nums text-holo-foreground"
+                      >{m.pct}%</span
+                    ></span
+                  >
+                  <Progress
+                    value={m.pct}
+                    tone="brand"
+                    aria-label={`${label} ${m.pct}%`}
+                    class="mt-1 h-0.5 bg-holo-line"
+                  />
+                </div>
+              {/each}
+            </div>
+          </section>{/if}
+        {#if percent !== null}<section
+            data-agent-context-section
+            aria-label={profileText(lang, "agentContext")}
+            class="flex flex-col gap-1.5 rounded-lg bg-holo-line px-2 py-1.5 ring-1 ring-holo-line"
+          >
+            <div data-agent-context class="flex flex-col">
+              <div class="flex items-baseline justify-between gap-2">
+                <h3
+                  class="m-0 text-[0.6875rem] font-semibold text-holo-foreground"
+                >
+                  {profileText(lang, "agentContext")}
+                </h3>
+                <span data-agent-context-percent class="tabular-nums {line}"
+                  >{percent}%</span
+                >
+              </div>
+              <Progress
+                value={percent}
+                aria-label={`${profileText(lang, "agentContext")} ${percent}%`}
+                class="mt-1 h-0.5 bg-holo-line"
+              />
+            </div>
+          </section>{/if}
         {#if live.machine || live.seen_at !== null}<span
             data-agent-machine
             class={line}

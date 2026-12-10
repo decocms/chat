@@ -12,6 +12,7 @@
   import PaneEmpty from "../../lib/components/PaneEmpty.svelte";
   import PaneHeader from "../../lib/components/PaneHeader.svelte";
   import { paneIcons } from "../documents/paneIcons";
+  import { previewImage } from "../../../shared/composition";
   let {
     room,
     vb,
@@ -167,7 +168,7 @@
             >
               <span
                 class="flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-border bg-muted"
-                >{#if file.type.startsWith("image/")}<img
+                >{#if previewImage(file.type)}<img
                     class="size-full object-contain p-2"
                     src={`/api/books/${encodeURIComponent(room.id)}/files/${encodeURIComponent(file.id)}`}
                     alt={file.name}
