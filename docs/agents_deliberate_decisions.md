@@ -5933,3 +5933,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. A scroll anchor can be absent during a concurrent render. Tests cover the normal anchor, both directions, server pages, and old message links.
 - Undo: Revert the viewport change and its new tests.
 - Status: open
+
+### 2026-12-09 · feat/channel-bot-events · Channel bot events: one signed attempt, SSRF checks, own limit key
+
+- Agent: claude-sonnet-5-5
+- Context: Third change of the channel bot (thread 27ee4743), the signed events that go out. The plan sets the headers, 3 s, the SSRF rules and "event by default: mention or reply" (open decision, taken with the recommendation).
+- Decision:
+  - Event by default: a mention of the bot (the link to its agent, or its plain `@name`) or a reply to its line. Not every line of the room. The plain `@name` also counts because a bot's full form is `@bot-<id>-<name>` (its owner is an email with no handle), which nobody would type. If two bots in a room have the same name, both get the line.
+  - Who an event comes from: a person, or an agent whose `agents.machine_id` is set (the plan: "agents with a machine"). The check reads D1 for each line that calls a bot only.
+  - Hook point: `Book.addMessage`, next to the Studio agent wake, in `waitUntil`. One D1 read of the room's channel seats for each public line (the wake path already does one).
+  - DNS: DNS over HTTPS (`cloudflare-dns.com`, A and AAAA, 2 s), because a Worker has no resolver API. A failure is a refusal. This adds a third-party call at each delivery; a cache was not added.
+  - The limit for events is its own key, `botout:<id>` in the existing `AGENT_LIMIT` (no `wrangler.jsonc` change), not `bot:<id>`: the plan said `bot:<id>`, but one key for both would let events starve the bot's answers.
+  - `from.name` is the person's `users.name` (or `member`), never the email. The text sent is the flat text.
+  - One attempt, no retry or pause: the plan puts those in change 4, outside v1.
+  - Plan note: the plan said v1 is changes 1, 2 and 3 (the request said 1, 2 and 4); I built the plan's 1, 2 and 3.
+- Other options: every line of the room by default; `bot:<id>` for both directions; resolve with a hard-coded list of resolvers; retry now with a DO alarm.
+- Risk: medium. The text of a room leaves for a URL that a member chose. The DNS check does not pin the address (DNS rebinding). Failed events are lost.
+- Undo: revert the commit.
+- Status: open
