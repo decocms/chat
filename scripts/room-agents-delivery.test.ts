@@ -659,6 +659,53 @@ test("no Primary on the wire: read_room and take_seat send no you_are.primary (m
   expect(src).not.toMatch(/\bprimary:\s*true\b/);
 });
 
+// A channel bot's line (src/channelBot.ts) wakes no agent of anyone, whatever it replies to or names: every member with
+// a seat gets a final empty wake (`to: []`), also when the line answers one of their agents and when it is in a thread.
+test("wakePlan: a channel bot's line wakes no agent, not even the one it replies to", async () => {
+  const f = fixture();
+  f.db.run(
+    `CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, router INTEGER)`,
+  );
+  f.seat("claude");
+  const bot = "bot-0123456789abcdef@channel.invalid";
+  f.db.run(
+    `INSERT INTO agents (id, email, client, machine_id) VALUES ('a_bot', ?, 'channel', NULL)`,
+    [bot],
+  );
+  f.db.run(
+    `INSERT INTO room_agents (id, email, book_id, agent_id, name, kind, on_) VALUES ('id-bot', ?, ?, 'a_bot', 'slack', 'channel', 1)`,
+    [bot, ROOM],
+  );
+  const row = (id: number) =>
+    (
+      f.book as unknown as {
+        sql: {
+          exec: (q: string, ...p: unknown[]) => { toArray: () => unknown[] };
+        };
+      }
+    ).sql
+      .exec(
+        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, ts FROM messages WHERE id = ?`,
+        id,
+      )
+      .toArray()[0] as Parameters<InstanceType<typeof Book>["addrInput"]>[1];
+  const mine = f.post("main", ME, "feito", { agent: "claude" });
+  for (const router of [null, 0]) {
+    if (router === 0)
+      f.db.run(`INSERT INTO users (email, router) VALUES (?, 0)`, [ME]);
+    for (const reply of [mine, undefined]) {
+      // Naming an agent or a person does not wake an agent either (a bot may mention people).
+      const id = f.post("main", bot, "oi @claude @pessoa", {
+        agent: "slack",
+        reply,
+      });
+      const plan = await f.book.wakePlan(ROOM, row(id), [ME, OTHER]);
+      expect(plan.get(ME)).toEqual({ to: [] });
+      expect(plan.has(OTHER)).toBe(false);
+    }
+  }
+});
+
 // Targeted wake (src/book.ts wakePlan): each person's poke for a new message says which of their agents it wakes:
 // wake = router(message) ∪ mentions(message). With the person's router on and a live agent, the poke holds the
 // router's part (the mentioned agents wake now); with it off, the address decides (ambiguous: all, as before).

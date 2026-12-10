@@ -11,20 +11,32 @@
 // at once). Uninstall = the seat is removed; the key goes when the bot's last seat does.
 import { channelBotEmail, CHANNEL_KIND } from "../shared/channelBot";
 import { isDmId } from "../shared/dm";
-import type { Bot, BotFail, InstalledBot } from "../shared/schemas";
+import * as z from "zod/mini";
+import type { Context } from "hono";
+import { ClientIdSchema } from "../shared/commands";
+import {
+  BotPostBody,
+  type Bot,
+  type BotFail,
+  type InstalledBot,
+} from "../shared/schemas";
 import { removeAgent, type AdminDb } from "./agentAdmin";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
 import { safeEqual } from "./auth";
 import { LIVE_SEAT } from "./liveSeat";
 import { newToken, randomHex, RESERVED, sha, slug } from "./hooks";
+import { bookStub } from "./rooms";
+import { RequestBytesError, requestBytes } from "./requestBytes";
+import { findSecret } from "./secrets";
 import { checkUrl } from "./reader";
 import { seal } from "./sandbox";
 import { track } from "./track";
-import type { Env } from "./index";
+import type { Ctx, Env } from "./index";
 
 export const BOT_ID = /^[0-9a-f]{16}$/;
 const MAX_PER_ROOM = 10;
 const NAME_MAX = 40;
+const MAX_BODY = 16 * 1024;
 
 export type BotRec = {
   hash: string;
@@ -203,4 +215,121 @@ export function botOps(env: Env, email: string) {
       return { ok: true };
     },
   };
+}
+
+/** `POST /bot/:id/rooms/:room/post` with `Authorization: Bearer <token>` (never in the URL: it would reach the logs).
+ *  Public: the token is the key. The bot answers as itself, in a room where it has a live seat, through the same
+ *  Book.agentPost as any agent's. Not quiet: its line is unread and push like any line, and counts in the agent
+ *  streak. It may @mention people like any line. It wakes no agent (Book.wakePlan: a final empty wake for every
+ *  seat, whoever it names) and sends no event to a bot (src/channelOut.ts), so a mention of an agent or a bot is only
+ *  text: a loop between a bot and an agent has no first step. */
+export async function botPostRoute(c: Context<Ctx>) {
+  const headers = {
+    "referrer-policy": "no-referrer",
+    "cache-control": "no-store",
+  };
+  const fail = (
+    error: string,
+    status: 400 | 404 | 409 | 410 | 413 | 422 | 429,
+    extra: Record<string, string> = {},
+  ) => c.json({ error }, status, { ...headers, ...extra });
+  const id = c.req.param("id") ?? "";
+  const room = c.req.param("room") ?? "";
+  const token =
+    /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1] ?? "";
+  const rec = await getBot(c.env, id);
+  // Unknown bot, wrong token, no live seat in this room (never installed, uninstalled, a DM) and a rotated key: one
+  // answer, so nobody learns which. The seat is read from D1, so an uninstall cuts at once, KV or not.
+  const seat =
+    rec &&
+    token &&
+    safeEqual(await sha(token), rec.hash) &&
+    /^[\w-]{1,64}$/.test(room) &&
+    !isDmId(room)
+      ? await c.env.DB.prepare(
+          `SELECT ra.agent_id, ra.name ${LIVE} AND ra.book_id = ? AND ra.email = ?`,
+        )
+          .bind(room, channelBotEmail(id))
+          .first<{ agent_id: string; name: string }>()
+      : null;
+  if (!rec || !seat) return fail("not found", 404);
+  if (!(await c.env.AGENT_LIMIT.limit({ key: `bot:${id}` })).success)
+    return fail("rate limited", 429, { "retry-after": "60" });
+  let raw: ArrayBuffer;
+  try {
+    raw = await requestBytes(c.req.raw, MAX_BODY);
+  } catch (e) {
+    if (e instanceof RequestBytesError)
+      return e.reason === "limit"
+        ? fail(`body over ${MAX_BODY} bytes`, 413)
+        : fail("a JSON body is needed", 400);
+    throw e;
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(new TextDecoder().decode(raw));
+  } catch {
+    return fail("body must be JSON", 400);
+  }
+  const body = BotPostBody.safeParse(json);
+  const shape =
+    'body: {"text": string, "thread"?: string, "reply_to"?: number, "client_id"?: string}';
+  // raw-text: the bot's own input, before it is stored (linkText runs in agentPost)
+  if (!body.success || !body.data.text.trim()) return fail(shape, 400);
+  const { text, thread, reply_to, client_id } = body.data;
+  const clientId = client_id ?? c.req.header("idempotency-key");
+  if (clientId !== undefined && !z.safeParse(ClientIdSchema, clientId).success)
+    return fail("client_id: 8 to 64 characters of A-Z a-z 0-9 _ -", 400);
+  const secret = findSecret(text);
+  if (secret)
+    return fail(
+      `blocked: looks like a secret (${secret}). Never post secrets in a room.`,
+      422,
+    );
+  const stub = bookStub(c.env, room);
+  // It answers public lines only: a reply to a private line, a line for one person or a line that is not in the room is a 404.
+  if (reply_to !== undefined && !(await stub.publicLine(room, reply_to)))
+    return fail("reply_to: not found", 404);
+  const posted = await stub.agentPost(
+    room,
+    channelBotEmail(id),
+    text,
+    thread ?? "",
+    [],
+    "",
+    false,
+    false,
+    reply_to,
+    undefined,
+    undefined,
+    undefined,
+    clientId ? `bot:${id}:${clientId}` : undefined,
+    seat.name,
+    CHANNEL_KIND,
+    false,
+    false,
+    seat.agent_id,
+    undefined,
+    false,
+  );
+  if (!posted.ok) {
+    if (posted.error?.startsWith("unknown thread"))
+      return fail("this thread no longer exists", 410);
+    return fail(
+      posted.error ?? "not posted",
+      posted.error === "empty message" ? 400 : 409,
+    );
+  }
+  c.executionCtx.waitUntil(
+    track(c.env, "channel_bot_posted", { dims: { book: room } }),
+  );
+  return c.json(
+    {
+      ok: true,
+      id: posted.id,
+      ...("repeat" in posted ? { repeat: true } : {}),
+    },
+    200,
+    headers,
+  );
 }
