@@ -136,6 +136,15 @@ To turn it on (ask a human first: it is a secret of the Worker):
 
 `GET /api/push/key` then answers `fcm: true`.
 
+## GIFs in the emoji picker (GIPHY)
+
+The composer's emoji picker has a GIF tab (`web/features/composer/GifGrid.svelte`). The Worker asks GIPHY with the secret `GIF_API_KEY` (`src/gifs.ts`, the adapter `src/gifProvider.ts`). Without the secret, the `/api/gifs` routes answer 503 and the tab says that GIFs are off.
+
+To turn it on (ask a human first: it is a secret of the Worker):
+
+1. Make an app at https://developers.giphy.com and copy its API key. A beta key allows about 100 calls an hour. The Worker keeps each page for 10 minutes (`GIF_CACHE_SECONDS`), but ask GIPHY for a production key before many people use the tab.
+2. Run `bunx wrangler secret put GIF_API_KEY` for production. A Preview needs its own: `npx wrangler preview base-config secret put GIF_API_KEY`. Locally, put it in `.dev.vars`.
+
 ## Test the call locally
 
 Each change to the call (`web/features/call/`, `src/calls.ts`, `recorder/`) gets this test, and its screenshots go in the pull request.
