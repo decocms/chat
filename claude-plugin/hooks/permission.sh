@@ -30,8 +30,8 @@ else
   [ -n "$sid" ] && [ -z "$CLAUDE_CODE_SESSION_ID" ] && export CLAUDE_CODE_SESSION_ID="$sid"
 fi
 # permission: the tool and the hosts of the URLs in its input (permission-target.cjs), for the room's "Aprovar sempre"
-# rules (shared/approveRules.ts): a matching ask comes back auto_approved, as with "Aprovar tudo". An older server
-# ignores the field and asks as usual.
+# rules (shared/approveRules.ts): a matching ask comes back auto_approved, as with "Aprovar tudo". A server before
+# 1.10.121 refuses the unknown argument: the ask goes again without it (below) and asks as usual.
 export DC_PERMISSION_TARGET="$(cd "$(dirname "$0")" && pwd)/permission-target.cjs"
 q=$(printf %s "$input" | node -e '
 let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{
@@ -53,7 +53,13 @@ let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{
 })') || exit 0
 # "Aprovar tudo" on, or a room rule ("Aprovar sempre") matches: the server approves the ask as it is posted
 # (auto_approved, no message), so allow now with no wait. An older server leaves it out and permission_wait answers.
-r=$("$VB" call post "$q" 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);if(j.ok&&j.id)process.stdout.write(String(j.id)+(j.auto_approved?" auto":""))}catch{}})')
+post_ask() { "$VB" call post "$1" 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);if(j.ok&&j.id)process.stdout.write(String(j.id)+(j.auto_approved?" auto":""));else if(/^unknown arguments? [^;]*\bpermission\b/.test(String(j.error||"")))process.stdout.write("old")}catch{}})'; }
+r=$(post_ask "$q")
+if [ "$r" = "old" ]; then
+  q=$(printf %s "$q" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const j=JSON.parse(d);delete j.permission;process.stdout.write(JSON.stringify(j))})') || exit 0
+  r=$(post_ask "$q")
+  [ "$r" = "old" ] && r=""
+fi
 if [ "${r#* }" = "auto" ]; then
   printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}\n'
   exit 0

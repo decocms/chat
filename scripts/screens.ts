@@ -8216,13 +8216,26 @@ async function autoApproveScreens(
     shots.push(`${file}.png`);
   };
   // What permission.sh posts for navigate (with `permission`: the tool and the hosts of its URLs).
-  const ask = async (room_id: string, path: string) =>
-    (await tool("post", {
+  const ask = async (room_id: string, path: string) => {
+    const posted = (await tool("post", {
       room_id,
       text: `⏸ Seu Claude pede permissão: **${NAVIGATE}**\n\`url: https://${HOST}${path} · tabId: 1\`\n\nSó vale a resposta da sua conta logada aqui.`,
       choices: ["Aprovar", "Negar"],
       permission: { tool: NAVIGATE, hosts: [HOST] },
-    })) as { id: number; auto_approved?: boolean; by_rule?: boolean };
+    })) as {
+      ok?: boolean;
+      id?: number;
+      error?: string;
+      auto_approved?: boolean;
+      by_rule?: boolean;
+    };
+    // A refused post (an unknown argument, a secret) has no id: stop here, not on a locator for "undefined".
+    if (typeof posted.id !== "number")
+      throw new Error(
+        `auto-approve: the post was refused (${JSON.stringify(posted)})`,
+      );
+    return posted as typeof posted & { id: number };
+  };
   const flow = async (page: Page, width: number, en: boolean) => {
     const { room_id } = (await tool("create_room", {
       title: "Medição PSI",

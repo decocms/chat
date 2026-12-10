@@ -259,7 +259,7 @@ A person can tell a room to approve some permission asks of their own agents (`s
 - Storage: the `Book` table `approve_rules` (`email`, `tool`, `host`, `hits`, `last_at`, `ts`). The rules of a person are only theirs: the room state (`approveRules`) and the event `approveRules` go only to that person. The commands are `approveRule.add` and `approveRule.del`. The `Book` checks each rule.
 - Where they apply: `claude-plugin/hooks/permission.sh` posts the ask with `permission: { tool, hosts }`, the tool's name and the hostnames of every URL in its input (`permission-target.cjs`; never the input). `Book.agentPost` approves the ask when a rule of the poster's email matches, the same silent way as "Aprovar tudo": no message, `auto_approved: true` and `by_rule: true` in the answer, and the hook allows at once. An ask is posted only by its owner's agents, so a rule of another member never approves it. A host rule matches only when the input has a URL and every host matches.
 - An ask that no rule matches keeps its `permission` as `target` in its `choices`, so the app can offer "Aprovar sempre" with that rule.
-- An older hook sends no `permission`, so no rule applies. An older server ignores the field.
+- `permission` is in the `post` tool's schema (marked hook-only), because `tools/call` refuses an argument that the schema does not name (`unknownArguments`). An older hook sends no `permission`, so no rule applies. A server before 1.10.121 refuses the argument: the hook posts the same ask again without it.
 
 ## Incoming webhooks
 

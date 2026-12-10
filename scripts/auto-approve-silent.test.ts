@@ -267,3 +267,20 @@ test("invalid rules are refused; a rule is removed; the list is capped", async (
   expect(f.book.approveRuleSet(email, { tool: "WebFetch" }, true)).toBeDefined();
   expect(rulesOf(f)).toHaveLength(50);
 });
+
+// tools/call refuses an argument that the tool's schema does not name (src/agent.ts unknownArguments, the check that
+// tools/call runs before the tool). The hook posts through `deco-chat call post` (the same path) with `permission`:
+// refused, the ask fell back to its tool-name-only form and no rule ever matched (Studio screens run, PR 1130).
+test("tools/call takes the hook's post with permission, and still refuses a misnamed argument", async () => {
+  const { unknownArguments, TOOLS } = await import("../src/agent");
+  const hookPost = {
+    room_id: room,
+    text: PERMISSION,
+    choices: ["Aprovar", "Negar"],
+    permission: { tool: NAVIGATE, hosts: ["studio.example.com"] },
+  };
+  expect(unknownArguments("post", hookPost)).toBeNull();
+  expect(unknownArguments("post", { ...hookPost, permision: {} })).toStartWith("unknown argument permision for post");
+  const schema = TOOLS.find((t) => t.name === "post")!.inputSchema.properties as Record<string, { description?: string }>;
+  expect(schema.permission?.description).toContain("Only the plugin's permission hook");
+});

@@ -27,7 +27,7 @@ function fixture() {
     `#!/bin/sh
 echo "$2 $3" >> "${dir}/calls"
 case "$2" in
-  post) echo '{"ok":true,"id":${ASK}}' ;;
+  post) if [ -n "$OLD_SERVER" ] && printf %s "$3" | grep -q '"permission"'; then echo '{"ok":false,"error":"unknown argument permission for post; it takes: room_id, text, choices"}'; else echo '{"ok":true,"id":${ASK}}'; fi ;;
   permission_wait) if [ -f "${dir}/answer" ]; then echo "{\\"decision\\":\\"$(cat "${dir}/answer")\\"}"; else sleep 1; echo '{"decision":null}'; fi ;;
   *) echo '{"ok":true}' ;;
 esac
@@ -51,7 +51,7 @@ esac
         message: { role: "user", content: [{ type: "tool_result", content, tool_use_id: id }] },
       }),
     calls: () => (existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8") : ""),
-    start: (input: Record<string, unknown>) => {
+    start: (input: Record<string, unknown>, env: Record<string, string> = {}) => {
       const proc = Bun.spawn(["sh", HOOK], {
         stdin: new Blob([
           JSON.stringify({
@@ -70,6 +70,7 @@ esac
           PATH: `${bin}:${process.env.PATH}`,
           DECO_CHAT_ROOM: "abcdefabcdef",
           DECO_CHAT_PERMISSION_WAIT: "30",
+          ...env,
         },
       });
       return {
@@ -142,4 +143,19 @@ test("the post carries the tool and the URL hosts for the room's Aprovar sempre 
   await hook.proc.exited;
   // The fake CLI's log is `echo`, which may turn the text's \n into lines: look for the field itself.
   expect(f.calls()).toContain('"permission":{"tool":"Bash","hosts":[]}');
+}, 15_000);
+
+test("a server before 1.10.121 refuses the permission argument: the same ask goes again without it", async () => {
+  const f = fixture();
+  const hook = f.start({ command: "ls", description: "List files" }, { OLD_SERVER: "1" });
+  await sleep(1500);
+  writeFileSync(join(f.dir, "answer"), "allow");
+  expect(await hook.proc.exited).toBe(0);
+  expect(JSON.parse(await hook.out())).toEqual({
+    hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } },
+  });
+  expect(f.calls().match(/^post \{/gm)?.length).toBe(2);
+  // The second post is the full ask (its summary), not the tool-name-only fallback.
+  expect(f.calls()).not.toContain("O comando não pôde vir pra sala");
+  expect(f.calls()).toContain("List files");
 }, 15_000);
