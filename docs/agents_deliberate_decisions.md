@@ -6045,3 +6045,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only the id (16 hex characters) is put in, and the existing SSRF checks run on the final URL.
 - Undo: Revert the placeholder code, tests and docs.
 - Status: open
+
+### 2026-12-10 · feat/nbots · One bot in N rooms: proof, rotation and archive
+
+- Agent: Claude Sonnet 5.5
+- Context: Jonas approved the design "1 bot em N salas" and its five recommendations (thread, "Aprovo as 5 recomendações"). Two details were not in the design.
+- Decision: (1) `uninstall` is unchanged: archive is per person (`members.archived_at`) and no code deletes a room, so "seats of non-archived rooms" has no room-level meaning; the bot is deleted when its last live seat leaves. (2) With 2 or more seats, the proof for a rotation or the picture is the token in the `x-bot-token` header (rotations are POST with no body, the picture is raw bytes); `created_by` is compared without case. There is no bot rename, so nothing to restrict.
+- Other options: Count only seats in rooms that nobody archived (would delete a bot that a colleague still uses); the token in a JSON body (the picture route has none).
+- Risk: low. Only the 403 is new, for bots in 2 or more rooms.
+- Undo: Revert `mayChange` in `src/channelBot.ts`.
+- Status: open

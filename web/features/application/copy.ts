@@ -818,6 +818,8 @@ const EN: Readonly<Record<string, string>> = {
   "Remover o bot {name} desta sala? Ele para de receber mensagens daqui e as mensagens antigas ficam na sala. Se esta for a última sala do bot, o bot é apagado e o token deixa de valer.":
     "Remove the bot {name} from this room? It stops receiving messages from here, and its old messages stay in the room. If this is the bot's last room, the bot is deleted and its token stops working.",
   "Bot novo": "New bot",
+  "Este bot está em mais de uma sala: só quem o criou pode trocar a imagem.":
+    "This bot is in more than one room: only the person who created it can change the picture.",
   "Adicionar bot existente": "Add existing bot",
   "Não deu pra carregar seus bots.": "Couldn't load your bots.",
   "Informe o id e o token do bot.": "Enter the bot's id and token.",

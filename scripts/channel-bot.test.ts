@@ -729,3 +729,42 @@ test("GET /api/me/bots over the route", async () => {
   expect(res.headers.get("cache-control")).toBe("private, no-store");
   expect(await res.json()).toEqual({ bots: [] });
 });
+
+test("with 2 or more seats, rotations and the picture need the creator or the token (403); with one seat any member may", async () => {
+  const f = fixture();
+  const b = await install(f); // created by `person`
+  const stranger = botOps(f.env as never, "other@example.test");
+  // one seat: any member
+  expect(await stranger.rotateSecret(room, b.id)).toMatchObject({
+    signing_secret: expect.any(String),
+  });
+  await f.ops.install(other, { name: "Slack", bot_id: b.id, token: b.token });
+  for (const call of [
+    () => stranger.rotateToken(room, b.id),
+    () => stranger.rotateSecret(room, b.id),
+    () => stranger.setAvatar(room, b.id, null),
+    () => stranger.rotateToken(room, b.id, "wrong"),
+  ])
+    expect(await call()).toMatchObject({
+      status: 403,
+      error: expect.stringContaining("more than one room"),
+    });
+  // the creator (any case) and someone with the token may
+  expect(await f.ops.rotateSecret(room, b.id)).toMatchObject({
+    signing_secret: expect.any(String),
+  });
+  expect(
+    await botOps(f.env as never, "MEMBER@example.test").setAvatar(
+      room,
+      b.id,
+      null,
+    ),
+  ).toMatchObject({ id: b.id });
+  const rotated = await stranger.rotateToken(room, b.id, b.token);
+  expect(rotated).toMatchObject({ token: expect.any(String) });
+  // back to one seat: any member again
+  await f.ops.uninstall(other, b.id);
+  expect(await stranger.rotateSecret(room, b.id)).toMatchObject({
+    signing_secret: expect.any(String),
+  });
+});
