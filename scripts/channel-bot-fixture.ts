@@ -105,8 +105,22 @@ export function fixture() {
   book.wakeAt = async () => {};
   book.queueMentions = (async () => {}) as never;
   let allow = true;
+  // R2 (FILES): the bot's picture, as the webhook's.
+  const files = new Map<string, { body: ArrayBuffer; type: string }>();
   const env = {
     ...bookEnv,
+    FILES: {
+      get: async (k: string) => {
+        const o = files.get(k);
+        return o ? { body: o.body, type: o.type } : null;
+      },
+      put: async (
+        k: string,
+        body: ArrayBuffer,
+        o: { httpMetadata: { contentType: string } },
+      ) => void files.set(k, { body, type: o.httpMetadata.contentType }),
+      delete: async (k: string) => void files.delete(k),
+    },
     AGENT_LIMIT: { limit: async () => ({ success: allow }) },
     BOOK: { idFromName: (n: string) => n, get: () => book },
     DB: {
@@ -174,6 +188,7 @@ export function fixture() {
   return {
     d1,
     kv,
+    files,
     env,
     book,
     store,

@@ -5999,6 +5999,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: a `Drawer` from the bottom on phones; the item at the end of ⋮; the room's owner only; a `via` field on `epic.rename`.
 - Risk: low
 - Undo: revert the commit.
+
+### 2026-12-10 · feat/channel-bot-avatar · One picture for each channel bot, in its own store
+
+- Agent: claude-sonnet-5-5
+- Context: Jonas asked that a channel bot get a profile picture, and then decided: one picture for each bot, shared by all its rooms. The webhook's key and route are by room and seat. No D1 change is allowed.
+- Decision:
+  - The file is one R2 object, `bot-avatars/<botId>`; the webhook's key (`hook-avatars/<room>/<agent_id>`) and route are unchanged. The version is `avatar` in the bot's KV record (`bot:<id>`). Set and clear change it for every room of the bot.
+  - A new route, `GET /api/books/:id/bot-avatar/:botId`, serves it: the caller must be a member of room `:id` and the bot must have a live seat in `:id` (`botAvatar`, D1). So it is not an open read. The webhook route could not serve it: it keys the file by room and seat.
+  - The checks are the webhook's (`avatarProblem`, exported from `src/hooks.ts`; the PUT body is read by one `readImage` in `src/api.ts`). Set and clear: any member of a room where the bot is seated, like install.
+  - The line carries the bot's synthetic author email, so the web finds the bot id with `channelBotId(author)`; no new field in messages or in search hits.
+  - The picture of a new bot is sent by a second call after the install, so the install stays JSON. If it fails, the bot stays and the dialog says so.
+  - The object goes with the bot's last seat (uninstall). The version does not move: `bun run check:release` says no change ships to clients.
+- Other options: one picture for each room and seat on the webhook's key and route (the first version of this PR; Jonas chose against it); multipart in the install; a D1 column.
+- Risk: low. A change by one member shows in every room of the bot, also in rooms of other people. A KV read and write with no lock: two changes at the same instant can lose one version number.
+- Undo: revert the commit. Objects under `bot-avatars/` are small and can stay.
 - Status: open
 
 ### 2026-12-10 · ops/renderer-evidence · Reuse the current chat viewport projection

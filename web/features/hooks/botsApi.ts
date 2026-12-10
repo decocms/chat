@@ -44,6 +44,23 @@ export function createBotsApi(roomId: string, fetcher?: FetchLike) {
         await bots.$post({ param: room, json: { name, url } }, init),
         InstalledBot,
       ),
+    /** The bot's picture in this room: raw bytes with their own content-type, like a webhook's (same limits). */
+    setAvatar: async (botId: string, file: Blob) =>
+      read(
+        await bots[":botId"].avatar.$put(
+          { param: { ...room, botId: encodeURIComponent(botId) } },
+          { init: { body: file, headers: { "content-type": file.type } } },
+        ),
+        Bot,
+      ),
+    clearAvatar: async (botId: string) =>
+      read(
+        await bots[":botId"].avatar.$delete(
+          { param: { ...room, botId: encodeURIComponent(botId) } },
+          init,
+        ),
+        Bot,
+      ),
     remove: async (botId: string) => {
       await read(
         await bots[":botId"].$delete(

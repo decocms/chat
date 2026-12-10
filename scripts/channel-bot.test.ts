@@ -11,7 +11,8 @@ import {
   room,
   seats,
 } from "./channel-bot-fixture";
-const { botKey, checkBotUrl, getBot } = await import("../src/channelBot");
+const { botAvatar, botKey, checkBotUrl, getBot } =
+  await import("../src/channelBot");
 const { botsApi } = await import("../src/api");
 const { channelBotId } = await import("../shared/channelBot");
 
@@ -65,6 +66,7 @@ test("list shows the room's bots with no secret; another room sees none", async 
       created_by: person,
       created_at: expect.any(Number),
       status: "active",
+      avatar_url: null,
     },
   ]);
   expect(JSON.stringify(l)).not.toContain(b.token!);
@@ -225,6 +227,105 @@ test("the management API: a member lists, installs and uninstalls; a non-member 
   ).toBe(400);
   expect((await member("DELETE", `/${made.id}`)).status).toBe(200);
   expect((await member("DELETE", `/${made.id}`)).status).toBe(404);
+});
+
+const png = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 5, 6, 7, 8,
+]);
+const avatarApp = (f: ReturnType<typeof fixture>, member = true) => {
+  const app = new Hono();
+  app.use("*", async (c, next) => {
+    c.set(
+      "svc" as never,
+      {
+        isMember: async () => member,
+        sameOrigin: true,
+        allowUpload: async () => true,
+        bots: f.ops,
+      } as never,
+    );
+    await next();
+  });
+  app.route("/", botsApi as never);
+  return (method: string, id: string, body?: Uint8Array, type = "image/png") =>
+    app.fetch(
+      new Request(`https://chat.test/api/books/${room}/bots/${id}/avatar`, {
+        method,
+        headers: { "content-type": type },
+        body: body as BodyInit | undefined,
+      }),
+    );
+};
+
+test("the picture: one object for the bot, version in its KV record, shown in every room, cleared for all", async () => {
+  const f = fixture();
+  const b = await install(f);
+  await f.ops.install(other, { name: "Slack", bot_id: b.id, token: b.token });
+  const put = avatarApp(f);
+  const set = await put("PUT", b.id, png);
+  expect(set.status).toBe(200);
+  expect(set.headers.get("cache-control")).toBe("private, no-store");
+  const bot = (await set.json()) as { avatar_url: string };
+  expect(bot.avatar_url).toMatch(
+    new RegExp(`^/api/books/${room}/bot-avatar/${b.id}\\?v=\\d+$`),
+  );
+  expect([...f.files.keys()]).toEqual([`bot-avatars/${b.id}`]);
+  expect(f.files.get(`bot-avatars/${b.id}`)?.type).toBe("image/png");
+  expect((await getBot(f.env as never, b.id))!.avatar).toEqual(
+    expect.any(Number),
+  );
+  // The same picture in the other room; a member of that room may serve it and change it.
+  expect((await f.ops.list(room)).bots[0]!.avatar_url).toBe(bot.avatar_url);
+  expect((await f.ops.list(other)).bots[0]!.avatar_url).toMatch(
+    new RegExp(`^/api/books/${other}/bot-avatar/${b.id}\\?v=\\d+$`),
+  );
+  expect(
+    (
+      (await botAvatar(f.env as never, other, b.id)) as never as {
+        type: string;
+      }
+    )?.type,
+  ).toBe("image/png");
+  expect((await botAvatar(f.env as never, "zzzzzz", b.id)) ?? null).toBeNull();
+  expect(await botAvatar(f.env as never, room, "not-an-id")).toBeNull();
+  const cleared = await put("DELETE", b.id);
+  expect((await cleared.json()).avatar_url).toBeNull();
+  expect(f.files.size).toBe(0);
+  expect((await f.ops.list(other)).bots[0]!.avatar_url).toBeNull();
+});
+
+test("the picture: type, size, content, non-member and removed bot are refused", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const put = avatarApp(f);
+  const svg = new TextEncoder().encode("<svg onload=alert(1)/>");
+  expect((await put("PUT", b.id, svg, "image/svg+xml")).status).toBe(415);
+  expect((await put("PUT", b.id, svg, "image/png")).status).toBe(415);
+  expect((await put("PUT", b.id, new Uint8Array(256_001))).status).toBe(413);
+  expect((await put("PUT", b.id, new Uint8Array(0))).status).toBe(413);
+  expect((await put("PUT", "0".repeat(16), png)).status).toBe(404);
+  expect((await avatarApp(f, false)("PUT", b.id, png)).status).toBe(403);
+  expect((await avatarApp(f, false)("DELETE", b.id)).status).toBe(403);
+  expect(f.files.size).toBe(0);
+  await put("PUT", b.id, png);
+  await f.ops.uninstall(room, b.id);
+  // The last seat takes the picture with it; a removed bot cannot be changed or read.
+  expect(f.files.size).toBe(0);
+  expect((await put("PUT", b.id, png)).status).toBe(404);
+  expect((await put("DELETE", b.id)).status).toBe(404);
+  expect(await botAvatar(f.env as never, room, b.id)).toBeNull();
+});
+
+test("a room where the bot is not seated cannot read its picture; uninstalling from one room keeps it for another", async () => {
+  const f = fixture();
+  const b = await install(f);
+  await f.ops.setAvatar(room, b.id, { type: "image/png", body: png.buffer });
+  expect(await botAvatar(f.env as never, other, b.id)).toBeNull();
+  await f.ops.install(other, { name: "Slack", bot_id: b.id, token: b.token });
+  await f.ops.uninstall(room, b.id);
+  expect(await botAvatar(f.env as never, room, b.id)).toBeNull();
+  expect(await botAvatar(f.env as never, other, b.id)).not.toBeNull();
+  expect(f.files.has(`bot-avatars/${b.id}`)).toBe(true);
 });
 
 // ---- The reply route (POST /bot/:id/rooms/:room/post) ----

@@ -5,11 +5,13 @@ import type { Bot } from "./botsApi";
 export function fakeBotsFetch(seed: Bot[] = []): FetchLike {
   let list = [...seed];
   let n = seed.length;
+  let v = 0;
   const json = (value: unknown, status = 200) =>
     Response.json(value, { status });
   return async (input, init) => {
     const path = new URL(String(input), "http://x").pathname;
-    const id = path.match(/\/bots\/([^/]+)$/)?.[1];
+    const id = path.match(/\/bots\/([^/]+?)(?:\/avatar)?$/)?.[1];
+    const avatar = path.endsWith("/avatar");
     const method = init?.method ?? "GET";
     if (!id && method === "GET") return json({ bots: list });
     if (!id && method === "POST") {
@@ -26,9 +28,21 @@ export function fakeBotsFetch(seed: Bot[] = []): FetchLike {
         created_by: "me@example.test",
         created_at: Date.now(),
         status: "active",
+        avatar_url: null,
       };
       list = [made, ...list];
       return json({ ...made, token: `tok_${n}`, signing_secret: `sig_${n}` });
+    }
+    if (id && avatar) {
+      const at = list.find((bot) => bot.id === id);
+      if (!at) return json({ error: "bot not found" }, 404);
+      const next: Bot = {
+        ...at,
+        avatar_url:
+          method === "PUT" ? `/api/books/r/bot-avatar/${at.id}?v=${++v}` : null,
+      };
+      list = list.map((bot) => (bot.id === id ? next : bot));
+      return json(next);
     }
     if (id && method === "DELETE") {
       if (!list.some((bot) => bot.id === id))

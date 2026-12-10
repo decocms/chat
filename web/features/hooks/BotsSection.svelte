@@ -12,6 +12,7 @@
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import { copyChatText } from "../chat/clipboard";
+  import { avatarProblem } from "./api";
   import {
     botUrlProblem,
     createBotsApi,
@@ -19,10 +20,12 @@
     type InstalledBot,
   } from "./botsApi";
   import BotTag from "./BotTag.svelte";
+  import HookAvatar, { forgetPicture } from "./HookAvatar.svelte";
 
   /**
-   * The channel bots of one room (never a DM), in the people panel: each bot with its "BOT" tag and a remove button,
-   * and "Adicionar bot" (name + https URL). The token and the signing secret come once, in the answer to the install,
+   * The channel bots of one room (never a DM), in the people panel: each bot with its picture (click to change it,
+   * a button to remove it), its "BOT" tag and a remove button, and "Adicionar bot" (name, https URL and an optional
+   * picture, the webhook's picker and limits). The token and the signing secret come once, in the answer to the install,
    * so the dialog shows them with copy buttons and they are gone when it closes. `api` is injectable for tests.
    */
   let {
@@ -47,6 +50,61 @@
   let copied = $state("");
   let ask = $state<Bot | null>(null);
   let confirmOpen = $state(false);
+  const accept = "image/png,image/jpeg,image/webp";
+  let picker = $state<HTMLInputElement>();
+  /** Who the next chosen file is for: a bot's id, or "" for the bot being added (sent after the install). */
+  let pickerFor = "";
+  let image = $state<File | null>(null);
+  let imageFailed = $state(false);
+
+  const imageProblem = (file: File) => {
+    const problem = avatarProblem(file);
+    return problem === "type"
+      ? t("Use uma imagem PNG, JPEG ou WebP.")
+      : problem === "empty"
+        ? t("A imagem está vazia. Escolha outra.")
+        : problem
+          ? t("A imagem passa de 256 KB. Escolha uma menor.")
+          : "";
+  };
+  function pickImage(id: string) {
+    pickerFor = id;
+    picker?.click();
+  }
+  function replace(next: Bot) {
+    bots = (bots ?? []).map((item) => (item.id === next.id ? next : item));
+    if (next.avatar_url) forgetPicture(next.avatar_url);
+  }
+  async function chosen(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    const why = imageProblem(file);
+    if (why) {
+      if (pickerFor) error = why;
+      else formError = why;
+      return;
+    }
+    if (!pickerFor) {
+      image = file;
+      formError = "";
+      return;
+    }
+    error = "";
+    try {
+      replace(await api.setAvatar(pickerFor, file));
+    } catch {
+      error = t("Não deu pra enviar a imagem. Tente de novo.");
+    }
+  }
+  async function removeImage(bot: Bot) {
+    try {
+      replace(await api.clearAvatar(bot.id));
+    } catch {
+      error = t("Não deu pra remover a imagem. Tente de novo.");
+    }
+  }
 
   async function load() {
     loadFailed = false;
@@ -63,6 +121,8 @@
     url = "";
     formError = "";
     made = null;
+    image = null;
+    imageFailed = false;
     open = true;
   }
   async function install(event: Event) {
@@ -76,7 +136,15 @@
     busy = true;
     formError = "";
     try {
-      const result = await api.install(name.trim(), url.trim());
+      let result = await api.install(name.trim(), url.trim());
+      // The bot exists now: a picture that fails does not undo it (the person can change it on the row).
+      if (image)
+        try {
+          result = { ...result, ...(await api.setAvatar(result.id, image)) };
+          if (result.avatar_url) forgetPicture(result.avatar_url);
+        } catch {
+          imageFailed = true;
+        }
       made = result;
       bots = [result, ...(bots ?? [])];
     } catch {
@@ -135,6 +203,15 @@
   </div>
 {/snippet}
 
+<input
+  bind:this={picker}
+  type="file"
+  {accept}
+  class="hidden"
+  data-bot-file
+  onchange={chosen}
+/>
+
 <div data-bots class="space-y-0.5">
   <SectionHeader title={t("Bots")}>
     {#snippet action()}<IconButton
@@ -163,7 +240,21 @@
         data-bot={bot.id}
         class="flex min-h-9 items-center gap-2 rounded-lg px-2"
       >
-        <Icon icon="zap" size={16} class="shrink-0 text-muted-foreground" />
+        <button
+          type="button"
+          class="shrink-0 cursor-pointer rounded-md border-0 bg-transparent p-0"
+          aria-label={t("Trocar imagem de {name}", { name: bot.name })}
+          data-bot-image={bot.id}
+          onclick={() => pickImage(bot.id)}
+          ><HookAvatar src={bot.avatar_url} class="size-7 rounded-md" /></button
+        >
+        {#if bot.avatar_url}<IconButton
+            size="icon-xs"
+            label={t("Remover imagem de {name}", { name: bot.name })}
+            data-bot-image-remove={bot.id}
+            onclick={() => void removeImage(bot)}
+            ><Icon icon="trash-01" /></IconButton
+          >{/if}
         <span class="min-w-0 flex-1 truncate">{bot.name}</span>
         <BotTag label={t("Bot instalado nesta sala")} />
         <IconButton
@@ -202,6 +293,11 @@
             )}</AlertDescription
           >
         </Alert>
+        {#if imageFailed}<p role="alert" class="m-0 text-xs text-destructive">
+            {t(
+              "O bot foi adicionado, mas a imagem não subiu. Troque a imagem na lista.",
+            )}
+          </p>{/if}
         {#if made.token}{@render secret("token", t("Token"), made.token)}{/if}
         {#if made.signing_secret}{@render secret(
             "signing",
@@ -244,6 +340,32 @@
             />
           {/snippet}
         </Field>
+        <div class="flex items-center gap-3">
+          <div class="grid min-w-0 flex-1 gap-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-bot-pick
+                onclick={() => pickImage("")}
+                ><Icon icon="image-01" size={16} />{t(
+                  image ? "Trocar imagem" : "Escolher imagem",
+                )}</Button
+              >
+              {#if image}<span
+                  data-bot-picked
+                  class="min-w-0 truncate text-xs text-muted-foreground"
+                  >{image.name}</span
+                >{/if}
+            </div>
+            <p class="m-0 text-xs text-muted-foreground">
+              {t(
+                "PNG, JPEG ou WebP, até 256 KB. Opcional: sem imagem usa o ícone padrão.",
+              )}
+            </p>
+          </div>
+        </div>
         <div class="flex justify-end">
           <Button type="submit" disabled={busy} data-bot-submit
             >{#if busy}<Spinner size="xs" />{/if}{t("Adicionar bot")}</Button
