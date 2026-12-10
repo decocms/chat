@@ -1,5 +1,6 @@
 // Channel bots, the way out (src/channelBot.ts is the way in): after a line is stored, each channel bot of the room that
-// the line is for gets one signed POST at the URL its record holds. v1 is one attempt: no retry, no pause (a later change).
+// the line is for gets a signed POST at the URL its record holds. A failed one is tried again on the Durable Object's
+// alarm (see "Retries" below).
 //
 // Who it is for: a bot is called by a mention (the link to its agent, or its plain `@name`) or by a reply to one of its
 // lines. Who it comes from: a person, or an agent that has a machine. Never a bot (channel or webhook), @vibe, a call
@@ -13,14 +14,29 @@
 //   X-Deco-Timestamp    unix seconds; the receiver refuses one older than its window (5 minutes advised)
 //   X-Deco-Signature    v1=<hex HMAC-SHA256 of "v1:<timestamp>:<body>" with the bot's signing secret>
 //   X-Deco-Delivery-Id  the event id, one per event: the receiver drops one it has seen
-// 2xx within 3 seconds is the ack; anything else (a redirect too) is a failure, dropped in v1.
+// 2xx within 3 seconds is the ack; anything else (a redirect too) is a failure.
+//
+// Retries: a network error, a DNS failure, a 408, 425, 429 or 5xx is tried again after 10 s, 1 min and 10 min (4 attempts
+// in all). Every attempt carries the same X-Deco-Delivery-Id and body, and a new timestamp and signature (signed with the
+// bot's current secret, so a rotated secret is used at once). Any other answer (a 4xx, a redirect, a refused URL) is final.
+// The waiting events are rows of the room's own storage (`bot_q`: the body is the public line already in the room,
+// kept only until the last attempt); the alarm of the Book wakes them (`retryDue`).
+//
+// Auto-pause: each failed attempt adds one to the bot's count in this room (`bot_fail`), a 2xx resets it. At PAUSE_AFTER
+// in a row the seat is switched off (`on_ = 0`, `off_reason = 'channel_failing'`): no more events, the waiting retries
+// are dropped, so a dead URL costs a bounded number of calls and no storm. The management API shows `paused`; a resume or
+// a test that gets a 2xx switches it on again.
 //
 // SSRF: https, port 443, a public name (checkBotUrl); the name is resolved at each delivery (DNS over HTTPS) and every
 // address must be public; no redirect is followed; the answer's body is not read. Ceiling: the Worker's fetch resolves
 // the name again by itself, so a name that changes between the two (rebinding) is not pinned; the platform does not
 // route to private networks, and this check is the second line, not the only one.
 import { mentionLinks } from "../shared/inline/mention";
-import { channelBotId, CHANNEL_KIND } from "../shared/channelBot";
+import {
+  channelBotEmail,
+  channelBotId,
+  CHANNEL_KIND,
+} from "../shared/channelBot";
 import { checkBotUrl, getBot, type BotRec } from "./channelBot";
 import { LIVE_SEAT } from "./liveSeat";
 import { unseal } from "./sandbox";
@@ -28,6 +44,14 @@ import { track } from "./track";
 import type { Env } from "./index";
 
 const TIMEOUT_MS = 3000;
+/** The wait before attempt 2, 3 and 4. */
+export const RETRY_DELAYS_MS = [10_000, 60_000, 600_000];
+export const MAX_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
+/** Failed attempts in a row (in one room) that pause the bot there. */
+export const PAUSE_AFTER = 8;
+/** A retry that is running is hidden from the alarm for this long (a crash in the middle is tried again after it). */
+const LEASE_MS = 60_000;
+export const PAUSE_REASON = "channel_failing";
 const hex = (u: ArrayBuffer) =>
   [...new Uint8Array(u)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -210,6 +234,179 @@ export async function deliver(
   }
 }
 
+/** The Book's own storage: `sql` is its SqlStorage, `wakeAt` its alarm (keeps the earliest). */
+export type Retry = {
+  sql: {
+    exec(q: string, ...p: (string | number | null)[]): { toArray(): any[] };
+  };
+  wakeAt(at: number): Promise<void>;
+};
+export const RETRY_TABLES = `
+  CREATE TABLE IF NOT EXISTS bot_q (event_id TEXT PRIMARY KEY, bot TEXT NOT NULL, agent_id TEXT NOT NULL, body TEXT NOT NULL, attempt INTEGER NOT NULL, due INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS bot_fail (bot TEXT PRIMARY KEY, n INTEGER NOT NULL);`;
+
+const retryable = (r: { why?: string; status?: number }) =>
+  r.why === "network" ||
+  r.why === "dns" ||
+  (r.why === "status" &&
+    !!r.status &&
+    (r.status === 408 ||
+      r.status === 425 ||
+      r.status === 429 ||
+      r.status >= 500));
+
+/** The seat of `bot` in `room` is switched off: no more events from this room until a resume. */
+async function pause(env: Env, room: string, bot: string, now: number) {
+  await env.DB.prepare(
+    `UPDATE room_agents SET on_ = 0, off_reason = ?1, off_at = ?2 WHERE book_id = ?3 AND email = ?4 AND kind = '${CHANNEL_KIND}' AND on_ = 1 AND ${LIVE_SEAT()}`,
+  )
+    .bind(PAUSE_REASON, now, room, channelBotEmail(bot))
+    .run();
+  await track(env, "channel_bot_paused", { dims: { book: room } }).catch(
+    () => {},
+  );
+}
+
+/** After attempt number `attempt` of one event: count it, queue the next attempt, or pause the bot. */
+async function settle(
+  env: Env,
+  room: string,
+  q: Retry,
+  bot: string,
+  agentId: string,
+  eventId: string,
+  body: string,
+  attempt: number,
+  r: { ok: boolean; why?: string; status?: number },
+  now: number,
+) {
+  if (r.ok) {
+    q.sql.exec(`DELETE FROM bot_fail WHERE bot = ?`, bot);
+    q.sql.exec(`DELETE FROM bot_q WHERE event_id = ?`, eventId);
+    return;
+  }
+  q.sql.exec(
+    `INSERT INTO bot_fail (bot, n) VALUES (?, 1) ON CONFLICT (bot) DO UPDATE SET n = n + 1`,
+    bot,
+  );
+  const n = Number(
+    q.sql.exec(`SELECT n FROM bot_fail WHERE bot = ?`, bot).toArray()[0]?.n ??
+      0,
+  );
+  if (n >= PAUSE_AFTER) {
+    q.sql.exec(`DELETE FROM bot_q WHERE bot = ?`, bot);
+    await pause(env, room, bot, now);
+    return;
+  }
+  if (retryable(r) && attempt < MAX_ATTEMPTS) {
+    const due = now + RETRY_DELAYS_MS[attempt - 1]!;
+    q.sql.exec(
+      `INSERT INTO bot_q (event_id, bot, agent_id, body, attempt, due) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (event_id) DO UPDATE SET attempt = excluded.attempt, due = excluded.due`,
+      eventId,
+      bot,
+      agentId,
+      body,
+      attempt + 1,
+      due,
+    );
+    await q.wakeAt(due);
+  } else q.sql.exec(`DELETE FROM bot_q WHERE event_id = ?`, eventId);
+}
+
+/** The Book's alarm: send the events whose wait is over. Never throws. */
+export async function retryDue(
+  env: Env,
+  room: string,
+  q: Retry,
+  deps: Deps = real,
+): Promise<void> {
+  try {
+    const now = deps.now();
+    const rows = q.sql
+      .exec(
+        `SELECT event_id, bot, agent_id, body, attempt FROM bot_q WHERE due <= ? ORDER BY due LIMIT 20`,
+        now,
+      )
+      .toArray() as {
+      event_id: string;
+      bot: string;
+      agent_id: string;
+      body: string;
+      attempt: number;
+    }[];
+    for (const row of rows) {
+      q.sql.exec(
+        `UPDATE bot_q SET due = ? WHERE event_id = ?`,
+        now + LEASE_MS,
+        row.event_id,
+      );
+      try {
+        const live = await env.DB.prepare(
+          `SELECT 1 AS x FROM room_agents ra WHERE ra.kind = '${CHANNEL_KIND}' AND ra.book_id = ? AND ra.email = ? AND ra.on_ = 1 AND ${LIVE_SEAT("ra")}`,
+        )
+          .bind(room, channelBotEmail(row.bot))
+          .first();
+        const rec = live ? await getBot(env, row.bot) : null;
+        if (!rec) {
+          // Uninstalled or paused meanwhile: nothing more goes out.
+          q.sql.exec(`DELETE FROM bot_q WHERE event_id = ?`, row.event_id);
+          continue;
+        }
+        // Same key as the first attempt: over it, the row waits out its lease and comes back.
+        if (
+          !(await env.AGENT_LIMIT.limit({ key: `botout:${row.bot}` })).success
+        )
+          continue;
+        const r = await deliver(
+          rec,
+          await unseal(env, rec.sig_enc, rec.sig_iv),
+          row.event_id,
+          row.body,
+          deps,
+        );
+        if (!r.ok)
+          console.error(
+            "channel retry",
+            row.bot,
+            row.attempt,
+            r.why,
+            r.status ?? "",
+          );
+        await settle(
+          env,
+          room,
+          q,
+          row.bot,
+          row.agent_id,
+          row.event_id,
+          row.body,
+          row.attempt,
+          r,
+          deps.now(),
+        );
+        await track(env, "channel_event", {
+          dims: {
+            book: room,
+            ok: r.ok,
+            why: r.why,
+            status: r.status,
+            attempt: row.attempt,
+          },
+        }).catch(() => {});
+      } catch (e) {
+        // Cannot be sent at all (the secret does not open): drop it, never loop.
+        console.error("channel retry", row.bot, String(e));
+        q.sql.exec(`DELETE FROM bot_q WHERE event_id = ?`, row.event_id);
+      }
+    }
+    const next = q.sql.exec(`SELECT min(due) AS d FROM bot_q`).toArray()[0]?.d;
+    if (typeof next === "number") await q.wakeAt(next);
+  } catch (e) {
+    console.error("channel retries", String(e));
+  }
+}
+
 /** The line as the Book hands it over: `text` is already flat (mentions as `@tags`). */
 export type OutLine = {
   id: number;
@@ -242,6 +439,7 @@ export async function channelEvents(
   room: string,
   line: OutLine,
   deps: Deps = real,
+  q?: Retry,
 ): Promise<{ bot: string; ok: boolean; why?: string }[]> {
   try {
     if (line.tag && line.tag !== "done") return [];
@@ -252,7 +450,7 @@ export async function channelEvents(
     )
       return [];
     const { results: seats } = await env.DB.prepare(
-      `SELECT ra.agent_id, ra.name, ra.email FROM room_agents ra WHERE ra.kind = '${CHANNEL_KIND}' AND ra.book_id = ? AND ${LIVE_SEAT("ra")}`,
+      `SELECT ra.agent_id, ra.name, ra.email FROM room_agents ra WHERE ra.kind = '${CHANNEL_KIND}' AND ra.book_id = ? AND ra.on_ = 1 AND ${LIVE_SEAT("ra")}`, // a paused bot (on_ = 0) gets nothing
     )
       .bind(room)
       .all<{ agent_id: string; name: string; email: string }>();
@@ -320,8 +518,27 @@ export async function channelEvents(
         out.push({ bot, ok: r.ok, why: r.why });
         // Ids and a status only: never the URL, the body or a secret.
         if (!r.ok) console.error("channel event", bot, r.why, r.status ?? "");
+        if (q)
+          await settle(
+            env,
+            room,
+            q,
+            bot,
+            seat.agent_id,
+            eventId,
+            body,
+            1,
+            r,
+            deps.now(),
+          ).catch((e) => console.error("channel settle", String(e)));
         await track(env, "channel_event", {
-          dims: { book: room, ok: r.ok, why: r.why, status: r.status },
+          dims: {
+            book: room,
+            ok: r.ok,
+            why: r.why,
+            status: r.status,
+            attempt: 1,
+          },
         }).catch(() => {});
       }),
     );

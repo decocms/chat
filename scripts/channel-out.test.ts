@@ -221,7 +221,7 @@ test("only the bot that was called gets the event; two bots with a mention each 
     name: "Discord",
     url: "https://discord.example.com/in",
   });
-  if ("status" in second) throw Error(second.error);
+  if ("error" in second) throw Error(second.error);
   await say("@discord oi");
   expect(calls.map((c) => c.url)).toEqual(["https://discord.example.com/in"]);
   calls = [];
@@ -240,7 +240,7 @@ test("loops: a bot never sends an event to a bot (not for its own line, not for 
     name: "Discord",
     url: "https://discord.example.com/in",
   });
-  if ("status" in second) throw Error(second.error);
+  if ("error" in second) throw Error(second.error);
   const secondEmail = channelBotEmail(second.id);
   // A bot's line that names the other bot, as a mention link (the route would have defused the "@", this is the worst case).
   const lines = [
@@ -307,7 +307,7 @@ test("through the reply route: the bot's own post that names bots never reaches 
     name: "Discord",
     url: "https://discord.example.com/in",
   });
-  if ("status" in second) throw Error(second.error);
+  if ("error" in second) throw Error(second.error);
   const res = await f.post(
     `/bot/${b.id}/rooms/${room}/post`,
     { text: `@discord @slack ${link("agent", second.agent_id, "@d")}` },
@@ -360,14 +360,14 @@ test("an uninstalled bot and a bot with no record get nothing", async () => {
   await say("@slack oi");
   expect(calls).toHaveLength(0);
   const again = await f.ops.install(room, { name: "Slack", url: URL_A });
-  if ("status" in again) throw Error(again.error);
+  if ("error" in again) throw Error(again.error);
   f.kv.delete(`bot:${again.id}`);
   await say("@slack oi");
   expect(calls).toHaveLength(0);
 });
 
 test("SSRF: a name that resolves to loopback, private, link-local, metadata, CGNAT or IPv6-embedded addresses is refused and nothing is sent", async () => {
-  const { say } = await ready();
+  const { f, b, say } = await ready();
   for (const ip of [
     "127.0.0.1",
     "10.1.2.3",
@@ -403,7 +403,8 @@ test("SSRF: a name that resolves to loopback, private, link-local, metadata, CGN
   dns = { "hooks.example.com": [] };
   await say("@slack oi");
   expect(calls).toHaveLength(0);
-  // A public name goes.
+  // So many refusals in a row paused the bot (src/channelOut.ts): a resume, then a public name goes.
+  await f.ops.resume(room, b.id);
   dns = { "hooks.example.com": ["93.184.216.34", "2606:4700:4700::1111"] };
   await say("@slack oi");
   expect(calls).toHaveLength(1);

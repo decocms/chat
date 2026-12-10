@@ -1669,6 +1669,8 @@ export const Bot = z.object({
   url: z.string(),
   created_by: z.string(),
   created_at: z.number(),
+  /** `paused`: its URL failed too many times in a row (or it is switched off); no events go out until a resume or a test that works. */
+  status: z.enum(["active", "paused"]),
 });
 export type Bot = z.infer<typeof Bot>;
 export const BotsResult = z.object({ bots: z.array(Bot) });
@@ -1681,14 +1683,23 @@ export const InstallBotBody = z.object({
   token: z.optional(z.string()),
 });
 export type InstallBotBody = z.infer<typeof InstallBotBody>;
-/** What install returns. `token` and `signing_secret` come once, with a new bot only. */
+/** What install and a rotation return. `token` and `signing_secret` come once: with a new bot, a token rotation (`token`)
+ *  or a secret rotation (`signing_secret`). */
 export const InstalledBot = z.object({
   ...Bot.shape,
   token: z.optional(z.string()),
   signing_secret: z.optional(z.string()),
 });
 export type InstalledBot = z.infer<typeof InstalledBot>;
-export type BotFail = { error: string; status: 400 | 403 | 404 | 409 };
+export type BotFail = { error: string; status: 400 | 403 | 404 | 409 | 429 };
+/** What a test event returns: the delivery's result (never an error status: the receiver's answer is the answer) and the bot as it is after. */
+export const BotTestResult = z.object({
+  ok: z.boolean(),
+  status: z.optional(z.number()),
+  why: z.optional(z.string()),
+  bot: Bot,
+});
+export type BotTestResult = z.infer<typeof BotTestResult>;
 /** The body of POST /bot/:id/rooms/:room/post. `thread` is `main` or an epic id; with none, a reply goes where the line it answers is. */
 export const BotPostBody = z.object({
   text: z.string(),

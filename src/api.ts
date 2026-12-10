@@ -27,7 +27,7 @@ const kindsOf = (raw: unknown) => {
     return {};
   }
 };
-import type { BotFail, HookFail } from "../shared/schemas";
+import type { Bot, BotFail, BotTestResult, HookFail } from "../shared/schemas";
 import { requestBytes, RequestBytesError } from "./requestBytes";
 import { uploadType } from "../shared/composition";
 import {
@@ -490,6 +490,10 @@ export interface ApiServices {
     list(roomId: string): Promise<BotsResult>;
     install(roomId: string, body: InstallBotBody): Promise<InstalledBot | BotFail>;
     uninstall(roomId: string, botId: string): Promise<OkResult | BotFail>;
+    rotateToken(roomId: string, botId: string): Promise<InstalledBot | BotFail>;
+    rotateSecret(roomId: string, botId: string): Promise<InstalledBot | BotFail>;
+    resume(roomId: string, botId: string): Promise<Bot | BotFail>;
+    test(roomId: string, botId: string): Promise<BotTestResult | BotFail>;
   };
   /** The room's MCP connections as this person sees them (src/mcpconn.ts connOps); membership is checked by the route. */
   connections: {
@@ -2581,7 +2585,7 @@ export const botsApi = hooksApi
     if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.bots.install(id, c.req.valid("json"));
-    return "status" in r ? c.json(botFail(r), r.status) : c.json(r satisfies InstalledBot, 200, noStore);
+    return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies InstalledBot, 200, noStore);
   })
   .delete("/api/books/:id/bots/:botId", async (c) => {
     const svc = c.get("svc"),
@@ -2589,7 +2593,40 @@ export const botsApi = hooksApi
     if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.bots.uninstall(id, c.req.param("botId"));
-    return "status" in r ? c.json(botFail(r), r.status) : c.json(ok, 200);
+    return "error" in r ? c.json(botFail(r), r.status) : c.json(ok, 200);
+  })
+  // Rotations show the new token or secret once (noStore); resume and test only act on a bot you can already list.
+  .post("/api/books/:id/bots/:botId/rotate-token", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.bots.rotateToken(id, c.req.param("botId"));
+    return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies InstalledBot, 200, noStore);
+  })
+  .post("/api/books/:id/bots/:botId/rotate-secret", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.bots.rotateSecret(id, c.req.param("botId"));
+    return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies InstalledBot, 200, noStore);
+  })
+  .post("/api/books/:id/bots/:botId/resume", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.bots.resume(id, c.req.param("botId"));
+    return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies Bot, 200, noStore);
+  })
+  .post("/api/books/:id/bots/:botId/test", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.bots.test(id, c.req.param("botId"));
+    return "error" in r ? c.json(botFail(r), r.status) : c.json(r satisfies BotTestResult, 200, noStore);
   });
 
 // GET /api/me (POST /api/me sets your name).

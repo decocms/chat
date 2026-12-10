@@ -18,6 +18,7 @@ import {
   BotPostBody,
   type Bot,
   type BotFail,
+  type BotTestResult,
   type InstalledBot,
 } from "../shared/schemas";
 import { removeAgent, type AdminDb } from "./agentAdmin";
@@ -29,7 +30,8 @@ import { bookStub } from "./rooms";
 import { RequestBytesError, requestBytes } from "./requestBytes";
 import { findSecret } from "./secrets";
 import { checkUrl } from "./reader";
-import { seal } from "./sandbox";
+import { seal, unseal } from "./sandbox";
+import { deliver } from "./channelOut";
 import { track } from "./track";
 import type { Ctx, Env } from "./index";
 
@@ -74,7 +76,7 @@ export function checkBotUrl(raw: string): { url: string } | { error: string } {
 }
 
 const LIVE = `FROM room_agents ra WHERE ra.kind = '${CHANNEL_KIND}' AND ${LIVE_SEAT("ra")}`;
-type Seat = { agent_id: string; name: string; email: string };
+type Seat = { agent_id: string; name: string; email: string; on_: number };
 
 /** The management side (session auth: the route checked that the person is a member of the room). Any member may
  *  install and uninstall, like a webhook (Jonas, thread 27ee4743, msg 10261). */
@@ -87,11 +89,31 @@ export function botOps(env: Env, email: string) {
     url: r.url,
     created_by: r.created_by,
     created_at: r.created_at,
+    status: s.on_ === 1 ? "active" : "paused",
   });
+  const seatOf = (room: string, id: string) =>
+    env.DB.prepare(
+      `SELECT ra.agent_id, ra.name, ra.email, ra.on_ ${LIVE} AND ra.book_id = ? AND ra.email = ?`,
+    )
+      .bind(room, channelBotEmail(id))
+      .first<Seat>();
+  /** Switch the seat on and zero the room's failure count. */
+  const resume = async (room: string, s: Seat) => {
+    await env.DB.prepare(
+      `UPDATE room_agents SET on_ = 1, off_reason = NULL, off_at = NULL WHERE agent_id = ? AND ${LIVE_SEAT()}`,
+    )
+      .bind(s.agent_id)
+      .run();
+    await bookStub(env, room).botResume(
+      room,
+      /^bot-([0-9a-f]{16})@/.exec(s.email)![1]!,
+    );
+    s.on_ = 1;
+  };
   return {
     async list(room: string): Promise<{ bots: Bot[] }> {
       const { results } = await env.DB.prepare(
-        `SELECT ra.agent_id, ra.name, ra.email ${LIVE} AND ra.book_id = ? ORDER BY ra.name`,
+        `SELECT ra.agent_id, ra.name, ra.email, ra.on_ ${LIVE} AND ra.book_id = ? ORDER BY ra.name`,
       )
         .bind(room)
         .all<Seat>();
@@ -179,12 +201,99 @@ export function botOps(env: Env, email: string) {
       });
       return {
         ...out(
-          { agent_id: seat.id, name: seat.name, email: seat.email },
+          { agent_id: seat.id, name: seat.name, email: seat.email, on_: 1 },
           rec,
           id,
         ),
         token,
         signing_secret: secret,
+      };
+    },
+    /** A new token. The old one stops at once (the key is rewritten; KV can take up to a minute to show it at another
+     *  edge). The new one comes in this answer only, and only its sha256 is kept. */
+    async rotateToken(
+      room: string,
+      id: string,
+    ): Promise<InstalledBot | BotFail> {
+      const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
+      const rec = seat ? await getBot(env, id) : null;
+      if (!seat || !rec) return { error: "bot not found", status: 404 };
+      const token = newToken();
+      const next = { ...rec, hash: await sha(token), gen: rec.gen + 1 };
+      await env.OAUTH_KV.put(botKey(id), JSON.stringify(next));
+      await track(env, "channel_bot_rotated", {
+        user: email,
+        dims: { book: room, what: "token" },
+      });
+      return { ...out(seat, next, id), token };
+    },
+    /** A new signing secret, sealed. The next delivery (a retry too) is signed with it: the old one stops at once. */
+    async rotateSecret(
+      room: string,
+      id: string,
+    ): Promise<InstalledBot | BotFail> {
+      const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
+      const rec = seat ? await getBot(env, id) : null;
+      if (!seat || !rec) return { error: "bot not found", status: 404 };
+      const secret = newToken();
+      const sealed = await seal(env, secret);
+      const next = {
+        ...rec,
+        sig_enc: sealed.enc,
+        sig_iv: sealed.iv,
+        gen: rec.gen + 1,
+      };
+      await env.OAUTH_KV.put(botKey(id), JSON.stringify(next));
+      await track(env, "channel_bot_rotated", {
+        user: email,
+        dims: { book: room, what: "secret" },
+      });
+      return { ...out(seat, next, id), signing_secret: secret };
+    },
+    /** Switch a paused bot on again in this room. */
+    async resume(room: string, id: string): Promise<Bot | BotFail> {
+      const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
+      const rec = seat ? await getBot(env, id) : null;
+      if (!seat || !rec) return { error: "bot not found", status: 404 };
+      await resume(room, seat);
+      await track(env, "channel_bot_resumed", {
+        user: email,
+        dims: { book: room, by: "action" },
+      });
+      return out(seat, rec, id);
+    },
+    /** One signed `test` event, now, with no retry. If it is acked and the bot was paused, the bot is on again. */
+    async test(room: string, id: string): Promise<BotTestResult | BotFail> {
+      const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
+      const rec = seat ? await getBot(env, id) : null;
+      if (!seat || !rec) return { error: "bot not found", status: 404 };
+      if (!(await env.AGENT_LIMIT.limit({ key: `botout:${id}` })).success)
+        return { error: "rate limited", status: 429 };
+      const eventId = crypto.randomUUID();
+      const r = await deliver(
+        rec,
+        await unseal(env, rec.sig_enc, rec.sig_iv),
+        eventId,
+        JSON.stringify({
+          event_id: eventId,
+          type: "test",
+          room,
+          agent_id: seat.agent_id,
+        }),
+      );
+      const wasPaused = seat.on_ !== 1;
+      if (r.ok && wasPaused) {
+        await resume(room, seat);
+        await track(env, "channel_bot_resumed", {
+          user: email,
+          dims: { book: room, by: "test" },
+        });
+      }
+      return {
+        ok: r.ok,
+        status: r.status,
+        why: r.why,
+        bot: out(seat, rec, id),
       };
     },
     /** Uninstall from this room: the seat is removed (soft delete). The key goes with the bot's last seat. */
