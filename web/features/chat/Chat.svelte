@@ -42,6 +42,8 @@
     agentProvider,
   } from "../../lib/components/agent";
   import { productionStatuses } from "./production";
+  import { dismissedProds, dismissProd, prodCardShown } from "./prodDismiss";
+  import IconButton from "../../lib/studio/IconButton.svelte";
   import { startedThread, THREAD_UNDO_MS } from "./threadUndo";
   import Icon from "../../lib/studio/Icon.svelte";
   import ForwardPicker from "../forward/ForwardPicker.svelte";
@@ -184,6 +186,11 @@
       : undefined,
   );
   const production = $derived(productionStatuses(room).get(thread));
+  // The deploy card's × (prodDismiss.ts): hidden for this deploy, on this device; a new deploy shows it again.
+  let dismissedNow = $state<ReadonlySet<string> | null>(null);
+  const me = $derived(room.me);
+  const dismissed = $derived(dismissedNow ?? dismissedProds(me));
+  const prodShown = $derived(prodCardShown(thread, epic?.prod, dismissed));
   // "Thread criada · Desfazer" (Gimenes #4310): only in the thread that you just started from a message in main,
   // for THREAD_UNDO_MS, and only while nobody wrote in it.
   const undoable = $derived(
@@ -548,11 +555,19 @@
           {vb.t("Escreva aqui pra continuar: ele reabre.")}
         </p>
       </div>{/if}
-    {#if epic?.prod}<div
+    {#if epic?.prod && prodShown}<div
         data-chat-production
-        class="mx-3 mt-3 space-y-1 rounded-surface border border-border p-4"
+        class="relative mx-3 mt-3 space-y-1 rounded-surface border border-border p-4"
       >
-        <p class="m-0 font-medium">
+        <IconButton
+          label={vb.t("Dispensar")}
+          data-chat-production-dismiss
+          class="absolute top-2 right-2 text-muted-foreground hover:text-foreground"
+          onclick={() => {
+            if (epic?.prod) dismissedNow = dismissProd(me, epic.id, epic.prod);
+          }}><Icon icon="x" /></IconButton
+        >
+        <p class="m-0 pr-8 font-medium">
           {production === "changes"
             ? `🚀↻ ${vb.t("Uma versão está no ar · correções em andamento")}`
             : epic.prod.stage === "verified"

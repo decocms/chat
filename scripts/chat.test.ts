@@ -1,5 +1,12 @@
 import { chatTime, chatDateTime } from "../web/features/chat/time";
 import { productionStatuses } from "../web/features/chat/production";
+import {
+  dismissProd,
+  dismissedProds,
+  KEPT_DISMISSALS,
+  prodCardShown,
+  prodDismissKey,
+} from "../web/features/chat/prodDismiss";
 import { expect, test } from "bun:test";
 import { visibleChatMessages } from "../web/features/chat/privacy";
 import type { Room, Message } from "../shared/room";
@@ -976,4 +983,70 @@ test("the device's locale is read once: a list of titles makes no Intl.DateTimeF
     Intl.DateTimeFormat = Real;
     resetChatTime();
   }
+});
+
+const memoryStorage = () => {
+  const data = new Map<string, string>();
+  return {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+    data,
+  };
+};
+test("the deploy card's dismissal is keyed by the epic and the deploy's stage and time", () => {
+  expect(prodDismissKey("e", { stage: "deployed", at: 1000 })).toBe(
+    "e:deployed:1000",
+  );
+  expect(prodDismissKey("e", { stage: "verified" })).toBe("e:verified:");
+  expect(prodDismissKey("e", { stage: "deployed", at: 1000 })).not.toBe(
+    prodDismissKey("f", { stage: "deployed", at: 1000 }),
+  );
+});
+test("a dismissed deploy card stays hidden until a new deploy or its verification", () => {
+  const storage = memoryStorage();
+  const deployed = { stage: "deployed", at: 1000 };
+  expect(prodCardShown("e", deployed, dismissedProds("me@test", storage))).toBe(
+    true,
+  );
+  dismissProd("me@test", "e", deployed, storage);
+  const dismissed = dismissedProds("me@test", storage);
+  expect(prodCardShown("e", deployed, dismissed)).toBe(false);
+  // The same deploy with a note added stays hidden; another thread is untouched.
+  expect(prodCardShown("e", { ...deployed, note: "n" }, dismissed)).toBe(false);
+  expect(prodCardShown("f", deployed, dismissed)).toBe(true);
+  // An agent records a new deploy, or verifies this one: the card is back.
+  expect(prodCardShown("e", { stage: "deployed", at: 2000 }, dismissed)).toBe(
+    true,
+  );
+  expect(prodCardShown("e", { stage: "verified", at: 1000 }, dismissed)).toBe(
+    true,
+  );
+  expect(prodCardShown("e", null, dismissed)).toBe(false);
+  // Per account on this device.
+  expect(dismissedProds("other@test", storage).size).toBe(0);
+  expect(dismissedProds(undefined, storage).size).toBe(0);
+});
+test("dismissed deploys keep the newest ones and survive bad storage", () => {
+  const storage = memoryStorage();
+  for (let at = 0; at <= KEPT_DISMISSALS; at++)
+    dismissProd("me@test", "e", { stage: "deployed", at }, storage);
+  const kept = dismissedProds("me@test", storage);
+  expect(kept.size).toBe(KEPT_DISMISSALS);
+  expect(kept.has("e:deployed:0")).toBe(false);
+  expect(kept.has(`e:deployed:${KEPT_DISMISSALS}`)).toBe(true);
+  storage.data.set("vb.prod.dismissed.me@test", "{not json");
+  expect(dismissedProds("me@test", storage).size).toBe(0);
+  const blocked = {
+    getItem: () => null,
+    setItem: () => {
+      throw new Error("blocked");
+    },
+  };
+  const hidden = dismissProd(
+    "me@test",
+    "e",
+    { stage: "deployed", at: 1 },
+    blocked,
+  );
+  expect(prodCardShown("e", { stage: "deployed", at: 1 }, hidden)).toBe(false);
 });
