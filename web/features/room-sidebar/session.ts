@@ -4,13 +4,14 @@ import type { RoomCommand } from "../../../shared/commands";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import { attempt, createOverlay } from "../optimistic";
 import { suggestionIdentity } from "./model";
-/** The changes drawn at once (optimistic): a thread's state and title. */
+/** The changes drawn at once (optimistic): a thread's state, pin and title. */
 export type EpicEdit = Extract<
   RoomCommand,
-  { t: "epic.status" | "epic.rename" }
+  { t: "epic.status" | "epic.pin" | "epic.rename" }
 >;
-type EpicPatch = Partial<Pick<Epic, "status" | "done" | "title">>;
+type EpicPatch = Partial<Pick<Epic, "status" | "done" | "pinned" | "title">>;
 function patchOf(command: EpicEdit): EpicPatch {
+  if (command.t === "epic.pin") return { pinned: command.pinned };
   if (command.t === "epic.rename")
     return { title: command.title.trim().slice(0, 200) };
   return { status: command.status, done: command.status === "done" };
@@ -18,6 +19,7 @@ function patchOf(command: EpicEdit): EpicPatch {
 /** The room's copy shows the change (a done flag follows the state the server stores). */
 const shows = (epic: Epic, patch: EpicPatch) =>
   (patch.status === undefined || epic.status === patch.status) &&
+  (patch.pinned === undefined || !!epic.pinned === patch.pinned) &&
   (patch.title === undefined || epic.title === patch.title);
 /** One change drawn over the room's copy until it confirms it. */
 type Draw =

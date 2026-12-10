@@ -18,6 +18,8 @@ export type InboxRow = {
   epic: Epic;
   status: Exclude<EpicStatus, "dismissed">;
   done: boolean;
+  /** Pinned (shared with the room) and open: on top of every chip but Done, in the pinned group. */
+  pinned: boolean;
   /** Why it is "for you": I wrote, I was mentioned, my agent wrote or reacted, my agent waits on me. */
   forYou: boolean;
   need: boolean;
@@ -77,16 +79,29 @@ export function inboxProgress(epic: Pick<Epic, "tasks">) {
   ).length;
   return { done, total, width: total ? done / total : 1 };
 }
-/** Open threads first, then the done ones (Pamela: the open ones matter more). In each part, the latest interaction
- *  first, like a messenger (Gimenes): a message from anyone, you and agents too, moves its thread up. The server keeps
- *  no time of completion, so a done thread goes by its last interaction too (its last message, mostly the one that
- *  closed it). Nothing else pins a row; what waits on you shows in its badge. */
-export function inboxOrder(
-  a: Pick<InboxRow, "at" | "done">,
-  b: Pick<InboxRow, "at" | "done">,
-) {
-  return Number(a.done) - Number(b.done) || b.at - a.at;
+/** The pinned threads first (Gui #10652: a thread you always want at hand), then the other open ones, then the done
+ *  ones (Pamela: the open ones matter more). In each part, the latest interaction first, like a messenger (Gimenes): a
+ *  message from anyone, you and agents too, moves its thread up. The server keeps no time of completion, so a done
+ *  thread goes by its last interaction too (its last message, mostly the one that closed it). What waits on you shows
+ *  in its badge. */
+type Ordered = Pick<InboxRow, "at" | "done"> & { pinned?: boolean };
+export function inboxOrder(a: Ordered, b: Ordered) {
+  return (
+    Number(a.done) - Number(b.done) ||
+    Number(b.pinned) - Number(a.pinned) ||
+    b.at - a.at
+  );
 }
+/** A chip's rows: a pinned thread shows in "Pra você" too, so it is always at hand (Gui #10652). */
+export const inboxPasses = (
+  row: Pick<InboxRow, "done" | "forYou" | "pinned">,
+  filter: InboxFilter,
+) =>
+  filter === "all"
+    ? true
+    : filter === "done"
+      ? row.done
+      : row.forYou || row.pinned;
 
 /** The rows of one room, kept between draws (InboxList makes one per room and drops it on a room switch): a thread
  *  whose inputs did not change keeps its row object, so a room update rebuilds only the threads it touched. The
@@ -223,6 +238,7 @@ export function inboxRows(
       epic,
       status,
       done,
+      pinned: !!epic.pinned && !done,
       need,
       mentioned: mentionedNow,
       unread,
@@ -253,13 +269,14 @@ export function inboxRows(
 }
 export function inboxView(rows: InboxRow[], filter: InboxFilter) {
   const counts = {
-    you: rows.filter((row) => row.forYou).length,
+    you: rows.filter((row) => inboxPasses(row, "you")).length,
     all: rows.length,
     done: rows.filter((row) => row.done).length,
   };
-  const pass = (row: InboxRow) =>
-    filter === "all" ? true : filter === "done" ? row.done : row.forYou;
-  return { counts, rows: rows.filter(pass).sort(inboxOrder) };
+  return {
+    counts,
+    rows: rows.filter((row) => inboxPasses(row, filter)).sort(inboxOrder),
+  };
 }
 
 /** A short "when" for a row: agora, 5 min, 3 h, ontem, 4 d. */

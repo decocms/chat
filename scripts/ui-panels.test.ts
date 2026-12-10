@@ -6426,10 +6426,11 @@ describe("stable sidebar integration", () => {
       expect(menu.labels).toEqual([
         "Copiar link da thread",
         "Marcar como feita",
+        "Fixar thread",
         "Webhooks",
       ]);
       // The status item shows ⌘⇧E (Ctrl+Shift+E off a Mac), the keys that do the same in the open thread.
-      expect(menu.keys).toEqual(["", "Ctrl+Shift+E", ""]);
+      expect(menu.keys).toEqual(["", "Ctrl+Shift+E", "", ""]);
       // The menu's key, then the digit of a first row (Control+1, and Meta+1 on a Mac).
       expect(menu.row.getAttribute("aria-keyshortcuts")).toMatch(
         /^Shift\+F10( Meta\+1)? Control\+1$/,
@@ -6472,6 +6473,7 @@ describe("stable sidebar integration", () => {
       expect(menu.labels).toEqual([
         "Copiar link da thread",
         "Reabrir thread",
+        "Fixar thread",
         "Webhooks",
       ]);
       menu.item("Reabrir thread").click();
@@ -6524,6 +6526,70 @@ describe("stable sidebar integration", () => {
     } finally {
       window.document.execCommand = execCommand;
     }
+    rendered.destroy();
+  }, 30_000);
+  test("a thread row's menu pins the thread on top of the list for the room (Gui #10652), then unpins it", async () => {
+    const room = { ...fixture(), at: 1 };
+    room.epics = [
+      { ...room.epics[0], created: 5 },
+      { id: "x", title: "Other", tasks: [], created: 1 },
+    ];
+    const notices: string[] = [];
+    const rendered = sidebar(room, {
+      vb: {
+        ...vb,
+        epicBusy: () => null,
+        waitsIn: () => [],
+        needsYouIn: () => 0,
+        notice: (text) => notices.push(text),
+      },
+    });
+    const rows = () =>
+      [
+        ...rendered.target.querySelectorAll<HTMLElement>("[data-inbox-row]"),
+      ].map((row) => row.getAttribute("data-inbox-row"));
+    rendered.target
+      .querySelector<HTMLElement>("[data-inbox-chip=all]")
+      ?.click();
+    await settleMenu();
+    expect(rows().indexOf("x")).toBeGreaterThan(0);
+    let menu = await threadMenu(rendered, "x");
+    menu.item("Fixar thread").click();
+    await settleMenu();
+    expect(rendered.events.at(-1)).toEqual({
+      t: "epic.pin",
+      id: "x",
+      pinned: true,
+    });
+    // Drawn on top with its pin at once (optimistic), before the room's copy.
+    expect(rows()[0]).toBe("x");
+    expect(
+      rendered.target.querySelector(
+        '[data-inbox-row="x"] [data-inbox-pinned-mark]',
+      ),
+    ).not.toBeNull();
+    await rendered.settle(rendered.outcomes.length - 1, { ok: true });
+    await settleMenu();
+    expect(notices.at(-1)).toBe("Thread fixada");
+    rendered.view.update({
+      ...rendered.props,
+      room: {
+        ...room,
+        epics: room.epics.map((epic) =>
+          epic.id === "x" ? { ...epic, pinned: true } : epic,
+        ),
+      },
+    });
+    await settleMenu();
+    menu = await threadMenu(rendered, "x");
+    menu.item("Desafixar thread").click();
+    await settleMenu();
+    expect(rendered.events.at(-1)).toEqual({
+      t: "epic.pin",
+      id: "x",
+      pinned: false,
+    });
+    expect(rows()[0]).not.toBe("x");
     rendered.destroy();
   }, 30_000);
   test("the room's name on top has no menu (Gimenes 10178): a right-click, a long press or Shift+F10 open nothing", async () => {

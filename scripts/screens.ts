@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--pin-threads] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2742,6 +2742,7 @@ try {
   if (flag("main-actions")) await mainActionsScreens(browser, shots);
   if (flag("thread-actions")) await threadActionsScreens(browser, shots);
   if (flag("favorite-menus")) await favoriteMenuScreens(browser, shots);
+  if (flag("pin-threads")) await pinThreadScreens(browser, shots);
   if (flag("webhook-message")) await webhookMessageScreens(browser, shots);
   if (flag("webhook-identity")) await webhookIdentityScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
@@ -4537,6 +4538,100 @@ async function pillScreens(
       shots.push(file);
       await page.close();
     }
+}
+
+/**
+ * A pinned thread (--pin-threads, Gui #10652): a room with four threads, the oldest pinned from its row's menu ("Fixar
+ * thread"). At 1440 px light and dark and at 390 px: the menu, then the list with the pinned thread on top and its pin,
+ * then the menu with "Desafixar thread". The run fails if the pinned thread is not the first row, or stays first
+ * after "Desafixar thread".
+ */
+async function pinThreadScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const threads = [
+    { id: "a1000001", title: "Teste A/B da busca", status: "doing" },
+    { id: "a1000002", title: "Novo checkout" },
+    { id: "a1000003", title: "Frete grátis no Sul" },
+    { id: "a1000004", title: "Banner de Natal", status: "doing" },
+  ];
+  const pin = threads[0]!.id;
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const id = await threadRoom(
+    "Sala da loja",
+    threads,
+    setup,
+    "bia@example.test",
+  );
+  await setup.close();
+  const runs = [
+    { scheme: "light", width: 1440 },
+    { scheme: "dark", width: 1440 },
+    { scheme: "light", width: 390 },
+  ] as const;
+  for (const { scheme, width } of runs) {
+    const phone = width === 390;
+    const context = await browser.newContext({
+      viewport: phone ? { width, height: 844 } : { width, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+      ...(phone ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const page = await context.newPage();
+    const shot = async (file: string) => {
+      await page.waitForTimeout(400);
+      const path = `pin-threads-${file}-${scheme}-${width}.png`;
+      await page.screenshot({ path: join(out, path) });
+      shots.push(path);
+    };
+    await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    // Phone: the drawer (the room's title opens it), and a long press opens a row's menu.
+    if (phone) await page.locator("[data-phone-title]").tap();
+    await page.locator("[data-inbox-chip=all]").first().click();
+    const row = page.locator(`[data-inbox-row="${pin}"]`).first();
+    const first = () =>
+      page.locator("[data-inbox-row]").first().getAttribute("data-inbox-row");
+    const menu = async (want: "pin" | "unpin") => {
+      if (phone) {
+        const box = (await row.boundingBox())!;
+        const cdp = await context.newCDPSession(page);
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [
+            { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+          ],
+        });
+        await page.waitForTimeout(700);
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchEnd",
+          touchPoints: [],
+        });
+      } else await row.click({ button: "right" });
+      await page.locator(`[data-thread-menu-pin="${want}"]`).waitFor();
+    };
+    await row.waitFor();
+    await menu("pin");
+    await shot("menu");
+    await page.locator('[data-thread-menu-pin="pin"]').click();
+    await page.waitForTimeout(300);
+    await row.locator("[data-inbox-pinned-mark]").waitFor();
+    if ((await first()) !== pin)
+      throw new Error("pin-threads: the pinned thread is not on top");
+    if (!phone) await page.mouse.move(width - 10, 10);
+    await shot("pinned");
+    await menu("unpin");
+    await shot("unpin-menu");
+    await page.locator('[data-thread-menu-pin="unpin"]').click();
+    await row
+      .locator("[data-inbox-pinned-mark]")
+      .waitFor({ state: "detached" });
+    if ((await first()) === pin)
+      throw new Error("pin-threads: the unpinned thread stays on top");
+    await context.close();
+  }
 }
 
 /**

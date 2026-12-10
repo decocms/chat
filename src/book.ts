@@ -5,6 +5,8 @@ import type { PersonEvent } from "../shared/person";
 const HTTP_HERE_MS = 75_000;
 /** One person's room open over HTTP (room.here): the thread, until when, and whether it is only a look from the Home. */
 type HttpHere = { thread: string; until: number; peek?: true };
+/** When #891 took the thread pin out of the app (2026-12-03): the pins stored before it are not shown (Gui #10652). */
+const PINS_SINCE = Date.UTC(2026, 11, 3, 18);
 /** The push of a change to "unread for you" (Book.pingUnread): its title (in each recipient's language), body and
  *  message. */
 type UnreadPush = {
@@ -816,7 +818,7 @@ export class Book extends DurableObject<Env> {
         .toArray()
         .map((r) => [r.id, r.p]),
     );
-    // The sidebar orders epics by their latest message (pinned ones first): when each thread last spoke.
+    // The sidebar orders epics by their latest message: when each thread last spoke.
     const last = new Map(
       this.sql
         .exec<{ thread: string; ts: number }>(
@@ -863,7 +865,8 @@ export class Book extends DurableObject<Env> {
           ...(this.get(`answer:${e.id}`) === "1" ? { answer: true } : {}),
           last: Math.max(last.get(e.id) ?? 0, ts ?? 0),
           ...(ts ? { created: ts } : {}),
-          ...(pinned ? { pinned: true } : {}),
+          // A pin from before #891 (it then did nothing visible) is stale: only a pin made since counts (Gui #10652).
+          ...(pinned && pinned > PINS_SINCE ? { pinned: true } : {}),
           flags: f[e.id],
           tasks: tasks
             .filter((t) => t.epic_id === e.id)
@@ -11106,12 +11109,21 @@ export class Book extends DurableObject<Env> {
           );
         return out;
       }
-      case "epic.pin": // the sidebar's pin: shared, like the order; pinned epics sit above the ones sorted by recency
+      case "epic.pin": // the thread menu's pin (Gui #10652): shared, like the order; pinned threads sit on top of the list
         if (!this.epics().some((e) => e.id === String(m.id))) return;
         this.sql.exec(
           `UPDATE epics SET pinned = ? WHERE id = ?`,
           m.pinned === false ? null : Date.now(),
           String(m.id),
+        );
+        this.ctx.waitUntil(
+          track(this.env, "epic_pin", {
+            user: email,
+            dims: {
+              book: this.get("book_id") ?? "",
+              pinned: m.pinned !== false,
+            },
+          }),
         );
         return this.epicsChanged();
       case "epic.order": // the sidebar's drag: the room's epics in this order (shared); epics left out keep theirs, new ones go last

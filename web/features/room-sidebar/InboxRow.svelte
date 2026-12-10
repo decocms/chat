@@ -29,6 +29,7 @@
     strong = false,
     muted = false,
     done = false,
+    pinned = false,
     preview = null,
     draft = null,
     pending = false,
@@ -56,6 +57,8 @@
     /** A done thread: a quieter title. */
     muted?: boolean;
     done?: boolean;
+    /** A pinned thread (Gui #10652): a pin before its time, so the group on top reads as one. */
+    pinned?: boolean;
     /** Who wrote last, WhatsApp style: "✓✓ Você: …", "<agent mark> claude: …", "<b>Ana:</b> …", or the text alone.
      * The "Name:" is the preview's muted ink at medium weight, as WhatsApp's: never the title's color or bold. */
     preview?: { text: string; who: InboxPreviewWho } | null;
@@ -72,7 +75,7 @@
     progress?: { value: number; color: string };
     /** On hover, the app's tooltip (portalled: never under the next row): its lines, the first one bolder. */
     tip?: string[];
-    labels: { you: string };
+    labels: { you: string; pinned?: string };
     avatar: Snippet;
     onopen: (event: MouseEvent) => void;
     /** A thread: a right-click, a long press or Shift+F10 on the row opens its menu (roomMenuTrigger). */
@@ -127,6 +130,13 @@
           title={tip?.length ? undefined : count.label}
           class="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-destructive-foreground tabular-nums"
           >{count.n > 99 ? "99+" : count.n}</span
+        >{/if}
+      {#if pinned}<span
+          data-inbox-pinned-mark
+          role="img"
+          aria-label={labels.pinned}
+          class="inline-flex shrink-0 text-muted-foreground"
+          ><Icon icon="pin-02" size={12} /></span
         >{/if}
       {#if time}<span
           class={cn(
