@@ -25,6 +25,7 @@ import {
   type BotFail,
   type BotTestResult,
   type InstalledBot,
+  type MyBotsResult,
 } from "../shared/schemas";
 import { removeAgent, type AdminDb } from "./agentAdmin";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
@@ -129,6 +130,28 @@ export function botOps(env: Env, email: string) {
     );
     s.on_ = 1;
   };
+  /** One bot, many rooms: a rotation or a picture change reaches every room, so with 2 or more live seats only the
+   *  bot's creator, or someone who proves the token (`x-bot-token`), may do it. With one seat any member may, as
+   *  before. Returns the 403 to answer, or null. */
+  const mayChange = async (
+    id: string,
+    rec: BotRec,
+    token: string | undefined,
+  ): Promise<BotFail | null> => {
+    const n = await env.DB.prepare(
+      `SELECT count(*) AS n ${LIVE} AND ra.email = ?`,
+    )
+      .bind(channelBotEmail(id))
+      .first<{ n: number }>();
+    if ((n?.n ?? 0) < 2) return null;
+    if (email.toLowerCase() === rec.created_by.toLowerCase()) return null;
+    if (token && safeEqual(await sha(token), rec.hash)) return null;
+    return {
+      error:
+        "this bot is in more than one room: only the person who created it, or someone with its token, can do this",
+      status: 403,
+    };
+  };
   return {
     async list(room: string): Promise<{ bots: Bot[] }> {
       const { results } = await env.DB.prepare(
@@ -144,9 +167,56 @@ export function botOps(env: Env, email: string) {
       }
       return { bots };
     },
+    /** The bots you can add to another room: live seats in rooms where you are a member (not archived by you, never a
+     *  DM), grouped by bot. Only what the seat shows (name, picture, per-room title and state): the url, the secret and
+     *  the token never leave the record. */
+    async mine(): Promise<MyBotsResult> {
+      const { results } = await env.DB.prepare(
+        `SELECT ra.book_id, ra.name, ra.email, ra.on_, b.title ${LIVE.replace("room_agents ra", "room_agents ra JOIN members m ON m.book_id = ra.book_id JOIN books b ON b.id = ra.book_id")} AND m.email = ? AND m.archived_at IS NULL AND b.dm IS NULL ORDER BY ra.name, b.title`,
+      )
+        .bind(email)
+        .all<{
+          book_id: string;
+          name: string;
+          email: string;
+          on_: number;
+          title: string;
+        }>();
+      const byId = new Map<string, MyBotsResult["bots"][number]>();
+      for (const r of results) {
+        const id = /^bot-([0-9a-f]{16})@/.exec(r.email)?.[1];
+        if (!id) continue;
+        let b = byId.get(id);
+        if (!b) {
+          const rec = await getBot(env, id);
+          if (!rec) continue;
+          b = {
+            id,
+            name: r.name,
+            avatar_url: rec.avatar
+              ? botAvatarUrl(r.book_id, id, rec.avatar)
+              : null,
+            rooms: [],
+          };
+          byId.set(id, b);
+        }
+        b.rooms.push({
+          room: r.book_id,
+          title: r.title,
+          status: r.on_ === 1 ? "active" : "paused",
+        });
+      }
+      return { bots: [...byId.values()] };
+    },
     async install(
       room: string,
-      body: { name: string; url?: string; bot_id?: string; token?: string },
+      body: {
+        name: string;
+        url?: string;
+        bot_id?: string;
+        token?: string;
+        from_room?: string;
+      },
     ): Promise<InstalledBot | BotFail> {
       // A DM is for two people: nothing outside reads it (the bot gets only public lines of a room).
       if (isDmId(room))
@@ -168,13 +238,27 @@ export function botOps(env: Env, email: string) {
         token: string | undefined,
         secret: string | undefined;
       if (body.bot_id) {
-        // One more room for a bot that exists: only its token proves you hold it (a member of the room is not enough).
+        // One more room for a bot that exists. Proof of ownership: its token, or `from_room`, a room (not a DM) where
+        // you are a member and the bot has a live seat. Being a member of this room is not enough. Every miss is the
+        // same 404, so nobody can probe which ids exist.
         const known = await getBot(env, body.bot_id);
-        if (
-          !known ||
-          !body.token ||
-          !safeEqual(await sha(body.token), known.hash)
-        )
+        const byToken =
+          !!known &&
+          !!body.token &&
+          safeEqual(await sha(body.token), known.hash);
+        const from = body.from_room;
+        const byRoom =
+          !!known &&
+          !byToken &&
+          !!from &&
+          /^[\w-]{1,64}$/.test(from) &&
+          !isDmId(from) &&
+          !!(await env.DB.prepare(
+            `SELECT 1 AS x FROM members m WHERE m.book_id = ? AND m.email = ? AND EXISTS (SELECT 1 ${LIVE} AND ra.book_id = m.book_id AND ra.email = ?)`,
+          )
+            .bind(from, email, channelBotEmail(body.bot_id))
+            .first());
+        if (!known || !(byToken || byRoom))
           return { error: "bot not found", status: 404 };
         const here = await env.DB.prepare(
           `SELECT 1 AS x ${LIVE} AND ra.book_id = ? AND ra.email = ?`,
@@ -221,6 +305,16 @@ export function botOps(env: Env, email: string) {
       });
       if (!seat) return { error: "could not make the bot's seat", status: 400 };
       if (!body.bot_id) await env.OAUTH_KV.put(botKey(id), JSON.stringify(rec));
+      else if (!(await getBot(env, id))) {
+        // A concurrent uninstall of the last seat deleted the record after we read it: no seat without a record.
+        await removeAgent(
+          env.DB as unknown as AdminDb,
+          seat.email,
+          room,
+          seat.id,
+        );
+        return { error: "bot not found", status: 404 };
+      }
       await track(env, "channel_bot_installed", {
         user: email,
         dims: { book: room, new: !body.bot_id },
@@ -241,10 +335,13 @@ export function botOps(env: Env, email: string) {
     async rotateToken(
       room: string,
       id: string,
+      proof?: string,
     ): Promise<InstalledBot | BotFail> {
       const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
       const rec = seat ? await getBot(env, id) : null;
       if (!seat || !rec) return { error: "bot not found", status: 404 };
+      const no = await mayChange(id, rec, proof);
+      if (no) return no;
       const token = newToken();
       const next = { ...rec, hash: await sha(token), gen: rec.gen + 1 };
       await env.OAUTH_KV.put(botKey(id), JSON.stringify(next));
@@ -258,10 +355,13 @@ export function botOps(env: Env, email: string) {
     async rotateSecret(
       room: string,
       id: string,
+      proof?: string,
     ): Promise<InstalledBot | BotFail> {
       const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
       const rec = seat ? await getBot(env, id) : null;
       if (!seat || !rec) return { error: "bot not found", status: 404 };
+      const no = await mayChange(id, rec, proof);
+      if (no) return no;
       const secret = newToken();
       const sealed = await seal(env, secret);
       const next = {
@@ -323,17 +423,20 @@ export function botOps(env: Env, email: string) {
         bot: out(room, seat, rec, id),
       };
     },
-    /** The bot's one picture (png, jpeg or webp, up to 256 KB), or `null` to clear it. Any member of a room where the
-     *  bot is seated may change it, and the change shows in every room of the bot. Same checks as a webhook's picture
+    /** The bot's one picture (png, jpeg or webp, up to 256 KB), or `null` to clear it. With one seat any member of
+     *  its room may change it; with more, `mayChange`. The change shows in every room of the bot. Same checks as a webhook's picture
      *  (src/hooks.ts); only the version is kept, in the bot's key. */
     async setAvatar(
       room: string,
       id: string,
       img: { type: string; body: ArrayBuffer } | null,
+      proof?: string,
     ): Promise<Bot | BotFail> {
       const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
       const rec = seat ? await getBot(env, id) : null;
       if (!seat || !rec) return { error: "bot not found", status: 404 };
+      const no = await mayChange(id, rec, proof);
+      if (no) return no;
       const next = { ...rec };
       if (img) {
         const bad = avatarProblem(img);

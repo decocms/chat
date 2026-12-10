@@ -13,7 +13,10 @@ import {
 } from "./channel-bot-fixture";
 const { botAvatar, botKey, checkBotUrl, getBot } =
   await import("../src/channelBot");
-const { botsApi } = await import("../src/api");
+const { botsApi, meApi } = await import("../src/api");
+const { botOps } = await import("../src/channelBot");
+const botOpsFor = (f: ReturnType<typeof fixture>) =>
+  botOps(f.env as never, person);
 const { channelBotId } = await import("../shared/channelBot");
 
 test("install: a bot seat with a synthetic email, kind channel, no machine, on; the token is shown once and only its hash is kept", async () => {
@@ -607,4 +610,161 @@ test("a deleted line cannot be answered", async () => {
   expect((await f.post(url, { text: "x", reply_to: id }, token)).status).toBe(
     404,
   );
+});
+
+test("from_room: a member of a room where the bot has a seat adds it to another room, with no token", async () => {
+  const f = fixture();
+  const b = await install(f);
+  f.d1.exec(
+    `INSERT INTO members (book_id, email) VALUES ('${room}', '${person}')`,
+  );
+  const r = await f.ops.install(other, {
+    name: "Slack",
+    bot_id: b.id,
+    from_room: room,
+  });
+  expect(r).toMatchObject({ id: b.id });
+  expect("token" in r && r.token).toBeFalsy();
+  expect(seats(f).map((s) => s.book_id)).toEqual([room, other]);
+  // already there: 409
+  expect(
+    await f.ops.install(other, {
+      name: "Slack",
+      bot_id: b.id,
+      from_room: room,
+    }),
+  ).toMatchObject({ status: 409 });
+});
+
+test("from_room: not a member, a room without the bot's seat, a DM or a bad id are the same 404 as a wrong token", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const add = (from_room: string) =>
+    f.ops.install(other, { name: "x", bot_id: b.id, from_room });
+  expect(await add(room)).toMatchObject({ status: 404 }); // not a member of `room`
+  f.d1.exec(
+    `INSERT INTO members (book_id, email) VALUES ('${room}', '${person}'), ('zzzzzz', '${person}')`,
+  );
+  expect(await add("zzzzzz")).toMatchObject({ status: 404 }); // member, but no seat there
+  expect(await add("zzzzzz")).toEqual(
+    await f.ops.install(other, { name: "x", bot_id: b.id, token: "wrong" }),
+  );
+  expect(await add("dm0123456789abcdef0123")).toMatchObject({ status: 404 });
+  expect(await add("../x")).toMatchObject({ status: 404 });
+  expect(seats(f)).toHaveLength(1);
+  // an uninstalled seat in `room` proves nothing
+  await f.ops.uninstall(room, b.id);
+  expect(await add(room)).toMatchObject({ status: 404 });
+});
+
+test("install race: an uninstall of the last seat between the proof and the seat leaves no seat and answers 404", async () => {
+  const f = fixture();
+  const b = await install(f);
+  f.d1.exec(
+    `INSERT INTO members (book_id, email) VALUES ('${room}', '${person}')`,
+  );
+  const realGet = f.env.OAUTH_KV.get;
+  let n = 0;
+  // The record is read for the proof, then gone when it is read again after the seat was made.
+  f.env.OAUTH_KV.get = async (k: string) => (++n > 1 ? null : realGet(k));
+  const r = await f.ops.install(other, {
+    name: "Slack",
+    bot_id: b.id,
+    from_room: room,
+  });
+  expect(r).toMatchObject({ status: 404 });
+  expect(seats(f).filter((s) => s.book_id === other && !s.removed_at)).toEqual(
+    [],
+  );
+});
+
+test("GET /api/me/bots: bots with a live seat in my non-archived rooms, grouped, with no url, secret or token; not other people's rooms, DMs or removed seats", async () => {
+  const f = fixture();
+  const b = await install(f); // room
+  await f.ops.install(other, { name: "Slack", bot_id: b.id, token: b.token });
+  const alien = "aaaaaa";
+  const dm = "dm0123456789abcdef0123";
+  f.d1.exec(
+    `INSERT INTO books (id, title, dm) VALUES ('${room}', 'Alpha', NULL), ('${other}', 'Beta', NULL), ('${alien}', 'Alien', NULL), ('${dm}', 'pair', 'x');
+     INSERT INTO members (book_id, email) VALUES ('${room}', '${person}'), ('${other}', '${person}'), ('${dm}', '${person}');`,
+  );
+  // the same bot seated in a room I am not in, and in a DM: neither is listed
+  await f.ops.install(alien, { name: "Slack", bot_id: b.id, token: b.token });
+  await botOpsFor(f).install(dm, { name: "x", bot_id: b.id, token: b.token });
+  const res = await f.ops.mine();
+  expect(res.bots).toHaveLength(1);
+  expect(res.bots[0]).toMatchObject({ id: b.id, avatar_url: null });
+  expect(res.bots[0]!.rooms).toEqual([
+    { room, title: "Alpha", status: "active" },
+    { room: other, title: "Beta", status: "active" },
+  ]);
+  const text = JSON.stringify(res);
+  for (const leak of [
+    "hooks.example.com",
+    b.token!,
+    b.signing_secret!,
+    "hash",
+    "sig_",
+  ])
+    expect(text).not.toContain(leak);
+  // archived by me: gone from the list; removed seat: gone too
+  f.d1.exec(`UPDATE members SET archived_at = 1 WHERE book_id = '${other}'`);
+  expect((await f.ops.mine()).bots[0]!.rooms.map((r) => r.room)).toEqual([
+    room,
+  ]);
+  await f.ops.uninstall(room, b.id);
+  expect((await f.ops.mine()).bots).toEqual([]);
+});
+
+test("GET /api/me/bots over the route", async () => {
+  const f = fixture();
+  const app = new Hono();
+  app.use("*", async (c, next) => {
+    c.set("svc" as never, { bots: f.ops } as never);
+    await next();
+  });
+  app.route("/", meApi as never);
+  const res = await app.fetch(new Request("https://chat.test/api/me/bots"));
+  expect(res.status).toBe(200);
+  expect(res.headers.get("cache-control")).toBe("private, no-store");
+  expect(await res.json()).toEqual({ bots: [] });
+});
+
+test("with 2 or more seats, rotations and the picture need the creator or the token (403); with one seat any member may", async () => {
+  const f = fixture();
+  const b = await install(f); // created by `person`
+  const stranger = botOps(f.env as never, "other@example.test");
+  // one seat: any member
+  expect(await stranger.rotateSecret(room, b.id)).toMatchObject({
+    signing_secret: expect.any(String),
+  });
+  await f.ops.install(other, { name: "Slack", bot_id: b.id, token: b.token });
+  for (const call of [
+    () => stranger.rotateToken(room, b.id),
+    () => stranger.rotateSecret(room, b.id),
+    () => stranger.setAvatar(room, b.id, null),
+    () => stranger.rotateToken(room, b.id, "wrong"),
+  ])
+    expect(await call()).toMatchObject({
+      status: 403,
+      error: expect.stringContaining("more than one room"),
+    });
+  // the creator (any case) and someone with the token may
+  expect(await f.ops.rotateSecret(room, b.id)).toMatchObject({
+    signing_secret: expect.any(String),
+  });
+  expect(
+    await botOps(f.env as never, "MEMBER@example.test").setAvatar(
+      room,
+      b.id,
+      null,
+    ),
+  ).toMatchObject({ id: b.id });
+  const rotated = await stranger.rotateToken(room, b.id, b.token);
+  expect(rotated).toMatchObject({ token: expect.any(String) });
+  // back to one seat: any member again
+  await f.ops.uninstall(other, b.id);
+  expect(await stranger.rotateSecret(room, b.id)).toMatchObject({
+    signing_secret: expect.any(String),
+  });
 });

@@ -12,11 +12,13 @@
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import { copyChatText } from "../chat/clipboard";
-  import { avatarProblem } from "./api";
+  import { avatarProblem, HooksFailure } from "./api";
   import {
     botUrlProblem,
     createBotsApi,
+    listMyBots,
     type Bot,
+    type MyBot,
     type InstalledBot,
   } from "./botsApi";
   import BotTag from "./BotTag.svelte";
@@ -32,10 +34,13 @@
     roomId,
     t,
     api = createBotsApi(roomId),
+    myBots = listMyBots,
   }: {
     roomId: string;
     t: (text: string, vars?: Record<string, string | number>) => string;
     api?: ReturnType<typeof createBotsApi>;
+    /** The bots you have a seat in, in any room of yours (GET /api/me/bots); injectable for tests. */
+    myBots?: () => Promise<MyBot[]>;
   } = $props();
 
   let bots = $state<Bot[] | null>(null);
@@ -55,6 +60,17 @@
   /** Who the next chosen file is for: a bot's id, or "" for the bot being added (sent after the install). */
   let pickerFor = "";
   let image = $state<File | null>(null);
+  // "Bot existente": one more room for a bot you hold. Proof: a room of yours where it is seated, or its token.
+  let mode = $state<"new" | "existing">("new");
+  let mine = $state<MyBot[] | null>(null);
+  let chosenId = $state("");
+  let byToken = $state(false);
+  let tokenBotId = $state("");
+  let token = $state("");
+  // Not the bots already here: adding them would be a 409.
+  const addable = $derived(
+    (mine ?? []).filter((bot) => !(bots ?? []).some((b) => b.id === bot.id)),
+  );
   let imageFailed = $state(false);
 
   const imageProblem = (file: File) => {
@@ -67,6 +83,13 @@
           ? t("A imagem passa de 256 KB. Escolha uma menor.")
           : "";
   };
+  /** A bot in more than one room: only its creator (or the token) may change its picture (403). */
+  const locked = (e: unknown) =>
+    e instanceof HooksFailure && e.status === 403
+      ? t(
+          "Este bot está em mais de uma sala: só quem o criou pode trocar a imagem.",
+        )
+      : null;
   function pickImage(id: string) {
     pickerFor = id;
     picker?.click();
@@ -94,15 +117,15 @@
     error = "";
     try {
       replace(await api.setAvatar(pickerFor, file));
-    } catch {
-      error = t("Não deu pra enviar a imagem. Tente de novo.");
+    } catch (e) {
+      error = locked(e) ?? t("Não deu pra enviar a imagem. Tente de novo.");
     }
   }
   async function removeImage(bot: Bot) {
     try {
       replace(await api.clearAvatar(bot.id));
-    } catch {
-      error = t("Não deu pra remover a imagem. Tente de novo.");
+    } catch (e) {
+      error = locked(e) ?? t("Não deu pra remover a imagem. Tente de novo.");
     }
   }
 
@@ -123,7 +146,56 @@
     made = null;
     image = null;
     imageFailed = false;
+    mode = "new";
+    chosenId = "";
+    byToken = false;
+    tokenBotId = "";
+    token = "";
     open = true;
+  }
+  async function showExisting() {
+    mode = "existing";
+    formError = "";
+    try {
+      mine = await myBots();
+    } catch {
+      mine = [];
+      formError = t("Não deu pra carregar seus bots.");
+    }
+  }
+  function choose(bot: MyBot) {
+    chosenId = bot.id;
+    name = bot.name;
+    formError = "";
+  }
+  async function installExisting(event: Event) {
+    event.preventDefault();
+    if (busy) return;
+    const picked = addable.find((bot) => bot.id === chosenId);
+    const from = picked?.rooms.find((r) => r.room !== roomId)?.room;
+    if (byToken ? !tokenBotId.trim() || !token.trim() : !from)
+      return void (formError = byToken
+        ? t("Informe o id e o token do bot.")
+        : t("Escolha um bot."));
+    if (!name.trim()) return void (formError = t("Dê um nome ao bot."));
+    busy = true;
+    formError = "";
+    try {
+      const added = await api.installExisting(
+        name.trim(),
+        byToken
+          ? { bot_id: tokenBotId.trim(), token: token.trim() }
+          : { bot_id: chosenId, from_room: from! },
+      );
+      bots = [added, ...(bots ?? [])];
+      open = false;
+    } catch {
+      formError = byToken
+        ? t("Não deu pra adicionar: confira o id e o token.")
+        : t("Não deu pra adicionar o bot. Tente de novo.");
+    } finally {
+      busy = false;
+    }
   }
   async function install(event: Event) {
     event.preventDefault();
@@ -311,69 +383,181 @@
         </div>
       </div>
     {:else}
-      <form class="grid gap-4" onsubmit={install}>
-        <Field id="bot-name" label={t("Nome do bot")}>
-          {#snippet children(props)}
-            <Input
-              {...props}
-              bind:value={name}
-              maxlength={40}
-              autocomplete="off"
-              data-bot-name
-            />
-          {/snippet}
-        </Field>
-        <Field
-          id="bot-url"
-          label={t("URL do bot")}
-          hint={t(
-            "https, porta 443. Recebe os eventos assinados. Use {bot_id} no caminho ou na query para pôr o id do bot na URL (ex.: https://exemplo.com/events/{bot_id}).",
-          )}
-          error={formError}
+      <div class="flex gap-2" data-bot-mode>
+        <Button
+          type="button"
+          size="sm"
+          variant={mode === "new" ? "default" : "outline"}
+          data-bot-mode-new
+          onclick={() => (mode = "new")}>{t("Bot novo")}</Button
         >
-          {#snippet children(props)}
-            <Input
-              {...props}
-              bind:value={url}
-              type="url"
-              placeholder="https://exemplo.com/deco"
-              autocomplete="off"
-              data-bot-url
-            />
-          {/snippet}
-        </Field>
-        <div class="flex items-center gap-3">
-          <div class="grid min-w-0 flex-1 gap-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-bot-pick
-                onclick={() => pickImage("")}
-                ><Icon icon="image-01" size={16} />{t(
-                  image ? "Trocar imagem" : "Escolher imagem",
+        <Button
+          type="button"
+          size="sm"
+          variant={mode === "existing" ? "default" : "outline"}
+          data-bot-mode-existing
+          onclick={() => void showExisting()}
+          >{t("Adicionar bot existente")}</Button
+        >
+      </div>
+      {#if mode === "existing"}
+        <form class="grid gap-4" onsubmit={installExisting}>
+          {#if mine === null}
+            <div class="flex justify-center p-2"><Spinner size="xs" /></div>
+          {:else}
+            {#if !byToken}
+              {#if addable.length === 0}
+                <p data-bot-none class="m-0 text-sm text-muted-foreground">
+                  {t(
+                    "Você não tem outros bots nas suas salas. Use o token se o bot é de uma sala onde você não está.",
+                  )}
+                </p>
+              {/if}
+              {#each addable as bot (bot.id)}
+                <button
+                  type="button"
+                  data-bot-choice={bot.id}
+                  aria-pressed={chosenId === bot.id}
+                  class="flex cursor-pointer flex-col items-start rounded-lg border border-border bg-transparent px-3 py-2 text-left text-sm aria-pressed:border-primary"
+                  onclick={() => choose(bot)}
+                >
+                  <span class="font-medium">{bot.name}</span>
+                  <span class="text-xs text-muted-foreground"
+                    >{bot.rooms.map((r) => r.title).join(", ")}</span
+                  >
+                </button>
+              {/each}
+            {:else}
+              <Field id="bot-existing-id" label={t("Id do bot")}>
+                {#snippet children(props)}
+                  <Input
+                    {...props}
+                    bind:value={tokenBotId}
+                    autocomplete="off"
+                    data-bot-token-id
+                  />
+                {/snippet}
+              </Field>
+              <Field id="bot-existing-token" label={t("Token do bot")}>
+                {#snippet children(props)}
+                  <Input
+                    {...props}
+                    bind:value={token}
+                    type="password"
+                    autocomplete="off"
+                    data-bot-token
+                  />
+                {/snippet}
+              </Field>
+            {/if}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="justify-self-start"
+              data-bot-token-toggle
+              onclick={() => {
+                byToken = !byToken;
+                formError = "";
+              }}>{byToken ? t("Escolher da lista") : t("Tenho o token")}</Button
+            >
+            <Field
+              id="bot-existing-name"
+              label={t("Nome do bot")}
+              error={formError}
+            >
+              {#snippet children(props)}
+                <Input
+                  {...props}
+                  bind:value={name}
+                  maxlength={40}
+                  autocomplete="off"
+                  data-bot-name
+                />
+              {/snippet}
+            </Field>
+            <Alert data-bot-privacy>
+              <Icon icon="alert-circle" />
+              <AlertDescription
+                >{t(
+                  "Quem controla este bot passa a receber as mensagens públicas desta sala em que ele for mencionado.",
+                )}</AlertDescription
+              >
+            </Alert>
+            <div class="flex justify-end">
+              <Button type="submit" disabled={busy} data-bot-submit
+                >{#if busy}<Spinner size="xs" />{/if}{t(
+                  "Adicionar bot",
                 )}</Button
               >
-              {#if image}<span
-                  data-bot-picked
-                  class="min-w-0 truncate text-xs text-muted-foreground"
-                  >{image.name}</span
-                >{/if}
             </div>
-            <p class="m-0 text-xs text-muted-foreground">
-              {t(
-                "PNG, JPEG ou WebP, até 256 KB. Opcional: sem imagem usa o ícone padrão.",
-              )}
-            </p>
-          </div>
-        </div>
-        <div class="flex justify-end">
-          <Button type="submit" disabled={busy} data-bot-submit
-            >{#if busy}<Spinner size="xs" />{/if}{t("Adicionar bot")}</Button
+          {/if}
+        </form>
+      {:else}
+        <form class="grid gap-4" onsubmit={install}>
+          <Field id="bot-name" label={t("Nome do bot")}>
+            {#snippet children(props)}
+              <Input
+                {...props}
+                bind:value={name}
+                maxlength={40}
+                autocomplete="off"
+                data-bot-name
+              />
+            {/snippet}
+          </Field>
+          <Field
+            id="bot-url"
+            label={t("URL do bot")}
+            hint={t(
+              "https, porta 443. Recebe os eventos assinados. Use {bot_id} no caminho ou na query para pôr o id do bot na URL (ex.: https://exemplo.com/events/{bot_id}).",
+            )}
+            error={formError}
           >
-        </div>
-      </form>
+            {#snippet children(props)}
+              <Input
+                {...props}
+                bind:value={url}
+                type="url"
+                placeholder="https://exemplo.com/deco"
+                autocomplete="off"
+                data-bot-url
+              />
+            {/snippet}
+          </Field>
+          <div class="flex items-center gap-3">
+            <div class="grid min-w-0 flex-1 gap-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-bot-pick
+                  onclick={() => pickImage("")}
+                  ><Icon icon="image-01" size={16} />{t(
+                    image ? "Trocar imagem" : "Escolher imagem",
+                  )}</Button
+                >
+                {#if image}<span
+                    data-bot-picked
+                    class="min-w-0 truncate text-xs text-muted-foreground"
+                    >{image.name}</span
+                  >{/if}
+              </div>
+              <p class="m-0 text-xs text-muted-foreground">
+                {t(
+                  "PNG, JPEG ou WebP, até 256 KB. Opcional: sem imagem usa o ícone padrão.",
+                )}
+              </p>
+            </div>
+          </div>
+          <div class="flex justify-end">
+            <Button type="submit" disabled={busy} data-bot-submit
+              >{#if busy}<Spinner size="xs" />{/if}{t("Adicionar bot")}</Button
+            >
+          </div>
+        </form>
+      {/if}
     {/if}
   </div>
 </TitledDialog>
@@ -383,7 +567,7 @@
   {busy}
   title={t("Remover bot")}
   description={t(
-    "Remover o bot {name} desta sala? Ele para de receber mensagens daqui e as mensagens antigas ficam na sala.",
+    "Remover o bot {name} desta sala? Ele para de receber mensagens daqui e as mensagens antigas ficam na sala. Se esta for a última sala do bot, o bot é apagado e o token deixa de valer.",
     { name: ask?.name ?? "" },
   )}
   confirmLabel={t("Remover")}

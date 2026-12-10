@@ -1,8 +1,8 @@
 import type { FetchLike } from "../../app/transport";
-import type { Bot } from "./botsApi";
+import type { Bot, MyBot } from "./botsApi";
 
 /** An in-memory server for the bots routes (src/api.ts contract): the stand-in for tests and screens. */
-export function fakeBotsFetch(seed: Bot[] = []): FetchLike {
+export function fakeBotsFetch(seed: Bot[] = [], mine: MyBot[] = []): FetchLike {
   let list = [...seed];
   let n = seed.length;
   let v = 0;
@@ -10,6 +10,7 @@ export function fakeBotsFetch(seed: Bot[] = []): FetchLike {
     Response.json(value, { status });
   return async (input, init) => {
     const path = new URL(String(input), "http://x").pathname;
+    if (path === "/api/me/bots") return json({ bots: mine });
     const id = path.match(/\/bots\/([^/]+?)(?:\/avatar)?$/)?.[1];
     const avatar = path.endsWith("/avatar");
     const method = init?.method ?? "GET";
@@ -18,8 +19,31 @@ export function fakeBotsFetch(seed: Bot[] = []): FetchLike {
       const body = JSON.parse(String(init?.body)) as {
         name: string;
         url: string;
+        bot_id?: string;
+        from_room?: string;
+        token?: string;
       };
       if (!body.name.trim()) return json({ error: "name required" }, 400);
+      if (body.bot_id) {
+        // One more room for a bot that exists: the token "good" or a room where the bot is seated proves it.
+        const known = mine.find((bot) => bot.id === body.bot_id);
+        const proved =
+          body.token === "good" ||
+          (known && known.rooms.some((r) => r.room === body.from_room));
+        if (!proved) return json({ error: "bot not found" }, 404);
+        const added: Bot = {
+          id: body.bot_id,
+          agent_id: `a_${++n}`,
+          name: body.name.trim(),
+          url: "https://bot.example.com/deco",
+          created_by: "me@example.test",
+          created_at: Date.now(),
+          status: "active",
+          avatar_url: null,
+        };
+        list = [added, ...list];
+        return json(added);
+      }
       const made: Bot = {
         id: `bot_${++n}`,
         agent_id: `a_${n}`,

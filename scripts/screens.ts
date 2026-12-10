@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2745,6 +2745,7 @@ try {
   if (flag("webhook-message")) await webhookMessageScreens(browser, shots);
   if (flag("webhook-identity")) await webhookIdentityScreens(browser, shots);
   if (flag("bot-avatar")) await botAvatarScreens(browser, shots);
+  if (flag("bot-existing")) await botExistingScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
@@ -4840,6 +4841,81 @@ async function botAvatarScreens(
         await page.screenshot({ path: join(out, adding) });
         shots.push(adding);
       }
+      await context.close();
+    }
+}
+
+/**
+ * "Adicionar bot existente" (--bot-existing): two rooms on the local Worker, a bot in each. In the second room it
+ * opens People's Bots, "Adicionar bot", "Bot existente" and saves the list of the first room's bot (with the privacy
+ * notice), then "Tenho o token" with a made-up id and token (nothing calls them). In the first room it removes its
+ * only bot and saves the last-room confirm text. 1440 px and 390 px, light and dark. Test data only.
+ */
+async function botExistingScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const call = async (path: string, body: unknown) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`bot-existing ${path}: ${response.status}`);
+    return (await response.json()) as { id: string };
+  };
+  const first = await call("/api/books", { title: "Sala de deploys" });
+  const second = await call("/api/books", { title: "Sala de alertas" });
+  const url = "https://bot.example.com/deco";
+  await call(`/api/books/${first.id}/bots`, { name: "Deploy bot", url });
+  await call(`/api/books/${second.id}/bots`, { name: "Alertas", url });
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const)
+    for (const scheme of ["light", "dark"] as const) {
+      const phone = width < 768;
+      const context = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      const open = async (room: string) => {
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        const pane = page.locator('[data-room-pane-button="people"]:visible');
+        if (await pane.count()) {
+          if ((await pane.getAttribute("aria-pressed")) !== "true")
+            await pane.click();
+        }
+        await page.locator("[data-bots]:visible").waitFor();
+      };
+      const save = async (name: string) => {
+        await page.waitForTimeout(400);
+        const file = `${name}-${scheme}-${width}.png`;
+        await page.screenshot({ path: join(out, file) });
+        shots.push(file);
+      };
+      await open(second.id);
+      await page.locator("[data-bot-add]:visible").click();
+      const dialog = page.locator("[data-bot-dialog]");
+      await dialog.waitFor();
+      await dialog.locator("[data-bot-mode-existing]").click();
+      await dialog.locator("[data-bot-choice]").first().click();
+      await dialog.locator("[data-bot-privacy]").scrollIntoViewIfNeeded();
+      await save("bot-existing-select");
+      await dialog.locator("[data-bot-token-toggle]").click();
+      await dialog.locator("[data-bot-token-id]").fill("bot_demo123");
+      await dialog.locator("[data-bot-token]").fill("tok-de-exemplo-0000");
+      await dialog.locator("[data-bot-name]").fill("Deploy bot");
+      await dialog.locator("[data-bot-privacy]").scrollIntoViewIfNeeded();
+      await save("bot-existing-token");
+      await page.keyboard.press("Escape");
+      await open(first.id);
+      await page.locator("[data-bot-remove]:visible").first().click();
+      await page.locator('[role="alertdialog"], [role="dialog"]').last().waitFor();
+      await save("bot-last-room-confirm");
       await context.close();
     }
 }
