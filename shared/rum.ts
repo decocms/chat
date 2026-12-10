@@ -109,11 +109,28 @@ export const RUM_REPORT_NAVS = 30;
 /** The rollup metric of a navigation: "nav:room:cache". */
 export const navMetric = (kind: RumNavKind, src: RumNavSource) =>
   `nav:${kind}:${src}`;
+/** Typing: a keystroke's latency (input event → the next frame on screen), ms. */
+export const TYPE_LAT_BOUNDS = [
+  8, 16, 24, 33, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 2000, 5000,
+];
+/** Typing: a frame's duration while the composer is being typed in, ms. Over JANK_MS is a janky frame. */
+export const FRAME_BOUNDS = [
+  8, 12, 17, 20, 25, 33, 42, 50, 67, 83, 100, 150, 200, 300, 500,
+];
+export const JANK_MS = 50;
+/** The messages drawn at a switch's paint. */
+export const ROWS_BOUNDS = [
+  5, 10, 20, 30, 40, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 2000,
+];
 /** The histogram bounds of a rollup metric (or its family: "nav", "unclean"); null for a counter. */
 export function boundsOf(metric: string): readonly number[] | null {
   if (metric in RUM_VALUES) return RUM_VALUES[metric as RumValue];
-  if (metric === "nav" || metric.startsWith("nav:") || metric === "idb_read")
+  const family = metric.split(":")[0];
+  if (family === "nav" || family === "render" || metric === "idb_read")
     return NAV_BOUNDS;
+  if (metric === "type_lat") return TYPE_LAT_BOUNDS;
+  if (metric === "type_jank") return FRAME_BOUNDS;
+  if (family === "nav_rows") return ROWS_BOUNDS;
   if (metric === "unclean" || metric.startsWith("unclean:"))
     return RUM_VALUES.heap_max;
   return null;
@@ -151,6 +168,15 @@ export const RumUnclean = z.object({
 });
 export type RumUnclean = z.infer<typeof RumUnclean>;
 
+/** A histogram made in the page: the count of each bucket (RUM_BUCKETS) and the sum of the values. */
+const Hist = z.object({
+  b: z
+    .array(z.int().check(z.minimum(0), z.maximum(1_000_000)))
+    .check(z.maxLength(16)),
+  sum: value(86_400_000),
+});
+export type RumHist = z.infer<typeof Hist>;
+
 /** POST /api/metrics/rum (also the body of the page's beacon). Each value goes once per page session; the counters
  *  (errors, long tasks) are what is new since the page's last report. */
 export const RumReportBody = z.object({
@@ -182,6 +208,11 @@ export const RumReportBody = z.object({
           ms: value(NAV_MAX_MS),
           /** The IndexedDB read of the room for this view, ms (a room not in memory). */
           idb: z.optional(value(NAV_MAX_MS)),
+          /** Render: the view had its messages (from IndexedDB, memory or the server) → their paint, ms. The rest of
+           *  `ms` is the wait for the data. */
+          render: z.optional(value(NAV_MAX_MS)),
+          /** Messages drawn at the paint. */
+          rows: z.optional(z.int().check(z.minimum(0), z.maximum(100_000))),
         }),
       )
       .check(z.maxLength(RUM_REPORT_NAVS)),
@@ -192,6 +223,14 @@ export const RumReportBody = z.object({
     z
       .array(z.object({ kind: z.enum(["room", "dm"]), fresh: z.boolean() }))
       .check(z.maxLength(RUM_REPORT_NAVS)),
+  ),
+  /** Typing in the composer since the last report, as histograms (bucket counts by TYPE_LAT_BOUNDS and
+   *  FRAME_BOUNDS, and the sum in ms). Never any text. */
+  typing: z.optional(
+    z.object({
+      lat: z.optional(Hist),
+      frame: z.optional(Hist),
+    }),
   ),
   /** Since the last report: switches started (measured or not) and input events (pointerdown, keydown). */
   counts: z.optional(

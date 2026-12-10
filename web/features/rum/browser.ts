@@ -2,6 +2,7 @@ import { client } from "../../lib/client/api";
 import { clientClock } from "../../lib/client/clock";
 import { deviceClass, routeKind, type RumValue } from "../../../shared/rum";
 import { coverage, createNavTracker, type NavTracker } from "./nav";
+import { createTypingMeter } from "./typing";
 import { createRum, stackFrame, BEAT_MS, type Rum } from "./collector";
 /**
  * The page's side of browser RUM (collector.ts has the rules): window errors and unhandled rejections, the heartbeat
@@ -47,11 +48,17 @@ export function roomsCovered(
 export function chatRendered(
   roomId: string,
   thread: string,
-  hasRows: boolean,
+  rows: number,
   live: boolean,
 ) {
   try {
-    tracker?.rendered(roomId, thread, hasRows, live);
+    tracker?.rendered(roomId, thread, rows, live);
+  } catch {}
+}
+/** The message list of `roomId` and `thread` is about to draw (Chat.svelte, a pre-effect: before its DOM changes). */
+export function chatData(roomId: string, thread: string, hasRows: boolean) {
+  try {
+    tracker?.data(roomId, thread, hasRows);
   } catch {}
 }
 /** The chat of `roomId` and `thread` left the screen (Chat.svelte destroyed). */
@@ -186,11 +193,31 @@ function install(win: Window & typeof globalThis): Rum {
     // rAF runs before the paint; the task after it runs once the frame is on screen.
     afterPaint: (fn) => win.requestAnimationFrame(() => win.setTimeout(fn, 0)),
     started: () => r.navStarted(),
-    measured: (kind, src, ms, idbMs) => r.navMeasured(kind, src, ms, idbMs),
+    measured: (kind, src, ms, more) => r.navMeasured(kind, src, ms, more),
     synced: (kind, fresh) => r.synced(kind, fresh),
   });
   const nav = tracker;
   const opts = { capture: true, passive: true } as const;
+  // Typing in a composer (ChatField's field carries data-rum-composer): latency and frames, never the text.
+  const typing = createTypingMeter({
+    now: () => win.performance.now(),
+    frame: (fn) => win.requestAnimationFrame(fn),
+    afterPaint: (fn) => win.requestAnimationFrame(() => win.setTimeout(fn, 0)),
+    visible: () => doc.visibilityState === "visible",
+    keystroke: (ms) => r.keystroke(ms),
+    frameTook: (ms) => r.frame(ms),
+  });
+  win.addEventListener(
+    "input",
+    (event) => {
+      try {
+        const target = event.target as HTMLElement | null;
+        if (target?.dataset?.rumComposer !== undefined)
+          typing.input(event.timeStamp);
+      } catch {}
+    },
+    opts,
+  );
   // The press, not the click: the click comes when the finger lifts, 50–150 ms later.
   win.addEventListener(
     "pointerdown",

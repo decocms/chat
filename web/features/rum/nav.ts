@@ -27,7 +27,7 @@ export type NavEnvironment = {
     kind: RumNavKind,
     src: RumNavSource,
     ms: number,
-    idbMs: number | undefined,
+    more: { idb?: number; render?: number; rows?: number },
   ): void;
   synced(kind: "room" | "dm", fresh: boolean): void;
 };
@@ -39,6 +39,8 @@ type Pending = {
   start: number;
   /** The list had messages at the switch. */
   cached: boolean;
+  /** When the view had its messages (before its DOM was made): the rest until the paint is render. */
+  dataAt?: number;
   painting: boolean;
 };
 /** Rooms kept (ids and flags only, no room data). */
@@ -52,6 +54,8 @@ export function createNavTracker(env: NavEnvironment) {
   let gone: { key: string; reopened: boolean } | undefined;
   let pending: Pending | undefined;
   let lastIntent = -Infinity;
+  /** The last view that got its messages, and when (data() runs before rendered() for the same update). */
+  let lastData: { key: string; at: number } | undefined;
   const opens = new Map<string, Open>();
   /** At the render that has the messages: where they came from. */
   function sourceOf(p: Pending): RumNavSource {
@@ -78,8 +82,22 @@ export function createNavTracker(env: NavEnvironment) {
       if (pending && !pending.painting) pending = undefined;
     },
     /** The message list of `roomId` and `thread` rendered (after each change of its rows). */
-    /** `live`: the room is the server's (not the copy from IndexedDB). */
-    rendered(roomId: string, thread: string, hasRows: boolean, live: boolean) {
+    /** The view of `roomId` and `thread` is about to draw: `hasRows`, it has messages (a Svelte pre-effect, before
+     *  the DOM changes). The first time with messages marks when its data was there. */
+    data(roomId: string, thread: string, hasRows: boolean) {
+      const key = keyOf(roomId, thread);
+      if (!hasRows) {
+        if (lastData?.key === key) lastData = undefined;
+        return;
+      }
+      if (lastData?.key === key) return;
+      lastData = { key, at: env.now() };
+      if (pending?.key === key && pending.dataAt === undefined)
+        pending.dataAt = lastData.at;
+    },
+    /** `rows`: the messages drawn; `live`: the room is the server's (not the copy from IndexedDB). */
+    rendered(roomId: string, thread: string, rows: number, live: boolean) {
+      const hasRows = rows > 0;
       const key = keyOf(roomId, thread);
       if (shown === undefined) {
         shown = key;
@@ -94,13 +112,18 @@ export function createNavTracker(env: NavEnvironment) {
         if (again) return;
         const now = env.now();
         env.started();
+        const start = now - lastIntent <= NAV_INTENT_MS ? lastIntent : now;
         pending = {
           key,
           roomId,
           kind: before === roomId ? "thread" : isDmId(roomId) ? "dm" : "room",
-          start: now - lastIntent <= NAV_INTENT_MS ? lastIntent : now,
+          start,
           cached: hasRows,
           painting: false,
+          // The data came in the same update (before this render): not before the switch's start.
+          ...(hasRows && lastData?.key === key
+            ? { dataAt: Math.max(lastData.at, start) }
+            : {}),
         };
         // One input starts one switch.
         lastIntent = -Infinity;
@@ -115,11 +138,17 @@ export function createNavTracker(env: NavEnvironment) {
       }
       p.painting = true;
       const src = sourceOf(p),
-        idbMs = p.kind === "thread" ? undefined : opens.get(p.roomId)?.idbMs;
+        idb = p.kind === "thread" ? undefined : opens.get(p.roomId)?.idbMs,
+        dataAt = p.dataAt ?? env.now();
       env.afterPaint(() => {
         if (pending !== p) return;
         pending = undefined;
-        env.measured(p.kind, src, env.now() - p.start, idbMs);
+        const at = env.now();
+        env.measured(p.kind, src, at - p.start, {
+          ...(idb !== undefined ? { idb } : {}),
+          render: at - Math.max(dataAt, p.start),
+          rows,
+        });
       });
     },
     /** The chat of `roomId` and `thread` left the screen: the next chat, even the same room, is a switch. Only when

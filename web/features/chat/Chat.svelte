@@ -2,7 +2,7 @@
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { CALL_THREAD } from "../../../shared/call";
   import { onMount } from "svelte";
-  import { chatGone, chatRendered, markBoot } from "../rum/browser";
+  import { chatData, chatGone, chatRendered, markBoot } from "../rum/browser";
   import { SvelteSet } from "svelte/reactivity";
   import {
     createArrivals,
@@ -110,9 +110,12 @@
   // Browser RUM: the first messages drawn of the room the page opened on (only the first call counts), and the
   // switches of room and thread until their messages are drawn.
   // The room's own messages, not your unsent ones: an empty thread with a draft is not painted.
+  $effect.pre(() => {
+    if (rum) chatData(room.id, thread, list.length > 0);
+  });
   $effect(() => {
     if (rows.length) markBoot("room");
-    if (rum) chatRendered(room.id, thread, list.length > 0, live);
+    if (rum) chatRendered(room.id, thread, list.length ? rows.length : 0, live);
   });
   onMount(() => () => {
     if (rum) chatGone(room.id, thread);

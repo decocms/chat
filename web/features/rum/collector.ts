@@ -18,6 +18,11 @@ import {
   type RumNavSource,
   NAV_MAX_MS,
   RUM_REPORT_NAVS,
+  RUM_BUCKETS,
+  TYPE_LAT_BOUNDS,
+  FRAME_BOUNDS,
+  bucketOf,
+  type RumHist,
 } from "../../../shared/rum";
 /**
  * Browser RUM, the part without the DOM (browser.ts wires it to the page). shared/rum.ts has the wire format.
@@ -71,8 +76,12 @@ export type Rum = {
     kind: RumNavKind,
     src: RumNavSource,
     ms: number,
-    idbMs?: number,
+    more?: { idb?: number; render?: number; rows?: number },
   ): void;
+  /** Typing in the composer: a keystroke took `ms` to be on screen. */
+  keystroke(ms: number): void;
+  /** Typing in the composer: a frame took `ms`. */
+  frame(ms: number): void;
   /** A room drawn from the local replica got the server's first answer; `fresh`: no new message in it. */
   synced(kind: "room" | "dm", fresh: boolean): void;
   /** An input event (pointerdown, keydown): only counted. */
@@ -124,6 +133,36 @@ export function createRum(env: RumEnvironment): Rum {
   const unclean: RumUnclean[] = [];
   let navs: NonNullable<RumReportBody["navs"]> = [];
   let syncs: NonNullable<RumReportBody["syncs"]> = [];
+  // Typing histograms (bucket counts and sum), what is not sent yet.
+  const emptyHist = () => ({
+    b: new Array<number>(RUM_BUCKETS).fill(0),
+    sum: 0,
+  });
+  const typing = { lat: emptyHist(), frame: emptyHist() };
+  const histOut = (h: { b: number[]; sum: number }): RumHist | undefined =>
+    h.b.some((c) => c > 0)
+      ? { b: [...h.b], sum: Math.min(86_400_000, Math.round(h.sum)) }
+      : undefined;
+  const histMove = (
+    h: { b: number[]; sum: number },
+    d: RumHist | undefined,
+    sign: 1 | -1,
+  ) => {
+    if (!d) return;
+    d.b.forEach((c, i) => {
+      h.b[i] = Math.max(0, (h.b[i] ?? 0) + sign * c);
+    });
+    h.sum = Math.max(0, h.sum + sign * d.sum);
+  };
+  const histAdd = (
+    h: { b: number[]; sum: number },
+    bounds: readonly number[],
+    v: number,
+  ) => {
+    const i = bucketOf(bounds, v);
+    h.b[i] = Math.min(1_000_000, h.b[i]! + 1);
+    h.sum += v;
+  };
   let counts = { navs: 0, inputs: 0 };
 
   function read(): Record<string, Marker> {
@@ -204,6 +243,18 @@ export function createRum(env: RumEnvironment): Rum {
       ...(dead.length ? { unclean: dead } : {}),
       ...(navs.length ? { navs: navs.slice(0, RUM_REPORT_NAVS) } : {}),
       ...(syncs.length ? { syncs: syncs.slice(0, RUM_REPORT_NAVS) } : {}),
+      ...(() => {
+        const lat = histOut(typing.lat),
+          frame = histOut(typing.frame);
+        return lat || frame
+          ? {
+              typing: {
+                ...(lat ? { lat } : {}),
+                ...(frame ? { frame } : {}),
+              },
+            }
+          : {};
+      })(),
       ...(counts.navs || counts.inputs
         ? {
             counts: {
@@ -221,8 +272,8 @@ export function createRum(env: RumEnvironment): Rum {
       b.navs ||
       b.syncs
       ? b
-      : // Counters alone wait for something else to go (a hide sends them).
-        b.counts && hidden
+      : // Counters and typing alone wait for something else to go (a hide sends them).
+        (b.counts || b.typing) && hidden
         ? b
         : null;
   }
@@ -245,6 +296,8 @@ export function createRum(env: RumEnvironment): Rum {
     unclean.splice(0, b.unclean?.length ?? 0);
     navs.splice(0, b.navs?.length ?? 0);
     syncs.splice(0, b.syncs?.length ?? 0);
+    histMove(typing.lat, b.typing?.lat, -1);
+    histMove(typing.frame, b.typing?.frame, -1);
     counts = {
       navs: Math.max(0, counts.navs - (b.counts?.navs ?? 0)),
       inputs: Math.max(0, counts.inputs - (b.counts?.inputs ?? 0)),
@@ -267,6 +320,8 @@ export function createRum(env: RumEnvironment): Rum {
     unclean.splice(RUM_REPORT_UNCLEAN);
     navs = [...(b.navs ?? []), ...navs].slice(0, RUM_REPORT_NAVS);
     syncs = [...(b.syncs ?? []), ...syncs].slice(0, RUM_REPORT_NAVS);
+    histMove(typing.lat, b.typing?.lat, 1);
+    histMove(typing.frame, b.typing?.frame, 1);
     counts = {
       navs: counts.navs + (b.counts?.navs ?? 0),
       inputs: counts.inputs + (b.counts?.inputs ?? 0),
@@ -306,22 +361,32 @@ export function createRum(env: RumEnvironment): Rum {
     navStarted() {
       counts.navs = Math.min(100_000, counts.navs + 1);
     },
-    navMeasured(kind, src, ms, idbMs) {
+    navMeasured(kind, src, ms, more = {}) {
       if (!Number.isFinite(ms) || ms < 0 || ms > NAV_MAX_MS) return;
       if (navs.length >= RUM_REPORT_NAVS) return;
-      const idb =
-        idbMs !== undefined &&
-        Number.isFinite(idbMs) &&
-        idbMs >= 0 &&
-        idbMs <= NAV_MAX_MS
-          ? { idb: Math.round(idbMs) }
-          : {};
-      navs.push({ kind, src, ms: Math.round(ms), ...idb });
+      const ok = (v: number | undefined, max: number) =>
+        v !== undefined && Number.isFinite(v) && v >= 0 && v <= max;
+      navs.push({
+        kind,
+        src,
+        ms: Math.round(ms),
+        ...(ok(more.idb, NAV_MAX_MS) ? { idb: Math.round(more.idb!) } : {}),
+        ...(ok(more.render, ms) ? { render: Math.round(more.render!) } : {}),
+        ...(ok(more.rows, 100_000) ? { rows: Math.round(more.rows!) } : {}),
+      });
       // A full batch goes soon; else it rides the next report.
       if (navs.length >= RUM_REPORT_NAVS) soon(SOON_MS);
     },
     synced(kind, fresh) {
       if (syncs.length < RUM_REPORT_NAVS) syncs.push({ kind, fresh });
+    },
+    keystroke(ms) {
+      if (Number.isFinite(ms) && ms >= 0 && ms <= 60_000)
+        histAdd(typing.lat, TYPE_LAT_BOUNDS, ms);
+    },
+    frame(ms) {
+      if (Number.isFinite(ms) && ms > 0 && ms <= 60_000)
+        histAdd(typing.frame, FRAME_BOUNDS, ms);
     },
     input() {
       counts.inputs = Math.min(1_000_000, counts.inputs + 1);

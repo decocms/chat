@@ -28,6 +28,7 @@ import {
 } from "../web/features/rum/collector";
 import { pruneRum, recordRum, rumLine, RUM_SCHEMA } from "../src/rum";
 import { coverage, createNavTracker } from "../web/features/rum/nav";
+import { BURST_MS, createTypingMeter } from "../web/features/rum/typing";
 
 test("error messages lose emails, urls, ids, long quoted text and long numbers", () => {
   expect(
@@ -430,60 +431,74 @@ const DM = "dm0123456789abcdef0123";
 test("navigation: from the input to the paint of the new room's messages, by kind and source", () => {
   const x = tracker();
   // The page's first chat is boot_room's, not a switch.
-  x.t.rendered("r1", "main", true, true);
+  x.t.rendered("r1", "main", 20, true);
   expect(x.started()).toBe(0);
   // A click, then the room opens from IndexedDB (read 12 ms, drawn), its list renders empty, then with messages.
   x.t.intent(2000);
   x.at(2010);
   x.t.opened("r2", false);
-  x.t.rendered("r2", "main", false, true);
+  x.t.rendered("r2", "main", 0, true);
   x.t.read("r2", 12, true);
+  // Its messages are there at 2030 (the pre-effect), drawn at 2040, on screen at 2060: render 30 ms.
+  x.at(2030);
+  x.t.data("r2", "main", true);
   x.at(2040);
-  x.t.rendered("r2", "main", true, true);
+  x.t.rendered("r2", "main", 20, true);
   x.at(2060);
   x.paint();
-  expect(x.measured).toEqual([["room", "idb_full", 60, 12]]);
+  expect(x.measured).toEqual([
+    ["room", "idb_full", 60, { idb: 12, render: 30, rows: 20 }],
+  ]);
   // The server's first answer adds nothing: the replica was fresh.
   x.t.answered("r2", 0);
   expect(x.synced).toEqual([["room", true]]);
   // A thread of the open room that is not saved whole: it waits for the server.
   x.t.intent(3000);
   x.at(3005);
-  x.t.rendered("r2", "t7", false, true);
+  x.t.rendered("r2", "t7", 0, true);
+  x.at(3290);
+  x.t.data("r2", "t7", true);
   x.at(3300);
-  x.t.rendered("r2", "t7", true, true);
+  x.t.rendered("r2", "t7", 20, true);
   x.at(3320);
   x.paint();
   expect(x.measured[1]).toEqual([
     "thread",
     "idb_partial_plus_network",
     320,
-    undefined,
+    { render: 30, rows: 20 },
   ]);
   // A DM with nothing local: no input in NAV_INTENT_MS, so it starts at the switch.
   x.at(20_000);
   x.t.opened(DM, false);
-  x.t.rendered(DM, "main", false, true);
+  x.t.rendered(DM, "main", 0, true);
   x.t.answered(DM, null);
+  x.at(20_380);
+  x.t.data(DM, "main", true);
   x.at(20_400);
-  x.t.rendered(DM, "main", true, true);
+  x.t.rendered(DM, "main", 5, true);
   x.at(20_410);
   x.paint();
-  expect(x.measured[2]).toEqual(["dm", "network_only", 410, undefined]);
+  expect(x.measured[2]).toEqual([
+    "dm",
+    "network_only",
+    410,
+    { render: 30, rows: 5 },
+  ]);
   expect(x.synced).toHaveLength(1);
   expect(x.started()).toBe(3);
 });
 
 test("navigation: another switch or a hidden page before the paint drops it; a re-mount is no switch", () => {
   const x = tracker();
-  x.t.rendered("r1", "main", true, true);
-  x.t.rendered("r2", "main", true, true);
+  x.t.rendered("r1", "main", 20, true);
+  x.t.rendered("r2", "main", 20, true);
   // Before r2 paints, r3 starts: r2 is no measure.
-  x.t.rendered("r3", "main", true, true);
+  x.t.rendered("r3", "main", 20, true);
   x.paint();
   expect(x.measured).toHaveLength(1);
   expect(x.measured[0]![0]).toBe("room");
-  x.t.rendered("r4", "main", true, true);
+  x.t.rendered("r4", "main", 20, true);
   x.t.hidden();
   x.paint();
   expect(x.measured).toHaveLength(1);
@@ -491,14 +506,14 @@ test("navigation: another switch or a hidden page before the paint drops it; a r
   // older chat changes nothing.
   x.t.gone("r4", "main");
   x.t.gone("r1", "main");
-  x.t.rendered("r4", "main", true, true);
+  x.t.rendered("r4", "main", 20, true);
   x.paint();
   expect(x.measured).toHaveLength(1);
   expect(x.started()).toBe(3);
   // Home, then the same room again: the session opens it again, so it is a switch.
   x.t.gone("r4", "main");
   x.t.opened("r4", false);
-  x.t.rendered("r4", "main", true, true);
+  x.t.rendered("r4", "main", 20, true);
   x.paint();
   expect(x.measured).toHaveLength(2);
 });
@@ -507,45 +522,117 @@ test("navigation: from Home the first chat is a switch; one input starts one swi
   const x = tracker(false);
   x.t.intent(900);
   x.at(1000);
-  x.t.rendered("r1", "main", true, true);
+  x.t.rendered("r1", "main", 20, true);
   x.at(1100);
   x.paint();
-  expect(x.measured).toEqual([["room", "idb_full", 200, undefined]]);
+  expect(x.measured).toEqual([
+    ["room", "idb_full", 200, { render: 100, rows: 20 }],
+  ]);
   // A second switch with no new input starts at the switch, not at the old click.
   x.at(1500);
-  x.t.rendered("r1", "t2", true, true);
+  x.t.rendered("r1", "t2", 20, true);
   x.at(1520);
   x.paint();
-  expect(x.measured[1]).toEqual(["thread", "idb_full", 20, undefined]);
+  expect(x.measured[1]).toEqual([
+    "thread",
+    "idb_full",
+    20,
+    { render: 20, rows: 20 },
+  ]);
   // An empty DM after the server's answer: nothing to paint, no 30 s switch when the first message comes.
   x.t.opened(DM, false);
-  x.t.rendered(DM, "main", false, false);
+  x.t.rendered(DM, "main", 0, false);
   x.t.answered(DM, null);
-  x.t.rendered(DM, "main", false, true);
+  x.t.rendered(DM, "main", 0, true);
   x.at(9000);
-  x.t.rendered(DM, "main", true, true);
+  x.t.rendered(DM, "main", 20, true);
   x.paint();
   expect(x.measured).toHaveLength(2);
   // A new thread the person types in before it has messages.
-  x.t.rendered(DM, "t9", false, true);
+  x.t.rendered(DM, "t9", 0, true);
   x.t.typing();
-  x.t.rendered(DM, "t9", true, true);
+  x.t.rendered(DM, "t9", 20, true);
   x.paint();
   expect(x.measured).toHaveLength(2);
 });
 
 test("navigation: the source is taken when the messages render, not after the paint", () => {
   const x = tracker();
-  x.t.rendered("r1", "main", true, true);
+  x.t.rendered("r1", "main", 20, true);
   x.t.opened("r2", false);
   x.t.read("r2", 5, true);
-  x.t.rendered("r2", "main", false, false);
-  x.t.rendered("r2", "main", true, false);
+  x.t.rendered("r2", "main", 0, false);
+  x.t.rendered("r2", "main", 20, false);
   // The server answers between the render and the paint.
   x.t.answered("r2", 3);
   x.paint();
   expect(x.measured[0]![1]).toBe("idb_full");
   expect(x.synced).toEqual([["room", false]]);
+});
+
+test("render: data ready (before the DOM changes) → paint, apart from the wait for the data", () => {
+  const x = tracker();
+  x.t.rendered("r1", "main", 20, true);
+  // A click at 1000; the room's messages are in memory, ready at 1100 (the pre-effect runs before the switch's
+  // render), drawn at 1180, on screen at 1200: 200 ms switch, 100 ms render.
+  x.t.intent(1000);
+  x.at(1100);
+  x.t.data("r2", "main", true);
+  x.at(1180);
+  x.t.rendered("r2", "main", 40, true);
+  x.at(1200);
+  x.paint();
+  expect(x.measured).toEqual([
+    ["room", "idb_full", 200, { render: 100, rows: 40 }],
+  ]);
+  // Data marked long before (the view kept it): render starts no earlier than the switch.
+  x.at(5000);
+  x.t.data("r3", "main", true);
+  x.at(9000);
+  x.t.rendered("r3", "main", 10, true);
+  x.at(9050);
+  x.paint();
+  expect(x.measured[1]![3]).toEqual({ render: 50, rows: 10 });
+});
+
+test("typing: keystroke latency one at a time, and frames only while typing and visible", () => {
+  let now = 0,
+    visible = true;
+  const frames: ((at: number) => void)[] = [],
+    paints: (() => void)[] = [],
+    lat: number[] = [],
+    took: number[] = [];
+  const m = createTypingMeter({
+    now: () => now,
+    frame: (fn) => frames.push(fn),
+    afterPaint: (fn) => paints.push(fn),
+    visible: () => visible,
+    keystroke: (ms) => lat.push(ms),
+    frameTook: (ms) => took.push(ms),
+  });
+  const frame = (at: number) => {
+    now = at;
+    frames.splice(0).forEach((fn) => fn(at));
+  };
+  m.input(0);
+  now = 5;
+  // A second keystroke while the first is measured: not measured.
+  m.input(5);
+  frame(16);
+  frame(33);
+  frame(100); // a janky frame (67 ms)
+  now = 120;
+  paints.splice(0).forEach((fn) => fn());
+  expect(lat).toEqual([120]);
+  expect(took).toEqual([17, 67]);
+  // The typing stopped: the loop ends after BURST_MS.
+  frame(5 + BURST_MS + 1);
+  expect(frames).toHaveLength(0);
+  // Hidden: no measure.
+  visible = false;
+  m.input(now);
+  expect(frames).toHaveLength(0);
+  expect(paints).toHaveLength(0);
 });
 
 test("coverage: the share of your rooms and DMs saved in IndexedDB", () => {
@@ -556,6 +643,31 @@ test("coverage: the share of your rooms and DMs saved in IndexedDB", () => {
   expect(coverage([], new Set())).toEqual({ room: undefined, dm: undefined });
 });
 
+test("typing histograms ride the reports with a hide, once", async () => {
+  let now = 0;
+  const p = page({ storage: new Map(), now: () => now });
+  await p.run(START_MS);
+  p.rum.keystroke(12);
+  p.rum.keystroke(40);
+  p.rum.frame(16);
+  p.rum.frame(70);
+  p.rum.frame(-1);
+  // Typing alone waits for a hide.
+  const posted = p.posts.length;
+  await p.rum.flush();
+  expect(p.posts).toHaveLength(posted);
+  p.rum.hide();
+  const lat = new Array(16).fill(0);
+  lat[1] = 1; // 12 ms: ≤ 16
+  lat[4] = 1; // 40 ms: ≤ 50
+  expect(p.beacons[0]!.typing?.lat).toEqual({ b: lat, sum: 52 });
+  expect(p.beacons[0]!.typing?.frame?.sum).toBe(86);
+  expect(p.beacons[0]!.typing?.frame?.b.reduce((t, c) => t + c, 0)).toBe(2);
+  p.rum.show();
+  p.rum.hide();
+  expect(p.beacons).toHaveLength(1);
+});
+
 test("navigations, syncs and counters ride the reports; absurd times are dropped", async () => {
   let now = 0;
   const p = page({ storage: new Map(), now: () => now });
@@ -563,13 +675,19 @@ test("navigations, syncs and counters ride the reports; absurd times are dropped
   p.rum.navStarted();
   p.rum.navStarted();
   p.rum.input();
-  p.rum.navMeasured("room", "idb_full", 42.4, 3.2);
+  p.rum.navMeasured("room", "idb_full", 42.4, {
+    idb: 3.2,
+    render: 10.2,
+    rows: 20,
+  });
   p.rum.navMeasured("room", "network_only", 40_000);
   p.rum.synced("dm", false);
   p.rum.hide();
   expect(p.beacons[0]).toEqual({
     dev: { os: "desktop", br: "chrome", app: "web", vw: "l" },
-    navs: [{ kind: "room", src: "idb_full", ms: 42, idb: 3 }],
+    navs: [
+      { kind: "room", src: "idb_full", ms: 42, idb: 3, render: 10, rows: 20 },
+    ],
     syncs: [{ kind: "dm", fresh: false }],
     counts: { navs: 2, inputs: 1 },
   });
@@ -736,8 +854,15 @@ test("the server rolls navigations up by kind and source, with the IndexedDB rea
       start: true,
       values: { cov_room: 80, cov_dm: 50 },
       navs: [
-        { kind: "room", src: "idb_full", ms: 40, idb: 8 },
-        { kind: "room", src: "idb_full", ms: 90, idb: 20 },
+        { kind: "room", src: "idb_full", ms: 40, idb: 8, render: 20, rows: 30 },
+        {
+          kind: "room",
+          src: "idb_full",
+          ms: 90,
+          idb: 20,
+          render: 60,
+          rows: 45,
+        },
         { kind: "thread", src: "idb_partial_plus_network", ms: 600 },
         { kind: "dm", src: "network_only", ms: 1200 },
       ],
@@ -747,13 +872,20 @@ test("the server rolls navigations up by kind and source, with the IndexedDB rea
         { kind: "dm", fresh: true },
       ],
       counts: { navs: 5, inputs: 70 },
+      typing: {
+        lat: { b: [0, 8, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], sum: 180 },
+        frame: {
+          b: [0, 0, 90, 0, 0, 0, 0, 0, 5, 5, 0, 0, 0, 0, 0, 0],
+          sum: 2_400,
+        },
+      },
     },
     now,
   );
   expect(
     db
       .query(
-        "SELECT metric, n, sum, b2, b4 FROM rum_rollup WHERE metric LIKE 'nav%' OR metric LIKE 'sync%' OR metric IN ('idb_read', 'inputs') ORDER BY metric",
+        "SELECT metric, n, sum, b2, b4 FROM rum_rollup WHERE metric LIKE 'nav:%' OR metric = 'navs' OR metric LIKE 'sync%' OR metric IN ('idb_read', 'inputs') ORDER BY metric",
       )
       .all(),
   ).toEqual([
@@ -787,6 +919,29 @@ test("the server rolls navigations up by kind and source, with the IndexedDB rea
   );
   expect(line).toContain("salas p50 80%");
   expect(line).toContain("troca p50 / p95");
+  expect(line).toContain(
+    "Render (mensagens prontas → pintadas; o resto da troca é espera pelos dados) p50 / p95: **",
+  );
+  expect(line).toContain("(room ");
+  expect(line).toContain("mensagens desenhadas por troca p50 / p95 30 / ");
+  expect(line).toContain("(10 teclas)");
+  // 10 of 100 frames over 50 ms; 100 frames in 2.4 s.
+  expect(line).toContain(
+    "quadros > 50 ms ao digitar: **10%** de 100 · 42 fps efetivos",
+  );
+  expect(line).toContain("quadros lentos ao digitar 10%");
+  expect(
+    db
+      .query(
+        "SELECT metric, n, sum FROM rum_rollup WHERE metric LIKE 'type%' OR metric LIKE 'render%' OR metric LIKE 'nav_rows%' ORDER BY metric",
+      )
+      .all(),
+  ).toEqual([
+    { metric: "nav_rows:room", n: 2, sum: 75 },
+    { metric: "render:room", n: 2, sum: 80 },
+    { metric: "type_jank", n: 100, sum: 2400 },
+    { metric: "type_lat", n: 10, sum: 180 },
+  ]);
 });
 
 test("the largest valid report fits the 16 KB body cap", () => {
@@ -822,12 +977,18 @@ test("the largest valid report fits the 16 KB body cap", () => {
       src: "idb_partial_plus_network" as const,
       ms: 29_999.5,
       idb: 29_999.5,
+      render: 29_999.5,
+      rows: 100_000,
     })),
     syncs: Array.from({ length: RUM_REPORT_NAVS }, () => ({
       kind: "room" as const,
       fresh: false,
     })),
     counts: { navs: 100_000, inputs: 1_000_000 },
+    typing: {
+      lat: { b: new Array(16).fill(1_000_000), sum: 86_400_000 },
+      frame: { b: new Array(16).fill(1_000_000), sum: 86_400_000 },
+    },
   };
   expect(RumReportBody.safeParse(body).success).toBe(true);
   expect(new TextEncoder().encode(JSON.stringify(body)).length).toBeLessThan(
