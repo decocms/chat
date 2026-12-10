@@ -241,7 +241,7 @@
           : "Escreva pra que serve esta sala"}
       description={epic
         ? en
-          ? "The plan, the decisions and what was delivered in this epic."
+          ? "The plan, the decisions and what was delivered in this thread."
           : "O plano, as decisões e o que foi entregue nesta thread."
         : en
           ? "The goal, what's in and what's out, and how you'll know it worked. Every Claude in the room reads this first."

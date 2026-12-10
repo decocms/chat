@@ -1049,7 +1049,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           owned = () => forThread(thread),
           waits = me()?.waits ?? [],
           display = get(layout.state);
-        if (nextKeep !== "stay" && nextKeep !== true) viewport.followLatest();
+        if (nextKeep !== "stay" && nextKeep !== "anchor" && nextKeep !== true)
+          viewport.followLatest();
         chatPresentation.capture(nextKeep, true);
         const revision = ++chatRevision;
         const appProps: import("../apps/types").AppsProps = {
@@ -1312,7 +1313,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             : undefined;
         const pre = suggestionAt(value, thread);
         const openAgents = () => {
-          if (current()) setPane("agents", { open: true });
+          if (current()) setPane("people", { open: true });
         };
         const toolbar = {
           owner: document,

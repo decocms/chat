@@ -575,6 +575,14 @@ test("scrolling moves the window; the open thread scrolls into view when it chan
   });
   flushSync();
   const { scroller, restore } = layout(target);
+  // Todas: the open threads (newest first), then the done ones (every third, newest first).
+  const newest = Array.from({ length: 600 }, (_, i) => 599 - i);
+  const order = [
+    ...newest.filter((i) => i % 3 !== 0),
+    ...newest.filter((i) => i % 3 === 0),
+  ].map((i) => `e${i}`);
+  // Row 500 and the row under it: two done threads.
+  const [far, next] = [order[500]!, order[501]!];
   try {
     (target.querySelector('[data-inbox-chip="all"]') as HTMLElement).click();
     flushSync();
@@ -582,19 +590,17 @@ test("scrolling moves the window; the open thread scrolls into view when it chan
     await frame();
     flushSync();
     // 680px of 68px rows: 10 visible and 8 more below.
-    expect(drawnIds(target)).toEqual(
-      Array.from({ length: 18 }, (_, i) => `e${599 - i}`),
-    );
+    expect(drawnIds(target)).toEqual(order.slice(0, 18));
     // Scrolled to row 300: rows 292 to 318 only.
     scroller.scrollTop = 300 * 68;
     scroller.dispatchEvent(new Event("scroll"));
     await frame();
     flushSync();
     const ids = drawnIds(target);
-    expect(ids[0]).toBe(`e${599 - 292}`);
+    expect(ids[0]).toBe(order[292]);
     expect(ids.length).toBe(26);
-    // Opening thread e99 (row 500): the list scrolls it to the middle, and draws it.
-    open("e99");
+    // Opening the thread of row 500: the list scrolls it to the middle, and draws it.
+    open(far);
     flushSync();
     await frame();
     flushSync();
@@ -602,14 +608,14 @@ test("scrolling moves the window; the open thread scrolls into view when it chan
     scroller.dispatchEvent(new Event("scroll"));
     await frame();
     flushSync();
-    expect(drawnIds(target)).toContain("e99");
+    expect(drawnIds(target)).toContain(far);
     expect(
       target
-        .querySelector('[data-inbox-row="e99"]')!
+        .querySelector(`[data-inbox-row="${far}"]`)!
         .getAttribute("aria-current"),
     ).toBe("page");
     // A row already in view does not scroll.
-    open("e100");
+    open(next);
     flushSync();
     await frame();
     expect(scroller.scrollTop).toBe(500 * 68 - 306);

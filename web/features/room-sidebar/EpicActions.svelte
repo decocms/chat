@@ -1,7 +1,12 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { Epic, EpicStatus } from "../../../shared/room";
-  import { epicStatus, epicStatusChoices, epicStatusLook } from "./model";
+  import {
+    epicStatus,
+    epicStatusChoices,
+    epicStatusLook,
+    threadDoneKeys,
+  } from "./model";
   import type { RoomMutations } from "./session";
   import { studioType } from "../../lib/components/type";
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
@@ -10,6 +15,9 @@
   import DropdownMenuLabel from "../../lib/studio/DropdownMenuLabel.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
+  import Tooltip from "../../lib/studio/Tooltip.svelte";
+  import TooltipContent from "../../lib/studio/TooltipContent.svelte";
+  import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { buttonVariants } from "../../lib/studio/button";
   import { cn } from "../../lib/studio/utils";
   /**
@@ -37,6 +45,16 @@
   });
   const current = $derived(epicStatus(drawn));
   const look = $derived(epicStatusLook(current));
+  // The tooltip names ⌘⇧E (RoomHeader): it marks the thread done, or opens it again.
+  const keys = threadDoneKeys();
+  const hint = $derived(
+    t(
+      current === "done"
+        ? "Reabrir thread ({keys})"
+        : "Marcar como feita ({keys})",
+      { keys },
+    ),
+  );
   function choose(status: EpicStatus) {
     if (status === current) return;
     void owner.edit({ t: "epic.status", id: epic.id, status });
@@ -44,19 +62,28 @@
 </script>
 
 {#snippet pill()}<DropdownMenu>
-    <DropdownMenuTrigger
-      data-epic-status={current}
-      aria-label={`${t("Status")}: ${t(look.label)}`}
-      class={cn(
-        buttonVariants({ variant: "ghost", size: "xs" }),
-        "rounded-full font-semibold",
-        look.pill,
-      )}
-      ><Icon icon={look.icon} class="size-3.5" />{t(look.label)}<Icon
-        icon="chevron-down"
-        class="size-3.5 opacity-70"
-      /></DropdownMenuTrigger
-    >
+    <Tooltip>
+      <TooltipTrigger>
+        {#snippet child({ props })}<DropdownMenuTrigger
+            {...props}
+            data-epic-status={current}
+            aria-label={`${t("Status")}: ${t(look.label)}`}
+            aria-keyshortcuts={keys.includes("⌘")
+              ? "Meta+Shift+E"
+              : "Control+Shift+E"}
+            class={cn(
+              buttonVariants({ variant: "ghost", size: "xs" }),
+              "rounded-full font-semibold",
+              look.pill,
+            )}
+            ><Icon icon={look.icon} class="size-3.5" />{t(look.label)}<Icon
+              icon="chevron-down"
+              class="size-3.5 opacity-70"
+            /></DropdownMenuTrigger
+          >{/snippet}
+      </TooltipTrigger>
+      <TooltipContent data-epic-status-hint>{hint}</TooltipContent>
+    </Tooltip>
     <DropdownMenuContent align="end" class={cn(studioType, "w-52")}>
       <DropdownMenuLabel class="text-xs text-muted-foreground"
         >{t("Status")}</DropdownMenuLabel

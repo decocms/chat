@@ -142,8 +142,8 @@ const EN: Readonly<Record<string, string>> = {
   "Confira a votação na sala antes de tentar novamente.":
     "Check the poll in the room before trying again.",
   "A mensagem não está mais disponível.": "The message is no longer available.",
-  "A mensagem pode ter no máximo 4000 caracteres.":
-    "A message can contain up to 4000 characters.",
+  "mensagem.md": "message.md",
+  "Vai como arquivo .md": "Will be sent as a .md file",
   "Anexe no máximo 10 arquivos por mensagem.":
     "Attach up to 10 files per message.",
   "Espere os anexos terminarem ou remova-os.":
@@ -463,6 +463,7 @@ const EN: Readonly<Record<string, string>> = {
   "{n} coisas esperando você": "{n} things waiting on you",
   "Voltar pra sala principal": "Back to the main thread",
   "Voltar para o chat": "Back to the chat",
+  "Voltar pro doc": "Back to the doc",
   "Sala principal": "Main thread",
   Hoje: "Today",
   Ontem: "Yesterday",
@@ -506,8 +507,6 @@ const EN: Readonly<Record<string, string>> = {
     "Google sign-in didn't work. Try with email.",
   Outros: "Other",
   Áudios: "Audio",
-  "só imagens (png, jpg, webp, gif), PDF, HTML, Markdown, .txt, .csv e áudio.":
-    "only images (png, jpg, webp, gif), PDF, HTML, Markdown, .txt, .csv and audio.",
   "áudio maior que 50MB.": "audio larger than 50MB.",
   Tudo: "All",
   "{n} versões": "{n} versions",
@@ -644,6 +643,49 @@ const EN: Readonly<Record<string, string>> = {
   Copiar: "Copy",
   "Mais reações": "More reactions",
   "Convidar pessoas": "Invite people",
+  "Convidar para #{room}": "Invite to #{room}",
+  "Quem você convidar recebe um email e entra na sala com um clique.":
+    "Whoever you invite gets an email and joins the room with one click.",
+  "Quem tem email @{domain} entra direto pelo link. Outros pedem pra entrar e alguém da sala libera.":
+    "Anyone with an @{domain} email joins straight from the link. Others ask to join and someone in the room lets them in.",
+  "Quem abrir o link pede pra entrar e alguém da sala libera.":
+    "Whoever opens the link asks to join and someone in the room lets them in.",
+  "Não consegui enviar 1 convite.": "I couldn't send 1 invite.",
+  "Não consegui enviar {n} convites.": "I couldn't send {n} invites.",
+  "Não consegui enviar.": "I couldn't send it.",
+  "Nome ou email — separe vários com vírgula":
+    "Name or email — separate several with commas",
+  "Convidar {email} por email": "Invite {email} by email",
+  "já está na sala": "already in the room",
+  "já convidado": "already invited",
+  Enter: "Enter",
+  "Ninguém com “{q}”.": "Nobody matches “{q}”.",
+  "Digite o email completo para convidar quem ainda não usa o deco.chat.":
+    "Type the full email to invite someone who doesn't use deco.chat yet.",
+  "Copiado!": "Copied!",
+  "copiado!": "copied!",
+  "Convites pendentes · {n}": "Pending invites · {n}",
+  Manter: "Keep",
+  "Cancelar convite de {email}": "Cancel {email}'s invite",
+  "Não consegui copiar.": "I couldn't copy it.",
+  "Nenhum convite pendente. Quem você convidar aparece aqui até aceitar.":
+    "No pending invites. Whoever you invite shows up here until they accept.",
+  "Nenhuma pessoa selecionada": "Nobody selected",
+  "1 pessoa selecionada": "1 person selected",
+  "{n} pessoas selecionadas": "{n} people selected",
+  "Enviar convites": "Send invites",
+  "Email inválido": "Invalid email",
+  "Já está na sala": "Already in the room",
+  "Convite enviado para {name}": "Invite sent to {name}",
+  "{email}: {issue}. Corrija ou remova para enviar.":
+    "{email}: {issue}. Fix or remove it to send.",
+  "{n} itens com problema (em vermelho). Corrija ou remova para enviar.":
+    "{n} items have a problem (in red). Fix or remove them to send.",
+  "Quem ainda não usa o deco.chat recebe o convite por email e cria a conta ao entrar.":
+    "Anyone not on deco.chat yet gets the invite by email and creates an account when they join.",
+  "Sugestões: pessoas com quem você já divide salas. Cole uma lista de emails de uma vez.":
+    "Suggestions: people you already share rooms with. Paste a list of emails at once.",
+  "Cole uma lista de emails de uma vez.": "Paste a list of emails at once.",
   "Buscar nesta sala": "Search this room",
   "Buscar na conversa": "Search this conversation",
   "Buscar em {room}": "Search in {room}",
@@ -733,6 +775,8 @@ const EN: Readonly<Record<string, string>> = {
   "{done}/{total} tarefas": "{done}/{total} tasks",
   "Sem tarefas": "No tasks",
   "Marcar como feita": "Mark as done",
+  "Marcar como feita ({keys})": "Mark as done ({keys})",
+  "Reabrir thread ({keys})": "Reopen thread ({keys})",
   "Thread marcada como feita": "Thread marked as done",
   "Não deu pra marcar como feita. Tente de novo.":
     "Couldn't mark it as done. Try again.",
@@ -993,11 +1037,11 @@ const EN: Readonly<Record<string, string>> = {
   "Começando a sala": "Starting the room",
   "Sala criada": "Room created",
   "Na sala: {who}": "In the room: {who}",
-  "Só você aqui: convide em Pessoas": "Only you here: invite people in People",
+  "Só você aqui: convide em Equipe": "Only you here: invite people in Team",
   "O agent escreve o doc e cria as threads":
     "Agent writes the doc and creates the threads",
-  "Não achei {who} nas suas salas: convide pelo email em Pessoas.":
-    "Couldn't find {who} in your rooms: invite them by email in People.",
+  "Não achei {who} nas suas salas: convide pelo email em Equipe.":
+    "Couldn't find {who} in your rooms: invite them by email in Team.",
   "O que é e com quem?": "What is it, and with whom?",
   "Ex.: viagem de avião pra SP com os dogs, eu e a Alexia":
     "E.g.: flying to São Paulo with the dogs, me and Alexia",
@@ -1009,6 +1053,7 @@ const EN: Readonly<Record<string, string>> = {
   "No ar, falta verificar em prod": "Live, not yet verified in prod",
   "No ar": "Live",
   "Falta o agent verificar em prod.": "Agent hasn't verified it in prod yet.",
+  Dispensar: "Dismiss",
   "Agent fez": "Agent did it",
   "@vibe sugere": "@vibe suggests",
   "sugestão do @vibe, clique para ver": "suggested by @vibe, click to see",
@@ -1106,8 +1151,8 @@ const EN: Readonly<Record<string, string>> = {
     "Invite emailed to <b>{email}</b>.",
   "Copiei a mensagem com o link da sala e o setup do agent para {name}: cola no WhatsApp.":
     "Copied the message with the room link and the agent setup for {name}: paste it in WhatsApp.",
-  'Não consegui copiar. Use "copiar" ao lado de {email} em Pessoas.':
-    'Couldn\'t copy. Use "copy" next to {email} in People.',
+  'Não consegui copiar. Use "copiar" ao lado de {email} em Equipe.':
+    'Couldn\'t copy. Use "copy" next to {email} in Team.',
   "A fazer": "To do",
   Fazendo: "Doing",
   "Em revisão": "In review",
@@ -1450,7 +1495,7 @@ const EN: Readonly<Record<string, string>> = {
   "Rodar o setup de novo": "Run the setup again",
   "Refazer setup": "Redo setup",
   "ligado · trabalhando agora": "on · working now",
-  "Pessoas e agents": "People & agents",
+  Equipe: "Team",
   "gasto até agora na sua conta do freestyle":
     "spent so far on your freestyle account",
   "freestyle.sh conectado": "freestyle.sh connected",

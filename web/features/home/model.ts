@@ -9,6 +9,8 @@ import { countsOf, roomNeedsYou, waitText } from "../waits/model";
 import { createApplicationCopy } from "../application/copy";
 import { homeText, type HomeLanguage } from "./copy";
 import { stripLeadingMention } from "../../../shared/refs";
+import { isDmId } from "../../../shared/dm";
+import { isGroupBook } from "../room-scope/groupBook";
 export type RoomSummary = MeResult["books"][number];
 export type Wait = MeResult["waits"][number];
 export type ArchivedRoom = ArchivedResult["books"][number];
@@ -33,9 +35,10 @@ export const orderedRooms = (books: readonly RoomSummary[]) =>
       (a.position ?? 1e9) - (b.position ?? 1e9) ||
       (a.created_at ?? 0) - (b.created_at ?? 0),
   );
-/** Your rooms without the DMs (those are listed with your DMs, `dmEntries`). */
+/** Your rooms without the DMs and the group conversations (those are listed with your DMs, `dmEntries`,
+ *  `groupEntries`). */
 export const roomsOnly = (books: readonly RoomSummary[]) =>
-  books.filter((room) => !room.dm);
+  books.filter((room) => !room.dm && !room.group);
 type Starred = Readonly<Record<string, number | null>>;
 function favoriteAt(room: RoomSummary, starred: Starred) {
   const pending = starred[room.id];
@@ -132,6 +135,23 @@ export function titleOwnDm<
     ? room
     : { ...room, book: { ...room.book, title } };
 }
+/**
+ * A group conversation (MeBook.group) as the open room: `book.group` set, so the room draws with a DM's layout
+ * (Thales: "o chat em grupo deve aparecer na mesma UI de DMs"). The room's socket does not know it is a group: /api/me
+ * does. Same object when nothing changes, so stores don't redraw.
+ */
+export function markGroup<R extends { id: string; book: object }>(
+  room: R,
+  me: MeResult | null,
+): R {
+  const group = isGroupRoom(me, room.id);
+  return isGroupBook(room.book) === group
+    ? room
+    : { ...room, book: { ...room.book, group } };
+}
+/** A room drawn as a conversation (a DM's layout): a DM, or one of your group conversations. */
+export const isConversationRoom = (me: MeResult | null, roomId: string) =>
+  isDmId(roomId) || isGroupRoom(me, roomId);
 /** The DMs a room switcher lists: "Você" and the ones you've talked in. */
 export function switcherDms(me: MeResult | null) {
   const dms = dmEntries(me);
@@ -187,6 +207,32 @@ export function unreadDms(
     }))
     .sort((a, b) => (b.room.updated_at ?? 0) - (a.room.updated_at ?? 0));
 }
+/** One group conversation in your DM list (src/rooms.ts openGroup, MeBook.group): its room, and the other people
+ *  in it, for its names and its stacked faces. */
+export type GroupEntry = {
+  room: RoomSummary;
+  others: { email: string; name: string; version?: number | null }[];
+};
+/** Your group conversations, newest first: an ordinary room each, listed with the DMs ("Conversas"). */
+export function groupEntries(me: MeResult | null): GroupEntry[] {
+  if (!me) return [];
+  return me.books
+    .filter((room) => room.group === 1 && !room.dm)
+    .map((room) => ({
+      room,
+      others: roomMembers(room)
+        .filter((email) => email !== me.email)
+        .map((email) => ({
+          email,
+          name: personName(me, email),
+          version: personVersion(me, email),
+        })),
+    }))
+    .sort((a, b) => (b.room.updated_at ?? 0) - (a.room.updated_at ?? 0));
+}
+/** This room is one of your group conversations: like a DM, it belongs to your home. */
+export const isGroupRoom = (me: MeResult | null, roomId: string) =>
+  !!me?.books.some((room) => room.id === roomId && room.group === 1);
 /** Every DM id you have (yours and each one you've talked in): the rail's home logo is current in any of them. */
 export const dmIds = (me: MeResult | null) =>
   new Set(

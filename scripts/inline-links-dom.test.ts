@@ -373,6 +373,146 @@ test("an agent's avatar, name and mention open the agent's own card: its full na
   expect(dms).toEqual([]);
 });
 
+// The plan usage of your own agent's account (shared/subscriptionUsage.ts) is on its card, not in "Seus agents". The
+// account (email · plan) is a line of the header, under the kind; it shows whenever there is an account. A section
+// titled "Usage" has two lime meters, 5 hours then the week, with the percent in the card's text color; it shows only
+// with usage. The context window follows in its own small section of the same look, titled "Context".
+test("your agent's card shows its account under the kind, and a Usage section with the 5-hour and weekly meters", async () => {
+  const { mount, unmount } = await import("svelte");
+  const AgentCard = (await import("../web/features/profile/AgentCard.svelte"))
+    .default;
+  const now = Date.now();
+  const live = {
+    kind: "claude",
+    model: null,
+    sandbox: false,
+    on: true,
+    listening: true,
+    working: false,
+    context: { tokens: 50_000, window: 200_000 },
+    machine: "Mac",
+    seen_at: null,
+    task: null,
+    id: "a_1",
+    usage: {
+      five_hour: { pct: 42, resets_at: Math.round(now / 1000) + 3600 },
+      seven_day: { pct: 17, resets_at: Math.round(now / 1000) + 86_400 },
+      at: now - 5 * 60_000,
+      account: { email: "dev@example.com", plan: "Max 5x", org: "Acme" },
+    },
+  };
+  const loadProfile = async () => null;
+  const cases = [
+    { lang: "en", usage: live.usage },
+    { lang: "pt", usage: live.usage },
+    { lang: "en", usage: { at: now, account: { email: "codex@example.com" } } },
+    { lang: "en", usage: { ...live.usage, account: undefined } },
+    { lang: "en", usage: null },
+  ] as const;
+  for (const { lang, usage } of cases) {
+    const target = document.createElement("div");
+    document.body.append(target);
+    const view = mount(AgentCard, {
+      target,
+      props: {
+        owner: "you@test",
+        name: "claude",
+        live: { ...live, usage },
+        lang,
+        loadProfile,
+      },
+    });
+    await settle();
+    const section = target.querySelector<HTMLElement>(
+      "[data-agent-usage-section]",
+    );
+    const meters = [
+      ...target.querySelectorAll<HTMLElement>("[data-agent-usage-meter]"),
+    ];
+    const account = target.querySelector<HTMLElement>(
+      "[data-agent-usage-account]",
+    );
+    // The context window has its own small section, titled like Usage: the title, the percent, then the bar.
+    const contextSection = target.querySelector<HTMLElement>(
+      "[data-agent-context-section]",
+    );
+    const contextTitle = lang === "pt" ? "Contexto" : "Context";
+    expect(contextSection?.getAttribute("aria-label")).toBe(contextTitle);
+    expect(contextSection?.querySelector("h3")?.textContent?.trim()).toBe(
+      contextTitle,
+    );
+    if (section) expect(contextSection?.className).toBe(section.className);
+    expect(
+      contextSection?.querySelector("[data-agent-context]"),
+    ).not.toBeNull();
+    expect(
+      contextSection?.querySelector("[data-agent-context-percent]")
+        ?.textContent,
+    ).toBe("25%");
+    // The title says it once: no second "Context" label inside.
+    expect(contextSection?.textContent?.split(contextTitle).length).toBe(2);
+    expect(
+      contextSection?.querySelector("[data-slot='progress']"),
+    ).not.toBeNull();
+    if (!usage || !("five_hour" in usage)) {
+      expect(section).toBeNull();
+      expect(meters).toEqual([]);
+      expect(target.querySelector("[data-agent-usage]")).toBeNull();
+    } else {
+      expect(section?.querySelector("h3")?.textContent?.trim()).toBe(
+        lang === "pt" ? "Uso" : "Usage",
+      );
+      expect(section?.getAttribute("aria-label")).toBe(
+        lang === "pt" ? "Uso" : "Usage",
+      );
+      // The usage comes before the context window.
+      const context = target.querySelector("[data-agent-context]");
+      expect(context).not.toBeNull();
+      expect(
+        section!.compareDocumentPosition(context!) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+    if (usage?.account) {
+      expect(account?.textContent).toContain(usage.account.email);
+      // The account is the header's line right after the kind, not in the Usage section.
+      // (AgentMark carries data-agent-kind too: the kind line is the one with the client's name.)
+      const header = [...(account?.parentElement?.children ?? [])];
+      const before = header[header.indexOf(account!) - 1];
+      expect(before?.hasAttribute("data-agent-kind")).toBe(true);
+      expect(before?.textContent).toContain("Claude");
+      expect(account?.closest("[data-agent-usage-section]")).toBeNull();
+    } else expect(account).toBeNull();
+    if (usage === live.usage) {
+      expect(
+        account?.querySelector("[data-agent-usage-plan]")?.textContent,
+      ).toContain("Max 5x");
+      expect(account?.getAttribute("title")).toContain("Acme");
+    }
+    if (usage && "five_hour" in usage) {
+      expect(meters.map((m) => m.dataset.agentUsageMeter)).toEqual([
+        "five_hour",
+        "seven_day",
+      ]);
+      expect(meters[0].textContent).toContain("5h");
+      expect(meters[0].textContent).toContain("42%");
+      expect(meters[1].textContent).toContain(
+        lang === "pt" ? "Semana" : "Week",
+      );
+      expect(meters[1].textContent).toContain("17%");
+      expect(
+        target.querySelector("[data-agent-usage]")?.getAttribute("title"),
+      ).toContain("Mac");
+      expect(
+        meters[0]
+          .querySelector("[data-slot='progress-indicator']")
+          ?.getAttribute("class"),
+      ).toContain("text-brand");
+    } else expect(meters).toEqual([]);
+    unmount(view);
+  }
+});
+
 // Gimenes (thread c9941b41): a rename changes every author line at once, in every member's client, with no reload. The
 // app reads the room through rosterRoom (shared/callable.ts): each message's name by its agent id.
 test("a rename shows the new name on every message of that agent, in each member's client, without a reload", async () => {

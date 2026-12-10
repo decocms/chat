@@ -5,6 +5,7 @@
 import { emailHtml, escapeHtml } from "./auth";
 import { mailFrom, publicOrigin } from "./host";
 import type { Env } from "./index";
+import { DIGEST_LAST_SQL } from "./eventTotals";
 import { unsubscribeUrl } from "./mentionmail";
 import { waitsFor } from "./rooms";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
@@ -53,7 +54,7 @@ export async function sendDigests(env: Env, now = Date.now(), only?: string) {
   ).results;
   let sent = 0;
   for (const p of people) {
-    const last = (await db.prepare(`SELECT max(ts) AS ts FROM events WHERE name = 'digest_mail' AND user = ?`).bind(p.email).first<{ ts: number | null }>())?.ts ?? 0;
+    const last = (await db.prepare(DIGEST_LAST_SQL).bind(p.email).first<{ ts: number | null }>())?.ts ?? 0;
     const items = (
       await db
         .prepare(DIGEST_MENTIONS_SQL)

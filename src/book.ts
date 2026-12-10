@@ -172,6 +172,14 @@ export const SENT_VIA_TTL_MS = 30_000;
 const ACK_REQUEST_MS = 10 * 60_000;
 import { type Card, cardText } from "./card";
 import { poke, pokeBatch } from "./person";
+import { channelBotId } from "../shared/channelBot";
+import {
+  channelEvents,
+  linkedAgents,
+  RETRY_TABLES,
+  retryDue,
+  type Retry,
+} from "./channelOut";
 import { dmTitle, isDmId, unarchiveDm } from "./dm";
 import type { LinkPeek } from "./linkTarget";
 import { dropBlock, parseBlock, reconcile, renderBlock } from "./taskblock";
@@ -301,7 +309,12 @@ import {
 import { decideMessage, type Routed } from "./router";
 import { recentLine } from "./router-jev";
 import { untrusted, withQuote } from "./replyQuote";
-import { type VibePost, VIBE_POSTS, vibeMayPost } from "./vibePosts";
+import {
+  type VibePost,
+  VIBE_POSTS,
+  VIBE_REMINDERS,
+  vibeMayPost,
+} from "./vibePosts";
 import { agentNamesById, linkAgents, roomSeats, seatIdsOf } from "./roomAgents";
 /** Agent → role wakes per owner per hour in a room (Book.roleWake): a planner and an executor of one person can't loop forever. */
 const ROLE_AGENT_CAP = 30;
@@ -312,7 +325,9 @@ const costOf = (usage: unknown) =>
 export type FileMeta = Attachment;
 // kind: null = a human in the app, "agent" = that person's connected agent (MCP). author "ai" is @vibe.
 type Msg = Message;
-const SEED_GOAL = "o que este épico entrega e por quê";
+const SEED_GOAL = "o que esta thread entrega e por quê";
+// Docs seeded before Threads replaced Epics (Dec 2026) still hold this goal.
+const OLD_SEED_GOAL = "o que este épico entrega e por quê";
 /** The room doc's grade row, and what Jev checks in it: [answer id, note when the answer is no, question]. */
 const DOC_GRADE = "_doc";
 const DOC_CHECKS: [string, string, string, string][] = [
@@ -511,8 +526,9 @@ export function coalesce(box: PersonEvent[], event: PersonEvent) {
 export class Book extends DurableObject<Env> {
   sql: SqlStorage;
   receiptsT: ReturnType<typeof setTimeout> | 0 = 0; // a coalesced receipts push is pending (receipt())
-  /** Can @vibe post in this room (src/vibePosts.ts)? The code's switch; a test sets it on one Book. */
+  /** Independent automatic post and user reminder switches (src/vibePosts.ts). Tests can set them on one Book. */
   vibePosts: boolean = VIBE_POSTS;
+  vibeReminders: boolean = VIBE_REMINDERS;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -531,6 +547,7 @@ export class Book extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS receipts (agent TEXT PRIMARY KEY, email TEXT, who TEXT, read INTEGER, delivered INTEGER, ts INTEGER);
       CREATE TABLE IF NOT EXISTS acks (msg_id INTEGER, agent TEXT, email TEXT, who TEXT, status TEXT, ts INTEGER, PRIMARY KEY (msg_id, agent));
       CREATE TABLE IF NOT EXISTS mail_q (email TEXT, msg_id INTEGER, due INTEGER, PRIMARY KEY (email, msg_id));
+      ${RETRY_TABLES}
       CREATE TABLE IF NOT EXISTS grades (id TEXT PRIMARY KEY, sig TEXT, flags TEXT, ts INTEGER);
       CREATE TABLE IF NOT EXISTS pins (id TEXT PRIMARY KEY, kind TEXT, ref TEXT, title TEXT, author TEXT, ts INTEGER, UNIQUE (kind, ref));
       CREATE TABLE IF NOT EXISTS ws_bytes (h INTEGER, t TEXT, c TEXT, n INTEGER, b INTEGER, PRIMARY KEY (h, t, c));
@@ -1727,9 +1744,8 @@ export class Book extends DurableObject<Env> {
     return true;
   }
   async fireReminders() {
-    // @vibe's posts are off (src/vibePosts.ts): no reminder runs, and no alarm is set for one. The rows stay as they
-    // are; the next run after the switch is on again skips what it missed (REMINDER_LATE_MS).
-    if (!vibeMayPost("reminder", this.vibePosts)) return;
+    // A paused reminder sweep leaves the rows as they are. When it resumes, skip missed runs (REMINDER_LATE_MS).
+    if (!vibeMayPost("reminder", this.vibePosts, this.vibeReminders)) return;
     const now = Date.now();
     const due = this.reminders().filter(
       (r) => r.enabled && r.next_at && r.next_at <= now && r.cron,
@@ -2056,7 +2072,7 @@ export class Book extends DurableObject<Env> {
     text: string,
     extra: Parameters<Book["addMessage"]>[3] = {},
   ): Msg | null {
-    if (!vibeMayPost(kind, this.vibePosts)) return null;
+    if (!vibeMayPost(kind, this.vibePosts, this.vibeReminders)) return null;
     return this.addMessage(thread, "ai", text, extra);
   }
   /** The other writer with author "ai": a line of the call itself (the recording's summary, the recorder's notices, a
@@ -2456,6 +2472,13 @@ export class Book extends DurableObject<Env> {
     members: string[],
   ) {
     const out = new Map<string, WakePlan>();
+    // A channel bot's line (src/channelBot.ts) wakes no agent of anyone: not by a reply to one of them, as the thread
+    // owner's news, as "for nobody in particular", nor in a room with roles. It is still unread and push like any line.
+    if (channelBotId(m.author)) {
+      const seated = new Set((await roomSeats(this.env.DB, bookId)).map((s) => s.email));
+      for (const e of members) if (seated.has(e)) out.set(e, { to: [] });
+      return out;
+    }
     if (this.roles().length) return out;
     const seats = await roomSeats(this.env.DB, bookId);
     if (!seats.length) return out;
@@ -3825,6 +3848,9 @@ export class Book extends DurableObject<Env> {
       }
     }
     if (privateTo) return m;
+    // The channel bots of the room that this public line is for (src/channelOut.ts). Not a DM, not for one person.
+    if (!extra.quiet && !extra.forWho && !this.isDm)
+      this.ctx.waitUntil(this.channelOut(m, extra.agentId));
     if (byPerson && !extra.quiet)
       this.ctx.waitUntil(this.answeredHere(author, thread, id));
     // A thread @vibe called its owner about moved again: the call is over, and the owner's wait leaves "Para você".
@@ -3855,6 +3881,48 @@ export class Book extends DurableObject<Env> {
         ),
       );
     return m;
+  }
+  /** The signed events of a new public line to the channel bots it is for (src/channelOut.ts). */
+  private async channelOut(m: Msg, agentId?: string) {
+    const room = this.get("book_id");
+    if (!room) return;
+    const replyAuthor = m.reply_to
+      ? (this.sql
+          .exec<{ author: string }>(
+            `SELECT author FROM messages WHERE id = ?`,
+            m.reply_to,
+          )
+          .toArray()[0]?.author ?? null)
+      : null;
+    await channelEvents(
+      this.env,
+      room,
+      {
+      id: m.id,
+      thread: m.thread,
+      author: m.author,
+      kind: m.kind ?? null,
+      tag: m.tag ?? null,
+      text: flatText(m.text, this.namesNow()),
+      ts: m.ts,
+      reply_to: m.reply_to ?? null,
+      agent_id: agentId ?? null,
+      agent_name: m.agent_name ?? null,
+      linked: linkedAgents(m.text ?? "", publicOrigin(this.env)), // raw-text: stored: the links are read by id
+      reply_author: replyAuthor,
+      },
+      undefined,
+      this.botRetry(),
+    );
+  }
+  /** The Book's storage and alarm, for the retries of the signed events (src/channelOut.ts). */
+  private botRetry(): Retry {
+    return { sql: this.sql, wakeAt: (at) => this.wakeAt(at) };
+  }
+  /** Switch a paused bot's count back to zero (the management API's resume and test, src/channelBot.ts). */
+  async botResume(bookId: string, bot: string) {
+    this.bind(bookId);
+    this.sql.exec(`DELETE FROM bot_fail WHERE bot = ?`, bot);
   }
   /** Sends a person's message to each Studio agent of theirs that it names (src/studioSandbox.ts). Only the author's
    *  own agents: another member's `@name` never starts a run with someone else's Studio access. */
@@ -7881,6 +7949,17 @@ export class Book extends DurableObject<Env> {
     return true;
   }
 
+  /** Whether line `id` is one a channel bot may answer (src/channelBot.ts): in this room, not deleted, and public (no
+   *  `private_to`, no `for_who`). */
+  async publicLine(bookId: string, id: number): Promise<boolean> {
+    this.bind(bookId);
+    return !!this.sql
+      .exec(
+        `SELECT 1 FROM messages WHERE id = ? AND deleted IS NULL AND private_to IS NULL AND for_who IS NULL`,
+        id,
+      )
+      .toArray()[0];
+  }
   // via: the agent's own model name ("Claude Opus 5.5"), shown as "Claude Opus 5.5 de Gui" in the app.
   async agentPost(
     bookId: string,
@@ -7999,7 +8078,7 @@ export class Book extends DurableObject<Env> {
     if (!this.knownThread(thread))
       return {
         ok: false,
-        error: `unknown thread ${thread}; use "main" or an epic id from read_room`,
+        error: `unknown thread ${thread}; use "main" or a thread id from read_room`,
       };
     const secret = findSecret(
       [text, ...(choices?.options ?? []), card ? cardText(card) : ""].join(
@@ -9179,7 +9258,7 @@ export class Book extends DurableObject<Env> {
       return {
         ok: false,
         error:
-          "no such epic in this room (epic_id from start_thread / read_room)",
+          "no such thread in this room (epic_id from start_thread / read_room)",
       };
     const tabs = this.sendToPerson(email, event.data);
     return tabs
@@ -9531,7 +9610,7 @@ export class Book extends DurableObject<Env> {
       return {
         ok: false,
         error:
-          "A DM has no epics. Create it in the room it belongs to (start_thread with that room's room_id; inbox lists the rooms), then say in this DM where it went, with the link.",
+          "A DM has no threads. Create it in the room it belongs to (start_thread with that room's room_id; inbox lists the rooms), then say in this DM where it went, with the link.",
       };
     const t = title.trim().slice(0, 200);
     if (!t) return { ok: false, error: "title is required" };
@@ -9607,7 +9686,7 @@ export class Book extends DurableObject<Env> {
             title: x.title,
             status: x.status,
           })) ?? [],
-        note: "this question was already an answer epic, opened in your human's tabs: write the answer into its doc (update_doc with this epic_id)",
+        note: "this question was already an answer thread, opened in your human's tabs: write the answer into its doc (update_doc with this epic_id)",
       };
     }
     // One thread per message (Gimenes #5068): a message that already has a thread gets that one back, with the new
@@ -9860,7 +9939,7 @@ export class Book extends DurableObject<Env> {
             return {
               ok: false,
               error:
-                "an epic of this room (open or done) already covers this; look at read_room epics and continue that one instead",
+                "a thread of this room (open or done) already covers this; look at read_room epics and continue that one instead",
             };
           const list = [
             ...this.suggestions().filter(
@@ -9896,7 +9975,7 @@ export class Book extends DurableObject<Env> {
           const id = Number(a.message_id);
           const to = s("thread") === "main" ? "main" : epic(s("thread"));
           if (!to)
-            return { ok: false, error: 'thread must be "main" or an epic id' };
+            return { ok: false, error: 'thread must be "main" or a thread id' };
           const from = this.sql
             .exec<{
               thread: string;
@@ -10331,7 +10410,7 @@ export class Book extends DurableObject<Env> {
       this.vibeSay(
         "join_request",
         "main",
-        `${ownerName ? `@${ownerName} ` : ""}${label} ${this.en ? "asked to join this room. Let them in or decline under **People**, in the sidebar." : "pediu pra entrar nesta sala. Libere ou recuse em **Pessoas**, na lateral."}`,
+        `${ownerName ? `@${ownerName} ` : ""}${label} ${this.en ? "asked to join this room. Let them in or decline under **Team**, in the side pane." : "pediu pra entrar nesta sala. Libere ou recuse em **Equipe**, na lateral."}`,
       );
       this.broadcast({ t: "requests", requests: await this.requests() });
       return new Response("ok");
@@ -11179,7 +11258,7 @@ export class Book extends DurableObject<Env> {
               dims: {
                 book: this.get("book_id") ?? "",
                 status: m.status,
-                via: m.via === "menu" ? "menu" : "app",
+                via: m.via ?? "app",
               },
             }),
           );
@@ -11252,8 +11331,8 @@ export class Book extends DurableObject<Env> {
           "main",
           email,
           en
-            ? `I accept this epic suggestion: “${picked.title}”.${picked.why ? ` ${picked.why}` : ""}${tasks}\n\nIt may be stale: check what still makes sense, update it, improve the doc and tasks, and create the epic for me.`
-            : `Aceito esta sugestão de épico: “${picked.title}”.${picked.why ? ` ${picked.why}` : ""}${tasks}\n\nPode estar velha: confere o que ainda faz sentido, atualiza, melhora o doc e as tarefas e cria o épico pra mim.`,
+            ? `I accept this thread suggestion: “${picked.title}”.${picked.why ? ` ${picked.why}` : ""}${tasks}\n\nIt may be stale: check what still makes sense, update it, improve the doc and tasks, and create the thread for me.`
+            : `Aceito esta sugestão de thread: “${picked.title}”.${picked.why ? ` ${picked.why}` : ""}${tasks}\n\nPode estar velha: confere o que ainda faz sentido, atualiza, melhora o doc e as tarefas e cria a thread pra mim.`,
         );
         return this.wakeAt(Date.now() + CLASSIFY_DELAY_MS);
       }
@@ -11393,7 +11472,7 @@ export class Book extends DurableObject<Env> {
       const doc = goal(e.id);
       const q: Record<string, Question> = {};
       // Without a goal written down there is nothing to compare the tasks with.
-      if (doc.length > 80 && !doc.includes(SEED_GOAL))
+      if (doc.length > 80 && !doc.includes(SEED_GOAL) && !doc.includes(OLD_SEED_GOAL))
         q.cobre = {
           type: "noul",
           instructions:
@@ -11632,6 +11711,7 @@ export class Book extends DurableObject<Env> {
       console.error("presence offs", String(e)),
     );
     await this.refreshLang().catch(() => {});
+    await retryDue(this.env, this.get("book_id") ?? "", this.botRetry());
     await this.fireReminders().catch((e) =>
       console.error("reminders", String(e)),
     );

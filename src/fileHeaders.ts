@@ -1,5 +1,5 @@
 import "server-only";
-import { FILE_TYPES } from "../shared/composition";
+import { DOWNLOAD_TYPES, FILE_TYPES } from "../shared/composition";
 
 // Uploaded HTML runs in an opaque origin: scripts may run (reports draw charts) but can't reach the site's
 // cookies or storage, can't fetch anything, submit forms, open popups or navigate the top page. Images only from
@@ -11,6 +11,9 @@ const HTML_CSP =
 const FILE_CSP =
   "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'";
 
+// Only FILE_TYPES open inline. A work format (DOWNLOAD_TYPES: office, iWork, zip, SVG, HEIC) keeps its own type but
+// is a download; anything else (JS, an .exe…) is bytes only, as a download. Every file has nosniff and a sandbox CSP,
+// so even an SVG opened by hand can't run script on the app's origin.
 export const fileHeaders = (type: string, name: string) => ({
   "content-type": FILE_TYPES.includes(type)
     ? type === "text/html"
@@ -18,8 +21,10 @@ export const fileHeaders = (type: string, name: string) => ({
       : type.startsWith("text/")
         ? "text/plain; charset=utf-8"
         : type
-    : "application/octet-stream",
-  "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(name)}`,
+    : DOWNLOAD_TYPES.includes(type)
+      ? type
+      : "application/octet-stream",
+  "content-disposition": `${FILE_TYPES.includes(type) ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name)}`,
   "x-content-type-options": "nosniff",
   "content-security-policy": type === "text/html" ? HTML_CSP : FILE_CSP,
   "referrer-policy": "no-referrer",

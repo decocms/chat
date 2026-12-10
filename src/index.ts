@@ -1,4 +1,5 @@
 import { r2FileResponse } from "./r2FileResponse";
+import { botPostRoute } from "./channelBot";
 import { hookRoute } from "./hooks";
 import {
   mountAppDocumentFiles,
@@ -35,6 +36,8 @@ import { handleMcp, isAdminMcp } from "./mcp";
 import { routeMessage } from "./route-home";
 import { startRoom } from "./start-room";
 import { growthReport, productReport } from "./reports";
+import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
+import { pruneRum, RUM_SCHEMA } from "./rum";
 import { mountConnections } from "./mcpconn";
 import { validUnsub } from "./mentionmail";
 import { sendDigests } from "./digest";
@@ -287,6 +290,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS thread_hooks (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, thread TEXT NOT NULL, name TEXT NOT NULL, agent_id TEXT NOT NULL REFERENCES agents (id), avatar INTEGER, token_hash TEXT NOT NULL, enc TEXT NOT NULL, iv TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS thread_hooks_thread ON thread_hooks (book_id, thread)`,
   `CREATE TABLE IF NOT EXISTS rail_folders (email TEXT, id TEXT, name TEXT, tint TEXT, position INTEGER, created_at INTEGER, PRIMARY KEY (email, id))`,
+  // What the cron keeps of the `events` rows it deletes, for the readers that need all time (src/eventRetention.ts).
+  EVENT_TOTALS_SCHEMA,
+  // Browser RUM rolled up on arrival (src/rum.ts): hourly histograms by device class, and errors by fingerprint.
+  ...RUM_SCHEMA,
 ];
 let schemaReady: Promise<unknown> | undefined;
 // Columns added after launch; ALTER fails harmlessly once they exist.
@@ -386,6 +393,9 @@ const ALTERS = [
   // The newest agent line that is news to its own person (a done post, or a reply to that person's message): your
   // own DM ("Você") shows on the rail's unread DMs only for these, not for every routine line (Book.addMessage).
   `ALTER TABLE books ADD COLUMN last_news_id INTEGER`,
+  // 1 = a private group conversation from "Nova mensagem" (src/rooms.ts openGroup): an ordinary room that the apps
+  // list with the DMs (/api/me's MeBook.group), not with the rooms. Null for every other room and for a DM.
+  `ALTER TABLE books ADD COLUMN grp INTEGER`,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [
@@ -733,6 +743,8 @@ app.get("/a/:id", async (c) => {
 // Incoming webhooks: public, the token is the key (src/hooks.ts).
 app.post("/hooks/:id/:token", hookRoute);
 app.post("/hooks/:id", hookRoute);
+// A channel bot's answer: public, its token (Bearer) is the key (src/channelBot.ts).
+app.post("/bot/:id/rooms/:room/post", botPostRoute);
 
 app.put("/api/upload/:token", async (c) => {
   const db = c.env.DB;
@@ -1381,6 +1393,19 @@ export default {
       ensureSchema(env.DB)
         .then(() => sendDigests(env))
         .catch((e) => console.error("digest", String(e))),
+    );
+    // events keeps EVENTS_KEEP_DAYS; what some readers need for all time goes to event_totals (src/eventRetention.ts).
+    ctx.waitUntil(
+      ensureSchema(env.DB)
+        .then(() => pruneEvents(env))
+        .then((n) => console.log("events pruned", { n }))
+        .catch((e) => console.error("events prune", String(e))),
+    );
+    // Browser RUM keeps RUM_KEEP_DAYS (src/rum.ts).
+    ctx.waitUntil(
+      ensureSchema(env.DB)
+        .then(() => pruneRum(env))
+        .catch((e) => console.error("rum prune", String(e))),
     );
   },
 } satisfies ExportedHandler<Env>;

@@ -1,12 +1,15 @@
 // @vibe (author "ai") is the room's housekeeper account. This switch says if it posts messages in rooms.
 // Off (Dec 2026): the product owner asked to remove the bot, because it talks by itself in the room. Only the line
 // that says somebody asked to join the room, and the trace of a moved message, still post (VIBE_POSTS_ALWAYS).
-// Book.vibeSay is the one writer of @vibe messages; the sweeps that only post (reminders, stale and answer nudges,
-// presence lines) do not run while it is off.
+// User-scheduled reminders have their own switch. Stale and answer nudges and presence lines stay off.
+// Book.vibeSay is the one writer of @vibe messages.
 // The call's own lines (summary, recorder notices, unattributed transcript lines) are not @vibe's: Book.callNote
 // writes them with tag "recorder" (shared/call.ts CALL_NOTE_TAG), and this switch does not apply to them.
 // Undo: set VIBE_POSTS to true (docs/agents_deliberate_decisions.md, "@vibe posts nothing in rooms").
 export const VIBE_POSTS: boolean = false;
+
+/** User-scheduled reminders run independently of automatic housekeeper posts. */
+export const VIBE_REMINDERS: boolean = true;
 
 /** Each kind of message that @vibe writes (Book.vibeSay). */
 export const VIBE_POST_KINDS = [
@@ -37,9 +40,12 @@ export const VIBE_POSTS_ALWAYS: ReadonlySet<VibePost> = new Set<VibePost>([
   "move",
 ]);
 
-/** Can @vibe post this kind now? `on` is the switch (a test sets it on a Book). */
-export const vibeMayPost = (kind: VibePost, on: boolean = VIBE_POSTS) =>
-  on || VIBE_POSTS_ALWAYS.has(kind);
+/** Can @vibe post this kind now? The two switches are independent. */
+export const vibeMayPost = (
+  kind: VibePost,
+  on: boolean = VIBE_POSTS,
+  reminders: boolean = VIBE_REMINDERS,
+) => (kind === "reminder" ? reminders : on || VIBE_POSTS_ALWAYS.has(kind));
 
 /** What save_reminder and list_reminders tell the agent while reminders do not post. */
 export const REMINDERS_PAUSED_NOTE =

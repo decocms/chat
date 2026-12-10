@@ -2,6 +2,7 @@
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { CALL_THREAD } from "../../../shared/call";
   import { onMount } from "svelte";
+  import { chatData, chatGone, chatRendered, markBoot } from "../rum/browser";
   import { SvelteSet } from "svelte/reactivity";
   import {
     createArrivals,
@@ -42,6 +43,8 @@
     agentProvider,
   } from "../../lib/components/agent";
   import { productionStatuses } from "./production";
+  import { dismissedProds, dismissProd, prodCardShown } from "./prodDismiss";
+  import IconButton from "../../lib/studio/IconButton.svelte";
   import { startedThread, THREAD_UNDO_MS } from "./threadUndo";
   import Icon from "../../lib/studio/Icon.svelte";
   import ForwardPicker from "../forward/ForwardPicker.svelte";
@@ -65,6 +68,7 @@
     onloadolder,
     live = true,
     outbox,
+    rum = true,
   }: ChatProps = $props();
   const none = readable<readonly OutboxItem[]>([]);
   const unsent = $derived(outbox?.items ?? none);
@@ -102,6 +106,19 @@
   );
   $effect(() => {
     optimisticReactions.sync(room.id, list, room.me);
+  });
+  // Browser RUM: the first messages drawn of the room the page opened on (only the first call counts), and the
+  // switches of room and thread until their messages are drawn.
+  // The room's own messages, not your unsent ones: an empty thread with a draft is not painted.
+  $effect.pre(() => {
+    if (rum) chatData(room.id, thread, list.length > 0);
+  });
+  $effect(() => {
+    if (rows.length) markBoot("room");
+    if (rum) chatRendered(room.id, thread, list.length ? rows.length : 0, live);
+  });
+  onMount(() => () => {
+    if (rum) chatGone(room.id, thread);
   });
   // The rows that pop in: appended after the first draw of this room and thread (arrivals.ts). `settled`: their
   // motion ended, so the row is a plain row again (no clip).
@@ -184,6 +201,11 @@
       : undefined,
   );
   const production = $derived(productionStatuses(room).get(thread));
+  // The deploy card's × (prodDismiss.ts): hidden for this deploy, on this device; a new deploy shows it again.
+  let dismissedNow = $state<ReadonlySet<string> | null>(null);
+  const me = $derived(room.me);
+  const dismissed = $derived(dismissedNow ?? dismissedProds(me));
+  const prodShown = $derived(prodCardShown(thread, epic?.prod, dismissed));
   // "Thread criada · Desfazer" (Gimenes #4310): only in the thread that you just started from a message in main,
   // for THREAD_UNDO_MS, and only while nobody wrote in it.
   const undoable = $derived(
@@ -548,11 +570,19 @@
           {vb.t("Escreva aqui pra continuar: ele reabre.")}
         </p>
       </div>{/if}
-    {#if epic?.prod}<div
+    {#if epic?.prod && prodShown}<div
         data-chat-production
-        class="mx-3 mt-3 space-y-1 rounded-surface border border-border p-4"
+        class="relative mx-3 mt-3 space-y-1 rounded-surface border border-border p-4"
       >
-        <p class="m-0 font-medium">
+        <IconButton
+          label={vb.t("Dispensar")}
+          data-chat-production-dismiss
+          class="absolute top-2 right-2 text-muted-foreground hover:text-foreground"
+          onclick={() => {
+            if (epic?.prod) dismissedNow = dismissProd(me, epic.id, epic.prod);
+          }}><Icon icon="x" /></IconButton
+        >
+        <p class="m-0 pr-8 font-medium">
           {production === "changes"
             ? `🚀↻ ${vb.t("Uma versão está no ar · correções em andamento")}`
             : epic.prod.stage === "verified"

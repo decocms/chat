@@ -48,7 +48,7 @@ const NAME_MAX = 40;
 const ID_RE = /^[0-9a-f]{16}$/;
 /** Names a webhook may not take: they would read as the room's own @vibe. Another name that looks like a person's is
  *  allowed: the "BOT" tag tells them apart. */
-const RESERVED = /^@?(vibe|ai)$/i;
+export const RESERVED = /^@?(vibe|ai)$/i;
 const AVATAR_MAX = 256_000;
 /** The first bytes of the image types allowed (no SVG): the declared type must match the content. */
 const MAGIC: Record<string, (b: Uint8Array) => boolean> = {
@@ -68,7 +68,7 @@ const MAGIC: Record<string, (b: Uint8Array) => boolean> = {
     b[11] === 0x50,
 };
 /** The bot's @name in the room (AGENT_NAME in src/agentAdmin.ts): the hook name, lowercased, letters, digits and "-". */
-const slug = (name: string) =>
+export const slug = (name: string) =>
   name
     .toLowerCase()
     .normalize("NFD")
@@ -101,13 +101,13 @@ type Row = {
   revoked_at: number | null;
 };
 
-const hex = (u: ArrayBuffer) =>
+export const hex = (u: ArrayBuffer) =>
   [...new Uint8Array(u)].map((b) => b.toString(16).padStart(2, "0")).join("");
-const sha = async (s: string) =>
+export const sha = async (s: string) =>
   hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
-const randomHex = (bytes: number) =>
+export const randomHex = (bytes: number) =>
   hex(crypto.getRandomValues(new Uint8Array(bytes)).buffer as ArrayBuffer);
-const newToken = () =>
+export const newToken = () =>
   btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
     .replace(/\+/g, "-")
     .replace(/\//g, "_")

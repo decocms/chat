@@ -25,6 +25,7 @@ import {
   inFan,
 } from "../web/features/home/deskHand";
 import { createPersonalSession } from "../web/features/home/personal";
+import { isGroupBook } from "../web/features/room-scope/groupBook";
 import {
   createHomeSession,
   createNewRoomSession,
@@ -50,6 +51,11 @@ import {
   roomMatches,
   waitGroups,
   dmEntries,
+  groupEntries,
+  isConversationRoom,
+  isGroupRoom,
+  markGroup,
+  roomsOnly,
   unreadDms,
   titleOwnDm,
   personVersion,
@@ -783,10 +789,10 @@ test("the ask's file and poll go to the chosen room: uploaded there, posted with
     );
   session.addFiles([
     new File(["%PDF"], "plano.pdf", { type: "application/pdf" }),
-    new File(["x"], "virus.exe", { type: "application/x-msdownload" }),
+    new File([], "vazio.txt", { type: "text/plain" }),
   ]);
   expect(get(session.state).files.map((f) => f.name)).toEqual(["plano.pdf"]);
-  expect(get(session.state).fileError).toContain("virus.exe");
+  expect(get(session.state).fileError).toContain("vazio.txt");
   session.setPoll({ question: "Qual?", options: ["A", "B"], multi: false });
   session.edit("veja isto");
   await session.suggest();
@@ -1528,6 +1534,47 @@ test("DMs: every conversation you've had is listed, named from your rooms' peopl
   ]);
   expect(dms.talked[1]!.version).toBe(3);
   expect("untalked" in dms).toBe(false);
+});
+test("a group conversation is listed with the DMs (its other people, newest first), never with the rooms", () => {
+  const value = me({
+    books: [
+      room("aaaaaaaaaaaa"),
+      room("bbbbbbbbbbbb", {
+        group: 1,
+        title: "Me, Ana e Bia",
+        members: "me@test.com,ana@test.com,bia@test.com",
+        updated_at: 50,
+      }),
+      room("cccccccccccc", {
+        group: 1,
+        members: "me@test.com,bia@test.com,caio@test.com",
+        updated_at: 90,
+      }),
+    ],
+    people: [
+      { email: "ana@test.com", name: "Ana", avatar: 3, rooms: ["Room aaaaaa"] },
+    ],
+  });
+  expect(roomsOnly(value.books).map((r) => r.id)).toEqual(["aaaaaaaaaaaa"]);
+  expect(
+    groupEntries(value).map((g) => [g.room.id, g.others.map((p) => p.name)]),
+  ).toEqual([
+    ["cccccccccccc", ["bia@test.com", "caio@test.com"]],
+    ["bbbbbbbbbbbb", ["Ana", "bia@test.com"]],
+  ]);
+  expect(isGroupRoom(value, "bbbbbbbbbbbb")).toBe(true);
+  expect(isGroupRoom(value, "aaaaaaaaaaaa")).toBe(false);
+  // The open group draws with a DM's layout: the browser marks its room from /api/me (the socket does not say it).
+  expect(isConversationRoom(value, "bbbbbbbbbbbb")).toBe(true);
+  expect(isConversationRoom(value, "dm00000000000000000001")).toBe(true);
+  expect(isConversationRoom(value, "aaaaaaaaaaaa")).toBe(false);
+  const open = { id: "bbbbbbbbbbbb", book: { title: "Me, Ana e Bia" } };
+  const marked = markGroup(open, value);
+  expect(isGroupBook(marked.book)).toBe(true);
+  expect(markGroup(marked, value)).toBe(marked);
+  const plain = { id: "aaaaaaaaaaaa", book: { title: "Room" } };
+  expect(markGroup(plain, value)).toBe(plain);
+  expect(isGroupBook(markGroup(marked, null).book)).toBe(false);
 });
 test("the rail's DMs: unread by message ids, or by the counts (an alert's number comes before /api/me has the message)", () => {
   const dm = (id: string, extra = {}) =>

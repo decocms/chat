@@ -7,8 +7,12 @@ import {
 import {
   canAct,
   canRemove,
+  inviteIssue,
   inviteMessage,
+  inviteSuggestions,
   peopleModel,
+  splitEmails,
+  suggestionState,
   type PeopleRoom,
 } from "../web/features/people/model";
 import { createPeopleRequest } from "../web/features/people/api";
@@ -353,5 +357,39 @@ describe("People", () => {
     await expect(api("resend", pending)).rejects.toThrow(
       "Invalid people response",
     );
+  });
+});
+
+describe("invite modal helpers", () => {
+  test("splitEmails turns a pasted list into normalized emails, each once", () => {
+    expect(splitEmails("A@X.com, <b@y.com>;\nc@z.com  a@x.com,,")).toEqual([
+      "a@x.com",
+      "b@y.com",
+      "c@z.com",
+    ]);
+  });
+  test("inviteIssue refuses a non-email and a member; a waiting invite can go again", () => {
+    expect(inviteIssue(room(), "nope")).toBe("invalid");
+    expect(inviteIssue(room(), member)).toBe("member");
+    expect(inviteIssue(room(), pending)).toBeNull();
+    expect(inviteIssue(room(), "fresh@test.com")).toBeNull();
+  });
+  test("suggestionState marks members and waiting invites", () => {
+    expect(suggestionState(room(), member)).toBe("member");
+    expect(suggestionState(room(), pending)).toBe("invited");
+    expect(suggestionState(room(), "fresh@test.com")).toBeNull();
+  });
+  test("inviteSuggestions matches name or email, skips picked people and caps the list", () => {
+    const names: Record<string, string> = { "ana@test.com": "Ana Ribeiro" };
+    const name = (email: string) => names[email] ?? email;
+    const friends = ["ana@test.com", "bruno@test.com", "carla@else.org"];
+    expect(inviteSuggestions(friends, "ribeiro", [], name)).toEqual([
+      "ana@test.com",
+    ]);
+    expect(
+      inviteSuggestions(friends, "TEST", ["bruno@test.com"], name),
+    ).toEqual(["ana@test.com"]);
+    expect(inviteSuggestions(friends, "", [], name)).toEqual([]);
+    expect(inviteSuggestions(friends, "@", [], name, 2)).toHaveLength(2);
   });
 });

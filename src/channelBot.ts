@@ -1,0 +1,444 @@
+// Channel bots: an outside system (Slack, Discord, a service) talks to the agents of a room. A bot is the same kind of
+// entity as the CLI agent (`agents` + `room_agents`, no machine) but with an identity of its own: the synthetic email
+// bot-<id>@channel.invalid (shared/channelBot.ts), one per bot, the same in every room it is installed in, and in no
+// room's `members`. It has no owner and no person's OAuth grant. Its own token (here) lets it answer; the signed events
+// that go out to it are in src/channelOut.ts.
+//
+// No table: the bot's record is one OAUTH_KV key, `bot:<id>`. It holds the sha256 of the token (the lookup, compared in
+// constant time; the token itself is shown once and not kept), the URL events go to, the signing secret sealed with the
+// vault key (it must come back to sign), who made it and when. KV is eventually consistent (about 60 s), so the strong
+// cut is in D1: every call checks that the bot still has a live seat in the room asked for (a removed seat = no access,
+// at once). Uninstall = the seat is removed; the key goes when the bot's last seat does.
+import { channelBotEmail, CHANNEL_KIND } from "../shared/channelBot";
+import { isDmId } from "../shared/dm";
+import * as z from "zod/mini";
+import type { Context } from "hono";
+import { ClientIdSchema } from "../shared/commands";
+import {
+  BotPostBody,
+  type Bot,
+  type BotFail,
+  type BotTestResult,
+  type InstalledBot,
+} from "../shared/schemas";
+import { removeAgent, type AdminDb } from "./agentAdmin";
+import { createRoomAgent, type AgentDb } from "./agentEntity";
+import { safeEqual } from "./auth";
+import { LIVE_SEAT } from "./liveSeat";
+import { newToken, randomHex, RESERVED, sha, slug } from "./hooks";
+import { bookStub } from "./rooms";
+import { RequestBytesError, requestBytes } from "./requestBytes";
+import { findSecret } from "./secrets";
+import { checkUrl } from "./reader";
+import { seal, unseal } from "./sandbox";
+import { deliver } from "./channelOut";
+import { track } from "./track";
+import type { Ctx, Env } from "./index";
+
+export const BOT_ID = /^[0-9a-f]{16}$/;
+const MAX_PER_ROOM = 10;
+const NAME_MAX = 40;
+const MAX_BODY = 16 * 1024;
+
+export type BotRec = {
+  hash: string;
+  url: string;
+  sig_enc: string;
+  sig_iv: string;
+  created_by: string;
+  created_at: number;
+  gen: number;
+};
+export const botKey = (id: string) => `bot:${id}`;
+export async function getBot(
+  env: Pick<Env, "OAUTH_KV">,
+  id: string,
+): Promise<BotRec | null> {
+  if (!BOT_ID.test(id)) return null;
+  const raw = await env.OAUTH_KV.get(botKey(id));
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as BotRec;
+  } catch {
+    return null;
+  }
+}
+
+/** Where events go: https on port 443 only, a public name (checkUrl: no IP literal, no localhost or internal suffix, no
+ *  credentials). The name is resolved again at each delivery (src/channelOut.ts). */
+export function checkBotUrl(raw: string): { url: string } | { error: string } {
+  const ok = checkUrl(raw);
+  if ("error" in ok) return ok;
+  const u = new URL(ok.url);
+  if (u.protocol !== "https:") return { error: "https only" };
+  if (u.port && u.port !== "443") return { error: "port 443 only" };
+  return ok;
+}
+
+const LIVE = `FROM room_agents ra WHERE ra.kind = '${CHANNEL_KIND}' AND ${LIVE_SEAT("ra")}`;
+type Seat = { agent_id: string; name: string; email: string; on_: number };
+
+/** The management side (session auth: the route checked that the person is a member of the room). Any member may
+ *  install and uninstall, like a webhook (Jonas, thread 27ee4743, msg 10261). */
+export function botOps(env: Env, email: string) {
+  const db = env.DB as unknown as AgentDb;
+  const out = (s: Seat, r: BotRec, id: string): Bot => ({
+    id,
+    agent_id: s.agent_id,
+    name: s.name,
+    url: r.url,
+    created_by: r.created_by,
+    created_at: r.created_at,
+    status: s.on_ === 1 ? "active" : "paused",
+  });
+  const seatOf = (room: string, id: string) =>
+    env.DB.prepare(
+      `SELECT ra.agent_id, ra.name, ra.email, ra.on_ ${LIVE} AND ra.book_id = ? AND ra.email = ?`,
+    )
+      .bind(room, channelBotEmail(id))
+      .first<Seat>();
+  /** Switch the seat on and zero the room's failure count. */
+  const resume = async (room: string, s: Seat) => {
+    await env.DB.prepare(
+      `UPDATE room_agents SET on_ = 1, off_reason = NULL, off_at = NULL WHERE agent_id = ? AND ${LIVE_SEAT()}`,
+    )
+      .bind(s.agent_id)
+      .run();
+    await bookStub(env, room).botResume(
+      room,
+      /^bot-([0-9a-f]{16})@/.exec(s.email)![1]!,
+    );
+    s.on_ = 1;
+  };
+  return {
+    async list(room: string): Promise<{ bots: Bot[] }> {
+      const { results } = await env.DB.prepare(
+        `SELECT ra.agent_id, ra.name, ra.email, ra.on_ ${LIVE} AND ra.book_id = ? ORDER BY ra.name`,
+      )
+        .bind(room)
+        .all<Seat>();
+      const bots: Bot[] = [];
+      for (const s of results) {
+        const id = /^bot-([0-9a-f]{16})@/.exec(s.email)?.[1];
+        const r = id ? await getBot(env, id) : null;
+        if (id && r) bots.push(out(s, r, id));
+      }
+      return { bots };
+    },
+    async install(
+      room: string,
+      body: { name: string; url?: string; bot_id?: string; token?: string },
+    ): Promise<InstalledBot | BotFail> {
+      // A DM is for two people: nothing outside reads it (the bot gets only public lines of a room).
+      if (isDmId(room))
+        return { error: "a direct message cannot have a bot", status: 400 };
+      const name = body.name.replace(/\s+/g, " ").trim();
+      if (!name || name.length > NAME_MAX)
+        return { error: `name: 1 to ${NAME_MAX} characters`, status: 400 };
+      if (RESERVED.test(name) || RESERVED.test(slug(name)))
+        return { error: "this name is reserved", status: 400 };
+      const n = await env.DB.prepare(
+        `SELECT count(*) AS n ${LIVE} AND ra.book_id = ?`,
+      )
+        .bind(room)
+        .first<{ n: number }>();
+      if ((n?.n ?? 0) >= MAX_PER_ROOM)
+        return { error: `at most ${MAX_PER_ROOM} bots in a room`, status: 400 };
+      let id: string,
+        rec: BotRec,
+        token: string | undefined,
+        secret: string | undefined;
+      if (body.bot_id) {
+        // One more room for a bot that exists: only its token proves you hold it (a member of the room is not enough).
+        const known = await getBot(env, body.bot_id);
+        if (
+          !known ||
+          !body.token ||
+          !safeEqual(await sha(body.token), known.hash)
+        )
+          return { error: "bot not found", status: 404 };
+        const here = await env.DB.prepare(
+          `SELECT 1 AS x ${LIVE} AND ra.book_id = ? AND ra.email = ?`,
+        )
+          .bind(room, channelBotEmail(body.bot_id))
+          .first();
+        if (here)
+          return { error: "this bot is already in this room", status: 409 };
+        id = body.bot_id;
+        rec = known;
+      } else {
+        const checked = checkBotUrl(body.url ?? "");
+        if ("error" in checked)
+          return { error: `url: ${checked.error}`, status: 400 };
+        id = randomHex(8);
+        token = newToken();
+        secret = newToken();
+        const sealed = await seal(env, secret);
+        rec = {
+          hash: await sha(token),
+          url: checked.url,
+          sig_enc: sealed.enc,
+          sig_iv: sealed.iv,
+          created_by: email,
+          created_at: Date.now(),
+          gen: 1,
+        };
+      }
+      // The seat: a real agent of the room, no machine, on. Nothing runs it: the events go out by src/channelOut.ts.
+      const seat = await createRoomAgent(db, {
+        email: channelBotEmail(id),
+        book: room,
+        name: slug(name),
+        kind: CHANNEL_KIND,
+        machine: null,
+        on: true,
+      });
+      if (!seat) return { error: "could not make the bot's seat", status: 400 };
+      if (!body.bot_id) await env.OAUTH_KV.put(botKey(id), JSON.stringify(rec));
+      await track(env, "channel_bot_installed", {
+        user: email,
+        dims: { book: room, new: !body.bot_id },
+      });
+      return {
+        ...out(
+          { agent_id: seat.id, name: seat.name, email: seat.email, on_: 1 },
+          rec,
+          id,
+        ),
+        token,
+        signing_secret: secret,
+      };
+    },
+    /** A new token. The old one stops at once (the key is rewritten; KV can take up to a minute to show it at another
+     *  edge). The new one comes in this answer only, and only its sha256 is kept. */
+    async rotateToken(
+      room: string,
+      id: string,
+    ): Promise<InstalledBot | BotFail> {
+      const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
+      const rec = seat ? await getBot(env, id) : null;
+      if (!seat || !rec) return { error: "bot not found", status: 404 };
+      const token = newToken();
+      const next = { ...rec, hash: await sha(token), gen: rec.gen + 1 };
+      await env.OAUTH_KV.put(botKey(id), JSON.stringify(next));
+      await track(env, "channel_bot_rotated", {
+        user: email,
+        dims: { book: room, what: "token" },
+      });
+      return { ...out(seat, next, id), token };
+    },
+    /** A new signing secret, sealed. The next delivery (a retry too) is signed with it: the old one stops at once. */
+    async rotateSecret(
+      room: string,
+      id: string,
+    ): Promise<InstalledBot | BotFail> {
+      const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
+      const rec = seat ? await getBot(env, id) : null;
+      if (!seat || !rec) return { error: "bot not found", status: 404 };
+      const secret = newToken();
+      const sealed = await seal(env, secret);
+      const next = {
+        ...rec,
+        sig_enc: sealed.enc,
+        sig_iv: sealed.iv,
+        gen: rec.gen + 1,
+      };
+      await env.OAUTH_KV.put(botKey(id), JSON.stringify(next));
+      await track(env, "channel_bot_rotated", {
+        user: email,
+        dims: { book: room, what: "secret" },
+      });
+      return { ...out(seat, next, id), signing_secret: secret };
+    },
+    /** Switch a paused bot on again in this room. */
+    async resume(room: string, id: string): Promise<Bot | BotFail> {
+      const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
+      const rec = seat ? await getBot(env, id) : null;
+      if (!seat || !rec) return { error: "bot not found", status: 404 };
+      await resume(room, seat);
+      await track(env, "channel_bot_resumed", {
+        user: email,
+        dims: { book: room, by: "action" },
+      });
+      return out(seat, rec, id);
+    },
+    /** One signed `test` event, now, with no retry. If it is acked and the bot was paused, the bot is on again. */
+    async test(room: string, id: string): Promise<BotTestResult | BotFail> {
+      const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
+      const rec = seat ? await getBot(env, id) : null;
+      if (!seat || !rec) return { error: "bot not found", status: 404 };
+      if (!(await env.AGENT_LIMIT.limit({ key: `botout:${id}` })).success)
+        return { error: "rate limited", status: 429 };
+      const eventId = crypto.randomUUID();
+      const r = await deliver(
+        rec,
+        await unseal(env, rec.sig_enc, rec.sig_iv),
+        eventId,
+        JSON.stringify({
+          event_id: eventId,
+          type: "test",
+          room,
+          agent_id: seat.agent_id,
+        }),
+      );
+      const wasPaused = seat.on_ !== 1;
+      if (r.ok && wasPaused) {
+        await resume(room, seat);
+        await track(env, "channel_bot_resumed", {
+          user: email,
+          dims: { book: room, by: "test" },
+        });
+      }
+      return {
+        ok: r.ok,
+        status: r.status,
+        why: r.why,
+        bot: out(seat, rec, id),
+      };
+    },
+    /** Uninstall from this room: the seat is removed (soft delete). The key goes with the bot's last seat. */
+    async uninstall(room: string, id: string): Promise<{ ok: true } | BotFail> {
+      if (!BOT_ID.test(id)) return { error: "bot not found", status: 404 };
+      const seat = await env.DB.prepare(
+        `SELECT ra.agent_id ${LIVE} AND ra.book_id = ? AND ra.email = ?`,
+      )
+        .bind(room, channelBotEmail(id))
+        .first<{ agent_id: string }>();
+      if (!seat) return { error: "bot not found", status: 404 };
+      await removeAgent(
+        env.DB as unknown as AdminDb,
+        channelBotEmail(id),
+        room,
+        seat.agent_id,
+      );
+      const left = await env.DB.prepare(
+        `SELECT count(*) AS n ${LIVE} AND ra.email = ?`,
+      )
+        .bind(channelBotEmail(id))
+        .first<{ n: number }>();
+      if (!left?.n) await env.OAUTH_KV.delete(botKey(id));
+      await track(env, "channel_bot_removed", {
+        user: email,
+        dims: { book: room },
+      });
+      return { ok: true };
+    },
+  };
+}
+
+/** `POST /bot/:id/rooms/:room/post` with `Authorization: Bearer <token>` (never in the URL: it would reach the logs).
+ *  Public: the token is the key. The bot answers as itself, in a room where it has a live seat, through the same
+ *  Book.agentPost as any agent's. Not quiet: its line is unread and push like any line, and counts in the agent
+ *  streak. It may @mention people like any line. It wakes no agent (Book.wakePlan: a final empty wake for every
+ *  seat, whoever it names) and sends no event to a bot (src/channelOut.ts), so a mention of an agent or a bot is only
+ *  text: a loop between a bot and an agent has no first step. */
+export async function botPostRoute(c: Context<Ctx>) {
+  const headers = {
+    "referrer-policy": "no-referrer",
+    "cache-control": "no-store",
+  };
+  const fail = (
+    error: string,
+    status: 400 | 404 | 409 | 410 | 413 | 422 | 429,
+    extra: Record<string, string> = {},
+  ) => c.json({ error }, status, { ...headers, ...extra });
+  const id = c.req.param("id") ?? "";
+  const room = c.req.param("room") ?? "";
+  const token =
+    /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1] ?? "";
+  const rec = await getBot(c.env, id);
+  // Unknown bot, wrong token, no live seat in this room (never installed, uninstalled, a DM) and a rotated key: one
+  // answer, so nobody learns which. The seat is read from D1, so an uninstall cuts at once, KV or not.
+  const seat =
+    rec &&
+    token &&
+    safeEqual(await sha(token), rec.hash) &&
+    /^[\w-]{1,64}$/.test(room) &&
+    !isDmId(room)
+      ? await c.env.DB.prepare(
+          `SELECT ra.agent_id, ra.name ${LIVE} AND ra.book_id = ? AND ra.email = ?`,
+        )
+          .bind(room, channelBotEmail(id))
+          .first<{ agent_id: string; name: string }>()
+      : null;
+  if (!rec || !seat) return fail("not found", 404);
+  if (!(await c.env.AGENT_LIMIT.limit({ key: `bot:${id}` })).success)
+    return fail("rate limited", 429, { "retry-after": "60" });
+  let raw: ArrayBuffer;
+  try {
+    raw = await requestBytes(c.req.raw, MAX_BODY);
+  } catch (e) {
+    if (e instanceof RequestBytesError)
+      return e.reason === "limit"
+        ? fail(`body over ${MAX_BODY} bytes`, 413)
+        : fail("a JSON body is needed", 400);
+    throw e;
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(new TextDecoder().decode(raw));
+  } catch {
+    return fail("body must be JSON", 400);
+  }
+  const body = BotPostBody.safeParse(json);
+  const shape =
+    'body: {"text": string, "thread"?: string, "reply_to"?: number, "client_id"?: string}';
+  // raw-text: the bot's own input, before it is stored (linkText runs in agentPost)
+  if (!body.success || !body.data.text.trim()) return fail(shape, 400);
+  const { text, thread, reply_to, client_id } = body.data;
+  const clientId = client_id ?? c.req.header("idempotency-key");
+  if (clientId !== undefined && !z.safeParse(ClientIdSchema, clientId).success)
+    return fail("client_id: 8 to 64 characters of A-Z a-z 0-9 _ -", 400);
+  const secret = findSecret(text);
+  if (secret)
+    return fail(
+      `blocked: looks like a secret (${secret}). Never post secrets in a room.`,
+      422,
+    );
+  const stub = bookStub(c.env, room);
+  // It answers public lines only: a reply to a private line, a line for one person or a line that is not in the room is a 404.
+  if (reply_to !== undefined && !(await stub.publicLine(room, reply_to)))
+    return fail("reply_to: not found", 404);
+  const posted = await stub.agentPost(
+    room,
+    channelBotEmail(id),
+    text,
+    thread ?? "",
+    [],
+    "",
+    false,
+    false,
+    reply_to,
+    undefined,
+    undefined,
+    undefined,
+    clientId ? `bot:${id}:${clientId}` : undefined,
+    seat.name,
+    CHANNEL_KIND,
+    false,
+    false,
+    seat.agent_id,
+    undefined,
+    false,
+  );
+  if (!posted.ok) {
+    if (posted.error?.startsWith("unknown thread"))
+      return fail("this thread no longer exists", 410);
+    return fail(
+      posted.error ?? "not posted",
+      posted.error === "empty message" ? 400 : 409,
+    );
+  }
+  c.executionCtx.waitUntil(
+    track(c.env, "channel_bot_posted", { dims: { book: room } }),
+  );
+  return c.json(
+    {
+      ok: true,
+      id: posted.id,
+      ...("repeat" in posted ? { repeat: true } : {}),
+    },
+    200,
+    headers,
+  );
+}

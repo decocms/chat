@@ -21,6 +21,7 @@
     name,
     onnavigate,
     lang = "pt",
+    embedded = false,
   }: {
     owner: RoomAgentSession;
     origin: string;
@@ -28,6 +29,8 @@
     name(email: string): string;
     onnavigate(id: number, thread: string): void;
     lang?: "pt" | "en";
+    /** Inside Equipe, under your name: no title, and no "Conectados" (the list above already has your agents). */
+    embedded?: boolean;
   } = $props();
   const view = untrack(() => owner.state),
     runner = untrack(() => owner.runner.state);
@@ -60,13 +63,18 @@
   }
 </script>
 
-<section data-agents class="space-y-5 p-4 font-sans text-sm text-foreground">
+<section
+  data-agents
+  class={embedded
+    ? "space-y-5 py-2 font-sans text-sm text-foreground"
+    : "space-y-5 p-4 font-sans text-sm text-foreground"}
+>
   <div class="flex items-center gap-2">
-    <Heading
-      level={2}
-      class="m-0 flex-1 font-sans text-lg font-semibold tracking-normal"
-      >{text("title")}</Heading
-    ><Button
+    {#if embedded}<span class="flex-1"></span>{:else}<Heading
+        level={2}
+        class="m-0 flex-1 font-sans text-lg font-semibold tracking-normal"
+        >{text("title")}</Heading
+      >{/if}<Button
       variant="ghost"
       size="sm"
       disabled={$view.loading}
@@ -77,7 +85,7 @@
       {text("readFailed")}
     </p>{/if}
   <div class="space-y-2 rounded-surface border border-border p-3">
-    <div class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center gap-3">
       <AgentMark
         size="xs"
         mark="✻"
@@ -88,7 +96,7 @@
             ? "text-sm font-normal text-warning"
             : "text-sm font-normal text-muted-foreground"}
       />
-      <div class="min-w-0 flex-1">
+      <div class="min-w-40 flex-1">
         <strong class="block">{text("local")}</strong><small
           class="block break-words text-muted-foreground"
           >{presence.on
@@ -200,7 +208,7 @@
         >{text("reviewed")}</Button
       >{/if}
   </section>
-  {#if $view.data && presenceRows($view.data, owner.account, owner.account).length}<section
+  {#if !embedded && $view.data && presenceRows($view.data, owner.account, owner.account).length}<section
       aria-label={text("connected")}
     >
       <Heading

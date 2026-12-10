@@ -33,7 +33,7 @@ export function createHomeSession(
     source: "",
     /** Files held in the ask (the composer's cards): uploaded to the chosen room when the ask is sent there. */
     files: [] as PendingAttachment[],
-    /** Why a file was not added (the composer's errors: file-type:, file-size:, attachments-limit). */
+    /** Why a file was not added (the composer's errors: file-size:, file-empty:, attachments-limit). */
     fileError: "",
     /** A poll held in the ask, posted to the chosen room after the text. */
     poll: null as CleanPoll | null,

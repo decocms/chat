@@ -7,7 +7,6 @@
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { cn } from "../../lib/studio/utils";
   import { paneIcons, paneLabel } from "./paneIcons";
-  import AgentStatusMark from "../agents/AgentStatusMark.svelte";
   import type { AgentMarkView } from "../agents/model";
   import type { Room } from "../../../shared/room";
   import type { DocumentPane } from "./types";
@@ -33,7 +32,7 @@
     lang: string;
     counts?: Partial<Record<DocumentPane, number | string>>;
     agentTitle?: string;
-    /** The ✻ (`agentMark`): drawn in place of the Agents tab's icon. */
+    /** The ✻ (`agentMark`): unused: the agents are in Equipe. */
     agent?: AgentMarkView;
     onPane(pane: DocumentPane): void;
     compact?: boolean;
@@ -50,17 +49,10 @@
   let active = true;
   onDestroy(() => (active = false));
   const allItems: { id: DocumentPane; label: string }[] = $derived([
-    ...(
-      [
-        "doc",
-        "files",
-        "apps",
-        "decisions",
-        "reminders",
-        "people",
-        "agents",
-      ] as const
-    ).map((id) => ({ id, label: paneLabel(id, en) })),
+    ...(["doc", "files", "apps", "reminders", "people"] as const).map((id) => ({
+      id,
+      label: paneLabel(id, en),
+    })),
     ...(sideFileName
       ? // Like an editor tab: the open file's own name, not "Beside chat" (Valls).
         [{ id: "view" as const, label: sideFileName }]
@@ -185,17 +177,9 @@
                 labelled && compact && "flex-1 justify-start",
               )}
               onclick={(event: MouseEvent) => choose(event, item.id)}
-              >{#if item.id === "agents"}<AgentStatusMark
-                  state={agent.state}
-                  count={agent.count}
-                  on={agent.on}
-                  size={17}
-                />{:else}<Icon
-                  icon={paneIcons[item.id]}
-                  size={16}
-                />{/if}{#if labelled}<span class="max-w-40 truncate"
-                  >{item.label}</span
-                >{/if}{#if item.id === "agents"}{:else if count && (item.id === "reminders" || item.id === "doc")}<span
+              ><Icon icon={paneIcons[item.id]} size={16} />{#if labelled}<span
+                  class="max-w-40 truncate">{item.label}</span
+                >{/if}{#if count && (item.id === "reminders" || item.id === "doc")}<span
                   class={cn(
                     "min-w-[1.125rem] rounded-full bg-muted px-1 text-center text-xs leading-[1.125rem] text-muted-foreground tabular-nums",
                     // Same pill as the inbox's count; gray (lime is only for what waits on you).
@@ -208,9 +192,7 @@
                 >{/if}</Button
             >{/snippet}
         </TooltipTrigger>
-        <TooltipContent side="bottom"
-          >{item.id === "agents" ? agentTitle : item.label}</TooltipContent
-        >
+        <TooltipContent side="bottom">{item.label}</TooltipContent>
       </Tooltip>
     {/each}
   </div>

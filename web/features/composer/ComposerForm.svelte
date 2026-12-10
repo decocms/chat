@@ -18,7 +18,6 @@
   import type { ComposerProps } from "./types";
   import type { PendingAttachment } from "./model";
   import {
-    FILE_ACCEPT,
     knownMention,
     mentionInvitesIn,
     mentionPicks,
@@ -31,6 +30,8 @@
     appLinksIn,
     quoteSnippet,
     composerError,
+    composedText,
+    goesAsFile,
   } from "./model";
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -47,6 +48,7 @@
   import AttachmentCards from "./AttachmentCards.svelte";
   import { createTypingSender, typingLine } from "./typing";
   import TypingLine from "./TypingLine.svelte";
+  import { previewImage } from "../../../shared/composition";
   let {
     room,
     thread,
@@ -135,6 +137,8 @@
         )
       : null,
   );
+  // Over the room's limit the text goes as a .md file (drafts.ts submit): a quiet line says so, not an error.
+  const asFile = $derived(goesAsFile(composedText($draft)));
   // The people picked with "Convidar" in this draft (@handle → email): the send brings the ones still named in.
   let invitePicks = $state(new Map<string, string>());
   // Any link to this app in the draft asks the chat's resolver where it goes, so the field draws its chip (the plain
@@ -191,9 +195,9 @@
     });
   });
   function preview(item: PendingAttachment) {
-    if (item.meta && item.type.startsWith("image/"))
+    if (item.meta && previewImage(item.type))
       return `/api/books/${encodeURIComponent(room.id)}/files/${encodeURIComponent(item.meta.id)}`;
-    if (!item.file || !item.type.startsWith("image/")) return undefined;
+    if (!item.file || !previewImage(item.type)) return undefined;
     const previous = previews.get(item.id);
     if (previous?.file === item.file) return previous.url;
     if (previous) URL.revokeObjectURL(previous.url);
@@ -589,7 +593,7 @@
         onsend?.();
       const invite = mentionInvitesIn($draft.text, invitePicks, room);
       if (invite.length) invitePicks = new Map();
-      void entry.submit({ invite });
+      void entry.submit({ invite, fileName: vb.t("mensagem.md") });
     }}
     onkeydown={keydown}
     mention={(handle) =>
@@ -732,7 +736,6 @@
     bind:this={fileInput}
     type="file"
     class="hidden"
-    accept={FILE_ACCEPT}
     multiple
     hidden
     onchange={(event) => {
@@ -741,6 +744,15 @@
       event.currentTarget.value = "";
     }}
   />
+  {#if asFile}<p
+      data-composer-as-file
+      role="status"
+      class="m-0 flex items-center gap-1 text-xs text-muted-foreground"
+    >
+      <Icon icon="file-02" size={12} class="shrink-0" />{vb.t(
+        "Vai como arquivo .md",
+      )}
+    </p>{/if}
   {#if $draft.error}<p
       role="alert"
       class="m-0 break-words text-xs text-destructive"

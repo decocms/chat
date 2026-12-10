@@ -6,6 +6,7 @@ import {
   MeAppResult,
   ConnectResult,
   ErrorBody,
+  GroupResult,
   LoginsResult,
   OkResult,
   SetNameResult,
@@ -60,6 +61,11 @@ export function createAccountApi(fetcher?: FetchLike) {
       api.friends
         .$post({ json: { email, text } }, { init: { signal } })
         .then((response) => read(response, ConnectResult)),
+    /** A private group conversation with these people (src/rooms.ts openGroup): its room's id. */
+    group: (emails: string[], signal: AbortSignal) =>
+      api.groups
+        .$post({ json: { emails } }, { init: { signal } })
+        .then((response) => read(response, GroupResult)),
     /** Decline their message request, or cancel yours. */
     dismiss: (email: string, signal: AbortSignal) =>
       api.friends[":email"]

@@ -41,6 +41,7 @@ import { agentCallEnv, agentCallSession } from "./agentEnv";
 import {
   codexDaemonArgs,
   codexResumeHelp,
+  CODEX_LAUNCH_ARGS,
   codexShellArgs,
   readCodexIncludeOnly,
 } from "./codexShellPolicy";
@@ -59,7 +60,9 @@ import {
   freshCodexThread,
   listenerPresencePid,
 } from "./codexWake";
+import { claudeHasPluginCache, decoChatBin, ensureStatusLine } from "./statusline";
 import { BOOT_HOLD } from "../shared/agentStage";
+import { uploadType } from "../shared/composition";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
 import {
   HUB_ERROR_HEADER,
@@ -109,9 +112,17 @@ import {
   usageKey,
   type SubscriptionUsage,
 } from "../shared/subscriptionUsage";
+import { localAccounts } from "./usageAccount";
+import {
+  HC_ERROR_MAX,
+  hcErrorText,
+  isNoHolder,
+  parseHcError,
+  shouldRestartHc,
+} from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.109" */
-const VERSION = "1.10.109";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.119" */
+const VERSION = "1.10.119";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -812,7 +823,8 @@ function codexContext(): Record<string, string> {
   return {};
 }
 /** The plan usage of the accounts on this computer, for the runner's report: Claude's from the statusline wrapper's
- *  file (only while it is less than 7 days old), Codex's from the newest rollout of the last 7 days (its end only). */
+ *  file (only while it is less than 7 days old), Codex's from the newest rollout of the last 7 days (its end only).
+ *  Each entry also says the account it belongs to (email, plan, org; cli/usageAccount.ts), even before any usage. */
 function localUsage(): SubscriptionUsage | undefined {
   const out: SubscriptionUsage = {};
   const claude = parseUsageEntry(readJson<unknown>(CLAUDE_USAGE, null));
@@ -848,6 +860,11 @@ function localUsage(): SubscriptionUsage | undefined {
       }
     }
   } catch {}
+  const accounts = localAccounts(homedir());
+  for (const c of ["claude", "codex"] as const) {
+    const a = accounts[c];
+    if (a) out[c] = { ...(out[c] ?? { at: a.at }), account: a.account };
+  }
   return out.claude || out.codex ? out : undefined;
 }
 const myContext = (): Record<string, string> => {
@@ -1221,11 +1238,12 @@ const agentArgs = (
       ? [
           "resume",
           BYPASS.codex,
+          ...CODEX_LAUNCH_ARGS,
           ...codexFlags,
           ...codexShellArgs(vars, includeOnly),
           session,
         ]
-      : [BYPASS.codex, ...codexFlags, ...codexShellArgs(vars, includeOnly)]
+      : [BYPASS.codex, ...CODEX_LAUNCH_ARGS, ...codexFlags, ...codexShellArgs(vars, includeOnly)]
     : [
         BYPASS.claude,
         "--settings",
@@ -1259,6 +1277,13 @@ function acceptBypass() {
     cfg.skipDangerousModePermissionPrompt = true;
     return true;
   });
+}
+/** Claude Code's statusLine runs `deco-chat statusline [the old command]` (cli/statusline.ts), so the agent's card shows
+ *  Claude's plan usage. The deco-chat command's absolute path: Claude Code's shell can lack ~/.local/bin. True when it
+ *  changed ~/.claude/settings.json. Throws on a write error. */
+function ensureClaudeStatusLine(): boolean {
+  const bin = decoChatBin(process.env.PATH, homedir(), COMPILED ? process.execPath : undefined);
+  return !!bin && ensureStatusLine(join(homedir(), ".claude", "settings.json"), bin);
 }
 /** Mark a room folder as trusted, so the agent that the runner opens there does not stop at "Do you trust the files
  *  in this folder?": Claude Code `projects[folder].hasTrustDialogAccepted` in ~/.claude.json, Codex `[projects."<folder>"]
@@ -2245,6 +2270,7 @@ async function closeTerminal(t: CoreTerminal, why: string, label: string) {
   }
 }
 let codexReady = false;
+let claudeReady = false;
 /** The runner's Codex flags (codexDaemonArgs), read once from a Codex that answered. */
 let codexHelp = "";
 const codexFlags = () =>
@@ -2260,6 +2286,15 @@ async function openAgent(
   if (d.kind === "codex" && !codexReady) {
     codexReady = true;
     ensureCodex();
+  }
+  if (d.kind === "claude" && !claudeReady) {
+    claudeReady = true;
+    try {
+      if (ensureClaudeStatusLine())
+        log("info", "claude", "Claude Code's statusLine now runs deco-chat statusline (~/.claude/settings.json)");
+    } catch (e) {
+      log("warn", "claude", `could not write ~/.claude/settings.json: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
+    }
   }
   const folder = folderFor(d.room_id, d.title);
   try {
@@ -2321,13 +2356,17 @@ async function openAgent(
     );
     return true;
   } catch (err) {
+    // Parse the whole stderr: a long JSON error cut at HC_ERROR_MAX does not parse.
+    const e = parseHcError(hcErrorText(err, Infinity));
+    const text = hcErrorText(err);
     lastError.set(
       d.agent_id,
-      String(
-        (err as { stderr?: Buffer }).stderr ?? (err as Error).message ?? err,
-      )
-        .split("\n")[0]
-        .slice(0, 160),
+      e
+        ? `${e.kind}: ${e.message}${e.hint ? ` (${e.hint})` : ""}`.slice(
+            0,
+            HC_ERROR_MAX,
+          )
+        : text,
     );
     log(
       "error",
@@ -2335,10 +2374,45 @@ async function openAgent(
       `${agentLabel(d.name)} (${d.title}): could not open a ${kindName(d.kind)}: ${lastError.get(d.agent_id)}`,
       { room: d.room_id, agent: short(d.agent_id, 10) },
     );
+    if (isNoHolder(e)) restartHcCore();
     return false;
   }
 }
 const lastError = new Map<string, string>();
+/** When the runner last restarted herdr-core because it had no holder (cli/hcHolder.ts). 0: never. */
+let hcRestartedAt = 0;
+/** `hc server restart` (its programs keep running), at most once in HC_RESTART_BACKOFF_MS. The next reconcile pass
+ *  opens the agent. */
+function restartHcCore(): void {
+  const now = Date.now();
+  if (!shouldRestartHc(hcRestartedAt, now)) return;
+  hcRestartedAt = now;
+  const bin = process.env.DECO_CHAT_HC || "hc";
+  log(
+    "info",
+    "reconcile",
+    "herdr-core has no holder (after an app update?): restarting it (hc server restart); the agents keep running",
+    { hc: tilde(bin) },
+  );
+  const env = { ...process.env };
+  for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"])
+    delete env[k];
+  try {
+    execFileSync(bin, ["server", "restart"], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env,
+      timeout: 60_000,
+      windowsHide: true,
+    });
+    log("info", "reconcile", "herdr-core restarted: the next pass opens the agents");
+  } catch (err) {
+    log(
+      "error",
+      "reconcile",
+      `could not restart herdr-core: ${hcErrorText(err)}`,
+    );
+  }
+}
 // ---- The Herdr desktop app (cli/appSpace.ts): each terminal of the runner shows in its room's space there ----
 /** The app's spaces on this machine when the app is installed and open (`herdr-app ls` answers), else null: no app
  *  (Linux, BugMachine), or its window is closed. Then the runner does exactly what it did without it. */
@@ -3174,7 +3248,7 @@ function ensureCodex() {
   // The hooks, in ~/.codex/hooks.json with commands that stay the same in each release (cli/codexHooks.ts).
   try {
     if (ensureCodexHooks())
-      log("info", "codex", "added the deco-chat hooks to ~/.codex/hooks.json");
+      log("info", "codex", "added and trusted the deco-chat hooks in ~/.codex/hooks.json");
   } catch (e) {
     log("warn", "codex", `could not write ~/.codex/hooks.json: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
   }
@@ -3287,7 +3361,8 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  the deco.chat app runs; --menu is its old name) it prints nothing on stdout and
                                  ends when its stdin ends (the app quit) or reads {"click":"quit"}
   deco-chat statusline [command] as Claude Code's statusLine: keeps the session's context window and plan
-                                 limits for the room, then runs your own statusline command (if any) with the same input
+                                 limits for the room, then runs your own statusline command (if any) with the same input;
+                                 the CLI sets it up in ~/.claude/settings.json (your old command is kept inside it)
   deco-chat hook <name>          Codex runs this (~/.codex/hooks.json): the plugin's hook of that name, from its newest copy
 
 To update: npm i -g @decocms/chat@latest (or run bunx @decocms/chat@latest).
@@ -4157,7 +4232,14 @@ async function main() {
   try {
     if (codexHasPluginCache() && ensureCodexHooks())
       process.stderr.write(
-        "deco.chat: hooks do deco-chat em ~/.codex/hooks.json; o Codex pede para revisar uma vez / added the deco-chat hooks to ~/.codex/hooks.json; Codex asks you to review them once\n",
+        "deco.chat: hooks do deco-chat em ~/.codex/hooks.json e marcados como confiáveis / added the deco-chat hooks to ~/.codex/hooks.json and trusted them\n",
+      );
+  } catch {}
+  // Claude Code with the deco-chat plugin: its statusLine runs `deco-chat statusline` (cli/statusline.ts). A no-op when it does.
+  try {
+    if (claudeHasPluginCache(homedir()) && ensureClaudeStatusLine())
+      process.stderr.write(
+        "deco.chat: o statusLine do Claude Code agora roda deco-chat statusline (~/.claude/settings.json) / Claude Code's statusLine now runs deco-chat statusline (~/.claude/settings.json)\n",
       );
   } catch {}
   const root = repoRoot();
@@ -5132,11 +5214,7 @@ async function main() {
           webm: "audio/webm",
           flac: "audio/flac",
         } as Record<string, string>
-      )[ext];
-      if (!type)
-        return die(
-          "only png, jpg, webp, gif, pdf, html, md or audio (m4a, mp3, wav, aac, ogg, webm, flac)",
-        );
+      )[ext] ?? uploadType("", basename(file)); // any file: a work format keeps its type, other text is text, the rest a download
       const args: Record<string, unknown> = {
         filename: basename(file),
         content_type: type,

@@ -1,5 +1,6 @@
 import { rememberPane, restingPane } from "./restingPane";
 import { writable } from "svelte/store";
+import { docDecisionsOpen } from "../documents/decisionsInDoc";
 import { createRoomLayoutBrowser } from "./browser";
 import { DOCUMENT_CLOSED_KEY, documentClosedBefore } from "./model";
 import { createRoomSheetHistory } from "./history";
@@ -86,6 +87,8 @@ export function createRoomLayout(
   let active = true,
     geometry: RoomGeometry | null = null,
     mountRevision = 0;
+  // A new room opens on its doc, not on the last room's decision log.
+  docDecisionsOpen.set(false);
   let value: RoomLayoutState = {
     // A DM has no People pane: it always starts on the doc.
     pane: options.documentHidden ? "doc" : restingPane(browser.storage),
@@ -156,7 +159,10 @@ export function createRoomLayout(
   const controller: RoomLayoutController = {
     state,
     read: () => value,
-    setPane(next, flags = {}) {
+    setPane(requested, flags = {}) {
+      // Decisões lives inside the Doc pane (chat-desktop #156): asking for it opens the Doc with the log shown.
+      const next = requested === "decisions" ? "doc" : requested;
+      if (requested === "decisions") docDecisionsOpen.set(true);
       // A DM has no People pane: the app-wide choice of People leaves its doc as it is.
       if (options.documentHidden && next === "people") return;
       if (flags.quiet) {
@@ -196,9 +202,22 @@ export function createRoomLayout(
         }
       });
     },
+    concealDocument() {
+      // Not remembered: your choice for rooms stays as it was.
+      intent(() => {
+        if (value.mobile) {
+          if (value.sheet === "doc") history.close();
+          return;
+        }
+        if (!value.documentVisible) return;
+        publish({ documentVisible: false });
+        geometry?.sync(value);
+      });
+    },
     revealDocument() {
       intent(() => {
         if (
+          options.documentHidden ||
           value.mobile ||
           value.documentVisible ||
           documentClosedBefore(browser.storage)

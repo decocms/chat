@@ -6,6 +6,7 @@
   import { answerOf, canAnswer } from "./model";
   import { createInteractiveSession, idleState } from "./session";
   import Button from "../../lib/studio/Button.svelte";
+  import { PILL, quietPill } from "./pill";
   let {
     choices,
     message,
@@ -71,18 +72,22 @@
   {:else if actionable}<div class="flex flex-wrap gap-2">
       <Button
         data-permission-value="Aprovar"
+        size="sm"
+        class={PILL}
         disabled={status.phase === "pending" || status.phase === "unconfirmed"}
         onclick={(event) => select("Aprovar", event)}>{vb.t("Aprovar")}</Button
       ><Button
         data-permission-value="Negar"
         variant="outline"
+        size="sm"
+        class={PILL}
         disabled={status.phase === "pending" || status.phase === "unconfirmed"}
         onclick={(event) => select("Negar", event)}>{vb.t("Negar")}</Button
       >
     </div>
   {:else}<div class="flex flex-wrap gap-2">
-      {#each choices.options as option}<span
-          class="rounded-control border border-border px-3 py-2">{option}</span
+      {#each choices.options as option}<span class={quietPill(false)}
+          >{option}</span
         >{/each}
     </div>
     <small class="text-muted-foreground"
