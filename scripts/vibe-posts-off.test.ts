@@ -1,4 +1,4 @@
-// @vibe posts nothing in rooms while VIBE_POSTS is false (src/vibePosts.ts), except the join request line. The actual
+// Automatic @vibe posts are off; user-scheduled reminders have their own switch (src/vibePosts.ts). The actual
 // Book over in-memory SQLite; D1 is a second bun:sqlite database with the rows the Book reads.
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
@@ -14,6 +14,7 @@ import {
   VIBE_POST_KINDS,
   VIBE_POSTS,
   VIBE_POSTS_ALWAYS,
+  VIBE_REMINDERS,
   vibeMayPost,
 } from "../src/vibePosts";
 mock.module("cloudflare:workers", () => ({
@@ -178,24 +179,28 @@ function fixture() {
 
 const ALWAYS = new Set(["join_request", "move"]);
 
-test("the switch is off in code, and only the join request and move lines are exempt", () => {
+test("automatic posts stay off independently of user-scheduled reminders", () => {
   expect(VIBE_POSTS).toBe(false);
   expect([...VIBE_POSTS_ALWAYS]).toEqual(["join_request", "move"]);
-  for (const kind of VIBE_POST_KINDS)
-    expect(vibeMayPost(kind)).toBe(ALWAYS.has(kind));
-  for (const kind of VIBE_POST_KINDS)
-    expect(vibeMayPost(kind, true)).toBe(true);
+  expect(VIBE_REMINDERS).toBe(true);
+  for (const kind of VIBE_POST_KINDS) {
+    expect(vibeMayPost(kind)).toBe(ALWAYS.has(kind) || kind === "reminder");
+    expect(vibeMayPost(kind, true, false)).toBe(kind !== "reminder");
+    expect(vibeMayPost(kind, false, false)).toBe(ALWAYS.has(kind));
+    expect(vibeMayPost(kind, true, true)).toBe(true);
+  }
 });
 
-test("vibeSay writes nothing for every kind but join_request and move while the switch is off", () => {
+test("vibeSay allows only join_request, move and scheduled reminders by default", () => {
   const f = fixture();
   expect(f.book.vibePosts).toBe(false);
   for (const kind of VIBE_POST_KINDS) {
     const m = f.book.vibeSay(kind, "main", `a ${kind} line`);
-    expect(m === null).toBe(!ALWAYS.has(kind));
+    expect(m === null).toBe(!ALWAYS.has(kind) && kind !== "reminder");
   }
   expect(f.said().map((m) => m.text)).toEqual([
     "a join_request line",
+    "a reminder line",
     "a move line",
   ]);
 });
@@ -339,6 +344,7 @@ test("reminders: a due reminder does not fire, its row stays as it was, and no a
   const f = fixture();
   const due = Date.now() - 60_000;
   f.reminder("daily", due);
+  f.book.vibeReminders = false;
   await f.book.fireReminders();
   expect(f.said()).toEqual([]);
   expect(f.nextAt("daily")).toBe(due);
@@ -352,7 +358,7 @@ test("reminders after the switch is on again: runs missed while off are skipped,
   f.reminder("weekly", now - 9 * 864e5);
   f.reminder("daily", now - 3 * 864e5);
   f.reminder("hourly", now - 2 * 3600_000);
-  f.book.vibePosts = true;
+  expect(f.book.vibePosts).toBe(false);
   await f.book.fireReminders();
   expect(f.said()).toEqual([]);
   for (const id of ["weekly", "daily", "hourly"])
@@ -364,6 +370,24 @@ test("reminders after the switch is on again: runs missed while off are skipped,
     .run(Date.now() - 60_000);
   await f.book.fireReminders();
   expect(f.said().map((m) => m.tag)).toEqual(["reminder"]);
+});
+
+test("a due enabled reminder fires once for its owner, while disabled reminders stay off", async () => {
+  const f = fixture();
+  const now = Date.now();
+  f.reminder("daily", now - 60_000);
+  f.reminder("disabled", now - 60_000);
+  f.room.query("UPDATE reminders SET enabled = 0 WHERE id = 'disabled'").run();
+  await f.book.fireReminders();
+  await f.book.fireReminders();
+  expect(f.said().map((m) => m.tag)).toEqual(["reminder"]);
+  const msg = f.room
+    .query("SELECT for_who FROM messages WHERE tag = 'reminder'")
+    .get();
+  expect(msg).toEqual({ for_who: voce });
+  expect(f.nextAt("daily")!).toBeGreaterThan(now);
+  expect(f.nextAt("disabled")).toBe(now - 60_000);
+  expect(f.book.vibePosts).toBe(false);
 });
 
 test("join request: the line still posts while the switch is off", async () => {

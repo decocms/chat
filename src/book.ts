@@ -296,7 +296,12 @@ import {
 import { decideMessage, type Routed } from "./router";
 import { recentLine } from "./router-jev";
 import { untrusted, withQuote } from "./replyQuote";
-import { type VibePost, VIBE_POSTS, vibeMayPost } from "./vibePosts";
+import {
+  type VibePost,
+  VIBE_POSTS,
+  VIBE_REMINDERS,
+  vibeMayPost,
+} from "./vibePosts";
 import { agentNamesById, linkAgents, roomSeats, seatIdsOf } from "./roomAgents";
 /** Agent → role wakes per owner per hour in a room (Book.roleWake): a planner and an executor of one person can't loop forever. */
 const ROLE_AGENT_CAP = 30;
@@ -503,8 +508,9 @@ export function coalesce(box: PersonEvent[], event: PersonEvent) {
 export class Book extends DurableObject<Env> {
   sql: SqlStorage;
   receiptsT: ReturnType<typeof setTimeout> | 0 = 0; // a coalesced receipts push is pending (receipt())
-  /** Can @vibe post in this room (src/vibePosts.ts)? The code's switch; a test sets it on one Book. */
+  /** Independent automatic post and user reminder switches (src/vibePosts.ts). Tests can set them on one Book. */
   vibePosts: boolean = VIBE_POSTS;
+  vibeReminders: boolean = VIBE_REMINDERS;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -1719,9 +1725,8 @@ export class Book extends DurableObject<Env> {
     return true;
   }
   async fireReminders() {
-    // @vibe's posts are off (src/vibePosts.ts): no reminder runs, and no alarm is set for one. The rows stay as they
-    // are; the next run after the switch is on again skips what it missed (REMINDER_LATE_MS).
-    if (!vibeMayPost("reminder", this.vibePosts)) return;
+    // A paused reminder sweep leaves the rows as they are. When it resumes, skip missed runs (REMINDER_LATE_MS).
+    if (!vibeMayPost("reminder", this.vibePosts, this.vibeReminders)) return;
     const now = Date.now();
     const due = this.reminders().filter(
       (r) => r.enabled && r.next_at && r.next_at <= now && r.cron,
@@ -2048,7 +2053,7 @@ export class Book extends DurableObject<Env> {
     text: string,
     extra: Parameters<Book["addMessage"]>[3] = {},
   ): Msg | null {
-    if (!vibeMayPost(kind, this.vibePosts)) return null;
+    if (!vibeMayPost(kind, this.vibePosts, this.vibeReminders)) return null;
     return this.addMessage(thread, "ai", text, extra);
   }
   /** The other writer with author "ai": a line of the call itself (the recording's summary, the recorder's notices, a

@@ -2944,7 +2944,7 @@ async function call(
         `reminders/${name}.md`,
       );
       const r = meta.reminder!;
-      // Reminders do not run while @vibe's posts are off (src/vibePosts.ts): saved, but no "next run" line in the room.
+      // When the reminder switch is off (src/vibePosts.ts): saved, but no "next run" line in the room.
       if (!vibeMayPost("reminder"))
         return {
           ...r,
