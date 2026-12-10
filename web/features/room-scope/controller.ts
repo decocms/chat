@@ -53,6 +53,12 @@ import {
   requestPinnedFiles,
 } from "../pins/session";
 import { createRoomMutations } from "../room-sidebar/session";
+import {
+  THREAD_KILL_UNDO_MS,
+  copyThreadLink,
+  killThread,
+  type NoticeAction,
+} from "../room-sidebar/threadActions";
 import { suggestionIdentity, suggestionAt } from "../room-sidebar/model";
 import { createDocumentSession } from "../documents/session";
 import { docVersionEvent } from "../documents/versions";
@@ -244,6 +250,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   let chatSurface: ReturnType<typeof createChatSurface> | null = null;
   let chatRevision = 0,
     notice = "";
+  // The notice's button ("Desfazer" after "Matar thread"), gone with its notice.
+  let noticeAction: NoticeAction | null = null;
   let noticeTimer: number | ReturnType<typeof setTimeout> | null = null,
     noticeRevision = 0;
   let pendingMessage: {
@@ -471,15 +479,32 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       noticeTimer = null;
     }
   }
-  function showNotice(text: string, duration = 7000) {
+  function showNotice(
+    text: string,
+    duration = 7000,
+    action: NoticeAction | null = null,
+  ) {
     clearNoticeTimer();
     const ticket = ++noticeRevision;
     notice = text;
+    noticeAction = action && {
+      label: action.label,
+      run: () => {
+        if (!current() || ticket !== noticeRevision) return;
+        clearNoticeTimer();
+        noticeRevision++;
+        notice = "";
+        noticeAction = null;
+        project("stay");
+        action.run();
+      },
+    };
     project("stay");
     const expire = () => {
       if (!current() || ticket !== noticeRevision) return;
       noticeTimer = null;
       notice = "";
+      noticeAction = null;
       project("stay");
     };
     noticeTimer = clock
@@ -1170,6 +1195,37 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           openThread: (id) => {
             if (owned()) pickThread(id);
           },
+          threadMenu: {
+            copy: (id) => {
+              if (owned())
+                void copyThreadLink(
+                  value.id,
+                  id,
+                  (text) => showNotice(text, 2500),
+                  t,
+                );
+            },
+            kill: (id) => {
+              if (!owned()) return;
+              void killThread(
+                mutations,
+                { id },
+                "card",
+                (text, action) => {
+                  if (current())
+                    showNotice(
+                      text,
+                      action ? THREAD_KILL_UNDO_MS : 2500,
+                      action ?? null,
+                    );
+                },
+                t,
+                () => {
+                  if (selected() === id) pickThread("main");
+                },
+              );
+            },
+          },
           draftReply: (draft) => {
             if (owned()) reply(draft.messageId, draft);
           },
@@ -1305,8 +1361,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           waitsInRoom: () => waits.filter((wait) => wait.book_id === value.id),
           needsYouIn: (target: string) =>
             threadNeedsYou(countsOf(me()), value.id, target),
-          notice: (text: string) => {
-            if (current()) showNotice(text, 2500);
+          notice: (text: string, action?: NoticeAction) => {
+            // A notice with a button stays long enough to reach it (THREAD_KILL_UNDO_MS).
+            if (current())
+              showNotice(text, action ? THREAD_KILL_UNDO_MS : 2500, action);
           },
         };
         const book = me()?.books.find((book) => book.id === value.id),
@@ -1342,6 +1400,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           },
           chatRevision: revision,
           notice,
+          noticeAction,
           sidebar: {
             room: value,
             thread,
@@ -1716,6 +1775,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     noticeRevision++;
     clearNoticeTimer();
     notice = "";
+    noticeAction = null;
     detachApplication();
     stopViewerGate();
     stopAgent();

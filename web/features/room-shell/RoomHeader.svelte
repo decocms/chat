@@ -25,10 +25,12 @@
   import { isPanelToggleKey, phoneMenuPanes } from "./panelViews";
   import {
     canRenameThread,
+    killThread,
     renamedTitle,
     renameThread,
     toggleThreadDone,
   } from "../room-sidebar/threadActions";
+  import { canKillThread } from "../../../shared/threadKill";
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
   import { localTimes } from "../chat/time";
   import Input from "../../lib/studio/Input.svelte";
@@ -176,6 +178,22 @@
   const phoneRenamable = $derived(
     !!phoneEpic && canRenameThread(header.room, header.thread),
   );
+  // Phone: "Matar thread" in ⋮ for the open thread, only for the people who can (shared/threadKill.ts).
+  const phoneKillable = $derived(
+    !!phoneEpic && canKillThread(phoneEpic, header.room.me),
+  );
+  function killOpenThread() {
+    const epic = phoneEpic;
+    if (!current() || !epic || !phoneKillable) return;
+    void killThread(
+      header.owner,
+      epic,
+      "header",
+      (text, action) => header.vb.notice?.(text, action),
+      header.vb.t,
+      () => back(epic.id),
+    );
+  }
   let renameOpen = $state(false),
     renameDraft = $state(""),
     renameShown = $state(""),
@@ -666,7 +684,13 @@
               data-phone-more-item="rename"
               onSelect={openRename}
               ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
-            ><DropdownMenuSeparator />{/if}{#if onstartcall}<DropdownMenuItem
+            >{#if phoneKillable}<DropdownMenuItem
+                data-phone-more-item="kill"
+                variant="destructive"
+                onSelect={killOpenThread}
+                ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
+              >{/if}<DropdownMenuSeparator
+            />{/if}{#if onstartcall}<DropdownMenuItem
               data-phone-more-item="call"
               onSelect={() => {
                 if (current()) onstartcall();

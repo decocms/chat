@@ -8,6 +8,7 @@
 // twice: its sha256 (the lookup, compared in constant time) and sealed with the vault key (seal, src/sandbox.ts) so a
 // member can see the URL again. Rotate = a new token. Revoke = the bot leaves the room (removed_at) and the hook is marked.
 // The bot's picture is in R2 (FILES hook-avatars/<room>/<agent_id>), served by GET /api/books/:id/hook-avatar/:agent.
+import { THREAD_KILLED } from "../shared/threadKill";
 import * as z from "zod/mini";
 import type { Context } from "hono";
 import { ClientIdSchema } from "../shared/commands";
@@ -596,6 +597,8 @@ export async function hookRoute(c: Context<Ctx>) {
   if (!posted.ok) {
     if (posted.error?.startsWith("unknown thread"))
       return fail("this thread no longer exists", 410);
+    if (posted.error === THREAD_KILLED)
+      return fail("this thread was killed by a person in the room", 410);
     return fail(
       posted.error ?? "not posted",
       posted.error === "empty message" ? 400 : 409,

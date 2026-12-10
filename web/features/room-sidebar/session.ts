@@ -23,7 +23,9 @@ const shows = (epic: Epic, patch: EpicPatch) =>
 type Draw =
   | { kind: "edit"; id: string; patch: EpicPatch }
   | { kind: "order"; ids: string[] }
-  | { kind: "suggestion"; index: number; accept: boolean; identity: string };
+  | { kind: "suggestion"; index: number; accept: boolean; identity: string }
+  // "Matar thread": hidden at once; `undone` once "Desfazer" asked for it back (the room's copy brings it).
+  | { kind: "kill"; id: string; undone?: boolean };
 /** The room's copy shows the drawn order (of the threads it still has). */
 function ordered(room: Room, ids: string[]) {
   const wanted = new Set(ids),
@@ -41,6 +43,8 @@ function confirmedBy(room: Room | undefined, draw: Draw) {
     return !room.suggestions.some(
       (value) => suggestionIdentity(value) === draw.identity,
     );
+  if (draw.kind === "kill")
+    return draw.undone || !room.epics.some((epic) => epic.id === draw.id);
   const epic = room.epics.find((item) => item.id === draw.id);
   return !epic || shows(epic, draw.patch);
 }
@@ -157,6 +161,29 @@ export function createRoomMutations(
         id: command.id,
         patch: patchOf(command),
       });
+    },
+    /** A thread killed here and not brought back yet: drawn as gone before the room's copy drops it. */
+    killed(id: string): boolean {
+      return edits
+        .values()
+        .some((draw) => draw.kind === "kill" && draw.id === id && !draw.undone);
+    },
+    /** "Matar thread" (shared/threadKill.ts): gone at once; a refused one comes back with its error. */
+    kill(id: string, via: "menu" | "card" | "header") {
+      if (!room?.epics.some((epic) => epic.id === id))
+        return Promise.resolve(false);
+      return send({ t: "epic.kill", id, via }, { kind: "kill", id });
+    },
+    /** "Desfazer": the thread comes back with the room's copy (its data left the room when it was killed). */
+    async restore(id: string) {
+      if (!active || !room || !request) return false;
+      for (const draw of edits.values())
+        if (draw.kind === "kill" && draw.id === id) draw.undone = true;
+      edits.touch();
+      const { outcome } = await attempt(() =>
+        request!({ t: "epic.restore", id }),
+      );
+      return outcome !== "refused";
     },
     order(ids: string[]) {
       return send({ t: "epic.order", ids }, { kind: "order", ids });

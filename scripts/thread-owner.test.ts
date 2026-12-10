@@ -33,8 +33,10 @@ function cursor(rows: Record<string, unknown>[], written: number) {
     [Symbol.iterator]: () => rows[Symbol.iterator](),
   };
 }
-/** A room with three members; its socket is Gimenes's tab. `db`: reuse a room's storage (a restart). */
+/** A room with three members; its socket is Gimenes's tab (`as` switches whose tab it is). `db`: reuse a room's
+ *  storage (a restart). */
 function fixture(db = new Database(":memory:")) {
+  let tab = gimenes;
   const sql = {
     exec(query: string, ...params: (string | number | null)[]) {
       const text = query.trim();
@@ -62,7 +64,7 @@ function fixture(db = new Database(":memory:")) {
     storage: { sql, getAlarm: async () => null, setAlarm: async () => {} },
     waitUntil: (p: unknown) => void Promise.resolve(p).catch(() => {}),
     getWebSockets: () => [ws],
-    getTags: () => [gimenes],
+    getTags: () => [tab],
     blockConcurrencyWhile: (fn: () => unknown) => fn(),
   };
   const book = new Book(
@@ -102,7 +104,10 @@ function fixture(db = new Database(":memory:")) {
         owner: string | null;
       } | null
     )?.owner;
-  return { book, run, owner, db };
+  const as = (email: string) => {
+    tab = email;
+  };
+  return { book, run, owner, db, as };
 }
 /** start_thread by `email`'s agent. */
 async function startThread(
@@ -289,4 +294,142 @@ test("update_thread owner (and the thread bar) still reassigns, explicitly", asy
     ok: true,
   });
   expect(f.owner(id)).toBeNull();
+});
+
+// "Matar thread" (Viktor, 2026-12-10, shared/threadKill.ts): Gimenes's agent opened a thread from Pedro's message by
+// mistake. Pedro (the message's author) or Gimenes (the human of the agent that made it) kills it; Viktor cannot.
+async function killedSetup() {
+  const f = fixture();
+  const ask = f.book.addMessage("main", pedro, "como está o deploy?");
+  const id = await startThread(f, gimenes, "Deploy", {
+    from: ask.id,
+    agent: "g1",
+  });
+  const inside = f.book.addMessage(id, pedro, "e o staging?");
+  return { f, ask, id, inside };
+}
+
+test("kill: only the thread's maker (or its agent's human) and the origin's author; the thread leaves every list", async () => {
+  const { f, id } = await killedSetup();
+  expect(f.book.epics().find((e) => e.id === id)?.can_kill).toEqual([
+    gimenes,
+    pedro,
+  ]);
+  f.as(viktor);
+  expect(await f.run({ t: "epic.kill", id })).toMatchObject({ ok: false });
+  expect(f.book.epics().some((e) => e.id === id)).toBe(true);
+  f.as(pedro);
+  expect(await f.run({ t: "epic.kill", id })).toEqual({ ok: true });
+  expect(f.book.epics().some((e) => e.id === id)).toBe(false);
+  // Its messages stay; search and the room's open window leave them out.
+  expect(
+    f.db.query(`SELECT count(*) AS n FROM messages WHERE thread = ?`).get(id),
+  ).toEqual({ n: 1 });
+  expect(f.book.search("abcdef", "staging", 8, pedro).messages).toEqual([]);
+  expect(f.book.search("abcdef", "deploy", 8, pedro).epics).toEqual([]);
+  expect(
+    f.book.roomWindow("main", pedro).messages.some((m) => m.thread === id),
+  ).toBe(false);
+  // Killing it twice is refused.
+  expect(await f.run({ t: "epic.kill", id })).toMatchObject({ ok: false });
+});
+
+test("a killed thread refuses every agent write with thread_killed, and an ack does not open it again", async () => {
+  const { f, ask, id, inside } = await killedSetup();
+  const task = f.book.epics().find((e) => e.id === id)!.tasks[0]!.id;
+  f.as(gimenes);
+  expect(await f.run({ t: "epic.kill", id })).toEqual({ ok: true });
+  const refused = {
+    ok: false,
+    error: "thread_killed",
+    thread: id,
+    message: expect.stringContaining("Your human killed this thread"),
+  };
+  expect(
+    await f.book.agentPost("abcdef", gimenes, "sigo aqui", id, [], "Claude"),
+  ).toEqual(refused);
+  // Another person's agent hears who killed it.
+  expect(
+    await f.book.agentPost("abcdef", viktor, "oi", id, [], "Claude"),
+  ).toMatchObject({
+    error: "thread_killed",
+    message: expect.stringContaining(`${gimenes} killed this thread`),
+  });
+  for (const [op, args] of [
+    ["add_task", { epic_id: id, title: "Mais uma" }],
+    ["update_task", { task_id: task, title: "Outro nome" }],
+    ["update_thread", { epic_id: id, status: "doing" }],
+    ["update_doc", { epic_id: id, markdown: "# Deploy\n\nnovo" }],
+    ["move_message", { message_id: ask.id, thread: id }],
+  ] as const)
+    expect(await f.book.agentEdit("abcdef", gimenes, op, args)).toEqual(
+      refused,
+    );
+  expect(f.book.agentTask("abcdef", task, "done", gimenes)).toEqual(refused);
+  // start_thread from a message inside it (it would continue it) or from its origin (a copy of it): refused.
+  for (const from of [inside.id, ask.id])
+    expect(
+      await f.book.agentEpic(
+        "abcdef",
+        gimenes,
+        "Deploy 2",
+        "goal",
+        [],
+        "Claude",
+        from,
+        "g1",
+      ),
+    ).toEqual(refused);
+  expect(
+    f.book.agentAck("abcdef", "g1", gimenes, "Claude", inside.id, "doing"),
+  ).toEqual(refused);
+  // Stopping is still allowed; an ack of its origin in main opens no new thread.
+  expect(
+    f.book.agentAck("abcdef", "g1", gimenes, "Claude", inside.id, "idle").ok,
+  ).toBe(true);
+  const own = f.book.addMessage("main", gimenes, "refazer a landing");
+  const killedOwn = await startThread(f, gimenes, "Landing", {
+    from: own.id,
+    agent: "g1",
+  });
+  expect(await f.run({ t: "epic.kill", id: killedOwn })).toEqual({ ok: true });
+  const ack = f.book.agentAck("abcdef", "g2", gimenes, "Claude", own.id);
+  expect((ack as { thread?: string }).thread).toBeUndefined();
+  expect(f.book.epics().some((e) => e.from_msg === own.id)).toBe(false);
+  // A reply to the origin now lands in main, not in the killed thread.
+  const reply = await f.book.agentPost(
+    "abcdef",
+    pedro,
+    "respondo aqui",
+    "",
+    [],
+    "Claude",
+    false,
+    false,
+    ask.id,
+  );
+  expect(reply.ok).toBe(true);
+  expect(
+    f.db
+      .query(`SELECT thread FROM messages WHERE id = ?`)
+      .get((reply as { id: number }).id),
+  ).toEqual({ thread: "main" });
+});
+
+test("restore (Desfazer): the same people bring the thread back as it was, and agents write in it again", async () => {
+  const { f, id } = await killedSetup();
+  f.as(pedro);
+  expect(await f.run({ t: "epic.kill", id })).toEqual({ ok: true });
+  f.as(viktor);
+  expect(await f.run({ t: "epic.restore", id })).toMatchObject({ ok: false });
+  f.as(gimenes);
+  expect(await f.run({ t: "epic.restore", id })).toEqual({ ok: true });
+  const back = f.book.epics().find((e) => e.id === id);
+  expect(back?.tasks.map((t) => t.title)).toEqual(["Fazer"]);
+  expect(
+    (await f.book.agentPost("abcdef", gimenes, "de volta", id, [], "Claude"))
+      .ok,
+  ).toBe(true);
+  // Restoring a live thread is refused.
+  expect(await f.run({ t: "epic.restore", id })).toMatchObject({ ok: false });
 });

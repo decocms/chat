@@ -965,10 +965,22 @@
       returnFocus={() => inviteTrigger}
     />{/key}
   <!-- Above the phone's drawer (z-50) and its backdrop: a thread menu in the drawer says "Copiado" here too. -->
-  {#if $view.notice}<aside
+  {#if $view.notice}{@const action = $view.noticeAction}
+    <aside
       role="status"
-      class="fixed bottom-4 left-1/2 z-50 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-control border border-border bg-popover p-3 font-sans text-sm text-popover-foreground shadow-md"
+      data-room-notice
+      class={[
+        "fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-control border border-border bg-popover font-sans text-sm text-popover-foreground shadow-md",
+        action ? "py-1.5 pr-1.5 pl-3" : "p-3",
+      ]}
     >
-      {$view.notice}
+      <span>{$view.notice}</span>{#if action}<Button
+          size="sm"
+          variant="ghost"
+          data-room-notice-action
+          onclick={(event) => {
+            if (event.currentTarget.isConnected) action.run();
+          }}>{action.label}</Button
+        >{/if}
     </aside>{/if}
 {/if}

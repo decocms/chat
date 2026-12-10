@@ -4,6 +4,7 @@
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
+  import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
   import DropdownMenuShortcut from "../../lib/studio/DropdownMenuShortcut.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
@@ -23,6 +24,7 @@
     oncopy,
     onstatus,
     onhooks,
+    onkill,
   }: {
     epic: Pick<Epic, "id" | "title" | "done">;
     point: MenuPoint;
@@ -30,10 +32,12 @@
     /** The menu closed (Escape, a click outside, or an item). */
     onclose: () => void;
     oncopy: () => void;
-    /** Done, or open again. */
-    onstatus: () => void;
-    /** Open the thread's webhooks (HooksDialog). */
-    onhooks: () => void;
+    /** Done, or open again. None: no status item (the thread's card in the chat). */
+    onstatus?: () => void;
+    /** Open the thread's webhooks (HooksDialog). None: no Webhooks item. */
+    onhooks?: () => void;
+    /** "Matar thread" (shared/threadKill.ts). None: you can't kill this thread, and the item is not there. */
+    onkill?: () => void;
   } = $props();
   // The menu opens at the pointer: a zero-size box there is its anchor.
   const anchor = $derived({
@@ -76,21 +80,28 @@
     <DropdownMenuItem class={itemClass} data-thread-menu-link onSelect={oncopy}
       ><Icon icon="link-01" />{t("Copiar link da thread")}</DropdownMenuItem
     >
-    <DropdownMenuItem
-      class={itemClass}
-      data-thread-menu-status={epic.done ? "reopen" : "done"}
-      onSelect={onstatus}
-      >{#if epic.done}<Icon icon="refresh-cw-01" />{t(
-          "Reabrir thread",
-        )}{:else}<Icon icon="check-circle" />{t(
-          "Marcar como feita",
-        )}{/if}<DropdownMenuShortcut>{threadDoneKeys()}</DropdownMenuShortcut
-      ></DropdownMenuItem
-    >
-    <DropdownMenuItem
-      class={itemClass}
-      data-thread-menu-hooks
-      onSelect={onhooks}><Icon icon="zap" />{t("Webhooks")}</DropdownMenuItem
-    >
+    {#if onstatus}<DropdownMenuItem
+        class={itemClass}
+        data-thread-menu-status={epic.done ? "reopen" : "done"}
+        onSelect={onstatus}
+        >{#if epic.done}<Icon icon="refresh-cw-01" />{t(
+            "Reabrir thread",
+          )}{:else}<Icon icon="check-circle" />{t(
+            "Marcar como feita",
+          )}{/if}<DropdownMenuShortcut>{threadDoneKeys()}</DropdownMenuShortcut
+        ></DropdownMenuItem
+      >{/if}
+    {#if onhooks}<DropdownMenuItem
+        class={itemClass}
+        data-thread-menu-hooks
+        onSelect={onhooks}><Icon icon="zap" />{t("Webhooks")}</DropdownMenuItem
+      >{/if}
+    {#if onkill}<DropdownMenuSeparator /><DropdownMenuItem
+        class={itemClass}
+        variant="destructive"
+        data-thread-menu-kill
+        onSelect={onkill}
+        ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
+      >{/if}
   </DropdownMenuContent>
 </DropdownMenu>
