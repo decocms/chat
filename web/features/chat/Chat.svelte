@@ -68,6 +68,7 @@
     onloadolder,
     live = true,
     outbox,
+    rum = true,
   }: ChatProps = $props();
   const none = readable<readonly OutboxItem[]>([]);
   const unsent = $derived(outbox?.items ?? none);
@@ -108,11 +109,14 @@
   });
   // Browser RUM: the first messages drawn of the room the page opened on (only the first call counts), and the
   // switches of room and thread until their messages are drawn.
+  // The room's own messages, not your unsent ones: an empty thread with a draft is not painted.
   $effect(() => {
     if (rows.length) markBoot("room");
-    chatRendered(room.id, thread, rows.length > 0);
+    if (rum) chatRendered(room.id, thread, list.length > 0, live);
   });
-  onMount(() => () => chatGone(room.id, thread));
+  onMount(() => () => {
+    if (rum) chatGone(room.id, thread);
+  });
   // The rows that pop in: appended after the first draw of this room and thread (arrivals.ts). `settled`: their
   // motion ended, so the row is a plain row again (no clip).
   const arrivals = createArrivals(),

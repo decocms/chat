@@ -88,8 +88,9 @@ export type RumValue = keyof typeof RUM_VALUES;
  *  input came in NAV_INTENT_MS) to the first paint of its messages. 100% of pages: it is a few timestamps. */
 export const RUM_NAV_KINDS = ["room", "thread", "dm"] as const;
 /** Where the painted messages came from. The local replica is IndexedDB, or the open room in memory.
- *  - idb_full: from the local replica, before the server's answer.
- *  - idb_partial_plus_network: the room was local, but the view waited for the server (a thread not saved whole).
+ *  - idb_full: from the local replica, before the server's answer (a thread: it had messages when it opened).
+ *  - idb_partial_plus_network: the room was local, but the view waited for the server (a thread: empty when it
+ *    opened, its messages came from the server).
  *  - network_only: no local replica of the room. */
 export const RUM_NAV_SOURCES = [
   "idb_full",

@@ -179,8 +179,10 @@ export async function rumLine(env: { DB: Db }, now = Date.now()) {
   const errors = (
     await env.DB.prepare(`SELECT kind, msg, src, line, n FROM rum_errors WHERE last_seen >= ? ORDER BY n DESC LIMIT 5`).bind(now - DAY).all<{ kind: string; msg: string; src: string; line: number; n: number }>()
   ).results;
-  const navN = n(all, "nav"),
-    fromIdb = [...all].filter(([k]) => k.startsWith("nav:") && k.endsWith(":idb_full")).reduce((t, [, a]) => t + a.n, 0);
+  // Rooms and DMs only: a thread of an open room is always local, so it would raise the share.
+  const roomNavs = [...all].filter(([k]) => /^nav:(room|dm):/.test(k)),
+    navN = roomNavs.reduce((t, [, a]) => t + a.n, 0),
+    fromIdb = roomNavs.filter(([k]) => k.endsWith(":idb_full")).reduce((t, [, a]) => t + a.n, 0);
   const pct = (x: number, of: number) => (of ? `${Math.round((100 * x) / of)}%` : "?");
   const sync = all.get("sync");
   const syncLine = (["room", "dm"] as const)
@@ -210,7 +212,7 @@ export async function rumLine(env: { DB: Db }, now = Date.now()) {
     `\n  - Boot: app p50 / p95 ${q(all, "boot_app", 0.5, " ms")} / ${q(all, "boot_app", 0.95, " ms")} · primeira sala p50 / p95 ${q(all, "boot_room", 0.5, " ms")} / ${q(all, "boot_room", 0.95, " ms")}` +
     `\n  - Trocas de sala/thread/DM (intenção → mensagens pintadas): **${n(all, "navs")}** (${perSession(n(all, "navs"), sessions)} por sessão, ${n(all, "nav")} medidas) · entradas (toques, cliques, teclas) ${n(all, "inputs")} (${perSession(n(all, "inputs"), sessions)} por sessão)` +
     (navLine ? `\n  - Troca p50 / p95 por tipo e origem: ${navLine}` : "") +
-    `\n  - Servidas do IndexedDB sem esperar o servidor: **${pct(fromIdb, navN)}** das trocas medidas · IndexedDB em dia na abertura (o servidor não trouxe mensagem nova): **${pct(sync?.sum ?? 0, sync?.n ?? 0)}**${syncLine ? ` (${syncLine})` : ""} · leitura do IndexedDB p50 / p95 ${q(all, "idb_read", 0.5, " ms")} / ${q(all, "idb_read", 0.95, " ms")}` +
+    `\n  - Salas e DMs servidas do IndexedDB (ou da memória) sem esperar o servidor: **${pct(fromIdb, navN)}** de ${navN} · IndexedDB em dia na abertura (o servidor não trouxe mensagem nova): **${pct(sync?.sum ?? 0, sync?.n ?? 0)}**${syncLine ? ` (${syncLine})` : ""} · leitura do IndexedDB p50 / p95 ${q(all, "idb_read", 0.5, " ms")} / ${q(all, "idb_read", 0.95, " ms")}` +
     `\n  - Cobertura do IndexedDB no início da sessão (salas e DMs suas salvas; threads não contadas): salas p50 ${q(all, "cov_room", 0.5, "%")} · DMs p50 ${q(all, "cov_dm", 0.5, "%")}` +
     `\n  - Por dispositivo (os/navegador/app/largura):${devs}` +
     (errors.length ? `\n  - Erros mais comuns (total desde a 1ª vez): ${errors.map((e) => `\`${e.msg.slice(0, 100)}\` ${e.src}:${e.line} ×${e.n}`).join(" · ")}` : "")

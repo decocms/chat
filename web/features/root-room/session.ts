@@ -269,9 +269,18 @@ export function createRootRoomSession(options: {
     if (event.t === "state") {
       cache.delete(roomId);
       // Browser RUM: the first answer after a room drawn from the local replica, and how many messages it added.
+      // Only the thread on screen: a saved room keeps a window of each thread, so other threads can gain old
+      // messages that are not news.
       if (before.phase === "cached" && previous) {
-        const newest = previous.messages.reduce((m, x) => Math.max(m, x.id), 0);
-        roomSynced(roomId, room.messages.filter((x) => x.id > newest).length);
+        const newest = previous.messages.reduce(
+          (m, x) => (x.thread === shown ? Math.max(m, x.id) : m),
+          0,
+        );
+        roomSynced(
+          roomId,
+          room.messages.filter((x) => x.thread === shown && x.id > newest)
+            .length,
+        );
       } else roomSynced(roomId, null);
     }
     if (isRoomMember(room) && (options.cacheAllowed?.(room) ?? true)) {
@@ -486,8 +495,10 @@ export function createRootRoomSession(options: {
       let readAt = 0;
       void who
         .then((who) => {
+          if (!who || started) return null;
+          // Only a read that happens is timed (not the 300 ms timeout without an account).
           readAt = performance.now();
-          return who && !started ? persist.load(who, roomId) : null;
+          return persist.load(who, roomId);
         })
         .then((saved) => {
           const drawn = !!(

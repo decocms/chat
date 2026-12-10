@@ -115,4 +115,7 @@ export type ChatProps = {
   live?: boolean;
   /** Your unsent messages of this thread, drawn at its end. None in a read-only chat. */
   outbox?: ChatOutbox;
+  /** Browser RUM times this chat's switches (web/features/rum/nav.ts). Default: true. The Home's peek (TaskWorkspace)
+   *  has its own socket, so it is not timed. */
+  rum?: boolean;
 };

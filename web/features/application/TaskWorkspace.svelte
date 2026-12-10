@@ -601,6 +601,7 @@
               </div>{/each}
           </div>{/if}
       {:else}<Chat
+          rum={false}
           room={shownRoom ?? room}
           thread={selected}
           {list}

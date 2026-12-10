@@ -44,9 +44,14 @@ export function roomsCovered(
   } catch {}
 }
 /** The message list of room `roomId` and `thread` rendered (Chat.svelte, after each change of its rows). */
-export function chatRendered(roomId: string, thread: string, hasRows: boolean) {
+export function chatRendered(
+  roomId: string,
+  thread: string,
+  hasRows: boolean,
+  live: boolean,
+) {
   try {
-    tracker?.rendered(roomId, thread, hasRows);
+    tracker?.rendered(roomId, thread, hasRows, live);
   } catch {}
 }
 /** The chat of `roomId` and `thread` left the screen (Chat.svelte destroyed). */
@@ -175,6 +180,8 @@ function install(win: Window & typeof globalThis): Rum {
   const vitals = r.sampled ? observeVitals(win, r, () => firstHidden) : null;
   // Input events: counted, and the last one is the start of a switch it asks for. Capture, passive: no cost to the app.
   tracker = createNavTracker({
+    // The page's first chat is boot_room's when the page opened on a room; else it is a switch (Home → a room).
+    skipFirst: routeKind(win.location.pathname) === "room",
     now: () => win.performance.now(),
     // rAF runs before the paint; the task after it runs once the frame is on screen.
     afterPaint: (fn) => win.requestAnimationFrame(() => win.setTimeout(fn, 0)),
@@ -183,19 +190,37 @@ function install(win: Window & typeof globalThis): Rum {
     synced: (kind, fresh) => r.synced(kind, fresh),
   });
   const nav = tracker;
-  const intent = (event: Event) => nav.intent(event.timeStamp);
   const opts = { capture: true, passive: true } as const;
-  win.addEventListener("pointerdown", () => r.input(), opts);
+  // The press, not the click: the click comes when the finger lifts, 50–150 ms later.
+  win.addEventListener(
+    "pointerdown",
+    (event) => {
+      r.input();
+      nav.intent(event.timeStamp);
+    },
+    opts,
+  );
   win.addEventListener(
     "keydown",
     (event) => {
       r.input();
-      intent(event);
+      // Typing in a field asks for no switch; Enter and Escape can (send, close).
+      const target = event.target as HTMLElement | null;
+      const typing =
+        !!target &&
+        (target.isContentEditable ||
+          /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+      if (!typing || event.key === "Enter" || event.key === "Escape")
+        nav.intent(event.timeStamp);
+      else nav.typing();
     },
     opts,
   );
-  win.addEventListener("click", intent, opts);
-  win.addEventListener("popstate", intent, opts);
+  win.addEventListener(
+    "popstate",
+    (event) => nav.intent(event.timeStamp),
+    opts,
+  );
   const hide = (final: boolean) => {
     // A switch that the page did not paint while visible is no measure.
     nav.hidden();

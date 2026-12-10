@@ -7,13 +7,17 @@ import {
 /**
  * Navigation timing for browser RUM, without the DOM (browser.ts wires it). A switch is a new room, thread or DM in
  * the message list. It starts at the last input that can have asked for it (click, key, back: at most NAV_INTENT_MS
- * before), else at the switch itself, and ends after the frame that draws its first messages. Another switch or a
- * hidden page before that paint drops it.
+ * before; an input starts one switch at most), else at the switch itself, and ends after the frame that draws its
+ * first messages. Dropped: another switch or a hidden page before that paint; a room or DM whose server answer came
+ * and it is still empty; a view the person types in before it painted (a new thread, an empty DM). The same chat
+ * mounted again (a layout change) is no switch unless the room session opened its room again.
  *
  * The source says where the first messages came from (shared/rum.ts RUM_NAV_SOURCES). The room session reports each
  * open (local in memory or not), its IndexedDB read (time, drawn or not) and the server's first answer.
  */
 export type NavEnvironment = {
+  /** The page's first chat is not a switch (boot_room times it): the page opened on a room. */
+  skipFirst: boolean;
   /** performance.now() */
   now(): number;
   /** Runs `fn` after the next frame is on screen. */
@@ -43,10 +47,13 @@ const keyOf = (roomId: string, thread: string) => `${roomId}\u0000${thread}`;
 
 export function createNavTracker(env: NavEnvironment) {
   /** The chat on screen: undefined before the page's first chat (boot_room measures that one), "" when none. */
-  let shown: string | undefined;
+  let shown: string | undefined = env.skipFirst ? undefined : "";
+  /** The chat that left the screen, and whether its room was opened again since. */
+  let gone: { key: string; reopened: boolean } | undefined;
   let pending: Pending | undefined;
   let lastIntent = -Infinity;
   const opens = new Map<string, Open>();
+  /** At the render that has the messages: where they came from. */
   function sourceOf(p: Pending): RumNavSource {
     // A thread of the open room is local; a room is local when it was in memory or drawn from IndexedDB.
     const o = p.kind === "thread" ? undefined : opens.get(p.roomId);
@@ -66,16 +73,25 @@ export function createNavTracker(env: NavEnvironment) {
     hidden() {
       pending = undefined;
     },
+    /** A key typed in a field: a view still empty is one the person writes in (a new thread), not a slow one. */
+    typing() {
+      if (pending && !pending.painting) pending = undefined;
+    },
     /** The message list of `roomId` and `thread` rendered (after each change of its rows). */
-    rendered(roomId: string, thread: string, hasRows: boolean) {
+    /** `live`: the room is the server's (not the copy from IndexedDB). */
+    rendered(roomId: string, thread: string, hasRows: boolean, live: boolean) {
       const key = keyOf(roomId, thread);
       if (shown === undefined) {
         shown = key;
         return;
       }
       if (key !== shown) {
+        // The same chat again, and its room not opened again: a re-mount, no switch.
+        const again = shown === "" && gone?.key === key && !gone.reopened;
         const before = shown.split("\u0000")[0];
         shown = key;
+        gone = undefined;
+        if (again) return;
         const now = env.now();
         env.started();
         pending = {
@@ -86,24 +102,37 @@ export function createNavTracker(env: NavEnvironment) {
           cached: hasRows,
           painting: false,
         };
+        // One input starts one switch.
+        lastIntent = -Infinity;
       }
       const p = pending;
-      if (!p || p.key !== key || !hasRows || p.painting) return;
+      if (!p || p.key !== key || p.painting) return;
+      if (!hasRows) {
+        // The server answered and the room is empty: nothing to paint.
+        if (live && p.kind !== "thread" && opens.get(roomId)?.synced)
+          pending = undefined;
+        return;
+      }
       p.painting = true;
+      const src = sourceOf(p),
+        idbMs = p.kind === "thread" ? undefined : opens.get(p.roomId)?.idbMs;
       env.afterPaint(() => {
         if (pending !== p) return;
         pending = undefined;
-        const o = p.kind === "thread" ? undefined : opens.get(p.roomId);
-        env.measured(p.kind, sourceOf(p), env.now() - p.start, o?.idbMs);
+        env.measured(p.kind, src, env.now() - p.start, idbMs);
       });
     },
     /** The chat of `roomId` and `thread` left the screen: the next chat, even the same room, is a switch. Only when
      *  it is still the one on record (the next chat can mount before this one goes). */
     gone(roomId: string, thread: string) {
-      if (shown === keyOf(roomId, thread)) shown = "";
+      const key = keyOf(roomId, thread);
+      if (shown !== key) return;
+      shown = "";
+      gone = { key, reopened: false };
     },
     /** The room session opened `roomId`; `local`: it is in memory already. */
     opened(roomId: string, local: boolean) {
+      if (gone?.key.startsWith(`${roomId}\u0000`)) gone.reopened = true;
       opens.delete(roomId);
       opens.set(roomId, { local, synced: false });
       while (opens.size > OPENS) opens.delete(opens.keys().next().value!);

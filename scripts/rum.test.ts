@@ -402,13 +402,14 @@ test("values go once, long tasks as what is new; heap waits for pagehide or 5 mi
   });
 });
 
-function tracker() {
+function tracker(skipFirst = true) {
   let now = 1000;
   const paints: (() => void)[] = [];
   const measured: unknown[][] = [],
     synced: unknown[][] = [];
   let started = 0;
   const t = createNavTracker({
+    skipFirst,
     now: () => now,
     afterPaint: (fn) => paints.push(fn),
     started: () => started++,
@@ -429,16 +430,16 @@ const DM = "dm0123456789abcdef0123";
 test("navigation: from the input to the paint of the new room's messages, by kind and source", () => {
   const x = tracker();
   // The page's first chat is boot_room's, not a switch.
-  x.t.rendered("r1", "main", true);
+  x.t.rendered("r1", "main", true, true);
   expect(x.started()).toBe(0);
   // A click, then the room opens from IndexedDB (read 12 ms, drawn), its list renders empty, then with messages.
   x.t.intent(2000);
   x.at(2010);
   x.t.opened("r2", false);
-  x.t.rendered("r2", "main", false);
+  x.t.rendered("r2", "main", false, true);
   x.t.read("r2", 12, true);
   x.at(2040);
-  x.t.rendered("r2", "main", true);
+  x.t.rendered("r2", "main", true, true);
   x.at(2060);
   x.paint();
   expect(x.measured).toEqual([["room", "idb_full", 60, 12]]);
@@ -448,9 +449,9 @@ test("navigation: from the input to the paint of the new room's messages, by kin
   // A thread of the open room that is not saved whole: it waits for the server.
   x.t.intent(3000);
   x.at(3005);
-  x.t.rendered("r2", "t7", false);
+  x.t.rendered("r2", "t7", false, true);
   x.at(3300);
-  x.t.rendered("r2", "t7", true);
+  x.t.rendered("r2", "t7", true, true);
   x.at(3320);
   x.paint();
   expect(x.measured[1]).toEqual([
@@ -462,10 +463,10 @@ test("navigation: from the input to the paint of the new room's messages, by kin
   // A DM with nothing local: no input in NAV_INTENT_MS, so it starts at the switch.
   x.at(20_000);
   x.t.opened(DM, false);
-  x.t.rendered(DM, "main", false);
+  x.t.rendered(DM, "main", false, true);
   x.t.answered(DM, null);
   x.at(20_400);
-  x.t.rendered(DM, "main", true);
+  x.t.rendered(DM, "main", true, true);
   x.at(20_410);
   x.paint();
   expect(x.measured[2]).toEqual(["dm", "network_only", 410, undefined]);
@@ -473,26 +474,78 @@ test("navigation: from the input to the paint of the new room's messages, by kin
   expect(x.started()).toBe(3);
 });
 
-test("navigation: another switch or a hidden page before the paint drops it; the same room after home is a switch", () => {
+test("navigation: another switch or a hidden page before the paint drops it; a re-mount is no switch", () => {
   const x = tracker();
-  x.t.rendered("r1", "main", true);
-  x.t.rendered("r2", "main", true);
+  x.t.rendered("r1", "main", true, true);
+  x.t.rendered("r2", "main", true, true);
   // Before r2 paints, r3 starts: r2 is no measure.
-  x.t.rendered("r3", "main", true);
+  x.t.rendered("r3", "main", true, true);
   x.paint();
   expect(x.measured).toHaveLength(1);
   expect(x.measured[0]![0]).toBe("room");
-  x.t.rendered("r4", "main", true);
+  x.t.rendered("r4", "main", true, true);
   x.t.hidden();
   x.paint();
   expect(x.measured).toHaveLength(1);
-  // The chat leaves (home), then the same room again: a switch. A late `gone` of an older chat changes nothing.
+  // The chat leaves and comes back (a layout change), its room not opened again: no switch. A late `gone` of an
+  // older chat changes nothing.
   x.t.gone("r4", "main");
   x.t.gone("r1", "main");
-  x.t.rendered("r4", "main", true);
+  x.t.rendered("r4", "main", true, true);
+  x.paint();
+  expect(x.measured).toHaveLength(1);
+  expect(x.started()).toBe(3);
+  // Home, then the same room again: the session opens it again, so it is a switch.
+  x.t.gone("r4", "main");
+  x.t.opened("r4", false);
+  x.t.rendered("r4", "main", true, true);
   x.paint();
   expect(x.measured).toHaveLength(2);
-  expect(x.started()).toBe(4);
+});
+
+test("navigation: from Home the first chat is a switch; one input starts one switch; empty views are dropped", () => {
+  const x = tracker(false);
+  x.t.intent(900);
+  x.at(1000);
+  x.t.rendered("r1", "main", true, true);
+  x.at(1100);
+  x.paint();
+  expect(x.measured).toEqual([["room", "idb_full", 200, undefined]]);
+  // A second switch with no new input starts at the switch, not at the old click.
+  x.at(1500);
+  x.t.rendered("r1", "t2", true, true);
+  x.at(1520);
+  x.paint();
+  expect(x.measured[1]).toEqual(["thread", "idb_full", 20, undefined]);
+  // An empty DM after the server's answer: nothing to paint, no 30 s switch when the first message comes.
+  x.t.opened(DM, false);
+  x.t.rendered(DM, "main", false, false);
+  x.t.answered(DM, null);
+  x.t.rendered(DM, "main", false, true);
+  x.at(9000);
+  x.t.rendered(DM, "main", true, true);
+  x.paint();
+  expect(x.measured).toHaveLength(2);
+  // A new thread the person types in before it has messages.
+  x.t.rendered(DM, "t9", false, true);
+  x.t.typing();
+  x.t.rendered(DM, "t9", true, true);
+  x.paint();
+  expect(x.measured).toHaveLength(2);
+});
+
+test("navigation: the source is taken when the messages render, not after the paint", () => {
+  const x = tracker();
+  x.t.rendered("r1", "main", true, true);
+  x.t.opened("r2", false);
+  x.t.read("r2", 5, true);
+  x.t.rendered("r2", "main", false, false);
+  x.t.rendered("r2", "main", true, false);
+  // The server answers between the render and the paint.
+  x.t.answered("r2", 3);
+  x.paint();
+  expect(x.measured[0]![1]).toBe("idb_full");
+  expect(x.synced).toEqual([["room", false]]);
 });
 
 test("coverage: the share of your rooms and DMs saved in IndexedDB", () => {
@@ -725,8 +778,9 @@ test("the server rolls navigations up by kind and source, with the IndexedDB rea
   );
   expect(line).toContain("room/idb_full 50 ms / 100 ms (2)");
   expect(line).toContain("dm/network_only");
+  // Rooms and DMs only (threads are always local): 2 of 3.
   expect(line).toContain(
-    "Servidas do IndexedDB sem esperar o servidor: **50%**",
+    "Salas e DMs servidas do IndexedDB (ou da memória) sem esperar o servidor: **67%** de 3",
   );
   expect(line).toContain(
     "IndexedDB em dia na abertura (o servidor não trouxe mensagem nova): **67%** (sala 50% de 2, DM 100% de 1)",
