@@ -13,6 +13,7 @@ import type { RoomCache } from "../room-cache/store";
 import { resumeOf } from "../../../shared/replica/sync";
 import { classify, createOverlay } from "../optimistic";
 import { optimisticWaits } from "../waits/optimistic";
+import { roomOpened, roomRead, roomSynced } from "../rum/browser";
 import {
   pruneTypers,
   sameTypers,
@@ -265,7 +266,14 @@ export function createRootRoomSession(options: {
           ? typersAt(ticket, (all) => typersAfter(all, event, Date.now()))
           : before.typers,
     };
-    if (event.t === "state") cache.delete(roomId);
+    if (event.t === "state") {
+      cache.delete(roomId);
+      // Browser RUM: the first answer after a room drawn from the local replica, and how many messages it added.
+      if (before.phase === "cached" && previous) {
+        const newest = previous.messages.reduce((m, x) => Math.max(m, x.id), 0);
+        roomSynced(roomId, room.messages.filter((x) => x.id > newest).length);
+      } else roomSynced(roomId, null);
+    }
     if (isRoomMember(room) && (options.cacheAllowed?.(room) ?? true)) {
       cache.set(roomId, room);
       // Durable changes only: typing, streaming deltas and presence are never written.
@@ -371,6 +379,8 @@ export function createRootRoomSession(options: {
         (account === null || cached.me === account)
           ? cached
           : null;
+      // Browser RUM (web/features/rum/): where this room's first messages come from.
+      roomOpened(roomId, !!room);
       const thread =
         room &&
         selected !== "main" &&
@@ -473,20 +483,26 @@ export function createRootRoomSession(options: {
               resolve(null);
             }, 300);
           });
+      let readAt = 0;
       void who
-        .then((who) => (who && !started ? persist.load(who, roomId) : null))
+        .then((who) => {
+          readAt = performance.now();
+          return who && !started ? persist.load(who, roomId) : null;
+        })
         .then((saved) => {
-          if (
+          const drawn = !!(
             saved &&
             !started &&
             owns(ticket, connection) &&
             !read().room &&
             isRoomMember(saved) &&
             (account === null || saved.me === account)
-          )
+          );
+          if (readAt) roomRead(roomId, performance.now() - readAt, drawn);
+          if (drawn)
             state.update((current) => ({
               ...current,
-              room: options.present ? options.present(saved) : saved,
+              room: options.present ? options.present(saved!) : saved,
               phase: "cached",
             }));
           start();

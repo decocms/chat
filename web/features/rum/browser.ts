@@ -1,6 +1,7 @@
 import { client } from "../../lib/client/api";
 import { clientClock } from "../../lib/client/clock";
 import { deviceClass, routeKind, type RumValue } from "../../../shared/rum";
+import { coverage, createNavTracker, type NavTracker } from "./nav";
 import { createRum, stackFrame, BEAT_MS, type Rum } from "./collector";
 /**
  * The page's side of browser RUM (collector.ts has the rules): window errors and unhandled rejections, the heartbeat
@@ -10,6 +11,50 @@ import { createRum, stackFrame, BEAT_MS, type Rum } from "./collector";
 let rum: Rum | undefined;
 let boot: { route: string; path: string; hiddenEarly: boolean } | undefined;
 const marked = new Set<string>();
+let tracker: NavTracker | undefined;
+
+/** The room session opened `roomId` (web/features/root-room/session.ts): `local` = the room is in memory already. */
+export function roomOpened(roomId: string, local: boolean) {
+  try {
+    tracker?.opened(roomId, local);
+  } catch {}
+}
+/** The IndexedDB read of an opening room took `ms`; `drawn`: its saved room was drawn (before the server's answer). */
+export function roomRead(roomId: string, ms: number, drawn: boolean) {
+  try {
+    tracker?.read(roomId, ms, drawn);
+  } catch {}
+}
+/** The server's first answer for an opening room; `newMessages`: what it added to the drawn local room (null when
+ *  nothing local was drawn). */
+export function roomSynced(roomId: string, newMessages: number | null) {
+  try {
+    tracker?.answered(roomId, newMessages);
+  } catch {}
+}
+/** The share of your rooms and DMs saved in IndexedDB (web/features/room-cache/store.ts keep). The first one counts. */
+export function roomsCovered(
+  wanted: readonly string[],
+  saved: ReadonlySet<string>,
+) {
+  try {
+    const c = coverage(wanted, saved);
+    if (c.room !== undefined) rum?.value("cov_room", c.room);
+    if (c.dm !== undefined) rum?.value("cov_dm", c.dm);
+  } catch {}
+}
+/** The message list of room `roomId` and `thread` rendered (Chat.svelte, after each change of its rows). */
+export function chatRendered(roomId: string, thread: string, hasRows: boolean) {
+  try {
+    tracker?.rendered(roomId, thread, hasRows);
+  } catch {}
+}
+/** The chat of `roomId` and `thread` left the screen (Chat.svelte destroyed). */
+export function chatGone(roomId: string, thread: string) {
+  try {
+    tracker?.gone(roomId, thread);
+  } catch {}
+}
 
 /** Starts RUM once for the document. Never throws: RUM must not break the app. */
 export function startRum(win: Window & typeof globalThis = window) {
@@ -128,7 +173,32 @@ function install(win: Window & typeof globalThis): Rum {
   // When the page was first hidden (ms since navigation start): LCP after it is not a load the person saw.
   let firstHidden = doc.visibilityState === "hidden" ? 0 : Infinity;
   const vitals = r.sampled ? observeVitals(win, r, () => firstHidden) : null;
+  // Input events: counted, and the last one is the start of a switch it asks for. Capture, passive: no cost to the app.
+  tracker = createNavTracker({
+    now: () => win.performance.now(),
+    // rAF runs before the paint; the task after it runs once the frame is on screen.
+    afterPaint: (fn) => win.requestAnimationFrame(() => win.setTimeout(fn, 0)),
+    started: () => r.navStarted(),
+    measured: (kind, src, ms, idbMs) => r.navMeasured(kind, src, ms, idbMs),
+    synced: (kind, fresh) => r.synced(kind, fresh),
+  });
+  const nav = tracker;
+  const intent = (event: Event) => nav.intent(event.timeStamp);
+  const opts = { capture: true, passive: true } as const;
+  win.addEventListener("pointerdown", () => r.input(), opts);
+  win.addEventListener(
+    "keydown",
+    (event) => {
+      r.input();
+      intent(event);
+    },
+    opts,
+  );
+  win.addEventListener("click", intent, opts);
+  win.addEventListener("popstate", intent, opts);
   const hide = (final: boolean) => {
+    // A switch that the page did not paint while visible is no measure.
+    nav.hidden();
     if (boot) boot.hiddenEarly = true;
     firstHidden = Math.min(firstHidden, win.performance.now());
     vitals?.settle();

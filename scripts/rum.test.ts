@@ -3,6 +3,10 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import {
+  RUM_BODY_MAX,
+  RUM_MSG_MAX,
+  RUM_REPORT_ERRORS,
+  RUM_REPORT_NAVS,
   RUM_NEW_ERRORS_PER_DAY,
   RUM_VALUES,
   RumReportBody,
@@ -23,6 +27,7 @@ import {
   START_MS,
 } from "../web/features/rum/collector";
 import { pruneRum, recordRum, rumLine, RUM_SCHEMA } from "../src/rum";
+import { coverage, createNavTracker } from "../web/features/rum/nav";
 
 test("error messages lose emails, urls, ids, long quoted text and long numbers", () => {
   expect(
@@ -397,6 +402,136 @@ test("values go once, long tasks as what is new; heap waits for pagehide or 5 mi
   });
 });
 
+function tracker() {
+  let now = 1000;
+  const paints: (() => void)[] = [];
+  const measured: unknown[][] = [],
+    synced: unknown[][] = [];
+  let started = 0;
+  const t = createNavTracker({
+    now: () => now,
+    afterPaint: (fn) => paints.push(fn),
+    started: () => started++,
+    measured: (...a) => measured.push(a),
+    synced: (...a) => synced.push(a),
+  });
+  return {
+    t,
+    measured,
+    synced,
+    started: () => started,
+    at: (ms: number) => (now = ms),
+    paint: () => paints.splice(0).forEach((fn) => fn()),
+  };
+}
+const DM = "dm0123456789abcdef0123";
+
+test("navigation: from the input to the paint of the new room's messages, by kind and source", () => {
+  const x = tracker();
+  // The page's first chat is boot_room's, not a switch.
+  x.t.rendered("r1", "main", true);
+  expect(x.started()).toBe(0);
+  // A click, then the room opens from IndexedDB (read 12 ms, drawn), its list renders empty, then with messages.
+  x.t.intent(2000);
+  x.at(2010);
+  x.t.opened("r2", false);
+  x.t.rendered("r2", "main", false);
+  x.t.read("r2", 12, true);
+  x.at(2040);
+  x.t.rendered("r2", "main", true);
+  x.at(2060);
+  x.paint();
+  expect(x.measured).toEqual([["room", "idb_full", 60, 12]]);
+  // The server's first answer adds nothing: the replica was fresh.
+  x.t.answered("r2", 0);
+  expect(x.synced).toEqual([["room", true]]);
+  // A thread of the open room that is not saved whole: it waits for the server.
+  x.t.intent(3000);
+  x.at(3005);
+  x.t.rendered("r2", "t7", false);
+  x.at(3300);
+  x.t.rendered("r2", "t7", true);
+  x.at(3320);
+  x.paint();
+  expect(x.measured[1]).toEqual([
+    "thread",
+    "idb_partial_plus_network",
+    320,
+    undefined,
+  ]);
+  // A DM with nothing local: no input in NAV_INTENT_MS, so it starts at the switch.
+  x.at(20_000);
+  x.t.opened(DM, false);
+  x.t.rendered(DM, "main", false);
+  x.t.answered(DM, null);
+  x.at(20_400);
+  x.t.rendered(DM, "main", true);
+  x.at(20_410);
+  x.paint();
+  expect(x.measured[2]).toEqual(["dm", "network_only", 410, undefined]);
+  expect(x.synced).toHaveLength(1);
+  expect(x.started()).toBe(3);
+});
+
+test("navigation: another switch or a hidden page before the paint drops it; the same room after home is a switch", () => {
+  const x = tracker();
+  x.t.rendered("r1", "main", true);
+  x.t.rendered("r2", "main", true);
+  // Before r2 paints, r3 starts: r2 is no measure.
+  x.t.rendered("r3", "main", true);
+  x.paint();
+  expect(x.measured).toHaveLength(1);
+  expect(x.measured[0]![0]).toBe("room");
+  x.t.rendered("r4", "main", true);
+  x.t.hidden();
+  x.paint();
+  expect(x.measured).toHaveLength(1);
+  // The chat leaves (home), then the same room again: a switch. A late `gone` of an older chat changes nothing.
+  x.t.gone("r4", "main");
+  x.t.gone("r1", "main");
+  x.t.rendered("r4", "main", true);
+  x.paint();
+  expect(x.measured).toHaveLength(2);
+  expect(x.started()).toBe(4);
+});
+
+test("coverage: the share of your rooms and DMs saved in IndexedDB", () => {
+  expect(coverage(["r1", "r2", DM], new Set(["r1", DM, "old"]))).toEqual({
+    room: 50,
+    dm: 100,
+  });
+  expect(coverage([], new Set())).toEqual({ room: undefined, dm: undefined });
+});
+
+test("navigations, syncs and counters ride the reports; absurd times are dropped", async () => {
+  let now = 0;
+  const p = page({ storage: new Map(), now: () => now });
+  await p.run(START_MS);
+  p.rum.navStarted();
+  p.rum.navStarted();
+  p.rum.input();
+  p.rum.navMeasured("room", "idb_full", 42.4, 3.2);
+  p.rum.navMeasured("room", "network_only", 40_000);
+  p.rum.synced("dm", false);
+  p.rum.hide();
+  expect(p.beacons[0]).toEqual({
+    dev: { os: "desktop", br: "chrome", app: "web", vw: "l" },
+    navs: [{ kind: "room", src: "idb_full", ms: 42, idb: 3 }],
+    syncs: [{ kind: "dm", fresh: false }],
+    counts: { navs: 2, inputs: 1 },
+  });
+  // Counters alone wait for a hide.
+  p.rum.show();
+  p.rum.input();
+  await p.rum.flush();
+  expect(p.posts).toHaveLength(1);
+  p.rum.hide();
+  expect(p.beacons[1]).toEqual({
+    dev: { os: "desktop", br: "chrome", app: "web", vw: "l" },
+    counts: { inputs: 1 },
+  });
+});
+
 /** A D1 stand-in over bun:sqlite: prepare/bind/run/all/first/batch. */
 function d1() {
   const db = new Database(":memory:");
@@ -535,4 +670,113 @@ test("the server rolls reports up by hour, metric and device class, and caps new
   expect(db.query("SELECT count(*) AS n FROM rum_errors").get()).toEqual({
     n: 0,
   });
+});
+
+test("the server rolls navigations up by kind and source, with the IndexedDB read, syncs, coverage and counters", async () => {
+  const { db, env } = d1();
+  const now = Date.UTC(2026, 11, 10, 12, 30);
+  const dev = { os: "android", br: "chrome", app: "pwa", vw: "s" } as const;
+  await recordRum(
+    env,
+    {
+      dev,
+      start: true,
+      values: { cov_room: 80, cov_dm: 50 },
+      navs: [
+        { kind: "room", src: "idb_full", ms: 40, idb: 8 },
+        { kind: "room", src: "idb_full", ms: 90, idb: 20 },
+        { kind: "thread", src: "idb_partial_plus_network", ms: 600 },
+        { kind: "dm", src: "network_only", ms: 1200 },
+      ],
+      syncs: [
+        { kind: "room", fresh: true },
+        { kind: "room", fresh: false },
+        { kind: "dm", fresh: true },
+      ],
+      counts: { navs: 5, inputs: 70 },
+    },
+    now,
+  );
+  expect(
+    db
+      .query(
+        "SELECT metric, n, sum, b2, b4 FROM rum_rollup WHERE metric LIKE 'nav%' OR metric LIKE 'sync%' OR metric IN ('idb_read', 'inputs') ORDER BY metric",
+      )
+      .all(),
+  ).toEqual([
+    { metric: "idb_read", n: 2, sum: 28, b2: 0, b4: 0 },
+    { metric: "inputs", n: 70, sum: 0, b2: 0, b4: 0 },
+    { metric: "nav:dm:network_only", n: 1, sum: 1200, b2: 0, b4: 0 },
+    { metric: "nav:room:idb_full", n: 2, sum: 130, b2: 1, b4: 1 },
+    {
+      metric: "nav:thread:idb_partial_plus_network",
+      n: 1,
+      sum: 600,
+      b2: 0,
+      b4: 0,
+    },
+    { metric: "navs", n: 5, sum: 0, b2: 0, b4: 0 },
+    { metric: "sync:dm", n: 1, sum: 1, b2: 0, b4: 0 },
+    { metric: "sync:room", n: 2, sum: 1, b2: 0, b4: 0 },
+  ]);
+  const line = await rumLine(env, now + 3_600_000);
+  expect(line).toContain(
+    "Trocas de sala/thread/DM (intenção → mensagens pintadas): **5** (5.0 por sessão, 4 medidas) · entradas (toques, cliques, teclas) 70 (70.0 por sessão)",
+  );
+  expect(line).toContain("room/idb_full 50 ms / 100 ms (2)");
+  expect(line).toContain("dm/network_only");
+  expect(line).toContain(
+    "Servidas do IndexedDB sem esperar o servidor: **50%**",
+  );
+  expect(line).toContain(
+    "IndexedDB em dia na abertura (o servidor não trouxe mensagem nova): **67%** (sala 50% de 2, DM 100% de 1)",
+  );
+  expect(line).toContain("salas p50 80%");
+  expect(line).toContain("troca p50 / p95");
+});
+
+test("the largest valid report fits the 16 KB body cap", () => {
+  const body: RumReportBody = {
+    dev: { os: "android", br: "samsung", app: "web", vw: "m" },
+    start: true,
+    sampled: true,
+    values: {
+      lcp: 599_999.5,
+      inp: 599_999.5,
+      cls: 99_999.5,
+      boot_app: 599_999.5,
+      boot_room: 599_999.5,
+      heap_p95: 65_535.5,
+      heap_max: 65_535.5,
+      cov_room: 99.5,
+      cov_dm: 99.5,
+    },
+    lt: { n: 100_000, ms: 86_400_000 },
+    errors: Array.from({ length: RUM_REPORT_ERRORS }, (_, i) => ({
+      kind: "rejection" as const,
+      msg: "é".repeat(RUM_MSG_MAX),
+      src: "x".repeat(80),
+      line: 10_000_000 - i,
+      n: 10_000,
+    })),
+    unclean: Array.from({ length: 5 }, () => ({
+      route: "profile" as const,
+      heap: 65_536,
+    })),
+    navs: Array.from({ length: RUM_REPORT_NAVS }, () => ({
+      kind: "thread" as const,
+      src: "idb_partial_plus_network" as const,
+      ms: 29_999.5,
+      idb: 29_999.5,
+    })),
+    syncs: Array.from({ length: RUM_REPORT_NAVS }, () => ({
+      kind: "room" as const,
+      fresh: false,
+    })),
+    counts: { navs: 100_000, inputs: 1_000_000 },
+  };
+  expect(RumReportBody.safeParse(body).success).toBe(true);
+  expect(new TextEncoder().encode(JSON.stringify(body)).length).toBeLessThan(
+    RUM_BODY_MAX,
+  );
 });

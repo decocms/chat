@@ -59,6 +59,8 @@ const HEAP_BOUNDS = [
 const CLS_BOUNDS = [
   10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2500,
 ];
+/** A share in percent (IndexedDB coverage). */
+const PCT_BOUNDS = [0, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 98, 99, 100];
 export const RUM_BUCKETS = 16;
 /** The measured values (one per page session, at most): their unit and histogram bounds. */
 export const RUM_VALUES = {
@@ -75,8 +77,46 @@ export const RUM_VALUES = {
   /** The page's JS heap (performance.memory, Chrome only), p95 and max of its samples, MB. */
   heap_p95: HEAP_BOUNDS,
   heap_max: HEAP_BOUNDS,
+  /** Share of your rooms (cov_room) and DMs (cov_dm) saved in IndexedDB when the page starts, %. Threads are not
+   *  counted: that needs each room's body. */
+  cov_room: PCT_BOUNDS,
+  cov_dm: PCT_BOUNDS,
 } as const;
 export type RumValue = keyof typeof RUM_VALUES;
+
+/** Navigation: a switch of room, thread or DM, from the person's click, key or back (or the switch itself when no
+ *  input came in NAV_INTENT_MS) to the first paint of its messages. 100% of pages: it is a few timestamps. */
+export const RUM_NAV_KINDS = ["room", "thread", "dm"] as const;
+/** Where the painted messages came from. The local replica is IndexedDB, or the open room in memory.
+ *  - idb_full: from the local replica, before the server's answer.
+ *  - idb_partial_plus_network: the room was local, but the view waited for the server (a thread not saved whole).
+ *  - network_only: no local replica of the room. */
+export const RUM_NAV_SOURCES = [
+  "idb_full",
+  "idb_partial_plus_network",
+  "network_only",
+] as const;
+export type RumNavKind = (typeof RUM_NAV_KINDS)[number];
+export type RumNavSource = (typeof RUM_NAV_SOURCES)[number];
+export const NAV_BOUNDS = [
+  16, 33, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500, 2500, 5000, 10000,
+];
+/** A switch that takes longer is not a measure (a hidden tab, a sleep): it is dropped. */
+export const NAV_MAX_MS = 30_000;
+export const NAV_INTENT_MS = 5_000;
+export const RUM_REPORT_NAVS = 30;
+/** The rollup metric of a navigation: "nav:room:cache". */
+export const navMetric = (kind: RumNavKind, src: RumNavSource) =>
+  `nav:${kind}:${src}`;
+/** The histogram bounds of a rollup metric (or its family: "nav", "unclean"); null for a counter. */
+export function boundsOf(metric: string): readonly number[] | null {
+  if (metric in RUM_VALUES) return RUM_VALUES[metric as RumValue];
+  if (metric === "nav" || metric.startsWith("nav:") || metric === "idb_read")
+    return NAV_BOUNDS;
+  if (metric === "unclean" || metric.startsWith("unclean:"))
+    return RUM_VALUES.heap_max;
+  return null;
+}
 const value = (max: number) => z.number().check(z.minimum(0), z.maximum(max));
 export const RumValues = z.object({
   lcp: z.optional(value(600_000)),
@@ -86,6 +126,8 @@ export const RumValues = z.object({
   boot_room: z.optional(value(600_000)),
   heap_p95: z.optional(value(65_536)),
   heap_max: z.optional(value(65_536)),
+  cov_room: z.optional(value(100)),
+  cov_dm: z.optional(value(100)),
 });
 export type RumValues = z.infer<typeof RumValues>;
 
@@ -128,6 +170,34 @@ export const RumReportBody = z.object({
   /** Earlier pages on this device that ended without pagehide or a hidden page (a crash, an OOM, a kill). */
   unclean: z.optional(
     z.array(RumUnclean).check(z.maxLength(RUM_REPORT_UNCLEAN)),
+  ),
+  /** Navigations measured since the last report (kind, source, ms). */
+  navs: z.optional(
+    z
+      .array(
+        z.object({
+          kind: z.enum(RUM_NAV_KINDS),
+          src: z.enum(RUM_NAV_SOURCES),
+          ms: value(NAV_MAX_MS),
+          /** The IndexedDB read of the room for this view, ms (a room not in memory). */
+          idb: z.optional(value(NAV_MAX_MS)),
+        }),
+      )
+      .check(z.maxLength(RUM_REPORT_NAVS)),
+  ),
+  /** Rooms opened from the local replica, when the server's first answer came: `fresh` = it brought no new
+   *  message (the replica was up to date). */
+  syncs: z.optional(
+    z
+      .array(z.object({ kind: z.enum(["room", "dm"]), fresh: z.boolean() }))
+      .check(z.maxLength(RUM_REPORT_NAVS)),
+  ),
+  /** Since the last report: switches started (measured or not) and input events (pointerdown, keydown). */
+  counts: z.optional(
+    z.object({
+      navs: z.optional(z.int().check(z.minimum(0), z.maximum(100_000))),
+      inputs: z.optional(z.int().check(z.minimum(0), z.maximum(1_000_000))),
+    }),
   ),
 });
 export type RumReportBody = z.infer<typeof RumReportBody>;

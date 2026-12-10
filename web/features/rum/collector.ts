@@ -14,6 +14,10 @@ import {
   type RumReportBody,
   type RumUnclean,
   type RumValue,
+  type RumNavKind,
+  type RumNavSource,
+  NAV_MAX_MS,
+  RUM_REPORT_NAVS,
 } from "../../../shared/rum";
 /**
  * Browser RUM, the part without the DOM (browser.ts wires it to the page). shared/rum.ts has the wire format.
@@ -61,6 +65,18 @@ export type Rum = {
   /** A value of this page session; only the first one of each name counts. */
   value(name: RumValue, v: number): void;
   longTask(ms: number): void;
+  /** A switch of room, thread or DM started; `navMeasured`: it painted its messages in `ms`. */
+  navStarted(): void;
+  navMeasured(
+    kind: RumNavKind,
+    src: RumNavSource,
+    ms: number,
+    idbMs?: number,
+  ): void;
+  /** A room drawn from the local replica got the server's first answer; `fresh`: no new message in it. */
+  synced(kind: "room" | "dm", fresh: boolean): void;
+  /** An input event (pointerdown, keydown): only counted. */
+  input(): void;
   /** A heap sample and a fresh heartbeat; dead pages of the device are looked for. */
   beat(): void;
   /** The page is hidden (`final`: it goes away, pagehide): its marker is clean, the report goes by beacon. */
@@ -106,6 +122,9 @@ export function createRum(env: RumEnvironment): Rum {
   const values = new Map<RumValue, { v: number; sent: boolean }>();
   const errors = new Map<string, RumError>();
   const unclean: RumUnclean[] = [];
+  let navs: NonNullable<RumReportBody["navs"]> = [];
+  let syncs: NonNullable<RumReportBody["syncs"]> = [];
+  let counts = { navs: 0, inputs: 0 };
 
   function read(): Record<string, Marker> {
     try {
@@ -183,8 +202,29 @@ export function createRum(env: RumEnvironment): Rum {
       ...(lt.n ? { lt: { n: lt.n, ms: Math.round(lt.ms) } } : {}),
       ...(errs.length ? { errors: errs } : {}),
       ...(dead.length ? { unclean: dead } : {}),
+      ...(navs.length ? { navs: navs.slice(0, RUM_REPORT_NAVS) } : {}),
+      ...(syncs.length ? { syncs: syncs.slice(0, RUM_REPORT_NAVS) } : {}),
+      ...(counts.navs || counts.inputs
+        ? {
+            counts: {
+              ...(counts.navs ? { navs: counts.navs } : {}),
+              ...(counts.inputs ? { inputs: counts.inputs } : {}),
+            },
+          }
+        : {}),
     };
-    return b.start || b.values || b.lt || b.errors || b.unclean ? b : null;
+    return b.start ||
+      b.values ||
+      b.lt ||
+      b.errors ||
+      b.unclean ||
+      b.navs ||
+      b.syncs
+      ? b
+      : // Counters alone wait for something else to go (a hide sends them).
+        b.counts && hidden
+        ? b
+        : null;
   }
   /** `b` leaves: what it carries is sent. */
   function take(b: RumReportBody) {
@@ -203,6 +243,12 @@ export function createRum(env: RumEnvironment): Rum {
       else errors.set(key, { ...now, n: now.n - e.n });
     }
     unclean.splice(0, b.unclean?.length ?? 0);
+    navs.splice(0, b.navs?.length ?? 0);
+    syncs.splice(0, b.syncs?.length ?? 0);
+    counts = {
+      navs: Math.max(0, counts.navs - (b.counts?.navs ?? 0)),
+      inputs: Math.max(0, counts.inputs - (b.counts?.inputs ?? 0)),
+    };
   }
   /** `b` did not arrive: what it carried is not sent again. */
   function putBack(b: RumReportBody) {
@@ -219,6 +265,12 @@ export function createRum(env: RumEnvironment): Rum {
     }
     unclean.unshift(...(b.unclean ?? []));
     unclean.splice(RUM_REPORT_UNCLEAN);
+    navs = [...(b.navs ?? []), ...navs].slice(0, RUM_REPORT_NAVS);
+    syncs = [...(b.syncs ?? []), ...syncs].slice(0, RUM_REPORT_NAVS);
+    counts = {
+      navs: counts.navs + (b.counts?.navs ?? 0),
+      inputs: counts.inputs + (b.counts?.inputs ?? 0),
+    };
   }
   const rum: Rum = {
     sampled,
@@ -250,6 +302,29 @@ export function createRum(env: RumEnvironment): Rum {
     longTask(ms) {
       lt.n++;
       lt.ms += ms;
+    },
+    navStarted() {
+      counts.navs = Math.min(100_000, counts.navs + 1);
+    },
+    navMeasured(kind, src, ms, idbMs) {
+      if (!Number.isFinite(ms) || ms < 0 || ms > NAV_MAX_MS) return;
+      if (navs.length >= RUM_REPORT_NAVS) return;
+      const idb =
+        idbMs !== undefined &&
+        Number.isFinite(idbMs) &&
+        idbMs >= 0 &&
+        idbMs <= NAV_MAX_MS
+          ? { idb: Math.round(idbMs) }
+          : {};
+      navs.push({ kind, src, ms: Math.round(ms), ...idb });
+      // A full batch goes soon; else it rides the next report.
+      if (navs.length >= RUM_REPORT_NAVS) soon(SOON_MS);
+    },
+    synced(kind, fresh) {
+      if (syncs.length < RUM_REPORT_NAVS) syncs.push({ kind, fresh });
+    },
+    input() {
+      counts.inputs = Math.min(1_000_000, counts.inputs + 1);
     },
     beat() {
       const mb = env.heapMb();

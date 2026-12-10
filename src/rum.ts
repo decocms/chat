@@ -2,7 +2,8 @@
 // rolled up on arrival, so no raw row is kept per page or error:
 // - rum_rollup: one row per hour, metric and device class: n (count), sum, and the 16 histogram buckets b0…b15
 //   (RUM_VALUES bounds). Metrics: session, vitals (sampled sessions), error, longtask (n = tasks, sum = ms),
-//   unclean:<route> (heap at exit in the buckets), and each value in RUM_VALUES.
+//   unclean:<route> (heap at exit in the buckets), each value in RUM_VALUES, nav:<kind>:<source> (switch time),
+//   idb_read (ms), sync:<room|dm> (n = syncs after a local draw, sum = fresh ones), navs and inputs (counters).
 // - rum_errors: one row per error fingerprint (kind, message, file, line): count, first and last seen. At most
 //   RUM_NEW_ERRORS_PER_DAY new fingerprints a day; past that an error only counts in the rollup.
 // The cron (src/index.ts scheduled) deletes rows older than RUM_KEEP_DAYS.
@@ -16,6 +17,11 @@ import {
   histQuantile,
   errorSource,
   normalizeErrorMessage,
+  boundsOf,
+  navMetric,
+  NAV_BOUNDS,
+  RUM_NAV_KINDS,
+  RUM_NAV_SOURCES,
   type RumReportBody,
   type RumValue,
 } from "../shared/rum";
@@ -33,7 +39,8 @@ const UPSERT = `INSERT INTO rum_rollup (hour, metric, dev, n, sum, ${B.join(", "
   ON CONFLICT (hour, metric, dev) DO UPDATE SET n = n + excluded.n, sum = sum + excluded.sum, ${B.map((b) => `${b} = ${b} + excluded.${b}`).join(", ")}`;
 
 type Db = Pick<D1Database, "prepare" | "batch">;
-type Add = { metric: string; n: number; sum: number; bucket?: number };
+/** One rollup row to add: count, sum and the count of each histogram bucket (`b`, sparse). */
+type Add = { metric: string; n: number; sum: number; b?: Record<number, number> };
 
 /** The rollup rows of one report (one per metric; values with their bucket). */
 export function rollupOf(body: RumReportBody): Add[] {
@@ -43,12 +50,34 @@ export function rollupOf(body: RumReportBody): Add[] {
     if (body.sampled) out.push({ metric: "vitals", n: 1, sum: 0 });
   }
   for (const [k, v] of Object.entries(body.values ?? {}) as [RumValue, number | undefined][])
-    if (v !== undefined && RUM_VALUES[k]) out.push({ metric: k, n: 1, sum: v, bucket: bucketOf(RUM_VALUES[k], v) });
+    if (v !== undefined && RUM_VALUES[k]) out.push({ metric: k, n: 1, sum: v, b: { [bucketOf(RUM_VALUES[k], v)]: 1 } });
   if (body.lt?.n) out.push({ metric: "longtask", n: body.lt.n, sum: body.lt.ms });
   const errs = (body.errors ?? []).reduce((t, e) => t + e.n, 0);
   if (errs) out.push({ metric: "error", n: errs, sum: 0 });
   for (const u of body.unclean ?? [])
-    out.push({ metric: `unclean:${u.route}`, n: 1, sum: u.heap ?? 0, ...(u.heap !== undefined ? { bucket: bucketOf(RUM_VALUES.heap_max, u.heap) } : {}) });
+    out.push({ metric: `unclean:${u.route}`, n: 1, sum: u.heap ?? 0, ...(u.heap !== undefined ? { b: { [bucketOf(RUM_VALUES.heap_max, u.heap)]: 1 } } : {}) });
+  // Navigations: one row per kind and source, however many the report carries.
+  const hist = new Map<string, Required<Add>>();
+  const into = (metric: string, v: number) => {
+    const a = hist.get(metric) ?? { metric, n: 0, sum: 0, b: {} },
+      i = bucketOf(NAV_BOUNDS, v);
+    a.n++;
+    a.sum += v;
+    a.b[i] = (a.b[i] ?? 0) + 1;
+    hist.set(metric, a);
+  };
+  for (const x of body.navs ?? []) {
+    into(navMetric(x.kind, x.src), x.ms);
+    if (x.idb !== undefined) into("idb_read", x.idb);
+  }
+  out.push(...hist.values());
+  // Syncs after a local draw: n = syncs, sum = the fresh ones (no new message).
+  for (const kind of ["room", "dm"] as const) {
+    const xs = (body.syncs ?? []).filter((x) => x.kind === kind);
+    if (xs.length) out.push({ metric: `sync:${kind}`, n: xs.length, sum: xs.filter((x) => x.fresh).length });
+  }
+  if (body.counts?.navs) out.push({ metric: "navs", n: body.counts.navs, sum: 0 });
+  if (body.counts?.inputs) out.push({ metric: "inputs", n: body.counts.inputs, sum: 0 });
   return out;
 }
 
@@ -59,7 +88,7 @@ export async function recordRum(env: { DB: Db }, body: RumReportBody, now = Date
     dev = deviceKey(body.dev),
     dayStart = Math.floor(now / DAY) * DAY;
   const stmts = rollupOf(body).map((a) =>
-    env.DB.prepare(UPSERT).bind(hour, a.metric, dev, a.n, a.sum, ...B.map((_, i) => (i === a.bucket ? 1 : 0))),
+    env.DB.prepare(UPSERT).bind(hour, a.metric, dev, a.n, a.sum, ...B.map((_, i) => a.b?.[i] ?? 0)),
   );
   for (const e of body.errors ?? []) {
     // The page normalized it already; again here, since a report can come from anything.
@@ -104,7 +133,8 @@ export function sumRollup(rows: readonly Row[]) {
   const all = new Map<string, Agg>(),
     byDev = new Map<string, Map<string, Agg>>();
   for (const r of rows) {
-    const metric = r.metric.startsWith("unclean:") ? "unclean" : r.metric;
+    // A family ("unclean:room" → "unclean", "nav:room:cache" → "nav") also sums under its first part.
+    const metric = r.metric.split(":")[0]!;
     const a = all.get(metric) ?? emptyAgg();
     add(a, r);
     all.set(metric, a);
@@ -114,22 +144,26 @@ export function sumRollup(rows: readonly Row[]) {
       all.set(r.metric, x);
     }
     const d = byDev.get(r.dev) ?? new Map<string, Agg>();
-    const da = d.get(metric) ?? emptyAgg();
-    add(da, r);
-    d.set(metric, da);
+    for (const k of metric === r.metric ? [metric] : [metric, r.metric]) {
+      const da = d.get(k) ?? emptyAgg();
+      add(da, r);
+      d.set(k, da);
+    }
     byDev.set(r.dev, d);
   }
   return { all, byDev };
 }
 const per1k = (n: number, sessions: number) => (sessions ? ((n / sessions) * 1000).toFixed(1) : "?");
 /** A quantile of a metric's buckets, as text ("?" without values, ">5000 ms" past the last bound). */
-function qa(a: Agg | undefined, metric: RumValue, p: number, unit = "") {
-  const r = a ? histQuantile(RUM_VALUES[metric], a.b, p) : null;
+function qa(a: Agg | undefined, metric: string, p: number, unit = "") {
+  const bounds = boundsOf(metric);
+  const r = a && bounds ? histQuantile(bounds, a.b, p) : null;
   if (!r) return "?";
   const v = metric === "cls" ? (r.v / 1000).toFixed(2) : `${r.v}${unit}`;
   return r.over ? `>${v}` : v;
 }
-const q = (m: Map<string, Agg>, metric: RumValue, p: number, unit = "") => qa(m.get(metric), metric, p, unit);
+const q = (m: Map<string, Agg>, metric: string, p: number, unit = "") => qa(m.get(metric), metric, p, unit);
+const perSession = (n: number, sessions: number) => (sessions ? (n / sessions).toFixed(1) : "?");
 
 /** The RUM lines of the product report (src/reports.ts productReport): the last 24 hours. */
 export async function rumLine(env: { DB: Db }, now = Date.now()) {
@@ -145,12 +179,27 @@ export async function rumLine(env: { DB: Db }, now = Date.now()) {
   const errors = (
     await env.DB.prepare(`SELECT kind, msg, src, line, n FROM rum_errors WHERE last_seen >= ? ORDER BY n DESC LIMIT 5`).bind(now - DAY).all<{ kind: string; msg: string; src: string; line: number; n: number }>()
   ).results;
+  const navN = n(all, "nav"),
+    fromIdb = [...all].filter(([k]) => k.startsWith("nav:") && k.endsWith(":idb_full")).reduce((t, [, a]) => t + a.n, 0);
+  const pct = (x: number, of: number) => (of ? `${Math.round((100 * x) / of)}%` : "?");
+  const sync = all.get("sync");
+  const syncLine = (["room", "dm"] as const)
+    .map((k) => all.get(`sync:${k}`))
+    .map((a, i) => (a?.n ? `${i ? "DM" : "sala"} ${pct(a.sum, a.n)} de ${a.n}` : ""))
+    .filter(Boolean)
+    .join(", ");
+  const navLine = RUM_NAV_KINDS.flatMap((kind) =>
+    RUM_NAV_SOURCES.flatMap((src) => {
+      const k = navMetric(kind, src);
+      return n(all, k) ? [`${kind}/${src} ${q(all, k, 0.5, " ms")} / ${q(all, k, 0.95, " ms")} (${n(all, k)})`] : [];
+    }),
+  ).join(" · ");
   const devs = [...byDev]
     .sort((a, b) => n(b[1], "session") - n(a[1], "session"))
     .slice(0, 6)
     .map(([dev, m]) => {
       const s = n(m, "session");
-      return `\n  - \`${dev}\` ${s} sessões · erros ${per1k(n(m, "error"), s)}/1k · saídas sujas ${per1k(n(m, "unclean"), s)}/1k · LCP p75 ${q(m, "lcp", 0.75, " ms")} · INP p75 ${q(m, "inp", 0.75, " ms")} · heap p95 ${q(m, "heap_p95", 0.95, " MB")} · boot sala p50 ${q(m, "boot_room", 0.5, " ms")}`;
+      return `\n  - \`${dev}\` ${s} sessões · erros ${per1k(n(m, "error"), s)}/1k · saídas sujas ${per1k(n(m, "unclean"), s)}/1k · LCP p75 ${q(m, "lcp", 0.75, " ms")} · INP p75 ${q(m, "inp", 0.75, " ms")} · heap p95 ${q(m, "heap_p95", 0.95, " MB")} · boot sala p50 ${q(m, "boot_room", 0.5, " ms")} · troca p50 / p95 ${q(m, "nav", 0.5, " ms")} / ${q(m, "nav", 0.95, " ms")} (${n(m, "nav")})`;
     })
     .join("");
   return (
@@ -159,6 +208,10 @@ export async function rumLine(env: { DB: Db }, now = Date.now()) {
     `\n  - Heap p95 por sessão: p95 ${q(all, "heap_p95", 0.95, " MB")} · máximo p95 ${q(all, "heap_max", 0.95, " MB")}` +
     `\n  - LCP p75 ${q(all, "lcp", 0.75, " ms")} · INP p75 ${q(all, "inp", 0.75, " ms")} · CLS p75 ${q(all, "cls", 0.75)} · tarefas longas ${n(all, "longtask")} (${Math.round((all.get("longtask")?.sum ?? 0) / 1000)} s)` +
     `\n  - Boot: app p50 / p95 ${q(all, "boot_app", 0.5, " ms")} / ${q(all, "boot_app", 0.95, " ms")} · primeira sala p50 / p95 ${q(all, "boot_room", 0.5, " ms")} / ${q(all, "boot_room", 0.95, " ms")}` +
+    `\n  - Trocas de sala/thread/DM (intenção → mensagens pintadas): **${n(all, "navs")}** (${perSession(n(all, "navs"), sessions)} por sessão, ${n(all, "nav")} medidas) · entradas (toques, cliques, teclas) ${n(all, "inputs")} (${perSession(n(all, "inputs"), sessions)} por sessão)` +
+    (navLine ? `\n  - Troca p50 / p95 por tipo e origem: ${navLine}` : "") +
+    `\n  - Servidas do IndexedDB sem esperar o servidor: **${pct(fromIdb, navN)}** das trocas medidas · IndexedDB em dia na abertura (o servidor não trouxe mensagem nova): **${pct(sync?.sum ?? 0, sync?.n ?? 0)}**${syncLine ? ` (${syncLine})` : ""} · leitura do IndexedDB p50 / p95 ${q(all, "idb_read", 0.5, " ms")} / ${q(all, "idb_read", 0.95, " ms")}` +
+    `\n  - Cobertura do IndexedDB no início da sessão (salas e DMs suas salvas; threads não contadas): salas p50 ${q(all, "cov_room", 0.5, "%")} · DMs p50 ${q(all, "cov_dm", 0.5, "%")}` +
     `\n  - Por dispositivo (os/navegador/app/largura):${devs}` +
     (errors.length ? `\n  - Erros mais comuns (total desde a 1ª vez): ${errors.map((e) => `\`${e.msg.slice(0, 100)}\` ${e.src}:${e.line} ×${e.n}`).join(" · ")}` : "")
   );
