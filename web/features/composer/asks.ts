@@ -222,6 +222,22 @@ export const threadBody = <M extends Message>(
   );
 
 /** An approved permission of your Claude (not a plan, not a question): consecutive ones of one agent fold into one row. */
+/** Which answered (or closed) questions of your Claude are system lines of the chat (Gimenes, after #1148): their
+ *  compact line folds with presence lines, reminders and deploy banners. A question that still waits is not one (it
+ *  is in the composer), nor one that started a thread or has a reply other than its own answer. */
+export function askLines(
+  room: Room,
+  replies: ReplyIndex = replyIndex(room.messages),
+): (message: Message) => boolean {
+  return (message) => {
+    if (message.deleted || !askDone(room, message, replies)) return false;
+    if (room.epics.some((epic) => epic.from_msg === message.id)) return false;
+    const answer = answerOf(room, message, replies);
+    return !(replies.get(message.id) ?? []).some(
+      (reply) => reply.id !== answer?.id,
+    );
+  };
+}
 export const approvedPermission = (
   room: Room,
   message: Message,

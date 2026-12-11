@@ -6196,3 +6196,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The recovery uses the current server list and the same name the runner used to open the terminal.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-11 · fix/system-line-asks · Answered questions join the system lines
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked that the compact line of an answered question of your Claude ("✓ Aprovado · Pergunta · 10:42", `AskLine`) fold with the system lines (#1144, #1148). He did not say which kinds of question count.
+- Decision: Every question with a compact line counts: permissions, plans and questions, approved, denied, answered, approved by "Aprovar tudo" or gone to the terminal (`askDone`). A question that still waits stays in the composer. A question that started a thread, or that has a reply other than its own answer, keeps its own line (`askLines` in `composer/asks.ts`). The popover row shows the answer, what was asked, the agent's face and the answer's time. Approved permissions now fold into the system row before the older run of approvals (`AskRun`), so that run shows only where no system rule is given.
+- Other options: Only questions (❓), not permissions and plans (the same compact line, so the same rule); keep the run of approvals apart (two folds for the same lines).
+- Risk: low. Client only. The lines stay private to you, as before.
+- Undo: Revert the PR.
+- Status: open

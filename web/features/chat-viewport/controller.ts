@@ -4,6 +4,7 @@ import type { RoomCommand } from "../../../shared/commands";
 import { visibleChatMessages } from "../chat/privacy";
 import {
   approvedPermission,
+  askLines,
   askAnswer,
   heldByComposer,
   threadBody,
@@ -127,6 +128,7 @@ export function createChatViewport(options: {
     list: Message[];
     replies: ReplyIndex;
     standalone: Standalone;
+    asks: (message: Message) => boolean;
   } | null = null;
   function project(shown: Room) {
     if (
@@ -142,6 +144,7 @@ export function createChatViewport(options: {
         list: threadBody(shown, visibleChatMessages(shown, thread), replies),
         replies,
         standalone: standaloneLines(shown),
+        asks: askLines(shown, replies),
       };
     }
     return projection;
@@ -157,9 +160,9 @@ export function createChatViewport(options: {
     const replies = project(shown).replies;
     const approved = (message: Message) =>
       approvedPermission(shown, message, replies);
-    const standalone = project(shown).standalone;
+    const { standalone, asks } = project(shown);
     return (previous: Message, current: Message) =>
-      systemJoins(previous, current, standalone) ||
+      systemJoins(previous, current, standalone, asks) ||
       (askAgent(previous) === askAgent(current) &&
         approved(current) &&
         approved(previous));
