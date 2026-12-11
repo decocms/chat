@@ -3,6 +3,7 @@ import Gallery from "./Gallery.svelte";
 import RoomLayoutFixture from "./RoomLayoutFixture.svelte";
 import CallFixture from "./CallFixture.svelte";
 import AgentFootFixture from "./AgentFootFixture.svelte";
+import SystemLinesFixture from "./SystemLinesFixture.svelte";
 
 export function mountGallery(target: Element) {
   const probe = new URLSearchParams(location.search).get("probe");
@@ -13,7 +14,9 @@ export function mountGallery(target: Element) {
         ? CallFixture
         : probe === "agent-foot"
           ? AgentFootFixture
-          : Gallery,
+          : probe === "system-lines"
+            ? SystemLinesFixture
+            : Gallery,
     { target },
   );
   return () => unmount(instance);

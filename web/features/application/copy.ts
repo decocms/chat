@@ -1386,6 +1386,9 @@ const EN: Readonly<Record<string, string>> = {
   "ver mensagem": "see message",
   "entraram na sala": "joined the room",
   "outros avisos": "other notices",
+  lembretes: "reminders",
+  "{a}, {b} e {c}": "{a}, {b} and {c}",
+  fez: "did it",
   "última há {ago}": "last {ago} ago",
   "Escreva aqui pra continuar: ele reabre.":
     "Write here to keep going: it reopens.",

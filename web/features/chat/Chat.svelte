@@ -11,6 +11,7 @@
   } from "./arrivals";
   import Message from "./Message.svelte";
   import CallLine from "./CallLine.svelte";
+  import SystemLine from "./SystemLine.svelte";
   import AskLine from "./AskLine.svelte";
   import AskRun from "./AskRun.svelte";
   import {
@@ -26,11 +27,13 @@
   import { optimisticReactions } from "./optimisticReactions";
   import type { ChatProps } from "../../app/chatTypes";
   import {
+    ackStatuses,
     foldMessages,
     newDay,
-    presenceSummary,
     dayLabel,
     messageFooters,
+    standaloneReminders,
+    systemFooter,
     threadWorkers,
     prettyModel,
     messageAuthor,
@@ -96,6 +99,8 @@
             approved: (message) => approvedPermission(room, message, replies),
             held: (message) => heldByComposer(room, message, replies),
           },
+          // A reminder with a reply or a thread keeps its own row; the others fold with the system lines around them.
+          standaloneReminders(room),
         ),
         $unsent,
         room.me,
@@ -186,6 +191,7 @@
     stopForward();
   }
   const footers = $derived(messageFooters(room, thread, now));
+  const statuses = $derived(ackStatuses(room, now));
   const workers = $derived(threadWorkers(room, thread, now));
   const epic = $derived(room.epics.find((e) => e.id === thread));
   /** A sub-thread's origin is a message in its parent thread (Gui #6781): the link names that thread. */
@@ -393,77 +399,38 @@
                 {message}
                 {room}
                 {vb}
-              />{:else if message.tag === "presence"}<!-- Who joined, whose agent started or stopped listening
-                   (shared/presenceLine.ts): a small system line, one per event; lines in a row (anyone's) are one line: the same text ×N, or who and ×N per kind, opening into each line. Lines in a row sit closer. -->{#if message.text}<p
+              />{:else if message.system}<!-- System lines (shared/presenceLine.ts, @vibe's reminders) in a row are one small
+                   centered line with the faces of the agents they woke; a hover or a tap opens each line (SystemLine). -->
+              <SystemLine
+                lines={message.system}
+                footer={systemFooter(message.system, footers)}
+                {statuses}
+                {vb}
+              />{:else if message.tag === "presence"}<!-- A moved message's trace (shared/presenceLine.ts moveText):
+                   reply_to is the message, so it keeps its own line with its link. -->{#if message.text}<p
                   id={`m${message.id}`}
                   data-chat-message={message.id}
                   data-presence-line
-                  class="m-0 mt-3 px-3 py-1 text-center font-sans text-xs text-muted-foreground [[data-chat-row]:has(>*>[data-presence-line])+[data-chat-row]>*>&:first-child]:mt-0"
+                  data-system-row
+                  class="m-0 mt-3 px-3 py-1 text-center font-sans text-xs text-muted-foreground [[data-chat-row]:has(>*>[data-system-row])+[data-chat-row]>*>&:first-child]:mt-0"
                 >
-                  {#if message.presence}{@const last =
-                      message.presence.at(-1)!}{@const sum = presenceSummary(
-                      message.presence,
-                    )}{@const span =
-                      vb.hhmm(message.ts) === vb.hhmm(last.ts)
-                        ? vb.hhmm(last.ts)
-                        : `${vb.hhmm(message.ts)}–${vb.hhmm(last.ts)}`}{#if sum.same}{message.text}<span
-                        data-presence-count={message.presence.length}
-                        class="ml-1 font-medium tabular-nums"
-                        >×{message.presence.length}</span
-                      >
-                      <time datetime={new Date(last.ts).toISOString()}
-                        >{span}</time
-                      >{:else}<details data-presence-group class="inline-block">
-                        <summary class="cursor-pointer list-none"
-                          >{sum.people.length > 2
-                            ? vb.t("{a}, {b} e mais {n}", {
-                                a: sum.people[0],
-                                b: sum.people[1],
-                                n: sum.people.length - 2,
-                              })
-                            : sum.people.length === 2
-                              ? vb.t("{a} e {b}", {
-                                  a: sum.people[0],
-                                  b: sum.people[1],
-                                })
-                              : (sum.people[0] ??
-                                "")}{#each sum.kinds as k (k.kind)}
-                            · {k.kind === "start"
-                              ? vb.t("começaram a ouvir")
-                              : k.kind === "stop"
-                                ? vb.t("pararam de ouvir")
-                                : k.kind === "join"
-                                  ? vb.t("entraram na sala")
-                                  : vb.t("outros avisos")}<span
-                              data-presence-count={k.n}
-                              class="ml-1 font-medium tabular-nums">×{k.n}</span
-                            >{/each}
-                          <time datetime={new Date(last.ts).toISOString()}
-                            >{span}</time
-                          ></summary
-                        >{#each message.presence as line (line.id)}<span
-                            class="block"
-                            >{line.text}
-                            <time datetime={new Date(line.ts).toISOString()}
-                              >{vb.hhmm(line.ts)}</time
-                            ></span
-                          >{/each}
-                      </details>{/if}{:else}{message.text}{#if message.reply_to}<!-- A moved message's trace (shared/presenceLine.ts moveText): reply_to is the message. -->
-                      {@const moved = message.reply_to}<Button
-                        variant="link"
-                        size="sm"
-                        data-moved-message={moved}
-                        class="h-auto px-1 text-xs"
-                        onclick={() =>
-                          actions.navigate(moved, message.reply_thread)}
-                        >{vb.t("ver mensagem")}</Button
-                      >{/if}
-                    <time datetime={new Date(message.ts).toISOString()}
-                      >{vb.hhmm(message.ts)}</time
+                  {message.text}{#if message.reply_to}{@const moved =
+                      message.reply_to}<Button
+                      variant="link"
+                      size="sm"
+                      data-moved-message={moved}
+                      class="h-auto px-1 text-xs"
+                      onclick={() =>
+                        actions.navigate(moved, message.reply_thread)}
+                      >{vb.t("ver mensagem")}</Button
                     >{/if}
+                  <time datetime={new Date(message.ts).toISOString()}
+                    >{vb.hhmm(message.ts)}</time
+                  >
                 </p>{/if}{:else}<Message
                 {message}
                 previous={newDay(before, message) ||
+                before?.system ||
                 before?.tag === "presence" ||
                 (before && askDone(room, before, replies))
                   ? undefined

@@ -15,7 +15,9 @@ import {
   continues,
   foldMessages,
   presenceParts,
-  presenceSummary,
+  systemSummary,
+  systemFooter,
+  standaloneReminders,
   messageFooters,
   threadWorkers,
   workerMemo,
@@ -145,8 +147,8 @@ test("chat folds presence lines in a row, from anyone, into one row (Gimenes #94
     line(10, on, 10 * 60_000 + 2 * day),
   ]);
   expect(rows.map((m) => m.id)).toEqual([1, 7, 8, 10]);
-  expect(rows[0].presence?.map((m) => m.id)).toEqual([1, 2, 3, 4, 5, 6]);
-  expect(presenceSummary(rows[0].presence!)).toEqual({
+  expect(rows[0].system?.map((m) => m.id)).toEqual([1, 2, 3, 4, 5, 6]);
+  expect(systemSummary(rows[0].system!)).toEqual({
     people: ["Cecilia", "Pedro", "Ana"],
     kinds: [
       { kind: "start", n: 4 },
@@ -155,10 +157,11 @@ test("chat folds presence lines in a row, from anyone, into one row (Gimenes #94
     ],
     same: false,
   });
-  expect(rows[2].presence?.map((m) => m.id)).toEqual([8, 9]);
-  expect(presenceSummary(rows[2].presence!).same).toBe(true);
-  // A new day starts a new row, so its day divider still shows.
-  expect(rows[3].presence).toBeUndefined();
+  expect(rows[1].system).toBeUndefined();
+  expect(rows[2].system?.map((m) => m.id)).toEqual([8, 9]);
+  expect(systemSummary(rows[2].system!).same).toBe(true);
+  // A new day starts a new row, so its day divider still shows; a single line is a row of one line.
+  expect(rows[3].system?.map((m) => m.id)).toEqual([10]);
   expect(presenceParts("＠claude de Ana Lu parou de ouvir.")).toEqual({
     who: "Ana Lu",
     kind: "stop",
@@ -171,6 +174,149 @@ test("chat folds presence lines in a row, from anyone, into one row (Gimenes #94
     who: null,
     kind: "other",
   });
+});
+/** A reminder that @vibe fires (src/book.ts fireReminders). */
+const reminder = (id: number, name: string, owner: string, ts = id * 60_000) =>
+  ({
+    ...message(id, `⏰ **${name}** · lembrete de ${owner}\n\nDo the ${name}.`),
+    author: "ai",
+    tag: "reminder",
+    ts,
+  }) as Message;
+const presence = (id: number, text: string, ts = id * 60_000): Message => ({
+  ...message(id, text),
+  author: "ai",
+  tag: "presence",
+  ts,
+});
+test("system lines fold together: presence lines and @vibe's reminders in a row are one row (Gimenes, C + B)", () => {
+  const rows = foldMessages([
+    message(1),
+    presence(2, "＠claude de Gimenes começou a ouvir."),
+    reminder(3, "loop", "Gimenes"),
+    reminder(4, "produto", "gadr90"),
+    reminder(5, "custo", "Guilherme"),
+    reminder(6, "loop", "Gimenes"),
+    message(7),
+    reminder(8, "loop", "Gimenes"),
+    message(9),
+    reminder(10, "loop", "Gimenes"),
+    reminder(11, "loop", "Gimenes"),
+  ]);
+  expect(rows.map((m) => m.id)).toEqual([1, 2, 7, 8, 9, 10]);
+  expect(rows[1].system?.map((m) => m.id)).toEqual([2, 3, 4, 5, 6]);
+  // The row keeps its first line's id and fields, so its key does not change while the run grows.
+  expect(rows[1]).toMatchObject({ id: 2, tag: "presence" });
+  expect(rows[1].group).toBeUndefined();
+  expect(systemSummary(rows[1].system!)).toEqual({
+    people: ["Gimenes", "gadr90", "Guilherme"],
+    kinds: [
+      { kind: "reminder", n: 4 },
+      { kind: "start", n: 1 },
+    ],
+    same: false,
+  });
+  // A single reminder is a row of one system line.
+  expect(rows[3].system?.map((m) => m.id)).toEqual([8]);
+  // The same reminder in a row is one row, drawn as its line ×N.
+  expect(rows[5].system?.map((m) => m.id)).toEqual([10, 11]);
+  expect(systemSummary(rows[5].system!).same).toBe(true);
+  // An English room reads the owner the same way.
+  const en = {
+    ...reminder(12, "daily", "x"),
+    text: "⏰ **daily** · reminder from Ana\n\nbody",
+  };
+  expect(systemSummary([en]).people).toEqual(["Ana"]);
+  // A reminder posted by its person (old set_reminder rows) is not a system line: it keeps its row.
+  const legacy = { ...reminder(13, "old", "x"), author: "me@test" };
+  expect(foldMessages([legacy])[0].system).toBeUndefined();
+});
+test("a reminder with a reply or a thread keeps its own row and breaks the run", () => {
+  const list = [
+    reminder(1, "a", "Ana"),
+    reminder(2, "b", "Ana"),
+    reminder(3, "c", "Ana"),
+    reminder(4, "d", "Ana"),
+    reminder(5, "e", "Ana"),
+  ];
+  // An agent's reply counts too.
+  const reply = { ...message(9), kind: "agent", reply_to: 2 };
+  const r: Room = {
+    ...room([...list, reply]),
+    epics: [
+      {
+        id: "t4",
+        title: "d",
+        from_msg: 4,
+        tasks: [],
+      } as unknown as Room["epics"][number],
+    ],
+  };
+  const rows = foldMessages(list, undefined, standaloneReminders(r));
+  expect(rows.map((m) => m.id)).toEqual([1, 2, 3, 4, 5]);
+  expect(rows.map((m) => m.system?.length ?? 0)).toEqual([1, 0, 1, 0, 1]);
+  // Without the rule (or with no reply and no thread) they are one row.
+  expect(foldMessages(list).map((m) => m.id)).toEqual([1]);
+  // A moved message's trace keeps its own row (its link), and breaks a run too.
+  const moved = {
+    ...presence(6, "＠claude de Ana moveu uma mensagem para “x”."),
+    reply_to: 1,
+  };
+  const around = foldMessages([list[0], moved, list[2]]);
+  expect(around.map((m) => m.system?.length ?? 0)).toEqual([1, 0, 1]);
+});
+test("system rows carry the faces of the agents they woke; people's faces stay on the conversation", () => {
+  const r = room([
+    message(1, "bom dia"),
+    reminder(2, "loop", "Gimenes", 2000),
+    reminder(3, "custo", "Guilherme", 3000),
+    presence(4, "＠claude de Ana começou a ouvir.", 4000),
+  ]);
+  r.acks = [
+    {
+      msg_id: 2,
+      email: "c@test",
+      who: "claude",
+      name: "lek",
+      status: "done",
+      ts: 5,
+    },
+    {
+      msg_id: 3,
+      email: "c@test",
+      who: "claude",
+      name: "lek",
+      status: "done",
+      ts: 6,
+    },
+    { msg_id: 3, email: "o@test", who: "codex", status: "doing", ts: 7 },
+  ];
+  r.receipts = [
+    // An agent that read up to the first reminder, one that read it all, and a person who read it all.
+    { email: "c@test", who: "claude", name: "lek", read: 2, delivered: 2 },
+    { email: "r@test", who: "claude", read: 4, delivered: 4 },
+    { email: "bia@test", who: "Bia", person: true, read: 4, delivered: 4 },
+  ];
+  const footers = messageFooters(r, "main", 10);
+  // The person's face skips the system lines: it is on the last message of the conversation.
+  expect(footers.get(1)?.readers.map((x) => x.receipt.email)).toEqual([
+    "bia@test",
+  ]);
+  const rows = foldMessages(r.messages);
+  expect(rows.map((m) => m.id)).toEqual([1, 2]);
+  const footer = systemFooter(rows[1].system!, footers)!;
+  // Every agent the lines woke is on the row, once: readers (lek's read is matched by its ack, so it is a face that
+  // passed), the agent that is still at work, and nobody's face on a line that the row hides.
+  expect(footer.readers.map((x) => x.receipt.email)).toEqual(["r@test"]);
+  expect(footer.passed.map((p) => [p.ack.email, p.ack.msg_id])).toEqual([
+    ["c@test", 3],
+  ]);
+  expect(footer.statuses.map((p) => p.ack.email)).toEqual(["o@test"]);
+  expect(footer.readers.some((x) => x.receipt.person)).toBe(false);
+  // A run of system lines that woke nobody has no footer (no row of faces alone).
+  expect(systemFooter([presence(9, "Ana entrou na sala.")], footers)).toBe(
+    undefined,
+  );
 });
 test("chat folds only adjacent matching reminders/issues and never mutates canonical records", () => {
   const one = { ...message(1, "⏰ **daily** me\n\nbody"), tag: "reminder" },

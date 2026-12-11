@@ -8,10 +8,11 @@
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import type { ChatBridge } from "../../app/chatTypes";
   import type { MessageFooter } from "./model";
-  import { agentOf, prettyModel } from "./model";
+  import { agentOf, footerFaces, prettyModel } from "./model";
   import { agentMark } from "../../lib/components/agent";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import AvatarStack from "../../lib/components/AvatarStack.svelte";
+  import ReaderFace from "./ReaderFace.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import { onDestroy } from "svelte";
   let { footer, vb }: { footer: MessageFooter; vb: ChatBridge } = $props();
@@ -85,31 +86,7 @@
   };
   const read = $derived(footer.readers.filter((r) => r.read).length);
   // Readers and the agents that looked and passed, one face each.
-  const faces = $derived([
-    ...footer.readers.map((r) => ({
-      who: agentOf(r.receipt),
-      kind: r.receipt.kind || r.receipt.who,
-      email: r.receipt.email,
-      read: r.read as boolean | undefined,
-      person: !!r.receipt.person,
-    })),
-    ...footer.passed
-      .filter(
-        (p) =>
-          !footer.readers.some(
-            (r) =>
-              agentOf(r.receipt) === agentOf(p.ack) &&
-              r.receipt.email === p.ack.email,
-          ),
-      )
-      .map((p) => ({
-        who: agentOf(p.ack),
-        kind: p.ack.kind || p.ack.who,
-        email: p.ack.email,
-        read: undefined as boolean | undefined,
-        person: false,
-      })),
-  ]);
+  const faces = $derived(footerFaces(footer));
   const STACK = 3;
   const stack = $derived(faces.slice(0, STACK));
   const more = $derived(Math.max(0, faces.length - STACK));
@@ -229,29 +206,10 @@
   }}
 />
 
-{#snippet oneFace(face: (typeof faces)[number])}<span
-    data-reader-read={face.read}
-    data-reader-person={face.person || undefined}
-    class="relative inline-flex"
-    >{#if face.person}<PersonAvatar
-        data-avatar="person"
-        size="xs"
-        class="size-4 ring-[1.5px] ring-background"
-        email={face.email}
-        version={vb.avatarVersion(face.email)}
-      />{:else}<!-- As in the messages: the agent's ✻ tile, its person in the corner (bottom-left here, where the next face never covers it). --><AgentMark
-        size="xs"
-        tint
-        via={face.kind}
-        class="size-4 text-[8px] ring-[1.5px] ring-background"
-      /><PersonAvatar
-        data-avatar="person"
-        size="3xs"
-        class="absolute -bottom-0.5 -left-0.5 size-2 ring-1 ring-background"
-        email={face.email}
-        version={vb.avatarVersion(face.email)}
-      />{/if}</span
-  >{/snippet}
+{#snippet oneFace(face: (typeof faces)[number])}<ReaderFace
+    {face}
+    {vb}
+  />{/snippet}
 
 {#snippet check()}<span
     aria-hidden="true"
