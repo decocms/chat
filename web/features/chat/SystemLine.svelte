@@ -68,11 +68,6 @@
           : view.kind === "permission"
             ? vb.t("Permissão")
             : vb.t("Pergunta")),
-      icon: (done.state === "denied"
-        ? "x"
-        : done.state === "terminal"
-          ? "clock"
-          : "check") as "x" | "clock" | "check",
     };
   };
   const faces = $derived(footer ? footerFaces(footer, true) : []);
@@ -243,7 +238,7 @@
     >
       {#if reminders}<Icon icon="bell-01" size={12} class="shrink-0" />{/if}
       {#if deploys}<Icon icon="rocket-01" size={12} class="shrink-0" />{/if}
-      {#if asked}<Icon icon="check" size={12} class="shrink-0" />{/if}
+      {#if asked}<Icon icon="help-circle" size={12} class="shrink-0" />{/if}
       <span class="min-w-0 md:truncate"
         >{#if summary.same}{@render text(first)}{#if lines.length > 1}<span
               data-system-count={lines.length}
@@ -311,7 +306,7 @@
             >
               {#if kind === "reminder" || kind === "deploy" || asking}<Icon
                   icon={asking
-                    ? asking.icon
+                    ? "help-circle"
                     : kind === "deploy"
                       ? "rocket-01"
                       : "bell-01"}

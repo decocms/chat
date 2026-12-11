@@ -821,6 +821,12 @@ describe("the thread body", () => {
     expect(row.id).toBe("m10");
     // No people in the summary: it starts with the kind, not " · ".
     expect(row.textContent?.trim()).toMatch(/^perguntas×2/);
+    // Questions get a question mark, not a check (Gimenes): the answer says how it ended.
+    const icons = [...row.querySelectorAll("use")].map(
+      (use) => use.getAttribute("href")?.split("#")[1],
+    );
+    expect(icons).toContain("help-circle");
+    expect(icons).not.toContain("check");
     // The answers themselves are said by the lines.
     expect(h.target.querySelector("[data-chat-message='13']")).toBeNull();
     expect(h.target.querySelector("[data-chat-message='14']")).toBeNull();
