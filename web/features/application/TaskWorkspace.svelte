@@ -586,8 +586,7 @@
       size="xs"
       surface="background"
     />
-    <!-- The breadcrumb: the room's name, its ↗ to the whole conversation in the room right after it (Gimenes),
-         then the thread. The heading for a screen reader is the whole breadcrumb. -->
+    <!-- The breadcrumb: the room's name, the thread, then its ↗ to the whole conversation in the room (Gimenes). The heading for a screen reader is the whole breadcrumb. -->
     <h2 class="sr-only">
       {header.thread ? `${header.room} › ${header.thread}` : header.room}
     </h2>
@@ -597,7 +596,13 @@
     >
       <span aria-hidden="true" class="shrink-0 text-muted-foreground"
         >{header.room}</span
-      ><IconButton
+      >
+      {#if header.thread}<span
+          aria-hidden="true"
+          class="shrink-0 text-subtle-foreground">›</span
+        ><span aria-hidden="true" class="min-w-0 truncate font-medium"
+          >{header.thread}</span
+        >{/if}<!-- Right after the thread's title (Gimenes), outside its truncation: it never shrinks or hides. --><IconButton
         data-task-open-room
         label={t("Ver a conversa inteira na sala")}
         size="icon-xs"
@@ -605,12 +610,6 @@
         class="-ml-0.5 shrink-0 text-muted-foreground"
         onclick={onopen}><Icon icon="link-external-01" size={13} /></IconButton
       >
-      {#if header.thread}<span
-          aria-hidden="true"
-          class="shrink-0 text-subtle-foreground">›</span
-        ><span aria-hidden="true" class="min-w-0 truncate font-medium"
-          >{header.thread}</span
-        >{/if}
     </div>
     {#if epic && room}<EpicActions {epic} owner={mutations} {t} />{/if}
     <IconButton
