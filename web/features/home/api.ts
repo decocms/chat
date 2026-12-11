@@ -5,6 +5,7 @@ import { sentViaHere } from "../pwa/platform";
 import {
   AgentGrantsResult,
   InboxResult,
+  InboxThreadsResult,
   ArchivedResult,
   ErrorBody,
   MeResult,
@@ -55,6 +56,11 @@ export function createHomeApi(fetcher?: FetchLike) {
       api.inbox
         .$get({}, { init: { signal, cache: "no-store" } })
         .then((response) => read(response, InboxResult)),
+    /** The Inbox's threads: every thread that is for you, across your rooms (src/forYou.ts). */
+    inboxThreads: (signal?: AbortSignal) =>
+      api.inbox.threads
+        .$get({}, { init: { signal, cache: "no-store" } })
+        .then((response) => read(response, InboxThreadsResult)),
     me: (signal?: AbortSignal) =>
       api.me
         .$get({ query: {} }, { init: { signal } })

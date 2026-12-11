@@ -6,22 +6,26 @@
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   import type { BrowserApplicationServices } from "./browser";
   import type { ComposerDrafts } from "../composer/drafts";
-  import RoomInbox from "./RoomInbox.svelte";
   import HomeDesk from "./HomeDesk.svelte";
+  import ThreadInbox from "./ThreadInbox.svelte";
+  import Requests from "../app-navigation/Requests.svelte";
+  import ErrorState from "../../lib/components/ErrorState.svelte";
+  import { personVersion } from "../home/model";
+  import { threadInboxRows } from "./threadInbox";
   import Icon from "../../lib/studio/Icon.svelte";
   import { homeText } from "../home/copy";
   import { mountCube } from "../home/cube";
   import HomeAsk from "../home/HomeAsk.svelte";
-  import { roomInboxModel } from "./roomInboxModel";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { setFaviconBadge } from "../notifications/favicon";
   import { countsOf, totalNeedsYou } from "../waits/model";
   /**
    * The home's page (`/` on a desktop, `/?inbox` on a phone): your Inbox for
-   * all rooms, the same triage list as a room's (RoomInbox). It has no room, so
-   * it has no scope. On a desktop its bar is a room's: the search on the left,
-   * where a room has "Buscar em <sala>" (RoomHeader). "Resolve all" is in the
-   * Responder label's menu (HomeDesk); phones: RoomInbox draws it itself.
+   * all rooms, one list of the threads that are for you (ThreadInbox: the room
+   * sidebar's rows, with the room's name; Gimenes, mock inbox-ux). It has no
+   * room, so it has no scope. On a desktop its bar is a room's: the search on
+   * the left, where a room has "Buscar em <sala>" (RoomHeader). On a phone a
+   * tap opens the thread in its room, which reads it.
    * On a phone, inbox zero is the reward: the agent's cube, "All caught up"
    * and the home's ask box, for what comes next. On a desktop the cube, a
    * line and the ask box are always on top, over the Inbox grouped by what
@@ -46,32 +50,28 @@
   const waiting = $derived(totalNeedsYou(countsOf($personal.me)));
   $effect(() => setFaviconBadge(waiting > 0));
   onDestroy(() => setFaviconBadge(false));
-  // Zero: nothing at all in the Inbox (asks, mentions, reviews, your tasks, invites, message requests)
-  // once this binding has read it (a later refresh keeps the cube up), nothing
-  // failed and no Undo is pending. Open tasks keep the list, so its "Suas
-  // tarefas" chip stays reachable.
+  // Zero: no thread for you and no invite or message request, once this
+  // binding has read it (a later refresh keeps the cube up), and nothing failed.
   let loaded = $state.raw<InboxBinding | null>(null);
   $effect(() => {
     if ($inbox.phase === "ready" && $inbox.binding) loaded = $inbox.binding;
   });
-  const left = $derived.by(() => {
-    const model = roomInboxModel($inbox.data, "", true),
-      hidden = new Set($inbox.hidden);
-    const waits = [
-      ...model.messages.flatMap((message) =>
-        message.wait ? [message.wait] : [],
-      ),
-      ...model.oks,
-    ];
-    return (
-      model.messages.filter((message) => !message.wait).length +
-      waits.filter((wait) => !hidden.has(`${wait.book_id}/${wait.ref}`))
-        .length +
-      model.groups.reduce((sum, group) => sum + group.tasks.length, 0) +
-      ($personal.me?.invites?.length ?? 0) +
-      ($personal.me?.requests.length ?? 0)
-    );
-  });
+  const rows = $derived(threadInboxRows($inbox.threads, $personal.me));
+  const invites = $derived($personal.me?.invites ?? []),
+    requests = $derived($personal.me?.requests ?? []);
+  const left = $derived(rows.length + invites.length + requests.length);
+  const nameOf = (email: string) => email.split("@")[0] ?? email;
+  const ago = (ts: number) => {
+    const minutes = Math.floor((Date.now() - ts) / 60_000);
+    if (minutes < 1) return t("agora");
+    if (minutes < 60) return `${minutes} min`;
+    if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}h`;
+    if (minutes < 60 * 24 * 7) return `${Math.floor(minutes / 60 / 24)}d`;
+    return new Intl.DateTimeFormat(services.locale, {
+      day: "numeric",
+      month: "short",
+    }).format(ts);
+  };
   const zero = $derived(
     !!$inbox.binding &&
       loaded === $inbox.binding &&
@@ -152,11 +152,44 @@
         />
       </div>
     </section>
-  {:else if $inbox.binding}{#key $inbox.binding}<Snapshot value={$inbox.binding}
-        >{#snippet children(binding)}<RoomInbox
-            {owner}
-            {binding}
-            {services}
-          />{/snippet}</Snapshot
-      >{/key}{/if}
+  {:else if $inbox.binding}<section
+      data-home-phone-inbox
+      aria-label={t("Caixa de entrada")}
+      class="h-full min-h-0 flex-1 overflow-auto bg-background px-2 pt-2 pb-16 font-sans text-foreground"
+    >
+      <div data-home-invites>
+        <Requests
+          {invites}
+          {requests}
+          title={homeText(lang, "invitesAndRequests")}
+          {lang}
+          variant="list"
+          onjoin={services.navigation.callbacks.answerInvite}
+          onanswer={services.navigation.callbacks.answerRequest}
+        />
+      </div>
+      {#if $inbox.error}<ErrorState
+          title={t("Não foi possível carregar a caixa de entrada.")}
+          compact
+          onretry={() => {
+            const binding = $inbox.binding;
+            if (binding && owner.owns(binding)) void owner.refresh(binding);
+          }}
+          retryLabel={t("Tentar de novo")}
+        />{:else}<ThreadInbox
+          {rows}
+          me={$personal.me?.email ?? ""}
+          loading={$inbox.phase !== "ready"}
+          {t}
+          {ago}
+          name={nameOf}
+          avatarVersion={(email) => personVersion($personal.me ?? null, email)}
+          onopen={(row) =>
+            services.actions.navigate({
+              roomId: row.item.book_id,
+              thread: row.item.thread,
+            })}
+          empty={left ? "" : t("Nada pra você agora.")}
+        />{/if}
+    </section>{/if}
 </div>

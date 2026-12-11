@@ -893,9 +893,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
     roomScope,
     ownsRoom: owns,
-    /** A room shown without opening it (the Home's open Inbox item): over the data flow, room.get and room.here with
-     *  peek (not online, not a read); the deprecated /ws/:id?peek=1 only when the data flow is off. The url names the
-     *  room and thread either way. */
+    /** A room shown without opening it (the Home's open Inbox thread): over the data flow, room.get and room.here with
+     *  peek and reads (not online; that thread is read, as in the room, and nothing else); the deprecated
+     *  /ws/:id?peek=1&reads=1 only when the data flow is off. The url names the room and thread either way. */
     peekRoom(connectionOptions: RoomConnectionOptions) {
       return dataflow && dataflowApi && dataflowOn()
         ? createHttpRoomConnection({
@@ -903,6 +903,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
             hub: dataflow,
             api: dataflowApi,
             peek: true,
+            reads: true,
           })
         : legacyRoom(connectionOptions);
     },

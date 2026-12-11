@@ -586,34 +586,27 @@ try {
 
   // The Home's composer (TaskWorkspace) offers the room's agents in its @ list too.
   await run("m-home-composer-offers-agents", async () => {
-    const said = JSON.parse(
-      await post(ana, `/api/books/${room}/post`, {
-        text: "mcase olha a home",
-        client_id: `chips-m-${Date.now()}`,
-      }),
-    ) as { id: number };
-    // An Inbox item for Bia: a wait on her for that message (the router writes these; here, straight into D1).
+    await post(ana, `/api/books/${room}/post`, {
+      text: "mcase olha a home",
+      client_id: `chips-m-${Date.now()}`,
+    });
+    // An Inbox thread for Bia (the room writes these, src/forYou.ts; here, straight into D1).
     d1(
-      `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('${room}', 'm${said.id}', 'bia-chips@example.com', 'main', NULL, '${email}', 'mcase olha a home', ${Date.now()})`,
+      `INSERT INTO for_you (book_id, thread, email, why, topic, creator, creator_agent, last_id, last_author, last_text, ts, done, status, tasks_done, tasks_total) VALUES ('${room}', 'main', 'bia-chips@example.com', '["mentioned"]', 'mcase', '${email}', 0, 1, '${email}', 'mcase olha a home', ${Date.now()}, 0, 'todo', 0, 0)`,
     );
     const bia = await person("bia-chips@example.com");
     await bia.goto(`${base}/`);
-    // The room's item opens in the Home's workspace (it may already be open: the Home reopens the last one).
+    // The thread opens in the Home's workspace on a click (nothing opens by itself).
     const workspaceField = bia.locator(
       "[data-task-workspace] [data-composer] textarea",
     );
     const item = bia
-      .locator("[data-room-inbox-message], [data-inbox-row], [data-home-card]")
+      .locator("[data-thread-inbox-row]")
       .filter({ hasText: "mcase" })
       .first();
     await expect(workspaceField.or(item).first()).toBeVisible();
     await bia.screenshot({ path: `${output}/m-inbox.png` });
-    if (!(await workspaceField.count())) {
-      await item.hover();
-      const openButton = item.locator("[data-inbox-open]");
-      if (await openButton.count()) await openButton.first().click();
-      else await item.click();
-    }
+    if (!(await workspaceField.count())) await item.click();
     const field = bia
       .locator("[data-task-workspace] [data-composer] textarea")
       .first();

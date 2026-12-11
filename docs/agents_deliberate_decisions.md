@@ -6235,3 +6235,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. New writes on each thread message (K rows, K = the people the thread is for, coalesced per burst); `/api/inbox` does not change.
 - Undo: Revert the PR. The table and its rows stay (additive), unused.
 - Status: open
+
+### 2026-12-11 · inbox/for-you-list · The Inbox's list: no auto-open, invites stay, one phone chip
+
+- Agent: claude-opus-5-5
+- Context: Gimenes approved the new Inbox (mock inbox-ux, "Proposta"): one list of the threads that are for you, the room's rows with the room's name, no row actions, opening = reading. The mock shows only the desktop list. It replaces the 2026-11-19 decisions on the Inbox (triage list, Resolve with Undo, InboxControls in the top bar).
+- Decision:
+  - On a desktop, nothing opens by itself (before, the first item opened). To open a thread now reads it, so an automatic open would clear a number that you did not look at. The right side says "Escolha uma thread da lista." until you pick one.
+  - The open thread on the right is a look that reads its thread (`room.here` `reads`), so what arrives while it is open is read too, as in the room.
+  - Room invites and message requests stay on top of the list (Pamela, 2026-12-09). The ask box stays on top on a desktop.
+  - A phone's Chats list keeps "Todas" and gets one chip, "Pra você" (this list), in place of Pra você, Menções and Tarefas. Its number is the open threads unread for you. The "@" on a room in "Todas" comes from a thread unread for you that mentions you.
+  - The done section shows 20 threads at most. The reasons are only in the row's tooltip ("Por que está aqui"), not a toggle.
+  - Keys: `j`, `k`, Enter, `o` and Esc stay. `r`, `e` and `x` go with the row actions.
+  - The ✓ on a wait wrote a `suggested` router-feedback row (2026-11-24). The web has no ✓ now, so only the native apps send it.
+- Other options: Open the first thread (reads it without a look). A tab or a toggle for the reasons (the mock has a toggle only to explain). No chip on the phone (then the list has no place on the Chats screen).
+- Risk: low. Client only; `/api/inbox` stays for the native apps.
+- Undo: Revert the PR.
+- Status: open
+

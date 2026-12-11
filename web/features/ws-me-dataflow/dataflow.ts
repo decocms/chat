@@ -93,12 +93,14 @@ export type DataflowApi = {
   ): Promise<RoomStateEvent | null>;
   /** room.command: `error: "offline"` with `transport` (or null) = no answer. */
   command(roomId: string, command: RoomCommand): Promise<CommandAnswer | null>;
-  /** room.here (best effort). peek: only a look from the Home (not online, reads nothing). */
+  /** room.here (best effort). peek: only a look from the Home (not online, reads nothing); with reads, the look reads
+   *  its thread (the Inbox's open thread). */
   here(
     roomId: string,
     thread: string,
     here: boolean,
     peek?: boolean,
+    reads?: boolean,
   ): Promise<void>;
   /** call.get: the room's `call` event; null = it failed. "gone": you are not a member (any more). */
   call(roomId: string): Promise<CallEvent | "gone" | null>;
@@ -124,12 +126,13 @@ export function createDataflowApi(client: ContentRpcClient): DataflowApi {
         ? { ok: false, error: "offline", transport: out.error.message }
         : { ok: false, error: out.error.message };
     },
-    async here(roomId, thread, here, peek) {
+    async here(roomId, thread, here, peek, reads) {
       await client.call("room.here", {
         room: roomId,
         thread,
         here,
         ...(peek ? { peek: true } : {}),
+        ...(peek && reads ? { reads: true } : {}),
       });
     },
     async call(roomId) {
@@ -316,6 +319,8 @@ export function createHttpRoomConnection(
     /** Only a look (the Home's open Inbox item, as /ws/:id?peek=1 was): room.here with peek, so the room sends its
      *  live events and does not count you online or read for you; thread.open is not sent. */
     peek?: boolean;
+    /** With peek: the look reads its thread, as a tab that shows it (the Inbox's open thread, room.here reads). */
+    reads?: boolean;
   },
 ) {
   const schedule = options.schedule ?? setTimeout;
@@ -367,7 +372,9 @@ export function createHttpRoomConnection(
   }
   function here(on: boolean) {
     if (roomId)
-      void options.api.here(roomId, thread, on, options.peek).catch(() => {});
+      void options.api
+        .here(roomId, thread, on, options.peek, options.reads)
+        .catch(() => {});
   }
   function beat() {
     if (disposed) return;

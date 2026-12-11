@@ -24,6 +24,7 @@
     href,
     selected = false,
     title,
+    place = null,
     time = null,
     count = null,
     strong = false,
@@ -48,6 +49,8 @@
     href?: string;
     selected?: boolean;
     title: string;
+    /** Where the row is (the Inbox: the room's name), muted, between the title and the time. A room's own rows have none. */
+    place?: string | null;
     time?: string | null;
     /** How many items the row stands for, beside the time: the number, and its words ("3 mensagens"). */
     count?: { n: number; label: string } | null;
@@ -124,6 +127,11 @@
           muted && "text-muted-foreground",
         )}>{localTimes(title)}</span
       >
+      {#if place}<span
+          data-inbox-place
+          class="max-w-32 shrink-0 truncate text-[11px] text-muted-foreground"
+          >{place}</span
+        >{/if}
       {#if count}<!-- A count is red, as every notification count (Gimenes): the number, its words for a screen reader. --><span
           data-inbox-count
           role="img"

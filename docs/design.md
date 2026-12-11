@@ -10,7 +10,7 @@ The room screen has five areas, from left to right.
 | --------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rail      | `AppNavigation`                | Your rooms, the Inbox (`/?inbox`, while something waits on you), search, new room.                                                                                                                                                     |
 | Sidebar   | `Sidebar` (room-sidebar)       | The room's name (`SidebarHeader`), which is also the main thread, then the room's inbox (`InboxList`): chips Pra você · Todas · Done, search (`/`), the pin button, one row per thread. At the bottom: the user center (`UserCenter`). |
-| Top bar   | `RoomHeader` (room-shell)      | ← in a thread, the name of the view, the controls of the view, the search, the Doc and Equipe buttons, the call, ⋮ with the other panes.                                                                                              |
+| Top bar   | `RoomHeader` (room-shell)      | ← in a thread, the name of the view, the controls of the view, the search, the Doc and Equipe buttons, the call, ⋮ with the other panes.                                                                                               |
 | Main view | `RoomScene`                    | The chat of a thread.                                                                                                                                                                                                                  |
 | Pane      | `DocumentToolbar` and the pane | The doc, the files, the apps, beside the main view.                                                                                                                                                                                    |
 
@@ -46,7 +46,18 @@ A person can star a room (Pedro, thread f5ca5b72). Only that person sees the sta
 6. The server keeps the star in `members.favorite_at` (`POST /api/books/:id/favorite`). `/api/me` sends it as `favorite_at`.
 7. Phones do not show the star or the section.
 
-A room has no Inbox of its own. The Inbox is global: the home's page at `/?inbox` (`HomeInbox`, which draws `RoomInbox`). Desktop opens it from the rail. Do not add an Inbox entry to a room.
+A room has no Inbox of its own. The Inbox is global: the home's page at `/?inbox` (`HomeInbox`). Desktop opens it from the rail. Do not add an Inbox entry to a room.
+
+The Inbox is the room sidebar's "Pra você" for all your rooms (Gimenes, mock inbox-ux, 2026-12-11):
+
+1. It is one list (`ThreadInbox`), with no tabs. Each row is a thread: the room sidebar's row (`InboxRow`), with the room's name after the title (`place`). The avatar is who opened the thread (an agent's tile with its person in the corner). The preview is "Name: last message". The row has the time, the red number and the progress bar.
+2. A thread is in the list when it is for you (`src/forYou.ts`): you wrote or opened it, you were mentioned, your agent wrote or reacted, or something waits on you there (a task in review, a question of your Claude). Messages of a room's main thread and of a DM are not in it: the rail's number carries them.
+3. Open threads come first, the latest first. Then "Concluídas" and the done threads, muted (the avatar at 45%, a ✓, no number).
+4. The red number of a row is the room's (`needsYouHere`: the thread's `u` wait). The header shows how many open threads are unread for you.
+5. A row has no action: no ✓, no dismiss. To open it is to read it, as in the room. On a desktop the thread opens beside the list (`TaskWorkspace`, a look that reads that thread: `room.here` `reads`). Nothing opens by itself. On a phone a tap opens the thread in its room.
+6. Your room invites and message requests stay on top of the list (`Requests`).
+7. Keys: `j` and `k` move, Enter or `o` opens, Esc closes.
+8. A phone's Chats list has two chips: "Todas" (the chats) and "Pra você" (this list).
 
 ## The user center
 
@@ -62,7 +73,7 @@ The user center (`web/features/user-center/`, `UserCenter`) is the box at the bo
   - With two or more permissions waiting, "Aprovar os N pedidos" shows. Its first click lists the requests, and "Aprovar os N" approves each one. It does not approve later requests. The account setting that does ("Aprovar tudo") is only in Settings → Account.
   - A plan and any other question have only "Responder", which opens it in its room. With more questions the title counts them ("3 agents precisam de você").
 - Do not put a notice about a room in the user center. For example, a request to join a room stays in the room.
-- Your room invites and message requests are also on top of the home Inbox, in "Convites e pedidos" ("Pra você" on a desktop, "Todos" on a phone), with the same rows and actions (`Requests`): Entrar or Aceitar, and Recusar. Each waits for your yes, so it counts in "Pra você".
+- Your room invites and message requests are also on top of the home Inbox, in "Convites e pedidos", over the list of threads, with the same rows and actions (`Requests`): Entrar or Aceitar, and Recusar.
 
 ### The user center on phones
 
@@ -163,7 +174,6 @@ The top bar on phones has no space for the controls of a view. That is why the v
 | View                                                       | Controls of the view                                                   | Component                                                                                                                |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Epic thread                                                | The status pill ("A fazer" … "Arquivado"), with a menu of the statuses | `EpicActions`, in `RoomBarTitle`. Phones have no status control (Gimenes #4065).                                         |
-| Home Inbox (`/?inbox`, all rooms)                          | "Resolver todos os pedidos (n)"                                        | `InboxControls`, in the bar of `HomeInbox`                                                                               |
 | Each thread of a room, while people are in the room's call | The green phone with how many are in it                                | `CallControls`, from `RoomScene`. With no call, "Iniciar chamada" is a button in the bar on desktop, and in ⋮ on phones. |
 
 ### The call
@@ -181,8 +191,8 @@ While a person is in the room's call, the call takes the view (`CallStage`, the 
 
 ### What does not go in the top bar
 
-1. An action on one item stays on the item. Example: Reply, Open and Resolve on an Inbox row.
-2. A filter for a part of the list stays at the top of the view. Example: the Inbox chips (Pedidos, Revisões, Menções).
+1. An action on one item stays on the item. Example: the menu of a thread's row in a room's sidebar.
+2. A filter for a part of the list stays at the top of the view. Example: a room's inbox chips (Pra você, Todas, Done).
 3. An action on the selected items stays in a bar above the list. That bar shows only when you select an item.
    - In the chat, the bar of the selected messages ("Encaminhar", `ForwardBar`) takes the composer's place. A bar above the chat covers or moves the messages, because the chat keeps its scroll at the bottom. Its "Copiar" ends selection mode and the room notice says "Copiado".
 4. A request of your own Claude does not go in the top bar. It takes the composer's place (`ComposerAsk`).
@@ -196,12 +206,12 @@ While a person is in the room's call, the call takes the view (`CallStage`, the 
    - The thread body does not show a request that waits. An answered request is one compact line (`AskLine`: "Aprovado · Bash · 15:36").
    - The request and its answer are private to you (`src/privateAsk.ts`). Thus the line has no "só você vê" badge.
    - When no request of your Claude waits, the other waits on you in the thread (`b`, `m`, `t`) use the same bar, with the actions of `web/features/waits/doneAction.ts`: `m` and `b` "Responder" or "Feito" (with "Desfazer" for 5 seconds), `t` "Aprovar" or "Devolver". The highest one shows first (`b`, `m`, `t`). The bar starts collapsed as the pill over the composer, because reading a message also clears its `m`. Only the person that the wait is for sees it: the waits come from their `/api/me`.
-   - A delivered thread that is still open does not ask in the composer to be marked done. It is in the Inbox's "Pra fazer" (Gimenes, 04/12), with "Marcar como feita".
+   - A delivered thread that is still open does not ask in the composer to be marked done. Its status in the thread's bar marks it done.
 5. The close button of a view stays in the view.
 
 ## Lists
 
-A list of items to act on (the Inbox) follows these rules.
+A list of items to act on follows these rules. The Inbox is not one of them: it is a list of threads, as a room's sidebar (see the Inbox rules above).
 
 1. Show each item in two lines: who and where on the first line, a preview on the second line.
 2. Remove the Markdown marks from a preview (`inboxPreview`). Show the full text when the person opens the item.
@@ -210,8 +220,7 @@ A list of items to act on (the Inbox) follows these rules.
 5. A click on the row opens the item. The row actions do the other tasks.
 6. Give the list keys: `j` and `k` move, `o` opens, `r` replies, `e` resolves, `x` selects. Show the keys in one line under the list.
 7. Do not handle keys when the focus is in a text field.
-8. The Inbox's "Pra fazer" chip lists what waits on you to act: a task in review (`t`), a question of your Claude (`a`, `b`) and a thread of yours that is ready to close or that `@vibe` called you about (`e`). Each row has "✓ Feito" (or "Marcar como feita" for a thread). Its number shows only on its chip, never on the tray: the tray counts only unread conversations.
-9. In the Inbox, show one row for each thread (`roomInboxModel`). The row shows the newest message of the thread and the number of messages ("3 mensagens"). Resolve on the row resolves all the messages of the thread. A question of your Claude (`a<msg>`, `b<msg>`) and a task in review (`t<task>`) are one row each, because each one needs its own answer. A notification is an unread conversation (Gimenes, 04/12). One function gives every red number (`shared/needsYou.ts`): the Inbox count on the rail and in the DM list, the number of a room tile or a folder, and the number of a thread in the sidebar. It counts the conversations that are unread for you (`u`), 1 for each conversation. A mention (`m`), a task in review (`t`), a question of your Claude (`a`, `b`) and a thread of yours (`e`) are not in the number. A room is the sum of its conversations, and the Inbox is the sum of the rooms. `/api/me` sends these numbers (`counts`) for all your waits, without the limit of the `waits` list. The badge (`StateBadge`) has three states: the red number (always red, `bg-destructive`), bold (a conversation with new messages that is not for you: the row's text, not a badge), or nothing. It has no glyph, ring or pulse; its tooltip says why the number is there. One rule says which message makes a conversation bold, on the server and in the replica (`shared/threadForYou.ts unreadLine`). A conversation is "unread for you" (`shared/threadForYou.ts unreadWaitTargets`) when a new message comes in a thread where you wrote, somebody mentioned you, or your agent wrote or reacted; in the main thread, when a message mentions you, or a person writes to you in a DM (the other person's agent in a DM does not count, unless it mentions you); anywhere, when your agent writes. A task in review or a question of your Claude that arrives counts once too. It gives you one `u<conversation>` wait, 1 for each conversation and not 1 for each message. The room keeps the truth (`thread_reads.ping_id`, in the Book) and writes the `u` row in D1 only when it changes. Reading the conversation, writing in it, marking the room read or marking the thread done clears it. A thread that is not for you shows only a small grey dot for its new messages, never a number, so a room's number is always the sum of its threads.
+8. A notification is an unread conversation (Gimenes, 04/12). One function gives every red number (`shared/needsYou.ts`): the Inbox count on the rail and in the DM list, the number of a room tile or a folder, and the number of a thread in the sidebar. It counts the conversations that are unread for you (`u`), 1 for each conversation. A mention (`m`), a task in review (`t`), a question of your Claude (`a`, `b`) and a thread of yours (`e`) are not in the number. A room is the sum of its conversations, and the Inbox is the sum of the rooms. `/api/me` sends these numbers (`counts`) for all your waits, without the limit of the `waits` list. The badge (`StateBadge`) has three states: the red number (always red, `bg-destructive`), bold (a conversation with new messages that is not for you: the row's text, not a badge), or nothing. It has no glyph, ring or pulse; its tooltip says why the number is there. One rule says which message makes a conversation bold, on the server and in the replica (`shared/threadForYou.ts unreadLine`). A conversation is "unread for you" (`shared/threadForYou.ts unreadWaitTargets`) when a new message comes in a thread where you wrote, somebody mentioned you, or your agent wrote or reacted; in the main thread, when a message mentions you, or a person writes to you in a DM (the other person's agent in a DM does not count, unless it mentions you); anywhere, when your agent writes. A task in review or a question of your Claude that arrives counts once too. It gives you one `u<conversation>` wait, 1 for each conversation and not 1 for each message. The room keeps the truth (`thread_reads.ping_id`, in the Book) and writes the `u` row in D1 only when it changes. Reading the conversation, writing in it, marking the room read or marking the thread done clears it. A thread that is not for you shows only a small grey dot for its new messages, never a number, so a room's number is always the sum of its threads.
 
 ## Feedback
 

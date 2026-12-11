@@ -49,21 +49,14 @@
   import { mountCube } from "./cube";
   import { byImportance, fanClasses, inFan } from "./deskHand";
   import NewMessage from "../app-navigation/NewMessage.svelte";
-  import RoomRow from "../app-navigation/RoomRow.svelte";
-  import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { createApplicationCopy } from "../application/copy";
+  import ThreadInbox from "../application/ThreadInbox.svelte";
   import {
-    HOME_INBOX_TABS,
-    homeInboxLeave,
-    homeInboxLists,
-    homeInboxSaid,
-    homeInboxWho,
-    type HomeInboxCard,
-    type HomeInboxTab,
-  } from "../application/homeInboxLists";
-  import { inboxPreview } from "../application/roomInboxModel";
+    mentionedRooms,
+    threadInboxRows,
+    threadInboxUnread,
+  } from "../application/threadInbox";
   import { keyboardInset } from "./keyboardInset";
-  import ChatRowEnd from "./ChatRowEnd.svelte";
   let {
     pwa,
     personal,
@@ -103,102 +96,41 @@
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
   ) => homeText(lang, key, vars);
-  // A phone's list of conversations: the Inbox's tabs as chips over it ("Todas" is the list itself), the
-  // same lists the desktop Home's tabs show (homeInboxLists). The page holds the Inbox open for them (AppShell).
+  // A phone's list of conversations, with one chip for the Inbox ("Pra você": the threads that are for you in all your
+  // rooms, the desktop Home's list, ThreadInbox) beside "Todas" (the list itself). The page holds the Inbox open for
+  // it (AppShell).
   const appText = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
   const inboxView = untrack(() => inbox?.state);
   // The chip you picked stays while you go into a room and back (this tab only).
   const CHIP_KEY = "vb:home-chip";
-  let chip = $state<"all" | HomeInboxTab>(
+  let chip = $state<"all" | "foryou">(
     untrack(() => {
       try {
-        const saved = sessionStorage.getItem(CHIP_KEY);
-        return saved === "foryou" || saved === "mentions" || saved === "tasks"
-          ? saved
-          : "all";
+        return sessionStorage.getItem(CHIP_KEY) === "foryou" ? "foryou" : "all";
       } catch {
         return "all";
       }
     }),
   );
-  const inboxLists = $derived(
+  const threadRows = $derived(
     $inboxView && $account.me
-      ? homeInboxLists({
-          data: $inboxView.data,
-          hidden: $inboxView.hidden,
-          me: $account.me,
-          lang: lang === "en" ? "en" : "pt",
-          t: appText,
-        })
-      : null,
+      ? threadInboxRows($inboxView.threads, $account.me)
+      : [],
   );
   const chips = $derived([
     { id: "all" as const, label: appText("Todas"), count: 0 },
     ...(inbox
-      ? HOME_INBOX_TABS.map((tab) => ({
-          id: tab.id,
-          label: appText(tab.label),
-          count: inboxLists?.[tab.id].length ?? 0,
-        }))
+      ? [
+          {
+            id: "foryou" as const,
+            label: appText("Pra você"),
+            count: threadInboxUnread(threadRows),
+          },
+        ]
       : []),
   ]);
-  // The @s of you, from the Inbox's Menções: their rooms get the "@" badge in Todas, their rows in the chips.
-  const mentionKeys = $derived(
-    new Set((inboxLists?.mentions ?? []).map((card) => card.key)),
-  );
-  const mentionRooms = $derived(
-    new Set((inboxLists?.mentions ?? []).map((card) => card.book)),
-  );
-  const chipItems = $derived(chip === "all" ? [] : (inboxLists?.[chip] ?? []));
-  function chipEmpty(tab: HomeInboxTab) {
-    switch (tab) {
-      case "foryou":
-        return appText("Nada esperando você.");
-      case "mentions":
-        return appText("Nenhuma menção.");
-      case "tasks":
-        return appText("Nenhuma tarefa aberta.");
-      default: {
-        const never: never = tab;
-        return never;
-      }
-    }
-  }
-  const cardTarget = (card: HomeInboxCard): RoomTarget => ({
-    roomId: card.book,
-    thread: card.thread || "main",
-    messageId: card.message?.messageId ?? card.message?.mention?.msg_id,
-  });
-  /** The row's name: the room and its thread (a task: its thread). */
-  const cardLabel = (card: HomeInboxCard) =>
-    card.kind === "thread" || !card.where
-      ? card.room
-      : `${card.room} › ${card.where}`;
-  /** Under it: who wrote and what; a task or a thread says itself. */
-  const cardMeta = (card: HomeInboxCard) =>
-    card.kind === "task"
-      ? card.text
-      : card.kind === "thread"
-        ? [card.text, card.where].filter(Boolean).join(" · ")
-        : `${homeInboxWho(card, $account.me, appText)}: ${inboxPreview(homeInboxSaid(card))}`;
-  /** A card's StateBadge: its waits and the ones folded under it; a held @mention is a message for you. */
-  function cardBadge(card: HomeInboxCard) {
-    const waits = [card, ...(card.folded ?? [])].flatMap((item) =>
-      item.wait ? [item.wait] : [],
-    );
-    return {
-      waits:
-        waits.length || !mentionKeys.has(card.key)
-          ? waits
-          : [{ ref: "m", text: "", author: "" }],
-    };
-  }
-  function openCard(card: HomeInboxCard) {
-    const binding = $inboxView?.binding;
-    if (inbox && binding && inbox.owns(binding))
-      homeInboxLeave(inbox, binding, card, onnavigate);
-    else onnavigate(cardTarget(card));
-  }
+  // The rooms where a thread unread for you mentions you: their rows get the "@" badge in Todas.
+  const mentionRooms = $derived(mentionedRooms(threadRows));
   // The desk home: what waits on you as a hand of cards, most important in the middle.
   const waits = $derived(byImportance($account.me?.waits ?? []));
   // An installed app's window shows the title only when it starts with the app name (tabTitle).
@@ -575,51 +507,25 @@
         {onnavigate}
         onmenu={onroommenu}
         mentioned={mentionRooms}
-      />{:else if chipItems.length}{@const me = $account.me}
-      <nav
+      />{:else}<nav
         data-home-inbox-list={chip}
-        aria-label={chips.find((option) => option.id === chip)?.label}
-        class="w-full"
+        aria-label={appText("Pra você")}
+        class="w-full px-2"
       >
-        <ul class="m-0 list-none space-y-0.5 p-0">
-          {#each chipItems as card (card.key)}{@const dm = dmEntry(
-              me,
-              card.book,
-            )}
-            <li data-home-inbox-item={card.kind}>
-              <RoomRow
-                href={targetHref(cardTarget(card))}
-                label={cardLabel(card)}
-                meta={cardMeta(card)}
-                urgent={card.kind === "claude"}
-                variant="chats"
-                onopen={() => openCard(card)}
-              >
-                {#snippet leading()}<RoomAvatar
-                    size="chat"
-                    title={dm ? dm.name : card.room}
-                    icon={card.summary ? roomIcon(card.summary) : undefined}
-                    person={dm}
-                    {lang}
-                    surface="background"
-                  />{/snippet}
-                {#snippet trailing()}<ChatRowEnd
-                    time={card.ts ? ago(card.ts) : null}
-                    badge={cardBadge(card)}
-                    {lang}
-                  />{/snippet}
-              </RoomRow>
-            </li>{/each}
-        </ul>
-      </nav>{:else}<p
-        data-home-inbox-empty={chip}
-        role="status"
-        class="m-0 px-4 py-10 text-center text-base text-muted-foreground"
-      >
-        {$inboxView?.phase === "ready" || $inboxView?.phase === "error"
-          ? chipEmpty(chip)
-          : text("loading")}
-      </p>{/if}
+        <ThreadInbox
+          rows={threadRows}
+          me={$account.me.email}
+          loading={$inboxView?.phase !== "ready" &&
+            $inboxView?.phase !== "error"}
+          t={appText}
+          {ago}
+          name={(email) => email.split("@")[0] ?? email}
+          avatarVersion={(email) => personVersion($account.me ?? null, email)}
+          onopen={(row) =>
+            onnavigate({ roomId: row.item.book_id, thread: row.item.thread })}
+          empty={appText("Nada pra você agora.")}
+        />
+      </nav>{/if}
     <!-- The home's ask box, docked where a chat's composer is (thumb reach): what you type goes to the room
          and thread it fits; where it goes opens above the field, over the list's foot. It rides above the
          on-screen keyboard (keyboardInset). -->

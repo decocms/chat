@@ -479,7 +479,9 @@ async function keyboardOverlays(
   // fixture rooms, so either state is legitimate; wait until the Inbox has
   // settled (zero, or the list once loaded) and check the one it shows.
   const zeroState = homeInbox.locator("[data-home-inbox-zero]"),
-    list = homeInbox.locator("[data-room-inbox]");
+    list = homeInbox.locator(
+      phone ? "[data-home-phone-inbox]" : "[data-home-desk]",
+    );
   let atZero = false;
   if (phone) {
     await expect
@@ -488,7 +490,8 @@ async function keyboardOverlays(
           (await zeroState.isVisible())
             ? "zero"
             : (await list.isVisible()) &&
-                (await list.locator("[data-inbox-loading]").count()) === 0
+                (await list.locator("[data-thread-inbox-loading]").count()) ===
+                  0
               ? "list"
               : "settling",
         { message: "Phone Inbox must settle on its list or inbox zero" },
@@ -506,14 +509,10 @@ async function keyboardOverlays(
       exact: true,
     }),
   ).toHaveCount(0);
-  // Phones: "Resolve all" atop the list. Desktop: the Home's hero (cube, line, ask box) is always on top;
-  // "Resolve all" lives in the Responder label's menu when something asks for you.
-  if (phone) {
-    if (!atZero)
-      await expect(
-        page.locator("[data-inbox-controls]:visible").first(),
-      ).toBeVisible();
-  } else await expect(homeInbox.locator("[data-home-hero]")).toBeVisible();
+  // The Inbox is one list of threads with no row action (Gimenes, mock inbox-ux): no "Resolve all". Desktop: the
+  // Home's ask box is always on top.
+  await expect(page.locator("[data-inbox-controls]")).toHaveCount(0);
+  if (!phone) await expect(homeInbox.locator("[data-home-hero]")).toBeVisible();
   await axe(page, "global Inbox open", evidence);
   await page.goBack();
   await page.waitForURL(roomUrl);

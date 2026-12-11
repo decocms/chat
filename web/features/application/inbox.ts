@@ -2,7 +2,7 @@ import { get, writable } from "svelte/store";
 import type { BrowserApplicationServices } from "./browser";
 import type { ApplicationRoomScope } from "./types";
 import type { Wait, InboxMention, InboxTask } from "../../app/types";
-import type { InboxResult } from "../../../shared/schemas";
+import type { InboxResult, InboxThread } from "../../../shared/schemas";
 import { HomeFailure } from "../home/api";
 import { messageIdentity } from "../home/model";
 import { AUTH_REQUEST_TIMEOUT, type AuthClock } from "../auth/owner";
@@ -24,6 +24,8 @@ export type InboxSnapshot = {
   binding: InboxBinding | null;
   all: boolean;
   data: InboxResult;
+  /** The Inbox's threads (GET /api/inbox/threads, src/forYou.ts): every thread that is for you, across your rooms. */
+  threads: InboxThread[];
   phase: "idle" | "loading" | "ready" | "error";
   error: string | null;
   /** Asks resolved in the app but not yet sent (the Undo window): `${book_id}/${ref}`. */
@@ -31,6 +33,18 @@ export type InboxSnapshot = {
   /** How many asks the Undo toast offers back; 0 = no toast. */
   undo: number;
 };
+/** After /api/me's waits change, the Inbox's threads read again once this quiet time passed (a burst = one read). */
+export const THREADS_AGAIN_MS = 2000;
+/** The same thread keeps its object when nothing in it changed (the list keeps its rows). */
+function reuseThreads(previous: readonly InboxThread[], next: InboxThread[]) {
+  const before = new Map(
+    previous.map((row) => [`${row.book_id}/${row.thread}`, row]),
+  );
+  return next.map((row) => {
+    const old = before.get(`${row.book_id}/${row.thread}`);
+    return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
+  });
+}
 /** How long "Resolve" waits before it calls the server, so Undo only puts the rows back. */
 export const INBOX_UNDO_MS = 5000;
 /** Global Inbox presentation owns no canonical waits. Every callback belongs to
@@ -74,6 +88,7 @@ export function createApplicationInbox(
     // One Inbox for all rooms: no "this room" scope (Gimenes #3814).
     all: true,
     data: empty(),
+    threads: [],
     phase: "idle",
     error: null,
     hidden: [],
@@ -136,6 +151,7 @@ export function createApplicationInbox(
     state.update((value) => ({ ...value, undo: 0 }));
     void send(waits);
   }
+  let again: unknown;
   let active = true,
     generation = 0,
     pending = false,
@@ -170,10 +186,13 @@ export function createApplicationInbox(
     writer.cancel();
     reader.cancel();
     pending = false;
+    timers.cancel(again);
+    again = undefined;
     state.update((value) => ({
       ...value,
       binding: null,
       data: empty(),
+      threads: [],
       phase: "idle",
       error: null,
       undo: 0,
@@ -191,7 +210,7 @@ export function createApplicationInbox(
         value.me?.email !== binding.account)
     )
       close(binding);
-    else if (binding && changed && owns(binding))
+    else if (binding && changed && owns(binding)) {
       state.update((current) => ({
         ...current,
         data: {
@@ -199,6 +218,13 @@ export function createApplicationInbox(
           waits: reuse(current.data.waits, nextWaits ?? [], waitsKey),
         },
       }));
+      // What waits on you changed (a new thread may be for you now): the list reads again, once per burst.
+      timers.cancel(again);
+      again = timers.schedule(() => {
+        again = undefined;
+        if (owns(binding)) void refresh(binding);
+      }, THREADS_AGAIN_MS);
+    }
   });
   let navigation = get(services.state).navigationGeneration;
   const stopRoute = services.state.subscribe((value) => {
@@ -260,11 +286,23 @@ export function createApplicationInbox(
     if (!owns(binding) || ticket !== readRevision) return;
     const beforeWaits = services.personal.peek()?.waits;
     try {
-      const data = await reader.run(
-        (signal) => services.personal.api.inbox(signal),
+      // The Inbox is the threads that are for you (src/forYou.ts): one D1 read. The web no longer reads /api/inbox
+      // (its 30-room tasks fan-out); its waits are /api/me's.
+      const read = await reader.run(
+        (signal) => services.personal.api.inboxThreads(signal),
         AUTH_REQUEST_TIMEOUT,
       );
+      const data: InboxResult = {
+        waits: services.personal.peek()?.waits ?? [],
+        mentions: [],
+        tasks: [],
+        threads: [],
+      };
       if (owns(binding) && ticket === readRevision) {
+        state.update((value) => ({
+          ...value,
+          threads: reuseThreads(value.threads, read.threads),
+        }));
         const nowWaits = services.personal.peek()?.waits;
         state.update((value) => ({
           ...value,
