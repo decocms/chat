@@ -35,7 +35,8 @@
   /**
    * "Seus agents" at the foot of the room's sidebar, in one row: are they answering here. The row opens in place (an
    * accordion, no popover): your agents in this room, each with its switch, and "Adicionar agent", which opens the
-   * wizard (AgentAddWizard). With none yet, the row says so and has one button, "Conectar" (no accordion).
+   * wizard (AgentAddWizard). With none yet, the row says so and has one button, "Conectar" (no accordion). The pencil of
+   * your agent on this computer opens the same dialog to edit it (its name and the room's repo folder).
    */
   let {
     owner,
@@ -165,6 +166,8 @@
   const OPEN_WAIT = 60_000;
   let open = $state(false),
     adding = $state(false),
+    /** The agent whose pencil opened the dialog (edit), or null (add). */
+    editing = $state<string | null>(null),
     fresh = $state<string | null>(null),
     late = $state(false),
     copied = $state(""),
@@ -251,6 +254,11 @@
     return summary;
   });
   function startAdd() {
+    editing = null;
+    adding = true;
+  }
+  function startEdit(id: string) {
+    editing = id;
     adding = true;
   }
   onDestroy(() => {
@@ -319,6 +327,7 @@
         onretry={(id) => void retry(id)}
         oncopyfix={() => void copyFix()}
         {fixLabel}
+        onedit={startEdit}
       />{/if}{@render addRow(text("connectAgent"))}
   </div>
 {:else if empty}
@@ -376,6 +385,7 @@
             onretry={(id) => void retry(id)}
             oncopyfix={() => void copyFix()}
             {fixLabel}
+            onedit={startEdit}
           />
           {@render addRow(text("agentAdd"))}
         </div>
@@ -386,6 +396,7 @@
 {#if data}
   <AgentAddWizard
     bind:open={adding}
+    edit={editing}
     {owner}
     {data}
     {lang}

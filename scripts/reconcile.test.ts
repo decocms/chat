@@ -153,3 +153,12 @@ test("trash: not gone while an older runner's terminal (no agent id) still close
   const old = term(null, null, { name: "vb-roomaaaaaaaa" });
   expect(reconcile(MAC, [], [old], [{ agent_id: A, epoch: 3 }]).map((a) => a.do)).toEqual(["close"]);
 });
+
+test("relocate: a kept terminal whose room's folder changed in the app is reopened, the others are kept", () => {
+  const moved = term(A, 1);
+  const other = term(B, 1, { room: "roombbbbbbbb" });
+  const actions = reconcile(MAC, [want(A), want(B, { room_id: "roombbbbbbbb" })], [moved, other], [], new Set([moved.address]));
+  expect(kinds(actions)).toEqual(["reopen:1", "keep:2"]);
+  // Once that terminal is gone, the agent opens again (in its new folder).
+  expect(kinds(reconcile(MAC, [want(A)], [], [], new Set([moved.address])))).toEqual(["open:1"]);
+});

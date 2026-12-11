@@ -6,7 +6,12 @@
   let {
     owner,
     data,
-  }: { owner: RoomAgentSession; data: Readable<AgentsResult> } = $props();
+    onedit,
+  }: {
+    owner: RoomAgentSession;
+    data: Readable<AgentsResult>;
+    onedit?: (id: string) => void;
+  } = $props();
 </script>
 
-<AgentRows {owner} data={$data} lang="pt" />
+<AgentRows {owner} data={$data} lang="pt" {onedit} />

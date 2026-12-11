@@ -9671,6 +9671,95 @@ describe("account", () => {
 });
 
 describe("agent settings and sandbox ownership", () => {
+  test("the pencil of this computer's agent opens the agent dialog; no folder under the rows; other pencils rename in place", async () => {
+    const { default: Harness } = await import("./agent-rows-harness.svelte");
+    const here = "m_" + "a".repeat(32),
+      other = "m_" + "b".repeat(32);
+    const row = (id: string, name: string, machine: string) => ({
+      id,
+      name,
+      kind: "claude" as const,
+      machine,
+      machine_name: "Mac de teste",
+      managed: true,
+      online: true,
+      on: true,
+      listening: true,
+      process: null,
+    });
+    const data = writable<AgentsResult>({
+      claude_on: true,
+      sandboxes: [],
+      agents: [],
+      machines: [],
+      mine: [row("a_other", "longe", other), row("a_here", "perto", here)],
+    });
+    const owner = {
+      account: "me@test",
+      roomId: "room1234",
+      state: writable({ now: Date.now() }),
+      current: () => true,
+      runner: {
+        state: writable({
+          where: {
+            folder: "/home/Projects/minha-sala",
+            home: "/home",
+            how: "slug",
+            suggestions: ["/home/Projects/meu-repo"],
+            machine: here,
+          },
+        }),
+      },
+    };
+    for (const withEdit of [false, true]) {
+      const edits: string[] = [];
+      const target = window.document.createElement("div");
+      window.document.body.append(target);
+      const instance = flushSync(() =>
+        mount(Harness, {
+          target,
+          props: {
+            owner: owner as never,
+            data,
+            onedit: withEdit ? (id: string) => edits.push(id) : undefined,
+          },
+        }),
+      );
+      try {
+        // The folder is only in the dialog: nothing under the rows.
+        expect(target.querySelector("[data-agent-folder]")).toBeNull();
+        expect(target.querySelector("[data-folder-field]")).toBeNull();
+        const pencil = (id: string) =>
+          target.querySelector<HTMLButtonElement>(
+            `[data-agent-rename-button="${id}"]`,
+          )!;
+        expect(pencil("a_here").hasAttribute("data-agent-edit")).toBe(withEdit);
+        expect(pencil("a_other").hasAttribute("data-agent-edit")).toBe(false);
+        pencil("a_here").click();
+        flushSync();
+        if (withEdit) {
+          expect(edits).toEqual(["a_here"]);
+          expect(target.querySelector("[data-agent-rename]")).toBeNull();
+          expect(pencil("a_here").getAttribute("aria-label")).toBe(
+            "Editar agent @perto",
+          );
+        } else
+          expect(
+            target.querySelector('[data-agent-rename="a_here"]'),
+          ).not.toBeNull();
+        // Another computer's agent: the inline rename, as before.
+        pencil("a_other").click();
+        flushSync();
+        expect(
+          target.querySelector('[data-agent-rename="a_other"]'),
+        ).not.toBeNull();
+        expect(edits.length).toBe(withEdit ? 1 : 0);
+      } finally {
+        unmount(instance);
+        target.remove();
+      }
+    }
+  });
   test("trash: the removed agent's row says encerrando… until its runner reports it killed, then leaves; late and offline say so; a failed kill stays with its reason", async () => {
     const { default: Harness } = await import("./agent-rows-harness.svelte");
     const now = Date.now();
@@ -10423,6 +10512,159 @@ test("Adicionar agent: usable computers first, disabled ones at the end, back an
     { machine: "mini", kind: "claude", name: "claude-2" },
   ]);
   expect(added).toEqual(["claude-2"]);
+}, 30_000);
+test("Editar agent: the name and the repo folder of this computer's agent, the runner's refusal, then Religar nessa pasta", async () => {
+  const here = "m_" + "a".repeat(32);
+  const saves: [string, boolean][] = [];
+  const renames: [string, string][] = [];
+  const where = writable({
+    where: {
+      folder: "/home/Projects/minha-sala",
+      home: "/home",
+      how: "slug",
+      suggestions: ["/home/Projects/meu-repo", "/home/conductor/x"],
+      machine: here,
+    },
+  });
+  const owner = {
+    account: "me@test",
+    roomId: "room1234",
+    current: () => true,
+    renameAgent: async (id: string, name: string) => {
+      renames.push([id, name]);
+      return null;
+    },
+    setAvatar: async () => null,
+    runner: {
+      state: where,
+      saveFolder: async (_room: string, path: string, restart = false) => {
+        saves.push([path, restart]);
+        if (path.startsWith("/tmp")) return { ok: false, error: "outside" };
+        where.set({
+          where: {
+            folder: "/home/Projects/meu-repo",
+            home: "/home",
+            how: "used",
+            suggestions: [],
+            machine: here,
+          },
+        });
+        return {
+          ok: true,
+          folder: "/home/Projects/meu-repo",
+          running: true,
+          restarting: restart,
+        };
+      },
+    },
+  } as unknown as ComponentProps<
+    typeof import("../web/features/agents/AgentAddWizard.svelte").default
+  >["owner"];
+  const target = document.createElement("div");
+  document.body.append(target);
+  const view = mountView("agentWizard", target, {
+    open: true,
+    owner,
+    lang: "pt",
+    origin: "https://chat.decocms.com",
+    edit: "a_here",
+    data: {
+      sandboxes: [],
+      agents: [],
+      claude_on: true,
+      machines: [
+        {
+          id: here,
+          name: "Mac de teste",
+          kind: "herdr-app",
+          online: true,
+          seen_at: 1,
+          on: true,
+          kinds: { claude: "2.0.9" },
+        },
+      ],
+      mine: [
+        {
+          id: "a_here",
+          name: "perto",
+          kind: "claude",
+          machine: here,
+          machine_name: "Mac de teste",
+          managed: true,
+          online: true,
+          on: true,
+          listening: true,
+        },
+      ],
+    } as unknown as ComponentProps<
+      typeof import("../web/features/agents/AgentAddWizard.svelte").default
+    >["data"],
+  });
+  active.push(view);
+  const settle = async () => {
+    flushSync();
+    await tick();
+  };
+  await settle();
+  const $ = <T extends Element>(selector: string) =>
+    document.body.querySelector<T>(selector);
+  // One step, no "Passo 1 de 2", no back: the name and the current folder, with the warning and the chips.
+  expect($('[data-agent-edit-form="a_here"]')).not.toBeNull();
+  expect($("[data-agent-wizard-step]")).toBeNull();
+  expect($("[data-agent-wizard-back]")).toBeNull();
+  const nameField = $<HTMLInputElement>("[data-agent-edit-name]")!;
+  expect(nameField.value).toBe("perto");
+  const folderField = $<HTMLInputElement>("[data-agent-add-folder] input")!;
+  expect(folderField.value).toBe("~/Projects/minha-sala");
+  expect($("[data-folder-warning]")).not.toBeNull();
+  expect(
+    document.body.querySelectorAll("[data-folder-suggestion]").length,
+  ).toBe(2);
+  // A folder the runner refuses: its error in place, and the name is not saved.
+  folderField.value = "/tmp/fora";
+  folderField.dispatchEvent(new window.Event("input", { bubbles: true }));
+  nameField.value = "perto-2";
+  nameField.dispatchEvent(new window.Event("input", { bubbles: true }));
+  await settle();
+  $<HTMLFormElement>("[data-agent-edit-form]")!.requestSubmit();
+  for (let i = 0; i < 5 && !$("[data-folder-error]"); i++) await settle();
+  expect($("[data-folder-error]")?.textContent).toContain(
+    "dentro da sua pasta pessoal",
+  );
+  expect(renames).toEqual([]);
+  // A chip fills the field; Salvar saves the folder, then the name. The agent runs in another folder: the dialog stays
+  // with "Religar nessa pasta".
+  $<HTMLButtonElement>("[data-folder-suggestion]")!.click();
+  await settle();
+  expect(folderField.value).toBe("~/Projects/meu-repo");
+  expect($("[data-folder-error]")).toBeNull();
+  $<HTMLFormElement>("[data-agent-edit-form]")!.requestSubmit();
+  for (let i = 0; i < 5 && !$("[data-folder-restart]"); i++) await settle();
+  expect(saves).toEqual([
+    ["/tmp/fora", false],
+    ["~/Projects/meu-repo", false],
+  ]);
+  expect(renames).toEqual([["a_here", "perto-2"]]);
+  expect($("[data-folder-warning]")).toBeNull();
+  const restart = $<HTMLButtonElement>("[data-folder-restart]")!;
+  expect(restart.textContent).toContain("Religar nessa pasta");
+  restart.click();
+  // The restart closes the dialog (its content can stay in the DOM while it animates out).
+  for (
+    let i = 0;
+    i < 5 &&
+    $("[data-agent-edit-form]")
+      ?.closest("[data-agent-wizard]")
+      ?.getAttribute("data-state") === "open";
+    i++
+  )
+    await settle();
+  expect(saves.at(-1)).toEqual(["/home/Projects/meu-repo", true]);
+  expect(
+    $("[data-agent-edit-form]")
+      ?.closest("[data-agent-wizard]")
+      ?.getAttribute("data-state") ?? "closed",
+  ).toBe("closed");
 }, 30_000);
 // Source-only MCP catalog ownership; real iframe/remote OAuth gates run separately.
 describe("Apps catalog", () => {

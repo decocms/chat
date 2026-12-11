@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -15,18 +15,34 @@
   import { freeName } from "../../../shared/agentNames";
   import type { AgentKind } from "../../../shared/agentKinds";
   import type { AgentsResult } from "../../../shared/schemas";
+  import { get } from "svelte/store";
   import { settingsHref } from "../account/settings";
   import type { RoomAgentSession } from "./room";
   import { callableOf, connectPrompt } from "./model";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import AgentLogo from "./AgentLogo.svelte";
+  import AgentFolderField from "./AgentFolderField.svelte";
+  import { avatarProblem } from "../hooks/api";
+  import { agentAvatarUrl } from "../../../shared/avatar";
+  import {
+    folderPrefill,
+    runnerPath,
+    runnerStateOf,
+    type FolderError,
+  } from "./runner";
   import { KIND_NAME, machineLabel, wizardCards } from "./wizard";
   /**
    * "Adicionar agent" (Gimenes, approved mockup v3): a dialog in two steps (a bottom drawer on a phone).
    * 1. One card per computer with the agents installed on it; a click on one picks the agent and the computer. An
    *    offline computer, or one with no agent, is disabled and goes to the end. "Outras formas de conectar" opens the
    *    other ways (another computer, a session, the cloud) in the same dialog.
-   * 2. The name, filled with the next free one. Adicionar adds the agent (owner.addAgent), on in this room.
+   * 2. The name, filled with the next free one. Adicionar adds the agent (owner.addAgent), on in this room. On the
+   *    computer whose runner answers here (GET /where), also its repo folder: the current one, or the first suggestion
+   *    when the current one has no repo. A changed folder is saved on the runner first (POST /folder).
+   * With `edit` (an agent id: the pencil of your agent on this computer, AgentRows), one step to edit that agent: its
+   * picture, its name and the room's repo folder on this computer, filled with the current one. Save saves a changed
+   * folder (POST /folder), then a changed name. When the agent runs in another folder, the dialog stays open with
+   * "Religar nessa pasta" (POST /folder with restart).
    */
   let {
     open = $bindable(false),
@@ -37,6 +53,7 @@
     origin,
     ago = (ts: number) => new Date(ts).toLocaleTimeString(),
     onadded,
+    edit = null,
   }: {
     open?: boolean;
     owner: RoomAgentSession;
@@ -48,6 +65,8 @@
     ago?: (ts: number) => string;
     /** The agent was added, with this name. */
     onadded?: (name: string) => void;
+    /** Edit this agent of yours (its id) in place of adding one. */
+    edit?: string | null;
   } = $props();
   const text = (
     key: RoomAgentCopyKey,
@@ -59,7 +78,7 @@
   const L = (pt: string, en: string) => (lang === "en" ? en : pt);
   const label = (name: string) => machineLabel(name, lang);
 
-  type Step = "pick" | "name" | "other";
+  type Step = "pick" | "name" | "other" | "edit";
   let step = $state<Step>("pick"),
     machine = $state(""),
     kind = $state<AgentKind>("claude"),
@@ -68,8 +87,19 @@
     error = $state(""),
     copied = $state(""),
     nameField = $state<HTMLInputElement | null>(null),
+    folder = $state(""),
+    folderError = $state<FolderError | null>(null),
+    /** Edit: the folder was saved while the agent runs in another one (POST /folder `running`). */
+    running = $state(false),
+    savedFolder = "",
+    picker = $state<HTMLInputElement>(),
     timer: ReturnType<typeof setTimeout> | undefined,
     active = true;
+  const runner = untrack(() => runnerStateOf(owner));
+  /** The picked computer is this one (its runner answered /where): the folder field shows. */
+  const local = $derived(
+    !!machine && $runner.where?.machine === machine && !!$runner.where?.folder,
+  );
   const cards = $derived(wizardCards(data.machines ?? []));
   const picked = $derived(cards.find((c) => c.machine.id === machine));
   const version = $derived(
@@ -82,17 +112,34 @@
       .filter((row) => row.email === owner.account)
       .map((row) => row.name),
   ]);
-  // Each time it opens, it starts at step 1.
+  /** The agent being edited, as the room's list has it now (a new picture or name shows at once). */
+  const editing = $derived(
+    edit ? ((data.mine ?? []).find((p) => p.id === edit) ?? null) : null,
+  );
+  // Each time it opens, it starts at step 1; to edit, at the agent's name and folder.
   $effect(() => {
-    if (open) {
-      step = "pick";
-      error = "";
-      busy = false;
-    }
+    if (open)
+      untrack(() => {
+        error = "";
+        busy = false;
+        folderError = null;
+        running = false;
+        if (editing) {
+          machine = editing.machine ?? "";
+          kind = editing.kind;
+          name = editing.name;
+          folder = runnerPath(get(runner).where);
+          step = "edit";
+        } else step = "pick";
+      });
   });
-  // Step 2 starts in the name, ready to type over the suggestion.
+  // The agent being edited left the list (removed elsewhere): nothing to edit.
   $effect(() => {
-    if (step === "name" && nameField) {
+    if (open && step === "edit" && !editing) open = false;
+  });
+  // Step 2 (and edit) starts in the name, ready to type over the suggestion.
+  $effect(() => {
+    if ((step === "name" || step === "edit") && nameField) {
       nameField.focus();
       nameField.select();
     }
@@ -102,6 +149,8 @@
     kind = k;
     name = freeName(k, taken);
     error = "";
+    folder = folderPrefill(get(runner).where);
+    folderError = null;
     step = "name";
   }
   const errorText = (status: number) =>
@@ -115,6 +164,19 @@
     if (!machine || !wanted || busy) return;
     busy = true;
     error = "";
+    folderError = null;
+    // A changed folder first, so the runner opens the new agent in it.
+    const where = get(runner).where;
+    const path = folder.trim();
+    if (local && path && path !== runnerPath(where)) {
+      const saved = await owner.runner.saveFolder(owner.roomId, path);
+      if (!active) return;
+      if (!saved.ok) {
+        busy = false;
+        folderError = saved.error;
+        return;
+      }
+    }
     const status = await owner.addAgent({ machine, kind, name: wanted });
     if (!active) return;
     busy = false;
@@ -124,6 +186,77 @@
     }
     open = false;
     onadded?.(wanted);
+  }
+  /** Edit: a changed folder first (a refusal stops here, nothing renamed), then a changed name. */
+  async function save() {
+    const wanted = name.trim().replace(/^@/, "");
+    if (!editing || !wanted || busy) return;
+    busy = true;
+    error = "";
+    folderError = null;
+    const path = folder.trim();
+    if (local && path && path !== runnerPath(get(runner).where)) {
+      const saved = await owner.runner.saveFolder(owner.roomId, path);
+      if (!active) return;
+      if (!saved.ok) {
+        busy = false;
+        folderError = saved.error;
+        return;
+      }
+      savedFolder = saved.folder;
+      running = saved.running;
+      folder = runnerPath(get(runner).where, saved.folder);
+    }
+    if (wanted !== editing.name) {
+      const status = await owner.renameAgent(editing.id, wanted);
+      if (!active) return;
+      if (status !== null) {
+        busy = false;
+        error = errorText(status);
+        return;
+      }
+    }
+    busy = false;
+    // It runs in another folder: the dialog stays, with "Religar nessa pasta".
+    if (!running) open = false;
+  }
+  /** "Religar nessa pasta": the runner reopens the room's agent in the saved folder. */
+  async function restart() {
+    if (busy || !savedFolder) return;
+    busy = true;
+    folderError = null;
+    const result = await owner.runner.saveFolder(
+      owner.roomId,
+      savedFolder,
+      true,
+    );
+    if (!active) return;
+    busy = false;
+    if (!result.ok) {
+      folderError = result.error;
+      return;
+    }
+    open = false;
+  }
+  async function chosen(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || busy) return;
+    if (avatarProblem(file)) {
+      error = text("agentPictureBad");
+      return;
+    }
+    await setPicture(file);
+  }
+  async function setPicture(file: Blob | null) {
+    if (!editing) return;
+    busy = true;
+    error = "";
+    const status = await owner.setAvatar(editing.id, file);
+    if (!active) return;
+    busy = false;
+    if (status !== null) error = errorText(status);
   }
   async function copy(key: string, value: string) {
     if (!active || !owner.current()) return;
@@ -154,7 +287,7 @@
 
 {#snippet top()}
   <div class="flex min-h-7 items-center gap-2 pr-9">
-    {#if step !== "pick"}<IconButton
+    {#if step === "name" || step === "other"}<IconButton
         variant="ghost"
         size="icon-sm"
         label={text("wizBack")}
@@ -165,7 +298,7 @@
           step = "pick";
         }}><Icon icon="chevron-left" /></IconButton
       >{/if}
-    {#if step !== "other"}
+    {#if step === "pick" || step === "name"}
       {@const n = step === "pick" ? 1 : 2}
       <div
         data-agent-wizard-step={n}
@@ -233,8 +366,41 @@
   </div>
 {/snippet}
 
+<!-- The room's repo folder on this computer (step 2 and edit): the field, the chips, the runner's refusal. -->
+{#snippet folderField()}<div data-agent-add-folder class="grid gap-1.5">
+    <span class="px-0.5 text-xs font-medium text-muted-foreground"
+      >{text("folderLabel")}</span
+    ><AgentFolderField
+      bind:value={folder}
+      where={$runner.where}
+      {lang}
+      error={folderError}
+      warn={folder.trim() === runnerPath($runner.where)}
+      disabled={busy}
+      onedit={() => {
+        folderError = null;
+        running = false;
+      }}
+    />{#if !folderError}<span class="px-0.5 text-xs text-muted-foreground"
+        >{text("folderHint")}</span
+      >{/if}
+  </div>{/snippet}
+
+{#snippet pickedChip()}<div
+    data-agent-wizard-picked
+    class="flex min-w-0 items-center gap-2 rounded-[0.625rem] bg-muted px-2.5 py-2 text-[0.8125rem]"
+  >
+    <AgentLogo {kind} size="sm" /><b class="shrink-0 font-semibold"
+      >{KIND_NAME[kind]}</b
+    >{#if version}<span class="shrink-0 text-muted-foreground">v{version}</span
+      >{/if}<span class="text-muted-foreground">·</span><Icon
+      icon="app-laptop"
+      class="size-4 shrink-0"
+    /><b class="truncate font-semibold">{label(picked?.machine.name ?? "")}</b>
+  </div>{/snippet}
+
 {#snippet body()}
-  {@render top()}
+  {#if step !== "edit" || phone}{@render top()}{/if}
   {#key step}
     <div
       class="grid animate-step-in grid-cols-[minmax(0,1fr)] gap-4 motion-reduce:animate-none"
@@ -382,21 +548,7 @@
             <DialogTitle>{text("wizNameTitle")}</DialogTitle>
             <DialogDescription>{text("wizNameDesc")}</DialogDescription>
           </div>
-          <div
-            data-agent-wizard-picked
-            class="flex min-w-0 items-center gap-2 rounded-[0.625rem] bg-muted px-2.5 py-2 text-[0.8125rem]"
-          >
-            <AgentLogo {kind} size="sm" /><b class="shrink-0 font-semibold"
-              >{KIND_NAME[kind]}</b
-            >{#if version}<span class="shrink-0 text-muted-foreground"
-                >v{version}</span
-              >{/if}<span class="text-muted-foreground">·</span><Icon
-              icon="app-laptop"
-              class="size-4 shrink-0"
-            /><b class="truncate font-semibold"
-              >{label(picked?.machine.name ?? "")}</b
-            >
-          </div>
+          {@render pickedChip()}
           <label class="grid gap-1.5">
             <span class="px-0.5 text-xs font-medium text-muted-foreground"
               >{text("agentName")}</span
@@ -419,6 +571,7 @@
               >{text("agentNameBad")}</span
             >
           </label>
+          {#if local}{@render folderField()}{/if}
           {#if error}<p
               class="m-0 px-0.5 text-xs text-destructive"
               role="alert"
@@ -441,6 +594,111 @@
             >
           </div>
         </form>
+      {:else if step === "edit"}{#if editing}
+          <form
+            data-agent-edit-form={editing.id}
+            class="grid gap-4"
+            onsubmit={(event) => {
+              event.preventDefault();
+              void save();
+            }}
+          >
+            <div class="grid gap-1.5 pr-9">
+              <DialogTitle>{text("agentEdit")}</DialogTitle>
+              <DialogDescription>{text("agentEditDesc")}</DialogDescription>
+            </div>
+            {@render pickedChip()}
+            <div class="grid gap-1.5">
+              <span class="px-0.5 text-xs font-medium text-muted-foreground"
+                >{text("agentName")}</span
+              >
+              <div class="flex min-w-0 items-center gap-2">
+                <input
+                  bind:this={picker}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  class="hidden"
+                  data-agent-picture-input={editing.id}
+                  onchange={(event) => void chosen(event)}
+                />
+                <button
+                  type="button"
+                  class="shrink-0 cursor-pointer rounded-lg border-0 bg-transparent p-0"
+                  aria-label={text("agentPicture")}
+                  title={text("agentPicture")}
+                  data-agent-picture={editing.id}
+                  disabled={busy}
+                  onclick={() => picker?.click()}
+                  ><AgentLogo
+                    kind={editing.kind}
+                    url={editing.avatar
+                      ? agentAvatarUrl(owner.roomId, editing.id, editing.avatar)
+                      : undefined}
+                    size="md"
+                  /></button
+                >{#if editing.avatar}<IconButton
+                    variant="ghost"
+                    size="icon-sm"
+                    label={text("agentPictureRemove")}
+                    data-agent-picture-remove={editing.id}
+                    disabled={busy}
+                    onclick={() => void setPicture(null)}
+                    ><Icon icon="trash-01" /></IconButton
+                  >{/if}<span class="relative block min-w-0 flex-1"
+                  ><span
+                    aria-hidden="true"
+                    class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground"
+                    >@</span
+                  ><Input
+                    bind:value={name}
+                    bind:ref={nameField}
+                    autocomplete="off"
+                    spellcheck={false}
+                    aria-label={text("agentName")}
+                    data-agent-edit-name
+                    aria-invalid={error ? "true" : undefined}
+                    class="pl-7"
+                  /></span
+                >
+              </div>
+            </div>
+            {#if local}{@render folderField()}{/if}
+            {#if running}<div
+                data-folder-running
+                class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[0.625rem] bg-muted px-2.5 py-2 text-xs"
+              >
+                <p role="status" class="m-0 min-w-0 flex-1 text-foreground">
+                  {text("folderRunning")}
+                </p>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  disabled={busy}
+                  data-folder-restart
+                  onclick={() => void restart()}>{text("folderRestart")}</Button
+                >
+              </div>{/if}
+            {#if error}<p
+                class="m-0 px-0.5 text-xs text-destructive"
+                role="alert"
+              >
+                {error}
+              </p>{/if}
+            <div class="flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onclick={() => (open = false)}>{text("agentCancel")}</Button
+              ><Button
+                type="submit"
+                disabled={busy || !name.trim()}
+                data-agent-edit-save
+                >{#if busy}<Spinner size="sm" />{/if}{text(
+                  "agentRenameSave",
+                )}</Button
+              >
+            </div>
+          </form>{/if}
       {:else}
         <div class="grid gap-1.5">
           <DialogTitle>{text("agentOther")}</DialogTitle>

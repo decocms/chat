@@ -17,6 +17,7 @@
   import { callableOf } from "./model";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import AgentLogo from "./AgentLogo.svelte";
+  import { runnerStateOf } from "./runner";
   import { avatarProblem } from "../hooks/api";
   import { agentAvatarUrl } from "../../../shared/avatar";
   import { KIND_NAME, machineLabel } from "./wizard";
@@ -30,7 +31,9 @@
    * Your agents in this room (Gimenes #6283, #6288), one flat list in the "Seus agents" accordion: each agent like a
    * person, with its kind's logo, its name (its @ in this room), how it is (ouvindo, abrindo…, desligado), its kind
    * and machine, and its switch for this room. Every agent of yours here (owner, Dec 2026): the ones your machines'
-   * runners open and the ones a session opened by hand, each with rename and remove; then your cloud sandboxes.
+   * runners open and the ones a session opened by hand, each with rename and remove; then your cloud sandboxes. The
+   * pencil of an agent on this computer opens the agent dialog (`onedit`: name and repo folder); the others rename in
+   * place.
    * `fresh` is the agent just added: it grows into the list, and after a minute without listening it says why.
    */
   let {
@@ -42,6 +45,7 @@
     onretry,
     oncopyfix,
     fixLabel,
+    onedit,
   }: {
     owner: RoomAgentSession;
     data: AgentsResult;
@@ -54,6 +58,8 @@
     /** Copy the command that starts this computer's runner (`deco-chat watch`). */
     oncopyfix?: () => void;
     fixLabel?: string;
+    /** The pencil of your agent on this computer: open the agent dialog (AgentAddWizard `edit`) for this agent id. */
+    onedit?: (id: string) => void;
   } = $props();
   /** The room's clock (it ticks every 10 s): the opening stages' time limits read it. */
   const view = untrack(() => owner.state);
@@ -95,6 +101,20 @@
         .map((p) => ({ ...p, taken: true })),
     ];
   });
+  /** Your agents that this computer's runner opens (GET /where says its machine): their pencil opens the dialog with
+   *  the room's repo folder on this computer. */
+  const runner = untrack(() => runnerStateOf(owner));
+  const local = (p: {
+    managed: boolean;
+    taken: boolean;
+    machine: string | null;
+  }) =>
+    !!onedit &&
+    !!$runner.where?.folder &&
+    !!$runner.where.machine &&
+    p.managed &&
+    !p.taken &&
+    p.machine === $runner.where.machine;
   /** Your cloud sandboxes in this room, with their machine's switch and state. */
   const sandboxes = $derived(
     rows.flatMap((row) => {
@@ -488,10 +508,15 @@
               <IconButton
                 variant="ghost"
                 size="icon-sm"
-                label={`${text("agentRename")} @${p.name}`}
+                label={`${text(local(p) ? "agentEdit" : "agentRename")} @${p.name}`}
                 data-agent-rename-button={p.id}
+                data-agent-edit={local(p) ? p.id : undefined}
                 onclick={() => {
                   error = "";
+                  if (local(p)) {
+                    onedit?.(p.id);
+                    return;
+                  }
                   newName = p.name;
                   renaming = p.id;
                 }}><Icon icon="pencil-01" /></IconButton
