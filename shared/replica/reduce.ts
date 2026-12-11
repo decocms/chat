@@ -206,6 +206,8 @@ export function reduceRoom(
       return { ...s, docNotes: event.notes };
     case "briefs":
       return { ...s, briefs: event.briefs };
+    case "approveRules":
+      return { ...s, approveRules: event.rules };
     case "doc": {
       const docs = { ...s.docs };
       if (event.stale) {

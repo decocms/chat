@@ -1,10 +1,16 @@
 import type { Message, Room } from "../../../shared/room";
+import {
+  permissionTarget,
+  type PermissionTarget,
+} from "../../../shared/approveRules";
 /** auto: closed by "Aprovar tudo" (the server approved it, src/agent.ts permission_wait). */
 export type Choices = {
   options: string[];
   multi: boolean;
   closed: boolean;
   auto?: boolean;
+  /** A permission ask's tool and URL hosts (the hook's, src/book.ts agentPost): "Aprovar sempre" makes its rule. */
+  target?: PermissionTarget;
 };
 export function choicesOf(raw: Message["choices"]): Choices | null {
   if (!raw || raw.length > 16384) return null;
@@ -22,11 +28,14 @@ export function choicesOf(raw: Message["choices"]): Choices | null {
       )
     )
       return null;
+    const target =
+      "target" in value ? permissionTarget(value.target) : undefined;
     return {
       options: value.options,
       multi: "multi" in value && value.multi === true,
       closed: "closed" in value && !!value.closed,
       ...("closed" in value && value.closed === "auto" ? { auto: true } : {}),
+      ...(target ? { target } : {}),
     };
   } catch {
     return null;

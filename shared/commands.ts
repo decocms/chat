@@ -54,6 +54,18 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   // "O que precisa de mim aqui" (Gui #3011): asks your own Claude; brief.dismiss drops one of yours.
   z.object({ t: z.literal("brief.ask"), thread: z.string() }),
   z.object({ t: z.literal("brief.dismiss"), id: num }),
+  // "Aprovar sempre" (shared/approveRules.ts): a rule of yours that approves your own agents' permission asks in this
+  // room, or its removal. The room validates it and keeps it to you.
+  z.object({
+    t: z.literal("approveRule.add"),
+    tool: z.string(),
+    host: z.optional(z.nullable(z.string())),
+  }),
+  z.object({
+    t: z.literal("approveRule.del"),
+    tool: z.string(),
+    host: z.optional(z.nullable(z.string())),
+  }),
   /** The tab now shows this thread: it is read (the sidebar's bold names). */
   z.object({ t: z.literal("thread.open"), thread: z.string() }),
   // The typing indicator: you type in this thread (sent again every few seconds while you type), or you stopped.

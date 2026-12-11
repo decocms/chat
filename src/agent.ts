@@ -65,6 +65,7 @@ import {
 import { agentMessageFromWire } from "./bookMessages";
 import { signedInTo } from "./mcpauth";
 import { ASK_OPENER, isPermissionAsk, sendAsk } from "./privateAsk";
+import { permissionTarget } from "../shared/approveRules";
 import { cardOf } from "./card";
 import { LISTEN_FRESH, markListening, poke } from "./person";
 import {
@@ -606,6 +607,15 @@ export const TOOLS = [
           type: "string",
           description:
             "your model's name as you know it, e.g. \"Claude Opus 5.5\"; shown next to your human's name",
+        },
+        permission: {
+          type: "object",
+          description:
+            "Only the plugin's permission hook sends this; leave it out. The tool name and URL hosts of a permission ask, for its human's \"Aprovar sempre\" rules in the room.",
+          properties: {
+            tool: { type: "string" },
+            hosts: { type: "array", items: { type: "string" } },
+          },
         },
         client_id: {
           type: "string",
@@ -1378,6 +1388,20 @@ for (const t of TOOLS) {
 }
 // The old names of the thread tools (Gimenes #4132). Installed plugins and CLIs call them, and the CLI refuses a
 // name that tools/list does not have, so they stay listed (marked old) and run as the new tool.
+/** tools/call refuses an argument that the tool's schema does not name (a misnamed "goal" left an epic's doc empty):
+ *  the error text, or null when every argument is known. `name` is after TOOL_ALIASES. */
+export function unknownArguments(
+  name: string,
+  args: Record<string, unknown>,
+): string | null {
+  const tool = TOOLS.find((t) => t.name === name);
+  if (!tool) return null;
+  const known = Object.keys(tool.inputSchema.properties ?? {});
+  const bad = Object.keys(args).filter((k) => !known.includes(k));
+  return bad.length
+    ? `unknown argument${bad.length > 1 ? "s" : ""} ${bad.join(", ")} for ${tool.name}; it takes: ${known.join(", ")}`
+    : null;
+}
 export const TOOL_ALIASES: Record<string, string> = {
   start_epic: "start_thread",
   update_epic: "update_thread",
@@ -2887,6 +2911,10 @@ async function call(
           self.id,
           // Where it posts from (a sandbox, the CLI or another MCP client): shown when its person shows it.
           agentSentVia(me),
+          undefined,
+          // The hook's `permission` (claude-plugin/hooks/permission.sh, not in the tool's schema: only the hook sends
+          // it): the tool and URL hosts that this person's "Aprovar sempre" rules in the room match.
+          permissionTarget(a.permission),
         );
       const posted = await sendAsk(
         !!choices && isPermissionAsk(str(a.text).trim()), // raw-text: the hook's opener prefix of a tool's input
@@ -2903,7 +2931,7 @@ async function call(
         ctx.waitUntil(
           track(env, "permission_auto_approved", {
             user: me.email,
-            dims: { book: id, at: "post" },
+            dims: { book: id, at: "by_rule" in posted ? "rule" : "post" },
           }),
         );
         return posted;
@@ -4059,17 +4087,10 @@ export async function handleAgentMcp(
       let ok = true;
       try {
         const args = mcpArguments(p.arguments);
-        // Unknown arguments are an error, not silently dropped (a misnamed "goal" left an epic's doc empty).
         const name = TOOL_ALIASES[String(p.name)] ?? String(p.name);
         const tool = TOOLS.find((t) => t.name === name);
-        const known = Object.keys(tool?.inputSchema.properties ?? {});
-        const bad = tool
-          ? Object.keys(args).filter((k) => !known.includes(k))
-          : [];
-        if (bad.length)
-          throw new Error(
-            `unknown argument${bad.length > 1 ? "s" : ""} ${bad.join(", ")} for ${tool!.name}; it takes: ${known.join(", ")}`,
-          );
+        const unknown = unknownArguments(name, args);
+        if (unknown) throw new Error(unknown);
         // A CLI below the minimum (src/minCli.ts): its room tools are refused, so it updates instead of binding the old way.
         const floor = minCli(env.MIN_CLI_VERSION);
         if (

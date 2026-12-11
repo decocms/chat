@@ -389,6 +389,13 @@ const EN: Readonly<Record<string, string>> = {
   "Aprovado por {who}": "Approved by {who}",
   "Negado por {who}": "Denied by {who}",
   Aprovar: "Approve",
+  // "Aprovar sempre para <host>", an option of your Claude's permission (composer/ComposerAsk.svelte,
+  // chat-interactive/PermissionAsk.svelte), and the rule list (agents/AgentsPane.svelte): shared/approveRules.ts.
+  "Aprovar sempre para {target}": "Always approve for {target}",
+  "{tool} em {host}": "{tool} on {host}",
+  "{tool}, qualquer entrada": "{tool}, any input",
+  "Não deu pra criar a regra. Tente de novo.":
+    "Could not make the rule. Try again.",
   Devolver: "Send back",
   // The request in the composer (ComposerAsk) and its line in the thread (AskLine).
   "Seu Claude quer seguir com este plano":

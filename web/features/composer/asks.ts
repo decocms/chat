@@ -1,5 +1,9 @@
 import type { Message, Room } from "../../../shared/room";
 import { messageById } from "../chat/privacy";
+import { proposedRule } from "../../../shared/approveRules";
+
+/** A rule's key: its tool and, optionally, its host. */
+export type ApproveRuleKey = { tool: string; host?: string };
 import {
   answerOf,
   canAnswer,
@@ -106,6 +110,33 @@ export function askView(message: Message): {
 /** The options of the request: the question's, and "Outra coisa…" last (the composer adds it). */
 export const askChoices = (message: Message): Choices =>
   choicesOf(message.choices) ?? { options: [], multi: false, closed: false };
+
+/** The rule that "Aprovar sempre" makes for a permission of your Claude (shared/approveRules.ts): its tool, and the
+ *  host of its URLs. Null for a plan or a question, an ask from an older hook (no target), Bash, or URLs on two hosts. */
+export function askRule(message: Message): ApproveRuleKey | null {
+  if (askView(message).kind !== "permission") return null;
+  const target = askChoices(message).target;
+  return target ? proposedRule(target) : null;
+}
+
+/** The option that makes the rule, right after Aprovar in a permission's options: "Aprovar sempre para
+ *  studio.decocms.com", or the tool's name when the rule has no host. */
+export function alwaysLabel(
+  rule: ApproveRuleKey,
+  t: (key: string, vars?: Record<string, string>) => string,
+) {
+  return t("Aprovar sempre para {target}", { target: rule.host ?? rule.tool });
+}
+
+/** What a rule approves, in words: "navigate em studio.decocms.com" (the rule list in Equipe). */
+export function ruleText(
+  rule: ApproveRuleKey,
+  t: (key: string, vars?: Record<string, string>) => string,
+) {
+  return rule.host
+    ? t("{tool} em {host}", { tool: rule.tool, host: rule.host })
+    : t("{tool}, qualquer entrada", { tool: rule.tool });
+}
 
 /** The text that answers the question: one option, the picked options of a multi-select (" · ", as ChoicesView),
  *  or what the person typed. */

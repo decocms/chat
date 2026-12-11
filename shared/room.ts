@@ -1,6 +1,7 @@
 // JSON DTOs shared by the Cloudflare Worker and browser: runtime schemas first, every type derived from them.
 // Browser-safe: zod/mini only, no backend imports. The events built from these live in events.ts.
 import * as z from "zod/mini";
+import { ApproveRuleSchema } from "./approveRules";
 
 const str = z.string();
 const num = z.number();
@@ -329,6 +330,8 @@ export const RoomSnapshotSchema = z.object({
   pins: opt(z.array(PinSchema)),
   polls: opt(z.record(str, PollSchema)),
   briefs: opt(z.array(BriefSchema)),
+  /** Your "Aprovar sempre" rules in this room (shared/approveRules.ts): only you get them. */
+  approveRules: opt(z.array(ApproveRuleSchema)),
   /** The threads with a message you have not seen there (Book.unreadThreads): the sidebar shows their names bolder. */
   unread: opt(strings),
   /** The open threads that are for you from all their messages (Book.forYouThreads), with why: you wrote there, you

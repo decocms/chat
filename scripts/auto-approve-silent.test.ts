@@ -191,3 +191,96 @@ test("auto-approved ask still keeps the doing ack alive", async () => {
   const row = f.book.sql.exec(`SELECT ts FROM acks WHERE msg_id = 1`).toArray()[0] as { ts: number };
   expect(row.ts).toBeGreaterThan(before);
 });
+
+// "Aprovar sempre" (shared/approveRules.ts): a rule of this person in this room approves the asks of their own agents
+// that the hook posts with a matching `permission`, the same silent way as "Aprovar tudo".
+const NAVIGATE = "mcp__claude-in-chrome__navigate";
+const askWith = (f: ReturnType<typeof fixture>, permission: { tool: string; hosts: string[] }, by = email) =>
+  f.book.agentPost(room, by, `⏸ Seu Claude pede permissão: **${permission.tool}**\n\`url: x\``, "main", [], "Claude", false, false, undefined, { options: ["Aprovar", "Negar"], multi: false }, undefined, "agent-1", undefined, undefined, undefined, false, false, undefined, undefined, undefined, permission);
+const rulesOf = (f: ReturnType<typeof fixture>, who = email) => f.book.approveRulesFor(who);
+
+test("a matching rule approves the ask silently, and counts it", async () => {
+  const f = fixture();
+  expect(f.book.approveRuleSet(email, { tool: NAVIGATE, host: "Studio.Example.com" }, true)).toBeUndefined();
+  const posted = await askWith(f, { tool: NAVIGATE, hosts: ["studio.example.com"] });
+  await f.settle();
+  expect(posted).toEqual({ ok: true, id: AUTO_APPROVED_ID, auto_approved: true, by_rule: true });
+  expect(f.stored()).toEqual([]);
+  expect(f.notified).toEqual([]);
+  expect(f.waits()).toEqual([]);
+  expect(rulesOf(f)).toEqual([{ tool: NAVIGATE, host: "studio.example.com", hits: 1, last_at: expect.any(Number) }]);
+});
+
+test("an ask the rules do not match goes out as usual, with its target for Aprovar sempre", async () => {
+  const f = fixture();
+  f.book.approveRuleSet(email, { tool: NAVIGATE, host: "studio.example.com" }, true);
+  for (const permission of [
+    { tool: NAVIGATE, hosts: ["other.example.com"] },
+    { tool: NAVIGATE, hosts: [] },
+    { tool: "mcp__claude-in-chrome__computer", hosts: ["studio.example.com"] },
+  ]) {
+    const posted = await askWith(f, permission);
+    expect(posted).not.toHaveProperty("auto_approved");
+  }
+  await f.settle();
+  expect(f.notified.length).toBeGreaterThan(0);
+  const [first] = f.pushes();
+  expect(JSON.parse(first.choices!)).toEqual({
+    options: ["Aprovar", "Negar"],
+    multi: false,
+    target: { tool: NAVIGATE, hosts: ["other.example.com"] },
+  });
+  expect(rulesOf(f)[0]!.hits).toBe(0);
+});
+
+test("a rule of another member never approves someone else's agent", async () => {
+  const f = fixture();
+  f.book.approveRuleSet("other@example.test", { tool: NAVIGATE }, true);
+  const posted = await askWith(f, { tool: NAVIGATE, hosts: [] });
+  expect(posted).not.toHaveProperty("auto_approved");
+  // And each person sees only their own rules.
+  expect(rulesOf(f)).toEqual([]);
+  expect(rulesOf(f, "other@example.test")).toEqual([{ tool: NAVIGATE, hits: 0, last_at: null }]);
+});
+
+test("an ask from an older hook (no permission) is never approved by a rule", async () => {
+  const f = fixture();
+  f.book.approveRuleSet(email, { tool: "Read" }, true);
+  const posted = await ask(f, "⏸ Seu Claude pede permissão: **Read**\n`a.txt`", false);
+  expect(posted).not.toHaveProperty("auto_approved");
+});
+
+test("invalid rules are refused; a rule is removed; the list is capped", async () => {
+  const f = fixture();
+  for (const tool of ["*", "Bash", "mcp__*", "Web*"])
+    expect(f.book.approveRuleSet(email, { tool }, true)).toBeDefined();
+  expect(f.book.approveRuleSet(email, { tool: "WebFetch", host: "*.com" }, true)).toBeDefined();
+  expect(rulesOf(f)).toEqual([]);
+  // Bash with a rule of every shape stays asked.
+  expect(await askWith(f, { tool: "Bash", hosts: [] })).not.toHaveProperty("auto_approved");
+  f.book.approveRuleSet(email, { tool: "WebFetch" }, true);
+  f.book.approveRuleSet(email, { tool: "WebFetch" }, true);
+  expect(rulesOf(f)).toHaveLength(1);
+  f.book.approveRuleSet(email, { tool: "WebFetch" }, false);
+  expect(rulesOf(f)).toEqual([]);
+  for (let i = 0; i < 50; i++) f.book.approveRuleSet(email, { tool: `mcp__s${i}__*` }, true);
+  expect(f.book.approveRuleSet(email, { tool: "WebFetch" }, true)).toBeDefined();
+  expect(rulesOf(f)).toHaveLength(50);
+});
+
+// tools/call refuses an argument that the tool's schema does not name (src/agent.ts unknownArguments, the check that
+// tools/call runs before the tool). The hook posts through `deco-chat call post` (the same path) with `permission`:
+// refused, the ask fell back to its tool-name-only form and no rule ever matched (Studio screens run, PR 1130).
+test("tools/call takes the hook's post with permission, and still refuses a misnamed argument", async () => {
+  const { unknownArguments, TOOLS } = await import("../src/agent");
+  const hookPost = {
+    room_id: room,
+    text: PERMISSION,
+    choices: ["Aprovar", "Negar"],
+    permission: { tool: NAVIGATE, hosts: ["studio.example.com"] },
+  };
+  expect(unknownArguments("post", hookPost)).toBeNull();
+  expect(unknownArguments("post", { ...hookPost, permision: {} })).toStartWith("unknown argument permision for post");
+  const schema = TOOLS.find((t) => t.name === "post")!.inputSchema.properties as Record<string, { description?: string }>;
+  expect(schema.permission?.description).toContain("Only the plugin's permission hook");
+});

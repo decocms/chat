@@ -24,6 +24,7 @@ import {
   CallConsentSchema,
   TaskSchema,
 } from "./room";
+import { ApproveRuleSchema } from "./approveRules";
 
 const str = z.string();
 const num = z.number();
@@ -93,6 +94,8 @@ export const RoomEventSchemas = {
     pending: z.boolean(),
   }),
   briefs: event("briefs", { briefs: z.array(BriefSchema) }),
+  // Your "Aprovar sempre" rules in this room (shared/approveRules.ts), whole, after a change or an ask they approved.
+  approveRules: event("approveRules", { rules: z.array(ApproveRuleSchema) }),
   docVersion: event("docVersion", {
     id: num,
     epic: str,

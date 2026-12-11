@@ -251,6 +251,16 @@ The microphone goes through RNNoise (`web/features/call/denoise.ts`) before it g
 
 The camera dialog (`CameraDialog`) shows the picture before it goes to the call. The person can put the background out of focus (`web/features/call/blur.ts`). A model finds the person in each frame, in the browser: no picture goes to a server for this. The runtime (`@mediapipe/tasks-vision`, 15 MB) and the model (`selfie_multiclass_256x256`, 16 MB) load only when the person turns the blur on. Only the background is blurred, at a quarter of the size, with the person cut out, so the colors of the person do not make a halo around them. The mask of each frame is mixed with the mask of the frame before, so the edge does not shake.
 
+## Permission rules ("Aprovar sempre")
+
+A person can tell a room to approve some permission asks of their own agents (`shared/approveRules.ts`, Viktor, Dec 2026).
+
+- A rule is a tool (an exact name, or an MCP prefix such as `mcp__claude-in-chrome__*`) and, optionally, a host (`studio.example.com`, or `*.example.com` for its subdomains). No rule names Bash, a bare `*` or a prefix shorter than `mcp__<server>__`.
+- Storage: the `Book` table `approve_rules` (`email`, `tool`, `host`, `hits`, `last_at`, `ts`). The rules of a person are only theirs: the room state (`approveRules`) and the event `approveRules` go only to that person. The commands are `approveRule.add` and `approveRule.del`. The `Book` checks each rule.
+- Where they apply: `claude-plugin/hooks/permission.sh` posts the ask with `permission: { tool, hosts }`, the tool's name and the hostnames of every URL in its input (`permission-target.cjs`; never the input). `Book.agentPost` approves the ask when a rule of the poster's email matches, the same silent way as "Aprovar tudo": no message, `auto_approved: true` and `by_rule: true` in the answer, and the hook allows at once. An ask is posted only by its owner's agents, so a rule of another member never approves it. A host rule matches only when the input has a URL and every host matches.
+- An ask that no rule matches keeps its `permission` as `target` in its `choices`, so the app can offer that rule as one more option after Aprovar: "Aprovar sempre para <host>" (the tool's name when the rule has no host). The option makes the rule, then answers "Aprovar". The hook's options do not change.
+- `permission` is in the `post` tool's schema (marked hook-only), because `tools/call` refuses an argument that the schema does not name (`unknownArguments`). An older hook sends no `permission`, so no rule applies. A server before 1.10.126 refuses the argument: the hook posts the same ask again without it.
+
 ## Incoming webhooks
 
 A thread can have webhooks (`src/hooks.ts`), and so can the room's main thread (`main`): its lines go into main as normal main lines, and they start no thread. `POST /hooks/<id>/<token>` (or `POST /hooks/<id>` with `Authorization: Bearer <token>`) writes one line into the thread. There is no session: the token is the key. A webhook never reads a room.

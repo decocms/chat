@@ -6118,3 +6118,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A deleted room keeps its row and its Book storage; restoring it is a D1 update of `deleted_at` and a re-insert of `deleted_members`, plus clearing the Book's `deleted` meta key.
 - Undo: Revert the commit. Rooms deleted before the revert stay without members until someone restores them by hand.
 - Status: open
+
+### 2026-12-10 · feat/permission-auto-approve-rules · How "Aprovar sempre" rules match and show
+
+- Agent: Claude Opus 5.5
+- Context: Viktor asked for room rules that approve a permission ask by tool name and by the URL host in its input. The storage, the ownership, the rule shape and where the rules apply were given. Some details were not.
+- Decision:
+  - The hook sends only the tool name and the hostnames (`permission: { tool, hosts }`, `claude-plugin/hooks/permission-target.cjs`), never the input. Each string of the input that is a whole URL counts, at any depth, and a `url`-like field without a scheme counts as https. A host rule matches only when every host is a match, so a second URL on another host is asked. A URL with no host counts as a host that no rule names. An input too large to read whole sends no `permission`.
+  - `*.example.com` matches the subdomains at any depth, not `example.com`.
+  - A rule-approved ask is silent, like "Aprovar tudo" (no message). Its only trace is the event `permission_auto_approved` (`at: "rule"`) and a count on the rule in the list ("aprovou 3 · 2 min").
+  - The list is in Equipe › your agents (`AgentsPane`), under the queue.
+  - Viktor asked for the rule to be one more option in the request's list, not a separate button with a tooltip: "Aprovar sempre para <host>" ("Always approve for <host>"), right after Aprovar, in the composer's request and on the permission card (`PermissionAsk`). With no host, it names the tool. The option is drawn by the app; the hook's `choices` stay "Aprovar" and "Negar", and the answer that the option sends is "Aprovar". The user center card (`AskRow`) does not offer it: its waits carry no `target`.
+  - Besides Bash, no rule names `ExitPlanMode` or `AskUserQuestion`: a plan and a question are not permissions of a tool.
+  - No MCP tool for the rules: an agent that can add a rule can approve its own asks.
+  - At most 50 rules per person and room.
+- Other options: Send the input to the server and parse it there (more data leaves the computer); match one URL field only (a decoy field passes); show a closed line per approved ask (Dex: closed records filled the chat).
+- Risk: low. The rules apply only to the asks of the person's own agents, an older hook sends no `permission` (no rule applies), and a server before 1.10.126 refuses the argument, so the hook posts the same ask again without it.
+- Undo: Revert the rules code, the hook change and their tests.
+- Status: open

@@ -7,6 +7,7 @@
   import { createInteractiveSession, idleState } from "./session";
   import Button from "../../lib/studio/Button.svelte";
   import { PILL, quietPill } from "./pill";
+  import { alwaysLabel, askRule } from "../composer/asks";
   let {
     choices,
     message,
@@ -34,6 +35,10 @@
   const answer = $derived(answerOf(room, message));
   const approved = $derived(!!answer && /^\s*aprov/i.test(answer.text));
   const actionable = $derived(canAnswer(room, message) && !choices.closed);
+  /** "Aprovar sempre para <host>", an option after Aprovar: the rule that it makes (the tool and the host of its URLs),
+   *  or none. */
+  const rule = $derived(askRule(message));
+  let ruleFailed = $state(false);
   $effect(() => {
     const snapshot = room;
     untrack(() => session.sync(snapshot));
@@ -52,6 +57,32 @@
       return;
     // One click, no confirmation (Gimenes #7427, #7430): Aprovar and Negar answer at once.
     void session.reply(value, actions.request);
+  }
+  /** "Aprovar sempre": the room keeps the rule (yours, for your agents in this room), then Aprovar answers this ask. */
+  async function always(event: MouseEvent) {
+    const made = rule;
+    if (
+      !active ||
+      !actionable ||
+      !made ||
+      !(event.currentTarget instanceof HTMLElement) ||
+      !event.currentTarget.isConnected
+    )
+      return;
+    ruleFailed = false;
+    const result = await actions
+      .request({
+        t: "approveRule.add",
+        tool: made.tool,
+        host: made.host ?? null,
+      })
+      .catch(() => ({ ok: false as const }));
+    if (!active) return;
+    if (!result.ok) {
+      ruleFailed = true;
+      return;
+    }
+    void session.reply("Aprovar", actions.request);
   }
 </script>
 
@@ -76,7 +107,16 @@
         class={PILL}
         disabled={status.phase === "pending" || status.phase === "unconfirmed"}
         onclick={(event) => select("Aprovar", event)}>{vb.t("Aprovar")}</Button
-      ><Button
+      >{#if rule}<Button
+          data-permission-always
+          variant="outline"
+          size="sm"
+          class={PILL}
+          disabled={status.phase === "pending" ||
+            status.phase === "unconfirmed"}
+          onclick={(event: MouseEvent) => void always(event)}
+          >{alwaysLabel(rule, vb.t)}</Button
+        >{/if}<Button
         data-permission-value="Negar"
         variant="outline"
         size="sm"
@@ -93,6 +133,9 @@
     <small class="text-muted-foreground"
       >{vb.t("esperando {who}", { who: vb.name(message.author) })}</small
     >{/if}
+  {#if ruleFailed}<p role="alert" class="m-0 text-xs text-destructive">
+      {vb.t("Não deu pra criar a regra. Tente de novo.")}
+    </p>{/if}
   {#if status.phase !== "idle"}<p
       role={status.phase === "error" ? "alert" : "status"}
       class="m-0 text-xs text-muted-foreground"

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--mention-search] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--mention-search] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2798,6 +2798,7 @@ try {
   if (flag("permission-card")) await permissionCardScreens(browser, shots);
   if (flag("composer-ask")) await composerAskScreens(browser, shots);
   if (flag("approval-run")) await approvalRunScreens(browser, shots);
+  if (flag("auto-approve")) await autoApproveScreens(browser, shots);
   if (flag("receipts")) await receiptsScreens(browser, shots);
   if (flag("typing")) await typingScreens(browser, shots);
   if (flag("agentchip")) await agentChipScreens(browser, shots);
@@ -8186,6 +8187,151 @@ async function approvalRunScreens(
       { name: "vb_lang", value: locale === "en-US" ? "en" : "pt", url: base },
     ]);
     await flow(await context.newPage(), width);
+    await context.close();
+  }
+}
+
+/**
+ * "Aprovar sempre" (--auto-approve, shared/approveRules.ts): a test agent asks, as permission.sh does, for
+ * claude-in-chrome's navigate to a URL on studio.decocms.com. At 1440 px (Portuguese) and 390 px (English) it saves the
+ * request in the composer, whose options are Aprovar, "Aprovar sempre para studio.decocms.com" ("Always approve for
+ * studio.decocms.com"), Negar and "Outra coisa…". It picks that second option (permission_wait must read "Aprovar"),
+ * then asks again with the same tool and host: the room approves it at once (`auto_approved`, no request in the
+ * composer). Then it opens Equipe › your agents and saves the rule list with the rule and its count ("aprovou 1"). The
+ * run fails if a step does not show, if the option is not the second one or does not name the host, if the second ask
+ * is not approved by the rule, or if the rule list does not count it.
+ */
+async function autoApproveScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const NAVIGATE = "mcp__claude-in-chrome__navigate";
+  const HOST = "studio.decocms.com";
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(out, `${file}.png`) });
+    shots.push(`${file}.png`);
+  };
+  // What permission.sh posts for navigate (with `permission`: the tool and the hosts of its URLs).
+  const ask = async (room_id: string, path: string) => {
+    const posted = (await tool("post", {
+      room_id,
+      text: `⏸ Seu Claude pede permissão: **${NAVIGATE}**\n\`url: https://${HOST}${path} · tabId: 1\`\n\nSó vale a resposta da sua conta logada aqui.`,
+      choices: ["Aprovar", "Negar"],
+      permission: { tool: NAVIGATE, hosts: [HOST] },
+    })) as {
+      ok?: boolean;
+      id?: number;
+      error?: string;
+      auto_approved?: boolean;
+      by_rule?: boolean;
+    };
+    // A refused post (an unknown argument, a secret) has no id: stop here, not on a locator for "undefined".
+    if (typeof posted.id !== "number")
+      throw new Error(
+        `auto-approve: the post was refused (${JSON.stringify(posted)})`,
+      );
+    return posted as typeof posted & { id: number };
+  };
+  const flow = async (page: Page, width: number, en: boolean) => {
+    const { room_id } = (await tool("create_room", {
+      title: "Medição PSI",
+    })) as { room_id: string };
+    await tool.switchOn(room_id);
+    await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    const first = await ask(room_id, "/org/projects");
+    await page
+      .locator(`[data-composer-ask] [data-ask="${first.id}"]`)
+      .waitFor();
+    // One more option in the list, right after Aprovar, named by the host.
+    const always = page.locator(
+      '[data-composer-ask] [data-ask-option="1"][data-ask-always]',
+    );
+    await always.waitFor();
+    const label = await always.innerText();
+    if (
+      !label.includes(
+        en ? `Always approve for ${HOST}` : `Aprovar sempre para ${HOST}`,
+      )
+    )
+      throw new Error(
+        `auto-approve: the option reads ${JSON.stringify(label)}`,
+      );
+    await shot(page, `auto-approve-option-${width}`);
+    await always.click();
+    const answer = await tool("permission_wait", {
+      room_id,
+      message_id: first.id,
+      timeout_seconds: 8,
+    });
+    if (answer.text !== "Aprovar")
+      throw new Error(
+        `auto-approve: ${first.id} got ${JSON.stringify(answer)}`,
+      );
+    const second = await ask(room_id, "/org/settings");
+    if (!second.auto_approved || !second.by_rule)
+      throw new Error(
+        `auto-approve: the second ask was not approved by the rule (${JSON.stringify(second)})`,
+      );
+    await page.waitForTimeout(800);
+    if (await page.locator("[data-composer-ask] [data-ask]").count())
+      throw new Error("auto-approve: a request is still in the composer");
+    await page
+      .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
+      .click();
+    await page.locator("[data-team-mine] [data-team-more]").click();
+    const rule = page.locator(
+      `[data-approve-rules] [data-approve-rule="${NAVIGATE} ${HOST}"]`,
+    );
+    await rule.waitFor();
+    if (!(await rule.innerText()).includes(en ? "approved 1" : "aprovou 1"))
+      throw new Error("auto-approve: the rule list does not count the ask");
+    // The list is low in the Equipe pane's own scroll box: let the pane settle (its sections load and can reset the
+    // scroll), then scroll the box so the section is in view, check that the rule is on screen, and save at once.
+    await page.locator("[data-agents] [data-cloud-settings]").waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(600);
+    const viewport = page.viewportSize()!;
+    let visible = false;
+    for (let attempt = 0; attempt < 5 && !visible; attempt++) {
+      await page
+        .locator("[data-approve-rules]")
+        .evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(300);
+      const box = await rule.boundingBox();
+      visible =
+        !!box &&
+        box.y >= 0 &&
+        box.x >= 0 &&
+        box.y + box.height <= viewport.height &&
+        box.x + box.width <= viewport.width;
+    }
+    if (!visible)
+      throw new Error(
+        `auto-approve: the rule is not on screen at ${width} px (${JSON.stringify(await rule.boundingBox())})`,
+      );
+    const file = `auto-approve-rules-${width}`;
+    await page.screenshot({ path: join(out, `${file}.png`) });
+    shots.push(`${file}.png`);
+  };
+  for (const [width, height, locale] of [
+    [1440, 900, "pt-BR"],
+    [390, 844, "en-US"],
+  ] as const) {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      locale,
+      ...(width < 600 ? { isMobile: true, hasTouch: true } : {}),
+    });
+    await context.addCookies([
+      { name: "dev_as", value: email, url: base },
+      { name: "vb_lang", value: locale === "en-US" ? "en" : "pt", url: base },
+    ]);
+    await flow(await context.newPage(), width, locale === "en-US");
     await context.close();
   }
 }

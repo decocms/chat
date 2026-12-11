@@ -17,6 +17,14 @@ const pt = {
     'O navegador bloqueou o acesso a este computador: clique no cadeado ao lado do endereço, libere "Rede local" (ou "Apps neste dispositivo") e recarregue.',
   newFolder: "pasta nova",
   queue: "Fila do seu agent",
+  rulesTitle: "Aprovar sempre",
+  rulesHelp:
+    "Pedidos de permissão dos seus agents que a sala aprova sozinha. As regras são suas e valem só nesta sala.",
+  rulesEmpty:
+    "Nenhuma regra. Use “Aprovar sempre” num pedido de permissão do seu agent.",
+  ruleRemove: "Remover regra",
+  ruleHits: "aprovou {n}",
+  ruleUnused: "ainda não usada",
   queueEmpty:
     "Nada na fila: tudo que você pediu nesta sala nas últimas 48h foi feito ou respondido.",
   blocked: "espera você no terminal",
@@ -236,6 +244,14 @@ const en: Record<RoomAgentCopyKey, string> = {
     'The browser blocked access to this computer: click the lock next to the address, allow "Local network" (or "Apps on this device") and reload.',
   newFolder: "new folder",
   queue: "Your agent's queue",
+  rulesTitle: "Always approve",
+  rulesHelp:
+    "Permission requests of your agents that the room approves on its own. The rules are yours and apply only in this room.",
+  rulesEmpty:
+    "No rules. Use “Always approve” on a permission request from your agent.",
+  ruleRemove: "Remove rule",
+  ruleHits: "approved {n}",
+  ruleUnused: "not used yet",
   queueEmpty:
     "Nothing queued: everything you asked for in this room in the past 48 hours was completed or answered.",
   blocked: "waiting for you in the terminal",
