@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { client } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
+import { AVATAR_MAX } from "../../../shared/avatar";
 import { Hook, HooksResult, type PatchHookBody } from "../../../shared/schemas";
 import {
   HOOK_MENTIONS_MAX,
@@ -13,7 +14,7 @@ export { HOOK_MENTIONS_MAX, HOOK_NOTIFY };
 
 /** The picture a hook may carry (PUT .../avatar): the server's limits, checked here to say it kindly. */
 export const AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
-export const AVATAR_MAX = 256_000;
+export { AVATAR_MAX };
 /** null when the file is fine, else which limit it breaks. */
 export const avatarProblem = (file: {
   type: string;

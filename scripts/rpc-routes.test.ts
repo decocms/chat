@@ -2421,7 +2421,7 @@ test("binary handlers stop chunked and falsely small-length uploads at their act
       {
         path: "/api/me/avatar",
         type: "image/png",
-        maximum: 1_000_000,
+        maximum: 256_000,
         status: 413,
       },
       {

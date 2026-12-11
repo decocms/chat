@@ -335,12 +335,6 @@
     return said.length > 0 && said.every((word) => inTitle.has(word));
   });
   const author = (message: ChatMessage) => messageAuthor(message, vb);
-  /** An agent's message opens the agent's own card (older messages, with no @name, their person's). */
-  const agentCard = $derived(
-    m.kind === "agent" && m.agent_name
-      ? { name: m.agent_name, kind: agentVia(m) }
-      : undefined,
-  );
   /** An agent's own picture, when the room's roster says it has one. */
   const agentPicture = (message: ChatMessage) => {
     const v = message.agent_id
@@ -350,6 +344,12 @@
       ? agentAvatarUrl(room.id, message.agent_id, v)
       : undefined;
   };
+  /** An agent's message opens the agent's own card (older messages, with no @name, their person's). */
+  const agentCard = $derived(
+    m.kind === "agent" && m.agent_name
+      ? { name: m.agent_name, kind: agentVia(m), picture: agentPicture(m) }
+      : undefined,
+  );
   // A person's message: their `@claude` is their own agent, a chip that names it as messageAuthor does.
   const speaker = $derived(mentionAuthor(m, vb));
   const day = (ts: number) =>

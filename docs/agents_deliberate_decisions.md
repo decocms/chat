@@ -6060,7 +6060,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 
 - Agent: Claude Sonnet 5.5
 - Context: The person's picture, the webhook's, the channel bot's and the agent's (new) had each their own URL builder, check and cache rules. The chat quote and the search drew a bot as a generated face or the default tile, and the bot picture had no validator, so each draw sent the full bytes.
-- Decision: One file for the check, the write and the answer (`src/avatarStore.ts`) and one for the URLs (`shared/avatar.ts`). The person's size limit stays 1 MB (it was already live); every other picture stays 256 KB. The person's upload now also checks the first bytes. An agent's picture is a column of its seat (`room_agents.avatar`), not of `agents`, because the room's roster already carries the seat's name and kind.
+- Decision: One file for the check, the write and the answer (`src/avatarStore.ts`) and one for the URLs (`shared/avatar.ts`). Every picture is capped at 256 KB (the person's was 1 MB at first; the web already sends a 256 px JPEG, and a larger file of a bot or agent is shrunk by the web before the upload). The person's upload now also checks the first bytes. An agent's picture is a column of its seat (`room_agents.avatar`), not of `agents`, because the room's roster already carries the seat's name and kind.
 - Other options: One 256 KB limit for all (would refuse pictures that people have today); a picture for each agent in every room (agents live in one room).
 - Risk: low. The new column is nullable and added by `ALTER`. A bot picture request now revalidates with an ETag.
 - Undo: Revert the PR; drop nothing (the column can stay).
