@@ -280,6 +280,92 @@ test("a channel bot with a live seat is in the @ list by its own @name, and a pi
     ),
   ).toBe(true);
 });
+test("the @ list finds a partial anywhere in a handle, name or email, accents and case ignored, best match first", () => {
+  // A handle whose name gives only the first name: a piece of the surname finds them only in the handle.
+  const r: Room = {
+    ...room(),
+    members: [
+      "me@test",
+      "m.silva@test",
+      "ana.lucia@test",
+      "joao@test",
+      "lucas@test",
+    ],
+    names: {
+      "m.silva@test": "Marlúcio",
+      "ana.lucia@test": "Ana Lúcia",
+      "joao@test": "João Teste",
+      "lucas@test": "Lucas",
+    },
+    handles: {
+      "m.silva@test": "marlucio",
+      "ana.lucia@test": "analucia",
+      "joao@test": "joaoteste",
+      "lucas@test": "lucasferreira",
+    },
+  };
+  const handles = (
+    typed: string,
+    agents: Parameters<typeof mentionPicks>[4] = [],
+  ) =>
+    mentionPicks(typed, typed.length, r, {}, agents)?.items.map(
+      (item) => item.handle,
+    );
+  expect(handles("@ferr")).toEqual(["lucasferreira"]);
+  expect(handles("@FERR")).toEqual(["lucasferreira"]);
+  // Handle prefix, then a name's start, then a word's start, then anywhere; each tier keeps the members' order.
+  expect(handles("@luc")).toEqual(["lucasferreira", "analucia", "marlucio"]);
+  expect(handles("@lúc")).toEqual(["lucasferreira", "analucia", "marlucio"]);
+  expect(handles("@lucasferreira")?.[0]).toBe("lucasferreira");
+  expect(handles("@joao")).toEqual(["joaoteste"]);
+  expect(handles("@joão")).toEqual(["joaoteste"]);
+  expect(handles("@teste")).toEqual(["joaoteste"]);
+  // The email before the @ counts, its domain does not.
+  expect(handles("@silva")).toEqual(["marlucio"]);
+  expect(handles("@test")).toEqual(["joaoteste"]);
+  // Another person's agent by its full form, typed with or without the dash, or by the agent's name alone.
+  const roster = [{ email: "lucas@test", name: "claude", agent_id: "a_lucas" }];
+  for (const typed of [
+    "@lucasferreiraclaude",
+    "@lucasferreira-cl",
+    "@claude",
+    "@clau",
+    "@reiracla",
+  ])
+    expect(handles(typed, roster)).toContain("lucasferreira-claude");
+  expect(handles("@claude", roster)?.[0]).toBe("lucasferreira-claude");
+  for (const typed of ["@xqzv", "@zzlucas", "@ferreirax"])
+    expect(handles(typed, roster)).toEqual([]);
+  // Your own agents stay above other people's agents, even when theirs match better.
+  const both = [
+    { email: "lucas@test", name: "claude", agent_id: "a_lucas" },
+    { email: r.me, name: "claude", agent_id: "a_me" },
+  ];
+  for (const typed of ["@claude", "@claud", "@CLAU"])
+    expect(
+      mentionPicks(typed, typed.length, r, {}, both)
+        ?.items.filter((item) => item.agent)
+        .map((item) => item.handle),
+    ).toEqual(["me-claude", "lucasferreira-claude"]);
+  expect(handles("@lucasferreira-claude", both)).toEqual([
+    "lucasferreira-claude",
+  ]);
+  const mixed = [
+    { email: "lucas@test", name: "claude", agent_id: "a_lucas" },
+    { email: r.me, name: "my-claude", agent_id: "a_me" },
+  ];
+  expect(
+    handles("@claude", mixed)?.filter((handle) => handle.includes("claude")),
+  ).toEqual(["me-my-claude", "lucasferreira-claude"]);
+  // Nothing typed: everyone in the room's order, as before.
+  expect(handles("@")).toEqual([
+    "marlucio",
+    "analucia",
+    "joaoteste",
+    "lucasferreira",
+    "room",
+  ]);
+});
 test("a typed :shortcode suggests emoji after two letters, prefix matches first, not once closed", () => {
   expect(emojiTyped("oi :f", 5)).toBeNull();
   const fire = emojiTyped("oi :fi", 6);

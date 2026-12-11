@@ -303,6 +303,26 @@ describe("optimistic send", () => {
     expect(get(h.entry.outbox)).toEqual([]);
   });
 
+  test("a mouse that came onto the row while it was sending gets the hover toolbar once the room's copy is in", async () => {
+    const wait = hold();
+    const h = renderRoom(roomWith([said(10, "antes")]), wait.respond);
+    await settle();
+    await typeAndSend(h.target, "oi pessoal");
+    const row = h.q("[data-outgoing='sending']")!;
+    // pointerenter does not bubble: the article itself gets it, once, as the mouse comes in.
+    row.dispatchEvent(new PointerEvent("pointerenter"));
+    await settle();
+    expect(row.querySelector("[data-edit-message]")).toBeNull();
+    const id = h.msgs()[0].client_id!;
+    h.update(
+      roomWith([said(10, "antes"), said(11, "oi pessoal", { client_id: id })]),
+    );
+    await settle();
+    // The same element, the mouse never left it: no second pointerenter, and the bar is there with its edit action.
+    expect(h.q("[data-chat-message='11']")).toBe(row);
+    expect(row.querySelector("[data-edit-message]")).not.toBeNull();
+  });
+
   test("a failed send is Não enviada; Tentar de novo resends with the same client_id and the copy replaces it", async () => {
     const outcomes: CommandOutcome[] = [{ ok: false, error: "timeout" }];
     const wait = hold();
