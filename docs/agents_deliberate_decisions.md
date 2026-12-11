@@ -4594,6 +4594,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Fold plans too. Show all the tools. An expandable run (shipped first in #872, removed at the owner's request).
 - Risk: low. A run hides only lines that say "Aprovado"; the summary keeps the count, the tools and the time range.
 - Undo: Revert the commit.
+
+### 2026-12-03 · fix/call-recorder-save · A failed call keeps its file in `chat-files`
+
+- Agent: claude-sonnet-5-5
+- Context: A 1 hour call was lost on 2026-12-02. Grain answered 400 on the upload and the container died with the mp4. The human asked that the recorder keep the files when it fails.
+- Decision: The recorder Worker gets the binding `SAVES` to the existing `chat-files` bucket. A failed call is saved under `call-recovery/<room>/<time>/`, in parts of 50 MB, with its transcript lines. The recorder also sends the file again without our transcript when Grain refuses the transcript with a 400.
+- Other options: A new bucket for the recorder (a new Cloudflare resource, needs a human); one multipart upload (more state in the Worker); send the file to the chat (10 MB limit).
+- Risk: low. The files stay until a person deletes them, and `chat-files` has no lifecycle rule for them.
+- Undo: Remove `SAVES` from `recorder/wrangler.jsonc`, the `/save` route and `saveFiles`.
 - Status: open
 
 ### 2026-12-03 · fix/sidebar-thread-context-menu · The inbox rows get the thread menu back
