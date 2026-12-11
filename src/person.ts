@@ -205,7 +205,7 @@ export class Person extends DurableObject<Env> {
     let agents, kill;
     try {
       // First the switches of this machine whose agent does not listen past its time limit go off (src/switchSettle.ts).
-      if (await settleSwitches(this.env.DB, { email, machine }).catch((e) => (console.error("settle", String(e)), 0))) await this.pokeAgents();
+      if (await settleSwitches(this.env.DB, { email, machine }, Date.now(), { via: "hub" }).catch((e) => (console.error("settle", String(e)), 0))) await this.pokeAgents();
       [agents, kill] = await Promise.all([desiredFor(this.env.DB, email, machine), killFor(this.env.DB, email, machine)]);
     } catch (e) {
       console.error("desired", String(e));

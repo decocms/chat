@@ -28,6 +28,8 @@ function world() {
     `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
     `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, kinds TEXT, seen_at INTEGER, created_at INTEGER, runner_acks INTEGER, runner_v TEXT, usage TEXT)`,
     `CREATE TABLE sandboxes (id TEXT PRIMARY KEY, email TEXT, book_id TEXT, name TEXT, state TEXT, run_s INTEGER, rate REAL, disk_rate REAL, checked_at INTEGER, created_at INTEGER)`,
+    // track() (src/track.ts): the settle's agent_off events.
+    `CREATE TABLE events (id INTEGER PRIMARY KEY, name TEXT NOT NULL, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER NOT NULL)`,
     AGENT_LISTEN_SCHEMA,
     ...ROOM_AGENTS_SCHEMA,
   ])

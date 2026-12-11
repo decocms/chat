@@ -69,6 +69,8 @@ function world() {
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
     `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, kinds TEXT, seen_at INTEGER, created_at INTEGER, runner_acks INTEGER, runner_v TEXT, usage TEXT)`,
     `CREATE TABLE router_log (book_id TEXT, msg_id INTEGER, email TEXT, decision TEXT, to_ids TEXT, PRIMARY KEY (book_id, msg_id, email))`,
+    // track() (src/track.ts): the agent_off, agent_session_end and runner_agent events.
+    `CREATE TABLE events (id INTEGER PRIMARY KEY, name TEXT NOT NULL, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER NOT NULL)`,
     ...ROOM_AGENTS_SCHEMA,
   ])
     sqlite.run(q);
@@ -575,6 +577,68 @@ test("settle by machine: only that machine's switches", async () => {
   expect(await settleSwitches(w.db as never, { email: ME, machine: PC }, t + STAGE_WAIT.sending + 1_000)).toBe(1);
   expect(offRow(w, b.id).on_).toBe(0);
   expect(offRow(w, a.id).on_).toBe(1);
+});
+
+/** The events of one name that track() wrote, oldest first: the user and the dims. */
+const events = (w: ReturnType<typeof world>, name: string) =>
+  (w.sqlite.query(`SELECT user, dims FROM events WHERE name = ? ORDER BY id`).all(name) as { user: string; dims: string }[]).map((e) => ({
+    user: e.user,
+    dims: JSON.parse(e.dims) as Record<string, unknown>,
+  }));
+
+test("each switch the server turns off is an agent_off event: the reason, who settled it, the session's end and the stage ages", async () => {
+  const w = world();
+  const t = Date.now();
+  online(w, t);
+  const a = await add(w);
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  w.conn("s_1");
+  await selfIn(w.db, call("s_1", { token: d.token }), ROOM);
+  // Its hub's list leaves its session out an hour later: one agent_session_end, then the switch goes off.
+  online(w, t + 3600_000);
+  await applyLiveSessions(w.db as never, ME, MAC, [], t + 3600_000);
+  expect(events(w, "agent_session_end")).toEqual([{ user: ME, dims: { machine: MAC, cause: "sessions", reported: 0, n: 1, agents: a.id } }]);
+  expect(await settleSwitches(w.db as never, { email: ME, machine: MAC }, t + 3600_000 + 5_000, { via: "hub" })).toBe(1);
+  const [off] = events(w, "agent_off");
+  expect(off.user).toBe(ME);
+  expect(off.dims).toMatchObject({ reason: "ended", via: "hub", book: ROOM, agent: a.id, machine: MAC, managed: true, state: "ended", end_reason: "exited", ended_s: 5, down: false, batch: 1 });
+  expect(off.dims.on_s).toBeGreaterThanOrEqual(3600);
+  // A settle that turns nothing off writes nothing.
+  expect(await settleSwitches(w.db as never, { email: ME, machine: MAC }, t + 3600_000 + 10_000, { via: "hub" })).toBe(0);
+  expect(events(w, "agent_off")).toHaveLength(1);
+});
+
+test("one settle that turns off several switches of a machine says so in each event (batch)", async () => {
+  const w = world();
+  const t = Date.now();
+  online(w, t);
+  await add(w);
+  await add(w, { book: ROOM_B });
+  expect(await settleSwitches(w.db as never, { email: ME, machine: MAC }, t + STAGE_WAIT.sending + 1_000, { via: "checkin" })).toBe(2);
+  expect(events(w, "agent_off").map((e) => [e.dims.reason, e.dims.via, e.dims.batch])).toEqual([
+    ["runner", "checkin", 2],
+    ["runner", "checkin", 2],
+  ]);
+});
+
+test("the runner's opens, failures and closes for a new launch are runner_agent events; its running reports are not", async () => {
+  const w = world();
+  const a = await add(w);
+  const report = parseReport({
+    v: "1.10.10",
+    agents: [
+      { agent_id: a.id, epoch: 0, state: "opening" },
+      { agent_id: a.id, epoch: 0, state: "running", terminal: "t1" },
+      { agent_id: a.id, epoch: 1, state: "failed", error: "herdr is not running" },
+      { agent_id: a.id, epoch: 0, state: "closing", terminal: "t1" },
+    ],
+  })!;
+  await applyRunnerReport(w.db as never, ME, MAC, report);
+  expect(events(w, "runner_agent").map((e) => e.dims)).toEqual([
+    { machine: MAC, runner_v: "1.10.10", agent: a.id, epoch: 0, state: "opening" },
+    { machine: MAC, runner_v: "1.10.10", agent: a.id, epoch: 1, state: "failed", error: "herdr is not running" },
+    { machine: MAC, runner_v: "1.10.10", agent: a.id, epoch: 0, state: "closing", terminal: "t1" },
+  ]);
 });
 
 test("only an agent that a runner opens, or a session opened by hand that lives, can be turned on (owner, msg 7481)", async () => {

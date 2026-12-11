@@ -24,6 +24,7 @@ function world() {
   sqlite.run(AGENT_LISTEN_SCHEMA);
   sqlite.run("ALTER TABLE agents ADD COLUMN listen_room TEXT");
   sqlite.run("ALTER TABLE agents ADD COLUMN listening_at INTEGER");
+  sqlite.run(`CREATE TABLE events (id INTEGER PRIMARY KEY, name TEXT NOT NULL, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER NOT NULL)`);
   const ins = `INSERT INTO agents (id, email, machine_id, conn_id, state) VALUES (?, ?, ?, ?, ?)`;
   sqlite.run(ins, ["a_1", ME, MAC, S1, "live"]);
   sqlite.run(ins, ["a_2", ME, MAC, S2, "live"]);
@@ -41,12 +42,18 @@ function world() {
         async run() {
           return { meta: { changes: sqlite.query(sql).run(...(args as never[])).changes } };
         },
+        async all<T = unknown>() {
+          return { results: sqlite.query(sql).all(...(args as never[])) as T[] };
+        },
       };
       return st;
     },
   };
   const states = () => Object.fromEntries((sqlite.query(`SELECT id, state FROM agents WHERE id LIKE 'a!_%' ESCAPE '!' ORDER BY id`).all() as { id: string; state: string }[]).map((r) => [r.id, r.state]));
-  return { db, states, sqlite };
+  /** The agent_session_end events (src/track.ts), oldest first. */
+  const ends = () =>
+    (sqlite.query(`SELECT user, dims FROM events WHERE name = 'agent_session_end' ORDER BY id`).all() as { user: string; dims: string }[]).map((e) => ({ user: e.user, ...JSON.parse(e.dims) }));
+  return { db, states, sqlite, ends };
 }
 
 test("a socket that stopped answering pings for DOWN_AFTER is down; one that answers, or just opened, is not", () => {
@@ -89,6 +96,22 @@ test("the hub's live sessions: an agent whose Claude exited ends; a down agent w
   // Every Claude of the machine exited.
   await applyLiveSessions(w.db, ME, MAC, []);
   expect(w.states()).toEqual({ a_1: "ended", a_2: "ended", a_3: "live" });
+});
+
+test("each report that ends or downs agents is one agent_session_end event: which agents, the cause, the sessions it had", async () => {
+  const w = world();
+  // Every session is in the list: nothing ends, no event.
+  await applyLiveSessions(w.db, ME, MAC, [S1, S2]);
+  expect(w.ends()).toEqual([]);
+  // The list leaves both out (one machine-wide event, not two Claudes that exited).
+  await applyLiveSessions(w.db, ME, MAC, [`s_${"9".repeat(32)}`]);
+  expect(w.ends()).toEqual([{ user: ME, machine: MAC, cause: "sessions", reported: 1, n: 2, agents: "a_1,a_2" }]);
+  // The other machine's socket closes: its live agent is down.
+  expect(await markMachineDown(w.db, ME, PC)).toBe(1);
+  expect(w.ends()[1]).toEqual({ user: ME, machine: PC, cause: "socket", n: 1, agents: "a_3" });
+  // Nothing live is left there: no event.
+  expect(await markMachineDown(w.db, ME, PC)).toBe(0);
+  expect(w.ends()).toHaveLength(2);
 });
 
 test("stopping one room keeps the session's other room and any newer heartbeat", async () => {
