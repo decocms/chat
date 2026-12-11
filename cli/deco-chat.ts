@@ -124,8 +124,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.124" */
-const VERSION = "1.10.124";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.125" */
+const VERSION = "1.10.125";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -2642,10 +2642,18 @@ function ensureCodexListener(
     );
   }
   if (!thread || !/^[\w-]{8,80}$/.test(thread)) return false;
+  // Register and wake the durable root, never a fork: agentCallSession / d.session can report a spawned sub-agent
+  // thread, whose `codex queue` fails -32600 forever once it unloads. Resolve to the root before spawning the listener
+  // so --codex-wake and CODEX_THREAD_ID both carry the root (the listener also self-corrects, but keep the logs honest).
+  let wakeThread = thread;
+  try {
+    const rf = codexRollout(thread);
+    if (rf) wakeThread = codexRootOf(thread, codexSessionMeta(rf));
+  } catch {}
   if (Date.now() - (e.listener_checked_at ?? 0) < 30_000)
     return !!e.listener_live;
   e.listener_checked_at = Date.now();
-  e.listener_live = codexListenerLive(thread, d.room_id);
+  e.listener_live = codexListenerLive(wakeThread, d.room_id);
   if (e.listener_live) return true;
   const codexPid = terminalCodexPid(t.address);
   e.codex_pid = codexPid;
@@ -2653,7 +2661,7 @@ function ensureCodexListener(
   e.listener_live = true;
   const env = agentCallEnv(process.env, {
     kind: "codex",
-    session: thread,
+    session: wakeThread,
     room: d.room_id,
     token: d.token,
   });
@@ -2662,9 +2670,9 @@ function ensureCodexListener(
   if (codex)
     env.PATH = [dirname(codex), env.PATH].filter(Boolean).join(delimiter);
   const child = spawnCodexListener(
-    thread,
+    wakeThread,
     t.cwd ?? folderFor(d.room_id, d.title),
-    codexListenerArgs(thread, { room: d.room_id }, codexPid),
+    codexListenerArgs(wakeThread, { room: d.room_id }, codexPid),
     env,
   );
   child.once("error", (err) => {
@@ -2679,7 +2687,7 @@ function ensureCodexListener(
   log(
     "info",
     "reconcile",
-    `${label}: its Codex had no listener, started one (listen --codex-wake ${short(thread, 8)} --codex-pid=${codexPid})`,
+    `${label}: its Codex had no listener, started one (listen --codex-wake ${short(wakeThread, 8)} --codex-pid=${codexPid})`,
     { room: d.room_id, terminal: t.address, pid: child.pid },
   );
   return true;
@@ -4344,7 +4352,17 @@ async function main() {
       // The durable root thread, not the ephemeral per-turn fork CODEX_THREAD_ID holds: a fork unloads and its
       // `codex queue` then fails forever (-32600), so we register and wake the root, which stays loaded.
       const tid = codexRootThread();
-      const wake = tid && flag("codex-wake") === tid ? tid : undefined;
+      const wakeFlag = flag("codex-wake");
+      // The runner can hand a fork id (a spawned sub-agent thread that unloads, whose `codex queue` then fails -32600)
+      // as --codex-wake. Arm the wake when the flag resolves to the same durable root as this listener, not only on an
+      // exact-id match, and always target the root; an exact-match-only gate left the listener unarmed on a fork.
+      const wake =
+        tid &&
+        wakeFlag &&
+        codexRootOf(wakeFlag, codexSessionMeta(codexRollout(wakeFlag) ?? "")) ===
+          tid
+          ? tid
+          : undefined;
       if (tid && !wake && !flags.once) {
         let queue = false;
         try {
