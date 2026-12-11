@@ -11,7 +11,7 @@ import {
 import { replyIndex, type ReplyIndex } from "../chat-interactive/eligibility";
 import {
   askAgent,
-  standaloneReminders,
+  standaloneLines,
   systemJoins,
   type Standalone,
 } from "../chat/model";
@@ -141,7 +141,7 @@ export function createChatViewport(options: {
         // Questions that the composer holds and the answers their compact lines say are not drawn.
         list: threadBody(shown, visibleChatMessages(shown, thread), replies),
         replies,
-        standalone: standaloneReminders(shown),
+        standalone: standaloneLines(shown),
       };
     }
     return projection;

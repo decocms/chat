@@ -6176,3 +6176,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Client only; no data or protocol change.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-11 · fix/system-line-deploys · Deploy banners join the system lines
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked that "No ar" banners fold with the presence lines and reminders (#1144). People's agents post them (not @vibe), with no tag.
+- Decision: A banner is a message whose card title starts with 🚀 (`deployParts`, the same rule as `src/profile.ts`), not a text match. It is a system line like a reminder: one with a reply or a thread keeps its own row (`standaloneLines`, renamed from `standaloneReminders`). The summary counts it as "no ar ×N" with a rocket, and it adds no person to the summary's names. Its popover row links the card's first http(s) LinkButton (the commit), with the button's label. `deployParts` keeps its parse per message object in a WeakMap, because `messageFooters` now asks it for each reader.
+- Other options: Match the "🚀 No ar" text (a card is the reliable mark); name the agent's person in the summary (the banner is the agent's, not a person's act).
+- Risk: low. Client only.
+- Undo: Revert the PR.
+- Status: open

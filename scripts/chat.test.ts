@@ -17,7 +17,7 @@ import {
   presenceParts,
   systemSummary,
   systemFooter,
-  standaloneReminders,
+  standaloneLines,
   messageFooters,
   threadWorkers,
   workerMemo,
@@ -252,7 +252,7 @@ test("a reminder with a reply or a thread keeps its own row and breaks the run",
       } as unknown as Room["epics"][number],
     ],
   };
-  const rows = foldMessages(list, undefined, standaloneReminders(r));
+  const rows = foldMessages(list, undefined, standaloneLines(r));
   expect(rows.map((m) => m.id)).toEqual([1, 2, 3, 4, 5]);
   expect(rows.map((m) => m.system?.length ?? 0)).toEqual([1, 0, 1, 0, 1]);
   // Without the rule (or with no reply and no thread) they are one row.
@@ -381,11 +381,82 @@ test("a 🚀 card is a deploy banner: one line with its changes, and banners in 
   expect(messageKind(one)).toBe("deploy");
   expect(messageKind({ ...one, card: card("Plano") })).toBe("regular");
   expect(messageKind({ ...one, card: "{bad" })).toBe("regular");
+  // Banners are system lines (Gimenes, "faltou o no ar"): in a row they are one row, keyed by the first.
   const rows = foldMessages(
     room([one, two, message(3), { ...one, id: 4 }]).messages,
   );
-  expect(rows.map((m) => m.id)).toEqual([2, 3, 4]);
-  expect(rows[0].group?.map((m) => m.id)).toEqual([1, 2]);
+  expect(rows.map((m) => m.id)).toEqual([1, 3, 4]);
+  expect(rows[0].system?.map((m) => m.id)).toEqual([1, 2]);
+  expect(rows[2].system?.map((m) => m.id)).toEqual([4]);
+});
+test("deploy banners fold with reminders and presence lines; one with a reply or a thread keeps its own row", () => {
+  const card = (title: string, url?: string) =>
+    JSON.stringify({
+      root: "c",
+      elements: {
+        c: { type: "Card", props: { title }, children: url ? ["l"] : [] },
+        ...(url
+          ? { l: { type: "LinkButton", props: { label: "commit", url } } }
+          : {}),
+      },
+    });
+  const banner = (id: number, title: string, url?: string): Message => ({
+    ...message(id, title),
+    author: "gui@test",
+    kind: "agent",
+    agent_name: "claude",
+    card: card(title, url),
+    ts: id * 60_000,
+  });
+  const reminderLine = (id: number): Message => ({
+    ...message(id, "⏰ **loop** · lembrete de Ana\n\nbody"),
+    author: "ai",
+    tag: "reminder",
+    ts: id * 60_000,
+  });
+  const a = banner(
+      1,
+      "🚀 No ar · abc (1.2.3)",
+      "https://github.com/x/y/commit/abc",
+    ),
+    b = banner(3, "🚀 No ar · def"),
+    c = banner(5, "🚀 No ar · ghi");
+  expect(deployParts(a)?.link).toEqual({
+    label: "commit",
+    url: "https://github.com/x/y/commit/abc",
+  });
+  expect(deployParts(b)?.link).toBeUndefined();
+  // A link into the room is not the commit link.
+  expect(
+    deployParts(banner(9, "🚀 No ar", "#e1234abcd"))?.link,
+  ).toBeUndefined();
+  const list = [a, reminderLine(2), b, reminderLine(4), c];
+  const rows = foldMessages(list);
+  expect(rows.map((m) => m.system?.map((x) => x.id))).toEqual([
+    [1, 2, 3, 4, 5],
+  ]);
+  expect(systemSummary(rows[0].system!).kinds).toEqual([
+    { kind: "reminder", n: 2 },
+    { kind: "deploy", n: 3 },
+  ]);
+  // A banner with a reply, or one that started a thread, keeps its own row and breaks the run.
+  const reply = { ...message(10), kind: "agent", reply_to: 3 };
+  const r: Room = {
+    ...room([...list, reply]),
+    epics: [
+      {
+        id: "t5",
+        title: "x",
+        from_msg: 5,
+        tasks: [],
+      } as unknown as Room["epics"][number],
+    ],
+  };
+  const split = foldMessages(list, undefined, standaloneLines(r));
+  expect(split.map((m) => m.id)).toEqual([1, 3, 4, 5]);
+  expect(split.map((m) => m.system?.length ?? 0)).toEqual([2, 0, 1, 0]);
+  // A deleted banner is not a system line.
+  expect(foldMessages([{ ...a, deleted: 1 }])[0].system).toBeUndefined();
 });
 test("receipts target exact latest eligible message, suppress matching acks, deduplicate newest status and exclude dismissed", () => {
   const r = room([

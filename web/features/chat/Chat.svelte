@@ -32,7 +32,7 @@
     newDay,
     dayLabel,
     messageFooters,
-    standaloneReminders,
+    standaloneLines,
     systemFooter,
     threadWorkers,
     prettyModel,
@@ -100,7 +100,7 @@
             held: (message) => heldByComposer(room, message, replies),
           },
           // A reminder with a reply or a thread keeps its own row; the others fold with the system lines around them.
-          standaloneReminders(room),
+          standaloneLines(room),
         ),
         $unsent,
         room.me,

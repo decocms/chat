@@ -70,31 +70,62 @@ export const isNotice = (m: ChatMessage) =>
     /^↩ (Reabri|I reopened)/.test(m.text));
 /** A deploy banner (Gui #6969): a post whose card title starts with 🚀, as the agent rules ask (src/profile.ts reads
  *  it the same way). Its title without the rocket and how many changes (Fields) it lists, or null. */
-export function deployParts(m: ChatMessage) {
+type DeployParts = {
+  title: string;
+  changes: number;
+  /** The card's first http(s) LinkButton (the commit or the pull request), if any. */
+  link?: { label: string; url: string };
+};
+// Parsed once per message object: the chat asks for every row on every change, and messageFooters asks per reader.
+// A WeakMap, so it holds nothing the room does not hold.
+const deployCache = new WeakMap<ChatMessage, DeployParts | null>();
+export function deployParts(m: ChatMessage): DeployParts | null {
   if (!m.card) return null;
+  const cached = deployCache.get(m);
+  if (cached !== undefined) return cached;
+  let parts: DeployParts | null = null;
   try {
     const raw = JSON.parse(m.card) as {
       root?: unknown;
       elements?: Record<
         string,
-        { type?: unknown; props?: { title?: unknown } } | undefined
+        | {
+            type?: unknown;
+            props?: { title?: unknown; label?: unknown; url?: unknown };
+          }
+        | undefined
       >;
     };
     const title =
       typeof raw.root === "string"
         ? raw.elements?.[raw.root]?.props?.title
         : undefined;
-    if (typeof title !== "string" || !title.trimStart().startsWith("🚀"))
-      return null;
-    return {
-      title: title.trimStart().replace(/^🚀\s*/, ""),
-      changes: Object.values(raw.elements ?? {}).filter(
-        (element) => element?.type === "Field",
-      ).length,
-    };
+    if (typeof title === "string" && title.trimStart().startsWith("🚀")) {
+      const elements = Object.values(raw.elements ?? {});
+      const link = elements.find(
+        (element) =>
+          element?.type === "LinkButton" &&
+          typeof element.props?.url === "string" &&
+          /^https?:\/\//.test(element.props.url),
+      )?.props;
+      parts = {
+        title: title.trimStart().replace(/^🚀\s*/, ""),
+        changes: elements.filter((element) => element?.type === "Field").length,
+        ...(link
+          ? {
+              link: {
+                label: typeof link.label === "string" ? link.label : "",
+                url: link.url as string,
+              },
+            }
+          : {}),
+      };
+    }
   } catch {
-    return null;
+    parts = null;
   }
+  deployCache.set(m, parts);
+  return parts;
 }
 export const messageKind = (m: ChatMessage) =>
   m.tag === "reminder"
@@ -128,24 +159,28 @@ export type FoldAsks = {
  *  that the person posted themselves stay ordinary reminder rows. */
 const vibeReminder = (m: ChatMessage) =>
   m.tag === "reminder" && m.author === "ai";
-/** Which @vibe reminders keep their own row (Gimenes, "C + B" with a popover): one that has a reply or started a
- *  thread is a conversation, not a system line. */
+/** A deploy banner (deployParts): a card whose title starts with 🚀, posted by a person's agent (shared/agentRules.ts). */
+const deployBanner = (m: ChatMessage) => !m.deleted && !!deployParts(m);
+/** Which system lines keep their own row (Gimenes, "C + B" with a popover): a reminder or a deploy banner that has a
+ *  reply or started a thread is a conversation, not a system line. */
 export type Standalone = (m: ChatMessage) => boolean;
-export function standaloneReminders(room: Room): Standalone {
+export function standaloneLines(room: Room): Standalone {
   // Any reply counts, an agent's too (the room's reply index for asks leaves agents out).
   const replied = new Set<number>();
   for (const m of room.messages)
     if (m.reply_to != null) replied.add(m.reply_to);
-  return (m) => vibeReminder(m) && (replied.has(m.id) || !!threadFrom(room, m));
+  return (m) =>
+    (vibeReminder(m) || deployBanner(m)) &&
+    (replied.has(m.id) || !!threadFrom(room, m));
 }
-/** A system line of the timeline: a presence line (shared/presenceLine.ts) or a reminder of @vibe that is not
- *  `standalone`. A moved message's trace (a presence line with reply_to = the message) keeps its own row, so its link
- *  stays. */
+/** A system line of the timeline: a presence line (shared/presenceLine.ts), a reminder of @vibe or a deploy banner
+ *  ("🚀 No ar", Gimenes) that is not `standalone`. A moved message's trace (a presence line with reply_to = the
+ *  message) keeps its own row, so its link stays. */
 export const isSystemLine = (m: ChatMessage, standalone?: Standalone) =>
   !m.deleted &&
-  !!m.text &&
-  ((m.tag === "presence" && !m.reply_to) ||
-    (vibeReminder(m) && !standalone?.(m)));
+  ((!!m.text && ((m.tag === "presence" && !m.reply_to) || vibeReminder(m))) ||
+    deployBanner(m)) &&
+  !standalone?.(m);
 /** Two system lines that fold into one row (Gimenes #9479, then "C + B": presence lines and reminders together): any
  *  system lines in a row, from anyone and of any kind, on the same day, so a day divider still shows. Any other
  *  message breaks the run. */
@@ -172,7 +207,7 @@ export function presenceParts(text: string): {
   if (m) return { who: m[1], kind: "join" };
   return { who: null, kind: "other" };
 }
-export type SystemKind = PresenceKind | "reminder";
+export type SystemKind = PresenceKind | "reminder" | "deploy";
 /** Who and what one system line says: a reminder's owner (its first name, as the line writes it) and name, or a
  *  presence line's person and kind. */
 export function systemParts(m: ChatMessage): {
@@ -180,6 +215,8 @@ export function systemParts(m: ChatMessage): {
   kind: SystemKind;
   name?: string;
 } {
+  const deploy = deployParts(m);
+  if (deploy) return { who: null, kind: "deploy", name: deploy.title };
   if (m.tag !== "reminder") return presenceParts(m.text || "");
   const { name, head } = reminderParts(m);
   return {
@@ -194,6 +231,7 @@ export function systemSummary(lines: readonly ChatMessage[]) {
   const people: string[] = [],
     counts: Record<SystemKind, number> = {
       reminder: 0,
+      deploy: 0,
       start: 0,
       stop: 0,
       join: 0,
@@ -204,10 +242,13 @@ export function systemSummary(lines: readonly ChatMessage[]) {
     counts[kind]++;
     if (who && !people.includes(who)) people.push(who);
   }
-  const kinds = (["reminder", "start", "stop", "join", "other"] as const)
+  const kinds = (
+    ["reminder", "deploy", "start", "stop", "join", "other"] as const
+  )
     .filter((kind) => counts[kind])
     .map((kind) => ({ kind, n: counts[kind] }));
-  const head = (line: ChatMessage) => (line.text || "").split("\n")[0];
+  const head = (line: ChatMessage) =>
+    deployParts(line)?.title ?? (line.text || "").split("\n")[0];
   return {
     people,
     kinds,
