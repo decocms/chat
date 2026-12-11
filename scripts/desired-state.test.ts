@@ -643,7 +643,6 @@ test("the runner's opens, failures and closes for a new launch are runner_agent 
 
 test("only an agent that a runner opens, or a session opened by hand that lives, can be turned on (owner, msg 7481)", async () => {
   const w = world();
-  const t = Date.now();
   const h = (await handAgent(w, "claude"))!;
   w.conn("s_h");
   await selfIn(w.db, call("s_h", { folder: FOLDER }), ROOM);
@@ -652,7 +651,7 @@ test("only an agent that a runner opens, or a session opened by hand that lives,
   expect(await seatSwitch.row(w.db as never, ME, h.id, ROOM, true)).toBe(true);
   // Its Claude exits: the hub's list leaves it out once it is quiet for REPORT_GRACE, it falls, and the switch cannot
   // turn it on (only its terminal, or remove).
-  // (From the clock after its last call: on a slow runner that call is some ms after t.)
+  // (From the clock after its last call, so a slow runner does not put that call inside the grace.)
   const gone = Date.now() + REPORT_GRACE + 1;
   await applyLiveSessions(w.db as never, ME, MAC, [], gone);
   expect(await settle(w, gone + 1)).toBe(1);
