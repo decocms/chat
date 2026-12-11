@@ -124,17 +124,38 @@ export type FoldAsks = {
   approved(m: ChatMessage): boolean;
   held(m: ChatMessage): boolean;
 };
-/** Two presence lines (shared/presenceLine.ts) that fold into one row (Gimenes #9479, like a run of approvals): any
- *  presence lines in a row, from anyone and of any kind (joined, started, stopped listening), on the same day, so a
- *  day divider still shows. Any other message breaks the run. */
-export const presenceJoins = (previous: ChatMessage, current: ChatMessage) =>
-  previous.tag === "presence" &&
-  current.tag === "presence" &&
-  // A moved message's trace (reply_to = the message) keeps its own row, so its link stays.
-  !previous.reply_to &&
-  !current.reply_to &&
-  !!previous.text &&
-  !!current.text &&
+/** A reminder that @vibe posted for its owner (src/book.ts fireReminders: `⏰ **name** · lembrete de X`). Older rows
+ *  that the person posted themselves stay ordinary reminder rows. */
+const vibeReminder = (m: ChatMessage) =>
+  m.tag === "reminder" && m.author === "ai";
+/** Which @vibe reminders keep their own row (Gimenes, "C + B" with a popover): one that has a reply or started a
+ *  thread is a conversation, not a system line. */
+export type Standalone = (m: ChatMessage) => boolean;
+export function standaloneReminders(room: Room): Standalone {
+  // Any reply counts, an agent's too (the room's reply index for asks leaves agents out).
+  const replied = new Set<number>();
+  for (const m of room.messages)
+    if (m.reply_to != null) replied.add(m.reply_to);
+  return (m) => vibeReminder(m) && (replied.has(m.id) || !!threadFrom(room, m));
+}
+/** A system line of the timeline: a presence line (shared/presenceLine.ts) or a reminder of @vibe that is not
+ *  `standalone`. A moved message's trace (a presence line with reply_to = the message) keeps its own row, so its link
+ *  stays. */
+export const isSystemLine = (m: ChatMessage, standalone?: Standalone) =>
+  !m.deleted &&
+  !!m.text &&
+  ((m.tag === "presence" && !m.reply_to) ||
+    (vibeReminder(m) && !standalone?.(m)));
+/** Two system lines that fold into one row (Gimenes #9479, then "C + B": presence lines and reminders together): any
+ *  system lines in a row, from anyone and of any kind, on the same day, so a day divider still shows. Any other
+ *  message breaks the run. */
+export const systemJoins = (
+  previous: ChatMessage,
+  current: ChatMessage,
+  standalone?: Standalone,
+) =>
+  isSystemLine(previous, standalone) &&
+  isSystemLine(current, standalone) &&
   !newDay(previous, current);
 export type PresenceKind = "start" | "stop" | "join" | "other";
 /** Who and what one presence line says, read back from its text (pt or en, shared/presenceLine.ts presenceText):
@@ -151,47 +172,76 @@ export function presenceParts(text: string): {
   if (m) return { who: m[1], kind: "join" };
   return { who: null, kind: "other" };
 }
-/** A folded run of presence lines in brief: the people in order of first appearance and how many lines of each kind
- *  (kinds in a fixed order, only those present). `same` when every line has one text (drawn as that text ×N). */
-export function presenceSummary(lines: readonly ChatMessage[]) {
+export type SystemKind = PresenceKind | "reminder";
+/** Who and what one system line says: a reminder's owner (its first name, as the line writes it) and name, or a
+ *  presence line's person and kind. */
+export function systemParts(m: ChatMessage): {
+  who: string | null;
+  kind: SystemKind;
+  name?: string;
+} {
+  if (m.tag !== "reminder") return presenceParts(m.text || "");
+  const { name, head } = reminderParts(m);
+  return {
+    who: /^·\s*(?:lembrete de|reminder from)\s+(.+)$/.exec(head)?.[1] ?? null,
+    kind: "reminder",
+    ...(name ? { name } : {}),
+  };
+}
+/** A folded run of system lines in brief: the people in order of first appearance and how many lines of each kind
+ *  (kinds in a fixed order, only those present). `same` when every line has one first line (drawn as that line ×N). */
+export function systemSummary(lines: readonly ChatMessage[]) {
   const people: string[] = [],
-    counts: Record<PresenceKind, number> = {
+    counts: Record<SystemKind, number> = {
+      reminder: 0,
       start: 0,
       stop: 0,
       join: 0,
       other: 0,
     };
   for (const line of lines) {
-    const { who, kind } = presenceParts(line.text || "");
+    const { who, kind } = systemParts(line);
     counts[kind]++;
     if (who && !people.includes(who)) people.push(who);
   }
-  const kinds = (["start", "stop", "join", "other"] as const)
+  const kinds = (["reminder", "start", "stop", "join", "other"] as const)
     .filter((kind) => counts[kind])
     .map((kind) => ({ kind, n: counts[kind] }));
+  const head = (line: ChatMessage) => (line.text || "").split("\n")[0];
   return {
     people,
     kinds,
-    same: lines.every((line) => line.text === lines[0]?.text),
+    same: lines.every((line) => head(line) === head(lines[0]!)),
   };
 }
 /** The rows that the chat draws: reminders and deploys of one kind in a row fold into one (`group`, `runs`), and so do
  *  the approved permissions of one agent in a row (`approvals`, owner's pick "B", Dec 2026). The folded row is the
  *  first message of the run, so its key does not change while the run grows. Any other row breaks a run of
  *  approvals: a denied one, a question, a message, and a question that still waits in the composer (it is not drawn
- *  here, but it is not approved). Presence lines in a row fold the same way (`presence`). */
-export function foldMessages(list: readonly ChatMessage[], asks?: FoldAsks) {
+ *  here, but it is not approved). System lines (presence lines and @vibe's reminders, `isSystemLine`) in a row fold
+ *  into one row the same way (`system`); a single one is a row with `system` of one line. */
+export function foldMessages(
+  list: readonly ChatMessage[],
+  asks?: FoldAsks,
+  standalone?: Standalone,
+) {
   const out: ChatMessage[] = [];
   let run: ChatMessage[] | null = null,
-    presence: ChatMessage[] | null = null;
+    system: ChatMessage[] | null = null;
   for (const m of list) {
     if (isNotice(m)) continue; // @vibe's routine lines are gone (Gui #3317); old ones stay in the DB, hidden here
-    if (presence && presenceJoins(presence.at(-1)!, m)) {
-      presence.push(m);
-      out[out.length - 1] = { ...presence[0], presence: [...presence] };
+    if (system && systemJoins(system.at(-1)!, m, standalone)) {
+      system.push(m);
+      out[out.length - 1] = { ...system[0], system: [...system] };
       continue;
     }
-    presence = m.tag === "presence" ? [m] : null;
+    system = null;
+    if (isSystemLine(m, standalone)) {
+      run = null;
+      system = [m];
+      out.push({ ...m, system: [m] });
+      continue;
+    }
     if (asks?.held(m)) {
       run = null;
       continue;
@@ -210,7 +260,7 @@ export function foldMessages(list: readonly ChatMessage[], asks?: FoldAsks) {
     run = null;
     const key = foldKey(m),
       previous = out.at(-1);
-    if (key && previous && foldKey(previous) === key)
+    if (key && previous && !previous.system && foldKey(previous) === key)
       out[out.length - 1] = {
         ...m,
         runs: [...(previous.runs || [previous.ts]), m.ts],
@@ -305,22 +355,11 @@ const workerOf = (ack: NonNullable<Room["acks"]>[number]): Worker => ({
   name: ack.name,
   kind: ack.kind,
 });
-export function messageFooters(
-  room: Room,
-  thread: string,
-  now: number,
-): Map<number, MessageFooter> {
-  const footers = new Map<number, MessageFooter>(),
-    seen = new Set<string>();
-  const at = (id: number) => {
-    let value = footers.get(id);
-    if (!value) {
-      value = { statuses: [], readers: [], passed: [] };
-      footers.set(id, value);
-    }
-    return value;
-  };
-  const latest = new Set<string>();
+/** Each message's latest ack per agent (dismissed ones left out), with what it means now: blocked, doing (under 20
+ *  minutes), done, waiting (on the open tasks of a thread it started) or idle. */
+export function ackStatuses(room: Room, now: number) {
+  const out = new Map<number, MessageStatus[]>(),
+    latest = new Set<string>();
   for (const ack of [...(room.acks || [])].sort((a, b) => b.ts - a.ts)) {
     const key = `${ack.msg_id}|${agentOf(ack)}|${ack.email}`;
     if (latest.has(key)) continue;
@@ -347,14 +386,37 @@ export function messageFooters(
             : owners.length
               ? "waiting"
               : "idle";
-    seen.add(key);
-    // An agent that looked and did nothing (a router passing, or work that went quiet), or that finished (its reply
-    // says so), is not a line under the message: it is a face beside the read receipts, and "stopped" or "ended"
-    // shows on hover (Valls: no "✓ claude-2 did it" line). No gaps between messages.
-    if (kind === "idle" || kind === "done")
-      at(ack.msg_id).passed.push({ ack, kind, owners });
-    else at(ack.msg_id).statuses.push({ ack, kind, owners });
+    const list = out.get(ack.msg_id) ?? [];
+    list.push({ ack, kind, owners });
+    out.set(ack.msg_id, list);
   }
+  return out;
+}
+export function messageFooters(
+  room: Room,
+  thread: string,
+  now: number,
+): Map<number, MessageFooter> {
+  const footers = new Map<number, MessageFooter>(),
+    seen = new Set<string>();
+  const at = (id: number) => {
+    let value = footers.get(id);
+    if (!value) {
+      value = { statuses: [], readers: [], passed: [] };
+      footers.set(id, value);
+    }
+    return value;
+  };
+  for (const [id, statuses] of ackStatuses(room, now))
+    for (const status of statuses) {
+      seen.add(`${id}|${agentOf(status.ack)}|${status.ack.email}`);
+      // An agent that looked and did nothing (a router passing, or work that went quiet), or that finished (its reply
+      // says so), is not a line under the message: it is a face beside the read receipts, and "stopped" or "ended"
+      // shows on hover (Valls: no "✓ claude-2 did it" line). No gaps between messages.
+      if (status.kind === "idle" || status.kind === "done")
+        at(id).passed.push(status);
+      else at(id).statuses.push(status);
+    }
   const list = room.messages.filter(
     (m) => m.thread === thread && m.tag !== "fire",
   );
@@ -375,14 +437,17 @@ export function messageFooters(
   }
   for (const receipt of readers.values()) {
     // Your own read point is not news to you; a person's face never sits on their own message (an agent's never on
-    // its own reply either): it goes to the last message of someone else they saw.
+    // its own reply either): it goes to the last message of someone else they saw. A person's face also skips the
+    // system lines (presence, @vibe's reminders): it stays on the conversation. An agent's face on a system line is
+    // who the line woke, and the chat draws it on that line's row (systemFooter).
     if (receipt.person && receipt.email === room.me) continue;
     const message = lastWhere(
       list,
       (m) =>
         m.id <= Math.max(receipt.read, receipt.delivered) &&
         !(receipt.person
-          ? m.author === receipt.email && m.kind !== "agent"
+          ? (m.author === receipt.email && m.kind !== "agent") ||
+            isSystemLine(m)
           : m.kind === "agent" && m.author === receipt.email),
     );
     if (
@@ -421,6 +486,75 @@ export function messageFooters(
         Number(!!b.receipt.person) - Number(!!a.receipt.person),
     );
   return footers;
+}
+/** A footer's faces, one per reader, then one per agent that passed (and, with `working`, per agent at work or
+ *  blocked) that is not a reader too. */
+export function footerFaces(footer: MessageFooter, working = false) {
+  const faces = footer.readers.map((r) => ({
+    who: agentOf(r.receipt),
+    kind: r.receipt.kind || r.receipt.who,
+    email: r.receipt.email,
+    read: r.read as boolean | undefined,
+    person: !!r.receipt.person,
+  }));
+  for (const p of working
+    ? [...footer.statuses, ...footer.passed]
+    : footer.passed)
+    if (!faces.some((f) => f.who === agentOf(p.ack) && f.email === p.ack.email))
+      faces.push({
+        who: agentOf(p.ack),
+        kind: p.ack.kind || p.ack.who,
+        email: p.ack.email,
+        read: undefined,
+        person: false,
+      });
+  return faces;
+}
+/** The footer of a row of system lines (Gimenes, "C"): the faces of every line in it, one per agent or person, on the
+ *  row itself, so no row of faces alone follows it. A reader keeps its latest read point; an ack keeps its newest. */
+export function systemFooter(
+  lines: readonly ChatMessage[],
+  footers: ReadonlyMap<number, MessageFooter>,
+): MessageFooter | undefined {
+  const out: MessageFooter = { statuses: [], readers: [], passed: [] },
+    readers = new Map<string, Reader>(),
+    statuses = new Map<string, MessageStatus>(),
+    passed = new Map<string, MessageStatus>();
+  for (const line of lines) {
+    const footer = footers.get(line.id);
+    if (!footer) continue;
+    for (const r of footer.readers) {
+      const key = `${agentOf(r.receipt)}|${r.receipt.email}`,
+        prior = readers.get(key);
+      if (
+        !prior ||
+        Math.max(r.receipt.read, r.receipt.delivered) >=
+          Math.max(prior.receipt.read, prior.receipt.delivered)
+      )
+        readers.set(key, prior ? { ...r, read: r.read || prior.read } : r);
+    }
+    for (const [map, list] of [
+      [statuses, footer.statuses],
+      [passed, footer.passed],
+    ] as const)
+      for (const s of list) {
+        const key = `${agentOf(s.ack)}|${s.ack.email}`,
+          prior = map.get(key);
+        if (!prior || s.ack.ts >= prior.ack.ts) map.set(key, s);
+      }
+  }
+  // An agent at work (or blocked) on one line is not also a face that stopped on another.
+  for (const key of statuses.keys()) passed.delete(key);
+  out.readers = [...readers.values()].sort(
+    (a, b) =>
+      Number(b.read) - Number(a.read) ||
+      Number(!!b.receipt.person) - Number(!!a.receipt.person),
+  );
+  out.statuses = [...statuses.values()];
+  out.passed = [...passed.values()];
+  return out.readers.length || out.statuses.length || out.passed.length
+    ? out
+    : undefined;
 }
 export type Worker = {
   who: string;

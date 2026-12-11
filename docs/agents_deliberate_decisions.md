@@ -6160,3 +6160,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The precedence changes only for rooms with a saved folder that is not a linked repo. If the folder name check is wrong, a Claude conversation that could resume starts new.
 - Undo: Revert the commit. The chosen file stays and is not read.
 - Status: open
+
+### 2026-12-11 · feat/system-line-group · System lines fold with a hover popover
+
+- Agent: claude-opus-5-5
+- Context: Gimenes picked "C + B, with a hover popover instead of an accordion" for presence lines and reminders in the timeline. He did not say which reminders count, where people's "seen" faces go, how the reminder's full text stays reachable, or which popover primitive to use.
+- Decision:
+  - A system line is a presence line with no `reply_to` (a moved message's trace keeps its own row and link) or a reminder that @vibe posted (author `ai`). A reminder that a person posted (old `set_reminder` rows) stays an ordinary reminder row. A reminder with any reply (an agent's too) or a thread started from it keeps its own row, as before.
+  - Agents' read points and acks on the lines of a row go on that row (`systemFooter`). A person's read point skips system lines and lands on the last message of the conversation, so people's faces never sit on (or vanish with) a folded row.
+  - The popover is the Studio `Popover` (bits-ui), opened by a hover with intent (150 ms in, 180 ms out), pinned by a click or a tap, opened by Enter (focus moves into it), closed by Esc or a click outside. bits-ui flips and shifts it at the viewport edges. `HoverCard` (a tooltip) was not used, because the popover has controls.
+  - A reminder's full text opens in place under its item in the popover (`details`). It is not a jump to the message, because the message is inside the folded row.
+  - Agents at work or blocked on a line are faces on the row, and their state ("fazendo", "espera você") is in the popover, not a text line under the row.
+  - New components: `SystemLine.svelte` (the row and its popover) and `ReaderFace.svelte` (the 16px face that `MessageFooter` drew as a snippet, now shared). The screens use a gallery fixture (`?probe=system-lines`), because local development cannot make a morning of reminders.
+- Other options: A tooltip primitive (no controls inside); a jump to the original message (it is hidden in the row); people's faces on the row too (the mock's note asked to keep them on the conversation).
+- Risk: low. Client only; no data or protocol change.
+- Undo: Revert the PR.
+- Status: open

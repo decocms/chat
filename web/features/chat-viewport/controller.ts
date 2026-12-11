@@ -9,7 +9,12 @@ import {
   threadBody,
 } from "../composer/asks";
 import { replyIndex, type ReplyIndex } from "../chat-interactive/eligibility";
-import { askAgent, presenceJoins } from "../chat/model";
+import {
+  askAgent,
+  standaloneReminders,
+  systemJoins,
+  type Standalone,
+} from "../chat/model";
 
 export const CHAT_WINDOW = 60,
   /** A phone shows 3-5 messages: it draws 8, then 8 more while they do not fill the chat or the person scrolls up (Gimenes #6050, #6064). */
@@ -27,7 +32,7 @@ export const CHAT_WINDOW = 60,
   JUMP_SETTLE_MS = 900;
 export type KeepChat = "stay" | "anchor" | boolean | undefined;
 /** Where a window that ends at `end` starts, so it holds `count` rows as the chat draws them: messages that `joins`
- *  folds into the row before them (a run of approvals or of presence lines, chat/model.ts foldMessages) count as that one row, and the
+ *  folds into the row before them (a run of approvals or of system lines, chat/model.ts foldMessages) count as that one row, and the
  *  window never starts inside such a run. A run of 22 approvals is one row, not 22: else it filled the window and the
  *  chat drew one line. */
 export function windowStart<M>(
@@ -121,6 +126,7 @@ export function createChatViewport(options: {
     thread: string;
     list: Message[];
     replies: ReplyIndex;
+    standalone: Standalone;
   } | null = null;
   function project(shown: Room) {
     if (
@@ -135,6 +141,7 @@ export function createChatViewport(options: {
         // Questions that the composer holds and the answers their compact lines say are not drawn.
         list: threadBody(shown, visibleChatMessages(shown, thread), replies),
         replies,
+        standalone: standaloneReminders(shown),
       };
     }
     return projection;
@@ -150,8 +157,9 @@ export function createChatViewport(options: {
     const replies = project(shown).replies;
     const approved = (message: Message) =>
       approvedPermission(shown, message, replies);
+    const standalone = project(shown).standalone;
     return (previous: Message, current: Message) =>
-      presenceJoins(previous, current) ||
+      systemJoins(previous, current, standalone) ||
       (askAgent(previous) === askAgent(current) &&
         approved(current) &&
         approved(previous));

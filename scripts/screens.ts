@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--mention-search] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--mention-search] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3114,6 +3114,7 @@ try {
   if (flag("approval-run")) await approvalRunScreens(browser, shots);
   if (flag("auto-approve")) await autoApproveScreens(browser, shots);
   if (flag("receipts")) await receiptsScreens(browser, shots);
+  if (flag("system-lines")) await systemLineScreens(browser, shots);
   if (flag("typing")) await typingScreens(browser, shots);
   if (flag("agentchip")) await agentChipScreens(browser, shots);
   if (flag("footer")) await footerScreens(browser, shots);
@@ -9575,7 +9576,7 @@ async function receiptsScreens(
  * number does not show, or (without --before) if the dot does.
  */
 async function dmUnreadScreens(
-  browser: Awaited<ReturnType<typeof chromium.launch>>,
+  browser: import("playwright").Browser,
   shots: string[],
   room: string,
 ) {
@@ -10200,4 +10201,69 @@ async function prodCardScreens(
   await card.waitFor({ timeout: 10000 });
   await shot("prodcard-verified-1440.png");
   await page.close();
+}
+
+/**
+ * System lines (--system-lines): presence lines and @vibe's reminders in a row are one small centered line with the
+ * faces of the agents they woke, and a popover lists each line (chat/SystemLine.svelte). A morning of eight reminders
+ * cannot be made on local development (reminders fire on the clock), so this opens the gallery fixture
+ * (web/dev/gallery/SystemLinesFixture.svelte) at 1440 px and 390 px, light and dark: the chat, the popover (a hover, a
+ * tap on the phone) and a reminder's own text opened in it. The run fails if the eight reminders are not one row, if a
+ * row of faces alone follows it, or if the popover does not list its nine lines.
+ */
+async function systemLineScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  await $`bun run build:gallery`.quiet();
+  const gallery = await serveBuiltGallery("dist-gallery");
+  for (const theme of ["light", "dark"] as const)
+    for (const width of [1440, 390]) {
+      const phone = width < 500;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        locale: "pt-BR",
+        colorScheme: theme,
+        hasTouch: phone,
+        isMobile: phone,
+      });
+      const page = await context.newPage();
+      await page.goto(
+        `${gallery.base}${galleryPath}?probe=system-lines&theme=${theme}`,
+      );
+      const group = page.locator("[data-system-line]").first();
+      await group.waitFor();
+      assert.equal(await group.getAttribute("data-system-line"), "9");
+      assert.equal(
+        await page
+          .locator("[data-system-row] ~ [data-reaction-row][data-faces-only]")
+          .count(),
+        0,
+        "a row of faces alone follows a system line",
+      );
+      const name = (step: string) =>
+        `system-lines-${step}-${theme}-${width}.png`;
+      await page.screenshot({ path: join(out, name("chat")), fullPage: true });
+      shots.push(name("chat"));
+      const trigger = group.locator("[data-system-trigger]");
+      if (phone) await trigger.tap();
+      else await trigger.hover();
+      const popover = page.locator("[data-system-popover]");
+      await popover.waitFor();
+      assert.equal(await popover.locator("[data-system-event]").count(), 9);
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, name("popover")) });
+      shots.push(name("popover"));
+      await popover
+        .locator("[data-system-kind=reminder] summary")
+        .nth(2)
+        .click();
+      await popover.locator("[data-system-prompt]").waitFor();
+      await page.screenshot({ path: join(out, name("prompt")) });
+      shots.push(name("prompt"));
+      await page.keyboard.press("Escape");
+      await popover.waitFor({ state: "detached" });
+      await context.close();
+    }
+  gallery.server.stop(true);
 }
