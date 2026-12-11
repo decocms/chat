@@ -230,3 +230,80 @@ export function forYouEpicSig(
     x.last,
   ]);
 }
+
+/** What waits on a person in a thread (u unread for you, t a task in review, a/b your agent asks, e a thread you own)
+ *  that has no for_you row yet: a room that wrote no row for it (a wait older than the projection, in a room the fill
+ *  did not reach and the person has not opened since). The Inbox shows it from the wait's own data and the room
+ *  writes its row (Book.forYouNeed), so no thread counts in the Inbox number without a row (Gimenes: "the numbers
+ *  don't match"). Never main: main and DMs are the rail's and the DM rows'. An agent's question older than 15
+ *  minutes is gone, as in waitsFor. */
+export const FOR_YOU_GAPS_SQL = `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author,
+    u.name AS author_name, w.text, w.ts, w.last_id -- raw-text: waits.text, flattened when written
+  FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
+  LEFT JOIN users u ON u.email = w.author
+  WHERE w.email = ?1 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND w.thread IS NOT NULL AND w.thread != 'main'
+    AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%' OR w.ref LIKE 'e%')
+    AND NOT (w.ref LIKE 'a%' AND w.ts < ?2)
+    AND NOT EXISTS (SELECT 1 FROM for_you f WHERE f.book_id = w.book_id AND f.thread = w.thread AND f.email = w.email)
+  ORDER BY w.ts DESC LIMIT 100`;
+export type ForYouGap = {
+  book_id: string;
+  room: string | null;
+  ref: string;
+  thread: string;
+  topic: string | null;
+  author: string | null;
+  author_name: string | null;
+  text: string | null; // raw-text: waits.text, flattened when written
+  ts: number | null;
+  last_id: number | null;
+};
+/** One row per thread from its waits (the newest first): its title and, from a message wait (u, a, b), who said
+ *  what. A task in review (t) or a thread you own (e) carry no message: no preview. */
+export function gapThreads(gaps: readonly ForYouGap[]): InboxThread[] {
+  const out = new Map<string, InboxThread>();
+  for (const g of gaps) {
+    const key = `${g.book_id}/${g.thread}`;
+    const said = /^[uab]/.test(g.ref) && !!g.author;
+    const known = out.get(key);
+    if (known) {
+      if (!known.title && g.topic) known.title = g.topic;
+      if (!known.last && said)
+        known.last = {
+          id: g.last_id ?? 0,
+          author: g.author!,
+          author_name: g.author_name,
+          kind: g.author === "ai" ? "agent" : null,
+          name: null,
+          via: null,
+          text: g.text ?? "", // raw-text: flattened when the wait was written
+        };
+      continue;
+    }
+    out.set(key, {
+      book_id: g.book_id,
+      room: g.room ?? "",
+      thread: g.thread,
+      title: g.topic ?? "",
+      why: ["need"],
+      creator: null,
+      creator_agent: null,
+      last: said
+        ? {
+            id: g.last_id ?? 0,
+            author: g.author!,
+            author_name: g.author_name,
+            kind: g.author === "ai" ? "agent" : null,
+            name: null,
+            via: null,
+            text: g.text ?? "", // raw-text: flattened when the wait was written
+          }
+        : null,
+      ts: g.ts ?? 0,
+      done: false,
+      status: "todo",
+      tasks: { done: 0, total: 0 },
+    });
+  }
+  return [...out.values()];
+}

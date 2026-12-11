@@ -1901,6 +1901,16 @@ export class Book extends DurableObject<Env> {
     await this.forYouQ;
     return true;
   }
+  /** The Inbox found threads that wait on `email` with no row (src/rooms.ts repairForYou): each open one is written
+   *  for them (need), with its head. Resolves when the rows are in D1. */
+  async forYouNeed(bookId: string, email: string, threads: readonly string[]) {
+    this.bind(bookId);
+    for (const thread of threads.slice(0, 100))
+      if (thread !== "main" && this.knownThread(thread))
+        void this.forYouDirty(thread, { add: [[email, "need"]] });
+    await this.forYouQ;
+    return true;
+  }
   /** Who is no longer a member leaves the mirror (src/rooms.ts removeMember deletes their D1 rows): a rejoin is
    *  written again. */
   forYouMembers(members: readonly string[]) {

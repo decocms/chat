@@ -7,6 +7,7 @@ import {
   threadInboxUnread,
 } from "../web/features/application/threadInbox";
 import type { InboxThread } from "../shared/schemas";
+import { inboxNeedsYou } from "../web/features/waits/model";
 
 const thread = (
   over: Partial<InboxThread> & Pick<InboxThread, "thread">,
@@ -91,4 +92,34 @@ test("progress is tasks done over total, full with no task", () => {
   );
   expect(a!.progress).toBe(0.25);
   expect(b!.progress).toBe(1);
+});
+
+test("the Inbox number is the list's: every thread unread for you, 1 each; a room's main and a DM are not in it", () => {
+  const me = {
+    waits: [
+      u("aaaaaa", "e1"),
+      u("bbbbbb", "e9"),
+      u("aaaaaa", "main"),
+      u("dmdmdm", "main"),
+    ],
+    counts: {
+      aaaaaa: { e1: 1, main: 1 },
+      bbbbbb: { e9: 1 },
+      dmdmdm: { main: 1 },
+    },
+  };
+  // The list has a row for every thread that waits on you (the server unions the ones with no row yet).
+  const rows = threadInboxRows(
+    [
+      thread({ thread: "e1" }),
+      thread({ thread: "e9", book_id: "bbbbbb", why: ["need"] }),
+      thread({ thread: "e2" }),
+    ],
+    me,
+  );
+  const badges = rows.reduce((sum, row) => sum + (row.badge?.count ?? 0), 0);
+  expect(inboxNeedsYou(me).count).toBe(2);
+  expect(badges).toBe(inboxNeedsYou(me).count);
+  expect(threadInboxUnread(rows)).toBe(inboxNeedsYou(me).count);
+  expect(inboxNeedsYou(me).waits.every((w) => w.thread !== "main")).toBe(true);
 });

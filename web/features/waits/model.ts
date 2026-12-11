@@ -40,6 +40,22 @@ export function needsYouHere(
   return { count, waits };
 }
 export type { NeedsYouCounts };
+/** The Inbox's number (the sidebar's Inbox row and the rail's home): the threads unread for you, the same rows the
+ *  Inbox lists (threadInbox.ts), 1 each. A room's main and a DM are not in the Inbox: their number is on the room's
+ *  tile and the DM's row (Gimenes: "the numbers don't match"). */
+export function inboxNeedsYou(
+  me: Pick<MeResult, "waits" | "counts"> | null | undefined,
+): NeedsYouHere {
+  const counts = countsOf(me);
+  let count = 0;
+  for (const threads of Object.values(counts))
+    for (const [thread, n] of Object.entries(threads))
+      if (thread !== "main") count += n;
+  return {
+    count,
+    waits: (me?.waits ?? []).filter((wait) => wait.thread !== "main"),
+  };
+}
 export type WaitCopy = (
   pt: string,
   vars?: Record<string, string | number>,

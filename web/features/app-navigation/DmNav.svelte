@@ -58,7 +58,7 @@
   import FavoriteRooms from "./FavoriteRooms.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { roomMenuTrigger } from "./roomMenuTrigger";
-  import { needsYouHere, NOTHING_HERE } from "../waits/model";
+  import { inboxNeedsYou, needsYouHere, NOTHING_HERE } from "../waits/model";
   import { createApplicationCopy } from "../application/copy";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   /**
@@ -235,7 +235,7 @@
     <li data-home-inbox-desk class="-mx-1 max-md:hidden">
       <InboxRow
         selected={!current}
-        waiting={needsYouHere($personal.me)}
+        waiting={inboxNeedsYou($personal.me)}
         {lang}
         oninbox={controller.callbacks.home}
       />
@@ -247,7 +247,7 @@
         selected={!current && !$nav.inbox}
         waiting={controller.callbacks.inbox
           ? NOTHING_HERE
-          : needsYouHere($personal.me)}
+          : inboxNeedsYou($personal.me)}
         {lang}
         onhome={controller.callbacks.home}
       />
@@ -255,7 +255,7 @@
     {#if controller.callbacks.inbox}<li data-home-inbox-row class="md:hidden">
         <InboxRow
           selected={!current && $nav.inbox}
-          waiting={needsYouHere($personal.me)}
+          waiting={inboxNeedsYou($personal.me)}
           {lang}
           oninbox={controller.callbacks.inbox}
         />

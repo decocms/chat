@@ -53,7 +53,7 @@ The Inbox is the room sidebar's "Pra você" for all your rooms (Gimenes, mock in
 1. It is one list (`ThreadInbox`), with no tabs. Each row is a thread: the room sidebar's row (`InboxRow`), with the room's name after the title (`place`). The avatar is who opened the thread (an agent's tile with its person in the corner). The preview is "Name: last message". The row has the time, the red number and the progress bar.
 2. A thread is in the list when it is for you (`src/forYou.ts`): you wrote or opened it, you were mentioned, your agent wrote or reacted, or something waits on you there (a task in review, a question of your Claude). Messages of a room's main thread and of a DM are not in it: the rail's number carries them.
 3. Open threads come first, the latest first. Then "Concluídas" and the done threads, muted (the avatar at 45%, a ✓, no number).
-4. The red number of a row is the room's (`needsYouHere`: the thread's `u` wait). The header shows how many open threads are unread for you.
+4. The red number of a row is the room's (`needsYouHere`: the thread's `u` wait). The header, the sidebar's Inbox row and the rail's home show the same number (`inboxNeedsYou`): the threads unread for you, each one a row of the list. A room's main thread and a DM are not in it: their number is on the room's tile and the DM's row.
 5. A row has no action: no ✓, no dismiss. To open it is to read it, as in the room. On a desktop the thread opens beside the list (`TaskWorkspace`, a look that reads that thread: `room.here` `reads`). Nothing opens by itself. On a phone a tap opens the thread in its room.
 6. Your room invites and message requests stay on top of the list (`Requests`).
 7. Keys: `j` and `k` move, Enter or `o` opens, Esc closes.

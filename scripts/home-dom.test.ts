@@ -3250,7 +3250,11 @@ test("a call on in a room: the green speaker inside the tile's top right, the re
         }),
         room("bbbbbb", { position: 1 }),
       ],
-      waits: [wait("aaaaaa", "umain"), wait("bbbbbb", "umain")],
+      // Thread waits: the cube (the Inbox) counts threads; a room's main is on its tile only.
+      waits: [
+        { ...wait("aaaaaa", "ue1"), thread: "e1" },
+        { ...wait("bbbbbb", "ue2"), thread: "e2" },
+      ],
     }),
   );
   await nav.h.services.personal.refresh();
