@@ -28,6 +28,35 @@
     ts: at(h, m),
     ...extra,
   });
+  /** A deploy banner as the agent rules ask (shared/agentRules.ts): a card titled "🚀 No ar · …", one Field per change,
+   *  and a LinkButton to the commit. */
+  const deploy = (h: number, m: number, title: string, sha: string) =>
+    msg(h, m, {
+      author: "guilherme@test",
+      kind: "agent",
+      agent_name: "claude",
+      via: "claude",
+      text: title,
+      card: JSON.stringify({
+        root: "c",
+        elements: {
+          c: { type: "Card", props: { title }, children: ["f", "a"] },
+          f: { type: "Fields", children: ["x"] },
+          x: {
+            type: "Field",
+            props: { label: "Chat", value: "Linhas de sistema juntas" },
+          },
+          a: { type: "Actions", children: ["l"] },
+          l: {
+            type: "LinkButton",
+            props: {
+              label: sha,
+              url: `https://github.com/decocms/chat/commit/${sha}`,
+            },
+          },
+        },
+      }),
+    });
   const reminder = (
     h: number,
     m: number,
@@ -59,6 +88,7 @@
       "Liste o que mudou no produto ontem.",
     ),
     reminder(8, 30, "loop-operacional-3h", "Gimenes", LOOP),
+    deploy(8, 45, "🚀 No ar · c4797589 (1.10.128)", "c4797589"),
     reminder(
       9,
       0,
@@ -75,6 +105,7 @@
     ),
     reminder(9, 0, "loop-operacional-3h", "Gimenes", LOOP),
     reminder(9, 30, "loop-operacional-3h", "Gimenes", LOOP),
+    deploy(9, 40, "🚀 No ar · 7804720f (1.10.129)", "7804720f"),
     reminder(10, 0, "loop-operacional-3h", "Gimenes", LOOP),
     msg(10, 14, {
       author: "guilherme@test",

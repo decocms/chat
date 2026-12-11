@@ -10,6 +10,7 @@
     agentOf,
     footerFaces,
     prettyModel,
+    deployParts,
     reminderParts,
     systemParts,
     systemSummary,
@@ -17,7 +18,7 @@
     type MessageStatus,
   } from "./model";
 
-  /** A run of system lines (presence lines and @vibe's reminders, model.ts isSystemLine) as one small centered line
+  /** A run of system lines (presence lines, @vibe's reminders and deploy banners, model.ts isSystemLine) as one small centered line
    *  (Gimenes, "C + B" with a popover): a summary, the time span and the faces of the agents the lines woke. A hover,
    *  a tap, or Enter opens a popover with each line, its time and, for a reminder, who ran it and how it ended, one flat
    *  row per line (Gimenes: a list, no accordion). A reminder's own text is the tooltip of its row. A single presence line with no faces stays plain text. */
@@ -37,6 +38,7 @@
   const last = $derived(lines.at(-1)!);
   const summary = $derived(systemSummary(lines));
   const reminders = $derived(summary.kinds.some((k) => k.kind === "reminder"));
+  const deploys = $derived(summary.kinds.some((k) => k.kind === "deploy"));
   const faces = $derived(footer ? footerFaces(footer, true) : []);
   const STACK = 3;
   const span = $derived(
@@ -60,13 +62,15 @@
   const kindLabel = (kind: string) =>
     kind === "reminder"
       ? vb.t("lembretes")
-      : kind === "start"
-        ? vb.t("começaram a ouvir")
-        : kind === "stop"
-          ? vb.t("pararam de ouvir")
-          : kind === "join"
-            ? vb.t("entraram na sala")
-            : vb.t("outros avisos");
+      : kind === "deploy"
+        ? vb.t("no ar")
+        : kind === "start"
+          ? vb.t("começaram a ouvir")
+          : kind === "stop"
+            ? vb.t("pararam de ouvir")
+            : kind === "join"
+              ? vb.t("entraram na sala")
+              : vb.t("outros avisos");
   /** How an agent's run of a reminder ended, in a word ("fez", "parou"). */
   const stateLabel = (status: MessageStatus) =>
     status.kind === "done"
@@ -101,7 +105,9 @@
     }
   });
   // Plain text when there is nothing more to show: one presence line that woke nobody.
-  const plain = $derived(lines.length === 1 && !reminders && !faces.length);
+  const plain = $derived(
+    lines.length === 1 && !reminders && !deploys && !faces.length,
+  );
 
   // The popover: a hover (with intent, so the pointer can travel into it), a tap or a click (which pins it), Enter.
   let open = $state(false),
@@ -155,7 +161,10 @@
   const ids = $props.id();
 </script>
 
-{#snippet text(line: ChatMessage)}{#if line.tag === "reminder"}{@const parts =
+{#snippet text(line: ChatMessage)}{@const deploy =
+    deployParts(line)}{#if deploy}<b class="font-medium text-foreground"
+      >{deploy.title}</b
+    >{:else if line.tag === "reminder"}{@const parts =
       reminderParts(line)}{#if parts.name}<b class="font-medium text-foreground"
         >{parts.name}</b
       >{" "}{/if}{parts.head}{:else}{line.text}{/if}{/snippet}
@@ -192,6 +201,7 @@
       onclick={toggle}
     >
       {#if reminders}<Icon icon="bell-01" size={12} class="shrink-0" />{/if}
+      {#if deploys}<Icon icon="rocket-01" size={12} class="shrink-0" />{/if}
       <span class="min-w-0 md:truncate"
         >{#if summary.same}{@render text(first)}{#if lines.length > 1}<span
               data-system-count={lines.length}
@@ -254,8 +264,8 @@
               data-system-kind={kind}
               class="flex items-center gap-2 rounded-control px-1.5 py-1 text-muted-foreground"
             >
-              {#if kind === "reminder"}<Icon
-                  icon="bell-01"
+              {#if kind === "reminder" || kind === "deploy"}<Icon
+                  icon={kind === "deploy" ? "rocket-01" : "bell-01"}
                   size={12}
                   class="shrink-0"
                 />{:else}<span aria-hidden="true" class="size-3 shrink-0"
@@ -264,7 +274,15 @@
                 title={kind === "reminder"
                   ? reminderParts(line).body || undefined
                   : undefined}>{@render text(line)}</span
-              >{#each runs as run (`${agentOf(run.ack)}|${run.ack.email}`)}<span
+              >{#if kind === "deploy"}{@const link =
+                  deployParts(line)?.link}{#if link}<a
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-system-link
+                    class="max-w-24 shrink-0 truncate text-foreground underline decoration-current/40 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:outline-ring"
+                    >{link.label || new URL(link.url).hostname}</a
+                  >{/if}{/if}{#each runs as run (`${agentOf(run.ack)}|${run.ack.email}`)}<span
                   data-system-run={run.kind}
                   title={agentName(run.ack)}
                   class="inline-flex shrink-0 items-center gap-1"
