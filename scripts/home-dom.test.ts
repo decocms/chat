@@ -2129,18 +2129,18 @@ test("home Inbox: one list of your threads, open first and done after, with the 
   const rows = () => [
     ...h.target.querySelectorAll<HTMLElement>("[data-thread-inbox-row]"),
   ];
-  // Open first (latest first), then "Concluídas" and the done ones.
+  // Open threads only, latest first: the done thread is not in the Inbox.
   expect(
     rows().map((row) => row.getAttribute("data-thread-inbox-row")),
-  ).toEqual(["aaaaaa/e1", "aaaaaa/e2", "aaaaaa/e3"]);
-  expect(!!h.target.querySelector("[data-thread-inbox-done]")).toBe(true);
+  ).toEqual(["aaaaaa/e1", "aaaaaa/e2"]);
+  expect(!!h.target.querySelector("[data-thread-inbox-done]")).toBe(false);
   expect(rows()[0]!.querySelector("[data-inbox-place]")?.textContent).toBe(
     "Produto",
   );
   expect(rows()[0]!.textContent).toContain("Friend:");
-  // The red number is the room's: the thread's u wait. A done thread has none.
+  // The red number is the room's: the thread's u wait.
   expect(!!rows()[0]!.querySelector("[data-state-badge]")).toBe(true);
-  expect(!!rows()[2]!.querySelector("[data-state-badge]")).toBe(false);
+  expect(!!rows()[1]!.querySelector("[data-state-badge]")).toBe(false);
   expect(
     h.target.querySelector("[data-home-inbox-count]")?.textContent?.trim(),
   ).toBe("1");

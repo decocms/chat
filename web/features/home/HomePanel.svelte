@@ -29,7 +29,12 @@
     type WaitKind,
   } from "./model";
   import RoomTile from "./RoomTile.svelte";
-  import { countsOf, needsYouHere, totalNeedsYou } from "../waits/model";
+  import {
+    countsOf,
+    inboxNeedsYou,
+    needsYouHere,
+    totalNeedsYou,
+  } from "../waits/model";
   import ChatList from "./ChatList.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
@@ -50,11 +55,7 @@
   import NewMessage from "../app-navigation/NewMessage.svelte";
   import { createApplicationCopy } from "../application/copy";
   import ThreadInbox from "../application/ThreadInbox.svelte";
-  import {
-    mentionedRooms,
-    threadInboxRows,
-    threadInboxUnread,
-  } from "../application/threadInbox";
+  import { mentionedRooms, threadInboxRows } from "../application/threadInbox";
   let {
     pwa,
     personal,
@@ -122,7 +123,7 @@
           {
             id: "foryou" as const,
             label: appText("Pra você"),
-            count: threadInboxUnread(threadRows),
+            count: inboxNeedsYou($account.me).count,
           },
         ]
       : []),
@@ -520,6 +521,12 @@
           avatarVersion={(email) => personVersion($account.me ?? null, email)}
           onopen={(row) =>
             onnavigate({ roomId: row.item.book_id, thread: row.item.thread })}
+          more={!!$inboxView?.next}
+          onmore={() => {
+            const binding = $inboxView?.binding;
+            if (inbox && binding && inbox.owns(binding))
+              void inbox.loadMore(binding);
+          }}
           empty={appText("Nada pra você agora.")}
         />
       </nav>{/if}

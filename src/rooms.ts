@@ -26,6 +26,11 @@ import {
   FOR_YOU_READ_SQL,
   FOR_YOU_VERSION,
   FOR_YOU_GAPS_SQL,
+  FOR_YOU_PAGE_MAX,
+  FOR_YOU_PAGE_SQL,
+  FOR_YOU_WAITING_SQL,
+  decodeCursor,
+  encodeCursor,
   gapThreads,
   inboxThread,
   type ForYouGap,
@@ -663,7 +668,9 @@ export async function inboxThreads(
   env: Env,
   email: string,
   ctx?: { waitUntil(p: Promise<unknown>): void },
+  page?: { limit: number; cursor?: string },
 ): Promise<InboxThreadsResult> {
+  if (page) return inboxThreadsPage(env, email, page, ctx);
   const filled = await fillForYou(env, email);
   const [open, done] = await env.DB.batch<ForYouRow>([
     env.DB.prepare(FOR_YOU_READ_SQL).bind(email, 0, FOR_YOU_OPEN_MAX),
@@ -692,6 +699,71 @@ export async function inboxThreads(
   else await tracked;
   return { threads };
 }
+/** The web's Inbox in pages (src/forYou.ts FOR_YOU_PAGE_SQL): open threads only, `limit` at a time, newest
+ *  first, then `next` for the following page (null at the end). The first page also has every open thread where
+ *  something waits on you, whatever its age, and the threads that wait on you with no row yet (the gaps, repaired as
+ *  in inboxThreads): every badge has its row from the first page. */
+async function inboxThreadsPage(
+  env: Env,
+  email: string,
+  page: { limit: number; cursor?: string },
+  ctx?: { waitUntil(p: Promise<unknown>): void },
+): Promise<InboxThreadsResult> {
+  const limit = Math.max(1, Math.min(FOR_YOU_PAGE_MAX, Math.floor(page.limit)));
+  const after = decodeCursor(page.cursor);
+  const read = env.DB.prepare(FOR_YOU_PAGE_SQL).bind(
+    email,
+    after?.ts ?? null,
+    after?.book ?? "",
+    after?.thread ?? "",
+    limit,
+  );
+  if (after) {
+    const rows = (await read.all<ForYouRow>()).results;
+    return {
+      threads: rows.map(inboxThread),
+      next: pageNext(rows, limit),
+    };
+  }
+  const filled = await fillForYou(env, email);
+  const [pageRows, waiting] = await env.DB.batch<ForYouRow>([
+    read,
+    env.DB.prepare(FOR_YOU_WAITING_SQL).bind(email),
+  ]);
+  const gaps = (
+    await env.DB.prepare(FOR_YOU_GAPS_SQL)
+      .bind(email, Date.now() - 15 * 60e3)
+      .all<ForYouGap>()
+      .catch(() => ({ results: [] as ForYouGap[] }))
+  ).results;
+  const rows = pageRows?.results ?? [];
+  const seen = new Set<string>();
+  const threads = [
+    ...gapThreads(gaps),
+    ...[...rows, ...(waiting?.results ?? [])].map(inboxThread),
+  ].filter((t) => {
+    const key = `${t.book_id}/${t.thread}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const repair = repairForYou(env, email, gaps);
+  const tracked = track(env, "inbox_threads", {
+    user: email,
+    dims: { n: threads.length, filled: filled ? 1 : 0, gaps: gaps.length, paged: 1 },
+  });
+  if (ctx) {
+    ctx.waitUntil(repair);
+    ctx.waitUntil(tracked);
+  } else await Promise.all([repair, tracked]);
+  return { threads, next: pageNext(rows, limit) };
+}
+const pageNext = (rows: readonly ForYouRow[], limit: number) => {
+  const last = rows.at(-1);
+  return rows.length < limit || !last
+    ? null
+    : encodeCursor({ ts: last.ts ?? 0, book: last.book_id, thread: last.thread });
+};
 /** The rooms with a thread that waits on this person and has no row write it (Book.forYouNeed): one call per such
  *  room, only while a gap is there. */
 async function repairForYou(env: Env, email: string, gaps: readonly ForYouGap[]) {

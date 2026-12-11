@@ -1,6 +1,6 @@
 // The Inbox's list (Gimenes, mock inbox-ux "Proposta"): every thread that is for you in your rooms, as the room
-// sidebar's "Pra você" draws it (room-sidebar/InboxList.svelte), with the room's name. Open threads first, the latest
-// first; then the done ones, muted. The red number is the room's: /api/me's waits and counts for that thread
+// sidebar's "Pra você" draws it (room-sidebar/InboxList.svelte), with the room's name. Open threads only, the latest
+// first (no done section, Gimenes). The red number is the room's: /api/me's waits and counts for that thread
 // (waits/model.ts needsYouHere), so it clears here and in the room when the thread is read. Pure.
 import type { InboxThread, MeResult } from "../../../shared/schemas";
 import type { EpicStatus } from "../../../shared/room";
@@ -40,6 +40,8 @@ export function threadInboxRows(
       done: item.done,
     }) as ThreadInboxRow["status"];
     const done = item.done || status === "done";
+    // The Inbox lists open threads only (Gimenes: no done section).
+    if (done) continue;
     const here = needsYouHere(me, item.book_id, item.thread);
     rows.push({
       key,

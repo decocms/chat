@@ -1418,7 +1418,6 @@ const EN: Readonly<Record<string, string>> = {
   "Nenhum arquivo nesta tarefa.": "No files in this task.",
   "Escolha um item da lista.": "Pick an item from the list.",
   "Escolha uma thread da lista.": "Pick a thread from the list.",
-  Concluídas: "Done",
   "Espera você": "Waits on you",
   "Você foi marcado": "You were mentioned",
   "Você abriu ou escreveu": "You opened or wrote in it",

@@ -6317,3 +6317,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the PR.
 - Status: open
 
+### 2026-12-11 · fix/inbox-pages · The Inbox in pages of 10, open threads only
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked for infinite scroll ("load about 10 and scroll for more") and no done section. He did not say where a thread with a red number goes when it is older than the loaded pages.
+- Decision: `?limit=` pages of open threads, keyset on `ts`, `book_id`, `thread`. The first page also has every open thread where something waits on you, whatever its age, so the Inbox number always has its rows; the list keeps the room's order (latest first), so such a thread shows at its place by time. The Inbox number comes from `/api/me` (all waits), not from the loaded pages. A read after a change asks for as many rows as the list shows, so the pages you scrolled to stay. Without `?limit=` the route answers as before for the native apps (open and done).
+- Other options: Unread threads always on top (not the room's order). Count only the loaded pages (wrong past page 1).
+- Risk: low.
+- Undo: Revert the PR.
+- Status: open
+

@@ -179,15 +179,14 @@ export async function auditDesignSystemInbox(
     }
     result.phase = "one list of threads across rooms";
     await openInbox();
-    await expect(rows).toHaveCount(3);
-    // Open first, then "Done" and the done thread; the room's name on each row.
+    // Open threads only (no done section): the done thread of the fixture is not listed. The room's name on each row.
+    await expect(rows).toHaveCount(2);
     await expect(rows.first()).toContainText("Please review the typed UI");
     await expect(rows.first().locator("[data-inbox-place]")).toHaveText(
       first.title,
     );
     await expect(rows.nth(1)).toContainText(second.title);
-    await expect(list.locator("[data-thread-inbox-done]")).toBeVisible();
-    await expect(rows.last()).toHaveAttribute("data-done", "");
+    await expect(list.locator("[data-done]")).toHaveCount(0);
     // The red number is the thread's u wait; no row has an action of its own, and there are no tabs.
     await expect(rows.first().locator("[data-state-badge]")).toHaveCount(1);
     await expect(rows.nth(1).locator("[data-state-badge]")).toHaveCount(0);
@@ -215,7 +214,7 @@ export async function auditDesignSystemInbox(
       "Could not load your inbox.",
     );
     await list.getByRole("button", { name: "Try again", exact: true }).click();
-    await expect(rows).toHaveCount(3);
+    await expect(rows).toHaveCount(2);
     await expect(list.getByRole("alert")).toHaveCount(0);
     result.phases.push(result.phase);
 

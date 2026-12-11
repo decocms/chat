@@ -1121,7 +1121,11 @@ export const InboxThread = z.object({
   tasks: z.object({ done: z.number(), total: z.number() }),
 });
 export type InboxThread = z.infer<typeof InboxThread>;
-export const InboxThreadsResult = z.object({ threads: z.array(InboxThread) });
+export const InboxThreadsResult = z.object({
+  threads: z.array(InboxThread),
+  /** With ?limit= (pages: open threads only): the cursor of the next page, null at the end. Absent without ?limit=. */
+  next: z.optional(z.nullable(z.string())),
+});
 export type InboxThreadsResult = z.infer<typeof InboxThreadsResult>;
 
 // The two image uploads (raw bytes; the app resizes first). Their type is the request's content-type.

@@ -330,7 +330,10 @@ export interface ApiServices {
   /** The cross-room Inbox: waits, held-back mentions, the person's open tasks and open threads. */
   inbox(): Promise<InboxResult>;
   /** The Inbox's threads: every thread that is for the person, across their rooms (src/forYou.ts). */
-  inboxThreads(): Promise<InboxThreadsResult>;
+  inboxThreads(page?: {
+    limit: number;
+    cursor?: string;
+  }): Promise<InboxThreadsResult>;
   /** Mark an open thread done from the Inbox; false = no such open thread. */
   threadDone(roomId: string, epicId: string): Promise<boolean>;
   isEmail(s: string): boolean;
@@ -1290,13 +1293,34 @@ export const accountApi = api
     c.json((await c.get("svc").inbox()) satisfies InboxResult, 200),
   )
   // The Inbox as the room's "Pra você" across rooms (src/forYou.ts). /api/inbox stays as it is for the native apps.
-  .get("/api/inbox/threads", async (c) => {
-    c.header("cache-control", "no-store");
-    return c.json(
-      (await c.get("svc").inboxThreads()) satisfies InboxThreadsResult,
-      200,
-    );
-  })
+  // ?limit=N (1..50) asks for pages of open threads, ?cursor= for the next one (the web); without it the whole list as
+  // before, open then done (the native apps).
+  .get(
+    "/api/inbox/threads",
+    validator("query", (value) => {
+      const one = (v: string | string[] | undefined) =>
+        Array.isArray(v) ? v[0] : v;
+      return {
+        limit: one(value.limit) || undefined,
+        cursor: one(value.cursor) || undefined,
+      };
+    }),
+    async (c) => {
+      c.header("cache-control", "no-store");
+      const q = c.req.valid("query"),
+        limit = Number(q.limit);
+      return c.json(
+        (await c
+          .get("svc")
+          .inboxThreads(
+            Number.isFinite(limit) && limit > 0
+              ? { limit, cursor: q.cursor }
+              : undefined,
+          )) satisfies InboxThreadsResult,
+        200,
+      );
+    },
+  )
   .get("/api/me/logins", async (c) => {
     const svc = c.get("svc");
     const rows = await svc.sqlAll(LOGINS_SQL, c.get("email"));

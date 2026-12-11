@@ -1,7 +1,8 @@
 <script lang="ts">
   // The Inbox's list (Gimenes, mock inbox-ux "Proposta"): one row per thread that is for you, across your rooms, the
-  // room sidebar's thread row (InboxRow, as InboxList draws it) with the room's name. Open threads first, then
-  // "Concluídas", muted. No actions on a row: opening it is reading it, as in the room (threadInbox.ts).
+  // room sidebar's thread row (InboxRow, as InboxList draws it) with the room's name. Open threads only, newest
+  // first (Gimenes: no done section). The next page loads when the list's foot comes into view (`onmore`). No
+  // actions on a row: opening it is reading it, as in the room (threadInbox.ts).
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
@@ -21,6 +22,8 @@
     avatarVersion,
     onopen,
     empty,
+    more = false,
+    onmore,
   }: {
     rows: readonly ThreadInboxRow[];
     /** Your email: your own last line reads "✓✓ Você:". */
@@ -36,9 +39,30 @@
     onopen: (row: ThreadInboxRow, event: MouseEvent) => void;
     /** The text when there is no row. */
     empty: string;
+    /** More rows wait on the server: the foot of the list asks for them (onmore). */
+    more?: boolean;
+    onmore?: () => void;
   } = $props();
-  const open = $derived(rows.filter((row) => !row.done)),
-    done = $derived(rows.filter((row) => row.done));
+  const open = $derived(rows.filter((row) => !row.done));
+  /** Calls onmore when the node scrolls into view (or near it), and again each time it comes back. */
+  function nearEnd(node: HTMLElement, ask: (() => void) | undefined) {
+    let current = ask;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) current?.();
+      },
+      { rootMargin: "0px 0px 240px 0px" },
+    );
+    observer.observe(node);
+    return {
+      update(next: (() => void) | undefined) {
+        current = next;
+      },
+      destroy() {
+        observer.disconnect();
+      },
+    };
+  }
   // Why a thread is here, in the mock's words (the server only adds reasons: an unknown one is left out).
   const whyLabel = (why: string) =>
     why === "need"
@@ -102,13 +126,17 @@
     {empty}
   </p>{:else}<div data-thread-inbox class="flex min-w-0 flex-col">
     {#each open as row (row.key)}{@render line(row)}{/each}
-    {#if done.length}<p
-        data-thread-inbox-done
-        class="m-0 px-3 pt-4 pb-1 text-xs font-medium text-muted-foreground"
+    {#if more && onmore}<div
+        data-thread-inbox-more
+        use:nearEnd={onmore}
+        role="status"
+        aria-label={t("Carregando…")}
+        class="grid grid-cols-[32px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 px-3 py-2.5"
       >
-        {t("Concluídas")}
-      </p>
-      {#each done as row (row.key)}{@render line(row)}{/each}{/if}
+        <Skeleton class="size-8 rounded-full" />
+        <Skeleton class="h-3.5 w-2/5 self-center" />
+        <Skeleton class="col-start-2 h-3 w-3/4" />
+      </div>{/if}
   </div>{/if}
 
 {#snippet line(row: ThreadInboxRow)}{@const item = row.item}<InboxRow
