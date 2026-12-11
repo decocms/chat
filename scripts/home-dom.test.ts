@@ -2831,6 +2831,58 @@ test("the phone home's waiting list opens the rest in place, and closes it again
   expect(rows()).toBe(3);
 });
 
+test("the phone's Todas rows are the Inbox's rows: InboxRow, the 40px avatar, the same type (Gimenes: same sizes as Pra você)", async () => {
+  const { default: ChatList } =
+    await import("../web/features/home/ChatList.svelte");
+  const wait = (
+    ref: string,
+    ts: number,
+  ): ReturnType<typeof me>["waits"][number] => ({
+    book_id: "aaaaaa",
+    room: "Room aaaaaa",
+    ref,
+    thread: "e",
+    topic: "Epic",
+    author: "other@test.com",
+    author_name: "Other",
+    text: `wait ${ref}`,
+    ts,
+  });
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() =>
+    mount(ChatList, {
+      target,
+      props: {
+        me: me({ waits: [wait("m1", 1)] }),
+        seen: {},
+        now: 10,
+        lang: "en",
+        ago: () => "1m",
+        onnavigate: () => {},
+      },
+    }),
+  );
+  cleanups.push(() => {
+    flushSync(() => {
+      void unmount(component);
+    });
+    target.remove();
+  });
+  await flush();
+  const rows = [...target.querySelectorAll("[data-home-chats] li")];
+  expect(rows.length).toBeGreaterThan(1);
+  for (const row of rows) {
+    // The Inbox's row (InboxRow): its title line and preview line, no 56px chat avatar.
+    expect(row.querySelector("[data-inbox-title-line]")).not.toBeNull();
+    expect(row.querySelector("[data-inbox-preview-line]")).not.toBeNull();
+    expect(row.querySelector('[data-room-avatar="chat"]')).toBeNull();
+    const avatar = row.querySelector("[data-room-avatar], [data-group-avatar]");
+    if (avatar?.hasAttribute("data-room-avatar"))
+      expect(avatar.getAttribute("data-room-avatar")).toBe("base");
+  }
+});
+
 test("a phone's list of conversations puts a new version first, as the desktop sidebar's green row (Gimenes #4613, #4630)", async () => {
   environment.happyDOM.setViewport({ width: 400, height: 800 });
   cleanups.push(() =>

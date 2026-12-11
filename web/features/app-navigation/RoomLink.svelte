@@ -80,7 +80,7 @@
           label: `${title} · ${homeText(lang, online ? "online" : "offline")}`,
         },
   );
-  // The phone's chat list draws its StateBadge (waits and unread) as WhatsApp does, at the row's end (ChatRowEnd), not on the avatar.
+  // The phone's chat list draws its StateBadge (waits and unread) as WhatsApp does, at the row's end (ChatList, InboxRow), not on the avatar.
   // A DM row has no left dot either: a DM with news already shows its red number in the rail (RailDm), two signals for one (Gimenes).
   // The sidebar's rows are small (like a room's epics); the phone's lists keep the big avatar, its home's the biggest.
   const AVATAR = {
