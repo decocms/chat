@@ -445,8 +445,6 @@ export interface ApiServices {
   openGroup(emails: string[]): Promise<GroupResult | null>;
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
   startRoom(text: string): Promise<unknown | false>;
-  /** The home box: which room/epic this text belongs to; false = over the AI limit; throws when the model fails. */
-  routeHome(text: string): Promise<unknown | false>;
   /** The request came from our own pages (no Origin, or ours). */
   sameOrigin: boolean;
   /** Per-person rate limit for pasting secrets (LOGIN_LIMIT): false = over it. */
@@ -1948,11 +1946,17 @@ export const homeApi = roomApi
     if (out === false) return c.json(tooManyAsks(svc.en), 429);
     return c.json(StartRoomResult.parse(out) satisfies StartRoomResult, 200);
   })
+  // TEMPORARY (docs/housekeeping.md): the Home ask box is gone from the web (#1163), iOS (decocms/chat-ios#52) and
+  // Android (decocms/chat-android#78), so this route no longer suggests a room (no model call). Builds installed
+  // before those changes still call it: they get no pick and only their "Sala nova: <text>" choice, which starts a
+  // room with the text (POST /api/books/start), with a reason that says so. A follow-up pull request removes the
+  // route, RouteResult/RoomPick and the post's `routed` flag on or after 2027-01-11, once the store builds without
+  // the ask box are out.
   .post("/api/route", body(TextBody), async (c) => {
     const svc = c.get("svc");
     if (!svc.sameOrigin)
       return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
-    const text = (c.req.valid("json").text ?? "").trim(); // raw-text: a Home message, from the request (stored as sent)
+    const text = (c.req.valid("json").text ?? "").trim(); // raw-text: a Home message, from the request (echoed as the new room's title)
     if (!text)
       return c.json(
         {
@@ -1960,20 +1964,16 @@ export const homeApi = roomApi
         } satisfies ErrorBody,
         400,
       );
-    try {
-      const out = await svc.routeHome(text);
-      if (out === false) return c.json(tooManyAsks(svc.en), 429);
-      return c.json(RouteResult.parse(out) satisfies RouteResult, 200);
-    } catch {
-      return c.json(
-        {
-          error: svc.en
-            ? "Couldn't suggest one right now. Pick the room from the list below."
-            : "Não consegui sugerir agora. Escolha a sala na lista abaixo.",
-        } satisfies ErrorBody,
-        502,
-      );
-    }
+    const retired: RouteResult = {
+      pick: null,
+      reason: svc.en
+        ? "Room suggestions are gone. Start a new room, or open one from the list."
+        : "A sugestão de sala saiu do app. Crie uma sala nova ou abra uma da lista.",
+      alternatives: [],
+      new_room_title: text.slice(0, 60),
+      cost: 0,
+    };
+    return c.json(retired, 200, { Deprecation: "true" });
   });
 
 // Your freestyle.sh key and Claude subscription token (cloud agents). Only "connected" ever comes back.
