@@ -2220,6 +2220,139 @@ test("home Inbox workspace: a link to another thread in the open thread opens it
   expect(h.href()).toContain("86f0a8a7");
 });
 
+/** The Inbox with its one thread open, the room's state given to its look. */
+async function inboxLook(state: Omit<Room, "id" | "typing">) {
+  const h = await homeInbox({
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "main", title: "Room" })],
+    }),
+  });
+  h.inbox.open();
+  await flush();
+  await waitForView(h.target, "[data-thread-inbox-row]");
+  h.target.querySelector<HTMLButtonElement>("[data-thread-inbox-row]")!.click();
+  await flush();
+  for (let i = 0; i < 20 && !h.connectionCallbacks.length; i++) await flush();
+  h.connectionCallbacks.at(-1)!.onEvent({ t: "state", ...state });
+  await flush();
+  return h;
+}
+const lookRoom = (
+  messages: Room["messages"],
+  extra: Partial<Room> = {},
+): Omit<Room, "id" | "typing"> => ({
+  me: "me@test.com",
+  book: { title: "Room", owner: "me@test.com" },
+  members: ["me@test.com", "friend@test"],
+  messages,
+  epics: [],
+  online: [],
+  suggestions: [],
+  ...extra,
+});
+
+test("home Inbox workspace: an app card's Abrir (app_open) opens the room app full screen, not a panel the Inbox has not got (Gimenes)", async () => {
+  const app = {
+    id: "fa01",
+    name: "apps/inbox-home.html",
+    type: "text/html",
+    size: 10,
+    author: "agent@test",
+    ts: 1,
+  };
+  // What app_open posts: a card whose button is #app:room/<name>; the text does not name the file.
+  const card = JSON.stringify({
+    root: "c",
+    elements: {
+      c: { type: "Card", props: { title: "inbox-home" }, children: ["t", "a"] },
+      t: {
+        type: "Text",
+        props: { text: "apps/inbox-home.html · app da sala", style: "muted" },
+      },
+      a: { type: "Actions", children: ["b"] },
+      b: {
+        type: "LinkButton",
+        props: { label: "Abrir inbox-home", url: "#app:room/inbox-home" },
+      },
+    },
+  });
+  const h = await inboxLook(
+    lookRoom(
+      [
+        {
+          id: 1,
+          thread: "main",
+          author: "agent@test",
+          text: "Abri o app **inbox-home**.",
+          card,
+          ts: 2,
+        },
+      ],
+      { files: [app] },
+    ),
+  );
+  const before = h.href();
+  const button = () =>
+    [
+      ...h.target.querySelectorAll<HTMLButtonElement>(
+        "[data-task-workspace] button",
+      ),
+    ].find((node) => node.textContent?.includes("Abrir inbox-home"));
+  for (let i = 0; i < 40 && !button(); i++) await flush();
+  button()!.click();
+  await flush();
+  const full = h.target.querySelector("[data-task-full]");
+  expect(full?.getAttribute("data-task-full")).toBe("file");
+  expect(full?.getAttribute("aria-label")).toBe("inbox-home");
+  expect(
+    full
+      ?.querySelector('[aria-pressed="true"][data-task-artifact-pick]')
+      ?.getAttribute("data-task-artifact-pick"),
+  ).toBe("file:apps/inbox-home.html");
+  // The Home stays: nothing leaves for the room.
+  expect(h.href()).toBe(before);
+  h.target.querySelector<HTMLButtonElement>("[data-task-full-close]")!.click();
+  await flush();
+  expect(!!h.target.querySelector("[data-task-full]")).toBe(false);
+});
+
+test("home Inbox workspace: a link to the thread's doc opens it full screen, not the room's panel (Pamela)", async () => {
+  const h = await inboxLook(
+    lookRoom(
+      [
+        {
+          id: 1,
+          thread: "main",
+          author: "agent@test",
+          kind: "agent",
+          // An agent's markdown: its link to the doc (the room opens it in its panel).
+          text: "Atualizei [o doc](#doc)",
+          ts: 1,
+        },
+      ],
+      { doc: "# Plano\n\nO que muda." },
+    ),
+  );
+  const before = h.href();
+  await waitForView(
+    h.target,
+    '[data-task-workspace] [data-rich-link="document"]',
+  );
+  h.target
+    .querySelector<HTMLElement>(
+      '[data-task-workspace] [data-rich-link="document"]',
+    )!
+    .click();
+  await flush();
+  expect(
+    h.target.querySelector("[data-task-full]")?.getAttribute("data-task-full"),
+  ).toBe("doc");
+  expect(
+    h.target.querySelector("[data-task-full] [data-task-doc]")?.textContent,
+  ).toContain("O que muda.");
+  expect(h.href()).toBe(before);
+});
+
 test("home Inbox workspace: the open thread's header has the room's status control and an icon button to the room after the room's name; done lets its row go and opens the next thread (the one above when it was the last, the empty state when none is left)", async () => {
   const [a, b, c] = ["11111111", "22222222", "33333333"];
   const h = await homeInbox({

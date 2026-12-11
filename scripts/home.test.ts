@@ -1658,6 +1658,25 @@ test("the Inbox thread's things: its files and room apps, one per name, newest f
     ),
   ).toEqual(["file:plano.pdf"]);
 });
+test("the Inbox thread's things: an app card's #app:room/<name> button names its room app (app_open)", () => {
+  const app = artifactFile("f5", "apps/inbox-home.html");
+  const card = JSON.stringify({
+    root: "c",
+    elements: {
+      b: {
+        type: "LinkButton",
+        props: { label: "Abrir inbox-home", url: "#app:room/inbox-home" },
+      },
+    },
+  });
+  expect(
+    itemArtifacts({
+      messages: [{ ...artifactMessage(1, "Abri o app **inbox-home**."), card }],
+      known: [app],
+      docName: "Doc",
+    }).map((item) => item.key),
+  ).toEqual(["file:apps/inbox-home.html"]);
+});
 test("mark as read clears the room's dot and waits at once and brings both back when the server refuses", async () => {
   const timer = manualClock(),
     ack = deferred<{ ok: true }>();
