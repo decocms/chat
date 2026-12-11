@@ -82,6 +82,14 @@ test("the Home Inbox's look (peek=1) reaches the Book as such; any other value i
     "https://book/ws?book=abcdef&t=main",
   );
 });
+test("the Inbox's open thread (peek=1&reads=1) reaches the Book as a look that reads; reads alone is nothing", () => {
+  expect(bookSocketUrl("abcdef", query("peek=1&reads=1&t=e1"))).toBe(
+    "https://book/ws?book=abcdef&t=e1&peek=1&reads=1",
+  );
+  expect(bookSocketUrl("abcdef", query("reads=1&t=e1"))).toBe(
+    "https://book/ws?book=abcdef&t=e1",
+  );
+});
 
 test("ed=1 (the app merges a resume's threads by id) reaches the Book; any other value is dropped", () => {
   expect(bookSocketUrl("abcdef", query("ed=1&since=5&at=9&eh=h1"))).toBe(

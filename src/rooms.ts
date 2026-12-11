@@ -20,6 +20,15 @@ import { findSecret, secretName } from "./secrets";
 import { track } from "./track";
 import { roomClashCount } from "./refsNames";
 import { INBOX_MENTIONS_SQL } from "./digestItems";
+import {
+  FOR_YOU_DONE_MAX,
+  FOR_YOU_OPEN_MAX,
+  FOR_YOU_READ_SQL,
+  FOR_YOU_VERSION,
+  inboxThread,
+  type ForYouRow,
+} from "./forYou";
+import type { InboxThreadsResult } from "../shared/schemas";
 import { DECLINE_HOLD_MS } from "./inviteHold";
 import { groupPeople, groupTitle, isDmId } from "../shared/dm";
 import { splitGroup } from "./dm";
@@ -644,6 +653,64 @@ export async function inbox(env: Env, email: string) {
   return { waits, mentions, tasks: per.flat(), threads };
 }
 
+/** The Inbox's threads (GET /api/inbox/threads, src/forYou.ts): every thread that is for this person in the rooms they
+ *  did not archive, open ones first (newest first), then done ones. One D1 batch; no room wakes up, except the first
+ *  time (the TEMPORARY fill below). */
+export async function inboxThreads(
+  env: Env,
+  email: string,
+  ctx?: { waitUntil(p: Promise<unknown>): void },
+): Promise<InboxThreadsResult> {
+  const filled = await fillForYou(env, email);
+  const [open, done] = await env.DB.batch<ForYouRow>([
+    env.DB.prepare(FOR_YOU_READ_SQL).bind(email, 0, FOR_YOU_OPEN_MAX),
+    env.DB.prepare(FOR_YOU_READ_SQL).bind(email, 1, FOR_YOU_DONE_MAX),
+  ]);
+  const threads = [...(open?.results ?? []), ...(done?.results ?? [])].map(
+    inboxThread,
+  );
+  const tracked = track(env, "inbox_threads", {
+    user: email,
+    dims: { n: threads.length, filled: filled ? 1 : 0 },
+  });
+  if (ctx) ctx.waitUntil(tracked);
+  else await tracked;
+  return { threads };
+}
+/** TEMPORARY (docs/housekeeping.md; remove in the follow-up of the Inbox threads stack, with users.for_you_v): the
+ *  rows of threads that were for this person before the rooms wrote for_you. Once per person (users.for_you_v): each of
+ *  their 30 newest-opened rooms reconciles them (Book.forYouFill, the room open's reconcile). The mark is set only when
+ *  every room answered, so a room that failed is tried again on the next read. Returns whether it ran. */
+async function fillForYou(env: Env, email: string) {
+  const done = await env.DB.prepare(`SELECT for_you_v FROM users WHERE email = ?`)
+    .bind(email)
+    .first<{ for_you_v: number | null }>()
+    .catch(() => null);
+  if ((done?.for_you_v ?? 0) >= FOR_YOU_VERSION) return false;
+  const rooms = (
+    await env.DB.prepare(
+      `SELECT b.id FROM books b JOIN members m ON m.book_id = b.id
+       WHERE m.email = ?1 AND m.archived_at IS NULL AND b.deleted_at IS NULL
+       ORDER BY coalesce(m.opened_at, 0) DESC, b.updated_at DESC LIMIT 30`,
+    )
+      .bind(email)
+      .all<{ id: string }>()
+  ).results;
+  const ok = await Promise.all(
+    rooms.map((r) =>
+      bookStub(env, r.id)
+        .forYouFill(r.id, email)
+        .catch((e) => (console.error("for you fill", String(e)), false)),
+    ),
+  );
+  if (ok.every(Boolean))
+    // A signed-in person has a users row (the session made it).
+    await env.DB.prepare(`UPDATE users SET for_you_v = ?2 WHERE email = ?1`)
+      .bind(email, FOR_YOU_VERSION)
+      .run();
+  return true;
+}
+
 /** Takes someone out of a room, or takes back their invite: the app's Pessoas ×, "Sair da sala" and agents'
  *  remove_member. Anyone but the owner; the caller checks that whoever asks is a member. A declined invite stays, so
  *  the room can't ask again during the hold. */
@@ -671,6 +738,11 @@ export async function removeMember(
     env.DB.prepare(
       `DELETE FROM invites WHERE book_id = ? AND email = ? AND declined_at IS NULL`,
     ).bind(roomId, who),
+    // Their Inbox threads of this room (src/forYou.ts); the room drops them from its mirror on members-changed.
+    env.DB.prepare(`DELETE FROM for_you WHERE book_id = ? AND email = ?`).bind(
+      roomId,
+      who,
+    ),
   ]);
   await bookStub(env, roomId).fetch("https://book/members-changed", {
     method: "POST",
@@ -766,6 +838,7 @@ export async function deleteRoom(
     each(`DELETE FROM access_requests WHERE book_id = ?1`),
     each(`DELETE FROM waits WHERE book_id = ?1`),
     each(`DELETE FROM digest_items WHERE book_id = ?1`),
+    each(`DELETE FROM for_you WHERE book_id = ?1`),
     each(`DELETE FROM upload_links WHERE book_id = ?1`),
     each(
       `UPDATE room_agents SET removed_at = ?2 WHERE book_id = ?1 AND removed_at IS NULL`,

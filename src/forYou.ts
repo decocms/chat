@@ -1,0 +1,232 @@
+import "server-only";
+// The Inbox's threads (GET /api/inbox/threads): every thread that is "for you" in the room's sense
+// (shared/threadForYou.ts threadReasons, the room sidebar's "Pra você"), across your rooms. D1 `for_you` is a projection
+// that each room (Book) writes: one row per thread and person, with the thread's head (title, who opened it, the last
+// line, progress) copied in, so the Inbox is one indexed D1 read and no room wakes up. The Book keeps a mirror of what
+// it wrote (for_you_people, for_you_heads), so only a change goes to D1.
+import { threadReasons, type ThreadLine } from "../shared/threadForYou";
+import type { InboxThread, InboxThreadReason } from "../shared/schemas";
+
+export const FOR_YOU_SCHEMA = [
+  // One row per thread and person it is for. why: JSON array of reasons (wrote | mentioned | agent | need), only grows.
+  // done: 0 open, 1 done, 2 killed (hidden). ts: the thread's last interaction (ms). The head columns are the same in
+  // every row of a thread; last_text is flattened and cut like waits.text, from a public line only.
+  `CREATE TABLE IF NOT EXISTS for_you (book_id TEXT, thread TEXT, email TEXT, why TEXT, topic TEXT, creator TEXT,
+    creator_agent INTEGER, creator_via TEXT, last_id INTEGER, last_author TEXT, last_kind TEXT, last_name TEXT,
+    last_via TEXT, last_text TEXT, ts INTEGER, -- raw-text: a column, flattened where written (Book.forYouHead)
+    done INTEGER, status TEXT, tasks_done INTEGER, tasks_total INTEGER,
+    PRIMARY KEY (book_id, thread, email))`,
+  `CREATE INDEX IF NOT EXISTS for_you_email ON for_you (email, done, ts)`,
+];
+
+/** The reasons in their one order, so a set compares as a string. */
+export const REASONS: readonly InboxThreadReason[] = [
+  "need",
+  "mentioned",
+  "wrote",
+  "agent",
+];
+export const whyText = (why: Iterable<InboxThreadReason>) => {
+  const set = new Set(why);
+  return JSON.stringify(REASONS.filter((r) => set.has(r)));
+};
+export const whyOf = (text: string | null | undefined): InboxThreadReason[] => {
+  try {
+    const list = JSON.parse(text ?? "[]") as unknown;
+    return Array.isArray(list) ? REASONS.filter((r) => list.includes(r)) : [];
+  } catch {
+    return [];
+  }
+};
+
+/** The head of a thread, as every for_you row of it carries it. */
+export type ForYouHead = {
+  topic: string;
+  creator: string | null;
+  creator_agent: number;
+  creator_via: string | null;
+  last_id: number | null;
+  last_author: string | null;
+  last_kind: string | null;
+  last_name: string | null;
+  last_via: string | null;
+  last_text: string | null; // raw-text: flattened where the head is made (Book.forYouHead)
+  ts: number;
+  done: number;
+  status: string;
+  tasks_done: number;
+  tasks_total: number;
+};
+export const HEAD_COLUMNS = [
+  "topic",
+  "creator",
+  "creator_agent",
+  "creator_via",
+  "last_id",
+  "last_author",
+  "last_kind",
+  "last_name",
+  "last_via",
+  "last_text", // raw-text: a column name
+  "ts",
+  "done",
+  "status",
+  "tasks_done",
+  "tasks_total",
+] as const satisfies readonly (keyof ForYouHead)[];
+const headValues = (head: ForYouHead) => HEAD_COLUMNS.map((c) => head[c]);
+
+/** The D1 statements of one thread's change: the head of every row it has (when the head changed), then the people
+ *  that are new or have a new reason (with the head). The UPDATE runs first, so a new row is written once. */
+export function forYouStatements(
+  db: D1Database,
+  bookId: string,
+  thread: string,
+  head: ForYouHead,
+  opts: { headChanged: boolean; people: { email: string; why: string }[] },
+) {
+  const out: D1PreparedStatement[] = [];
+  const values = headValues(head);
+  if (opts.headChanged)
+    out.push(
+      db
+        .prepare(
+          `UPDATE for_you SET ${HEAD_COLUMNS.map((c, i) => `${c} = ?${i + 3}`).join(", ")} WHERE book_id = ?1 AND thread = ?2`,
+        )
+        .bind(bookId, thread, ...values),
+    );
+  if (opts.people.length)
+    out.push(
+      db
+        .prepare(
+          // raw-text: last_text is flattened where the head is made (Book.forYouHead)
+          `INSERT INTO for_you (book_id, thread, email, why, ${HEAD_COLUMNS.join(", ")})
+           SELECT ?1, ?2, json_extract(value, '$.email'), json_extract(value, '$.why'), ${HEAD_COLUMNS.map((_, i) => `?${i + 4}`).join(", ")}
+           FROM json_each(?3) WHERE true
+           ON CONFLICT (book_id, thread, email) DO UPDATE SET why = excluded.why,
+             ${HEAD_COLUMNS.map((c) => `${c} = excluded.${c}`).join(", ")}`,
+        )
+        .bind(bookId, thread, JSON.stringify(opts.people), ...values),
+    );
+  return out;
+}
+
+/** One line of a thread as the scan reads it: the for-you rule's fields, who it is private to, and the people it
+ *  names (refs, or `mentioned(email)` for a line stored without refs). */
+export type ScanLine = ThreadLine & {
+  private_to: string | null;
+  people: readonly string[] | null;
+};
+/** Who a thread is for, and why, from all its lines (its origin first): the room's rule (threadReasons) for each
+ *  candidate. A private line counts only for the person it is private to, as the room shows it (VISIBLE_SQL). */
+export function scanReasons(
+  lines: readonly ScanLine[],
+  candidates: Iterable<string>,
+  mentioned: (line: ScanLine, email: string) => boolean,
+) {
+  const out = new Map<string, InboxThreadReason[]>();
+  for (const email of candidates) {
+    const why = threadReasons(
+      lines
+        .filter((l) => !l.private_to || l.private_to === email)
+        .map((l) => ({
+          ...l,
+          mentions: (l.people ? l.people.includes(email) : mentioned(l, email))
+            ? [email]
+            : [],
+        })),
+      email,
+    );
+    const reasons: InboxThreadReason[] = [
+      ...(why.mentioned ? (["mentioned"] as const) : []),
+      ...(why.wrote ? (["wrote"] as const) : []),
+      ...(why.agentWrote ? (["agent"] as const) : []),
+    ];
+    if (reasons.length) out.set(email, reasons);
+  }
+  return out;
+}
+
+/** The read: the open threads (done = 0) or the done ones (1), newest first, in rooms you did not archive. */
+export const FOR_YOU_READ_SQL = `SELECT f.*, b.title AS room, u.name AS last_author_name FROM for_you f
+  JOIN members m ON m.book_id = f.book_id AND m.email = f.email
+  JOIN books b ON b.id = f.book_id
+  LEFT JOIN users u ON u.email = f.last_author
+  WHERE f.email = ?1 AND f.done = ?2 AND m.archived_at IS NULL AND b.deleted_at IS NULL
+  ORDER BY f.ts DESC LIMIT ?3`;
+export const FOR_YOU_OPEN_MAX = 200,
+  FOR_YOU_DONE_MAX = 20;
+/** The version of the TEMPORARY fill (users.for_you_v, src/rooms.ts inboxThreads). */
+export const FOR_YOU_VERSION = 1;
+
+export type ForYouRow = ForYouHead & {
+  book_id: string;
+  thread: string;
+  email: string;
+  why: string | null;
+  room: string | null;
+  last_author_name?: string | null;
+};
+/** A D1 row as the API sends it. */
+export const inboxThread = (row: ForYouRow): InboxThread => ({
+  book_id: row.book_id,
+  room: row.room ?? "",
+  thread: row.thread,
+  title: row.topic ?? "",
+  why: whyOf(row.why),
+  creator: row.creator,
+  creator_agent: row.creator_agent ? { via: row.creator_via } : null,
+  last:
+    row.last_id != null
+      ? {
+          id: row.last_id,
+          author: row.last_author ?? "",
+          author_name: row.last_author_name ?? null,
+          kind: row.last_kind,
+          name: row.last_name,
+          via: row.last_via,
+          text: row.last_text ?? "", // raw-text: flattened when written (Book.forYouHead)
+        }
+      : null,
+  ts: row.ts ?? 0,
+  done: row.done === 1,
+  status: row.status ?? "todo",
+  tasks: { done: row.tasks_done ?? 0, total: row.tasks_total ?? 0 },
+});
+
+/** The part of a head that the board decides (title, done, status, progress, last interaction): compared on every
+ *  board change (Book.forYouEpics) without reading any line. "gone": killed or deleted. */
+export function forYouEpicSig(
+  x:
+    | Pick<
+        ForYouHead,
+        "topic" | "done" | "status" | "tasks_done" | "tasks_total" | "ts"
+      >
+    | {
+        title: string;
+        done: boolean;
+        status: string;
+        tasks: readonly { status: string }[];
+        last: number;
+      },
+) {
+  if ("topic" in x)
+    return x.done === 2
+      ? "gone"
+      : JSON.stringify([
+          x.topic,
+          x.done,
+          x.status,
+          x.tasks_done,
+          x.tasks_total,
+          x.ts,
+        ]);
+  return JSON.stringify([
+    x.title,
+    x.done ? 1 : 0,
+    x.status,
+    x.tasks.filter((t) => t.status === "done").length,
+    x.tasks.length,
+    x.last,
+  ]);
+}

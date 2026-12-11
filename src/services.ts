@@ -44,6 +44,7 @@ import {
   createBook,
   openGroup,
   inbox,
+  inboxThreads,
   inviteMember,
   isMember,
   maxBytes,
@@ -454,13 +455,14 @@ export function services(
         })),
       command: (roomId, command) =>
         bookStub(env, roomId).httpCommand(roomId, email, command),
-      here: async (roomId, thread, here, peek) => {
+      here: async (roomId, thread, here, peek, reads) => {
         const out = await bookStub(env, roomId).roomHere(
           roomId,
           email,
           thread,
           here,
           peek,
+          reads,
         );
         // As a room socket's open (src/index.ts /ws/:id): when you last opened the room, and your /api/me is stale.
         // Only on the open: the heartbeat every 30 s cost a D1 write and a Person call each time.
@@ -656,6 +658,7 @@ export function services(
     },
     records: () => readRecords(),
     inbox: () => inbox(env, email),
+    inboxThreads: () => inboxThreads(env, email, ctx),
     threadDone: (roomId, epicId) =>
       bookStub(env, roomId).inboxDone(roomId, epicId, email),
     isEmail: (s) => EMAIL_RE.test(s),

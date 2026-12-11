@@ -41,6 +41,7 @@ import { startRoom } from "./start-room";
 import { growthReport, productReport } from "./reports";
 import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
+import { FOR_YOU_SCHEMA } from "./forYou";
 import { mountConnections } from "./mcpconn";
 import { validUnsub } from "./mentionmail";
 import { sendDigests } from "./digest";
@@ -297,6 +298,8 @@ const SCHEMA = [
   EVENT_TOTALS_SCHEMA,
   // Browser RUM rolled up on arrival (src/rum.ts): hourly histograms by device class, and errors by fingerprint.
   ...RUM_SCHEMA,
+  // The Inbox's threads (src/forYou.ts): every thread that is for a person, across their rooms, written by the rooms.
+  ...FOR_YOU_SCHEMA,
 ];
 let schemaReady: Promise<unknown> | undefined;
 // Columns added after launch; ALTER fails harmlessly once they exist.
@@ -405,6 +408,9 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN deleted_at INTEGER`,
   `ALTER TABLE books ADD COLUMN deleted_by TEXT`,
   `ALTER TABLE books ADD COLUMN deleted_members TEXT`,
+  // TEMPORARY (the Inbox threads' fill, src/rooms.ts inboxThreads; removed with it): the fill version done for this
+  // person (src/forYou.ts FOR_YOU_VERSION). Null = not filled yet.
+  `ALTER TABLE users ADD COLUMN for_you_v INTEGER`,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [

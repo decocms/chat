@@ -11,6 +11,7 @@ function env() {
   sqlite.run(`CREATE TABLE books (id TEXT PRIMARY KEY, owner TEXT, dm TEXT)`);
   sqlite.run(`CREATE TABLE members (book_id TEXT, email TEXT)`);
   sqlite.run(`CREATE TABLE invites (book_id TEXT, email TEXT, declined_at INTEGER)`);
+  sqlite.run(`CREATE TABLE for_you (book_id TEXT, thread TEXT, email TEXT)`);
   sqlite.run(`INSERT INTO books VALUES ('r', 'old@gmail.com', NULL)`);
   for (const e of ["old@gmail.com", "gui@deco.cx", "ana@deco.cx"]) sqlite.run(`INSERT INTO members VALUES ('r', ?)`, [e]);
   const prepare = (sql: string) => {

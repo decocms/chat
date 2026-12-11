@@ -33,7 +33,7 @@ export type ContentPorts = {
   /** Book.httpCommand: one room command, as the socket runs it. */
   command(room: string, command: RoomCommand): Promise<{ ok: true; events: unknown[] } | { ok: false; error: string }>;
   /** Book.roomHere: the app shows the room (or left it). peek: only a look from the Home. */
-  here(room: string, thread: string, here: boolean, peek: boolean): Promise<{ online: string[] }>;
+  here(room: string, thread: string, here: boolean, peek: boolean, reads?: boolean): Promise<{ online: string[] }>;
   /** Book.callState: the room's `call` event. */
   call(room: string): Promise<unknown>;
   /** Not a member: your DM, opened for the first time (src/dm.ts openDm, as /ws/:id did). Only for room.get, and only
@@ -98,7 +98,7 @@ const handlers: Handlers = {
   },
   async "room.here"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);
-    return ports.here(p.room, p.thread, p.here, p.peek ?? false);
+    return ports.here(p.room, p.thread, p.here, p.peek ?? false, (p.peek && p.reads) ?? false);
   },
   async "call.get"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);

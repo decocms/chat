@@ -1078,6 +1078,52 @@ export const InboxResult = z.object({
 });
 export type InboxResult = z.infer<typeof InboxResult>;
 
+// The Inbox's threads (GET /api/inbox/threads): every thread that is "for you" in your rooms (the room sidebar's "Pra
+// você", shared/threadForYou.ts), from D1 `for_you` (src/forYou.ts). Open ones (newest first, at most 200), then done
+// ones (at most 20). The red number is not here: it is /api/me's waits and counts (u<thread>, t/a/b/e), as in the room.
+// A client ignores a `why` or a `status` it does not know: the server only adds values.
+export const InboxThreadReason = z.enum([
+  "need",
+  "mentioned",
+  "wrote",
+  "agent",
+]);
+export type InboxThreadReason = z.infer<typeof InboxThreadReason>;
+export const InboxThread = z.object({
+  book_id: z.string(),
+  room: z.string(),
+  thread: z.string(),
+  title: z.string(),
+  /** Why it is for you: something waits on you there, you were mentioned, you wrote or opened it, your agent wrote or reacted. */
+  why: z.array(z.string()),
+  /** Who opened the thread (its avatar): the thread's owner, else its first line's author. */
+  creator: str,
+  /** The thread was opened by an agent (of `creator`): its kind or model, for its mark. */
+  creator_agent: z.nullable(z.object({ via: str })),
+  /** The newest public line: who and what (flattened, at most 280 chars). kind "agent" = an agent wrote it. */
+  last: z.nullable(
+    z.object({
+      id: z.number(),
+      author: z.string(),
+      /** The author's name (users.name), for "Name: …"; null = none set. */
+      author_name: str,
+      kind: str,
+      name: str,
+      via: str,
+      text: z.string(),
+    }),
+  ),
+  /** The last interaction, ms since the epoch. */
+  ts: z.number(),
+  done: z.boolean(),
+  /** The thread's status (shared/epicStatus.ts): todo | doing | review | done. */
+  status: z.string(),
+  tasks: z.object({ done: z.number(), total: z.number() }),
+});
+export type InboxThread = z.infer<typeof InboxThread>;
+export const InboxThreadsResult = z.object({ threads: z.array(InboxThread) });
+export type InboxThreadsResult = z.infer<typeof InboxThreadsResult>;
+
 // The two image uploads (raw bytes; the app resizes first). Their type is the request's content-type.
 export const ImageHeaders = z.object({
   "content-type": z.optional(z.string()),
