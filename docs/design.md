@@ -164,7 +164,7 @@ A control of the view acts on all of the view, not on one item in it. Examples: 
 
 To add controls for a view:
 
-1. Write one component for the controls, in the folder of the view. Example: `web/features/application/InboxControls.svelte` (in `HomeInbox`).
+1. Write one component for the controls, in the folder of the view. Example: `CallControls` (from `RoomScene`).
 2. In `RoomScene`, give that component to `RoomHeader` as the `viewControls` snippet.
 3. Give `viewControls` only while the view is open.
 4. On phones, draw the same component at the top of the view, with `md:hidden`.
@@ -230,5 +230,5 @@ A list of items to act on follows these rules. The Inbox is not one of them: it 
 3. When an item leaves a list, animate it out (`slide`, about 200 ms). Do not let it disappear in one frame.
 4. If the person set `prefers-reduced-motion`, set the duration of each animation to 0.
 5. For an action on many items, or an action that removes items, give "Desfazer" (Undo) for 5 seconds. Do not ask for a confirmation first.
-6. To make Undo possible, send the action to the server after the 5 seconds (`INBOX_UNDO_MS`). If the view closes before that, send the action at once.
+6. To make Undo possible, send the action to the server after the 5 seconds. If the view closes before that, send the action at once.
 7. If the action fails, put the items back and show the error in the view.

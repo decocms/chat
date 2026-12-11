@@ -1,16 +1,11 @@
 import { get, writable } from "svelte/store";
 import type { BrowserApplicationServices } from "./browser";
 import type { ApplicationRoomScope } from "./types";
-import type { Wait, InboxMention, InboxTask } from "../../app/types";
-import type { InboxResult, InboxThread } from "../../../shared/schemas";
+import type { InboxThread } from "../../../shared/schemas";
 import { HomeFailure } from "../home/api";
-import { messageIdentity } from "../home/model";
 import { AUTH_REQUEST_TIMEOUT, type AuthClock } from "../auth/owner";
 import { createAgentLease } from "../agents/lease";
 import { clientClock } from "../../lib/client/clock";
-import { sendRoomCommandOnceHttp } from "../../app/roomReact";
-import type { RoomCommand } from "../../../shared/commands";
-import { pruneResolved, type InboxCleared } from "./roomInboxModel";
 export type InboxBinding = {
   account: string;
   revision: number;
@@ -22,16 +17,10 @@ export type InboxBinding = {
 };
 export type InboxSnapshot = {
   binding: InboxBinding | null;
-  all: boolean;
-  data: InboxResult;
   /** The Inbox's threads (GET /api/inbox/threads, src/forYou.ts): every thread that is for you, across your rooms. */
   threads: InboxThread[];
   phase: "idle" | "loading" | "ready" | "error";
   error: string | null;
-  /** Asks resolved in the app but not yet sent (the Undo window): `${book_id}/${ref}`. */
-  hidden: string[];
-  /** How many asks the Undo toast offers back; 0 = no toast. */
-  undo: number;
 };
 /** After /api/me's waits change, the Inbox's threads read again once this quiet time passed (a burst = one read). */
 export const THREADS_AGAIN_MS = 2000;
@@ -45,10 +34,9 @@ function reuseThreads(previous: readonly InboxThread[], next: InboxThread[]) {
     return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
   });
 }
-/** How long "Resolve" waits before it calls the server, so Undo only puts the rows back. */
-export const INBOX_UNDO_MS = 5000;
-/** Global Inbox presentation owns no canonical waits. Every callback belongs to
- * one account/opening, including the interval before outgoing DOM is flushed. */
+/** The global Inbox (Gimenes, mock inbox-ux): the threads that are for you, read for one account and opening. It
+ *  owns no waits (the red numbers are /api/me's) and has no action of its own: opening a thread reads it in its room
+ *  (TaskWorkspace's look, or the room). Every callback belongs to one account/opening. */
 export function createApplicationInbox(
   services: Pick<
     BrowserApplicationServices,
@@ -62,103 +50,17 @@ export function createApplicationInbox(
   >,
   clock?: AuthClock,
 ) {
-  const reuse = <T>(
-    previous: readonly T[],
-    next: readonly T[],
-    key: (row: T) => string,
-  ): T[] => {
-    const before = new Map(previous.map((row) => [key(row), row]));
-    return next.map((row) => {
-      const old = before.get(key(row));
-      return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
-    });
-  };
-  // A reply that failed keeps its client_id: replying again with the same text is the same send.
-  /** What a ✓ clears: a wait, or a held @mention as d<message id> (the server's /api/waits/resolve). */
-  type Cleared = InboxCleared;
-  const waitsKey = (wait: Cleared) => `${wait.book_id}/${wait.ref}`;
-  const empty = (): InboxResult => ({
-    waits: [],
-    mentions: [],
-    tasks: [],
-    threads: [],
-  });
   const state = writable<InboxSnapshot>({
     binding: null,
-    // One Inbox for all rooms: no "this room" scope (Gimenes #3814).
-    all: true,
-    data: empty(),
     threads: [],
     phase: "idle",
     error: null,
-    hidden: [],
-    undo: 0,
   });
   const timers = clock ?? clientClock;
-  // The Undo window: asks the person resolved, sent when it closes (or at once when the Inbox closes).
-  let later: { waits: Cleared[]; timer: unknown } | null = null;
-  async function send(waits: Cleared[]) {
-    try {
-      await (waits.length === 1
-        ? services.personal.api.resolve(
-            waits[0]!.book_id,
-            waits[0]!.ref,
-            undefined,
-            waits[0]!.thread,
-          )
-        : services.personal.api.resolveMany(
-            waits.map((wait) => ({
-              book_id: wait.book_id,
-              ref: wait.ref,
-              thread: wait.thread,
-            })),
-          ));
-    } catch (error) {
-      if (error instanceof HomeFailure && error.status === 401)
-        services.actions.sessionLost();
-      const keys = new Set(waits.map(waitsKey));
-      state.update((value) => ({
-        ...value,
-        hidden: value.hidden.filter((key) => !keys.has(key)),
-        error: value.binding ? "resolve" : value.error,
-      }));
-      return;
-    }
-    if (!active) return;
-    // The server cleared them: out of this copy too (its held @mentions and the thread's older messages), so dropping
-    // the hidden keys below cannot bring a row back before the next read.
-    state.update((value) => ({
-      ...value,
-      data: pruneResolved(value.data, waits),
-    }));
-    services.personal.invalidate();
-    await services.personal.refresh();
-    const keys = new Set(waits.map(waitsKey));
-    state.update((value) => ({
-      ...value,
-      data: pruneResolved(value.data, waits),
-      hidden: value.hidden.filter((key) => !keys.has(key)),
-    }));
-    const binding = get(state).binding;
-    if (binding && owns(binding)) void refresh(binding);
-  }
-  /** Close the Undo window now: the resolved asks go to the server. */
-  function flush() {
-    if (!later) return;
-    const { waits, timer } = later;
-    later = null;
-    timers.cancel(timer);
-    state.update((value) => ({ ...value, undo: 0 }));
-    void send(waits);
-  }
   let again: unknown;
   let active = true,
     generation = 0,
-    pending = false,
     readRevision = 0;
-  const writer = createAgentLease(
-    clock ? { ...clock, now: () => Date.now() } : undefined,
-  );
   const reader = createAgentLease(
     clock ? { ...clock, now: () => Date.now() } : undefined,
   );
@@ -180,22 +82,17 @@ export function createApplicationInbox(
     get(state).binding === binding && sameScope(binding);
   function close(expected?: InboxBinding) {
     if (expected && get(state).binding !== expected) return;
-    flush();
     generation++;
     readRevision++;
-    writer.cancel();
     reader.cancel();
-    pending = false;
     timers.cancel(again);
     again = undefined;
     state.update((value) => ({
       ...value,
       binding: null,
-      data: empty(),
       threads: [],
       phase: "idle",
       error: null,
-      undo: 0,
     }));
   }
   let lastWaits = services.personal.peek()?.waits;
@@ -211,13 +108,6 @@ export function createApplicationInbox(
     )
       close(binding);
     else if (binding && changed && owns(binding)) {
-      state.update((current) => ({
-        ...current,
-        data: {
-          ...current.data,
-          waits: reuse(current.data.waits, nextWaits ?? [], waitsKey),
-        },
-      }));
       // What waits on you changed (a new thread may be for you now): the list reads again, once per burst.
       timers.cancel(again);
       again = timers.schedule(() => {
@@ -241,115 +131,24 @@ export function createApplicationInbox(
     if (binding?.roomScope && !services.ownsRoom(binding.roomScope))
       close(binding);
   });
-  const canonical = (wait: Wait) =>
-    services.personal
-      .peek()
-      ?.waits.some(
-        (value) =>
-          value.book_id === wait.book_id &&
-          value.ref === wait.ref &&
-          value.thread === wait.thread &&
-          value.author === wait.author,
-      );
-  /** One command to the wait's room over the content API (room.command); on success the wait leaves the list at once. */
-  async function command(
-    binding: InboxBinding,
-    wait: Pick<Wait, "book_id" | "ref" | "thread">,
-    message: RoomCommand,
-  ) {
-    const ok = await sendRoomCommandOnceHttp(
-      wait.book_id,
-      wait.thread,
-      message,
-    );
-    if (!ok || !owns(binding)) return ok;
-    state.update((value) => ({
-      ...value,
-      hidden: [...value.hidden, waitsKey(wait)],
-    }));
-    services.personal.invalidate();
-    void services.personal.refresh();
-    void refresh(binding);
-    return true;
-  }
-  const listedThread = (wait: Wait) => {
-    const data = get(state).data;
-    return (
-      wait.ref.startsWith("e") &&
-      (data.waits.includes(wait) || (data.threads ?? []).includes(wait))
-    );
-  };
   async function refresh(binding: InboxBinding) {
     if (!owns(binding)) return;
     const ticket = ++readRevision;
     state.update((value) => ({ ...value, phase: "loading", error: null }));
     if (!owns(binding) || ticket !== readRevision) return;
-    const beforeWaits = services.personal.peek()?.waits;
     try {
-      // The Inbox is the threads that are for you (src/forYou.ts): one D1 read. The web no longer reads /api/inbox
-      // (its 30-room tasks fan-out); its waits are /api/me's.
+      // One D1 read (src/forYou.ts); the web does not read /api/inbox (its 30-room tasks fan-out).
       const read = await reader.run(
         (signal) => services.personal.api.inboxThreads(signal),
         AUTH_REQUEST_TIMEOUT,
       );
-      const data: InboxResult = {
-        waits: services.personal.peek()?.waits ?? [],
-        mentions: [],
-        tasks: [],
-        threads: [],
-      };
-      if (owns(binding) && ticket === readRevision) {
+      if (owns(binding) && ticket === readRevision)
         state.update((value) => ({
           ...value,
           threads: reuseThreads(value.threads, read.threads),
-        }));
-        const nowWaits = services.personal.peek()?.waits;
-        state.update((value) => ({
-          ...value,
-          data: {
-            waits: reuse(
-              value.data.waits,
-              nowWaits !== beforeWaits ? (nowWaits ?? []) : data.waits,
-              waitsKey,
-            ),
-            mentions: reuse(
-              value.data.mentions,
-              data.mentions,
-              (row) => `${row.book_id}/${row.msg_id}`,
-            ),
-            tasks: reuse(
-              value.data.tasks,
-              data.tasks,
-              (row) => `${row.book_id}/${row.task_id}`,
-            ),
-            threads: reuse(
-              value.data.threads ?? [],
-              data.threads ?? [],
-              waitsKey,
-            ),
-          },
           phase: "ready",
           error: null,
         }));
-        if (!owns(binding) || ticket !== readRevision) return;
-        const canonical = services.personal.peek()?.waits ?? [];
-        if (
-          canonical.length !== data.waits.length ||
-          data.waits.some(
-            (wait) =>
-              !canonical.some(
-                (row) =>
-                  row.book_id === wait.book_id &&
-                  row.ref === wait.ref &&
-                  row.thread === wait.thread &&
-                  row.author === wait.author,
-              ),
-          )
-        ) {
-          services.personal.invalidate();
-          if (owns(binding)) void services.personal.refresh();
-        }
-      }
     } catch (error) {
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
@@ -364,19 +163,6 @@ export function createApplicationInbox(
               : "read",
         }));
     }
-  }
-  function navigate(
-    binding: InboxBinding,
-    roomId: string,
-    thread: string,
-    messageId?: number,
-  ) {
-    if (!owns(binding)) return;
-    const departure = generation + 1;
-    close(binding);
-    if (generation !== departure || get(state).binding || !sameScope(binding))
-      return;
-    services.actions.navigate({ roomId, thread, messageId });
   }
   return {
     state,
@@ -412,15 +198,7 @@ export function createApplicationInbox(
       state.update((value) => ({
         ...value,
         binding,
-        data: {
-          waits:
-            before.route.kind === "room" && !binding.roomScope
-              ? []
-              : person.waits,
-          mentions: [],
-          tasks: [],
-          threads: [],
-        },
+        threads: [],
         phase: "idle",
         error: null,
       }));
@@ -438,233 +216,26 @@ export function createApplicationInbox(
       )
         trigger.focus();
     },
-    openMention(binding: InboxBinding, mention: InboxMention) {
-      if (owns(binding) && get(state).data.mentions.includes(mention))
-        navigate(binding, mention.book_id, mention.thread, mention.msg_id);
-    },
-    /** The desktop Home's "Nas suas salas": a room with unread messages opens on its main thread. */
-    openRoom(binding: InboxBinding, roomId: string) {
-      if (
-        owns(binding) &&
-        services.personal.peek()?.books.some((room) => room.id === roomId)
-      )
-        navigate(binding, roomId, "main");
-    },
-    openTask(binding: InboxBinding, task: InboxTask) {
-      if (owns(binding) && get(state).data.tasks.includes(task))
-        navigate(binding, task.book_id, task.epic_id);
-    },
-    tab(binding: InboxBinding, all: boolean) {
-      if (owns(binding)) state.update((value) => ({ ...value, all }));
-    },
-    openWait(binding: InboxBinding, wait: Wait) {
-      if (
-        !owns(binding) ||
-        !get(state).data.waits.includes(wait) ||
-        !canonical(wait)
-      )
-        return;
-      navigate(
-        binding,
-        wait.book_id,
-        wait.thread,
-        /^[mabr]/.test(wait.ref)
-          ? messageIdentity(wait.ref.slice(1))
-          : undefined,
-      );
-    },
-    /** An open thread of yours (a wait e<epic>, from "Suas threads" or "Tudo"): opens its thread. */
-    openThread(binding: InboxBinding, wait: Wait) {
-      if (owns(binding) && listedThread(wait))
-        navigate(binding, wait.book_id, wait.thread);
-    },
-    /** "Marcar como feita": the thread leaves the list now; it comes back if the server says no. */
-    async markThreadDone(binding: InboxBinding, wait: Wait) {
-      const key = waitsKey(wait);
-      if (
-        !owns(binding) ||
-        !listedThread(wait) ||
-        get(state).hidden.includes(key)
-      )
-        return false;
-      state.update((value) => ({
-        ...value,
-        hidden: [...value.hidden, key],
-        error: null,
-      }));
-      try {
-        await writer.run(
-          (signal) =>
-            services.personal.api.threadDone(wait.book_id, wait.thread, signal),
-          AUTH_REQUEST_TIMEOUT,
-        );
-      } catch (error) {
-        if (error instanceof HomeFailure && error.status === 401)
-          services.actions.sessionLost();
-        state.update((value) => ({
-          ...value,
-          hidden: value.hidden.filter((row) => row !== key),
-        }));
-        return false;
-      }
-      if (!owns(binding)) return true;
-      services.personal.invalidate();
-      await Promise.all([services.personal.refresh(), refresh(binding)]);
-      state.update((value) => ({
-        ...value,
-        hidden: value.hidden.filter((row) => row !== key),
-      }));
-      return true;
-    },
-    /** "Resolve" with Undo: the asks leave the list now and go to the server after INBOX_UNDO_MS. */
-    resolveLater(
-      binding: InboxBinding,
-      waits: readonly Wait[],
-      mentions: readonly InboxMention[] = [],
-    ) {
-      if (!owns(binding)) return;
-      const data = get(state).data,
-        hidden = new Set(get(state).hidden);
-      // A message's row is its thread (roomInboxModel): its ✓ also takes the thread's older messages on the server,
-      // the ones this list never loaded (src/resolveWaits.ts). A thread's news (u<thread>) is cleared too: the room
-      // reads that thread for you (src/resolveWaits.ts resolvedReads). Without it, ✓ on a news row did nothing.
-      const picked: Cleared[] = [
-        ...waits
-          .filter(
-            (wait) =>
-              /^(?:[mabr]\d|[tu])/.test(wait.ref) &&
-              data.waits.includes(wait) &&
-              canonical(wait),
-          )
-          .map((wait) =>
-            /^[mr]\d/.test(wait.ref)
-              ? { book_id: wait.book_id, ref: wait.ref, thread: wait.thread }
-              : { book_id: wait.book_id, ref: wait.ref },
-          ),
-        ...mentions
-          .filter((mention) => data.mentions.includes(mention))
-          .map((mention) => ({
-            book_id: mention.book_id,
-            ref: `d${mention.msg_id}`,
-            thread: mention.thread,
-          })),
-      ].filter((item) => !hidden.has(waitsKey(item)));
-      if (!picked.length) return;
-      flush();
-      later = {
-        waits: picked,
-        timer: timers.schedule(flush, INBOX_UNDO_MS),
-      };
-      state.update((value) => ({
-        ...value,
-        hidden: [...value.hidden, ...picked.map(waitsKey)],
-        undo: picked.length,
-        error: null,
-      }));
-    },
-    undo(binding: InboxBinding) {
-      if (!owns(binding) || !later) return;
-      const keys = new Set(later.waits.map(waitsKey));
-      timers.cancel(later.timer);
-      later = null;
-      state.update((value) => ({
-        ...value,
-        hidden: value.hidden.filter((key) => !keys.has(key)),
-        undo: 0,
-      }));
-    },
-    flush,
-    /** The Home's task workspace changed something in a room: the server may have cleared items. */
+    /** The Home's open thread changed something in a room: /api/me and the list read again. */
     changed(binding: InboxBinding) {
       if (!owns(binding)) return;
       services.personal.invalidate();
       void services.personal.refresh();
       void refresh(binding);
     },
-    /** 👍 on an ask, from the Home: the room takes the reaction and clears the ask (src/book.ts reactedHere). */
-    async react(binding: InboxBinding, wait: Wait, emoji = "👍") {
-      const id = /^m\d+$/.test(wait.ref) ? Number(wait.ref.slice(1)) : NaN;
-      if (
-        !owns(binding) ||
-        !Number.isSafeInteger(id) ||
-        !get(state).data.waits.includes(wait) ||
-        !canonical(wait)
-      )
-        return false;
-      return command(binding, wait, { t: "react", id, emoji });
-    },
-    /** ✓ on one of your open tasks (Tarefas): it is done, as the board's status menu sets it. */
-    async completeTask(binding: InboxBinding, task: InboxTask) {
-      if (!owns(binding) || !get(state).data.tasks.includes(task)) return false;
-      return command(
-        binding,
-        {
-          book_id: task.book_id,
-          ref: `t${task.task_id}`,
-          thread: task.epic_id,
-        },
-        { t: "task.status", id: task.task_id, status: "done" },
-      );
-    },
-    /** ✓ on an open thread of yours (e<epic>): it is done, as the thread's status menu sets it. */
-    async completeThread(binding: InboxBinding, wait: Wait) {
-      const data = get(state).data;
-      if (
-        !owns(binding) ||
-        !wait.ref.startsWith("e") ||
-        !(data.waits.includes(wait) || (data.threads ?? []).includes(wait))
-      )
-        return false;
-      return command(binding, wait, {
-        t: "epic.done",
-        id: wait.ref.slice(1),
-        done: true,
-      });
-    },
-    async resolve(binding: InboxBinding, wait: Wait) {
-      if (
-        !owns(binding) ||
-        pending ||
-        !get(state).data.waits.includes(wait) ||
-        !canonical(wait) ||
-        !/^[mr]/.test(wait.ref)
-      )
-        return;
-      pending = true;
-      try {
-        await writer.run(
-          (signal) =>
-            services.personal.api.resolve(wait.book_id, wait.ref, signal),
-          AUTH_REQUEST_TIMEOUT,
-        );
-        if (!owns(binding)) return;
-        services.personal.invalidate();
-        void services.personal.refresh();
-        void refresh(binding);
-      } catch (error) {
-        if (!owns(binding)) return;
-        if (error instanceof HomeFailure && error.status === 401)
-          services.actions.sessionLost();
-        else throw error;
-      } finally {
-        if (owns(binding)) pending = false;
-      }
-    },
     dispose() {
       if (!active) return;
-      flush();
       active = false;
       readRevision++;
       stopPersonal();
       stopRoute();
       stopRoom();
-      writer.cancel();
       reader.cancel();
-      pending = false;
+      timers.cancel(again);
       state.update((value) => ({
         ...value,
         binding: null,
-        data: empty(),
+        threads: [],
         phase: "idle",
         error: null,
       }));

@@ -26,10 +26,10 @@ assert(
 const onlyInbox = args[0] === "--inbox-only";
 const onlyGallery = args[0] === "--gallery-only";
 results.scope = onlyInbox
-  ? "Current RoomInbox"
+  ? "Inbox threads"
   : onlyGallery
     ? "Atomic gallery and Studio"
-    : "Gallery and RoomInbox";
+    : "Gallery and Inbox threads";
 results.sourceRevision = process.env.TEST_APP_REVISION ?? null;
 const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-design-system";
 let ownedBrowser: Awaited<ReturnType<typeof chromium.launch>> | null = null;

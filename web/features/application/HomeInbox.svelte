@@ -76,7 +76,6 @@
     !!$inbox.binding &&
       loaded === $inbox.binding &&
       !$inbox.error &&
-      !$inbox.undo &&
       left === 0,
   );
   const first = $derived($personal.me?.name?.split(" ")[0] ?? "");
