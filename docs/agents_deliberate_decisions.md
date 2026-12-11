@@ -5880,6 +5880,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: make each one an Inbox card (`HomeInboxCard`) that opens in the workspace on the right (the workspace opens a room that you are in, and you are not in it yet); take them out of the user center.
 - Risk: low. Only the home Inbox shows more rows.
 - Undo: Revert the commit.
+
 ### 2026-12-10 · feat/events-retention · Delete `events` rows older than 91 days
 
 - Agent: claude-opus-5-5
@@ -6253,3 +6254,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the PR.
 - Status: open
 
+### 2026-12-11 · inbox-remove-composer · No ask box and no "Abrir <file>" pill in the Inbox
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked to remove the ask box on top of the desktop Inbox ("I never use it") and the "Abrir <file>" pill over the composer of the thread open in the Inbox ("it shows only in the Inbox's chat"), and to simplify the code that only they used. He did not say what happens to the other places of the ask box.
+- Decision:
+  - The desktop Inbox (`HomeDesk`) has no ask box. Its header ("Caixa de entrada", the red number, search) is on top of the list. This replaces "The ask box stays on top on a desktop" (inbox/for-you-list).
+  - The ask box (`HomeAsk`) stays on the Home (`HomePanel`: a phone's `/` and the desktop Home with no rooms) and on a phone's Inbox at zero. Its route API (`/api/route`) stays, because these places use it. Only its `compact` prop goes.
+  - The thread open in the Inbox has no "Abrir <file>" pill. A file or an app opens from its message, as in a room; the full screen with the thread's things as tabs stays. `itemArtifacts` now returns only that list: the rule that picked the item's "primary" thing goes.
+- Other options: Remove the ask box from every place, with its route API (Gimenes pointed only at the Inbox). Keep the phone's Inbox at zero without the ask box.
+- Risk: low. Web client only; no route changes.
+- Undo: Revert the PR.
+- Status: open

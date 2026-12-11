@@ -19,7 +19,7 @@
    * The home's ask box: the room's chat box, as is. What you write goes to the
    * room and thread it fits (the home session routes it), shown as one line
    * with the destination, its two buttons and the other places as chips.
-   * The desk home and the Inbox at zero both use it.
+   * The Home (HomePanel) and a phone's Inbox at zero use it.
    */
   let {
     personal,
@@ -27,7 +27,6 @@
     onnavigate,
     onnew,
     onsearch,
-    compact = false,
     dock = false,
   }: {
     personal: PersonalSession;
@@ -35,8 +34,6 @@
     onnavigate: (target: RoomTarget) => void;
     onnew: (trigger?: HTMLElement) => void;
     onsearch: () => void;
-    /** A narrow column (the Inbox's list): the short placeholder, on one line. */
-    compact?: boolean;
     /** Docked at a phone home's foot (HomePanel): the field's bigger controls. */
     dock?: boolean;
   } = $props();
@@ -117,9 +114,7 @@
     id="home-ask"
     maxlength={2000}
     label={text("ask")}
-    placeholder={mobile.current || compact
-      ? text("deskAskShort")
-      : text("deskAsk")}
+    placeholder={mobile.current ? text("deskAskShort") : text("deskAsk")}
     value={$draft.ask}
     onedit={(value) => session.edit(value)}
     onsubmit={() => void session.suggest()}

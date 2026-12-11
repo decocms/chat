@@ -27,9 +27,8 @@
    * the left, where a room has "Buscar em <sala>" (RoomHeader). On a phone a
    * tap opens the thread in its room, which reads it.
    * On a phone, inbox zero is the reward: the agent's cube, "All caught up"
-   * and the home's ask box, for what comes next. On a desktop the cube, a
-   * line and the ask box are always on top, over the Inbox grouped by what
-   * you have to do (HomeDesk).
+   * and the home's ask box, for what comes next. On a desktop the Inbox's
+   * list sits beside the thread you open (HomeDesk).
    */
   let {
     owner,

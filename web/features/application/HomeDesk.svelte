@@ -4,7 +4,6 @@
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import HomeAsk from "../home/HomeAsk.svelte";
   import { personVersion, roomLabel, type RoomSummary } from "../home/model";
   import Requests from "../app-navigation/Requests.svelte";
   import { homeText } from "../home/copy";
@@ -20,9 +19,8 @@
     type ThreadInboxRow,
   } from "./threadInbox";
   /**
-   * The desktop Home (Gimenes, mock inbox-ux "Proposta"): on the left the ask
-   * box (what you type goes to the right room and thread) over the Inbox, one
-   * list of the threads that are for you in all your rooms (ThreadInbox: the
+   * The desktop Home (Gimenes, mock inbox-ux "Proposta"): on the left the
+   * Inbox, one list of the threads that are for you in all your rooms (ThreadInbox: the
    * room sidebar's rows, with the room's name), open ones first, then the done
    * ones. On the right the thread you opened (TaskWorkspace), which reads it
    * as the room does: its red number goes here and in the room. Nothing opens
@@ -100,19 +98,6 @@
       summary: summaries.get(row.item.book_id),
     };
   }
-  /** What the ask box sent: its destination opens beside the list, you stay on the Home. */
-  function work(target: { roomId: string; thread?: string }) {
-    if (!current()) return;
-    const summary = summaries.get(target.roomId);
-    const thread = target.thread ?? "main";
-    working = {
-      key: `x:${target.roomId}:${thread}`,
-      book: target.roomId,
-      thread,
-      title: roomName(target.roomId, summary?.title ?? ""),
-      summary,
-    };
-  }
   function editable(target: EventTarget | null) {
     return (
       target instanceof HTMLElement &&
@@ -181,19 +166,6 @@
     data-home-list
     class="flex min-h-0 w-[420px] shrink-0 flex-col border-r border-border"
   >
-    <!-- The ask box on top of the list, as high as the open thread's header. -->
-    <header data-home-hero class="flex h-[92px] shrink-0 items-start px-4 pt-4">
-      <div data-home-ask="inbox" class="w-full">
-        <HomeAsk
-          personal={services.personal}
-          {lang}
-          compact
-          onnavigate={(target) => work(target)}
-          onnew={(trigger) => services.navigation.openCreate(trigger)}
-          onsearch={() => services.navigation.openSearch()}
-        />
-      </div>
-    </header>
     <div
       data-home-inbox-head
       class="flex h-11 shrink-0 items-center gap-2 border-b border-border pr-2 pl-4"
@@ -283,9 +255,7 @@
             : t("Nada pra você agora.")}
         </p>
         {#if !rows.length}<p class="m-0 max-w-80 text-sm text-muted-foreground">
-            {t(
-              "Mande algo na caixa acima. Quando alguém precisar de você, aparece aqui.",
-            )}
+            {t("Quando alguém precisar de você, aparece aqui.")}
           </p>{/if}
       </div>{/if}
   </div>
