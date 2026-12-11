@@ -1,3 +1,4 @@
+import { avatarProblem, PERSON_AVATAR_MAX } from "./avatarStore";
 import { handleContentRpc, type ContentPorts } from "./contentRpc";
 import type { ContentMethod } from "../shared/contentRpc";
 import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
@@ -370,6 +371,15 @@ export interface ApiServices {
       book: string,
       id: string,
     ): Promise<{ ok: true } | { error: string; status: 400 | 404 | 409 }>;
+    /** Its picture (raw png, jpeg or webp), or null to clear it; returns the new version. */
+    setAvatar(
+      book: string,
+      id: string,
+      img: { type: string; body: ArrayBuffer } | null,
+    ): Promise<
+      | { ok: true; avatar: number | null }
+      | { error: string; status: 404 | 413 | 415 }
+    >;
   };
   /** The delivery switches (src/seatSwitch.ts): each writes your seats' on_ in the room, nothing else. */
   seats: {
@@ -1478,6 +1488,36 @@ export const roomApi = accountApi
       );
     },
   )
+  // One of your agents' picture: the same raw body, limits and rate limit as a bot's; the GET route is /api/books/:id/agent-avatar/:agent.
+  .put("/api/books/:id/room-agents/:aid/avatar", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const img = await readImage(c.req.raw, svc);
+    if ("error" in img)
+      return c.json({ error: img.error } satisfies ErrorBody, img.status);
+    const r = await svc.roomAgents.setAvatar(id, c.req.param("aid"), img);
+    if ("error" in r)
+      return c.json({ error: r.error } satisfies ErrorBody, r.status);
+    svc.pokeRoomAgents(id);
+    svc.track("agent_avatar", { book: id, set: true });
+    return c.json({ ok: true as const } satisfies RoomAgentResult, 200);
+  })
+  .delete("/api/books/:id/room-agents/:aid/avatar", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.roomAgents.setAvatar(id, c.req.param("aid"), null);
+    if ("error" in r)
+      return c.json({ error: r.error } satisfies ErrorBody, r.status);
+    svc.pokeRoomAgents(id);
+    svc.track("agent_avatar", { book: id, set: false });
+    return c.json({ ok: true as const } satisfies RoomAgentResult, 200);
+  })
   .delete("/api/books/:id/room-agents/:aid", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
@@ -2106,7 +2146,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         `SELECT e.id, ra.name, coalesce(e.kind, ra.kind) AS kind, coalesce(e.machine_id, ra.machine_id) AS machine_id, x.name AS machine_name,
          x.seen_at, x.runner_v, x.usage, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, e.conn_id,
          (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound, ${agentListens("e", "?1", "?3")} AS listening, ${agentWorking("e", "?3")} AS working,
-         e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason
+         e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason, ra.avatar
        FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id
        LEFT JOIN machines x ON x.id = coalesce(e.machine_id, ra.machine_id)
        WHERE ra.book_id = ?1 AND ra.email = ?2 AND coalesce(ra.kind, '') != 'sandbox' AND ${LIVE_SEAT("ra")} ORDER BY ra.name`,
@@ -2130,13 +2170,13 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       // Every agent of the room, of every member (its @name for its person here): the app shows only these (an ack, a
       // "visto" face). A removed agent has no room row any more, so its old acks do not show "working" forever.
       svc.sqlAll(
-        `SELECT ra.email, ra.name, ra.agent_id, ra.kind FROM room_agents ra LEFT JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")} AND (m.email IS NOT NULL OR ra.kind = '${CHANNEL_KIND}')`, // a channel bot is in no room's members: its live seat is in the roster so the @ list offers it
+        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar FROM room_agents ra LEFT JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")} AND (m.email IS NOT NULL OR ra.kind = '${CHANNEL_KIND}')`, // a channel bot is in no room's members: its live seat is in the roster so the @ list offers it
         id,
       ),
       // The room's other agents by id, removed or of a past member (roster_removed): only so their old messages and acks
       // show their name by id. The newest row of each id first.
       svc.sqlAll(
-        `SELECT ra.email, ra.name, ra.agent_id, ra.kind FROM room_agents ra WHERE ra.book_id = ?1 AND ra.agent_id IS NOT NULL /* removed seats too: names of old rows */
+        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar FROM room_agents ra WHERE ra.book_id = ?1 AND ra.agent_id IS NOT NULL /* removed seats too: names of old rows */
          ORDER BY ra.removed_at IS NULL DESC, ra.removed_at DESC LIMIT 500`,
         id,
       ),
@@ -2281,6 +2321,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         bound_at: number | null;
         ended_at: number | null;
         off_reason: string | null;
+        avatar: number | null;
       };
       if (!isKind(p.kind)) return [];
       // Down (src/agentPresence.ts): its machine's hub socket is open but stopped answering pings. A closed socket
@@ -2313,6 +2354,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           down_at: p.state === "down" ? (p.ended_at ?? now) : downSince,
           switched_at: p.switched_at ?? null,
           server_now: now,
+          ...(p.avatar ? { avatar: p.avatar } : {}),
           ...(reason && p.on_ !== 1 ? { off_reason: reason } : {}),
           ...(usage ? { usage } : {}),
           ...(managed
@@ -2921,6 +2963,16 @@ export const uploadsApi = meApi
       throw error;
     }
     if (!(await svc.allowUpload())) return c.json(slowDown(svc.en), 429);
+    // The same check as every bot's and agent's picture: the content must be the declared type.
+    if (avatarProblem({ type, body: bytes }, PERSON_AVATAR_MAX))
+      return c.json(
+        {
+          error: svc.en
+            ? "The image does not match its type."
+            : "A imagem não corresponde ao tipo.",
+        } satisfies ErrorBody,
+        415,
+      );
     const avatar = await svc.saveAvatar(type, bytes);
     svc.track("avatar_set");
     return c.json({ ok: true as const, avatar } satisfies AvatarResult, 200);

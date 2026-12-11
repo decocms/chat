@@ -5,6 +5,7 @@
   let {
     via,
     mark,
+    url,
     size = "sm",
     tint = true,
     spin = false,
@@ -12,6 +13,8 @@
   }: {
     /** The agent's model or client name; picks its mark. */
     via?: string | null;
+    /** The agent's own picture (shared/avatar.ts agentAvatarUrl); its kind's tile shows until it loads and when it has none. */
+    url?: string;
     /** An explicit glyph (✦ for @vibe) instead of the one `via` picks. */
     mark?: string;
     size?: "3xs" | "2xs" | "xs" | "sm" | "base" | "xl";
@@ -32,6 +35,7 @@
   data-agent-kind={tint ? provider : undefined}
   shape="square"
   {size}
+  {url}
   muted
   class={cn("shrink-0 font-normal", className)}
 >

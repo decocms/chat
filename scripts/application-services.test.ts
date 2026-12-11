@@ -107,6 +107,7 @@ function fixture(
     studioProjects: async () => ({ projects: [] }),
     addAgent: async () => ({ ok: true as const }),
     renameAgent: async () => ({ ok: true as const }),
+    setAgentAvatar: async () => ({ ok: true as const }),
     removeAgent: async () => ({ ok: true as const }),
   };
   const visits = createRoomVisits(null);

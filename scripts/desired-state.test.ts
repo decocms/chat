@@ -5,7 +5,7 @@ import { roomListenAt } from "../src/agentEntity";
 // stand-in; a batch is one transaction, as in D1.
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
-import { addAgent, removeAgent, renameAgent } from "../src/agentAdmin";
+import { addAgent, removeAgent, renameAgent, setAgentAvatar } from "../src/agentAdmin";
 import { AgentRefused, createRoomAgent, removedIn } from "../src/agentEntity";
 import { offIn } from "../src/delivery";
 import { KILL_RETRY, KILL_WINDOW, applyRunnerReport, desiredFor, desiredFromRows, killFor, kills, parseReport, reconciles } from "../src/desiredState";
@@ -257,6 +257,27 @@ test("rename while offline, and the name is unique per person and room", async (
   // Someone else's agent: not yours.
   expect(await renameAgent(w.db as never, OTHER, ROOM, a.id, "mine")).toMatchObject({ status: 404 });
   expect(await removeAgent(w.db as never, OTHER, ROOM, a.id)).toMatchObject({ status: 404 });
+});
+
+test("an agent's picture: only yours, checked like every picture, versioned on its seat, cleared on request", async () => {
+  const w = world();
+  const a = await add(w);
+  const kept = new Map<string, unknown>();
+  const files = { put: async (k: string, v: unknown) => void kept.set(k, v), delete: async (k: string) => void kept.delete(k) };
+  const png = { type: "image/png", body: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).buffer as ArrayBuffer };
+  const set = (who: string, img: typeof png | null) => setAgentAvatar(w.db as never, files as never, who, ROOM, a.id, img);
+  expect(await set(OTHER, png)).toMatchObject({ status: 404 });
+  expect(await set(ME, { ...png, type: "image/gif" })).toMatchObject({ status: 415 });
+  expect(await set(ME, { ...png, type: "image/jpeg" })).toMatchObject({ status: 415 });
+  expect(await set(ME, { ...png, body: new ArrayBuffer(256_001) })).toMatchObject({ status: 413 });
+  expect(kept.size).toBe(0);
+  const done = (await set(ME, png)) as { ok: true; avatar: number };
+  expect([...kept.keys()]).toEqual([`agent-avatars/${a.id}`]);
+  const stored = () => (w.sqlite.query(`SELECT avatar FROM room_agents WHERE agent_id = ?`).get(a.id) as { avatar: number | null }).avatar;
+  expect(stored()).toBe(done.avatar);
+  expect(await set(ME, null)).toEqual({ ok: true, avatar: null });
+  expect(kept.size).toBe(0);
+  expect(stored()).toBeNull();
 });
 
 test("add: only a kind the machine has, only your machine", async () => {

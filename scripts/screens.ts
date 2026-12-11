@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2745,6 +2745,7 @@ try {
   if (flag("webhook-message")) await webhookMessageScreens(browser, shots);
   if (flag("webhook-identity")) await webhookIdentityScreens(browser, shots);
   if (flag("bot-avatar")) await botAvatarScreens(browser, shots);
+  if (flag("agent-picture")) await agentPictureScreens(browser, shots);
   if (flag("bot-existing")) await botExistingScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
@@ -4840,6 +4841,218 @@ async function botAvatarScreens(
         const adding = `bot-add-${scheme}-${width}.png`;
         await page.screenshot({ path: join(out, adding) });
         shots.push(adding);
+      }
+      await context.close();
+    }
+}
+
+/**
+ * The pictures of the room's non-person authors (--agent-picture): a test agent of yours with its own picture, a
+ * webhook and a channel bot, each with a line in the room, and a reply that quotes each of them. It saves "Seus agents"
+ * with the agent's name field open (change and remove picture next to the rename), the chat with the three lines and
+ * their quotes, and the room search for "relatório", at 1440 px, light and dark, and the chat and the search at 390 px.
+ * The run fails if the agent's picture is not drawn in the chat, the quote or the search. Test data only: the pictures
+ * are drawn here.
+ */
+async function agentPictureScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const ana = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const call = async (path: string, init: RequestInit = {}) => {
+    const response = await fetch(`${base}${path}`, {
+      ...init,
+      headers: {
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(ana)}`,
+        ...(init.headers as Record<string, string> | undefined),
+      },
+    });
+    if (!response.ok)
+      throw new Error(`agent-picture ${path}: ${response.status}`);
+    return response;
+  };
+  const json = (path: string, body: unknown) =>
+    call(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }).then((r) => r.json() as Promise<{ id: string; url?: string; token?: string }>);
+  const { id: room } = await json("/api/books", { title: "Sala dos agents" });
+  // Two 128 px pictures drawn in the browser, so no file is kept.
+  const draw = await browser.newPage();
+  const png = async (from: string, to: string) =>
+    Buffer.from(
+      (await draw.evaluate(
+        ([a, b]) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 128;
+          const g = canvas.getContext("2d")!;
+          const fill = g.createLinearGradient(0, 0, 128, 128);
+          fill.addColorStop(0, a!);
+          fill.addColorStop(1, b!);
+          g.fillStyle = fill;
+          g.fillRect(0, 0, 128, 128);
+          g.fillStyle = "#fff";
+          g.beginPath();
+          g.arc(64, 64, 28, 0, Math.PI * 2);
+          g.fill();
+          return canvas.toDataURL("image/png").split(",")[1]!;
+        },
+        [from, to],
+      ))!,
+      "base64",
+    );
+  const agentPng = await png("#f59e0b", "#ef4444");
+  const botPng = await png("#6366f1", "#ec4899");
+  await draw.close();
+  const agentFile = join(out, "agent-picture.png");
+  await Bun.write(agentFile, agentPng);
+  const put = (path: string, body: Buffer) =>
+    call(path, {
+      method: "PUT",
+      headers: { "content-type": "image/png" },
+      body,
+    });
+  // The test agent of Ana's: it speaks in the room, then gets its picture.
+  const agent = await connectTestAgent(ana, "Claude Code");
+  await agent.switchOn(room);
+  const mine = (await (await call(`/api/books/${room}/agents`)).json()) as {
+    mine?: { id: string; name: string }[];
+  };
+  const mark = mine.mine?.[0];
+  if (!mark) throw new Error("agent-picture: no agent of yours in the room");
+  await agent("post", {
+    room_id: room,
+    text: "Relatório de testes pronto: 412 passaram, 0 falharam.",
+  });
+  await put(`/api/books/${room}/room-agents/${mark.id}/avatar`, agentPng);
+  const bot = await json(`/api/books/${room}/bots`, {
+    name: "Deploy bot",
+    url: "https://bot.example.com/deco",
+  });
+  await put(`/api/books/${room}/bots/${bot.id}/avatar`, botPng);
+  await call(`/bot/${bot.id}/rooms/${room}/post`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${bot.token}`,
+    },
+    body: JSON.stringify({ text: "Relatório do deploy 4.2: sem erros." }),
+  });
+  const hook = await json(`/api/books/${room}/threads/main/hooks`, {
+    name: "Contas a pagar",
+  }).catch(() => null);
+  if (hook?.url) {
+    await fetch(hook.url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "Relatório de pagamentos conciliado." }),
+    });
+  }
+  // A reply to each of them, from Ana's own page (the room's socket).
+  const setup = await browser.newPage({ locale: "pt-BR" });
+  await setup.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const read = (await (
+    await call(`/api/books/${room}/messages?thread=main&limit=50`)
+  ).json()) as { messages?: { id: number; text: string }[] };
+  const idOf = (text: string) => {
+    const found = (read.messages ?? []).find((m) => m.text.includes(text));
+    if (!found) throw new Error(`agent-picture: no message "${text}"`);
+    return found.id;
+  };
+  await commands(setup, room, [
+    {
+      t: "msg",
+      text: "Obrigada, olhei o relatório de testes.",
+      thread: "main",
+      reply_to: idOf("412 passaram"),
+    },
+    {
+      t: "msg",
+      text: "Deploy ok, valeu.",
+      thread: "main",
+      reply_to: idOf("deploy 4.2"),
+    },
+    ...(hook?.url
+      ? [
+          {
+            t: "msg",
+            text: "Pagamentos conferidos.",
+            thread: "main",
+            reply_to: idOf("pagamentos conciliado"),
+          },
+        ]
+      : []),
+  ]);
+  await setup.close();
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const)
+    for (const scheme of ["light", "dark"] as const) {
+      const phone = width < 768;
+      const context = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      await context.addCookies([
+        { name: "dev_as", value: encodeURIComponent(ana), url: base },
+      ]);
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      const shot = async (file: string) => {
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: join(out, file) });
+        shots.push(file);
+      };
+      await page
+        .locator("[data-chat-message]", { hasText: "412 passaram" })
+        .first()
+        .waitFor();
+      // The agent's tile in its line must be the picture, not the kind's mark.
+      await page
+        .locator("[data-chat-message]", { hasText: "412 passaram" })
+        .first()
+        .locator(`img[src*="agent-avatar/${mark.id}"]`)
+        .first()
+        .waitFor({ timeout: 10_000 });
+      await shot(`agent-picture-chat-${scheme}-${width}.png`);
+      if (!phone) {
+        // "Seus agents": the name field with the picture to change and to remove (rename).
+        await page.locator("[data-agent-summary]").first().click();
+        const row = page.locator(`[data-agent="${mark.id}"]`).first();
+        await row.waitFor();
+        await row.hover();
+        await row.locator("[data-agent-rename-button]").first().click();
+        await page.waitForTimeout(400);
+        await shot(`agent-picture-agents-${scheme}-${width}.png`);
+      }
+      if (!phone) {
+        // A computer searches in the sidebar's inbox (its hits draw a message icon, no pictures).
+        await page.locator("[data-inbox-search-open]").click();
+        await page.locator("[data-inbox-search-input]").fill("relatório");
+        await page.locator("[data-inbox-hit-message]").first().waitFor();
+        await shot(`agent-picture-search-${scheme}-${width}.png`);
+      } else {
+        // The phone's Search pane (RoomSearch) draws who wrote each hit.
+        await page.locator("[data-phone-search]").tap();
+        await page
+          .locator("[data-room-search-field] input")
+          .fill("relatório");
+        await page.locator("[data-search-hit]").first().waitFor();
+        await page.waitForTimeout(800);
+        await shot(`agent-picture-search-${scheme}-${width}.png`);
+        const hit = page.locator("[data-search-hit]", {
+          hasText: "412 passaram",
+        });
+        if (!(await hit.locator(`img[src*="agent-avatar/${mark.id}"]`).count()))
+          throw new Error("agent-picture: the search hit has no agent picture");
       }
       await context.close();
     }

@@ -17,6 +17,8 @@
   import { callableOf } from "./model";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import AgentLogo from "./AgentLogo.svelte";
+  import { avatarProblem } from "../hooks/api";
+  import { agentAvatarUrl } from "../../../shared/avatar";
   import { KIND_NAME, machineLabel } from "./wizard";
   import {
     agentStage,
@@ -236,6 +238,29 @@
     if (status === null) renaming = "";
     else error = errorText(status);
   }
+  /** The picture of an agent: its tile shows it, else its kind's mark. */
+  const picture = (p: Pick<RoomAgentRow, "id" | "avatar">) =>
+    p.avatar ? agentAvatarUrl(owner.roomId, p.id, p.avatar) : undefined;
+  let picker = $state<HTMLInputElement>();
+  async function chosen(p: Pick<RoomAgentRow, "id">, event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || busy) return;
+    if (avatarProblem(file)) {
+      error = text("agentPictureBad");
+      return;
+    }
+    await setPicture(p, file);
+  }
+  async function setPicture(p: Pick<RoomAgentRow, "id">, file: Blob | null) {
+    busy = true;
+    error = "";
+    const status = await owner.setAvatar(p.id, file);
+    if (!active) return;
+    busy = false;
+    if (status !== null) error = errorText(status);
+  }
   async function remove(p: Pick<RoomAgentRow, "id">) {
     if (busy) return;
     busy = true;
@@ -332,9 +357,14 @@
     "flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg border-0 bg-transparent py-1.5 pl-1 text-left font-sans text-sm text-foreground";
 </script>
 
-{#snippet tile(kind: AgentKind | "cloud", tone: Tone, dim: boolean)}
+{#snippet tile(
+  kind: AgentKind | "cloud",
+  tone: Tone,
+  dim: boolean,
+  url?: string,
+)}
   <span class="relative shrink-0"
-    ><AgentLogo {kind} size="md" {dim} /><span
+    ><AgentLogo {kind} {url} size="md" {dim} /><span
       class={cn(
         "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
         DOT_TONE[tone],
@@ -381,7 +411,31 @@
               void rename(p);
             }}
           >
-            <AgentLogo kind={p.kind} size="md" />
+            <input
+              bind:this={picker}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              class="hidden"
+              data-agent-picture-input={p.id}
+              onchange={(event) => void chosen(p, event)}
+            />
+            <button
+              type="button"
+              class="cursor-pointer rounded-lg border-0 bg-transparent p-0"
+              aria-label={text("agentPicture")}
+              title={text("agentPicture")}
+              data-agent-picture={p.id}
+              onclick={() => picker?.click()}
+              ><AgentLogo kind={p.kind} url={picture(p)} size="md" /></button
+            >{#if p.avatar}<IconButton
+                variant="ghost"
+                size="icon-sm"
+                label={text("agentPictureRemove")}
+                data-agent-picture-remove={p.id}
+                disabled={busy}
+                onclick={() => void setPicture(p, null)}
+                ><Icon icon="trash-01" /></IconButton
+              >{/if}
             <Input
               bind:value={newName}
               aria-label={text("agentName")}
@@ -409,7 +463,7 @@
             )}
           >
             <div class={cn(ROW, !s.on && "text-muted-foreground")}>
-              {@render tile(p.kind, s.tone, !s.on)}<span
+              {@render tile(p.kind, s.tone, !s.on, picture(p))}<span
                 class="grid min-w-0 flex-1"
                 ><span class="truncate text-sm font-medium">@{p.name}</span
                 >{#if p.taken}<span class="truncate text-xs text-foreground"

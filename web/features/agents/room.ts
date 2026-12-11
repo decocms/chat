@@ -529,6 +529,10 @@ export function createRoomAgentSession(
     async renameAgent(id: string, name: string): Promise<number | null> {
       return agentCall(() => api.renameAgent(roomId, id, name));
     },
+    /** Its picture (png, jpeg or webp), or null to clear it; the room's agents are read again after. */
+    async setAvatar(id: string, file: Blob | null): Promise<number | null> {
+      return agentCall(() => api.setAgentAvatar(roomId, id, file));
+    },
     /** Removed: its row leaves "your agents" at once. A runner's agent on a machine that is online stays as "encerrando…"
      *  (`removing`) until its runner reports it killed (src/desiredState.ts); the server's read confirms either. */
     async removeAgent(id: string): Promise<number | null> {

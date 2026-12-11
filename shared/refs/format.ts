@@ -59,7 +59,10 @@ export function agentFullForms(agents: RefAgents): Record<string, string> {
 
 /** The agents a client knows by id (the room's roster, or read_room's participants): their current @name and person. */
 export type RefAgents = Readonly<
-  Record<string, { name: string; email: string; full?: string }>
+  Record<
+    string,
+    { name: string; email: string; full?: string; avatar?: number }
+  >
 >;
 /** A message's refs by tag (refs plan, item 10): what each @tag in `text` was resolved to when it was posted. The
  *  chips read this first and fall back to the text. Keyed by the folded tag, so a slice of the text finds it too. */

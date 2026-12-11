@@ -748,6 +748,7 @@ export function agentsByIdOf(
         name: string;
         agent_id?: string;
         kind?: string;
+        avatar?: number | null;
         removed?: boolean;
       }[]
     | undefined,
@@ -762,6 +763,7 @@ export function agentsByIdOf(
               {
                 name: r.name,
                 email: r.email,
+                ...(r.avatar ? { avatar: r.avatar } : {}),
                 // A channel bot has no person: it is called by its own @name.
                 full:
                   r.kind === CHANNEL_KIND

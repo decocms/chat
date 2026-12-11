@@ -1,5 +1,8 @@
 import { r2FileResponse } from "./r2FileResponse";
 import { botAvatar, botPostRoute } from "./channelBot";
+import { LIVE_SEAT } from "./liveSeat";
+import { pictureResponse } from "./avatarStore";
+import { agentAvatarKey } from "./agentAdmin";
 import { hookRoute } from "./hooks";
 import {
   mountAppDocumentFiles,
@@ -1139,27 +1142,29 @@ app.get("/api/books/:id/icon", async (c) => {
   });
 });
 
-// A webhook bot's picture (src/hooks.ts): members of the room only. Revalidated, not cached for good: the line
-// carries the bot's agent_id, not the picture's version.
+// A bot's picture (webhook: src/hooks.ts; channel bot: src/channelBot.ts), members of the room only. The chat's URL has
+// no version, so it is revalidated: an ETag answers 304 and the bytes cross only when the picture changed.
 app.get("/api/books/:id/hook-avatar/:agent", async (c) => {
   const id = c.req.param("id");
   if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
   const obj = await c.env.FILES.get(`hook-avatars/${id}/${c.req.param("agent")}`);
-  if (!obj) return c.json({ error: "not found" }, 404);
-  return new Response(obj.body, {
-    headers: { ...fileHeaders(obj.httpMetadata?.contentType ?? "image/png", "avatar"), "cache-control": "private, no-cache" },
-  });
+  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
 });
-
-// A channel bot's one picture (src/channelBot.ts): members of a room where the bot is seated only.
+// An agent's picture (src/agentAdmin.ts): members of its room only, and only for a live seat of that room.
+app.get("/api/books/:id/agent-avatar/:agent", async (c) => {
+  const id = c.req.param("id"),
+    agent = c.req.param("agent");
+  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
+  const seat = await c.env.DB.prepare(`SELECT 1 AS x FROM room_agents ra WHERE ra.book_id = ? AND ra.agent_id = ? AND ra.avatar IS NOT NULL AND ${LIVE_SEAT("ra")}`).bind(id, agent).first();
+  const obj = seat ? await c.env.FILES.get(agentAvatarKey(agent)) : null;
+  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
+});
+// A channel bot's one picture: members of a room where the bot is seated only.
 app.get("/api/books/:id/bot-avatar/:bot", async (c) => {
   const id = c.req.param("id");
   if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
   const obj = await botAvatar(c.env, id, c.req.param("bot"));
-  if (!obj) return c.json({ error: "not found" }, 404);
-  return new Response(obj.body, {
-    headers: { ...fileHeaders(obj.httpMetadata?.contentType ?? "image/png", "avatar"), "cache-control": "private, no-cache" },
-  });
+  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
 });
 
 // Signed-in people only; the URL carries ?v=<version>, so it caches for good.

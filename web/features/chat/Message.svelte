@@ -23,7 +23,6 @@
     messageKind,
     messageAuthor,
     isBot,
-    isWebhook,
     mentionAuthor,
     quoteSnippet,
     newThreadId,
@@ -44,7 +43,7 @@
   } from "../../lib/components/agent";
   import Badge from "../../lib/studio/Badge.svelte";
   import HookAvatar from "../hooks/HookAvatar.svelte";
-  import { channelBotId } from "../../../shared/channelBot";
+  import { agentAvatarUrl, botAvatarUrl } from "../../../shared/avatar";
   import BotTag from "../hooks/BotTag.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -342,6 +341,15 @@
       ? { name: m.agent_name, kind: agentVia(m) }
       : undefined,
   );
+  /** An agent's own picture, when the room's roster says it has one. */
+  const agentPicture = (message: ChatMessage) => {
+    const v = message.agent_id
+      ? vb.agentsById?.[message.agent_id]?.avatar
+      : undefined;
+    return v && message.agent_id
+      ? agentAvatarUrl(room.id, message.agent_id, v)
+      : undefined;
+  };
   // A person's message: their `@claude` is their own agent, a chip that names it as messageAuthor does.
   const speaker = $derived(mentionAuthor(m, vb));
   const day = (ts: number) =>
@@ -465,6 +473,13 @@
             10,
           )}{:else if quote.author === "ai"}<VibeCube
             size="2xs"
+          />{:else if isBot(quote)}<HookAvatar
+            src={botAvatarUrl(room.id, quote)}
+            class="size-4 rounded"
+          />{:else if quote.kind === "agent" && agentPicture(quote)}<AgentMark
+            via={agentVia(quote)}
+            url={agentPicture(quote)}
+            size="2xs"
           />{:else}<PersonAvatar
             size="2xs"
             email={quote.author}
@@ -508,11 +523,7 @@
           />{:else if isBot(m)}<!-- A webhook or a channel bot is a system, not a person's agent: a plain tile, no person in the corner. -->
           <HookAvatar
             data-avatar="webhook"
-            src={isWebhook(m) && m.agent_id
-              ? `/api/books/${encodeURIComponent(room.id)}/hook-avatar/${encodeURIComponent(m.agent_id)}`
-              : channelBotId(m.author)
-                ? `/api/books/${encodeURIComponent(room.id)}/bot-avatar/${channelBotId(m.author)}`
-                : null}
+            src={botAvatarUrl(room.id, m)}
           />{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->
           <CardPopover
             email={m.author}
@@ -524,6 +535,7 @@
             ><div class="relative size-10" title={author(m)}>
               <AgentMark
                 via={agentVia(m)}
+                url={agentPicture(m)}
                 tint
                 size="base"
                 class="text-lg"

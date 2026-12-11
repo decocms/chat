@@ -12,6 +12,7 @@ import { createRoomAgent, type AgentDb } from "./agentEntity";
 import { namesRoom, type NamesDb } from "./refsNames";
 import { LIVE_SEAT } from "./liveSeat";
 import { AGENT_NAME_REMEMBER } from "./roomAgents";
+import { avatarProblem, putAvatar, type PictureStore } from "./avatarStore";
 
 type Stmt = {
   bind(...values: unknown[]): Stmt;
@@ -111,4 +112,28 @@ export async function removeAgent(db: AdminDb, email: string, book: string, id: 
     db.prepare(`UPDATE room_agents SET removed_at = ?1, on_ = 0 WHERE id = ?2 AND ${LIVE_SEAT()}`).bind(now, a.row_id),
   ]);
   return { ok: true };
+}
+
+/** The R2 key of an agent's picture (one per agent, `a_…`, which lives in one room). */
+export const agentAvatarKey = (agent: string) => `agent-avatars/${agent}`;
+/** Set (or, with null, clear) the picture of one of your agents. It goes in R2 and its version in the seat's `avatar`
+ *  column, which the room's roster and "your agents" carry; the picture is served by the room's GET route. */
+export async function setAgentAvatar(
+  db: AdminDb,
+  files: PictureStore,
+  email: string,
+  book: string,
+  id: string,
+  img: { type: string; body: ArrayBuffer } | null,
+): Promise<{ ok: true; avatar: number | null } | { error: string; status: 404 | 413 | 415 }> {
+  const a = await agentIn(db, email, book, id);
+  if (!a) return notYours;
+  let avatar: number | null = null;
+  if (img) {
+    const bad = avatarProblem(img);
+    if (bad) return bad;
+    avatar = await putAvatar(files, agentAvatarKey(id), img);
+  } else await files.delete(agentAvatarKey(id));
+  await db.prepare(`UPDATE room_agents SET avatar = ? WHERE id = ?`).bind(avatar, a.row_id).run();
+  return { ok: true, avatar };
 }
