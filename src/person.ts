@@ -7,7 +7,7 @@ import * as z from "zod/mini";
 import { type Announced, type ContactPresence, isOnline, planPresence } from "./presence";
 import { applyLiveSessions, expireRoomListeners, markMachineDown, type HubSocket } from "./agentPresence";
 import { applyRunnerReport, desiredFor, killFor, parseReport } from "./desiredState";
-import { settleSwitches } from "./switchSettle";
+import { machineBack, settleSwitches } from "./switchSettle";
 import { startLine } from "../shared/presenceLine";
 
 /** The app's sockets (/ws-me) carry this tag besides their wire: presence counts only them, never a CLI hub. */
@@ -180,7 +180,11 @@ export class Person extends DurableObject<Env> {
       await Promise.all(rooms.map((book) => pokeRoom(this.env, book, { t: "agents", book })));
       await Promise.all(stops.map((s) => listenLine(this.env, s.agent, email, s.book, false)));
       if (rooms.length) await this.sendDesired(email, machine, this.ctx.getWebSockets(`${MACHINE_TAG}${machine}`));
-    } else if (msg?.t === "desired?") await this.sendDesired(email, machine, [ws]);
+    } else if (msg?.t === "desired?") {
+      // The hub's socket opened: a machine that was away (it slept) gets back the switches the server turned off meanwhile.
+      if (await machineBack(this.env.DB, email, machine).catch((e) => (console.error("rearm", String(e)), 0))) await this.pokeAgents();
+      await this.sendDesired(email, machine, [ws]);
+    }
     else if (msg?.t === "runner") {
       const report = parseReport(msg.report);
       if (report && (await applyRunnerReport(this.env.DB, email, machine, report).catch((e) => (console.error("runner report", String(e)), false)))) {

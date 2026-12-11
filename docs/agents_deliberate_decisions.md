@@ -6253,3 +6253,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the PR.
 - Status: open
 
+
+### 2026-12-11 · fix/rearm-after-sleep · A machine that slept gets its switches back
+
+- Agent: claude-opus-5-5
+- Context: Gui (thread 69562be2): Claude and Codex were on in different rooms, the Mac slept, and they were off after he woke it. While a machine is away, `settleSwitches` turns its runner's switches off (`offline`, or a stage past its limit). The first desired list after the wake did not have them, so the runner closed the terminals that slept.
+- Decision:
+  - The server keeps the rule "on means listening" and turns them off while the machine is away. When the machine comes back after more than `MACHINE_FRESH` (7 minutes), `machineBack` (`src/switchSettle.ts`) turns them on again. It runs before the settle, on the runner's check-in (`claude_rooms`) and on the hub socket's `desired?`.
+  - It turns on only the switches of the runner's agents (managed) that the server turned off while the machine was away: `off_reason` offline, runner, bind, listen or ended, and `off_at` after the machine was last seen. A switch that its person turned off (`off_reason` NULL) stays off.
+  - Each switch of that machine that is on starts its stages again (`switched_at` = now). If it does not, the settle that follows fails it on the timers from before the sleep.
+  - The launch (token and epoch) does not change. A Claude that slept in its terminal listens again as the same session. The runner opens only a terminal that is gone. There are no duplicates.
+  - The hub socket's `desired?` marks the machine seen (`machines.seen_at`). The first desired list after the wake must not fail the agents as `offline` before the runner's check-in. A compare-and-set on `seen_at` lets only one caller rearm for one return.
+  - Each return that turns switches on is an `agent_rearm` event (machine, n, `away_s`).
+- Other options: Do not turn off a runner's switch while its machine is away (the agent stays "reconnecting"). That changes the stages, the app's rows and the rule that an on switch listens. Rearm only on the check-in (the hub's first desired list closes the terminals before it). Turn them on with a new launch (the runner opens new terminals, and the sessions that slept are closed).
+- Risk: medium. A machine that was away for days also gets its switches back when it returns. A switch turned off for `ended` while the machine was away comes back, also when its Claude really exited: the runner opens it again.
+- Undo: Revert the PR.
+- Status: open

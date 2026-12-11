@@ -11,7 +11,7 @@ import { offIn } from "../src/delivery";
 import { KILL_RETRY, KILL_WINDOW, applyRunnerReport, desiredFor, desiredFromRows, killFor, kills, parseReport, reconciles } from "../src/desiredState";
 import { ROOM_AGENTS_SCHEMA, seatOf } from "../src/roomAgents";
 import { seatSwitch } from "../src/seatSwitch";
-import { settleSwitches } from "../src/switchSettle";
+import { machineBack, settleSwitches } from "../src/switchSettle";
 import { applyLiveSessions, markMachineDown } from "../src/agentPresence";
 import { BOOT_HOLD, STAGE_WAIT } from "../shared/agentStage";
 import { entityColumns } from "./agentEntityFixture";
@@ -533,6 +533,36 @@ test("a machine whose hub dropped (a laptop that sleeps): reconnecting for a whi
   expect(await settle(w, t + 60_000)).toBe(0);
   expect(await settle(w, t + STAGE_WAIT.reconnecting + 1_000)).toBe(1);
   expect(offRow(w, a.id)).toEqual({ on_: 0, off_reason: "offline" });
+});
+
+test("a machine that sleeps an hour and comes back: its agents are on again with the same launch; off by its person stays off", async () => {
+  const w = world();
+  const t = Date.now();
+  online(w, t);
+  const a = await add(w);
+  const b = await add(w, { name: "reviewer", kind: "codex", book: ROOM_B });
+  const c = await add(w, { name: "quiet" });
+  const epochs = (await desiredFor(w.db as never, ME, MAC)).map((d) => [d.agent_id, d.epoch, d.token]);
+  w.conn("s_1");
+  await selfIn(w.db, call("s_1", { token: epochs[0][2] as string }), ROOM);
+  // Its person turns one off by hand; then the laptop sleeps.
+  await seatSwitch.row(w.db as never, ME, c.id, ROOM, false);
+  await markMachineDown(w.db as never, ME, MAC, t);
+  // The app reads the room's agents while it sleeps: off as 'offline'. ROOM_B is not read: still on, with old timers.
+  expect(await settle(w, t + 3600_000)).toBe(1);
+  expect(offRow(w, a.id)).toEqual({ on_: 0, off_reason: "offline" });
+  // It wakes: its hub asks for the desired list. Both are on again, the one off by hand stays off.
+  const back = t + 3600_000 + 5_000;
+  expect(await machineBack(w.db as never, ME, MAC, back)).toBe(2);
+  expect(offRow(w, a.id)).toEqual({ on_: 1, off_reason: null });
+  expect(offRow(w, b.id)).toEqual({ on_: 1, off_reason: null });
+  expect(offRow(w, c.id)).toEqual({ on_: 0, off_reason: null });
+  // The settle of that desired list keeps them (their stages start again), with the same token and epoch: no duplicate.
+  expect(await settleSwitches(w.db as never, { email: ME, machine: MAC }, back + 1_000, { via: "hub" })).toBe(0);
+  expect((await desiredFor(w.db as never, ME, MAC)).map((d) => [d.agent_id, d.epoch, d.token])).toEqual(epochs.filter(([id]) => id !== c.id));
+  expect(events(w, "agent_rearm")).toEqual([{ user: ME, dims: { machine: MAC, n: 2, away_s: 3605 } }]);
+  // The runner's check-in a moment later finds it fresh: nothing again.
+  expect(await machineBack(w.db as never, ME, MAC, back + 2_000)).toBe(0);
 });
 
 test("a session opened by hand: on while it works, off when it goes quiet, back on when it calls again; off by its person stays off", async () => {
