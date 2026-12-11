@@ -538,7 +538,7 @@
   class="flex h-full min-h-0 min-w-0 flex-col bg-background"
 >
   <header
-    class="flex h-14 shrink-0 items-center gap-2.5 border-b border-border pr-3 pl-5"
+    class="flex h-13 shrink-0 items-center gap-2.5 border-b border-border pr-3 pl-5"
   >
     <RoomAvatar
       title={header.room}

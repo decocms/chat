@@ -59,6 +59,18 @@ The Inbox is the room sidebar's "Pra você" for all your rooms (Gimenes, mock in
 7. Keys: `j` and `k` move, Enter or `o` opens, Esc closes.
 8. A phone's Chats list has two chips: "Todas" (the chats) and "Pra você" (this list).
 
+## A home
+
+The desktop home has one top bar, as a room (Gimenes, mock topbar-ux "C", 2026-12-11):
+
+1. There is no bar over the columns. The header of each column is the top bar: 52px (`h-13`), as the room's top bar (`RoomLayoutFrame`), so the sidebar, the Inbox list and the open thread line up.
+2. The "Mensagens diretas" sidebar stays on the left.
+3. The Inbox list's header has "Caixa de entrada", its red number and the list's keys (`j / k · ↵`). It has no search button.
+4. The open thread's header (`TaskWorkspace`) has the room, the thread, "Ver a conversa inteira na sala" and ×.
+5. With no thread open, the right side has "Buscar em tudo" with ⌘K (Ctrl+K off a Mac, `searchShortcut`). It opens the global search.
+6. The global search is only the rail's magnifier and ⌘K. Do not add a search field or button to the home's columns.
+7. The phone's home does not change.
+
 ## The user center
 
 The user center (`web/features/user-center/`, `UserCenter`) is the box at the bottom of the sidebar, in a room and on the home. It shows what is about the person, not about a room.

@@ -6280,3 +6280,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Web client only; no route changes.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-11 · topbar-option-c · One 52px top bar on the desktop home
+
+- Agent: claude-opus-5-5
+- Context: Gimenes approved option C of the mock topbar-ux (no search bar over the home, both column headers at 52px, search only in the rail and ⌘K) and asked to keep the "Mensagens diretas" sidebar. The details below were not in the mock.
+- Decision:
+  - The Inbox list's key hint (`j / k · ↵`) uses `text-muted-foreground`, not the mock's subtle grey, for contrast. It is `aria-hidden`: the keys are not new.
+  - "Buscar em tudo ⌘K" is under the empty pane's text, also when the list is empty ("Nada pra você agora.").
+  - The copy `Buscar em tudo` gets the English "Search everything".
+- Other options: The subtle grey hint as in the mock. Show the search only when the list has rows.
+- Risk: low. Web client only; the phone does not change.
+- Undo: Revert the PR.
+- Status: open

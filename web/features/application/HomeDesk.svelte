@@ -3,9 +3,9 @@
   import { get } from "svelte/store";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import IconButton from "../../lib/studio/IconButton.svelte";
   import { personVersion, roomLabel, type RoomSummary } from "../home/model";
   import Requests from "../app-navigation/Requests.svelte";
+  import { searchShortcut } from "../app-navigation/shortcut";
   import { homeText } from "../home/copy";
   import TaskWorkspace from "./TaskWorkspace.svelte";
   import ThreadInbox from "./ThreadInbox.svelte";
@@ -168,7 +168,7 @@
   >
     <div
       data-home-inbox-head
-      class="flex h-11 shrink-0 items-center gap-2 border-b border-border pr-2 pl-4"
+      class="flex h-13 shrink-0 items-center gap-2 border-b border-border px-4"
     >
       <h2 class="m-0 text-sm font-medium">{t("Caixa de entrada")}</h2>
       {#if unread}<!-- Every notification number is red (Gimenes). --><span
@@ -176,13 +176,11 @@
           class="min-w-5 rounded-full bg-destructive px-1.5 text-center text-[11px] leading-5 font-medium text-destructive-foreground tabular-nums"
           >{unread}</span
         >{/if}
-      <IconButton
-        data-home-inbox-search
-        label={t("Buscar")}
-        size="icon-sm"
-        class="ml-auto text-muted-foreground"
-        onclick={() => services.navigation.openSearch()}
-        ><Icon icon="search-md" size={15} /></IconButton
+      <!-- The list's keys (handled in keys() below). Search is in the rail and ⌘K, not here (Gimenes, mock topbar-ux "C"). -->
+      <span
+        data-home-inbox-keys
+        aria-hidden="true"
+        class="ml-auto shrink-0 text-xs text-muted-foreground">j / k · ↵</span
       >
     </div>
     <div class="min-h-0 flex-1 overflow-auto px-2 pt-2 pb-16">
@@ -257,6 +255,18 @@
         {#if !rows.length}<p class="m-0 max-w-80 text-sm text-muted-foreground">
             {t("Quando alguém precisar de você, aparece aqui.")}
           </p>{/if}
+        <button
+          type="button"
+          data-home-search
+          class="mt-4 flex h-8 w-64 max-w-full cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-muted px-2.5 text-left font-sans text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          onclick={() => services.navigation.openSearch()}
+          ><Icon icon="search-md" size={14} class="shrink-0" /><span
+            class="min-w-0 flex-1 truncate">{t("Buscar em tudo")}</span
+          ><kbd
+            class="shrink-0 rounded border border-border bg-background px-1.5 font-sans text-[11px] leading-[18px] text-muted-foreground"
+            >{searchShortcut}</kbd
+          ></button
+        >
       </div>{/if}
   </div>
 </section>

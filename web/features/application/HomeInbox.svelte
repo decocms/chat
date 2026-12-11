@@ -12,7 +12,6 @@
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { personVersion } from "../home/model";
   import { threadInboxRows } from "./threadInbox";
-  import Icon from "../../lib/studio/Icon.svelte";
   import { homeText } from "../home/copy";
   import { mountCube } from "../home/cube";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
@@ -92,22 +91,6 @@
   data-home-inbox
   class="flex h-full min-h-0 min-w-0 flex-col"
 >
-  <header
-    class="hidden h-13 shrink-0 items-center gap-2 border-b border-border pr-3 pl-5 font-sans text-sm text-foreground md:flex"
-  >
-    <h2 class="sr-only">{t("Caixa de entrada")}</h2>
-    <div class="flex min-w-0 flex-1 items-center">
-      <button
-        type="button"
-        data-home-inbox-search
-        class="flex h-8 w-full max-w-80 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-muted px-2.5 text-left font-sans text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        onclick={() => services.navigation.openSearch()}
-        ><Icon icon="search-md" size={14} class="shrink-0" /><span
-          class="min-w-0 truncate">{homeText(lang, "searchPlaceholder")}</span
-        ></button
-      >
-    </div>
-  </header>
   {#if !mobile.current}{#if $inbox.binding}{#key $inbox.binding}<Snapshot
           value={$inbox.binding}
           >{#snippet children(binding)}<HomeDesk
