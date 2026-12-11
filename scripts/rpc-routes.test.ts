@@ -10,7 +10,7 @@ import {
 import { AgentDbRow, UploadHeaders } from "../src/apiServerSchemas";
 import { encodeCall } from "../shared/jsonRpc";
 import { parsePersonEvent, PersonEventSchema } from "../shared/person";
-import type { SearchQuery } from "../shared/schemas";
+import { RouteResult, type SearchQuery } from "../shared/schemas";
 import { RoomEventSchemas } from "../shared/events";
 import {
   connectionIdentity,
@@ -248,7 +248,6 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     openGroup: async (emails) =>
       emails.length >= 2 ? { id: "group", invited: [] } : null,
     startRoom: async () => ({ id: "room" }),
-    routeHome: async () => ({ pick: null }),
     sameOrigin: true,
     allowSecretTry: async () => true,
     saveSecret: async (table, value) => {
@@ -539,6 +538,35 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     });
   return { app, json, writes, posted, pages, uploaded, saved, svc };
 }
+
+// TEMPORARY (docs/housekeeping.md): removed with POST /api/route on or after 2027-01-11 (src/api.ts).
+test("retired POST /api/route answers old native builds with no pick and only their new-room choice", async () => {
+  const f = fixture();
+  const long = "revisar o ícone do app ".repeat(5);
+  const res = await f.json("/api/route", { text: `  ${long}  ` });
+  expect(res.status).toBe(200);
+  expect(res.headers.get("Deprecation")).toBe("true");
+  const out = RouteResult.parse(await res.json());
+  // iOS RouteSuggestion and Android RouteSuggestion decode this: no pick, no alternatives, a non-empty title.
+  expect(out).toEqual({
+    pick: null,
+    reason:
+      "A sugestão de sala saiu do app. Crie uma sala nova ou abra uma da lista.",
+    alternatives: [],
+    new_room_title: long.trim().slice(0, 60),
+    cost: 0,
+  });
+  const en = await fixture({ en: true }).json("/api/route", { text: "hi" });
+  expect((await en.json()).reason).toBe(
+    "Room suggestions are gone. Start a new room, or open one from the list.",
+  );
+  const empty = await f.json("/api/route", { text: " " });
+  expect(empty.status).toBe(400);
+  expect(
+    (await fixture({ sameOrigin: false }).json("/api/route", { text: "x" }))
+      .status,
+  ).toBe(403);
+});
 
 test("post validates HTTP input and preserves success and business-error responses", async () => {
   const f = fixture();

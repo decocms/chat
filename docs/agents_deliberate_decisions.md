@@ -6291,5 +6291,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The copy `Buscar em tudo` gets the English "Search everything".
 - Other options: The subtle grey hint as in the mock. Show the search only when the list has rows.
 - Risk: low. Web client only; the phone does not change.
+
+### 2026-12-11 · chore/deprecate-api-route · `/api/route` answers with no pick until removed
+
+- Agent: claude-opus-5-5
+- Context: Gimenes approved removing the ask bar from the native apps and the route ("Sim, tira dos nativos e apaga a rota"). The iOS (decocms/chat-ios#52) and Android (decocms/chat-android#78) builds already installed still call `POST /api/route` until people update. He did not say what those builds get in the meantime.
+- Decision:
+  - `POST /api/route` stays as a TEMPORARY stub (docs/housekeeping.md) with no model call: 200, `pick: null`, `alternatives: []`, `new_room_title` = the text (60 characters), `cost: 0`, a `reason` that says the suggestions are gone, and a `Deprecation: true` header. An old build opens its route sheet with only "Sala nova: <text>", which starts a room with the text (`POST /api/books/start`), and shows the reason under it. Nothing crashes and the text is not lost. An empty text is still a 400, a cross-site Origin still a 403; the AI rate limit (429) and the model failure (502) go with the model call.
+  - The routing code goes: `src/route-home.ts` (`routeMessage`), the services' `routeHome`, and `cachedHomeEpics` in `src/storedContainers.ts` (only the router read it), with their tests. `books.epics` is still written by the room (`Book.syncD1`); nothing reads it now. The past `home_route` events stay in the analytics.
+  - A follow-up pull request removes the route, `RouteResult` / `RoomPick`, the post's `routed` flag (with its `home_route_sent` event) and the stub's test on or after 2027-01-11, once the store builds without the ask bar are out.
+- Other options: A 410 (both apps show the error under their bar: iOS in red, Android in a snackbar, with the text kept, so it looks like a failure). The old answer with a model call (it costs a model call for a feature that is gone). Delete the route now (an old build shows "HTTP 404" and cannot use its bar).
+- Risk: low. The route's answer has the same shape; only the pick is always empty.
 - Undo: Revert the PR.
 - Status: open

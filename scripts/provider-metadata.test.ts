@@ -3,7 +3,7 @@ import { expect, mock, test } from "bun:test";
 import { record } from "../shared/validation";
 import { providerCost, caughtMessage } from "../src/providerMetadata";
 import { requestContext } from "../src/track";
-import { RouteResult, StartRoomResult } from "../shared/schemas";
+import { StartRoomResult } from "../shared/schemas";
 mock.module("cloudflare:workers", () => ({
   DurableObject: class {},
   WorkerEntrypoint: class {},
@@ -74,8 +74,7 @@ mock.module("../src/router-jev", () => ({
   recentLine: (who: string, agent: boolean, text: string) =>
     `${who}${agent ? " (Claude)" : ""}: ${text}`,
 }));
-const { routeMessage } = await import("../src/route-home"),
-  { startRoom } = await import("../src/start-room"),
+const { startRoom } = await import("../src/start-room"),
   { gate } = await import("../src/router");
 function fixture() {
   return {
@@ -139,25 +138,10 @@ const costs: { usage: unknown; expected: number }[] = [
     expected: 0,
   },
 ];
-test("all three actual provider usage consumers retain finite charges and reject malformed containers", async () => {
+test("both actual provider usage consumers retain finite charges and reject malformed containers", async () => {
   for (const value of costs) {
     usage = value.usage;
     expect(providerCost(usage)).toBe(value.expected);
-    output = {
-      room_id: "owned",
-      epic_id: "",
-      reason: "Known",
-      alternatives: [],
-      new_room_title: "",
-    };
-    const routed = RouteResult.parse(
-      await Reflect.apply(routeMessage, undefined, [
-        fixture(),
-        "reader@test",
-        "Message",
-      ]),
-    );
-    expect(routed.cost).toBe(value.expected);
     output = { title: "New room", people: [] };
     const started = StartRoomResult.parse(
       await Reflect.apply(startRoom, undefined, [

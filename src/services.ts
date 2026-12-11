@@ -26,7 +26,6 @@ import {
   MeSentRequest,
   MeWait,
 } from "../shared/schemas";
-import { routeMessage } from "./route-home";
 import { startRoom } from "./start-room";
 import { ARCHIVED_DMS_SQL } from "./archived";
 import { canDm, dmIds, openDm, openDmWith } from "./dm";
@@ -932,36 +931,6 @@ export function services(
         }),
       );
       return out;
-    },
-    routeHome: async (text) => {
-      if (!(await env.AI_LIMIT.limit({ key: email })).success) return false;
-      const started = Date.now();
-      try {
-        const out = await routeMessage(env, email, text);
-        ctx.waitUntil(
-          track(env, "home_route", {
-            user: email,
-            dims: {
-              ok: true,
-              picked: !!out.pick,
-              epic: !!out.pick?.epic_id,
-              ms: Date.now() - started,
-              cost: +out.cost.toFixed(6),
-              model: env.MODEL_ROUTE,
-            },
-          }),
-        );
-        return out;
-      } catch (e) {
-        console.error("home route failed", String(e));
-        ctx.waitUntil(
-          track(env, "home_route", {
-            user: email,
-            dims: { ok: false, ms: Date.now() - started },
-          }),
-        );
-        throw e;
-      }
     },
     sameOrigin:
       !req0.headers.get("origin") ||
