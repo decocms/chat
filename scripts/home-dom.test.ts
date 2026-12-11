@@ -2353,7 +2353,7 @@ test("home Inbox workspace: a link to the thread's doc opens it full screen, not
   expect(h.href()).toBe(before);
 });
 
-test("home Inbox workspace: the open thread's header has the room's status control and an icon button to the room after the room's name; done lets its row go and opens the next thread (the one above when it was the last, the empty state when none is left)", async () => {
+test("home Inbox workspace: the open thread's header has the room's status control and an icon button to the room after the thread's title; done lets its row go and opens the next thread (the one above when it was the last, the empty state when none is left)", async () => {
   const [a, b, c] = ["11111111", "22222222", "33333333"];
   const h = await homeInbox({
     inboxThreads: async () => ({
@@ -2425,7 +2425,10 @@ test("home Inbox workspace: the open thread's header has the room's status contr
     .click();
   await flush();
   expect(openItem()).toBe(`aaaaaa/${b}`);
-  // The ↗ to the room is an icon with its label, right after the room's name and before the thread's title.
+  for (let i = 0; i < 20 && !h.connectionCallbacks.length; i++) await flush();
+  h.connectionCallbacks.at(-1)!.onEvent(state(b, false));
+  await flush();
+  // The ↗ to the room is an icon with its label, right after the thread's title (the breadcrumb's last item).
   const crumb = h.target.querySelector("[data-task-breadcrumb]")!;
   const toRoom = crumb.querySelector<HTMLButtonElement>(
     "[data-task-open-room]",
@@ -2435,6 +2438,8 @@ test("home Inbox workspace: the open thread's header has the room's status contr
   );
   expect(toRoom.textContent?.trim()).toBe("");
   expect(crumb.firstElementChild?.textContent).toBe("Room");
+  expect(crumb.lastElementChild).toBe(toRoom);
+  expect(toRoom.previousElementSibling?.textContent).toBe(b);
   // B is done: its row goes and C (which takes its place) opens; the count follows the server (no wait in B).
   h.canonicalPersonal(me({ waits: [] }));
   await finish(b);
