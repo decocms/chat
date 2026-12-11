@@ -2220,29 +2220,34 @@ test("home Inbox workspace: a link to another thread in the open thread opens it
   expect(h.href()).toContain("86f0a8a7");
 });
 
-test("home Inbox workspace: the open thread's header has the room's status control and an icon button to the room; marking it done lets its row go and closes it", async () => {
-  const first = "11111111",
-    second = "22222222";
+test("home Inbox workspace: the open thread's header has the room's status control and an icon button to the room after the room's name; done lets its row go and opens the next thread (the one above when it was the last, the empty state when none is left)", async () => {
+  const [a, b, c] = ["11111111", "22222222", "33333333"];
   const h = await homeInbox({
     inboxThreads: async () => ({
       threads: [
-        inboxThread({ thread: first, title: "Cupom no Pix", ts: 3 }),
-        inboxThread({ thread: second, title: "Deploy", ts: 2 }),
+        inboxThread({ thread: a, title: "A", ts: 3 }),
+        inboxThread({ thread: b, title: "B", ts: 2 }),
+        inboxThread({ thread: c, title: "C", ts: 1 }),
       ],
     }),
   });
-  const unread = {
-    book_id: "aaaaaa",
-    room: "Room",
-    ref: `u${first}`,
-    thread: first,
-    topic: "Cupom no Pix",
-    author: "friend@test",
-    author_name: "Friend",
-    text: "Olha isso",
-    ts: 3,
-  };
-  h.canonicalPersonal(me({ waits: [unread] }));
+  h.canonicalPersonal(
+    me({
+      waits: [
+        {
+          book_id: "aaaaaa",
+          room: "Room",
+          ref: `u${b}`,
+          thread: b,
+          topic: "B",
+          author: "friend@test",
+          author_name: "Friend",
+          text: "Olha isso",
+          ts: 2,
+        },
+      ],
+    }),
+  );
   await h.services.personal.refresh();
   h.inbox.open();
   await flush();
@@ -2250,63 +2255,69 @@ test("home Inbox workspace: the open thread's header has the room's status contr
   const count = () =>
     h.target.querySelector("[data-home-inbox-count]")?.textContent?.trim() ??
     "";
+  const rows = () =>
+    [...h.target.querySelectorAll("[data-thread-inbox-row]")].map((row) =>
+      row.getAttribute("data-thread-inbox-row"),
+    );
+  const openItem = () =>
+    h.target.querySelector("[data-home-workspace]")?.getAttribute("data-item");
   expect(count()).toBe("1");
-  h.target
-    .querySelector<HTMLButtonElement>(
-      `[data-thread-inbox-row="aaaaaa/${first}"]`,
-    )!
-    .click();
-  await flush();
-  const room = (done: boolean): Omit<Room, "id" | "typing"> => ({
+  const state = (thread: string, done: boolean) => ({
+    t: "state" as const,
     me: "me@test.com",
     book: { title: "Room", owner: "me@test.com" },
     members: ["me@test.com", "friend@test"],
     messages: [
-      { id: 1, thread: first, author: "friend@test", text: "Olha isso", ts: 1 },
+      { id: 1, thread, author: "friend@test", text: "Olha isso", ts: 1 },
     ],
     epics: [
-      {
-        id: first,
-        title: "Cupom no Pix",
-        tasks: [],
-        ...(done ? { done } : {}),
-      },
+      { id: thread, title: thread, tasks: [], ...(done ? { done } : {}) },
     ],
     online: [],
     suggestions: [],
   });
-  for (let i = 0; i < 20 && !h.connectionCallbacks.length; i++) await flush();
-  h.connectionCallbacks.at(-1)!.onEvent({ t: "state", ...room(false) });
+  /** The open thread's room answers; then it becomes done (here or by anyone). */
+  async function finish(thread: string) {
+    for (let i = 0; i < 20 && !h.connectionCallbacks.length; i++) await flush();
+    h.connectionCallbacks.at(-1)!.onEvent(state(thread, false));
+    await flush();
+    await waitForView(h.target, "[data-task-workspace] [data-epic-status]");
+    h.connectionCallbacks.at(-1)!.onEvent(state(thread, true));
+    await flush();
+    await new Promise((done) => setTimeout(done, 300));
+    await flush();
+  }
+  h.target
+    .querySelector<HTMLButtonElement>(`[data-thread-inbox-row="aaaaaa/${b}"]`)!
+    .click();
   await flush();
-  // The room's own status control (EpicActions), and "see it in the room" as an icon with its label.
-  await waitForView(h.target, "[data-task-workspace] [data-epic-status]");
-  expect(
-    h.target
-      .querySelector("[data-task-workspace] [data-epic-status]")
-      ?.getAttribute("data-epic-status"),
-  ).toBe("todo");
-  const toRoom = h.target.querySelector<HTMLButtonElement>(
+  expect(openItem()).toBe(`aaaaaa/${b}`);
+  // The ↗ to the room is an icon with its label, right after the room's name and before the thread's title.
+  const crumb = h.target.querySelector("[data-task-breadcrumb]")!;
+  const toRoom = crumb.querySelector<HTMLButtonElement>(
     "[data-task-open-room]",
   )!;
   expect(toRoom.getAttribute("aria-label")).toBe(
     h.services.t("Ver a conversa inteira na sala"),
   );
   expect(toRoom.textContent?.trim()).toBe("");
-  // The thread is done (here or by anyone): its row leaves the list, the open thread closes and nothing opens
-  // by itself (opening is reading); the server has no wait in a done thread, so the count follows.
+  expect(crumb.firstElementChild?.textContent).toBe("Room");
+  // B is done: its row goes and C (which takes its place) opens; the count follows the server (no wait in B).
   h.canonicalPersonal(me({ waits: [] }));
-  h.connectionCallbacks.at(-1)!.onEvent({ t: "state", ...room(true) });
-  await flush();
-  await new Promise((done) => setTimeout(done, 260));
+  await finish(b);
   await h.services.personal.refresh();
   await flush();
-  expect(!!h.target.querySelector("[data-task-workspace]")).toBe(false);
-  expect(
-    [...h.target.querySelectorAll("[data-thread-inbox-row]")].map((row) =>
-      row.getAttribute("data-thread-inbox-row"),
-    ),
-  ).toEqual([`aaaaaa/${second}`]);
+  expect(rows()).toEqual([`aaaaaa/${a}`, `aaaaaa/${c}`]);
+  expect(openItem()).toBe(`aaaaaa/${c}`);
   expect(count()).toBe("");
+  // C was the last: the one above (A) opens.
+  await finish(c);
+  expect(rows()).toEqual([`aaaaaa/${a}`]);
+  expect(openItem()).toBe(`aaaaaa/${a}`);
+  // None is left: the empty state.
+  await finish(a);
+  expect(rows()).toEqual([]);
+  expect(!!h.target.querySelector("[data-task-workspace]")).toBe(false);
 });
 
 test("real RoomShell rejects connected card-A intent after same-ID canonical msgCard replacement", async () => {

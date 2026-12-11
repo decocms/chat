@@ -579,20 +579,33 @@
       size="xs"
       surface="background"
     />
-    <h2 class="m-0 flex min-w-0 flex-1 items-baseline gap-1.5 text-sm">
-      <span class="shrink-0 text-muted-foreground">{header.room}</span>
-      {#if header.thread}<span class="shrink-0 text-subtle-foreground">›</span
-        ><span class="min-w-0 truncate font-medium">{header.thread}</span>{/if}
+    <!-- The breadcrumb: the room's name, its ↗ to the whole conversation in the room right after it (Gimenes),
+         then the thread. The heading for a screen reader is the whole breadcrumb. -->
+    <h2 class="sr-only">
+      {header.thread ? `${header.room} › ${header.thread}` : header.room}
     </h2>
-    {#if epic && room}<EpicActions {epic} owner={mutations} {t} />{/if}
-    <IconButton
-      data-task-open-room
-      label={t("Ver a conversa inteira na sala")}
-      size="icon-sm"
-      tooltipSide="bottom"
-      class="text-muted-foreground"
-      onclick={onopen}><Icon icon="link-external-01" size={15} /></IconButton
+    <div
+      data-task-breadcrumb
+      class="flex min-w-0 flex-1 items-center gap-1.5 text-sm"
     >
+      <span aria-hidden="true" class="shrink-0 text-muted-foreground"
+        >{header.room}</span
+      ><IconButton
+        data-task-open-room
+        label={t("Ver a conversa inteira na sala")}
+        size="icon-xs"
+        tooltipSide="bottom"
+        class="-ml-0.5 shrink-0 text-muted-foreground"
+        onclick={onopen}><Icon icon="link-external-01" size={13} /></IconButton
+      >
+      {#if header.thread}<span
+          aria-hidden="true"
+          class="shrink-0 text-subtle-foreground">›</span
+        ><span aria-hidden="true" class="min-w-0 truncate font-medium"
+          >{header.thread}</span
+        >{/if}
+    </div>
+    {#if epic && room}<EpicActions {epic} owner={mutations} {t} />{/if}
     <IconButton
       data-task-close
       label={t("Fechar")}
