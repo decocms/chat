@@ -6340,3 +6340,12 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the PR.
 - Status: open
 
+### 2026-12-11 · fix/composer-confirm-origin-copy · Confirm sends outside the message window
+
+- Agent: gpt-6.2-sol
+- Context: A cold Book snapshot can return a stored send only in origins after it leaves the message window. A composer restored from storage showed the send as unconfirmed despite having its original ID.
+- Decision: Accept an origin as the copy when its client ID, author, and message kind pass the same check as a message in the window. A full copy has priority.
+- Other options: Fetch extra history to find the copy. That adds a request when the Book already returned the identity.
+- Risk: low. The composer uses the Book's existing identity fields.
+- Undo: Revert the PR.
+- Status: open
