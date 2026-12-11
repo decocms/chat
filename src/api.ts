@@ -342,6 +342,10 @@ export interface ApiServices {
   /** Your answer to a room invite; false = no invite waiting. */
   answerInvite(roomId: string, yes: boolean): Promise<boolean>;
   invite(roomId: string, email: string): Promise<void>;
+  /** "Apagar sala" (src/rooms.ts deleteRoom): the owner deletes a room for everyone; its people's apps refetch. */
+  deleteRoom(
+    roomId: string,
+  ): Promise<{ ok: true } | { error: string; status: 400 | 403 | 404 }>;
   /** Remove someone from a room: any member removes anyone but the owner. */
   removeMember(
     roomId: string,
@@ -1149,6 +1153,20 @@ export const api = roomPosts
       return c.json({ error: no.error } satisfies ErrorBody, 400);
     if (no) return c.json({ error: no.error } satisfies ErrorBody, 403);
     svc.track("book_left", { book: id });
+    return c.json(ok, 200);
+  })
+  // "Apagar sala" in a room's menu: the owner deletes the room for everyone (src/rooms.ts deleteRoom). Not a DM or a
+  // group (400: they are archived per person), only the owner (403), a deleted or unknown room is 404 (a second delete
+  // too). Same-origin only from a browser, like the other destructive routes.
+  .delete("/api/books/:id", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    const r = await svc.deleteRoom(id);
+    if ("error" in r)
+      return c.json({ error: r.error } satisfies ErrorBody, r.status);
+    svc.track("book_deleted", { book: id });
     return c.json(ok, 200);
   })
   // "Mark as read" in a room's menu: everything in the room up to now, for you only.

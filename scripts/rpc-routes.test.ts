@@ -228,6 +228,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     answerInvite: async (room) => room === "aaaaaa",
     invite: async () => {},
     removeMember: async () => null,
+    deleteRoom: async () => ({ ok: true }),
     pokeAgents: () => {},
     pokeRoomAgents: () => {},
     pokeListeners: () => {},
@@ -3022,6 +3023,48 @@ test("leave: a member takes themself out; the owner and a DM can't; tracked as b
   });
   expect((await outsider.json("/api/books/room/leave", {})).status).toBe(403);
   expect(removed).toHaveLength(1);
+});
+
+test("delete a room: DELETE /api/books/:id answers the service's verdict, tracked as book_deleted; a cross-site call is refused", async () => {
+  const asked: string[] = [];
+  const tracked: { name: string; dims?: Record<string, unknown> }[] = [];
+  // The real deleteRoom (src/rooms.ts): 404 unknown or deleted, 403 not the owner, 400 a DM or a group.
+  const verdicts: Record<string, { error: string; status: 400 | 403 | 404 }> = {
+    gone: { error: "Sala não encontrada.", status: 404 },
+    theirs: { error: "Só o dono da sala pode apagar a sala.", status: 403 },
+    group: {
+      error: "Uma conversa não pode ser apagada, só arquivada.",
+      status: 400,
+    },
+  };
+  const f = fixture({
+    deleteRoom: async (room) => {
+      asked.push(room);
+      return verdicts[room] ?? { ok: true };
+    },
+    track: (name, dims) => void tracked.push({ name, dims }),
+  });
+  const del = (path: string) => f.app.request(path, { method: "DELETE" });
+  const done = await del("/api/books/room");
+  expect(done.status).toBe(200);
+  expect(await done.json()).toEqual({ ok: true });
+  expect(tracked).toEqual([{ name: "book_deleted", dims: { book: "room" } }]);
+  for (const [room, verdict] of Object.entries(verdicts)) {
+    const r = await del(`/api/books/${room}`);
+    expect(r.status).toBe(verdict.status);
+    expect(await r.json()).toEqual({ error: verdict.error });
+  }
+  expect(asked).toEqual(["room", "gone", "theirs", "group"]);
+  expect(tracked).toHaveLength(1);
+  const crossSite = fixture({
+    sameOrigin: false,
+    deleteRoom: async (room) => (asked.push(room), { ok: true }),
+  });
+  expect(
+    (await crossSite.app.request("/api/books/room", { method: "DELETE" }))
+      .status,
+  ).toBe(403);
+  expect(asked).toHaveLength(4);
 });
 
 test("the rail with folders: the body is checked, a room not yours or a folder not yours is refused", async () => {

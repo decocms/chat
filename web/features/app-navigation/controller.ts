@@ -77,6 +77,8 @@ export function createAppNavigationSession(
     archiveId: null as string | null,
     /** The room whose "Sair da sala?" confirm is open. */
     leaveId: null as string | null,
+    /** The room whose "Apagar sala?" confirm is open (its owner only). */
+    deleteId: null as string | null,
     renameId: null as string | null,
     renameDraft: "",
     renameBusy: false,
@@ -124,6 +126,7 @@ export function createAppNavigationSession(
       folderSettings: null,
       archiveId: null,
       leaveId: null,
+      deleteId: null,
       renameId: null,
       renameBusy: false,
       renameError: "",
@@ -383,6 +386,9 @@ export function createAppNavigationSession(
     askLeave(id: string) {
       state.update((s) => ({ ...s, menu: null, leaveId: id }));
     },
+    askDelete(id: string) {
+      state.update((s) => ({ ...s, menu: null, deleteId: id }));
+    },
     /** The star: the room joins or leaves your Favoritos on top of the desktop sidebar (yours only). */
     favorite(id: string, on: boolean) {
       if (active) void rooms.favorite(id, on);
@@ -401,6 +407,13 @@ export function createAppNavigationSession(
       if (!id) return;
       const left = await rooms.leave(id);
       if (left && active && get(state).roomId === id) callbacks.home();
+    },
+    /** Deletes the room for everyone; deleting the open room goes home, since the room is gone. */
+    async confirmDelete() {
+      const id = get(state).deleteId;
+      if (!id) return;
+      const gone = await rooms.remove(id);
+      if (gone && active && get(state).roomId === id) callbacks.home();
     },
     /** One step up or down: a room inside its folder, else a room or a folder on the rail. */
     move(id: string, delta: -1 | 1) {

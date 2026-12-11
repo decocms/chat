@@ -1335,6 +1335,47 @@ try {
     shots.push("edit-room-1440.png");
     await desk.keyboard.press("Escape");
   }
+  if (flag("delete-room")) {
+    // "Apagar sala" (owner only): the menu item, its confirm, then the room deleted for everyone. Runs on a room of
+    // its own, so the other flags keep "Sala de teste". Fails if the app does not go home or /api/me still lists it.
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title: "Sala pra apagar" }),
+    });
+    if (!made.ok) throw new Error(`delete-room: create room: ${made.status}`);
+    const { id: doomed } = (await made.json()) as { id: string };
+    await desk.goto(`${base}/b/${doomed}`, { waitUntil: "networkidle" });
+    await desk
+      .locator(`[data-room-id="${doomed}"]`)
+      .first()
+      .click({ button: "right" });
+    await desk.locator(`[data-room-menu="${doomed}"]`).waitFor();
+    await desk.locator("[data-room-menu-delete]").waitFor();
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "delete-room-menu-1440.png") });
+    shots.push("delete-room-menu-1440.png");
+    await desk.locator("[data-room-menu-delete]").click();
+    await desk.locator("[data-room-delete]").waitFor();
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "delete-room-confirm-1440.png") });
+    shots.push("delete-room-confirm-1440.png");
+    // Cancel, then the destructive button (the page's language may be English).
+    await desk.locator("[data-room-delete] button").last().click();
+    await desk.waitForURL((url) => !url.pathname.startsWith(`/b/${doomed}`), {
+      timeout: 15_000,
+    });
+    await desk.waitForTimeout(500);
+    await desk.screenshot({ path: join(out, "delete-room-done-1440.png") });
+    shots.push("delete-room-done-1440.png");
+    const listed = (
+      (await (await fetch(`${base}/api/me`)).json()) as {
+        books: { id: string }[];
+      }
+    ).books.some((b) => b.id === doomed);
+    if (listed)
+      throw new Error("delete-room: /api/me still lists the deleted room");
+  }
   if (flag("invite")) {
     // The invite modal (Pamela, thread 9fea5a73): People's "Convidar pessoas" opens it; chips with an invalid one,
     // then sent; the top bar's button opens it again with the pending invites.

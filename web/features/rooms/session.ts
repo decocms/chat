@@ -173,6 +173,15 @@ export function createRoomsSession(
         id,
       );
     },
+    /** "Apagar sala": the room leaves your list once the server deleted it for everyone. */
+    remove(id: string) {
+      return run(
+        `delete:${id}`,
+        (signal) => personal.api.deleteRoom(id, signal),
+        (me) => !me.books.some((room) => room.id === id),
+        id,
+      );
+    },
     /** Marks everything in the room as read: the dot and what waits on you there go at once (optimistic), the server
      *  keeps it for your other devices; a refused read brings both back. */
     read(id: string) {

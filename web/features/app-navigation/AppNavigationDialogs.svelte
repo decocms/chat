@@ -58,12 +58,16 @@
   const leaveRoom = $derived(
     $personal.me?.books.find((room) => room.id === $nav.leaveId),
   );
+  const deleteRoom = $derived(
+    $personal.me?.books.find((room) => room.id === $nav.deleteId),
+  );
   const renameRoom = $derived(
     $personal.me?.books.find((room) => room.id === $nav.renameId),
   );
   let createInput = $state<HTMLTextAreaElement | null>(null),
     archiveCancel = $state<HTMLButtonElement | null>(null),
     leaveCancel = $state<HTMLButtonElement | null>(null),
+    deleteCancel = $state<HTMLButtonElement | null>(null),
     renameInput = $state<HTMLInputElement | null>(null);
   let mounted = false,
     imageSequence = 0,
@@ -397,6 +401,47 @@
                 class="break-words text-destructive"
               >
                 {homeIssue(lang, $mutations.issues[`leave:${leaveRoom.id}`]!)}
+              </p>{/if}{/if}
+        </TitledDialog>
+      {:else if intent.kind === "delete"}
+        <TitledDialog
+          open={!!deleteRoom}
+          title={text("deleteTitle", { title: deleteRoom?.title ?? "" })}
+          description={text("deleteHelp")}
+          closeLabel={text("close")}
+          onOpenChange={(open) => {
+            if (!open && current(intent)) controller.closeSettings();
+          }}
+          initialFocus={() => deleteCancel}
+          returnFocus={() => focusBack(intent)}
+        >
+          {#if deleteRoom}<div class="flex flex-wrap gap-2" data-room-delete>
+              <Button
+                bind:ref={deleteCancel}
+                variant="outline"
+                onclick={(event) => {
+                  if (current(intent) && event.currentTarget.isConnected)
+                    controller.closeSettings();
+                }}>{text("cancel")}</Button
+              ><Button
+                variant="destructive"
+                disabled={!!$mutations.pending[`delete:${deleteRoom.id}`]}
+                aria-busy={!!$mutations.pending[`delete:${deleteRoom.id}`] ||
+                  undefined}
+                onclick={(event) => {
+                  if (current(intent) && event.currentTarget.isConnected)
+                    void controller.confirmDelete();
+                }}
+                >{#if $mutations.pending[`delete:${deleteRoom.id}`]}<Spinner
+                    size="xs"
+                  />{/if}{text("deleteAction")}</Button
+              >
+            </div>
+            {#if $mutations.issues[`delete:${deleteRoom.id}`]}<p
+                role="alert"
+                class="break-words text-destructive"
+              >
+                {homeIssue(lang, $mutations.issues[`delete:${deleteRoom.id}`]!)}
               </p>{/if}{/if}
         </TitledDialog>
       {:else if intent.kind === "rename"}

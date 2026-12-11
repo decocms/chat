@@ -2653,6 +2653,36 @@ export class Book extends DurableObject<Env> {
     this.routing.set(key, p);
     return p;
   }
+  /** The owner deleted the room (src/rooms.ts deleteRoom; D1 already has no members): kept as a flag, so nothing
+   *  writes here again. The call ends, the alarm stops, and every socket and doc editor closes as for a removed person
+   *  (4003). The room's storage stays (the books row is its tombstone). */
+  get deleted() {
+    return !!this.get("deleted");
+  }
+  async roomDeleted() {
+    this.set("deleted", String(Date.now()));
+    if (this.callPeers().length) {
+      this.callEnded();
+      this.setCall([]);
+    }
+    this.stopRing();
+    await this.ctx.storage.deleteAlarm();
+    for (const ws of this.ctx.getWebSockets())
+      try {
+        ws.close(4003, "removed");
+      } catch {
+        // Already closing.
+      }
+    const id = this.get("book_id");
+    if (id)
+      await Promise.all(
+        [undefined, ...this.epics().map((e) => e.id)].map((ep) =>
+          docRoomStub(this.env, id, ep)
+            .kickAll()
+            .catch(() => {}),
+        ),
+      );
+  }
   /** Who is in the room changed (D1 members, invites): the members' apps refetch, removed people's sockets close,
    *  and the open tabs get the new People. */
   async membersChanged() {
@@ -3734,6 +3764,8 @@ export class Book extends DurableObject<Env> {
       sentVia?: SentVia | null;
     } = {},
   ): Msg {
+    // A deleted room takes no message (src/rooms.ts deleteRoom): every write path ends here.
+    if (this.deleted) throw new Error("room deleted");
     // Every message is stored with its mentions as links (Gimenes, thread c9941b41): this is the one place they are all
     // written, so no writer can skip it. Idempotent: a writer that linked already gets the same text.
     text = this.linkNow(text, author);
@@ -4160,6 +4192,7 @@ export class Book extends DurableObject<Env> {
   }
   /** One alarm serves classify and mail: keep the earliest. */
   async wakeAt(at: number) {
+    if (this.deleted) return;
     const cur = await this.ctx.storage.getAlarm();
     if (!cur || at < cur) await this.ctx.storage.setAlarm(at);
   }
@@ -10559,6 +10592,12 @@ export class Book extends DurableObject<Env> {
   // ---- transport ----
   async fetch(req: Request) {
     const url = new URL(req.url);
+    if (url.pathname === "/deleted") {
+      await this.roomDeleted();
+      return new Response("ok");
+    }
+    // A deleted room takes no file, request, member change or socket.
+    if (this.deleted) return new Response("room deleted", { status: 410 });
     if (url.pathname === "/file") {
       const parsed = AttachmentSchema.safeParse(
         await req.json().catch(() => null),
@@ -11929,6 +11968,8 @@ export class Book extends DurableObject<Env> {
     }
   }
   private async alarmWork() {
+    // A deleted room does no work: no reminders, mails, nudges or bot retries.
+    if (this.deleted) return;
     this.ringTimeout();
     this.dropGhosts();
     await this.presenceOffs().catch((e) =>

@@ -306,6 +306,53 @@ test("leaving the open room goes home once the server takes you out; leaving ano
   personal.dispose();
 });
 
+test("deleting the open room goes home once the server deleted it; deleting another room stays put", async () => {
+  const timer = manualClock();
+  let canonical = me({
+    books: [
+      room("aaaaaa", { owner: "me@test.com" }),
+      room("bbbbbb", { owner: "me@test.com" }),
+    ],
+  });
+  const deleted: string[] = [];
+  const personal = createPersonalSession(
+    homeApi({
+      me: async () => canonical,
+      deleteRoom: async (id) => {
+        deleted.push(id);
+        canonical = me({
+          books: canonical.books.filter((book) => book.id !== id),
+        });
+        return { ok: true };
+      },
+    }),
+    { clock: timer.clock },
+  );
+  await personal.refresh();
+  const rooms = createRoomsSession(personal, timer.clock);
+  let homes = 0;
+  const controller = createAppNavigationSession(
+    personal,
+    rooms,
+    { navigate() {}, home: () => void homes++, archived() {} },
+    timer.clock,
+  );
+  controller.syncPath("https://deco-chat.test/b/aaaaaa");
+  controller.askDelete("bbbbbb");
+  expect(get(controller.state).deleteId).toBe("bbbbbb");
+  await controller.confirmDelete();
+  expect(homes).toBe(0);
+  controller.askDelete("aaaaaa");
+  await controller.confirmDelete();
+  expect(deleted).toEqual(["bbbbbb", "aaaaaa"]);
+  expect(homes).toBe(1);
+  await settle();
+  expect(get(personal.state).me?.books.map((book) => book.id)).toEqual([]);
+  controller.dispose();
+  rooms.dispose();
+  personal.dispose();
+});
+
 test("company rooms: opening the list reads it again and marks the newest one shown as seen; closing drops every New", async () => {
   const timer = manualClock();
   const personal = createPersonalSession(

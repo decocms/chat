@@ -6100,3 +6100,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only the order and the set of rows of the @ list change. Unit tests in `scripts/composer.test.ts` cover the tiers, accents, agents and your agents first.
 - Undo: Revert `mentionRank` and `ranked` and use the old `matches` filter.
 - Status: open
+
+### 2026-12-11 · feat/room-delete · Details of "Apagar sala" that no one gave
+
+- Agent: Claude Opus 5.5
+- Context: Dex gave the design of "delete a room for everyone" (tombstone columns, the D1 batch, the `deleted` flag in the Book, the guards and the menu item). He left the answer to a second delete open, and some details were not in the request.
+- Decision:
+  - A second `DELETE /api/books/:id` (and an unknown room) answers 404, not an idempotent 200. The order is: 404, then 403 (not the owner), then 400 (a DM or a group).
+  - The route refuses a cross-site browser call (`sameOrigin`), like the other destructive routes of a room (bots, webhooks). Native clients send no `Origin`, so they are not affected.
+  - The batch also clears `books.org*` (company list), `in_call` (the rail's call speaker) and `guide` (a deleted guide room is made again on the next open, not written into).
+  - Each statement after the first runs only if the first one marked the room in the same transaction, so a change of owner between the read and the batch leaves every row as it was.
+  - The pokes go to the members and the open invites (read before the rows go): `{t: "me", book}` and `{t: "agents", book}` (so the runners stop the room's agents). In groups of 50, the limit of `poke`.
+  - In the Book, `addMessage` throws after the delete (it is the one place where every write goes), `wakeAt` and the alarm do nothing, and `fetch` answers 410 to every path except `/deleted`.
+  - The room link (`src/access.ts roomAccess`) shows a deleted room as `missing` (no title, no "ask to join").
+  - In the app, deleting the open room goes home; deleting another room from its menu stays where you are (as "Sair da sala").
+- Other options: An idempotent 200 for a second delete (it hides that the room was already gone); deleting `mcp_connections`, `sandboxes` and the channel bots' KV records now (left for the purge, see the PR).
+- Risk: low. A deleted room keeps its row and its Book storage; restoring it is a D1 update of `deleted_at` and a re-insert of `deleted_members`, plus clearing the Book's `deleted` meta key.
+- Undo: Revert the commit. Rooms deleted before the revert stay without members until someone restores them by hand.
+- Status: open
