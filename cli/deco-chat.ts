@@ -50,6 +50,7 @@ import { codexHasPluginCache, ensureCodexHooks, runHook } from "./codexHooks";
 import { inApp, linkCli, ownerApp, PKG } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { hubWake } from "./hubWake";
+import { liveMessages, sweepLive, type Listener, type Stop } from "./hubLive";
 import {
   codexNewsKey,
   codexWakeFallbackDelay,
@@ -124,8 +125,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.124" */
-const VERSION = "1.10.124";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.125" */
+const VERSION = "1.10.125";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -3606,7 +3607,8 @@ async function hub() {
   // wait_for_messages' agent_id), for a targeted wake.
   const wake = hubWake();
   const { waiters } = wake;
-  // The sessions that listen through this hub (agent id → its Claude's pid), sent to the server when the set changes.
+  // The sessions that listen through this hub (agent id → its Claude's pid), sent to the server when the set changes
+  // and when the socket opens; the sessions whose pids it saw exit are sent as {t:"exited"} (cli/hubLive.ts).
   // Kept in a file, so a new hub (an update) knows the Claudes that are working and not waiting now.
   // DECO_CHAT_REPLICA=shadow: the hub also keeps a replica of each room a listener here waits on (cli/hubReplica.ts),
   // from the room events of its socket (/mcp?rooms=1) and the content API, and serves /read_room from it. Shadow:
@@ -3614,7 +3616,6 @@ async function hub() {
   const replicaMode = process.env.DECO_CHAT_REPLICA === "shadow";
   let replica: HubReplica | null = null;
   const LIVE_FILE = join(HOME, "hub-live.json");
-  type Listener = { pid: number; book?: string };
   const live = new Map<string, Listener[]>();
   const persisted = readJson<Record<string, number | Listener[]>>(
     LIVE_FILE,
@@ -3627,7 +3628,8 @@ async function hub() {
     );
     if (listeners.length) live.set(id, listeners);
   }
-  const stopped: { agent: string; book: string; at: number }[] = [];
+  const stopped: Stop[] = [];
+  const exited: string[] = [];
   let sentLive = "",
     sock: WebSocket | null = null;
   const saveLive = () => {
@@ -3636,46 +3638,29 @@ async function hub() {
     } catch {}
   };
   const sendLive = () => {
-    const ids = [...live.keys()].sort();
-    const key = ids.join(",");
     if (!sock || sock.readyState !== 1) return;
+    const out = liveMessages([...live.keys()], sentLive, stopped, exited);
+    sentLive = out.sent;
     try {
-      while (stopped.length) {
-        sock.send(
-          JSON.stringify({
-            t: "listeners-stopped",
-            listeners: stopped.slice(0, 20),
-          }),
-        );
-        stopped.splice(0, 20);
-      }
-      if (key !== sentLive && (ids.length || sentLive)) {
-        sock.send(JSON.stringify({ t: "sessions", ids }));
-        sentLive = key;
-      }
+      for (const message of out.messages) sock.send(message);
     } catch {}
   };
   setInterval(() => {
-    let changed = false;
-    for (const [id, listeners] of live) {
-      const active = listeners.filter(({ pid }) => {
+    const swept = sweepLive(
+      live,
+      (pid) => {
         try {
           process.kill(pid, 0);
           return true;
         } catch {
           return false;
         }
-      });
-      if (active.length === listeners.length) continue;
-      changed = true;
-      if (active.length) live.set(id, active);
-      else live.delete(id);
-      for (const book of new Set(listeners.map((entry) => entry.book))) {
-        if (book && !active.some((entry) => entry.book === book))
-          stopped.push({ agent: id, book, at: Date.now() });
-      }
-    }
-    if (changed) saveLive();
+      },
+      Date.now(),
+    );
+    stopped.push(...swept.stopped);
+    exited.push(...swept.exited);
+    if (swept.changed) saveLive();
     sendLive();
   }, 15_000).unref();
   // What the hub heard and did, for `deco-chat herdr --verbose` (GET /events?since=<seq>, long-poll ≤50s): only kinds,

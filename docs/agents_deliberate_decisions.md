@@ -6090,3 +6090,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: Low. Only rows in `events` (pruned after 91 days). A hub socket that closes writes one row for each machine with live agents, so each deploy adds about one row for each connected machine.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-11 · fix/agent-session-report-window · A hub's list of sessions ends only quiet agents; the hub reports the exits it saw
+
+- Agent: Claude Opus 5.5
+- Context: Viktor asked to stop the agent drops with reason `ended` that come from the hub's list of live sessions. In five days of events, most of these drops came in the same second as other agents of the same person (up to 17 at once), and there were about twice as many in the 20 min after a deploy, when the hub sockets connect again. The server read each list as complete. He asked for a window of recent activity on the server and for exits that the hub saw on the CLI, and left the window and the protocol to the agent.
+- Decision: (1) A list ends a live agent that it leaves out only when its session did not call for `REPORT_GRACE` = `SESSION_FRESH` (12 min). A call is a tool call (`seen_at`), a listen check-in (`listening_at`, `agent_listeners`) or a bind (`started_at`). 12 min, not a few minutes: a Claude that waits in `listen` checks in through the hub only about every 10 min, so a shorter window would still end most of the idle listeners. (2) The hub sends `{t:"exited", ids}` for the sessions whose tracked pids are all gone, and the server ends those at once with `end_reason` `process_exit`. The list stays as it was, so an older server works as before. An older hub gets only (1). (3) The same rule for every hub: a list from a new hub still ends missing agents that are quiet, because a session that never listened through the hub (its listen fell back to the server) has no pid there.
+- Other options: A few minutes for the window (ends idle listeners); stop reading absence from a new hub's list (a session that the hub never tracked would stay live); a version field in the list (the new message is enough, and an older server ignores an unknown `t`); an alarm that applies the last list again after the window (a runner opens a managed agent again when its Claude exits, and `settleSwitches` ends a quiet session opened by hand).
+- Risk: Low. With an older hub, a Claude that exits less than 12 min after its last call stays `live` until a later list or the settle ends it, so its switch can stay on up to 12 min longer. `agent_session_end` gets a `kept` count, so the events show how many agents the window kept.
+- Undo: Revert the PR. A hub of 1.10.125 on the old server only sends a message that the server ignores.
+- Status: open

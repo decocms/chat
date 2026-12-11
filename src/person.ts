@@ -5,7 +5,7 @@ import type { Env } from "./index";
 import { PersonEventSchemas, type PersonEvent } from "../shared/person";
 import * as z from "zod/mini";
 import { type Announced, type ContactPresence, isOnline, planPresence } from "./presence";
-import { applyLiveSessions, expireRoomListeners, markMachineDown, type HubSocket } from "./agentPresence";
+import { applyExitedSessions, applyLiveSessions, expireRoomListeners, markMachineDown, type HubSocket } from "./agentPresence";
 import { applyRunnerReport, desiredFor, killFor, parseReport } from "./desiredState";
 import { settleSwitches } from "./switchSettle";
 import { startLine } from "../shared/presenceLine";
@@ -157,8 +157,9 @@ export class Person extends DurableObject<Env> {
     if (kept.size !== seq - since) return { events: [], seq, reset: true };
     return { events: [...kept.values()], seq, reset: false };
   }
-  /** The app only listens. A CLI hub sends its machine's live sessions when they change ({t:"sessions", ids}), asks for
-   *  its machine's desired list when its socket opens ({t:"desired?"}), and relays its runner's report ({t:"runner"}). */
+  /** The app only listens. A CLI hub sends its machine's live sessions when they change ({t:"sessions", ids}), the
+   *  sessions whose Claude it saw exit ({t:"exited", ids}, CLI 1.10.125), asks for its machine's desired list when its
+   *  socket opens ({t:"desired?"}), and relays its runner's report ({t:"runner"}). */
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     const machine = machineOf(this.ctx.getTags(ws));
     if (!machine || typeof raw !== "string" || raw.length > 50_000) return;
@@ -167,10 +168,11 @@ export class Person extends DurableObject<Env> {
     const msg = m as { t?: unknown; ids?: unknown; report?: unknown; listeners?: unknown };
     const email = await this.ctx.storage.get<string>("email");
     if (!email) return;
-    if (msg?.t === "sessions") {
-      // A Claude that exited ends its agent; a switch whose agent ran and ended goes off (src/switchSettle.ts), and the
-      // machine's runner gets its desired list without it.
-      if (await applyLiveSessions(this.env.DB, email, machine, msg.ids).catch(() => 0)) {
+    if (msg?.t === "sessions" || msg?.t === "exited") {
+      // A Claude that exited (or a session that the list leaves out and that went quiet) ends its agent; a switch whose
+      // agent ran and ended goes off (src/switchSettle.ts), and the machine's runner gets its desired list without it.
+      const apply = msg.t === "exited" ? applyExitedSessions : applyLiveSessions;
+      if (await apply(this.env.DB, email, machine, msg.ids).catch(() => 0)) {
         await this.pokeAgents();
         await this.sendDesired(email, machine, this.ctx.getWebSockets(`${MACHINE_TAG}${machine}`));
       }

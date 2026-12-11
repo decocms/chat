@@ -104,7 +104,8 @@ export function offDims(r: SettleRow, reason: AgentStageReason, now: number, o: 
     managed: r.managed === 1,
     // The agent's session: live, down (its hub's socket closed), ended (its Claude exited or went quiet), idle.
     state: r.state ?? undefined,
-    // Why its session ended (exited: the hub's list of live sessions left it out; socket: the hub's socket closed).
+    // Why its session ended (exited: the hub's list of live sessions left it out and it was quiet for REPORT_GRACE;
+    // process_exit: the hub saw its Claude exit; socket: the hub's socket closed; quiet: no call in SESSION_FRESH).
     end_reason: r.end_reason ?? undefined,
     on_s: ageS(now, r.switched_at),
     runner_s: ageS(now, r.runner_at),
