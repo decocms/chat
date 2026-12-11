@@ -434,7 +434,7 @@
                 data-agent-picture-remove={p.id}
                 disabled={busy}
                 onclick={() => void setPicture(p, null)}
-                ><Icon icon="x" /></IconButton
+                ><Icon icon="trash-01" /></IconButton
               >{/if}
             <Input
               bind:value={newName}

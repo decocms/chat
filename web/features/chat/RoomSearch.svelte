@@ -24,7 +24,7 @@
   import HookAvatar from "../hooks/HookAvatar.svelte";
   import BotTag from "../hooks/BotTag.svelte";
   import { isBot } from "./model";
-  import { botAvatarUrl } from "../../../shared/avatar";
+  import { agentAvatarUrl, botAvatarUrl } from "../../../shared/avatar";
   /**
    * The room's message search, in the pane beside the chat (like Discord's): by words, by a person, or both. It lists
    * the matches this room has loaded and the server's pages of the room's history, newest first, with "Mostrar mais"
@@ -42,6 +42,7 @@
     /** Its @name and kind when it posted (src/agentNames.ts); absent on older messages. */
     agent_name?: string | null;
     agent_kind?: string | null;
+    agent_id?: string | null;
     deleted?: number | null;
     files?: readonly { name: string }[] | null;
   };
@@ -54,6 +55,7 @@
     phone = false,
     epicTitle,
     vb,
+    agentsById,
     search,
     onjump,
   }: {
@@ -71,12 +73,20 @@
       ago: (ts: number) => string;
       avatarVersion: (email: string) => number | null | undefined;
     };
+    /** The room's roster by agent id: an agent's own picture comes from it. */
+    agentsById?: Readonly<Record<string, { avatar?: number | null }>>;
     search: (
       filter: SearchFilter & { before?: number },
       signal: AbortSignal,
     ) => Promise<RoomSearchResult>;
     onjump: (id: number, thread: string) => void;
   } = $props();
+  const agentPicture = (hit: Hit) => {
+    const v = hit.agent_id ? agentsById?.[hit.agent_id]?.avatar : undefined;
+    return v && hit.agent_id
+      ? agentAvatarUrl(roomId, hit.agent_id, v)
+      : undefined;
+  };
   const filter = $derived(searchOf($roomSearch, roomId));
   const active = $derived(searchActive(filter));
   let remote = $state<Hit[]>([]),
@@ -99,6 +109,7 @@
     via: m.via,
     agent_name: m.agent_name,
     agent_kind: m.agent_kind,
+    agent_id: m.agent_id,
     files: m.files,
   });
   /** One page from the server, then `done` with it (null: it failed, the list keeps what it has), unless a newer
@@ -223,6 +234,7 @@
               class="relative size-8 shrink-0"
               ><AgentMark
                 via={agentVia(hit)}
+                url={agentPicture(hit)}
                 tint
                 size="sm"
                 class="text-base"

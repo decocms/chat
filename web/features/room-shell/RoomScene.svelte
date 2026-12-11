@@ -878,6 +878,7 @@
             ago: $view.sidebar.vb.ago,
             avatarVersion: $view.sidebar.vb.avatarVersion,
           }}
+          agentsById={$view.chat?.vb.agentsById}
           search={(filter, signal) =>
             services.personal.api.roomSearch(
               $view.sidebar.room.id,

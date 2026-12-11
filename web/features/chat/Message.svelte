@@ -476,6 +476,10 @@
           />{:else if isBot(quote)}<HookAvatar
             src={botAvatarUrl(room.id, quote)}
             class="size-4 rounded"
+          />{:else if quote.kind === "agent" && agentPicture(quote)}<AgentMark
+            via={agentVia(quote)}
+            url={agentPicture(quote)}
+            size="2xs"
           />{:else}<PersonAvatar
             size="2xs"
             email={quote.author}
