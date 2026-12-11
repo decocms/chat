@@ -2705,6 +2705,54 @@ describe("chat", () => {
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(sent[0]).toMatchObject({ t: "msg", text: "Negar", reply_to: 52 });
   }, 30_000);
+  test("Aprovar sempre para <host> is one more option after Aprovar: it makes the rule, then approves", async () => {
+    const q = {
+      ...message(53, "⏸ Seu Claude pede permissão: **mcp__x__navigate**"),
+      author: fixture().me,
+      choices: JSON.stringify({
+        options: ["Aprovar", "Negar"],
+        multi: false,
+        target: { tool: "mcp__x__navigate", hosts: ["studio.example.com"] },
+      }),
+    };
+    const sent: RoomCommand[] = [];
+    const { target } = renderChat(
+      { ...fixture(), messages: [q] },
+      {
+        origin: q,
+        list: [],
+        actions: {
+          request: async (command) => {
+            sent.push(command);
+            return { ok: true };
+          },
+          draftReply: () => {},
+          reply: () => {},
+          navigate: () => {},
+          openFile: () => {},
+        },
+      },
+    );
+    await expectInteractiveReady(target);
+    const pills = [
+      ...target.querySelectorAll<HTMLButtonElement>("[data-permission] button"),
+    ];
+    expect(pills.map((b) => b.textContent?.trim())).toEqual([
+      "Aprovar",
+      "Aprovar sempre para studio.example.com",
+      "Negar",
+    ]);
+    pills[1]!.click();
+    flushSync();
+    await tick();
+    await tick();
+    expect(sent[0]).toEqual({
+      t: "approveRule.add",
+      tool: "mcp__x__navigate",
+      host: "studio.example.com",
+    });
+    expect(sent[1]).toMatchObject({ t: "msg", text: "Aprovar", reply_to: 53 });
+  }, 30_000);
   test("poll votes retain canonical pressed state, report failure and gate closure by author", async () => {
     const q = { ...message(61, ""), poll: "p" };
     const poll = {

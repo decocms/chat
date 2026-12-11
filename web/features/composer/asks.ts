@@ -119,7 +119,16 @@ export function askRule(message: Message): ApproveRuleKey | null {
   return target ? proposedRule(target) : null;
 }
 
-/** What a rule approves, in words: "navigate em studio.decocms.com" (the tooltip of "Aprovar sempre", the rule list). */
+/** The option that makes the rule, right after Aprovar in a permission's options: "Aprovar sempre para
+ *  studio.decocms.com", or the tool's name when the rule has no host. */
+export function alwaysLabel(
+  rule: ApproveRuleKey,
+  t: (key: string, vars?: Record<string, string>) => string,
+) {
+  return t("Aprovar sempre para {target}", { target: rule.host ?? rule.tool });
+}
+
+/** What a rule approves, in words: "navigate em studio.decocms.com" (the rule list in Equipe). */
 export function ruleText(
   rule: ApproveRuleKey,
   t: (key: string, vars?: Record<string, string>) => string,

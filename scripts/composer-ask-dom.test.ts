@@ -1089,8 +1089,21 @@ describe("Aprovar sempre", () => {
       roomWith([navigate(1, ["studio.example.com"])]),
     );
     await settle();
+    // One more option in the list, right after Aprovar, named by the host; no button beside the list.
+    const options = [
+      ...view.target.querySelectorAll<HTMLButtonElement>(
+        "[data-ask] [data-ask-option]",
+      ),
+    ];
+    expect(options.map((o) => o.textContent?.trim())).toEqual([
+      "1Aprovar",
+      "2Aprovar sempre para studio.example.com",
+      "3Negar",
+      "4Outra coisa…",
+    ]);
     const always = view.q<HTMLButtonElement>("[data-ask-always]");
-    expect(always).not.toBeNull();
+    expect(always).toBe(options[1]!);
+    expect(always!.getAttribute("role")).toBe("radio");
     always!.click();
     await settle();
     expect(view.sent[0]).toEqual({
@@ -1099,6 +1112,28 @@ describe("Aprovar sempre", () => {
       host: "studio.example.com",
     });
     expect(view.texts().filter((t) => t.length)).toEqual([[1, "Aprovar"]]);
+  });
+
+  test("its number picks it too", async () => {
+    const view = renderComposer(
+      roomWith([navigate(1, ["studio.example.com"])]),
+    );
+    await settle();
+    press("2", document.body);
+    await settle();
+    expect(view.sent[0]).toMatchObject({
+      t: "approveRule.add",
+      host: "studio.example.com",
+    });
+    expect(view.texts().filter((t) => t.length)).toEqual([[1, "Aprovar"]]);
+  });
+
+  test("with no host it names the tool", async () => {
+    const view = renderComposer(roomWith([navigate(1, [])]));
+    await settle();
+    expect(view.q("[data-ask-always]")?.textContent).toContain(
+      `Aprovar sempre para ${NAVIGATE}`,
+    );
   });
 
   test("no rule is offered for an ask of an older hook, for Bash, or for URLs on two hosts", async () => {

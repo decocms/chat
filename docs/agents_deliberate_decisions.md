@@ -6127,7 +6127,8 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The hook sends only the tool name and the hostnames (`permission: { tool, hosts }`, `claude-plugin/hooks/permission-target.cjs`), never the input. Each string of the input that is a whole URL counts, at any depth, and a `url`-like field without a scheme counts as https. A host rule matches only when every host is a match, so a second URL on another host is asked. A URL with no host counts as a host that no rule names. An input too large to read whole sends no `permission`.
   - `*.example.com` matches the subdomains at any depth, not `example.com`.
   - A rule-approved ask is silent, like "Aprovar tudo" (no message). Its only trace is the event `permission_auto_approved` (`at: "rule"`) and a count on the rule in the list ("aprovou 3 · 2 min").
-  - The list is in Equipe › your agents (`AgentsPane`), under the queue. The button is in the composer's request and on the permission card, next to Aprovar.
+  - The list is in Equipe › your agents (`AgentsPane`), under the queue.
+  - Viktor asked for the rule to be one more option in the request's list, not a separate button with a tooltip: "Aprovar sempre para <host>" ("Always approve for <host>"), right after Aprovar, in the composer's request and on the permission card (`PermissionAsk`). With no host, it names the tool. The option is drawn by the app; the hook's `choices` stay "Aprovar" and "Negar", and the answer that the option sends is "Aprovar". The user center card (`AskRow`) does not offer it: its waits carry no `target`.
   - Besides Bash, no rule names `ExitPlanMode` or `AskUserQuestion`: a plan and a question are not permissions of a tool.
   - No MCP tool for the rules: an agent that can add a rule can approve its own asks.
   - At most 50 rules per person and room.

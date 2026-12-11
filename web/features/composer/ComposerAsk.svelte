@@ -11,10 +11,13 @@
   import RichContent from "../rich-text/RichContent.svelte";
   import { permissionParts } from "../chat-interactive/permissionInput";
   import AskInput from "./AskInput.svelte";
-  import Tooltip from "../../lib/studio/Tooltip.svelte";
-  import TooltipContent from "../../lib/studio/TooltipContent.svelte";
-  import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
-  import { answerText, askChoices, askRule, askView, ruleText } from "./asks";
+  import {
+    alwaysLabel,
+    answerText,
+    askChoices,
+    askRule,
+    askView,
+  } from "./asks";
   import { sentViaHere } from "../pwa/platform";
   import { COMPOSER_BOX, COMPOSER_FRAME } from "./shape";
   import {
@@ -107,21 +110,28 @@
   );
   const view = $derived(current ? askView(current) : undefined);
   const choices = $derived(current ? askChoices(current) : undefined);
-  /** "Aprovar sempre": the rule that this permission makes (its tool and the host of its URLs), or none. */
+  /** "Aprovar sempre para <host>": the rule that this permission makes (its tool and the host of its URLs), or none. */
   const rule = $derived(current ? askRule(current) : null);
-  const approveOption = $derived(
-    choices?.options.find((option) => option === "Aprovar"),
-  );
+  /** The rows of the list, in order: the options, "Aprovar sempre para <host>" right after Aprovar when a rule can be
+   *  made (an option like the others: a click or its number), and "Outra coisa…" last. `at` is the option's index in
+   *  `choices.options`. */
+  type Row =
+    { kind: "option"; at: number } | { kind: "always" } | { kind: "type" };
+  const rows = $derived.by((): Row[] => {
+    const options = choices?.options ?? [];
+    const list: Row[] = options.map((_, at) => ({ kind: "option", at }));
+    const approve = options.indexOf("Aprovar");
+    if (rule && !choices?.multi && approve >= 0)
+      list.splice(approve + 1, 0, { kind: "always" });
+    return [...list, { kind: "type" }];
+  });
   /** A permission's body: what it does, and its input read as a command or fields (an empty one draws no box). */
   const parts = $derived(
     view?.kind === "permission"
       ? permissionParts(view.body, view.header)
       : { about: view?.body ?? "", input: { kind: "none" as const } },
   );
-  /** The options and "Outra coisa…" last. */
-  const count = $derived(
-    waitNow ? waitActions.length : (choices?.options.length ?? 0) + 1,
-  );
+  const count = $derived(waitNow ? waitActions.length : rows.length);
   const answeredAll = $derived(open.every((ask) => ask.id in answers));
   const someAnswered = $derived(open.some((ask) => ask.id in answers));
   // A question answered elsewhere (the terminal, the user center) leaves the slider with its kept answer.
@@ -153,12 +163,14 @@
           : vb.t("Pergunta"))
     );
   };
-  const labelOf = (index: number) =>
-    waitNow
-      ? vb.t(waitActions[index]?.label ?? "")
-      : index < (choices?.options.length ?? 0)
-        ? optionLabel(choices?.options[index] ?? "")
-        : vb.t("Outra coisa…");
+  function labelOf(index: number) {
+    if (waitNow) return vb.t(waitActions[index]?.label ?? "");
+    const row = rows[index];
+    if (row?.kind === "option")
+      return optionLabel(choices?.options[row.at] ?? "");
+    if (row?.kind === "always" && rule) return alwaysLabel(rule, vb.t);
+    return vb.t("Outra coisa…");
+  }
   /** The options of a permission or a plan come from the hook in Portuguese ("Aprovar", "Negar"); the answer stays. */
   const optionLabel = (option: string) =>
     option === "Aprovar"
@@ -323,28 +335,32 @@
       return;
     }
     const ask = current;
-    if (!ask || !choices || sending || index < 0 || index >= count) return;
+    const row = rows[index];
+    if (!ask || !choices || sending || !row) return;
     focusAt = index;
-    if (index === choices.options.length) {
+    if (row.kind === "type") {
       typeHere();
+      return;
+    }
+    if (row.kind === "always") {
+      void always();
       return;
     }
     if (choices.multi) {
       const now = picked[ask.id] ?? [];
-      picked[ask.id] = now.includes(index)
-        ? now.filter((i) => i !== index)
-        : [...now, index];
+      picked[ask.id] = now.includes(row.at)
+        ? now.filter((i) => i !== row.at)
+        : [...now, row.at];
       return;
     }
-    answer(choices.options[index]!);
+    answer(choices.options[row.at]!);
   }
-  /** "Aprovar sempre": the room keeps the rule (yours, for your agents in this room), then this ask is approved as with
-   *  Aprovar. A later ask that the rule matches is approved by the room and never shows. */
+  /** "Aprovar sempre para <host>": the room keeps the rule (yours, for your agents in this room), then this ask is
+   *  approved as with Aprovar. A later ask that the rule matches is approved by the room and never shows. */
   async function always() {
     const ask = current,
-      made = rule,
-      approve = approveOption;
-    if (!ask || !made || !approve || sending) return;
+      made = rule;
+    if (!ask || !made || sending) return;
     onsend?.();
     sending = true;
     failed = "";
@@ -362,7 +378,7 @@
       failed = vb.t("Não deu pra criar a regra. Tente de novo.");
       return;
     }
-    answer(approve);
+    answer("Aprovar");
   }
   function confirmMulti() {
     const ask = current;
@@ -464,6 +480,9 @@
     {role}
     aria-checked={role ? on : undefined}
     data-ask-option={index}
+    data-ask-always={!waitNow && rows[index]?.kind === "always"
+      ? ""
+      : undefined}
     tabindex={focusAt === index ? 0 : -1}
     disabled={sending}
     onfocus={() => (focusAt = index)}
@@ -673,23 +692,18 @@
             aria-labelledby="{uid}-title"
             class="flex min-w-0 flex-col gap-1"
           >
-            {#each choices.options as label, index (index)}{@render option(
-                index,
-                choices.multi ? "checkbox" : "radio",
-                choices.multi
-                  ? (picked[current.id] ?? []).includes(index)
-                  : answers[current.id] === label,
-                false,
-                false,
-              )}{/each}
+            {#each rows as row, index (index)}{#if row.kind !== "type"}{@render option(
+                  index,
+                  choices.multi ? "checkbox" : "radio",
+                  row.kind === "option" &&
+                    (choices.multi
+                      ? (picked[current.id] ?? []).includes(row.at)
+                      : answers[current.id] === choices.options[row.at]),
+                  false,
+                  false,
+                )}{/if}{/each}
           </div>
-          {@render option(
-            choices.options.length,
-            undefined,
-            false,
-            false,
-            false,
-          )}
+          {@render option(rows.length - 1, undefined, false, false, false)}
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <small
@@ -698,29 +712,7 @@
             >{slider
               ? vb.t("1–9 escolhe · ←/→ muda de pedido · Esc escreve")
               : vb.t("1–9 escolhe · Enter confirma · Esc escreve")}</small
-          >{#if rule && approveOption}<Tooltip>
-              <TooltipTrigger>
-                {#snippet child({ props })}<Button
-                    {...props}
-                    variant="outline"
-                    size="sm"
-                    data-ask-always
-                    class="ml-auto"
-                    disabled={sending}
-                    aria-busy={sending || undefined}
-                    onclick={() => void always()}
-                    ><Icon icon="zap" size={14} />{vb.t(
-                      "Aprovar sempre",
-                    )}</Button
-                  >{/snippet}
-              </TooltipTrigger>
-              <TooltipContent side="top" sideOffset={6} class="max-w-72"
-                >{vb.t(
-                  "Aprova agora e cria a regra: {rule}. Só para os seus agents nesta sala.",
-                  { rule: ruleText(rule, vb.t) },
-                )}</TooltipContent
-              >
-            </Tooltip>{/if}{#if choices.multi}<Button
+          >{#if choices.multi}<Button
               size="sm"
               data-ask-confirm
               disabled={sending || !(picked[current.id] ?? []).length}

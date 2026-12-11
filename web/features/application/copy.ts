@@ -389,11 +389,9 @@ const EN: Readonly<Record<string, string>> = {
   "Aprovado por {who}": "Approved by {who}",
   "Negado por {who}": "Denied by {who}",
   Aprovar: "Approve",
-  // "Aprovar sempre" on your Claude's permission (composer/ComposerAsk.svelte, chat-interactive/PermissionAsk.svelte)
-  // and the rule list (agents/AgentsPane.svelte): shared/approveRules.ts.
-  "Aprovar sempre": "Always approve",
-  "Aprova agora e cria a regra: {rule}. Só para os seus agents nesta sala.":
-    "Approves now and makes the rule: {rule}. Only for your agents in this room.",
+  // "Aprovar sempre para <host>", an option of your Claude's permission (composer/ComposerAsk.svelte,
+  // chat-interactive/PermissionAsk.svelte), and the rule list (agents/AgentsPane.svelte): shared/approveRules.ts.
+  "Aprovar sempre para {target}": "Always approve for {target}",
   "{tool} em {host}": "{tool} on {host}",
   "{tool}, qualquer entrada": "{tool}, any input",
   "Não deu pra criar a regra. Tente de novo.":

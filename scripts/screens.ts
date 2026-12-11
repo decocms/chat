@@ -8194,11 +8194,12 @@ async function approvalRunScreens(
 /**
  * "Aprovar sempre" (--auto-approve, shared/approveRules.ts): a test agent asks, as permission.sh does, for
  * claude-in-chrome's navigate to a URL on studio.decocms.com. At 1440 px (Portuguese) and 390 px (English) it saves the
- * request in the composer with "Aprovar sempre" and its tooltip (the rule: the tool on that host; a hover, so only at 1440 px), clicks it
- * (permission_wait must read "Aprovar"), then asks again with the same tool and host: the room approves it at once
- * (`auto_approved`, no request in the composer). Then it opens Equipe › your agents and saves the rule list with the
- * rule and its count ("aprovou 1"). The run fails if a step does not show, if the tooltip does not name the host, if
- * the second ask is not approved by the rule, or if the rule list does not count it.
+ * request in the composer, whose options are Aprovar, "Aprovar sempre para studio.decocms.com" ("Always approve for
+ * studio.decocms.com"), Negar and "Outra coisa…". It picks that second option (permission_wait must read "Aprovar"),
+ * then asks again with the same tool and host: the room approves it at once (`auto_approved`, no request in the
+ * composer). Then it opens Equipe › your agents and saves the rule list with the rule and its count ("aprovou 1"). The
+ * run fails if a step does not show, if the option is not the second one or does not name the host, if the second ask
+ * is not approved by the rule, or if the rule list does not count it.
  */
 async function autoApproveScreens(
   browser: import("playwright").Browser,
@@ -8246,21 +8247,21 @@ async function autoApproveScreens(
     await page
       .locator(`[data-composer-ask] [data-ask="${first.id}"]`)
       .waitFor();
-    const always = page.locator("[data-composer-ask] [data-ask-always]");
+    // One more option in the list, right after Aprovar, named by the host.
+    const always = page.locator(
+      '[data-composer-ask] [data-ask-option="1"][data-ask-always]',
+    );
     await always.waitFor();
-    // A tooltip opens on a pointer's hover: the phone saves the button alone.
-    if (width > 600) {
-      await always.hover();
-      await page
-        .locator('[data-slot="tooltip-content"]')
-        .filter({ hasText: HOST })
-        .first()
-        .waitFor({ timeout: 5_000 })
-        .catch(() => {
-          throw new Error("auto-approve: the tooltip does not name the host");
-        });
-    }
-    await shot(page, `auto-approve-button-${width}`);
+    const label = await always.innerText();
+    if (
+      !label.includes(
+        en ? `Always approve for ${HOST}` : `Aprovar sempre para ${HOST}`,
+      )
+    )
+      throw new Error(
+        `auto-approve: the option reads ${JSON.stringify(label)}`,
+      );
+    await shot(page, `auto-approve-option-${width}`);
     await always.click();
     const answer = await tool("permission_wait", {
       room_id,

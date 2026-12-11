@@ -7,11 +7,7 @@
   import { createInteractiveSession, idleState } from "./session";
   import Button from "../../lib/studio/Button.svelte";
   import { PILL, quietPill } from "./pill";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import Tooltip from "../../lib/studio/Tooltip.svelte";
-  import TooltipContent from "../../lib/studio/TooltipContent.svelte";
-  import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
-  import { askRule, ruleText } from "../composer/asks";
+  import { alwaysLabel, askRule } from "../composer/asks";
   let {
     choices,
     message,
@@ -39,7 +35,8 @@
   const answer = $derived(answerOf(room, message));
   const approved = $derived(!!answer && /^\s*aprov/i.test(answer.text));
   const actionable = $derived(canAnswer(room, message) && !choices.closed);
-  /** "Aprovar sempre": the rule that this permission makes (its tool and the host of its URLs), or none. */
+  /** "Aprovar sempre para <host>", an option after Aprovar: the rule that it makes (the tool and the host of its URLs),
+   *  or none. */
   const rule = $derived(askRule(message));
   let ruleFailed = $state(false);
   $effect(() => {
@@ -110,27 +107,16 @@
         class={PILL}
         disabled={status.phase === "pending" || status.phase === "unconfirmed"}
         onclick={(event) => select("Aprovar", event)}>{vb.t("Aprovar")}</Button
-      >{#if rule}<Tooltip>
-          <TooltipTrigger>
-            {#snippet child({ props })}<Button
-                {...props}
-                data-permission-always
-                variant="outline"
-                size="sm"
-                class={PILL}
-                disabled={status.phase === "pending" ||
-                  status.phase === "unconfirmed"}
-                onclick={(event: MouseEvent) => void always(event)}
-                ><Icon icon="zap" size={14} />{vb.t("Aprovar sempre")}</Button
-              >{/snippet}
-          </TooltipTrigger>
-          <TooltipContent side="top" sideOffset={6} class="max-w-72"
-            >{vb.t(
-              "Aprova agora e cria a regra: {rule}. Só para os seus agents nesta sala.",
-              { rule: ruleText(rule, vb.t) },
-            )}</TooltipContent
-          >
-        </Tooltip>{/if}<Button
+      >{#if rule}<Button
+          data-permission-always
+          variant="outline"
+          size="sm"
+          class={PILL}
+          disabled={status.phase === "pending" ||
+            status.phase === "unconfirmed"}
+          onclick={(event: MouseEvent) => void always(event)}
+          >{alwaysLabel(rule, vb.t)}</Button
+        >{/if}<Button
         data-permission-value="Negar"
         variant="outline"
         size="sm"
