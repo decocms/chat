@@ -145,7 +145,7 @@ test("the post carries the tool and the URL hosts for the room's Aprovar sempre 
   expect(f.calls()).toContain('"permission":{"tool":"Bash","hosts":[]}');
 }, 15_000);
 
-test("a server before 1.10.125 refuses the permission argument: the same ask goes again without it", async () => {
+test("a server before 1.10.126 refuses the permission argument: the same ask goes again without it", async () => {
   const f = fixture();
   const hook = f.start({ command: "ls", description: "List files" }, { OLD_SERVER: "1" });
   await sleep(1500);

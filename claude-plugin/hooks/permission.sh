@@ -31,7 +31,7 @@ else
 fi
 # permission: the tool and the hosts of the URLs in its input (permission-target.cjs), for the room's "Aprovar sempre"
 # rules (shared/approveRules.ts): a matching ask comes back auto_approved, as with "Aprovar tudo". A server before
-# 1.10.125 refuses the unknown argument: the ask goes again without it (below) and asks as usual.
+# 1.10.126 refuses the unknown argument: the ask goes again without it (below) and asks as usual.
 export DC_PERMISSION_TARGET="$(cd "$(dirname "$0")" && pwd)/permission-target.cjs"
 q=$(printf %s "$input" | node -e '
 let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{
