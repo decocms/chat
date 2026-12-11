@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { get } from "svelte/store";
 import {
   createLocalRunner,
+  folderPrefill,
   localNetworkPermission,
   LOCAL_RUNNER_ORIGIN,
 } from "../web/features/agents/runner";
@@ -205,4 +206,105 @@ test("inferred focus API sends same-origin POST and rejects a successful non-con
   expect(calls[0].url).not.toContain(LOCAL_RUNNER_ORIGIN);
   response = { status: "queued" };
   await expect(api.focus("room /id")).rejects.toThrow("Invalid agent response");
+});
+test("saveFolder posts only after an existing grant, reads /where again, and maps refusals", async () => {
+  for (const permission of ["denied", "prompt", null] as const) {
+    let calls = 0;
+    const runner = createLocalRunner({
+      permission: async () => permission,
+      fetcher: async () => {
+        calls++;
+        return Response.json({});
+      },
+    });
+    expect(await runner.saveFolder("room1234", "~/Projects/meu-repo")).toEqual({
+      ok: false,
+      error: "failed",
+    });
+    expect(calls).toBe(0);
+    runner.dispose();
+  }
+  const calls: { url: string; init?: RequestInit }[] = [];
+  let refuse = "";
+  const runner = createLocalRunner({
+    permission: async () => "granted",
+    fetcher: async (url, init) => {
+      calls.push({ url: String(url), init });
+      if (String(url).includes("/folder"))
+        return refuse
+          ? Response.json({ error: refuse }, { status: 400 })
+          : Response.json({
+              folder: "/home/Projects/meu-repo",
+              how: "used",
+              running: true,
+              restarting: false,
+            });
+      return Response.json({
+        folder: calls.some((c) => c.url.includes("/folder"))
+          ? "/home/Projects/meu-repo"
+          : "/home/Projects/minha-sala",
+        home: "/home",
+        how: calls.some((c) => c.url.includes("/folder")) ? "used" : "slug",
+        suggestions: ["/home/Projects/meu-repo"],
+      });
+    },
+  });
+  await runner.probe("room1234", "Minha sala", false);
+  expect(get(runner.state).where?.how).toBe("slug");
+  expect(await runner.saveFolder("room1234", "~/Projects/meu-repo")).toEqual({
+    ok: true,
+    folder: "/home/Projects/meu-repo",
+    running: true,
+    restarting: false,
+  });
+  const post = calls.find((c) => c.url.includes("/folder"));
+  expect(post?.url).toBe(`${LOCAL_RUNNER_ORIGIN}/folder?room=room1234`);
+  expect(post?.init?.method).toBe("POST");
+  expect(post?.init?.credentials).toBe("omit");
+  expect(JSON.parse(String(post?.init?.body))).toEqual({
+    path: "~/Projects/meu-repo",
+    restart: false,
+  });
+  expect(get(runner.state).where).toMatchObject({
+    folder: "/home/Projects/meu-repo",
+    how: "used",
+  });
+  for (const [code, error] of [
+    ["otherRoom", "otherRoom"],
+    ["missing", "missing"],
+    ["surprise", "failed"],
+  ] as const) {
+    refuse = code;
+    expect(await runner.saveFolder("room1234", "/x")).toEqual({
+      ok: false,
+      error,
+    });
+  }
+  runner.dispose();
+});
+test("/where says the runner's machine, and the add dialog offers the folder with work", async () => {
+  const runner = createLocalRunner({
+    permission: async () => "granted",
+    fetcher: async () =>
+      Response.json({
+        folder: "/home/Projects/minha-sala",
+        home: "/home",
+        how: "slug",
+        suggestions: ["/home/Projects/meu-repo", "/home/other"],
+        machine: "m_" + "a".repeat(32),
+      }),
+  });
+  await runner.probe("room1234", "Minha sala", false);
+  const where = get(runner.state).where;
+  expect(where?.machine).toBe("m_" + "a".repeat(32));
+  // An empty folder: the first suggestion. A folder with work: that folder. No suggestion: the empty one.
+  expect(folderPrefill(where)).toBe("~/Projects/meu-repo");
+  expect(folderPrefill({ ...where, how: "used" })).toBe(
+    "~/Projects/minha-sala",
+  );
+  expect(folderPrefill({ ...where, suggestions: [] })).toBe(
+    "~/Projects/minha-sala",
+  );
+  expect(folderPrefill(null)).toBe("");
+  runner.dispose();
 });

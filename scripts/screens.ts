@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--mention-search] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--mention-search] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2469,6 +2469,320 @@ try {
       await page.close();
     }
   }
+  if (flag("agents-folder")) {
+    // The repo folder of your agent on this computer (Viktor): only in the agent dialog that the pencil of its row in
+    // "Seus agents" opens (name and folder), and in step 2 of "Adicionar agent". Nothing under the row. The room's
+    // agents, the local runner (127.0.0.1:47321: GET /where, GET /ping, POST /folder) and the browser's local network
+    // permission are faked, so no runner runs. Test data and paths only. Only at 1440 px: a phone has no runner and no
+    // sidebar foot.
+    const me = (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email;
+    const runner = "http://127.0.0.1:47321";
+    const home = "/Users/voce";
+    const mac = "m_" + "a".repeat(32),
+      agent = "a_folder",
+      proc = "s_" + "f".repeat(32);
+    for (const scheme of ["light", "dark"] as const) {
+      const tag = `${scheme}-1440`;
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+      });
+      const page = await context.newPage();
+      // The app reads the grant first (web/features/agents/runner.ts localNetworkPermission) and never prompts.
+      await page.addInitScript(() => {
+        const permissions = navigator.permissions;
+        const query = permissions.query.bind(permissions);
+        Reflect.set(permissions, "query", (descriptor: { name: string }) =>
+          descriptor.name === "local-network-access"
+            ? Promise.resolve({ state: "granted" })
+            : query(descriptor as PermissionDescriptor),
+        );
+      });
+      const now = Date.now();
+      const own = (
+        id: string,
+        name: string,
+        kind: string,
+        listening: boolean,
+      ) => ({
+        id,
+        name,
+        kind,
+        machine: mac,
+        machine_name: "MacBook de teste",
+        managed: true,
+        online: true,
+        on: true,
+        listening,
+        ...(listening ? { process: proc } : {}),
+      });
+      let added: ReturnType<typeof own> | null = null;
+      /** The runner's and the server's writes, in order. */
+      const calls: string[] = [];
+      await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const data = (await response.json()) as Record<string, unknown>;
+        await route.fulfill({
+          response,
+          json: {
+            ...data,
+            claude_on: true,
+            callable: undefined,
+            agents: [
+              {
+                email: me,
+                who: "claude-opus-5-5",
+                repo: null,
+                seen_at: now,
+                listening: true,
+                all_rooms: false,
+                context: null,
+                id: proc,
+                client: "claude-code",
+                machine: mac,
+                agent,
+                delivery: true,
+                room: null,
+                role: null,
+                name: "claude",
+              },
+            ],
+            machines: [
+              {
+                id: mac,
+                name: "MacBook de teste",
+                kind: "herdr-app",
+                online: true,
+                seen_at: now,
+                on: true,
+                kinds: { claude: "2.1.4", codex: "0.71.0" },
+              },
+            ],
+            mine: [
+              own(agent, "claude", "claude", true),
+              ...(added ? [added] : []),
+            ],
+          },
+        });
+      });
+      await page.route(/\/api\/books\/[^/]+\/room-agents$/, async (route) => {
+        const body = route.request().postDataJSON() as {
+          name: string;
+          kind: string;
+        };
+        calls.push(`add:${body.name}`);
+        added = own("a_new", body.name, body.kind, false);
+        await route.fulfill({
+          json: { ok: true, id: "a_new", name: body.name },
+        });
+      });
+      let saved = false;
+      const cors = {
+        "access-control-allow-origin": base,
+        "access-control-allow-private-network": "true",
+        "access-control-allow-methods": "GET, POST, OPTIONS",
+        "access-control-allow-headers": "content-type",
+      };
+      await page.route(`${runner}/**`, async (route) => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        if (request.method() === "OPTIONS")
+          return route.fulfill({ status: 204, headers: cors });
+        if (path === "/ping")
+          return route.fulfill({
+            headers: cors,
+            json: { ok: true, rooms: [] },
+          });
+        if (path === "/where")
+          return route.fulfill({
+            headers: cors,
+            json: saved
+              ? {
+                  folder: `${home}/Projects/meu-repo`,
+                  home,
+                  how: "used",
+                  suggestions: [],
+                  machine: mac,
+                }
+              : {
+                  folder: `${home}/Projects/minha-sala`,
+                  home,
+                  how: "slug",
+                  suggestions: [
+                    `${home}/Projects/meu-repo`,
+                    `${home}/conductor/workspaces/meu-repo/lisboa`,
+                  ],
+                  machine: mac,
+                },
+          });
+        if (path === "/folder" && request.method() === "POST") {
+          const body = request.postDataJSON() as {
+            path: string;
+            restart?: boolean;
+          };
+          calls.push(`folder:${body.path}${body.restart ? ":restart" : ""}`);
+          if (!body.path.startsWith("~/") && !body.path.startsWith(home))
+            return route.fulfill({
+              status: 400,
+              headers: cors,
+              json: { error: "outside" },
+            });
+          saved = true;
+          return route.fulfill({
+            headers: cors,
+            json: {
+              folder: `${home}/Projects/meu-repo`,
+              how: "used",
+              running: true,
+              restarting: body.restart === true,
+            },
+          });
+        }
+        return route.fulfill({
+          status: 404,
+          headers: cors,
+          json: { error: "not found" },
+        });
+      });
+      const foot = page.locator("[data-agent-footer]:visible");
+      const wizard = page.locator("[data-agent-wizard]");
+      const edit = wizard.locator("[data-agent-edit-form]");
+      // Idempotent: load the room, then open "Seus agents" only when it is closed (a click on an open one closes it).
+      const open = async () => {
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        const summary = foot.locator("[data-agent-summary]");
+        await summary.waitFor({ timeout: 15_000 });
+        if (
+          (await foot
+            .locator('[data-agent-foot="here"]')
+            .getAttribute("data-agent-open")) !== "true"
+        )
+          await summary.click();
+        await foot.locator(`[data-agent="${agent}"]`).waitFor();
+      };
+      const shot = async (step: string) => {
+        await page.waitForTimeout(450);
+        await page.screenshot({
+          path: join(out, `agents-folder-${step}-${tag}.png`),
+        });
+        shots.push(`agents-folder-${step}-${tag}.png`);
+      };
+      const shows = async (where: Locator, selector: string, what: string) => {
+        try {
+          await where.locator(selector).first().waitFor({ timeout: 15_000 });
+        } catch {
+          throw new Error(`agents-folder (${tag}): ${what} does not show`);
+        }
+      };
+      const none = async (where: Locator, selector: string, what: string) => {
+        if (await where.locator(selector).count())
+          throw new Error(`agents-folder (${tag}): ${what}`);
+      };
+      await open();
+      // (1) Nothing under the row: the folder is only in the dialog of the row's pencil (Viktor). Equipe has none.
+      await none(
+        page.locator("[data-agent-footer], [data-agents]"),
+        "[data-agent-folder], [data-folder-field]",
+        "a folder shows outside the dialog",
+      );
+      const pencil = foot.locator(`[data-agent-edit="${agent}"]`);
+      await foot.locator(`[data-agent="${agent}"]`).hover();
+      await pencil.waitFor();
+      await shot("row");
+      // (2) The pencil opens the dialog: the name and the current folder (empty, no repo), the warning and two chips.
+      await pencil.click();
+      await shows(wizard, "[data-agent-edit-form]", "the edit dialog");
+      await none(
+        wizard,
+        "[data-agent-wizard-step]",
+        "the edit dialog has steps",
+      );
+      assert.equal(
+        await edit.locator("[data-agent-edit-name]").inputValue(),
+        "claude",
+        `agents-folder (${tag}): the name is filled`,
+      );
+      const field = edit.locator("[data-agent-add-folder] input");
+      assert.equal(
+        await field.inputValue(),
+        "~/Projects/minha-sala",
+        `agents-folder (${tag}): the folder is filled with the current one`,
+      );
+      await shows(edit, "[data-folder-warning]", "the empty-folder warning");
+      assert.equal(
+        await edit.locator("[data-folder-suggestion]").count(),
+        2,
+        `agents-folder (${tag}): two suggestions`,
+      );
+      await shot("edit");
+      // (3) A folder outside home: the runner refuses it, the error shows in the dialog.
+      await field.fill("/tmp/fora");
+      await edit.locator("[data-agent-edit-save]").click();
+      await shows(
+        edit,
+        "[data-folder-error]",
+        "the error for a folder outside home",
+      );
+      await shot("error");
+      // (4) A suggestion fills the field; Save saves it while the agent runs in another folder: the dialog stays, with
+      // "Restart in this folder".
+      await edit.locator("[data-folder-suggestion]").first().click();
+      assert.equal(
+        await field.inputValue(),
+        "~/Projects/meu-repo",
+        `agents-folder (${tag}): the suggestion fills the field`,
+      );
+      await edit.locator("[data-agent-edit-save]").click();
+      await shows(edit, "[data-folder-restart]", "Restart in this folder");
+      await none(
+        edit,
+        "[data-folder-warning]",
+        "the warning stays after the save",
+      );
+      await shot("running");
+      calls.length = 0;
+      await edit.locator("[data-folder-restart]").click();
+      await wizard.waitFor({ state: "detached" });
+      assert.deepEqual(
+        calls,
+        ["folder:/Users/voce/Projects/meu-repo:restart"],
+        `agents-folder (${tag}): the restart asks the runner to reopen the agent`,
+      );
+      // (5) "Adicionar agent" on this computer, with the room still in an empty folder: step 2 has the folder, filled
+      // with the first suggestion. Adicionar saves it on the runner first, then adds the agent.
+      saved = false;
+      calls.length = 0;
+      await open();
+      await foot.locator("[data-agent-new]").click();
+      await wizard
+        .locator(
+          `[data-agent-wizard-machine="${mac}"] [data-agent-wizard-kind="codex"]`,
+        )
+        .click();
+      const add = wizard.locator("[data-agent-add-folder]");
+      await shows(
+        wizard,
+        "[data-agent-add-folder] input",
+        "the folder in step 2",
+      );
+      assert.equal(
+        await add.locator("input").inputValue(),
+        "~/Projects/meu-repo",
+        `agents-folder (${tag}): step 2 starts with the first suggestion`,
+      );
+      await shot("add");
+      await wizard.locator("[data-agent-add-save]").click();
+      await wizard.waitFor({ state: "detached" });
+      assert.deepEqual(
+        calls,
+        ["folder:~/Projects/meu-repo", "add:codex"],
+        `agents-folder (${tag}): the folder is saved before the agent is added`,
+      );
+      await context.close();
+    }
+  }
   if (flag("threads")) {
     // The sidebar's tabs Mine, Open and Done (Viktor): one room with threads of each kind, one where none is yours and
     // none is done. Each tab at 1440 px, and in the phone's drawer at 390 px.
@@ -4923,7 +5237,9 @@ async function agentPictureScreens(
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
-    }).then((r) => r.json() as Promise<{ id: string; url?: string; token?: string }>);
+    }).then(
+      (r) => r.json() as Promise<{ id: string; url?: string; token?: string }>,
+    );
   const { id: room } = await json("/api/books", { title: "Sala dos agents" });
   // Two 128 px pictures drawn in the browser, so no file is kept.
   const draw = await browser.newPage();
@@ -5086,9 +5402,7 @@ async function agentPictureScreens(
       } else {
         // The phone's Search pane (RoomSearch) draws who wrote each hit.
         await page.locator("[data-phone-search]").tap();
-        await page
-          .locator("[data-room-search-field] input")
-          .fill("relatório");
+        await page.locator("[data-room-search-field] input").fill("relatório");
         await page.locator("[data-search-hit]").first().waitFor();
         await page.waitForTimeout(800);
         await shot(`agent-picture-search-${scheme}-${width}.png`);
@@ -5118,7 +5432,8 @@ async function botExistingScreens(
       headers: { "content-type": "application/json", origin: base },
       body: JSON.stringify(body),
     });
-    if (!response.ok) throw new Error(`bot-existing ${path}: ${response.status}`);
+    if (!response.ok)
+      throw new Error(`bot-existing ${path}: ${response.status}`);
     return (await response.json()) as { id: string };
   };
   const first = await call("/api/books", { title: "Sala de deploys" });
@@ -5171,7 +5486,10 @@ async function botExistingScreens(
       await page.keyboard.press("Escape");
       await open(first.id);
       await page.locator("[data-bot-remove]:visible").first().click();
-      await page.locator('[role="alertdialog"], [role="dialog"]').last().waitFor();
+      await page
+        .locator('[role="alertdialog"], [role="dialog"]')
+        .last()
+        .waitFor();
       await save("bot-last-room-confirm");
       await context.close();
     }

@@ -15,7 +15,6 @@
   import type { RoomAgentSession } from "./room";
   import type { AgentFormatting } from "./types";
   import { agentPresence, agentQueue } from "./model";
-  import { runnerPath } from "./runner";
   import { roomAgentText } from "./roomCopy";
   let {
     owner,
@@ -67,7 +66,6 @@
     removing = "";
     ruleFailed = !ok;
   }
-  const path = $derived(runnerPath($runner.where));
   const busy = $derived(["pending", "unconfirmed"].includes($view.togglePhase));
   function navigate(id: number, thread: string) {
     if (
@@ -118,9 +116,7 @@
           class="block break-words text-muted-foreground"
           >{presence.on
             ? `${text("on")} · ${text(presence.live ? "listening" : presence.around ? "working" : "notListening")}`
-            : text("off")}{#if path}
-            · {path}{#if $runner.where?.how === "new"}
-              ({text("newFolder")}){/if}{/if}</small
+            : text("off")}</small
         >
       </div>
       {#if presence.on}<Button

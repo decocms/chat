@@ -86,6 +86,14 @@ import { commandHelp, helpTopic, parseArgs } from "./args";
 import { appCore } from "./appCore";
 import { placement, type AppSpace } from "./appSpace";
 import {
+  checkFolder,
+  claudeProjectDir,
+  folderSuggestions,
+  parseRoomLink,
+  resolveRoomFolder,
+  type RoomFolder,
+} from "./roomFolder";
+import {
   ownTerminal,
   reconcile,
   terminalName,
@@ -124,8 +132,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.126" */
-const VERSION = "1.10.126";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.127" */
+const VERSION = "1.10.127";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -270,9 +278,7 @@ function repoRoot() {
   }
 }
 /** The room in the folder's link file. Throws when the folder has neither, as readFileSync did. */
-const linkedRoom = (root: string) => {
-  return readFileSync(join(root, ROOM_FILE), "utf8").match(/^room_id=([a-z0-9]+)/m)?.[1];
-};
+const linkedRoom = (root: string) => parseRoomLink(readFileSync(join(root, ROOM_FILE), "utf8"));
 function roomHere(root: string): string | undefined {
   try {
     const r = linkedRoom(root);
@@ -588,14 +594,21 @@ async function session(): Promise<Session> {
 // transcript: 1M (Claude 5), or DECO_CHAT_CONTEXT_WINDOW.
 const CTX_WINDOW = Number(process.env.DECO_CHAT_CONTEXT_WINDOW) || 1_000_000;
 /** The last `max` bytes of a Claude Code session's transcript, as lines (the first one is usually cut). */
-function transcriptTail(sid: string, max = 4 << 20): string[] | undefined {
+/** The folder of ~/.claude/projects that holds this Claude conversation, else undefined. */
+function transcriptDir(sid: string): string | undefined {
   if (!/^[\w-]{8,80}$/.test(sid)) return;
   try {
     const root = join(homedir(), ".claude", "projects");
-    const dir = readdirSync(root).find((d) =>
+    return readdirSync(root).find((d) =>
       existsSync(join(root, d, `${sid}.jsonl`)),
     );
-    if (!dir) return;
+  } catch {}
+}
+function transcriptTail(sid: string, max = 4 << 20): string[] | undefined {
+  const dir = transcriptDir(sid);
+  if (!dir) return;
+  try {
+    const root = join(homedir(), ".claude", "projects");
     const fd = openSync(join(root, dir, `${sid}.jsonl`), "r");
     const size = fstatSync(fd).size;
     const n = Math.min(size, max);
@@ -1380,31 +1393,51 @@ const slug = (t: string) => {
     ).slice(0, 32) || "sala"
   );
 };
-/** The folder whose .deco-chat points at this room (~/Projects, two levels down), else ~/Projects/<title slug>. */
-function roomFolder(room: string, title: string) {
-  const look = (dir: string, depth: number): string | undefined => {
-    let names: string[] = [];
-    try {
-      names = readdirSync(dir);
-    } catch {
-      return;
-    }
-    if (names.includes(ROOM_FILE)) {
-      try {
-        if (linkedRoom(dir) === room) return dir;
-      } catch {}
-    }
-    if (depth === 0) return;
-    for (const n of names)
-      if (!n.startsWith(".") && n !== "node_modules" && n !== "_archive") {
-        const f = look(join(dir, n), depth - 1);
-        if (f) return f;
-      }
-  };
-  return look(PROJECTS, 2) ?? join(PROJECTS, slug(title));
+/** The room's folder now (cli/roomFolder.ts resolveRoomFolder): the one a person chose in the app, the saved one when it
+ *  holds work, the one folder whose .deco-chat names the room (~/Projects, two levels down), else ~/Projects/<title slug>.
+ *  The saved one is in room-folders.json, or an older runner's herdr-core.json (per room). */
+function roomFolderNow(room: string, title: string): RoomFolder {
+  const own = readJson<Record<string, unknown>>(FOLDERS, {})[room];
+  const before = readJson<Record<string, { folder?: unknown }>>(HERDR_CORE, {})[
+    room
+  ]?.folder;
+  const saved =
+    typeof own === "string" && own
+      ? own
+      : typeof before === "string" && before
+        ? before
+        : undefined;
+  return resolveRoomFolder({
+    room,
+    projects: PROJECTS,
+    slugFolder: join(PROJECTS, slug(title)),
+    saved,
+    chosen:
+      !!saved &&
+      readJson<Record<string, unknown>>(CHOSEN_FOLDERS, {})[room] === saved,
+  });
 }
-/** Link the folder to the room (.deco-chat), kept out of git when it's a repo that doesn't track it. */
-function linkFolder(folder: string, room: string, kind: "claude" | "codex") {
+/** The repo's info/exclude file. A worktree (a `.git` file, as in ~/conductor/workspaces) keeps it in the main repo's
+ *  git folder: git says where. */
+function gitExclude(folder: string): string | undefined {
+  const dotGit = join(folder, ".git");
+  try {
+    if (statSync(dotGit).isDirectory()) return join(dotGit, "info", "exclude");
+    const p = execFileSync(
+      "git",
+      ["-C", folder, "rev-parse", "--git-path", "info/exclude"],
+      { stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 },
+    )
+      .toString()
+      .trim();
+    return p ? (isAbsolute(p) ? p : join(folder, p)) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+/** Write the folder's .deco-chat for the room, kept out of git when it's a repo that doesn't track it. Throws on a write
+ *  error. */
+function writeLink(folder: string, room: string) {
   mkdirSync(folder, { recursive: true });
   const name = ROOM_FILE;
   const f = join(folder, name);
@@ -1414,13 +1447,18 @@ function linkFolder(folder: string, room: string, kind: "claude" | "codex") {
   } catch {}
   if (!linked) {
     writeFileSync(f, `room_id=${room}\n`);
-    const exclude = join(folder, ".git", "info", "exclude");
+    const exclude = gitExclude(folder);
     if (
+      exclude &&
       existsSync(exclude) &&
       !readFileSync(exclude, "utf8").split("\n").includes(name)
     )
       appendFileSync(exclude, `\n${name}\n`);
   }
+}
+/** Link the folder to the room (.deco-chat) and trust it for the agent. */
+function linkFolder(folder: string, room: string, kind: "claude" | "codex") {
+  writeLink(folder, room);
   trustFolder(folder, kind); // the agent opened here next must not stop at the trust question
 }
 /** The agent app this CLI runs under (walk up our own parents to an .app): only apps that are an agent themselves,
@@ -1452,8 +1490,9 @@ function hostApp(): string | null {
   } catch {}
   return null;
 }
-/** Local endpoint for the app's "↗" button and its folder hint: the terminal of a room's agent here. Only the deco.chat
- *  origin this machine is logged into may call it (CORS + Private Network Access preflight). */
+/** Local endpoint for the app's "↗" button, its folder hint (GET /where) and the folder a person picks (POST /folder):
+ *  the terminal of a room's agent here. Only the deco.chat origin this machine is logged into may call it (CORS + Private
+ *  Network Access preflight). */
 function herdrServer() {
   const allowed = new Set([
     readJson<Session | null>(SESSION, null)?.origin ?? DEFAULT_ORIGIN,
@@ -1469,6 +1508,8 @@ function herdrServer() {
           ? {
               "access-control-allow-origin": origin,
               "access-control-allow-private-network": "true",
+              "access-control-allow-methods": "GET, POST, OPTIONS",
+              "access-control-allow-headers": "content-type",
               vary: "origin",
             }
           : {}),
@@ -1482,29 +1523,88 @@ function herdrServer() {
     const u = new URL(req.url ?? "/", "http://127.0.0.1");
     if (u.pathname === "/ping")
       return send(200, { ok: true, rooms: [...roomTerminal.keys()] });
-    // Where the runner opens this room's agent: the folder it used before, the one linked by .deco-chat or its old
-    // name, else ~/Projects/<title slug> (how = new when that folder doesn't exist yet).
+    // Where the runner opens this room's agent (roomFolderNow), how it found it (how = slug: a folder with no repo; new:
+    // that folder does not exist yet), up to 5 folders to offer instead (cli/roomFolder.ts folderSuggestions), and this
+    // machine's id, so the app shows the folder on the agent row of this machine.
     if (u.pathname === "/where") {
       const room = u.searchParams.get("room") ?? "";
       if (!/^[a-z0-9]{6,40}$/.test(room)) return send(400, { error: "room" });
-      const used = readJson<Record<string, string>>(FOLDERS, {})[room];
-      const folder =
-        used ??
-        roomFolder(room, (u.searchParams.get("title") ?? "").slice(0, 200));
-      const how = used
-        ? "used"
-        : (() => {
-              try {
-                return linkedRoom(folder) === room;
-              } catch {
-                return false;
-              }
-            })()
-          ? "linked"
-          : existsSync(folder)
-            ? "slug"
-            : "new";
-      return send(200, { folder, home: homedir(), how });
+      const { folder, how } = roomFolderNow(
+        room,
+        (u.searchParams.get("title") ?? "").slice(0, 200),
+      );
+      const suggestions = folderSuggestions({
+        room,
+        projects: PROJECTS,
+        conductor: join(homedir(), "conductor", "workspaces"),
+        current: folder,
+      });
+      return send(200, {
+        folder,
+        home: homedir(),
+        how,
+        suggestions,
+        machine: machineId(),
+      });
+    }
+    // The folder a person picks for the room in the app ({path}): checked (cli/roomFolder.ts checkFolder), linked
+    // (.deco-chat) and saved as chosen, so a link found elsewhere does not replace it. `running`: this room's agent runs
+    // here in another folder; with {restart: true} the runner closes its terminal and the next pass opens it in the new
+    // folder (cli/reconcile.ts `relocate`).
+    if (u.pathname === "/folder") {
+      if (req.method !== "POST") return send(405, { error: "method" });
+      const room = u.searchParams.get("room") ?? "";
+      if (!/^[a-z0-9]{6,40}$/.test(room)) return send(400, { error: "room" });
+      let raw = "";
+      req.setEncoding("utf8");
+      req.on("data", (chunk: string) => {
+        raw += chunk;
+        if (raw.length > 4096) req.destroy();
+      });
+      req.on("end", () => {
+        let body: { path?: unknown; restart?: unknown } = {};
+        try {
+          body = JSON.parse(raw) ?? {};
+        } catch {}
+        if (typeof body.path !== "string")
+          return send(400, { error: "absolute" });
+        const r = checkFolder(body.path, homedir(), room);
+        if ("error" in r) return send(400, { error: r.error });
+        try {
+          writeLink(r.folder, room);
+          writePrivate(FOLDERS, {
+            ...readJson<Record<string, unknown>>(FOLDERS, {}),
+            [room]: r.folder,
+          });
+          writePrivate(CHOSEN_FOLDERS, {
+            ...readJson<Record<string, unknown>>(CHOSEN_FOLDERS, {}),
+            [room]: r.folder,
+          });
+        } catch (e) {
+          log(
+            "warn",
+            "folder",
+            `${roomName(room)}: could not save the folder ${tilde(r.folder)}: ${String((e as Error).message ?? e).slice(0, 120)}`,
+            { room },
+          );
+          return send(500, { error: "write" });
+        }
+        folderMemo.delete(room);
+        const terminal = roomTerminal.get(room);
+        const cwd = terminal ? roomCwd.get(room) : undefined;
+        const running =
+          !!terminal && (!cwd || realFolder(cwd) !== r.folder);
+        const restarting = running && body.restart === true;
+        if (restarting && terminal) relocating.add(terminal);
+        log(
+          "info",
+          "folder",
+          `${roomName(room)}: its folder is now ${tilde(r.folder)} (chosen in the app)${restarting ? `; reopening terminal ${terminal} there` : ""}`,
+          { room },
+        );
+        return send(200, { folder: r.folder, how: "used", running, restarting });
+      });
+      return;
     }
     if (u.pathname !== "/focus") return send(404, { error: "not found" });
     const room = u.searchParams.get("room") ?? "";
@@ -1762,6 +1862,9 @@ const loggedInAs = (s: Session | null) =>
 const HERDR_CORE = join(HOME, "herdr-core.json");
 /** room id → its folder (the one the runner opened its agents in before; else the folder linked to the room). */
 const FOLDERS = join(HOME, "room-folders.json");
+/** room id → the folder a person chose for it in the app (POST /folder). It counts only while FOLDERS has the same
+ *  folder for the room. A separate file: an older runner reads FOLDERS as plain strings. */
+const CHOSEN_FOLDERS = join(HOME, "room-folders-chosen.json");
 type CoreTerminal = {
   address: string;
   name?: string | null;
@@ -1849,7 +1952,14 @@ function coreArgv(
 }
 /** The session an agent opens with: the agent's last session (the server knows it, also after a /clear) when Claude Code
  *  still has its transcript here; else a new conversation with an id the runner picks. Codex picks its own thread id. */
-function sessionFor(d: DesiredAgent): { session?: string; fresh: boolean } {
+/** The conversation to open the agent with: its last one, else a new one. A Claude conversation of another folder (the
+ *  room's folder changed in the app, or a repo linked later) is not resumed: `claude --resume` finds only the
+ *  conversations of the folder it runs in. A folder name longer than 200 characters is not compared (Claude Code
+ *  shortens those). */
+function sessionFor(
+  d: DesiredAgent,
+  folder?: string,
+): { session?: string; fresh: boolean } {
   const known =
     d.session && /^[\w-]{8,80}$/.test(d.session) ? d.session : undefined;
   if (d.kind === "codex")
@@ -1857,7 +1967,12 @@ function sessionFor(d: DesiredAgent): { session?: string; fresh: boolean } {
       session: known && !heldElsewhere.has(known) ? known : undefined,
       fresh: false,
     };
-  return known && transcriptTail(known, 1)
+  const dir = known ? transcriptDir(known) : undefined;
+  const here =
+    !folder ||
+    claudeProjectDir(folder).length > 200 ||
+    [folder, realFolder(folder)].some((f) => claudeProjectDir(f) === dir);
+  return known && dir && here
     ? { session: known, fresh: false }
     : { session: randomUUID(), fresh: true };
 }
@@ -2010,17 +2125,26 @@ function liveTerminals(): {
   });
   return { all, mine };
 }
-/** The room's folder: the one its agents opened in before, else the folder linked to the room, else ~/Projects/<slug>.
- *  An older runner kept it in herdr-core.json (per room): read once. */
+/** The last answer of folderFor per room, for 30 s: a pass asks for it several times, and the answer reads ~/Projects. */
+const folderMemo = new Map<string, { at: number; folder: string }>();
+/** The room's folder (roomFolderNow), saved to room-folders.json when it changed: a repo linked later by
+ *  /deco-chat:setup replaces an empty folder that the runner saved before. */
 function folderFor(room: string, title: string): string {
-  const folders = readJson<Record<string, string>>(FOLDERS, {});
-  if (folders[room]) return folders[room];
-  const before = readJson<Record<string, { folder?: string }>>(HERDR_CORE, {})[
-    room
-  ]?.folder;
-  const folder =
-    typeof before === "string" && before ? before : roomFolder(room, title);
-  writePrivate(FOLDERS, { ...folders, [room]: folder });
+  const memo = folderMemo.get(room);
+  if (memo && Date.now() - memo.at < 30_000) return memo.folder;
+  const { folder } = roomFolderNow(room, title);
+  const folders = readJson<Record<string, unknown>>(FOLDERS, {});
+  if (folders[room] !== folder) {
+    writePrivate(FOLDERS, { ...folders, [room]: folder });
+    if (typeof folders[room] === "string")
+      log(
+        "info",
+        "folder",
+        `${roomName(room)}: its folder is now ${tilde(folder)}, was ${tilde(folders[room] as string)}`,
+        { room },
+      );
+  }
+  folderMemo.set(room, { at: Date.now(), folder });
   return folder;
 }
 // ---- Stopping processes (cli/killTree.ts): SIGTERM, SIGKILL after a grace, confirm; and the failsafe sweep ----
@@ -2316,7 +2440,7 @@ async function openAgent(
   const folder = folderFor(d.room_id, d.title);
   try {
     linkFolder(folder, d.room_id, d.kind);
-    const o = sessionFor(d);
+    const o = sessionFor(d, folder);
     const includeOnly =
       d.kind === "codex"
         ? await readCodexIncludeOnly(
@@ -2920,6 +3044,10 @@ type RunnerReport = {
 };
 /** The terminal of each room's agent here, for the app's ↗ (herdrServer). */
 const roomTerminal = new Map<string, string>();
+/** The folder of each room's terminal here (herdr-core's cwd), when known. */
+const roomCwd = new Map<string, string>();
+/** Terminals to reopen because their room's folder changed in the app (POST /folder with restart): gone once closed. */
+const relocating = new Set<string>();
 /** One pass: get the desired list, reconcile, report. */
 async function runnerPass(agent: string, tools: Tool[]) {
   const port = await ensureHub().catch(() => null);
@@ -2957,7 +3085,9 @@ async function runnerPass(agent: string, tools: Tool[]) {
   const machine = machineId();
   for (const d of list) roomTitles.set(d.room_id, d.title);
   const { mine } = liveTerminals();
-  const actions = reconcile(machine, list, mine, kill);
+  for (const address of relocating)
+    if (!mine.some((t) => t.address === address)) relocating.delete(address);
+  const actions = reconcile(machine, list, mine, kill, relocating);
   // The Herdr app's spaces, only when there is a terminal to show (null: no app open, nothing changes).
   const spaces = actions.some(
     (a) =>
@@ -2985,6 +3115,7 @@ async function runnerPass(agent: string, tools: Tool[]) {
     );
   }
   roomTerminal.clear();
+  roomCwd.clear();
   const map: Record<string, string> = {};
   /** The kill list's outcome per agent: null = gone, else why it still runs. */
   const killed = new Map<string, { epoch: number; error: string | null }>();
@@ -3042,6 +3173,7 @@ async function runnerPass(agent: string, tools: Tool[]) {
       if (spaces && t && !t.space) placeKept(a.agent, t, spaces);
       map[a.agent.agent_id] = a.terminal.address;
       roomTerminal.set(a.agent.room_id, a.terminal.address);
+      if (t?.cwd) roomCwd.set(a.agent.room_id, t.cwd);
       pending.agents.push({
         agent_id: a.agent.agent_id,
         epoch: a.agent.epoch,

@@ -35,7 +35,7 @@ deco.chat now works through the `deco-chat` CLI, like `gh`: one login per machin
 ## Using the CLI
 
 - `deco-chat tools [filter]`, `deco-chat describe <tool>`, `deco-chat call <tool> '{json}'` (or `-d @file.json`, `-d @-`). In a linked repo, `room_id` and `repo` are filled in; add `--model "<your model name>"`.
-- `deco-chat listen` waits for the room; `deco-chat upload <file> --message "…" --thread <thread id>` attaches a file from disk; `deco-chat watch` (the person runs it, or the deco.chat app does) is the computer's runner: in herdr-core terminals, it runs exactly the agents that the server lists for this computer (added in "Seus agents" and on), in the room's folder (the one it used before, else the one whose `.deco-chat` points at the room under ~/Projects, else ~/Projects/<room title slug>), and closes the others; it never touches a Claude that the person opened; `get_file` saves an attachment to a temp file and prints the path.
+- `deco-chat listen` waits for the room; `deco-chat upload <file> --message "…" --thread <thread id>` attaches a file from disk; `deco-chat watch` (the person runs it, or the deco.chat app does) is the computer's runner: in herdr-core terminals, it runs exactly the agents that the server lists for this computer (added in "Seus agents" and on), in the room's folder (the one the person picked in "Seus agents", else the one it used before when it holds work, else the one folder whose `.deco-chat` points at the room under ~/Projects, else ~/Projects/<room title slug>), and closes the others; it never touches a Claude that the person opened; `get_file` saves an attachment to a temp file and prints the path.
 - `Not logged in`: ask your person to run `deco-chat login`. Don't work around it.
 
 ## Other clients

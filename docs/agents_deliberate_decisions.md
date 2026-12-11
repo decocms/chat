@@ -6136,3 +6136,27 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The rules apply only to the asks of the person's own agents, an older hook sends no `permission` (no rule applies), and a server before 1.10.126 refuses the argument, so the hook posts the same ask again without it.
 - Undo: Revert the rules code, the hook change and their tests.
 - Status: open
+
+### 2026-12-10 · feat/agents-repo-folder · Room folder: linked repo wins, app picks
+
+- Agent: claude-opus-5-5
+- Context: Viktor approved the fix and the folder field. He did not choose how to mark a chosen folder, what to do with a folder linked to another room, how a restart works, or where the text goes. Later he moved the field from the Equipe pane to "Seus agents" at the foot of the left sidebar, in the step that adds an agent. Then he took it away from under the agent's row: the folder changes only in a dialog that the pencil of the agent's row opens.
+- Decision:
+  - A chosen folder is in a second file, `~/.deco-chat/room-folders-chosen.json`. It counts only while `room-folders.json` has the same folder. `room-folders.json` stays a map of strings, so an older runner still reads it.
+  - A linked folder replaces the saved folder only when the saved one is bad: missing, only the link, or the slug folder with no repo. A saved folder that holds work stays (a repo that tracks `.deco-chat` links every clone to the room). With a bad saved folder, the runner moves only to the one linked folder, or to the one repo among them. With two or more, it does not guess: the app shows them as suggestions. The folders are sorted by path, so the result does not depend on readdir order.
+  - `POST /folder` refuses a folder whose `.deco-chat` names another room (`otherRoom`). It does not write over that link, and the suggestions leave those folders out.
+  - Restart: `reconcile` gets the terminals to move (`relocate`) and reopens them like a terminal of an older launch. It changes where an agent runs, not which agents run. The reopened Claude starts a new conversation, because `claude --resume` does not find a conversation of another folder. Codex resume is not changed.
+  - A suggestion chip fills the field. It does not save at once: a save writes `.deco-chat` in that folder.
+  - The text is in `web/features/agents/roomCopy.ts`, beside the other text of "Seus agents", not in `web/features/application/copy.ts`.
+  - The pencil opens the "Adicionar agent" dialog in an edit mode (`edit`, one step, no "Passo 1 de 2"), not a new dialog. It has the picture, the name and the folder, so the picture and the rename of the inline form stay for this agent. Save saves a changed folder first (a refusal stops it, so nothing is renamed), then a changed name. When the runner says that the agent runs in another folder, the dialog stays open with "Religar nessa pasta"; the restart closes it.
+  - Every agent of yours that this computer's runner opens gets this pencil, not only the first one: the dialog shows the folder one time, so there is no copy of the field. `GET /where` sends the runner's machine id (`machine`), because the app cannot tell otherwise which machine is this computer. The pencils of your other agents (another computer, a session opened by hand) rename in place, as before.
+  - The dialog offers "Religar nessa pasta" only after a save that changes the folder. `/where` does not say where a running agent runs, and a save of the same folder would mark it as chosen without a click.
+  - "Adicionar agent" shows the folder in step 2 only for this computer, filled with the current folder, or the first suggestion when the current folder has no repo. A changed folder is saved (`POST /folder`, no restart) before the agent is added, so the runner opens it there. The dialog shows it also when it is opened from Equipe: it is the same dialog, not the pane. The pencil in Equipe opens the same edit dialog.
+  - Equipe and the rows show no folder now, also not the path that Equipe showed before this change.
+  - One new component: `AgentFolderField` (the field, the chips, the empty-folder warning and the error), used by both modes of the dialog.
+  - The `.deco-chat` of a git worktree goes into the main repo's `info/exclude` (`git rev-parse --git-path`). Before, a worktree had no exclude, and the link showed as a new file.
+  - No `track()` event: the browser app has no event path, and the save goes only to the local runner.
+- Other options: A `{folder, chosen}` object in `room-folders.json` (an older runner reads an object as a folder name). Write over another room's link (it moves that room and can dirty a tracked file). Tell the person to turn the agent off and on (the reopen path already exists). Save on a chip click. A block under the agent's row with the path, "trocar" and the field (Viktor: too visible). A second dialog only for the folder (two dialogs for one agent). The edit dialog only on the first agent of this computer (the pencils of one computer would differ). Restart a running agent of the room when the dialog saves a new folder (it ends that agent's conversation without a click).
+- Risk: low. The precedence changes only for rooms with a saved folder that is not a linked repo. If the folder name check is wrong, a Claude conversation that could resume starts new.
+- Undo: Revert the commit. The chosen file stays and is not read.
+- Status: open

@@ -1,4 +1,5 @@
 import type { AgentMarkState, AgentStatus } from "./model";
+import type { FolderError } from "./runner";
 const pt = {
   title: "Seus agents nesta sala",
   local: "Seu agent no seu computador",
@@ -16,6 +17,23 @@ const pt = {
   focusBlocked:
     'O navegador bloqueou o acesso a este computador: clique no cadeado ao lado do endereço, libere "Rede local" (ou "Apps neste dispositivo") e recarregue.',
   newFolder: "pasta nova",
+  folderLabel: "Pasta do repo",
+  folderHint: "O agent abre nessa pasta neste computador.",
+  folderEmpty: "Pasta vazia, sem repo: o agent não vai ver seu código.",
+  folderPaste: "Cole o caminho do repo",
+  folderSave: "Salvar",
+  folderSuggestions: "Pastas sugeridas",
+  folderRunning: "O agent está ligado em outra pasta.",
+  folderRestart: "Religar nessa pasta",
+  folderAbsolute: "Use o caminho completo, como ~/Projects/meu-repo.",
+  folderMissing: "Essa pasta não existe neste computador.",
+  folderNotDir: "Esse caminho é um arquivo, não uma pasta.",
+  folderOutside: "Escolha uma pasta dentro da sua pasta pessoal.",
+  folderHome: "Escolha a pasta do repo, não a sua pasta pessoal inteira.",
+  folderOtherRoom:
+    "Essa pasta já está ligada a outra sala (arquivo .deco-chat).",
+  folderFailed:
+    "Não deu para salvar. O app deco.chat está aberto neste computador?",
   queue: "Fila do seu agent",
   rulesTitle: "Aprovar sempre",
   rulesHelp:
@@ -158,6 +176,9 @@ const pt = {
   agentCancel: "Cancelar",
   agentRename: "Renomear",
   agentRenameSave: "Salvar",
+  agentEdit: "Editar agent",
+  agentEditDesc:
+    "O nome é o @ dele em todas as salas. A pasta vale para esta sala neste computador.",
   agentPicture: "Trocar imagem",
   agentPictureRemove: "Remover imagem",
   agentPictureBad: "Use uma imagem PNG, JPEG ou WebP, até 256 KB.",
@@ -243,6 +264,22 @@ const en: Record<RoomAgentCopyKey, string> = {
   focusBlocked:
     'The browser blocked access to this computer: click the lock next to the address, allow "Local network" (or "Apps on this device") and reload.',
   newFolder: "new folder",
+  folderLabel: "Repo folder",
+  folderHint: "The agent opens in this folder on this computer.",
+  folderEmpty: "Empty folder, no repo: the agent won't see your code.",
+  folderPaste: "Paste the repo path",
+  folderSave: "Save",
+  folderSuggestions: "Suggested folders",
+  folderRunning: "The agent is on in another folder.",
+  folderRestart: "Restart in this folder",
+  folderAbsolute: "Use the full path, like ~/Projects/my-repo.",
+  folderMissing: "This folder does not exist on this computer.",
+  folderNotDir: "This path is a file, not a folder.",
+  folderOutside: "Pick a folder inside your home folder.",
+  folderHome: "Pick the repo folder, not your whole home folder.",
+  folderOtherRoom:
+    "This folder is already linked to another room (.deco-chat file).",
+  folderFailed: "Could not save. Is the deco.chat app open on this computer?",
   queue: "Your agent's queue",
   rulesTitle: "Always approve",
   rulesHelp:
@@ -384,6 +421,9 @@ const en: Record<RoomAgentCopyKey, string> = {
   agentCancel: "Cancel",
   agentRename: "Rename",
   agentRenameSave: "Save",
+  agentEdit: "Edit agent",
+  agentEditDesc:
+    "The name is its @ in every room. The folder is for this room on this computer.",
   agentPicture: "Change picture",
   agentPictureRemove: "Remove picture",
   agentPictureBad: "Use a PNG, JPEG or WebP image, up to 256 KB.",
@@ -479,3 +519,13 @@ export function agentMarkLabel(
     ? `${head} · ${roomAgentText(lang, "queuedCount").replace("{n}", String(count))}`
     : head;
 }
+/** The text of each refusal of a folder by the runner (POST /folder). */
+export const FOLDER_ERROR_TEXT: Record<FolderError, RoomAgentCopyKey> = {
+  absolute: "folderAbsolute",
+  missing: "folderMissing",
+  notDir: "folderNotDir",
+  outside: "folderOutside",
+  home: "folderHome",
+  otherRoom: "folderOtherRoom",
+  failed: "folderFailed",
+};
