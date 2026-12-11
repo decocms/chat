@@ -132,8 +132,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.127" */
-const VERSION = "1.10.127";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.128" */
+const VERSION = "1.10.128";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -2300,6 +2300,20 @@ function markedProcesses(table: ProcessRow[]): Map<number, string> {
 let lastSweep = 0;
 /** A standalone pid the sweep could not kill: when, and why. */
 const sweepFailed = new Map<number, { at: number; reason: string }>();
+/** agent id → when the runner last opened a terminal for it (openAgent). The sweep spares an agent's standalone node
+ *  for SWEEP_GRACE after that: a just-opened terminal's pid may not be in `hc ls` yet, so without this a healthy,
+ *  freshly spawned agent is taken for an orphan and killed, and the agent flaps "desired and not running". */
+const openedAgentAt = new Map<string, number>();
+/** How long after the runner opens a terminal the sweep leaves that agent's standalone nodes alone. */
+const SWEEP_GRACE = 45_000;
+/** When the runner last saw the terminal registry (`hc ls`/`hc get`) fail or return an unusable `roots` list (a live
+ *  terminal with no readable pid: "registry persistence timed out", a reload in progress). The sweep does not kill
+ *  orphans while this is within REGISTRY_UNRELIABLE_MS — the current cycle and the one right after a failure — because
+ *  a partial `roots` list turns healthy agents into false orphans. 0: the registry has always answered. */
+let registryUnreliableAt = 0;
+/** How long after a registry failure the sweep keeps skipping orphan kills. Longer than one sweep interval, so the
+ *  cycle that saw the failure and the next cycle (whose `roots` may still be partial) both skip. */
+const REGISTRY_UNRELIABLE_MS = 90_000;
 /** The failsafe: kill the standalone processes of the runner's agents that outlived their terminal (a Claude whose
  *  terminal was closed or lost, its children). Only processes with an agent's launch token, outside every live
  *  terminal; of an agent that runs here now, only a second Claude or Codex, never its other children (a dev server it
@@ -2323,12 +2337,43 @@ async function sweep(
       (t) => t.state === "live" && !t.address.includes("/"),
     );
     roots = all.map((t) => Number(hc("get", t.address).pid) || 0);
-    if (roots.some((p) => p <= 1)) return { ran: false, failed };
-  } catch {
+    if (roots.some((p) => p <= 1)) {
+      // A live terminal with no readable pid: the registry is mid-reload or timed out; `roots` is not every live
+      // terminal, so killing against it would make false orphans. Skip this cycle and the next.
+      registryUnreliableAt = Date.now();
+      log(
+        "warn",
+        "kill",
+        "failsafe: skipped the orphan sweep: the terminal registry did not return a pid for every live terminal (reloading or timed out)",
+      );
+      return { ran: false, failed };
+    }
+  } catch (err) {
+    // `hc ls`/`hc get` failed outright (e.g. "registry persistence timed out"): the live-terminal list is unknown, so
+    // nothing is an orphan this cycle. Skip the kill, and keep skipping next cycle in case the registry is still warming.
+    registryUnreliableAt = Date.now();
+    log(
+      "warn",
+      "kill",
+      `failsafe: skipped the orphan sweep: could not read the terminal registry (${hcErrorText(err, 120)})`,
+    );
+    return { ran: false, failed };
+  }
+  // The registry failed this cycle or the one just before: its `roots` may still be incomplete, so do not kill.
+  if (Date.now() - registryUnreliableAt < REGISTRY_UNRELIABLE_MS) {
+    log(
+      "info",
+      "kill",
+      "failsafe: not killing orphans this cycle: the terminal registry timed out recently, so the live-terminal list may be incomplete",
+    );
     return { ran: false, failed };
   }
   const keep = [process.pid, ...roots];
   for (const o of orphanRoots(table, marked, keep, { running })) {
+    // A terminal the runner opened for this agent moments ago may not have its pid in `hc ls` yet: its node is not an
+    // orphan, it is a healthy just-spawned agent. Leave it alone for SWEEP_GRACE after the open.
+    const openedAt = openedAgentAt.get(o.agent_id) ?? 0;
+    if (Date.now() - openedAt < SWEEP_GRACE) continue;
     // A pid that did not stop a moment ago is not tried again on every pass (each try takes up to ~8 s).
     const before = sweepFailed.get(o.pid);
     if (before && Date.now() - before.at < KILL_AGAIN) {
@@ -2483,6 +2528,8 @@ async function openAgent(
       session: o.session,
       ...(d.kind === "codex" && !o.session ? { fresh: true } : {}),
     });
+    // The failsafe sweep spares this agent's standalone nodes for SWEEP_GRACE: its pid may not be in `hc ls` yet.
+    openedAgentAt.set(d.agent_id, Date.now());
     log(
       "info",
       "reconcile",
@@ -2816,6 +2863,32 @@ function ensureCodexListener(
   );
   return true;
 }
+/** Why a Codex terminal stopped running its program, for the log: its exit code/signal when herdr-core reports them,
+ *  and the last few non-blank lines on its screen (the same screen-read the OPEN_ELSEWHERE match uses). A resume that
+ *  died (a daemon holds the conversation, a crash, "press R") can then be told from a clean exit. Read before the
+ *  terminal is killed. Returns a short suffix (" (…)"), or "" when nothing is available. One line; no large buffers. */
+function codexExitReason(t: CoreTerminal): string {
+  try {
+    const g = hc("get", t.address) as Record<string, unknown>;
+    const code = g.exit_code ?? g.exitCode ?? g.exit;
+    const signal = g.signal;
+    const tail = String(hc("read", t.address, "--lines", "3").text ?? "") // raw-text: a terminal result, not a message
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(-3)
+      .join(" | ")
+      .slice(0, 200);
+    const bits = [
+      code !== undefined && code !== null ? `exit ${code}` : "",
+      signal ? `signal ${signal}` : "",
+      tail ? `last screen: ${tail}` : "",
+    ].filter(Boolean);
+    return bits.length ? ` (${bits.join("; ")})` : "";
+  } catch {
+    return "";
+  }
+}
 /** A kept terminal: its agent's program ended (a shell is left), a question nobody sees, a full context, or a free
  *  agent that does not listen. */
 function tend(d: DesiredAgent, t: CoreTerminal) {
@@ -2877,12 +2950,14 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       }
       // Still a shell after 2 minutes (it did not start, or it exited and a shell stayed): end it, the next pass opens it.
       if (Date.now() - (e.opened_at ?? 0) > 2 * 60_000) {
+        // Read a Codex terminal's exit reason off its screen before killing it, so its death cause is in the log.
+        const why = d.kind === "codex" ? codexExitReason(t) : "";
         hc("kill", t.address);
         tended.delete(t.address);
         log(
           "warn",
           "reconcile",
-          `${label}: its ${kindName(d.kind)} is not running in terminal ${t.address}, ended it to open it again`,
+          `${label}: its ${kindName(d.kind)} is not running in terminal ${t.address}, ended it to open it again${why}`,
           { room: d.room_id },
         );
       }
