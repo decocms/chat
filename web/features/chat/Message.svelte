@@ -172,6 +172,8 @@
     if (answer.ok)
       startedThread.set(m.thread === "main" ? { id, at: Date.now() } : null);
   }
+  // Also while the message is still sending: the bar renders only once the room has it (below), and the room's copy
+  // keeps this element, so a mouse that came in while it was sending gets no second pointerenter.
   function showToolbar() {
     toolbar = true;
   }
@@ -408,8 +410,8 @@
   }}
   bind:this={article}
   data-forward-pick={pickable ? (picked ? "on" : "off") : undefined}
-  onpointerenter={selecting || outgoing ? undefined : showToolbar}
-  onfocusin={selecting || outgoing ? undefined : showToolbar}
+  onpointerenter={selecting ? undefined : showToolbar}
+  onfocusin={selecting ? undefined : showToolbar}
   onclickcapture={pickClick}
   class={[
     // Spacing is the layout's, not the rows': a new group (avatar and name) always starts 24px (mt-5 + pt-1) below the
