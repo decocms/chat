@@ -1,9 +1,11 @@
 // Down detection (src/agentPresence.ts, owner decision 4): a machine's agents are down when its hub socket closed, or
 // when the socket's last ping auto-response is older than DOWN_AFTER; the hub's list of live sessions ends an agent
-// whose Claude exited. D1 is a bun:sqlite stand-in.
+// that it leaves out and that did not call within REPORT_GRACE, and the hub's exit report ends an agent whose Claude it
+// saw exit. D1 is a bun:sqlite stand-in.
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
-import { applyLiveSessions, expireRoomListeners, DOWN_AFTER, HUB_PING, machineDown, markMachineDown } from "../src/agentPresence";
+import { applyExitedSessions, applyLiveSessions, expireRoomListeners, DOWN_AFTER, HUB_PING, machineDown, markMachineDown, REPORT_GRACE } from "../src/agentPresence";
+import { SESSION_FRESH } from "../src/agentEntity";
 import { AGENT_ENTITY_ALTERS, AGENT_LISTEN_SCHEMA } from "../src/agentEntity";
 import { GONE_AFTER } from "../shared/presenceLine";
 
@@ -24,6 +26,7 @@ function world() {
   sqlite.run(AGENT_LISTEN_SCHEMA);
   sqlite.run("ALTER TABLE agents ADD COLUMN listen_room TEXT");
   sqlite.run("ALTER TABLE agents ADD COLUMN listening_at INTEGER");
+  sqlite.run("ALTER TABLE agents ADD COLUMN seen_at INTEGER");
   sqlite.run(`CREATE TABLE events (id INTEGER PRIMARY KEY, name TEXT NOT NULL, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER NOT NULL)`);
   const ins = `INSERT INTO agents (id, email, machine_id, conn_id, state) VALUES (?, ?, ?, ?, ?)`;
   sqlite.run(ins, ["a_1", ME, MAC, S1, "live"]);
@@ -105,13 +108,63 @@ test("each report that ends or downs agents is one agent_session_end event: whic
   expect(w.ends()).toEqual([]);
   // The list leaves both out (one machine-wide event, not two Claudes that exited).
   await applyLiveSessions(w.db, ME, MAC, [`s_${"9".repeat(32)}`]);
-  expect(w.ends()).toEqual([{ user: ME, machine: MAC, cause: "sessions", reported: 1, n: 2, agents: "a_1,a_2" }]);
+  expect(w.ends()).toEqual([{ user: ME, machine: MAC, cause: "sessions", reported: 1, kept: 0, n: 2, agents: "a_1,a_2" }]);
   // The other machine's socket closes: its live agent is down.
   expect(await markMachineDown(w.db, ME, PC)).toBe(1);
   expect(w.ends()[1]).toEqual({ user: ME, machine: PC, cause: "socket", n: 1, agents: "a_3" });
   // Nothing live is left there: no event.
   expect(await markMachineDown(w.db, ME, PC)).toBe(0);
   expect(w.ends()).toHaveLength(2);
+});
+
+test("REPORT_GRACE covers a listener's check-in through the hub (about every 10 min)", () => {
+  expect(REPORT_GRACE).toBe(SESSION_FRESH);
+  expect(REPORT_GRACE).toBeGreaterThan(10 * 60_000);
+});
+
+// Dec 2026: right after a deploy, the hub's list (sent when its socket opens again) left out sessions that lived, and
+// one person's agents of one machine all ended in the same second.
+test("a list that leaves out agents that called within REPORT_GRACE keeps them live; it still ends the quiet ones", async () => {
+  const w = world();
+  const now = 10 * 3600e3;
+  const S4 = `s_${"4".repeat(32)}`,
+    S5 = `s_${"5".repeat(32)}`,
+    S6 = `s_${"6".repeat(32)}`;
+  const ins = `INSERT INTO agents (id, email, machine_id, conn_id, state, started_at) VALUES (?, ?, ?, ?, 'live', ?)`;
+  for (const [id, conn] of [["a_4", S4], ["a_5", S5], ["a_6", S6]]) w.sqlite.run(ins, [id, ME, MAC, conn, now - 3600e3]);
+  const conn = `INSERT INTO agents (id, email, machine_id, seen_at, listening_at) VALUES (?, ?, ?, ?, ?)`;
+  // a_1's session made a tool call a minute ago; a_4's waits in listen and checked in through the hub 9 min ago
+  // (agent_listeners); a_5 was bound (its session started) 2 min ago; a_2's and a_6's last call is older than the grace.
+  w.sqlite.run(`UPDATE agents SET seen_at = ? WHERE id = ?`, [now - 60_000, S1]);
+  w.sqlite.run(conn, [S2, ME, MAC, now - REPORT_GRACE - 60_000, now - REPORT_GRACE - 60_000]);
+  w.sqlite.run(`INSERT INTO agent_listeners VALUES (?, 'roomaa', ?)`, [S4, now - 9 * 60_000]);
+  w.sqlite.run(`UPDATE agents SET started_at = ? WHERE id = 'a_5'`, [now - 2 * 60_000]);
+  w.sqlite.run(conn, [S6, ME, MAC, null, now - REPORT_GRACE - 1]);
+  // The hub (re)connects and its list has none of them.
+  await applyLiveSessions(w.db, ME, MAC, [], now);
+  expect(w.states()).toEqual({ a_1: "live", a_2: "ended", a_3: "live", a_4: "live", a_5: "live", a_6: "ended" });
+  expect(w.ends()).toEqual([{ user: ME, machine: MAC, cause: "sessions", reported: 0, kept: 3, n: 2, agents: "a_2,a_6" }]);
+  // Later the kept ones go quiet too, and the next list still leaves them out: they end.
+  await applyLiveSessions(w.db, ME, MAC, [], now + REPORT_GRACE + 60_000);
+  expect(w.states()).toEqual({ a_1: "ended", a_2: "ended", a_3: "live", a_4: "ended", a_5: "ended", a_6: "ended" });
+});
+
+test("the hub's exit report ends the agents of the sessions it saw exit at once, even ones that just called", async () => {
+  const w = world();
+  const now = 10 * 3600e3;
+  w.sqlite.run(`UPDATE agents SET seen_at = ? WHERE id = ?`, [now - 1000, S1]);
+  await markMachineDown(w.db, ME, PC, now);
+  // a_1 called a second ago, a_3's machine is down: both end. A session of another machine or a bad id: nothing.
+  expect(await applyExitedSessions(w.db, ME, MAC, [S1, "not-an-id"], now)).toBe(1);
+  expect(await applyExitedSessions(w.db, ME, MAC, [`s_${"3".repeat(32)}`], now)).toBe(0);
+  expect(await applyExitedSessions(w.db, ME, PC, [`s_${"3".repeat(32)}`], now)).toBe(1);
+  expect(await applyExitedSessions(w.db, ME, MAC, [], now)).toBe(0);
+  expect(w.states()).toEqual({ a_1: "ended", a_2: "live", a_3: "ended" });
+  expect(w.sqlite.query(`SELECT end_reason FROM agents WHERE id = 'a_1'`).get()).toEqual({ end_reason: "process_exit" });
+  expect(w.ends().filter((e) => e.cause === "exit")).toEqual([
+    { user: ME, machine: MAC, cause: "exit", n: 1, agents: "a_1" },
+    { user: ME, machine: PC, cause: "exit", n: 1, agents: "a_3" },
+  ]);
 });
 
 test("stopping one room keeps the session's other room and any newer heartbeat", async () => {

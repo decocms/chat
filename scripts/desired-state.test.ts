@@ -12,7 +12,7 @@ import { KILL_RETRY, KILL_WINDOW, applyRunnerReport, desiredFor, desiredFromRows
 import { ROOM_AGENTS_SCHEMA, seatOf } from "../src/roomAgents";
 import { seatSwitch } from "../src/seatSwitch";
 import { settleSwitches } from "../src/switchSettle";
-import { applyLiveSessions, markMachineDown } from "../src/agentPresence";
+import { applyLiveSessions, markMachineDown, REPORT_GRACE } from "../src/agentPresence";
 import { BOOT_HOLD, STAGE_WAIT } from "../shared/agentStage";
 import { entityColumns } from "./agentEntityFixture";
 
@@ -597,7 +597,7 @@ test("each switch the server turns off is an agent_off event: the reason, who se
   // Its hub's list leaves its session out an hour later: one agent_session_end, then the switch goes off.
   online(w, t + 3600_000);
   await applyLiveSessions(w.db as never, ME, MAC, [], t + 3600_000);
-  expect(events(w, "agent_session_end")).toEqual([{ user: ME, dims: { machine: MAC, cause: "sessions", reported: 0, n: 1, agents: a.id } }]);
+  expect(events(w, "agent_session_end")).toEqual([{ user: ME, dims: { machine: MAC, cause: "sessions", reported: 0, kept: 0, n: 1, agents: a.id } }]);
   expect(await settleSwitches(w.db as never, { email: ME, machine: MAC }, t + 3600_000 + 5_000, { via: "hub" })).toBe(1);
   const [off] = events(w, "agent_off");
   expect(off.user).toBe(ME);
@@ -643,16 +643,18 @@ test("the runner's opens, failures and closes for a new launch are runner_agent 
 
 test("only an agent that a runner opens, or a session opened by hand that lives, can be turned on (owner, msg 7481)", async () => {
   const w = world();
-  const t = Date.now();
   const h = (await handAgent(w, "claude"))!;
   w.conn("s_h");
   await selfIn(w.db, call("s_h", { folder: FOLDER }), ROOM);
   // Its session lives: its person turns it off and on again.
   expect(await seatSwitch.row(w.db as never, ME, h.id, ROOM, false)).toBe(true);
   expect(await seatSwitch.row(w.db as never, ME, h.id, ROOM, true)).toBe(true);
-  // Its Claude exits: it falls, and the switch cannot turn it on (only its terminal, or remove).
-  await applyLiveSessions(w.db as never, ME, MAC, [], t);
-  expect(await settle(w, t + 1)).toBe(1);
+  // Its Claude exits: the hub's list leaves it out once it is quiet for REPORT_GRACE, it falls, and the switch cannot
+  // turn it on (only its terminal, or remove).
+  // (From the clock after its last call, so a slow runner does not put that call inside the grace.)
+  const gone = Date.now() + REPORT_GRACE + 1;
+  await applyLiveSessions(w.db as never, ME, MAC, [], gone);
+  expect(await settle(w, gone + 1)).toBe(1);
   expect(await seatSwitch.row(w.db as never, ME, h.id, ROOM, true)).toBe("down");
   // By its session id too (it keeps its conn_id): refused, not "made" again by ensureSeat.
   expect(await seatSwitch.agent(w.db as never, ME, "s_h", ROOM, true)).toBe("down");
