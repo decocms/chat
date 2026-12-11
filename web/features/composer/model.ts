@@ -27,6 +27,7 @@ import {
   mentionLinks,
 } from "../../../shared/inline/mention";
 import { ownerHandle } from "../../../shared/refs/format";
+import { CHANNEL_KIND } from "../../../shared/channelBot";
 import type { LinkResolution } from "../../../shared/schemas";
 import { CALL_THREAD } from "../../../shared/call";
 export const AUDIO_EXT: Readonly<Record<string, string>> = {
@@ -120,16 +121,24 @@ export function mentionPicks(
     const mine = agent.email === room.me;
     if (typeof agent.name !== "string" || !agent.name.trim()) continue;
     if (!mine && !agent.agent_id) continue;
-    const handle = agentTagOf(agent.name, agent.email, room.handles ?? {});
+    // A channel bot has no person: its handle is its own @name (what its delivery also matches in plain text), and
+    // the pick links its id.
+    const bot = agent.kind === CHANNEL_KIND;
+    const handle = bot
+      ? fold(agent.name)
+      : agentTagOf(agent.name, agent.email, room.handles ?? {});
+    if (!handle) continue;
     if (people.some((p) => p.agent && p.handle === handle)) continue;
     people.push({
       email: agent.email,
       handle,
-      label: mine
-        ? agent.sandbox === false
-          ? "seu agent nesta sala"
-          : "seu agent no sandbox"
-        : `${room.names?.[agent.email] || names[agent.email] || agent.email.split("@")[0]} · ${agent.name}`,
+      label: bot
+        ? "Bot"
+        : mine
+          ? agent.sandbox === false
+            ? "seu agent nesta sala"
+            : "seu agent no sandbox"
+          : `${room.names?.[agent.email] || names[agent.email] || agent.email.split("@")[0]} · ${agent.name}`,
       agent: true,
       kind: agent.kind,
       invite: false,

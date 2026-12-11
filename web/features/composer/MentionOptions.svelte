@@ -3,6 +3,8 @@
   import Badge from "../../lib/studio/Badge.svelte";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
+  import BotTag from "../hooks/BotTag.svelte";
+  import { CHANNEL_KIND } from "../../../shared/channelBot";
   import type { ChatBridge } from "../../app/chatTypes";
   import type { mentionPicks } from "./model";
   /**
@@ -60,7 +62,9 @@
           variant="muted"
           size="sm"
           class="ml-auto">{vb.t("Convidar")}</Badge
-        >{/if}{:else}<b>@{item.handle}</b><small class="text-muted-foreground"
-        >{vb.t(item.label)}</small
-      >{/if}</button
+        >{/if}{:else}<b>@{item.handle}</b
+      >{#if item.kind === CHANNEL_KIND}<BotTag
+          label={vb.t("Bot instalado nesta sala")}
+        />{:else}<small class="text-muted-foreground">{vb.t(item.label)}</small
+        >{/if}{/if}</button
   >{/each}

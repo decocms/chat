@@ -9,6 +9,8 @@ import {
   type RefAgents,
 } from "../../../shared/refs";
 import { mentionLinks } from "../../../shared/inline/mention";
+import { CHANNEL_KIND } from "../../../shared/channelBot";
+import { foldHandle } from "../../../shared/mention";
 import {
   flatText,
   relabelLinks,
@@ -38,8 +40,6 @@ export const prettyModel = (value: string) =>
 /** The marker of a message from a webhook (feat/webhook-server). One place, so a different marker is one line. */
 export const isWebhook = (m: { agent_kind?: string | null }) =>
   m.agent_kind === WEBHOOK_KIND;
-/** The `agent_kind` of a channel bot seat. Same value as CHANNEL_KIND in shared/channelBot.ts (not on main yet). */
-const CHANNEL_KIND = "channel";
 /** A bot's message (a webhook or a channel seat): it gets the generic "BOT" tag. */
 export const isBot = (m: { agent_kind?: string | null }) =>
   isWebhook(m) || m.agent_kind === CHANNEL_KIND;
@@ -762,7 +762,11 @@ export function agentsByIdOf(
               {
                 name: r.name,
                 email: r.email,
-                full: agentTagOf(r.name, r.email, handles),
+                // A channel bot has no person: it is called by its own @name.
+                full:
+                  r.kind === CHANNEL_KIND
+                    ? foldHandle(r.name)
+                    : agentTagOf(r.name, r.email, handles),
               },
             ],
           ]
