@@ -9,6 +9,7 @@ import {
   normalizeFile,
   fileIssue,
   mentionPicks,
+  mentionInsert,
   roomPicks,
   roomReference,
   knownMention,
@@ -254,6 +255,30 @@ test("mention aliases exclude self, include own sandbox, match labels and cap ei
     text: "hello 🔥",
     caret: 8,
   });
+});
+test("a channel bot with a live seat is in the @ list by its own @name, and a pick links its id", () => {
+  const r = room();
+  const bot = {
+    email: "bot-0123456789abcdef@channel.invalid",
+    name: "Suporte",
+    agent_id: "a_bot",
+    kind: "channel",
+  };
+  const picks = mentionPicks("@sup", 4, r, {}, [bot])!.items;
+  expect(picks).toHaveLength(1);
+  expect(picks[0]).toMatchObject({
+    handle: "suporte",
+    agent: true,
+    kind: "channel",
+    agent_id: "a_bot",
+  });
+  // The link carries the seat id: the server's channel delivery reads it (`linked`), not the handle.
+  expect(mentionInsert(picks[0], r)).toContain("a_bot");
+  expect(
+    mentionPicks("@", 1, r, {}, [bot])?.items.some(
+      (i) => i.agent_id === "a_bot",
+    ),
+  ).toBe(true);
 });
 test("a typed :shortcode suggests emoji after two letters, prefix matches first, not once closed", () => {
   expect(emojiTyped("oi :f", 5)).toBeNull();
