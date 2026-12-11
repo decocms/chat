@@ -406,8 +406,6 @@
                 footer={systemFooter(message.system, footers)}
                 {statuses}
                 {vb}
-                {room}
-                {actions}
               />{:else if message.tag === "presence"}<!-- A moved message's trace (shared/presenceLine.ts moveText):
                    reply_to is the message, so it keeps its own line with its link. -->{#if message.text}<p
                   id={`m${message.id}`}

@@ -1,16 +1,10 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import type { Room } from "../../../shared/room";
-  import type {
-    ChatActions,
-    ChatBridge,
-    ChatMessage,
-  } from "../../app/chatTypes";
+  import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
   import AvatarStack from "../../lib/components/AvatarStack.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Popover from "../../lib/studio/Popover.svelte";
   import PopoverContent from "../../lib/studio/PopoverContent.svelte";
-  import RichContent from "../rich-text/RichContent.svelte";
   import ReaderFace from "./ReaderFace.svelte";
   import {
     agentOf,
@@ -25,23 +19,19 @@
 
   /** A run of system lines (presence lines and @vibe's reminders, model.ts isSystemLine) as one small centered line
    *  (Gimenes, "C + B" with a popover): a summary, the time span and the faces of the agents the lines woke. A hover,
-   *  a tap, or Enter opens a popover with each line, its time and, for a reminder, who ran it and how it ended; the
-   *  reminder's own text opens under it. A single presence line with no faces stays plain text. */
+   *  a tap, or Enter opens a popover with each line, its time and, for a reminder, who ran it and how it ended, one flat
+   *  row per line (Gimenes: a list, no accordion). A reminder's own text is the tooltip of its row. A single presence line with no faces stays plain text. */
   let {
     lines,
     footer,
     statuses,
     vb,
-    room,
-    actions,
   }: {
     lines: readonly ChatMessage[];
     footer?: MessageFooter;
     /** Each message's agents and how their work on it ended (model.ts ackStatuses). */
     statuses: ReadonlyMap<number, readonly MessageStatus[]>;
     vb: ChatBridge;
-    room: Room;
-    actions: ChatActions;
   } = $props();
   const first = $derived(lines[0]!);
   const last = $derived(lines.at(-1)!);
@@ -251,72 +241,47 @@
           if (event.pointerType === "mouse") stay();
         }}
         onpointerleave={leave}
-        class="w-80 max-w-[calc(100vw-16px)] p-0 font-sans text-xs"
+        class="w-96 max-w-[calc(100vw-16px)] p-0 font-sans text-xs"
       >
         <ol
           class="m-0 flex max-h-80 list-none flex-col overflow-y-auto overscroll-contain p-1.5"
         >
-          {#each lines as line (line.id)}{@const kind = systemParts(line).kind}
-            <li data-system-event={line.id} data-system-kind={kind}>
-              {#if kind === "reminder"}{@const runs =
-                  statuses.get(line.id) ?? []}{@const body =
-                  reminderParts(line).body}
-                <details class="group/event">
-                  <summary
-                    class="flex cursor-pointer list-none items-start gap-2 rounded-control px-1.5 py-1 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-fine:hover:bg-accent [&::-webkit-details-marker]:hidden"
-                    ><Icon
-                      icon="chevron-right"
-                      size={12}
-                      class="mt-0.5 shrink-0 transition-transform group-open/event:rotate-90 motion-reduce:transition-none"
-                    /><span class="min-w-0 flex-1"
-                      >{@render text(line)}{#if runs.length}<span
-                          class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1"
-                          >{#each runs as run (`${agentOf(run.ack)}|${run.ack.email}`)}<span
-                              data-system-run={run.kind}
-                              title={agentName(run.ack)}
-                              class="inline-flex items-center gap-1"
-                              ><ReaderFace
-                                face={{
-                                  kind: run.ack.kind || run.ack.who,
-                                  email: run.ack.email,
-                                  person: false,
-                                }}
-                                {vb}
-                              /><span class="sr-only">{agentName(run.ack)}</span
-                              >{stateLabel(run)}</span
-                            >{/each}</span
-                        >{/if}</span
-                    ><time
-                      class="shrink-0 tabular-nums"
-                      datetime={new Date(line.ts).toISOString()}
-                      >{vb.hhmm(line.ts)}</time
-                    ></summary
-                  >{#if body}<div
-                      data-system-prompt
-                      class="mx-1.5 mb-1 max-h-60 overflow-y-auto rounded-control bg-muted/50 px-2.5 py-2 text-xs text-foreground"
-                    >
-                      <RichContent
-                        text={body}
-                        mode="markdown"
-                        {room}
-                        {actions}
-                        names={vb.knownNames}
-                        pageUrl={vb.pageUrl}
-                        fileLabel={vb.t("arquivo")}
-                        t={vb.t}
-                      />
-                    </div>{/if}
-                </details>{:else}<div
-                  class="flex items-start gap-2 px-1.5 py-1 text-muted-foreground"
-                >
-                  <span aria-hidden="true" class="size-3 shrink-0"></span><span
-                    class="min-w-0 flex-1">{line.text}</span
-                  ><time
-                    class="shrink-0 tabular-nums"
-                    datetime={new Date(line.ts).toISOString()}
-                    >{vb.hhmm(line.ts)}</time
-                  >
-                </div>{/if}
+          {#each lines as line (line.id)}{@const kind =
+              systemParts(line).kind}{@const runs =
+              kind === "reminder" ? (statuses.get(line.id) ?? []) : []}
+            <li
+              data-system-event={line.id}
+              data-system-kind={kind}
+              class="flex items-center gap-2 rounded-control px-1.5 py-1 text-muted-foreground"
+            >
+              {#if kind === "reminder"}<Icon
+                  icon="bell-01"
+                  size={12}
+                  class="shrink-0"
+                />{:else}<span aria-hidden="true" class="size-3 shrink-0"
+                ></span>{/if}<span
+                class="min-w-0 flex-1 truncate"
+                title={kind === "reminder"
+                  ? reminderParts(line).body || undefined
+                  : undefined}>{@render text(line)}</span
+              >{#each runs as run (`${agentOf(run.ack)}|${run.ack.email}`)}<span
+                  data-system-run={run.kind}
+                  title={agentName(run.ack)}
+                  class="inline-flex shrink-0 items-center gap-1"
+                  ><ReaderFace
+                    face={{
+                      kind: run.ack.kind || run.ack.who,
+                      email: run.ack.email,
+                      person: false,
+                    }}
+                    {vb}
+                  /><span class="sr-only">{agentName(run.ack)}</span
+                  >{stateLabel(run)}</span
+                >{/each}<time
+                class="shrink-0 tabular-nums"
+                datetime={new Date(line.ts).toISOString()}
+                >{vb.hhmm(line.ts)}</time
+              >
             </li>{/each}
         </ol>
         {#if seenBy}<p

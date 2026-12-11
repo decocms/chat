@@ -10207,8 +10207,8 @@ async function prodCardScreens(
  * System lines (--system-lines): presence lines and @vibe's reminders in a row are one small centered line with the
  * faces of the agents they woke, and a popover lists each line (chat/SystemLine.svelte). A morning of eight reminders
  * cannot be made on local development (reminders fire on the clock), so this opens the gallery fixture
- * (web/dev/gallery/SystemLinesFixture.svelte) at 1440 px and 390 px, light and dark: the chat, the popover (a hover, a
- * tap on the phone) and a reminder's own text opened in it. The run fails if the eight reminders are not one row, if a
+ * (web/dev/gallery/SystemLinesFixture.svelte) at 1440 px and 390 px, light and dark: the chat and the popover (a hover, a
+ * tap on the phone), a flat list with one row per line. The run fails if the eight reminders are not one row, if a
  * row of faces alone follows it, or if the popover does not list its nine lines.
  */
 async function systemLineScreens(
@@ -10254,13 +10254,8 @@ async function systemLineScreens(
       await page.waitForTimeout(300);
       await page.screenshot({ path: join(out, name("popover")) });
       shots.push(name("popover"));
-      await popover
-        .locator("[data-system-kind=reminder] summary")
-        .nth(2)
-        .click();
-      await popover.locator("[data-system-prompt]").waitFor();
-      await page.screenshot({ path: join(out, name("prompt")) });
-      shots.push(name("prompt"));
+      // A flat list (Gimenes): no item opens or closes.
+      assert.equal(await popover.locator("details, summary").count(), 0);
       await page.keyboard.press("Escape");
       await popover.waitFor({ state: "detached" });
       await context.close();
