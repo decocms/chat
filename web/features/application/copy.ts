@@ -19,6 +19,7 @@ export const applicationLocale = (
 ): ApplicationLocale => (language === "en" ? "en-US" : "pt-BR");
 const EN: Readonly<Record<string, string>> = {
   direto: "direct",
+  "Buscar em tudo": "Search everything",
   "via deco.chat": "via deco.chat",
   "via agent": "via agent",
   "As chamadas vão do seu navegador direto pro servidor; o deco.chat só assina quem é você.":
