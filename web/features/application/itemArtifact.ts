@@ -3,14 +3,16 @@ import type { Attachment, Message } from "../../../shared/room";
 /**
  * A thing of the thread open in the Inbox: a file or an app of the room (an
  * attachment, or a room app `apps/<name>.html` named in the text as
- * `[[app:room/<name>]]` or by its path), or the thread's doc. The thread's own
- * "Abrir" on one opens it full screen, with the others as tabs.
+ * `[[app:room/<name>]]` or by its path, or the `#app:room/<name>` button of an
+ * app card: app_open), or the thread's doc. The thread's own "Abrir" on one
+ * opens it full screen, with the others as tabs.
  */
 export type ItemArtifact =
   | Readonly<{ kind: "file"; key: string; name: string; file: Attachment }>
   | Readonly<{ kind: "doc"; key: "doc"; name: string }>;
 
-const APP_REF = /\[\[app:room\/([\w.-]+)\]\]|\bapps\/([\w.-]+)\.html\b/g;
+const APP_REF =
+  /\[\[app:room\/([\w.-]+)\]\]|#app:room\/([\w.-]+)|\bapps\/([\w.-]+)\.html\b/g;
 
 /** The newest version of each file name: what a name in the text opens. */
 function latestByName(files: readonly Attachment[]) {
@@ -22,15 +24,18 @@ function latestByName(files: readonly Attachment[]) {
   return byName;
 }
 
-/** The files a message carries or names: its attachments, then the room apps its text names. */
+/** The files a message carries or names: its attachments, then the room apps its text or its card names. */
 export function messageArtifacts(
-  message: Pick<Message, "files" | "text">,
+  message: Pick<Message, "files" | "text"> & Partial<Pick<Message, "card">>,
   known: readonly Attachment[],
 ): Attachment[] {
   const byName = latestByName(known);
   const out = [...(message.files ?? [])];
-  for (const match of message.text.matchAll(APP_REF)) {
-    const file = byName.get(`apps/${match[1] ?? match[2]}.html`);
+  const named = message.card
+    ? `${message.text}\n${message.card}`
+    : message.text;
+  for (const match of named.matchAll(APP_REF)) {
+    const file = byName.get(`apps/${match[1] ?? match[2] ?? match[3]}.html`);
     if (file && !out.some((item) => item.id === file.id)) out.push(file);
   }
   return out;

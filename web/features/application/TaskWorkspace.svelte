@@ -372,13 +372,17 @@
   }
   const leave = (messageId?: number, target = selected) =>
     services.actions.navigate({ roomId, thread: target, messageId });
-  /** A link in the thread to a thread or its doc (`#e…`, `[texto](#e…)`, `#doc:…`): the Home leaves for it, as the
-   *  room's own links go there (room-scope/controller.ts richNavigate). This thread itself: already here. */
+  /** A link in the thread to a thread or its doc (`#e…`, `[texto](#e…)`, `#doc:…`): this thread's doc opens full
+   *  screen here, where the room opens it in its panel (there is no panel here); another thread, or a doc not here,
+   *  the Home leaves for, as the room's own links go there (room-scope/controller.ts richNavigate). */
   function navigateRich(target: RichNavigation) {
     const to = target.id ?? selected;
-    if (target.kind === "document")
-      services.actions.navigate({ roomId, thread: to, document: true });
-    else if (to !== selected) leave(undefined, to);
+    if (target.kind === "document") {
+      const item =
+        to === selected && artifacts.find((other) => other.kind === "doc");
+      if (item) expand(item);
+      else services.actions.navigate({ roomId, thread: to, document: true });
+    } else if (to !== selected) leave(undefined, to);
   }
   /** A link to this app (a thread's purple chip, a room, a message): another room is a navigation; a place of this
    *  room opens like its links do (room-scope/controller.ts openAppLink). */
@@ -509,7 +513,9 @@
     openFile,
     openFileReference: actions.openFileReference,
   };
-  // The thread's own "Abrir" on a room app or a file opens it full screen here too.
+  // What the room opens in its panel opens full screen here (there is no panel): a room app (its "Abrir", the
+  // `#app:room/<name>` button of an app_open card) and a file. A connection's MCP app has no viewer here: it opens in
+  // the room, on this thread (the same #app: route a link to it takes).
   actions.openApp = (target) => {
     const item = artifacts.find(
       (other) =>
@@ -518,6 +524,7 @@
         other.file.name === `apps/${target.tool}.html`,
     );
     if (item) expand(item);
+    else services.actions.navigate({ roomId, thread: selected, app: target });
   };
   actions.openSideFile = (file) => {
     const item = artifacts.find(
