@@ -167,10 +167,23 @@ test("authorized room opening owns its exact scope and terminal removal synchron
   const h = await roomScopeFixture(
       { roomId: "aaaaaa" },
       {
-        inbox: async () => ({
-          waits: [],
-          mentions: [mention(7)],
-          tasks: [task("t1")],
+        inboxThreads: async () => ({
+          threads: [
+            {
+              book_id: "aaaaaa",
+              room: "Room",
+              thread: "e1",
+              title: "Private thread",
+              why: ["wrote"],
+              creator: "me@test.com",
+              creator_agent: null,
+              last: null,
+              ts: 1,
+              done: false,
+              status: "todo",
+              tasks: { done: 0, total: 0 },
+            },
+          ],
         }),
       },
     ),
@@ -179,68 +192,13 @@ test("authorized room opening owns its exact scope and terminal removal synchron
   await settle();
   const binding = get(owner.state).binding!;
   expect(!!binding.roomScope).toBe(true);
-  const row = get(owner.state).data.tasks[0];
+  expect(get(owner.state).threads).toHaveLength(1);
   h.app.connectionCallbacks.at(-1)!.onRemoved?.();
   expect(get(owner.state).binding === null).toBe(true);
-  expect(get(owner.state).data).toEqual({
-    waits: [],
-    mentions: [],
-    tasks: [],
-    threads: [],
-  });
-  const href = h.app.href();
-  owner.openTask(binding, row);
-  expect(h.app.href()).toBe(href);
+  expect(get(owner.state).threads).toEqual([]);
   owner.dispose();
   h.dispose();
 });
-test("Personal canonical wait updates win over an older pending Inbox HTTP response", async () => {
-  const late = deferred<InboxResult>(),
-    h = await roomScopeFixture(
-      { roomId: "aaaaaa" },
-      { inbox: () => late.promise },
-    ),
-    owner = createApplicationInbox(h.app.services, h.app.timer.clock);
-  await settle();
-  h.app.canonical(me({ waits: [wait("m7")] }));
-  await h.app.services.personal.refresh();
-  owner.open();
-  await settle();
-  expect(get(owner.state).data.waits).toHaveLength(1);
-  h.app.canonical(me({ waits: [] }));
-  await h.app.services.personal.refresh();
-  expect(get(owner.state).data.waits).toEqual([]);
-  late.resolve({ waits: [wait("m7")], mentions: [], tasks: [] });
-  await settle();
-  expect(get(owner.state).data.waits).toEqual([]);
-  owner.dispose();
-  h.dispose();
-});
-test("identical canonical refresh retains row identity while unowned clones and old openings cannot navigate", async () => {
-  const h = await roomScopeFixture(
-      { roomId: "aaaaaa" },
-      { inbox: async () => ({ waits: [], mentions: [mention(7)], tasks: [] }) },
-    ),
-    owner = createApplicationInbox(h.app.services, h.app.timer.clock);
-  owner.open();
-  await settle();
-  const binding = get(owner.state).binding!,
-    row = get(owner.state).data.mentions[0];
-  await owner.refresh(binding);
-  expect(get(owner.state).data.mentions[0] === row).toBe(true);
-  const before = h.app.href();
-  owner.openMention(binding, { ...row });
-  expect(h.app.href()).toBe(before);
-  owner.close(binding);
-  owner.open();
-  await settle();
-  owner.openMention(binding, row);
-  expect(h.app.href()).toBe(before);
-  owner.dispose();
-  h.dispose();
-});
-
-// Valls, 2/12: the inbox is buggy for them: many messages come back, and too many items from the same thread.
 test("Pra você: one row per thread, its tasks in review and the thread ready to close folded in; ✓ clears them all", () => {
   const inT = (ref: string, ts: number, thread = "T1") => ({
     ...wait(ref, ts),

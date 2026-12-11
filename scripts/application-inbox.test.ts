@@ -101,86 +101,6 @@ async function fixture(
     },
   };
 }
-test("Inbox callbacks own an exact account/opening and reject stale or absent canonical targets", async () => {
-  let writes = 0;
-  const h = await fixture(async () => {
-    writes++;
-    return { ok: true };
-  });
-  h.inbox.open();
-  const a = get(h.inbox.state).binding!;
-  h.inbox.close(a);
-  h.inbox.open();
-  const b = get(h.inbox.state).binding!;
-  await h.inbox.resolve(a, wait);
-  h.inbox.close(a);
-  expect(get(h.inbox.state).binding === b).toBe(true);
-  expect(writes).toBe(0);
-  h.canonical(me({ waits: [] }));
-  await h.services.personal.refresh();
-  await h.inbox.resolve(b, wait);
-  expect(writes).toBe(0);
-  h.dispose();
-});
-test("late resolve completion cannot refresh another identity or opening", async () => {
-  const late = deferred<{ ok: true }>(),
-    h = await fixture(() => late.promise);
-  h.inbox.open();
-  const binding = get(h.inbox.state).binding!;
-  const operation = h.inbox.resolve(binding, wait);
-  await settle();
-  h.inbox.close(binding);
-  const before = h.reads();
-  late.resolve({ ok: true });
-  await operation;
-  await settle();
-  expect(h.reads()).toBe(before);
-  expect(get(h.inbox.state).binding).toBe(null);
-  h.dispose();
-});
-test("known global401 revokes the document; identity changes synchronously fence old Inbox callbacks", async () => {
-  const h = await fixture(async () => {
-    throw new HomeFailure("unauthenticated", 401);
-  });
-  h.inbox.open();
-  await h.inbox.resolve(get(h.inbox.state).binding!, wait);
-  expect(h.services.active()).toBe(false);
-  expect(get(h.services.state).sessionDenied).toBe(true);
-  expect(h.services.personal.peek()).toBe(null);
-  expect(h.documents[0]).toContain("/login?");
-  h.dispose();
-  let writes = 0;
-  const other = await fixture(async () => {
-    writes++;
-    return { ok: true };
-  });
-  other.inbox.open();
-  const old = get(other.inbox.state).binding!;
-  other.canonical(me({ email: "other@test", waits: [wait] }));
-  await other.services.personal.refresh();
-  await other.inbox.resolve(old, wait);
-  expect(writes).toBe(0);
-  expect(get(other.inbox.state).binding).toBe(null);
-  other.dispose();
-});
-test("Inbox deadline settles an ignored-abort write without refreshing after its late ACK", async () => {
-  const late = deferred<{ ok: true }>(),
-    h = await fixture(() => late.promise);
-  h.inbox.open();
-  const operation = h.inbox.resolve(get(h.inbox.state).binding!, wait);
-  const failure = operation.catch((error) =>
-    error instanceof Error ? error.message : "unexpected",
-  );
-  await settle();
-  const before = h.reads();
-  h.timer.advance(20_000);
-  expect(await failure).toBe("timeout");
-  late.resolve({ ok: true });
-  await settle();
-  expect(h.reads()).toBe(before);
-  h.dispose();
-});
-
 /** One thread of the Inbox (GET /api/inbox/threads). */
 const thread = (id: string, title = `Thread ${id}`) => ({
   book_id: "aaaaaa",
@@ -312,12 +232,7 @@ test("reentrant close publication cannot resurrect captured private opening afte
     h.inbox.open();
     await settle();
     expect(get(h.inbox.state).binding).toBeNull();
-    expect(get(h.inbox.state).data).toEqual({
-      waits: [],
-      mentions: [],
-      tasks: [],
-      threads: [],
-    });
+    expect(get(h.inbox.state).threads).toEqual([]);
     stop();
     h.dispose();
   }
@@ -340,61 +255,5 @@ test("reentrant new opening wins over the outgoing open", async () => {
   await settle();
   expect(get(h.inbox.state).binding).toBe(replacement!);
   stop();
-  h.dispose();
-});
-test("edited canonical wait replaces its row identity before old controls can navigate or resolve", async () => {
-  let writes = 0;
-  const h = await fixture(async () => {
-    writes++;
-    return { ok: true };
-  });
-  h.inbox.open();
-  await settle();
-  const binding = get(h.inbox.state).binding!,
-    old = get(h.inbox.state).data.waits[0]!;
-  const edited = { ...wait, text: "Replacement question", ts: 2 };
-  h.canonical(me({ waits: [edited] }));
-  await h.services.personal.refresh();
-  const current = get(h.inbox.state).data.waits[0]!,
-    before = h.href();
-  expect(current === old).toBe(false);
-  expect(current.text).toBe(edited.text);
-  h.inbox.openWait(binding, old);
-  await h.inbox.resolve(binding, old);
-  expect(h.href()).toBe(before);
-  expect(writes).toBe(0);
-  await h.inbox.resolve(binding, current);
-  expect(writes).toBe(1);
-  await settle();
-  const latest = get(h.inbox.state).data.waits[0]!;
-  h.inbox.openWait(binding, latest);
-  expect(h.href() !== before).toBe(true);
-  h.dispose();
-});
-
-test("✓ (Ciente) on a thread's news (u<thread>) sends it and the row stays gone", async () => {
-  const news = { ...wait, ref: "uep1", thread: "ep1", text: "News" };
-  const sent: unknown[][] = [];
-  const h = await fixture(async (...args) => {
-    sent.push(args.filter((arg) => arg !== undefined));
-    return { ok: true };
-  });
-  h.canonical(me({ waits: [news] }));
-  h.services.personal.invalidate();
-  await h.services.personal.refresh();
-  h.inbox.open();
-  await settle();
-  const binding = get(h.inbox.state).binding!;
-  const data = get(h.inbox.state).data;
-  expect(data.waits.map((row) => row.ref)).toEqual(["uep1"]);
-  h.inbox.resolveLater(binding, data.waits);
-  expect(get(h.inbox.state).hidden).toEqual(["aaaaaa/uep1"]);
-  h.canonical(me({ waits: [] }));
-  h.timer.advance(5000);
-  await settle();
-  expect(sent).toEqual([["aaaaaa", "uep1"]]);
-  const after = get(h.inbox.state);
-  expect(after.hidden).toEqual([]);
-  expect(after.data.waits).toEqual([]);
   h.dispose();
 });
