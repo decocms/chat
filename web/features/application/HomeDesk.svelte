@@ -253,10 +253,15 @@
           onclose={() => (working = null)}
           ondone={() => {
             if (!working || !current()) return;
-            // The row leaves the list (ThreadInbox animates it out). Nothing else opens by itself: opening is
-            // reading, so the right side shows "Escolha uma thread da lista." until you pick the next one.
-            doneHere = new Set([...doneHere, working.key]);
+            // The row leaves the list (ThreadInbox animates it out) and the next thread opens in its place, or the
+            // one above when it was the last (Gimenes: "avança para a próxima thread"; opening it reads it). An
+            // empty list shows the empty state.
+            const key = working.key,
+              at = rows.findIndex((row) => row.key === key);
+            const next = at < 0 ? undefined : (rows[at + 1] ?? rows[at - 1]);
+            doneHere = new Set([...doneHere, key]);
             working = null;
+            if (next) open(next);
             owner.changed(opening);
           }}
         />{/key}
