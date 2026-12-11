@@ -2471,17 +2471,21 @@ try {
   }
   if (flag("agents-folder")) {
     // The repo folder of your agent on this computer (Viktor): only in the agent dialog that the pencil of its row in
-    // "Seus agents" opens (name and folder), and in step 2 of "Adicionar agent". Nothing under the row. The room's
-    // agents, the local runner (127.0.0.1:47321: GET /where, GET /ping, POST /folder) and the browser's local network
-    // permission are faked, so no runner runs. Test data and paths only. Only at 1440 px: a phone has no runner and no
-    // sidebar foot.
+    // "Seus agents" opens (name and folder), and in step 2 of "Adicionar agent". Nothing under the row. Every pencil
+    // opens that dialog: a session opened by hand on this computer has the folder with a hint (no restart), an agent on
+    // another computer has only its picture and name. The room's agents, the local runner (127.0.0.1:47321: GET /where,
+    // GET /ping, POST /folder) and the browser's local network permission (not asked yet: "prompt") are faked, so no
+    // runner runs. Test data and paths only. Only at 1440 px: a phone has no runner and no sidebar foot.
     const me = (
       (await (await fetch(`${base}/api/me`)).json()) as { email: string }
     ).email;
     const runner = "http://127.0.0.1:47321";
     const home = "/Users/voce";
     const mac = "m_" + "a".repeat(32),
+      far = "m_" + "b".repeat(32),
       agent = "a_folder",
+      hand = "a_hand",
+      remote = "a_remote",
       proc = "s_" + "f".repeat(32);
     for (const scheme of ["light", "dark"] as const) {
       const tag = `${scheme}-1440`;
@@ -2490,13 +2494,14 @@ try {
         colorScheme: scheme,
       });
       const page = await context.newPage();
-      // The app reads the grant first (web/features/agents/runner.ts localNetworkPermission) and never prompts.
+      // Not asked yet (web/features/agents/runner.ts localNetworkPermission): the app reads the runner only when the
+      // dialog opens (`ask`), the request that makes Chrome show its prompt. Never on page load.
       await page.addInitScript(() => {
         const permissions = navigator.permissions;
         const query = permissions.query.bind(permissions);
         Reflect.set(permissions, "query", (descriptor: { name: string }) =>
           descriptor.name === "local-network-access"
-            ? Promise.resolve({ state: "granted" })
+            ? Promise.resolve({ state: "prompt" })
             : query(descriptor as PermissionDescriptor),
         );
       });
@@ -2506,13 +2511,18 @@ try {
         name: string,
         kind: string,
         listening: boolean,
+        where: { machine: string; name: string; managed: boolean } = {
+          machine: mac,
+          name: "MacBook de teste",
+          managed: true,
+        },
       ) => ({
         id,
         name,
         kind,
-        machine: mac,
-        machine_name: "MacBook de teste",
-        managed: true,
+        machine: where.machine,
+        machine_name: where.name,
+        managed: where.managed,
         online: true,
         on: true,
         listening,
@@ -2562,6 +2572,18 @@ try {
             ],
             mine: [
               own(agent, "claude", "claude", true),
+              // A session opened by hand in a terminal on this computer.
+              own(hand, "terminal", "claude", true, {
+                machine: mac,
+                name: "MacBook de teste",
+                managed: false,
+              }),
+              // An agent on another computer.
+              own(remote, "escritorio", "codex", true, {
+                machine: far,
+                name: "Mac mini de teste",
+                managed: true,
+              }),
               ...(added ? [added] : []),
             ],
           },
@@ -2578,7 +2600,9 @@ try {
           json: { ok: true, id: "a_new", name: body.name },
         });
       });
-      let saved = false;
+      let saved = false,
+        /** GET /where calls since the last page load. */
+        reads = 0;
       const cors = {
         "access-control-allow-origin": base,
         "access-control-allow-private-network": "true",
@@ -2595,6 +2619,7 @@ try {
             headers: cors,
             json: { ok: true, rooms: [] },
           });
+        if (path === "/where") reads++;
         if (path === "/where")
           return route.fulfill({
             headers: cors,
@@ -2651,6 +2676,7 @@ try {
       const edit = wizard.locator("[data-agent-edit-form]");
       // Idempotent: load the room, then open "Seus agents" only when it is closed (a click on an open one closes it).
       const open = async () => {
+        reads = 0;
         await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
         const summary = foot.locator("[data-agent-summary]");
         await summary.waitFor({ timeout: 15_000 });
@@ -2681,6 +2707,11 @@ try {
           throw new Error(`agents-folder (${tag}): ${what}`);
       };
       await open();
+      // The permission was not asked yet: the page load does not read the runner (no prompt on load).
+      if (reads)
+        throw new Error(
+          `agents-folder (${tag}): the runner was read on page load before a grant`,
+        );
       // (1) Nothing under the row: the folder is only in the dialog of the row's pencil (Viktor). Equipe has none.
       await none(
         page.locator("[data-agent-footer], [data-agents]"),
@@ -2750,7 +2781,59 @@ try {
         ["folder:/Users/voce/Projects/meu-repo:restart"],
         `agents-folder (${tag}): the restart asks the runner to reopen the agent`,
       );
-      // (5) "Adicionar agent" on this computer, with the room still in an empty folder: step 2 has the folder, filled
+      // (5) A session opened by hand on this computer: its pencil opens the same dialog, with the folder and a hint in
+      // place of "Restart in this folder" (the runner did not open it).
+      saved = false;
+      await open();
+      const editOf = async (id: string) => {
+        await foot.locator(`[data-agent="${id}"]`).hover();
+        await foot.locator(`[data-agent-edit="${id}"]`).click();
+        await shows(
+          wizard,
+          `[data-agent-edit-form="${id}"]`,
+          `the dialog of ${id}`,
+        );
+      };
+      await editOf(hand);
+      await shows(
+        edit,
+        '[data-folder-hint="hand"]',
+        "the hint of a session opened by hand",
+      );
+      assert.equal(
+        await edit.locator("[data-agent-add-folder] input").inputValue(),
+        "~/Projects/minha-sala",
+        `agents-folder (${tag}): the hand-opened agent's folder is filled`,
+      );
+      await none(
+        edit,
+        "[data-folder-restart]",
+        "a hand-opened agent offers a restart",
+      );
+      await shot("edit-hand");
+      await page.keyboard.press("Escape");
+      await wizard.waitFor({ state: "detached" });
+      // (6) An agent on another computer: the dialog has its picture and name, and no folder.
+      await editOf(remote);
+      assert.equal(
+        await edit.locator("[data-agent-edit-name]").inputValue(),
+        "escritorio",
+        `agents-folder (${tag}): the remote agent's name is filled`,
+      );
+      await shows(
+        edit,
+        "[data-agent-picture]",
+        "the picture of the remote agent",
+      );
+      await none(
+        edit,
+        "[data-agent-add-folder]",
+        "a folder shows for an agent on another computer",
+      );
+      await shot("edit-remote");
+      await page.keyboard.press("Escape");
+      await wizard.waitFor({ state: "detached" });
+      // (7) "Adicionar agent" on this computer, with the room still in an empty folder: step 2 has the folder, filled
       // with the first suggestion. Adicionar saves it on the runner first, then adds the agent.
       saved = false;
       calls.length = 0;
@@ -5386,12 +5469,13 @@ async function agentPictureScreens(
         .waitFor({ timeout: 10_000 });
       await shot(`agent-picture-chat-${scheme}-${width}.png`);
       if (!phone) {
-        // "Seus agents": the name field with the picture to change and to remove (rename).
+        // "Seus agents": the pencil's "Edit agent" dialog, with the picture to change and to remove, and the name.
         await page.locator("[data-agent-summary]").first().click();
         const row = page.locator(`[data-agent="${mark.id}"]`).first();
         await row.waitFor();
         await row.hover();
-        await row.locator("[data-agent-rename-button]").first().click();
+        await row.locator("[data-agent-edit]").first().click();
+        await page.locator("[data-agent-edit-form]").waitFor();
         await page.waitForTimeout(400);
         await shot(`agent-picture-agents-${scheme}-${width}.png`);
       }

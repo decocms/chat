@@ -6,7 +6,7 @@
   let {
     owner,
     data,
-    onedit,
+    onedit = () => {},
   }: {
     owner: RoomAgentSession;
     data: Readable<AgentsResult>;

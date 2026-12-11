@@ -58,6 +58,8 @@ export async function localNetworkPermission(): Promise<PermissionState | null> 
 export type RunnerWhere = z.infer<typeof Where>;
 export type RunnerState = {
   where: RunnerWhere | null;
+  /** The ids the server can know this computer by (onThisComputer): `/where`'s machine and its per-person id. */
+  machines?: readonly string[];
   available: boolean;
   rooms: readonly string[];
   probing: boolean;
@@ -67,6 +69,7 @@ export type RunnerState = {
 };
 const blank = (): RunnerState => ({
   where: null,
+  machines: [],
   available: false,
   rooms: [],
   probing: false,
@@ -81,6 +84,8 @@ export const runnerStateOf = (owner: {
 /** Focus travels through the authenticated server/CLI relay. Optional local folder hints are read only after an existing permission grant; they never prompt. */
 export function createLocalRunner(
   options: {
+    /** The signed-in email: a machine id that another person registered first has a per-person id on the server. */
+    account?: string;
     fetcher?: FetchLike;
     clock?: AgentClock;
     permission?: () => Promise<PermissionState | null>;
@@ -99,6 +104,8 @@ export function createLocalRunner(
     cachedWhere = -Infinity,
     cachedPing = -Infinity,
     probing: Promise<void> | null = null,
+    /** An `ask` read reached the runner: the browser let it through, so the later reads go on without a "granted". */
+    reached = false,
     lastProbe: [string, string] | null = null;
   async function json<T>(
     path: string,
@@ -120,13 +127,16 @@ export function createLocalRunner(
   }
   const self = {
     state,
-    probe(roomId: string, title: string, includePing: boolean) {
+    /** `ask`: the person opened the agent dialog. Read /where now even while the browser's local network permission is
+     *  "prompt" (or unknown): that request is what makes the browser ask. Only "denied" stops it. Without `ask`, only an
+     *  existing grant is read (no prompt on page load). */
+    probe(roomId: string, title: string, includePing: boolean, ask = false) {
       if (!active) return Promise.resolve();
       lastProbe = [roomId, title];
       const next = JSON.stringify([roomId, title]);
-      if (next === scope && probing) return probing;
+      if (next === scope && probing && !ask) return probing;
       const needWhere =
-          next !== scope || clock.now() - cachedWhere >= RUNNER_TTL,
+          ask || next !== scope || clock.now() - cachedWhere >= RUNNER_TTL,
         needPing = includePing && clock.now() - cachedPing >= RUNNER_TTL;
       if (!needWhere && !needPing) return probing ?? Promise.resolve();
       scope = next;
@@ -134,36 +144,49 @@ export function createLocalRunner(
       probeLease.cancel();
       state.update((value) => ({ ...value, probing: true }));
       const job = probeLease
-        .run(async (signal) => {
-          const permission = await (
-            options.permission ?? localNetworkPermission
-          )();
-          if (
-            permission !== "granted" ||
-            !active ||
-            own !== ticket ||
-            signal.aborted
-          )
-            return [null, null] as const;
-          return Promise.all([
-            needWhere
-              ? json(
-                  `/where?room=${encodeURIComponent(roomId)}&title=${encodeURIComponent(title)}`,
-                  Where,
-                  signal,
-                )
-              : Promise.resolve(get(state).where),
-            needPing ? json("/ping", Ping, signal) : Promise.resolve(null),
-          ]);
-        }, 10_000)
+        .run(
+          async (signal) => {
+            const permission = await (
+              options.permission ?? localNetworkPermission
+            )();
+            if (
+              (ask || reached
+                ? permission === "denied"
+                : permission !== "granted") ||
+              !active ||
+              own !== ticket ||
+              signal.aborted
+            )
+              return [null, null, []] as const;
+            const [where, ping] = await Promise.all([
+              needWhere
+                ? json(
+                    `/where?room=${encodeURIComponent(roomId)}&title=${encodeURIComponent(title)}`,
+                    Where,
+                    signal,
+                  )
+                : Promise.resolve(get(state).where),
+              needPing ? json("/ping", Ping, signal) : Promise.resolve(null),
+            ]);
+            return [
+              where,
+              ping,
+              await machineIds(where?.machine, options.account),
+            ] as const;
+            // With `ask`, the browser's prompt holds the request until the person answers it.
+          },
+          ask ? 60_000 : 10_000,
+        )
         .then(
-          ([where, ping]) => {
+          ([where, ping, machines]) => {
             if (!active || own !== ticket) return;
+            if (ask && where) reached = true;
             if (needWhere) cachedWhere = clock.now();
             if (needPing) cachedPing = clock.now();
             state.update((value) => ({
               ...value,
               where,
+              machines,
               ...(needPing
                 ? { rooms: ping?.rooms ?? [], available: !!ping }
                 : {}),
@@ -177,7 +200,7 @@ export function createLocalRunner(
               state.update((value) => ({
                 ...value,
                 probing: false,
-                ...(needWhere ? { where: null } : {}),
+                ...(needWhere ? { where: null, machines: [] } : {}),
                 ...(needPing ? { available: false, rooms: [] } : {}),
               }));
             }
@@ -189,18 +212,17 @@ export function createLocalRunner(
       probing = job;
       return job;
     },
-    /** Save the folder of this room's agent on the runner (POST /folder), then read /where again. Only after an
-     * existing local network permission grant, like the hints; it never prompts. `restart`: reopen a running agent of
-     * the room there. */
+    /** Save the folder of this room's agent on the runner (POST /folder), then read /where again. Only after a local
+     * network permission grant, or after an `ask` read reached the runner, like the hints. `restart`: reopen a running
+     * agent of the room there. */
     async saveFolder(
       roomId: string,
       path: string,
       restart = false,
     ): Promise<FolderSave> {
       if (!active) return { ok: false, error: "failed" };
-      if (
-        (await (options.permission ?? localNetworkPermission)()) !== "granted"
-      )
+      const permission = await (options.permission ?? localNetworkPermission)();
+      if (permission === "denied" || (permission !== "granted" && !reached))
         return { ok: false, error: "failed" };
       let result: FolderSave;
       try {
@@ -293,6 +315,7 @@ export function createLocalRunner(
       focusLease.cancel();
       probing = null;
       scope = "";
+      reached = false;
       cachedWhere = cachedPing = -Infinity;
       state.set(blank());
     },
@@ -300,6 +323,40 @@ export function createLocalRunner(
   return self;
 }
 export type LocalRunner = ReturnType<typeof createLocalRunner>;
+/** The id the server gives a machine id that another person registered first (src/ownSession.ts with "m_", used by
+ *  ownMachine in src/agent.ts): sha256 of "<id>|<email>", 32 hex. */
+export async function personMachineId(machine: string, email: string) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`${machine}|${email}`),
+  );
+  return `m_${[...new Uint8Array(digest)]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 32)}`;
+}
+async function machineIds(
+  machine: string | null | undefined,
+  account: string | undefined,
+): Promise<string[]> {
+  if (!machine) return [];
+  if (!account) return [machine];
+  try {
+    return [machine, await personMachineId(machine, account)];
+  } catch {
+    return [machine];
+  }
+}
+/** The agent's machine is the computer whose runner answered /where: as its id, or as the per-person id the server
+ *  gives that id when another person's account registered this computer first. */
+export const onThisComputer = (
+  runner: Pick<RunnerState, "where" | "machines">,
+  machine: string | null | undefined,
+) =>
+  !!machine &&
+  !!runner.where?.machine &&
+  (machine === runner.where.machine ||
+    (runner.machines ?? []).includes(machine));
 export function runnerPath(where: RunnerWhere | null, folder = where?.folder) {
   if (!folder) return "";
   return where?.home && folder.startsWith(where.home + "/")

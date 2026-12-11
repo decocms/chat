@@ -3,7 +3,6 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Button from "../../lib/studio/Button.svelte";
-  import Input from "../../lib/studio/Input.svelte";
   import Switch from "../../lib/studio/Switch.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import { cn } from "../../lib/studio/utils";
@@ -17,8 +16,6 @@
   import { callableOf } from "./model";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import AgentLogo from "./AgentLogo.svelte";
-  import { runnerStateOf } from "./runner";
-  import { avatarProblem } from "../hooks/api";
   import { agentAvatarUrl } from "../../../shared/avatar";
   import { KIND_NAME, machineLabel } from "./wizard";
   import {
@@ -31,9 +28,8 @@
    * Your agents in this room (Gimenes #6283, #6288), one flat list in the "Seus agents" accordion: each agent like a
    * person, with its kind's logo, its name (its @ in this room), how it is (ouvindo, abrindo…, desligado), its kind
    * and machine, and its switch for this room. Every agent of yours here (owner, Dec 2026): the ones your machines'
-   * runners open and the ones a session opened by hand, each with rename and remove; then your cloud sandboxes. The
-   * pencil of an agent on this computer opens the agent dialog (`onedit`: name and repo folder); the others rename in
-   * place.
+   * runners open and the ones a session opened by hand, each with edit and remove; then your cloud sandboxes. Every
+   * pencil opens the agent dialog (`onedit`: picture and name, and the repo folder for an agent on this computer).
    * `fresh` is the agent just added: it grows into the list, and after a minute without listening it says why.
    */
   let {
@@ -58,8 +54,8 @@
     /** Copy the command that starts this computer's runner (`deco-chat watch`). */
     oncopyfix?: () => void;
     fixLabel?: string;
-    /** The pencil of your agent on this computer: open the agent dialog (AgentAddWizard `edit`) for this agent id. */
-    onedit?: (id: string) => void;
+    /** The pencil of your agent: open the agent dialog (AgentAddWizard `edit`) for this agent id. */
+    onedit: (id: string) => void;
   } = $props();
   /** The room's clock (it ticks every 10 s): the opening stages' time limits read it. */
   const view = untrack(() => owner.state);
@@ -101,20 +97,6 @@
         .map((p) => ({ ...p, taken: true })),
     ];
   });
-  /** Your agents that this computer's runner opens (GET /where says its machine): their pencil opens the dialog with
-   *  the room's repo folder on this computer. */
-  const runner = untrack(() => runnerStateOf(owner));
-  const local = (p: {
-    managed: boolean;
-    taken: boolean;
-    machine: string | null;
-  }) =>
-    !!onedit &&
-    !!$runner.where?.folder &&
-    !!$runner.where.machine &&
-    p.managed &&
-    !p.taken &&
-    p.machine === $runner.where.machine;
   /** Your cloud sandboxes in this room, with their machine's switch and state. */
   const sandboxes = $derived(
     rows.flatMap((row) => {
@@ -233,54 +215,12 @@
           name(p.machine_name),
         ].join(" · ");
 
-  let renaming = $state(""),
-    newName = $state(""),
-    busy = $state(false),
+  let busy = $state(false),
     error = $state(""),
     active = true;
-  const errorText = (status: number) =>
-    status === 409
-      ? text("agentNameTaken")
-      : status === 400
-        ? text("agentNameBad")
-        : text("agentFailed");
-  async function rename(p: Pick<RoomAgentRow, "id" | "name">) {
-    if (busy) return;
-    if (!newName.trim() || newName.trim() === p.name) {
-      renaming = "";
-      return;
-    }
-    busy = true;
-    error = "";
-    const status = await owner.renameAgent(p.id, newName.trim());
-    if (!active) return;
-    busy = false;
-    if (status === null) renaming = "";
-    else error = errorText(status);
-  }
   /** The picture of an agent: its tile shows it, else its kind's mark. */
   const picture = (p: Pick<RoomAgentRow, "id" | "avatar">) =>
     p.avatar ? agentAvatarUrl(owner.roomId, p.id, p.avatar) : undefined;
-  let picker = $state<HTMLInputElement>();
-  async function chosen(p: Pick<RoomAgentRow, "id">, event: Event) {
-    const input = event.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file || busy) return;
-    if (avatarProblem(file)) {
-      error = text("agentPictureBad");
-      return;
-    }
-    await setPicture(p, file);
-  }
-  async function setPicture(p: Pick<RoomAgentRow, "id">, file: Blob | null) {
-    busy = true;
-    error = "";
-    const status = await owner.setAvatar(p.id, file);
-    if (!active) return;
-    busy = false;
-    if (status !== null) error = errorText(status);
-  }
   async function remove(p: Pick<RoomAgentRow, "id">) {
     if (busy) return;
     busy = true;
@@ -289,7 +229,7 @@
     const status = await owner.removeAgent(p.id);
     if (!active) return;
     busy = false;
-    if (status !== null) error = errorText(status);
+    if (status !== null) error = text("agentFailed");
   }
   const deliver = (
     target: { agent: string } | { machine: string },
@@ -422,160 +362,107 @@
       )}
     >
       <div class="min-h-0">
-        {#if renaming === p.id}
-          <form
-            data-agent-rename={p.id}
-            class="flex min-h-11 items-center gap-2.5 py-1 pr-1 pl-2.5"
-            onsubmit={(event) => {
-              event.preventDefault();
-              void rename(p);
-            }}
-          >
-            <input
-              bind:this={picker}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              class="hidden"
-              data-agent-picture-input={p.id}
-              onchange={(event) => void chosen(p, event)}
-            />
-            <button
-              type="button"
-              class="cursor-pointer rounded-lg border-0 bg-transparent p-0"
-              aria-label={text("agentPicture")}
-              title={text("agentPicture")}
-              data-agent-picture={p.id}
-              onclick={() => picker?.click()}
-              ><AgentLogo kind={p.kind} url={picture(p)} size="md" /></button
-            >{#if p.avatar}<IconButton
-                variant="ghost"
-                size="icon-sm"
-                label={text("agentPictureRemove")}
-                data-agent-picture-remove={p.id}
-                disabled={busy}
-                onclick={() => void setPicture(p, null)}
-                ><Icon icon="trash-01" /></IconButton
-              >{/if}
-            <Input
-              bind:value={newName}
-              aria-label={text("agentName")}
-              autocomplete="off"
-              spellcheck={false}
-              class="h-8 min-w-0 flex-1"
-            />
-            <Button type="submit" size="xs" disabled={busy}
-              >{text("agentRenameSave")}</Button
+        <div
+          data-agent={p.id}
+          data-agent-on={s.on}
+          data-agent-row-status={isFresh &&
+          late &&
+          !p.listening &&
+          (p.on || !!p.off_reason)
+            ? "failed"
+            : undefined}
+          class={cn(
+            "group flex min-w-0 items-center gap-1 rounded-lg pr-1 pl-1.5 hover:bg-sidebar-accent",
+            isFresh && "animate-row-flash motion-reduce:animate-none",
+          )}
+        >
+          <div class={cn(ROW, !s.on && "text-muted-foreground")}>
+            {@render tile(p.kind, s.tone, !s.on, picture(p))}<span
+              class="grid min-w-0 flex-1"
+              ><span class="truncate text-sm font-medium">@{p.name}</span
+              >{#if p.taken}<span class="truncate text-xs text-foreground"
+                  >{line(p)}</span
+                >{:else}{@render sub(
+                  s.label,
+                  s.tone,
+                  line(p),
+                  s.fix,
+                )}{/if}</span
             >
-          </form>
-        {:else}
-          <div
-            data-agent={p.id}
-            data-agent-on={s.on}
-            data-agent-row-status={isFresh &&
-            late &&
-            !p.listening &&
-            (p.on || !!p.off_reason)
-              ? "failed"
-              : undefined}
+          </div>
+          <!-- Edit and remove on hover or focus, no ⋮ (Gimenes #6487); always shown where there is no hover. -->
+          <span
             class={cn(
-              "group flex min-w-0 items-center gap-1 rounded-lg pr-1 pl-1.5 hover:bg-sidebar-accent",
-              isFresh && "animate-row-flash motion-reduce:animate-none",
+              "shrink-0 items-center",
+              s.down
+                ? "flex"
+                : "hidden group-hover:flex group-has-focus-visible:flex [@media(hover:none)]:flex",
             )}
           >
-            <div class={cn(ROW, !s.on && "text-muted-foreground")}>
-              {@render tile(p.kind, s.tone, !s.on, picture(p))}<span
-                class="grid min-w-0 flex-1"
-                ><span class="truncate text-sm font-medium">@{p.name}</span
-                >{#if p.taken}<span class="truncate text-xs text-foreground"
-                    >{line(p)}</span
-                  >{:else}{@render sub(
-                    s.label,
-                    s.tone,
-                    line(p),
-                    s.fix,
-                  )}{/if}</span
-              >
-            </div>
-            <!-- Rename and remove on hover or focus, no ⋮ (Gimenes #6487); always shown where there is no hover. -->
-            <span
-              class={cn(
-                "shrink-0 items-center",
-                s.down
-                  ? "flex"
-                  : "hidden group-hover:flex group-has-focus-visible:flex [@media(hover:none)]:flex",
-              )}
+            <IconButton
+              variant="ghost"
+              size="icon-sm"
+              label={`${text("agentEdit")} @${p.name}`}
+              data-agent-edit={p.id}
+              onclick={() => {
+                error = "";
+                onedit(p.id);
+              }}><Icon icon="pencil-01" /></IconButton
+            ><IconButton
+              variant="ghost"
+              size="icon-sm"
+              label={`${text("agentRemove")} @${p.name}`}
+              data-agent-remove={p.id}
+              disabled={busy}
+              class="hover:text-destructive"
+              onclick={() => void remove(p)}
+              ><Icon icon="trash-01" /></IconButton
             >
-              <IconButton
-                variant="ghost"
-                size="icon-sm"
-                label={`${text(local(p) ? "agentEdit" : "agentRename")} @${p.name}`}
-                data-agent-rename-button={p.id}
-                data-agent-edit={local(p) ? p.id : undefined}
-                onclick={() => {
-                  error = "";
-                  if (local(p)) {
-                    onedit?.(p.id);
-                    return;
-                  }
-                  newName = p.name;
-                  renaming = p.id;
-                }}><Icon icon="pencil-01" /></IconButton
-              ><IconButton
-                variant="ghost"
-                size="icon-sm"
-                label={`${text("agentRemove")} @${p.name}`}
-                data-agent-remove={p.id}
-                disabled={busy}
-                class="hover:text-destructive"
-                onclick={() => void remove(p)}
-                ><Icon icon="trash-01" /></IconButton
-              >
-            </span>
-            {#if !s.down}<Switch
-                checked={s.on}
-                onCheckedChange={(on) => deliver({ agent: p.id }, on)}
-                aria-label={text("agentSwitch", { name: `@${p.name}` })}
-              />{/if}
-          </div>
-          {#if isFresh && late && (p.on || !!p.off_reason) && !p.listening}<div
-              data-agent-row-error={p.id}
-              role="alert"
-              class="mx-1.5 mb-1 flex min-w-0 items-center gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-2.5 text-xs text-foreground"
+          </span>
+          {#if !s.down}<Switch
+              checked={s.on}
+              onCheckedChange={(on) => deliver({ agent: p.id }, on)}
+              aria-label={text("agentSwitch", { name: `@${p.name}` })}
+            />{/if}
+        </div>
+        {#if isFresh && late && (p.on || !!p.off_reason) && !p.listening}<div
+            data-agent-row-error={p.id}
+            role="alert"
+            class="mx-1.5 mb-1 flex min-w-0 items-center gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-2.5 text-xs text-foreground"
+          >
+            <Icon
+              icon="alert-circle"
+              class="size-3.5 shrink-0 text-destructive"
+            /><span data-agent-fix class="min-w-0 flex-1 break-words"
+              >{s.fix ??
+                text(p.online ? "rowFailedOnline" : "rowFailedOffline", {
+                  machine: name(p.machine_name),
+                })}</span
+            ><Button
+              variant="ghost"
+              size="xs"
+              data-agent-row-retry={p.id}
+              onclick={() => onretry?.(p.id)}>{text("rowRetry")}</Button
             >
-              <Icon
-                icon="alert-circle"
-                class="size-3.5 shrink-0 text-destructive"
-              /><span data-agent-fix class="min-w-0 flex-1 break-words"
-                >{s.fix ??
-                  text(p.online ? "rowFailedOnline" : "rowFailedOffline", {
-                    machine: name(p.machine_name),
-                  })}</span
-              ><Button
-                variant="ghost"
-                size="xs"
-                data-agent-row-retry={p.id}
-                onclick={() => onretry?.(p.id)}>{text("rowRetry")}</Button
-              >
-            </div>{:else if s.fix}<p
-              data-agent-fix
-              class="mx-1.5 mt-0 mb-1 flex min-w-0 items-start gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-2.5 text-xs text-foreground"
-            >
-              <Icon
-                icon="corner-down-right"
-                class="mt-px size-3.5 shrink-0 text-muted-foreground"
-              /><span class="min-w-0 flex-1 break-words">{s.fix}</span>
-            </p>{/if}
-          {#if p.managed && (p.on || p.off_reason === "offline") && !p.online && !p.listening}<button
-              type="button"
-              data-agent-cli-down={p.id}
-              title={text("offlineFix")}
-              class="mx-1.5 mb-1 flex h-8 cursor-pointer items-center justify-between gap-2 rounded-lg border-0 bg-muted px-2.5 font-mono text-xs text-foreground hover:bg-accent"
-              onclick={() => oncopyfix?.()}
-              >deco-chat watch<span class="font-sans text-muted-foreground"
-                >{fixLabel ?? text("copyCmd")}</span
-              ></button
-            >{/if}
-        {/if}
+          </div>{:else if s.fix}<p
+            data-agent-fix
+            class="mx-1.5 mt-0 mb-1 flex min-w-0 items-start gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-2.5 text-xs text-foreground"
+          >
+            <Icon
+              icon="corner-down-right"
+              class="mt-px size-3.5 shrink-0 text-muted-foreground"
+            /><span class="min-w-0 flex-1 break-words">{s.fix}</span>
+          </p>{/if}
+        {#if p.managed && (p.on || p.off_reason === "offline") && !p.online && !p.listening}<button
+            type="button"
+            data-agent-cli-down={p.id}
+            title={text("offlineFix")}
+            class="mx-1.5 mb-1 flex h-8 cursor-pointer items-center justify-between gap-2 rounded-lg border-0 bg-muted px-2.5 font-mono text-xs text-foreground hover:bg-accent"
+            onclick={() => oncopyfix?.()}
+            >deco-chat watch<span class="font-sans text-muted-foreground"
+              >{fixLabel ?? text("copyCmd")}</span
+            ></button
+          >{/if}
       </div>
     </div>
   {/each}

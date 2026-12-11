@@ -4,8 +4,11 @@ import {
   createLocalRunner,
   folderPrefill,
   localNetworkPermission,
+  onThisComputer,
+  personMachineId,
   LOCAL_RUNNER_ORIGIN,
 } from "../web/features/agents/runner";
+import { ownSession } from "../src/ownSession";
 const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 };
@@ -91,6 +94,70 @@ test("folder/ping hints contact only the fixed credentialless loopback after an 
     );
     runner.dispose();
   }
+});
+test("ask (the agent dialog opened): /where is read while the permission is prompt or unknown, never when denied; after it reached the runner, the background reads go on", async () => {
+  const machine = "m_" + "a".repeat(32);
+  for (const permission of [
+    "denied",
+    "prompt",
+    "granted",
+    null,
+  ] satisfies (PermissionState | null)[]) {
+    const calls: string[] = [];
+    const runner = createLocalRunner({
+      account: "me@example.test",
+      permission: async () => permission,
+      fetcher: async (url) => {
+        calls.push(new URL(String(url)).pathname);
+        return Response.json({
+          folder: "/home/project",
+          home: "/home",
+          machine,
+        });
+      },
+    });
+    // On page load (no ask): only an existing grant.
+    await runner.probe("room1234", "Room", false);
+    expect(calls.length).toBe(permission === "granted" ? 1 : 0);
+    calls.length = 0;
+    await runner.probe("room1234", "Room", false, true);
+    expect(calls).toEqual(permission === "denied" ? [] : ["/where"]);
+    const state = get(runner.state);
+    expect(state.where?.machine ?? null).toBe(
+      permission === "denied" ? null : machine,
+    );
+    if (permission !== "denied") {
+      expect(state.machines).toEqual([
+        machine,
+        await personMachineId(machine, "me@example.test"),
+      ]);
+      // A later background read (another room, so not cached) goes on: the browser let the first one through.
+      calls.length = 0;
+      await runner.probe("room5678", "Other", false);
+      expect(calls).toEqual(["/where"]);
+      // Saving a folder too (then /where again).
+      calls.length = 0;
+      expect((await runner.saveFolder("room5678", "~/x")).ok).toBe(true);
+      expect(calls).toEqual(["/folder", "/where"]);
+    }
+    runner.dispose();
+  }
+});
+test("the app's per-person machine id is the server's (src/ownSession.ts), and either id puts an agent on this computer", async () => {
+  const machine = "m_" + "0123456789abcdef".repeat(2);
+  const shared = await personMachineId(machine, "ana@example.test");
+  expect(shared).toBe(await ownSession(machine, "ana@example.test", "m_"));
+  const runner = {
+    where: { folder: "/home/x", machine },
+    machines: [machine, shared],
+  };
+  expect(onThisComputer(runner, machine)).toBe(true);
+  expect(onThisComputer(runner, shared)).toBe(true);
+  expect(onThisComputer(runner, "m_" + "b".repeat(32))).toBe(false);
+  expect(onThisComputer(runner, null)).toBe(false);
+  expect(onThisComputer({ where: null, machines: [shared] }, shared)).toBe(
+    false,
+  );
 });
 test("cancel/dispose before permission resolves cannot initiate a late hint request", async () => {
   for (const action of ["cancel", "dispose"] as const) {

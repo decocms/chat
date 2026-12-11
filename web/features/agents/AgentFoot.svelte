@@ -36,7 +36,8 @@
    * "Seus agents" at the foot of the room's sidebar, in one row: are they answering here. The row opens in place (an
    * accordion, no popover): your agents in this room, each with its switch, and "Adicionar agent", which opens the
    * wizard (AgentAddWizard). With none yet, the row says so and has one button, "Conectar" (no accordion). The pencil of
-   * your agent on this computer opens the same dialog to edit it (its name and the room's repo folder).
+   * each agent of yours opens the same dialog to edit it (its picture and name, and the room's repo folder when it
+   * runs on this computer).
    */
   let {
     owner,
