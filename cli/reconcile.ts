@@ -74,7 +74,14 @@ export function reconcile(
 ): Action[] {
   const want = new Map<string, DesiredAgent>();
   for (const d of desired) if (d.machine === machine && !want.has(d.agent_id)) want.set(d.agent_id, d);
-  const mine = terminals.filter(ownTerminal);
+  const desiredByName = new Map([...want.values()].map((d) => [terminalName(d.agent_id, d.epoch), d]));
+  const mine = terminals.filter(ownTerminal).map((t) => {
+    if (t.agent_id || !t.name) return t;
+    // A failed label read can leave a live terminal with only its generated name.
+    const d = desiredByName.get(t.name);
+    if (!d || (t.epoch != null && t.epoch !== d.epoch) || (t.room && t.room !== d.room_id)) return t;
+    return { ...t, agent_id: d.agent_id, epoch: d.epoch, room: d.room_id };
+  });
   const killing = new Map<string, KillAgent>();
   for (const k of kill) if (!want.has(k.agent_id)) killing.set(k.agent_id, k);
   const kills: Action[] = [],
