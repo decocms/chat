@@ -71,6 +71,12 @@ import { cleanThreadTitle, cutTitle, threadTitlePrompt } from "./threadTitle";
 import { messageThreadTitle } from "../shared/messageThreadTitle";
 import { THREAD_OWNER_TRIGGERS_SQL, originOwnerSql } from "./threadOwner";
 import {
+  THREAD_KILLED,
+  threadKilledRefusal,
+  threadKillers,
+  wireKillers,
+} from "../shared/threadKill";
+import {
   CHANGED_SINCE_REV_SQL,
   CHANGES_V2_DROP,
   CURRENT_REV_SQL,
@@ -632,6 +638,10 @@ export class Book extends DurableObject<Env> {
       ["messages", "sent_via TEXT"],
       // A quiet line (addMessage extra.quiet): never the room list's last line (relast). Not `quiet`: the wire's boolean.
       ["messages", "quiet_line INTEGER"],
+      // "Matar thread" (shared/threadKill.ts): when and by whom a thread was killed (NULL = alive), and who made it.
+      ["epics", "killed INTEGER"],
+      ["epics", "killed_by TEXT"],
+      ["epics", "created_by TEXT"],
     ]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
@@ -850,6 +860,7 @@ export class Book extends DurableObject<Env> {
         .toArray()
         .map((r) => [r.thread, r.ts]),
     );
+    // A killed thread (shared/threadKill.ts) is in no list: every reader of epics() skips it.
     return this.sql
       .exec<{
         id: string;
@@ -861,43 +872,67 @@ export class Book extends DurableObject<Env> {
         ts: number | null;
         pinned: number | null;
         status: string | null;
+        owner_set: number | null;
+        created_by: string | null;
+        origin_author: string | null;
       }>(
-        `SELECT id, title, done, from_msg, prod, owner, ts, pinned, status FROM epics ORDER BY pos IS NULL, pos, ts`,
+        `SELECT e.id, e.title, e.done, e.from_msg, e.prod, e.owner, e.ts, e.pinned, e.status, e.owner_set, e.created_by, m.author AS origin_author
+         FROM epics e LEFT JOIN messages m ON m.id = e.from_msg WHERE e.killed IS NULL ORDER BY e.pos IS NULL, e.pos, e.ts`,
       )
       .toArray()
-      .map(({ ts, pinned, status: chosen, ...e }) => {
-        // The thread's one status (Gimenes #4247): done is the Done tab; otherwise todo, doing or review.
-        const status: EpicStatus =
-          e.done === 1
-            ? "done"
-            : chosen === "doing" || chosen === "review"
-              ? chosen
-              : "todo";
-        const f = flags[e.id] ?? {};
-        // Deploy stage after "Claude fez": { stage: "deployed" | "verified", at, note } set by agents (update_thread prod).
-        return {
-          ...e,
-          status,
-          parent: parent.get(e.id) ?? null,
-          files: files.get(e.id) ?? [],
-          prod: storedProd(e.prod, (kind) =>
-            console.warn("book stored projection", kind),
-          ),
-          done: e.done === 1,
-          kept: e.done === -1,
-          ...(this.get(`answer:${e.id}`) === "1" ? { answer: true } : {}),
-          last: Math.max(last.get(e.id) ?? 0, ts ?? 0),
-          ...(ts ? { created: ts } : {}),
-          ...(pinned ? { pinned: true } : {}),
-          flags: f[e.id],
-          tasks: tasks
-            .filter((t) => t.epic_id === e.id)
-            .map(({ epic_id: _e, ...t }) => ({
-              ...t,
-              flags: t.status === "done" ? undefined : f[t.id],
-            })),
-        };
-      });
+      .map(
+        ({
+          ts,
+          pinned,
+          status: chosen,
+          owner_set,
+          created_by,
+          origin_author,
+          ...e
+        }) => {
+          const killers = wireKillers(
+            e.owner,
+            threadKillers({
+              owner: e.owner,
+              owner_set,
+              created_by,
+              origin_author,
+            }),
+          );
+          // The thread's one status (Gimenes #4247): done is the Done tab; otherwise todo, doing or review.
+          const status: EpicStatus =
+            e.done === 1
+              ? "done"
+              : chosen === "doing" || chosen === "review"
+                ? chosen
+                : "todo";
+          const f = flags[e.id] ?? {};
+          // Deploy stage after "Claude fez": { stage: "deployed" | "verified", at, note } set by agents (update_thread prod).
+          return {
+            ...e,
+            status,
+            parent: parent.get(e.id) ?? null,
+            files: files.get(e.id) ?? [],
+            prod: storedProd(e.prod, (kind) =>
+              console.warn("book stored projection", kind),
+            ),
+            done: e.done === 1,
+            kept: e.done === -1,
+            ...(this.get(`answer:${e.id}`) === "1" ? { answer: true } : {}),
+            last: Math.max(last.get(e.id) ?? 0, ts ?? 0),
+            ...(ts ? { created: ts } : {}),
+            ...(pinned ? { pinned: true } : {}),
+            ...(killers ? { can_kill: killers } : {}),
+            flags: f[e.id],
+            tasks: tasks
+              .filter((t) => t.epic_id === e.id)
+              .map(({ epic_id: _e, ...t }) => ({
+                ...t,
+                flags: t.status === "done" ? undefined : f[t.id],
+              })),
+          };
+        },
+      );
   }
   // Every epic/task change: tell the sockets, and keep the epic titles in D1 so the home router can pick a
   // room + epic with one query instead of calling every room's DO.
@@ -1317,7 +1352,7 @@ export class Book extends DurableObject<Env> {
           // raw-text: the hook's opener prefix: a link never starts an ask; the rows are the stored wire
           `SELECT * FROM (SELECT m.*, ROW_NUMBER() OVER (PARTITION BY m.thread ORDER BY m.id DESC) AS rn,
            (SELECT 1 FROM messages q WHERE q.id = m.reply_to AND q.kind = 'agent' AND q.choices IS NOT NULL AND (q.text LIKE '⏸%' OR q.text LIKE '❓%')) AS answers_ask FROM messages m
-           WHERE (m.thread = ? OR m.thread = 'main' OR m.thread = '${CALL_THREAD}' OR m.thread IN (SELECT id FROM epics WHERE COALESCE(done, 0) <= 0)) AND ${VISIBLE_SQL("m")})
+           WHERE (m.thread = ? OR m.thread = 'main' OR m.thread = '${CALL_THREAD}' OR m.thread IN (SELECT id FROM epics WHERE COALESCE(done, 0) <= 0 AND killed IS NULL)) AND ${VISIBLE_SQL("m")})
          WHERE rn <= (CASE WHEN thread = ? THEN 60 ELSE 5 END)
          ORDER BY id`,
           open,
@@ -1331,7 +1366,7 @@ export class Book extends DurableObject<Env> {
       this.sql
         .exec(
           // raw-text: the hook's opener prefix: a link never starts an ask
-          `SELECT * FROM messages WHERE ${VISIBLE_SQL()} AND (id IN (SELECT from_msg FROM epics WHERE from_msg IS NOT NULL AND (COALESCE(done, 0) <= 0 OR id = ?))
+          `SELECT * FROM messages WHERE ${VISIBLE_SQL()} AND (id IN (SELECT from_msg FROM epics WHERE from_msg IS NOT NULL AND killed IS NULL AND (COALESCE(done, 0) <= 0 OR id = ?))
            OR (author = ? AND kind IS NULL AND ts > ? AND NOT EXISTS (SELECT 1 FROM acks a WHERE a.msg_id = messages.id AND a.email = ? AND a.status IN ('done', 'idle', 'dismissed'))
                -- your answer to your Claude's ⏸/❓ (Aprovar/Negar) is not a request: the hook already took it. The app
                -- only skipped it when the question was loaded too, so "Aprovar" rows filled the Fila (Gui, 14/11).
@@ -1397,12 +1432,12 @@ export class Book extends DurableObject<Env> {
         // isso" made into a thread is a mention of Ana in that thread (Gimenes #9477).
         // raw-text: only a message's mention links and @tags are read (mentionedIn), never shown
         `SELECT thread, author, kind, reactions, refs, CASE WHEN refs IS NULL THEN text END AS text FROM messages
-         WHERE thread IN (SELECT id FROM epics WHERE COALESCE(done, 0) <= 0) AND deleted IS NULL AND ${VISIBLE_SQL()}
+         WHERE thread IN (SELECT id FROM epics WHERE COALESCE(done, 0) <= 0 AND killed IS NULL) AND deleted IS NULL AND ${VISIBLE_SQL()}
            AND (author = ? OR instr(reactions, ?) > 0 OR instr(refs, ?) > 0 OR (refs IS NULL AND instr(text, '@') > 0))
          UNION ALL
          SELECT e.id AS thread, m.author, m.kind, m.reactions, m.refs, CASE WHEN m.refs IS NULL THEN m.text END AS text
          FROM epics e JOIN messages m ON m.id = e.from_msg
-         WHERE COALESCE(e.done, 0) <= 0 AND m.thread != e.id AND m.deleted IS NULL AND ${VISIBLE_SQL("m")} -- raw-text: as above
+         WHERE COALESCE(e.done, 0) <= 0 AND e.killed IS NULL AND m.thread != e.id AND m.deleted IS NULL AND ${VISIBLE_SQL("m")} -- raw-text: as above
            AND (m.author = ? OR instr(m.reactions, ?) > 0 OR instr(m.refs, ?) > 0 OR (m.refs IS NULL AND instr(m.text, '@') > 0))`,
         email,
         email,
@@ -4501,12 +4536,13 @@ export class Book extends DurableObject<Env> {
     );
     const owner = origin.unowned ? null : this.threadOwner(from, by.author);
     this.sql.exec(
-      `INSERT INTO epics (id, title, ts, from_msg, owner) VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO epics (id, title, ts, from_msg, owner, created_by) VALUES (?, ?, ?, ?, ?, ?)`,
       id,
       title.slice(0, 200),
       ts,
       from,
       owner,
+      by.author.includes("@") ? by.author.toLowerCase() : null,
     );
     // An epic's doc never starts empty: title and goal. No empty sections: its agent writes the state as it moves.
     this.set(`doc:${id}`, epicDocSeed(title, why));
@@ -4525,6 +4561,18 @@ export class Book extends DurableObject<Env> {
     });
     this.epicsChanged();
     return id;
+  }
+  /** The thread a task is in ("main" for the room's own tasks), or null. */
+  taskEpic(taskId: string | undefined): string | null {
+    if (!taskId) return null;
+    return (
+      this.sql
+        .exec<{ epic_id: string }>(
+          `SELECT epic_id FROM tasks WHERE id = ?`,
+          taskId,
+        )
+        .toArray()[0]?.epic_id ?? null
+    );
   }
   addTask(epicId: string, title: string) {
     if (
@@ -4641,6 +4689,119 @@ export class Book extends DurableObject<Env> {
           ),
       );
     this.epicsChanged();
+  }
+  /** Who can kill or bring back thread `id` (shared/threadKill.ts threadKillers), killed or not; null: no such thread. */
+  threadKillersOf(id: string): string[] | null {
+    const row = this.sql
+      .exec<{
+        owner: string | null;
+        owner_set: number | null;
+        created_by: string | null;
+        origin_author: string | null;
+      }>(
+        `SELECT e.owner, e.owner_set, e.created_by, m.author AS origin_author FROM epics e LEFT JOIN messages m ON m.id = e.from_msg WHERE e.id = ?`,
+        id,
+      )
+      .toArray()[0];
+    return row ? threadKillers(row) : null;
+  }
+  /** The ids of the killed threads (shared/threadKill.ts). */
+  killedIds(): Set<string> {
+    return new Set(
+      this.sql
+        .exec<{ id: string }>(`SELECT id FROM epics WHERE killed IS NOT NULL`)
+        .toArray()
+        .map((r) => r.id),
+    );
+  }
+  /** A killed thread (shared/threadKill.ts): its title and who killed it; null when `id` is alive or not a thread. */
+  killedThread(id: string): { title: string; by: string } | null {
+    const row = this.sql
+      .exec<{ title: string; killed_by: string | null }>(
+        `SELECT title, killed_by FROM epics WHERE id = ? AND killed IS NOT NULL`,
+        id,
+      )
+      .toArray()[0];
+    return row ? { title: row.title, by: row.killed_by ?? "" } : null;
+  }
+  /** The refusal of an agent's write into thread `id` when it is killed, else null. `email`: the agent's human. */
+  killedRefusal(id: string | null | undefined, email: string) {
+    const killed = id ? this.killedThread(id) : null;
+    return killed
+      ? threadKilledRefusal(
+          id!,
+          killed.title,
+          killed.by.toLowerCase() === email.toLowerCase(),
+          killed.by,
+        )
+      : null;
+  }
+  /** The killed thread of a message: the thread it is in, or the thread it started (its origin). */
+  killedOfMessage(msgId: number): string | null {
+    return (
+      this.sql
+        .exec<{ id: string }>(
+          `SELECT e.id FROM epics e WHERE e.killed IS NOT NULL AND (e.id = (SELECT thread FROM messages WHERE id = ?) OR e.from_msg = ?) LIMIT 1`,
+          msgId,
+          msgId,
+        )
+        .toArray()[0]?.id ?? null
+    );
+  }
+  /** "Matar thread" (Viktor, 2026-12-10). The thread leaves every list (epics() skips it), its tasks leave the board
+   *  and the waits in it go; its messages stay, so restoreThread brings it back. Only threadKillers may do it. */
+  killThread(id: string, email: string, via = "app") {
+    const killers = this.threadKillersOf(id);
+    if (!killers || id === "main" || this.killedThread(id))
+      return new Refused("unknown epic");
+    if (!killers.includes(email.toLowerCase()))
+      return new Refused(
+        "only the person who started this thread (or whose message or agent did) can kill it",
+      );
+    this.sql.exec(
+      `UPDATE epics SET killed = ?, killed_by = ? WHERE id = ?`,
+      Date.now(),
+      email.toLowerCase(),
+      id,
+    );
+    const bookId = this.get("book_id");
+    if (bookId)
+      this.ctx.waitUntil(
+        this.env.DB.prepare(
+          `DELETE FROM waits WHERE book_id = ? AND thread = ?`,
+        )
+          .bind(bookId, id)
+          .run()
+          .then(() => this.pokeMembers())
+          .catch((e) => console.error("killed thread waits", String(e))),
+      );
+    this.epicsChanged();
+    this.ctx.waitUntil(
+      track(this.env, "thread_killed", {
+        user: email,
+        dims: { book: bookId ?? "", via },
+      }),
+    );
+  }
+  /** Undo of killThread ("Desfazer"): the same people bring the thread back as it was. */
+  restoreThread(id: string, email: string) {
+    const killers = this.threadKillersOf(id);
+    if (!killers || !this.killedThread(id)) return new Refused("unknown epic");
+    if (!killers.includes(email.toLowerCase()))
+      return new Refused(
+        "only the person who started this thread (or whose message or agent did) can bring it back",
+      );
+    this.sql.exec(
+      `UPDATE epics SET killed = NULL, killed_by = NULL WHERE id = ?`,
+      id,
+    );
+    this.epicsChanged();
+    this.ctx.waitUntil(
+      track(this.env, "thread_restored", {
+        user: email,
+        dims: { book: this.get("book_id") ?? "" },
+      }),
+    );
   }
   setTask(id: string, done?: boolean) {
     if (done === undefined)
@@ -7448,6 +7609,7 @@ export class Book extends DurableObject<Env> {
             )
             .toArray()
         : [];
+    const dead = this.killedIds();
     const rows = this.messageRows(
       (since
         ? [
@@ -7468,7 +7630,11 @@ export class Book extends DurableObject<Env> {
             )
             .toArray()
             .reverse()
-      ).filter((m) => m.text || m.poll || m.files || m.deleted), // raw-text: only whether it has text; the rows are flattened just below
+      ).filter(
+        (m) =>
+          (m.text || m.poll || m.files || m.deleted) && // raw-text: only whether it has text; the rows are flattened just below
+          !dead.has(String(m.thread)), // a killed thread's lines are no work (shared/threadKill.ts)
+      ),
     ).map((m) => {
       const refs = m.refs ?? linkedRefs(m.id, m.text, m.author); // raw-text: links resolved by id before the flat read
       // Its refs point into the flat text it is handed as (PR 3), not the stored one.
@@ -8075,6 +8241,9 @@ export class Book extends DurableObject<Env> {
             .exec(`SELECT thread FROM messages WHERE id = ?`, replyTo)
             .toArray()[0]?.thread as string)) ||
         "main";
+    // A thread its human killed (shared/threadKill.ts): a clear refusal, never "unknown thread".
+    const killed = this.killedRefusal(thread, email);
+    if (killed) return { ...killed, id: undefined };
     if (!this.knownThread(thread))
       return {
         ok: false,
@@ -8466,6 +8635,19 @@ export class Book extends DurableObject<Env> {
           ok: false,
           error: `message ${msgId} in room ${bookId} is from ${new Date(m.ts).toISOString().slice(0, 10)} and nobody of yours is on it: wrong room? pass room_id`,
         };
+      // Work on a message of a killed thread is refused; idle or done (stopping) still goes.
+      if (status === "doing" || status === "blocked") {
+        const killed = this.killedRefusal(
+          this.sql
+            .exec<{ thread: string }>(
+              `SELECT thread FROM messages WHERE id = ?`,
+              msgId,
+            )
+            .toArray()[0]?.thread,
+          email,
+        );
+        if (killed) return killed;
+      }
     }
     // Default: the person's latest own message, in any thread; "blocked" goes on the request this agent is on.
     const id =
@@ -8657,7 +8839,8 @@ export class Book extends DurableObject<Env> {
       m.thread !== "main" ||
       m.kind ||
       m.author.toLowerCase() !== email.toLowerCase() ||
-      this.epicsFrom(msgId).length
+      // A request whose thread was killed gets no new one from an ack (shared/threadKill.ts).
+      this.epicsFrom(msgId, false, true).length
     )
       return;
     const line = flatText(m.text).replace(/\s+/g, " ").trim(),
@@ -9558,11 +9741,12 @@ export class Book extends DurableObject<Env> {
       ?.id;
   }
   /** The threads a request became, newest first: started from it, or from the line that links it (a reply to it: in
-   *  main from #343, or a sibling's line in the asking thread's parent, agentEpic). `open`: not done. */
-  epicsFrom(msgId: number, open = false) {
+   *  main from #343, or a sibling's line in the asking thread's parent, agentEpic). `open`: not done. A killed thread
+   *  (shared/threadKill.ts) counts only with `killed`. */
+  epicsFrom(msgId: number, open = false, killed = false) {
     return this.sql
       .exec<{ id: string }>(
-        `SELECT e.id FROM epics e LEFT JOIN messages o ON o.id = e.from_msg WHERE (e.from_msg = ? OR (o.reply_to = ? AND (o.thread = 'main' OR o.kind = 'agent')))${open ? " AND COALESCE(e.done, 0) <= 0" : ""} ORDER BY e.ts DESC`,
+        `SELECT e.id FROM epics e LEFT JOIN messages o ON o.id = e.from_msg WHERE (e.from_msg = ? OR (o.reply_to = ? AND (o.thread = 'main' OR o.kind = 'agent')))${open ? " AND COALESCE(e.done, 0) <= 0" : ""}${killed ? "" : " AND e.killed IS NULL"} ORDER BY e.ts DESC`,
         msgId,
         msgId,
       )
@@ -9624,6 +9808,9 @@ export class Book extends DurableObject<Env> {
           .exec(`SELECT id FROM messages WHERE id = ?`, fromMsg)
           .toArray()[0]?.id) ??
       (backlog || !agent ? undefined : this.takenRequest(agent));
+    // A request in a killed thread, or the one that started it: no thread continues or replaces it (shared/threadKill.ts).
+    const killedFrom = src ? this.killedOfMessage(Number(src)) : null;
+    if (killedFrom) return this.killedRefusal(killedFrom, email)!;
     // The server already turned this question into an answer epic (the answer_thread router action, Gui #2767): the agent takes that one.
     const made =
       src && !backlog
@@ -9895,6 +10082,25 @@ export class Book extends DurableObject<Env> {
       )
         this.pushAcks(`email = ? AND ts = ?`, email, now);
     };
+    // Every write into a killed thread is refused (shared/threadKill.ts): its tasks, its doc, its state, a move in or out.
+    const touched =
+      op === "update_task" || op === "delete_task"
+        ? [this.taskEpic(s("task_id"))]
+        : op === "move_message"
+          ? [
+              s("thread"),
+              this.sql
+                .exec<{ thread: string }>(
+                  `SELECT thread FROM messages WHERE id = ?`,
+                  Number(a.message_id),
+                )
+                .toArray()[0]?.thread,
+            ]
+          : [s("epic_id")];
+    for (const thread of touched) {
+      const killed = this.killedRefusal(thread, email);
+      if (killed) return killed;
+    }
     const out = await (async () => {
       switch (op) {
         case "add_task": {
@@ -10261,7 +10467,7 @@ export class Book extends DurableObject<Env> {
         ts: number;
       }>(
         `SELECT id, thread, author, kind, via, agent_name, agent_kind, agent_id, text, files, ts FROM messages
-         WHERE author != 'ai' AND thread != '${CALL_THREAD}' AND ${VISIBLE_SQL()} AND ${match}
+         WHERE author != 'ai' AND thread != '${CALL_THREAD}' AND thread NOT IN (SELECT id FROM epics WHERE killed IS NOT NULL) AND ${VISIBLE_SQL()} AND ${match}
          ${from ? `AND author = ? AND coalesce(kind, '') != 'agent'` : ""} ${before ? "AND id < ?" : ""}
          ORDER BY id DESC LIMIT ?`,
         viewer,
@@ -10311,7 +10517,7 @@ export class Book extends DurableObject<Env> {
     if (from) return { messages, epics: [], more };
     const epics = this.sql
       .exec<{ id: string; title: string; done: number | null; ts: number }>(
-        `SELECT id, title, done, ts FROM epics ORDER BY ts DESC`,
+        `SELECT id, title, done, ts FROM epics WHERE killed IS NULL ORDER BY ts DESC`,
       )
       .toArray()
       .filter((e) => {
@@ -10330,6 +10536,8 @@ export class Book extends DurableObject<Env> {
   }
   agentTask(bookId: string, taskId: string, status: string, email: string) {
     this.bind(bookId);
+    const killed = this.killedRefusal(this.taskEpic(taskId), email);
+    if (killed) return killed;
     // An agent moving an unowned task took it: its human becomes the owner.
     this.sql.exec(
       `UPDATE tasks SET owner = ? WHERE id = ? AND owner IS NULL`,
@@ -11259,6 +11467,10 @@ export class Book extends DurableObject<Env> {
       }
       case "epic.del":
         return this.deleteEpic(String(m.id));
+      case "epic.kill":
+        return this.killThread(String(m.id), email, m.via ?? "app");
+      case "epic.restore":
+        return this.restoreThread(String(m.id), email);
       case "epic.done":
         return this.setDone(String(m.id), m.done !== false);
       case "epic.status": {

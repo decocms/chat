@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2738,6 +2738,7 @@ try {
   if (flag("searchlink")) await searchLinkScreens(browser, shots);
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
+  if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
   if (flag("main-actions")) await mainActionsScreens(browser, shots);
   if (flag("thread-actions")) await threadActionsScreens(browser, shots);
@@ -5381,6 +5382,140 @@ async function threadMenuScreens(
   await phone.locator("[data-inbox-chip=done]").tap();
   await row(phone, other).waitFor({ state: "visible" });
   await shot(phone, "threadmenu-done-390.png");
+  await phone.close();
+}
+
+/**
+ * "Matar thread" (--kill-thread, shared/threadKill.ts): the test person's agent starts a thread from its own line by
+ * mistake. At 1440 px, a right-click on the thread's card in main shows "Matar thread" (danger), then a right-click on
+ * its row in the sidebar; "Matar thread" there removes the row at once and the notice says "Thread morta" with
+ * "Desfazer". "Desfazer" brings the row back; a second kill stays. The agent's post into the killed thread is refused
+ * with thread_killed and a message for the agent. At 390 px a long press on a row in the drawer shows the same item.
+ * The run fails if the row stays after the kill, does not come back after "Desfazer", or the agent's post is not
+ * refused.
+ */
+async function killThreadScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala com uma thread errada",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const start = async (text: string, title: string) => {
+    const { id } = (await tool("post", { room_id, text })) as { id: number };
+    const out = (await tool("start_thread", {
+      room_id,
+      title,
+      why: text,
+      from_message_id: id,
+      tasks: ["Fazer"],
+    })) as { epic_id?: string };
+    if (!out.epic_id) throw new Error(`kill-thread: no thread for "${title}"`);
+    return out.epic_id;
+  };
+  const keep = await start(
+    "Vou revisar o fluxo de cadastro.",
+    "Cadastro: revisar o fluxo",
+  );
+  const wrong = await start(
+    "Abrindo uma thread para o ajuste do rodapé.",
+    "Rodapé: ajuste de espaçamento",
+  );
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const row = (page: Page, epic: string) =>
+    page.locator(`[data-room-sidebar] [data-inbox-row="${epic}"]`);
+  const menu = (page: Page, epic: string) =>
+    page.locator(`[data-thread-menu="${epic}"]`);
+  const desk = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await desk.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  await desk.locator("[data-inbox-chip=all]").click();
+  await row(desk, wrong).waitFor();
+  // The thread's card under its message in main.
+  await desk
+    .locator(`[data-thread-card="${wrong}"]`)
+    .click({ button: "right" });
+  await menu(desk, wrong).locator("[data-thread-menu-kill]").waitFor();
+  await shot(desk, "kill-thread-card-menu-1440.png");
+  await desk.keyboard.press("Escape");
+  // The sidebar's row.
+  await row(desk, wrong).click({ button: "right" });
+  await menu(desk, wrong).locator("[data-thread-menu-kill]").waitFor();
+  await shot(desk, "kill-thread-menu-1440.png");
+  await menu(desk, wrong).locator("[data-thread-menu-kill]").click();
+  const notice = desk.locator("[data-room-notice]", {
+    hasText: "Thread morta",
+  });
+  await notice.locator("[data-room-notice-action]").waitFor();
+  await row(desk, wrong).waitFor({ state: "detached" });
+  await desk.mouse.move(0, 0);
+  await shot(desk, "kill-thread-killed-1440.png");
+  // Desfazer: the row comes back.
+  await notice.locator("[data-room-notice-action]").click();
+  await row(desk, wrong).waitFor();
+  await shot(desk, "kill-thread-undone-1440.png");
+  // Kill it again, for good.
+  await row(desk, wrong).click({ button: "right" });
+  await menu(desk, wrong).locator("[data-thread-menu-kill]").click();
+  await row(desk, wrong).waitFor({ state: "detached" });
+  await desk.locator("[data-room-notice]").waitFor({ state: "detached" });
+  if (await desk.locator(`[data-thread-card="${wrong}"]`).count())
+    throw new Error("kill-thread: the thread's card is still in main");
+  await shot(desk, "kill-thread-gone-1440.png");
+  // The agent can no longer write there, and is told why.
+  const refused = (await tool("post", {
+    room_id,
+    thread: wrong,
+    text: "Continuo o rodapé aqui.",
+  })) as { ok?: boolean; error?: string; message?: string };
+  if (
+    refused.ok !== false ||
+    refused.error !== "thread_killed" ||
+    !refused.message?.includes("killed this thread")
+  )
+    throw new Error(
+      `kill-thread: the agent's post was not refused: ${JSON.stringify(refused)}`,
+    );
+  console.log(`kill-thread: agent post refused: ${refused.message}`);
+  await desk.close();
+
+  // Phone: a long press on the other thread's row in the drawer.
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "pt-BR",
+  });
+  await phone.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  await phone.locator("[data-phone-title]").tap();
+  await phone.locator("[data-inbox-chip=all]").tap();
+  await row(phone, keep).waitFor();
+  if (await row(phone, wrong).count())
+    throw new Error("kill-thread: the killed thread is in the phone's drawer");
+  const box = (await row(phone, keep).boundingBox())!;
+  const cdp = await phone.context().newCDPSession(phone);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+  });
+  await phone.waitForTimeout(700);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await menu(phone, keep).locator("[data-thread-menu-kill]").waitFor();
+  await shot(phone, "kill-thread-menu-390.png");
   await phone.close();
 }
 

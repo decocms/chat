@@ -24,7 +24,13 @@
   import HooksDialog from "../hooks/HooksDialog.svelte";
   import RoomActions from "./RoomActions.svelte";
   import { epicStatus } from "./model";
-  import { copyThreadLink, toggleThreadDone } from "./threadActions";
+  import {
+    copyThreadLink,
+    killThread,
+    toggleThreadDone,
+    type NoticeAction,
+  } from "./threadActions";
+  import { canKillThread } from "../../../shared/threadKill";
   import {
     roomMenuTrigger,
     type MenuPoint,
@@ -117,8 +123,12 @@
   const edits = untrack(() => owner.edits);
   const drawnRoom = $derived.by(() => {
     void $edits;
-    const epics = room.epics.map((epic) => owner.drawn(epic));
-    return epics.some((epic, index) => epic !== room.epics[index])
+    // A thread killed here leaves the list at once (killThread), before the room's copy drops it.
+    const epics = room.epics
+      .filter((epic) => !owner.killed(epic.id))
+      .map((epic) => owner.drawn(epic));
+    return epics.length !== room.epics.length ||
+      epics.some((epic, index) => epic !== room.epics[index])
       ? { ...room, epics }
       : room;
   });
@@ -150,9 +160,9 @@
       if (trigger.isConnected) trigger.focus({ preventScroll: true });
     });
   }
-  function say(text: string) {
+  function say(text: string, action?: NoticeAction) {
     if (!active) return;
-    if (vb.notice) vb.notice(text);
+    if (vb.notice) vb.notice(text, action);
     else announcement = text;
   }
   function sheetHandle(node: HTMLElement) {
@@ -410,6 +420,14 @@
           oncopy={() => void copyThreadLink(room.id, epic.id, say, vb.t)}
           onstatus={() => void toggleThreadDone(owner, epic, "menu", say, vb.t)}
           onhooks={() => (hooksFor = epic.id)}
+          onkill={canKillThread(epic, room.me)
+            ? () => {
+                const id = epic.id;
+                void killThread(owner, { id }, "menu", say, vb.t, () => {
+                  if (thread === id) open("main");
+                });
+              }
+            : undefined}
         />{/if}{/key}
     {#if hooksFor}<HooksDialog
         open

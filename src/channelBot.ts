@@ -11,6 +11,7 @@
 // at once). Uninstall = the seat is removed; the key goes when the bot's last seat does.
 import { channelBotAvatarUrl } from "../shared/avatar";
 import { avatarProblem, putAvatar } from "./avatarStore";
+import { THREAD_KILLED } from "../shared/threadKill";
 import {
   botIdInAuthority,
   channelBotEmail,
@@ -608,6 +609,8 @@ export async function botPostRoute(c: Context<Ctx>) {
   if (!posted.ok) {
     if (posted.error?.startsWith("unknown thread"))
       return fail("this thread no longer exists", 410);
+    if (posted.error === THREAD_KILLED)
+      return fail("this thread was killed by a person in the room", 410);
     return fail(
       posted.error ?? "not posted",
       posted.error === "empty message" ? 400 : 409,

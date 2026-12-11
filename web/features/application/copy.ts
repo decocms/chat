@@ -781,6 +781,12 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu pra marcar como feita. Tente de novo.":
     "Couldn't mark it as done. Try again.",
   "Copiar link da thread": "Copy thread link",
+  "Matar thread": "Kill thread",
+  "Thread morta": "Thread killed",
+  "Thread de volta": "Thread restored",
+  "Não deu pra desfazer. Tente de novo.": "Couldn't undo. Try again.",
+  "Não deu pra matar a thread. Tente de novo.":
+    "Couldn't kill the thread. Try again.",
   Webhooks: "Webhooks",
   Webhook: "Webhook",
   "Mensagem enviada por um bot": "Message sent by a bot",

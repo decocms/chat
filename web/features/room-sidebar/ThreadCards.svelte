@@ -5,6 +5,12 @@
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
+  import ThreadMenu from "./ThreadMenu.svelte";
+  import { canKillThread } from "../../../shared/threadKill";
+  import {
+    roomMenuTrigger,
+    type MenuPoint,
+  } from "../app-navigation/roomMenuTrigger";
   let {
     room,
     messageId,
@@ -31,39 +37,54 @@
         };
       }),
   );
+  // A card's menu (ThreadMenu): a right-click, a long press or Shift+F10 on the card, like a thread row in the sidebar.
+  let menu = $state<{ id: string; point: MenuPoint } | null>(null);
+  const menuEpic = $derived(
+    menu ? epics.find((epic) => epic.id === menu!.id) : undefined,
+  );
+  const openMenu =
+    (id: string) => (trigger: HTMLElement, point?: MenuPoint) => {
+      const box = trigger.getBoundingClientRect();
+      menu = { id, point: point ?? { x: box.left + 12, y: box.bottom } };
+    };
 </script>
 
 {#each cards as { epic, files, last, count } (epic.id)}
-  <Button
-    variant="outline"
-    data-thread-card={epic.id}
-    class="mt-2 h-auto w-full justify-start gap-3 rounded-xl p-3 text-left font-normal whitespace-normal select-none"
-    onclick={(event) => {
-      if (
-        event.currentTarget.isConnected &&
-        room.epics.some((item) => item.id === epic.id)
-      )
-        actions.navigateRich?.({ kind: "thread", id: epic.id });
-    }}
+  <div
+    class="contents"
+    use:roomMenuTrigger={actions.threadMenu ? openMenu(epic.id) : undefined}
   >
-    <PersonAvatar
-      email={epic.owner}
-      version={epic.owner ? vb.avatarVersion(epic.owner) : undefined}
-      size="sm"
-    />
-    <span class="min-w-0 flex-1"
-      ><strong class="block font-medium wrap-anywhere">{epic.title}</strong
-      ><small class="block text-xs text-muted-foreground"
-        >{epic.done ? `✓ ${vb.t("concluído")} · ` : ""}{epic.tasks.length
-          ? `${vb.t("{d}/{n} tarefas", { d: epic.tasks.filter((task) => task.status === "done").length, n: epic.tasks.length })} · `
-          : ""}{count === 1
-          ? vb.t("1 resposta")
-          : vb.t("{n} respostas", { n: count })}{last
-          ? ` · ${vb.ago(last.ts) === vb.t("agora") ? vb.t("agora") : vb.t("última há {ago}", { ago: vb.ago(last.ts) })}`
-          : ""}</small
-      ></span
-    ><Icon icon="arrow-right" class="text-muted-foreground" />
-  </Button>
+    <Button
+      variant="outline"
+      data-thread-card={epic.id}
+      class="mt-2 h-auto w-full justify-start gap-3 rounded-xl p-3 text-left font-normal whitespace-normal select-none"
+      onclick={(event) => {
+        if (
+          event.currentTarget.isConnected &&
+          room.epics.some((item) => item.id === epic.id)
+        )
+          actions.navigateRich?.({ kind: "thread", id: epic.id });
+      }}
+    >
+      <PersonAvatar
+        email={epic.owner}
+        version={epic.owner ? vb.avatarVersion(epic.owner) : undefined}
+        size="sm"
+      />
+      <span class="min-w-0 flex-1"
+        ><strong class="block font-medium wrap-anywhere">{epic.title}</strong
+        ><small class="block text-xs text-muted-foreground"
+          >{epic.done ? `✓ ${vb.t("concluído")} · ` : ""}{epic.tasks.length
+            ? `${vb.t("{d}/{n} tarefas", { d: epic.tasks.filter((task) => task.status === "done").length, n: epic.tasks.length })} · `
+            : ""}{count === 1
+            ? vb.t("1 resposta")
+            : vb.t("{n} respostas", { n: count })}{last
+            ? ` · ${vb.ago(last.ts) === vb.t("agora") ? vb.t("agora") : vb.t("última há {ago}", { ago: vb.ago(last.ts) })}`
+            : ""}</small
+        ></span
+      ><Icon icon="arrow-right" class="text-muted-foreground" />
+    </Button>
+  </div>
   {#if files.length}<div class="flex flex-wrap gap-2 py-2">
       {#each files.slice(0, 6) as file (file.name)}<a
           href={`/api/books/${encodeURIComponent(room.id)}/files/${encodeURIComponent(file.id)}`}
@@ -97,3 +118,20 @@
         >{/if}
     </div>{/if}
 {/each}
+{#key menu}{#if menu && menuEpic && actions.threadMenu}{@const epic =
+      menuEpic}{@const port = actions.threadMenu}<ThreadMenu
+      {epic}
+      point={menu.point}
+      t={vb.t}
+      onclose={() => (menu = null)}
+      oncopy={() => {
+        const id = epic.id;
+        port.copy(id);
+      }}
+      onkill={canKillThread(epic, room.me)
+        ? () => {
+            const id = epic.id;
+            port.kill(id);
+          }
+        : undefined}
+    />{/if}{/key}

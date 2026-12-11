@@ -1,4 +1,5 @@
 import { createRoomMutations } from "../web/features/room-sidebar/session";
+import type { NoticeAction } from "../web/features/room-sidebar/threadActions";
 import { createFileChipIndex } from "../web/features/rich-text/fileIndex";
 import {
   createDocumentDrafts,
@@ -6557,6 +6558,69 @@ describe("stable sidebar integration", () => {
     } finally {
       window.document.execCommand = execCommand;
     }
+    rendered.destroy();
+  }, 30_000);
+  test("Matar thread (shared/threadKill.ts): only for who can kill it; the row goes at once and Desfazer sends restore", async () => {
+    const room = { ...fixture(), at: 1 };
+    room.epics.push(
+      { id: "k", title: "Errada", tasks: [], owner: "me@test" },
+      { id: "o", title: "Dela", tasks: [], owner: "you@test" },
+      {
+        id: "c",
+        title: "Feita por mim",
+        tasks: [],
+        owner: "you@test",
+        can_kill: ["me@test", "you@test"],
+      },
+    );
+    const notices: { text: string; action?: NoticeAction }[] = [];
+    const rendered = sidebar(room, {
+      vb: {
+        ...vb,
+        epicBusy: () => null,
+        waitsIn: () => [],
+        needsYouIn: () => 0,
+        notice: (text, action) => notices.push({ text, action }),
+      },
+    });
+    // Another person's thread: no item. One that I made (can_kill): the item.
+    expect((await threadMenu(rendered, "o")).labels).not.toContain(
+      "Matar thread",
+    );
+    window.document.dispatchEvent(
+      new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    await settleMenu();
+    expect((await threadMenu(rendered, "c")).labels.at(-1)).toBe(
+      "Matar thread",
+    );
+    window.document.dispatchEvent(
+      new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    await settleMenu();
+    const menu = await threadMenu(rendered, "k");
+    expect(menu.labels.at(-1)).toBe("Matar thread");
+    menu.item("Matar thread").click();
+    await settleMenu();
+    expect(rendered.events).toEqual([{ t: "epic.kill", id: "k", via: "menu" }]);
+    // Gone at once (optimistic: leaving, 200 ms), with no confirmation, and the notice offers Desfazer.
+    expect(
+      rendered.target.querySelector(
+        '[data-inbox-wrap="k"]:not([data-leaving])',
+      ),
+    ).toBeNull();
+    expect(notices.map((n) => [n.text, n.action?.label])).toEqual([
+      ["Thread morta", "Desfazer"],
+    ]);
+    await rendered.settle(0, { ok: true });
+    notices[0]!.action!.run();
+    await settleMenu();
+    expect(rendered.events.at(-1)).toEqual({ t: "epic.restore", id: "k" });
+    await rendered.settle(1, { ok: true });
+    await settleMenu();
+    expect(notices.at(-1)?.text).toBe("Thread de volta");
+    // The thread was not open: nothing navigated.
+    expect(rendered.opened).toEqual([]);
     rendered.destroy();
   }, 30_000);
   test("the room's name on top has no menu (Gimenes 10178): a right-click, a long press or Shift+F10 open nothing", async () => {

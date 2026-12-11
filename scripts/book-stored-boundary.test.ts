@@ -246,7 +246,8 @@ test("actual epic and suggestion projections retain older metadata, latest file 
                 files: '[{"id":"older","name":"a.txt","type":"text/plain"}]',
               },
             ];
-          if (sql.includes("JOIN messages")) return [];
+          // The parents of sub-threads; the epics' own query joins its origin message too.
+          if (sql.includes("FROM epics c JOIN messages")) return [];
           return [
             {
               id: "epic-one",

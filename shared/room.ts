@@ -124,6 +124,8 @@ export const EpicSchema = z.object({
   created: opt(num),
   /** Pinned to the top of the sidebar (shared). */
   pinned: opt(bool),
+  /** Who can kill the thread (shared/threadKill.ts): absent = only its owner. */
+  can_kill: opt(strings),
 });
 export type Epic = z.infer<typeof EpicSchema>;
 export const AttachmentSchema = z.object({

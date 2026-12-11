@@ -118,6 +118,14 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("call.transcript"), on: z.boolean() }),
   z.object({ t: z.literal("epic.rename"), id, title: z.string() }),
   z.object({ t: z.literal("epic.del"), id }),
+  // "Matar thread" (shared/threadKill.ts): the thread leaves every list and agents can't write in it; restore undoes it.
+  // via: where the person killed it (the sidebar's thread menu, the thread's card in the chat, the phone's ⋮).
+  z.object({
+    t: z.literal("epic.kill"),
+    id,
+    via: z.optional(z.enum(["menu", "card", "header"])),
+  }),
+  z.object({ t: z.literal("epic.restore"), id }),
   z.object({
     t: z.literal("epic.done"),
     id,

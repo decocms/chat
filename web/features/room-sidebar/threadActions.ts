@@ -91,3 +91,41 @@ export async function renameThread(
   if (!ok) say(t("Não deu pra renomear a thread. Tente de novo."));
   return ok;
 }
+
+/** A notice's button: "Desfazer" after "Matar thread". */
+export type NoticeAction = { label: string; run: () => void };
+
+/** How long "Thread morta · Desfazer" stays on screen. */
+export const THREAD_KILL_UNDO_MS = 5000;
+
+/**
+ * "Matar thread" (shared/threadKill.ts): the thread menu (ThreadMenu: the sidebar's row and the thread's card in the
+ * chat) and the phone's ⋮ call it. The thread is gone at once (RoomMutations, optimistic), with no confirmation: the
+ * notice offers "Desfazer" for THREAD_KILL_UNDO_MS. `leave` runs first when the killed thread is the open one.
+ */
+export async function killThread(
+  owner: Pick<RoomMutations, "kill" | "restore">,
+  epic: Pick<Epic, "id">,
+  via: "menu" | "card" | "header",
+  say: (text: string, action?: NoticeAction) => void,
+  t: (text: string) => string,
+  leave?: () => void,
+): Promise<boolean> {
+  const sent = owner.kill(epic.id, via);
+  leave?.();
+  say(t("Thread morta"), {
+    label: t("Desfazer"),
+    run: () => {
+      void owner
+        .restore(epic.id)
+        .then((ok) =>
+          say(
+            t(ok ? "Thread de volta" : "Não deu pra desfazer. Tente de novo."),
+          ),
+        );
+    },
+  });
+  const ok = await sent;
+  if (!ok) say(t("Não deu pra matar a thread. Tente de novo."));
+  return ok;
+}

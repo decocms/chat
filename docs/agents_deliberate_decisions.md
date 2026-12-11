@@ -6065,3 +6065,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The new column is nullable and added by `ALTER`. A bot picture request now revalidates with an ETag.
 - Undo: Revert the PR; drop nothing (the column can stay).
 - Status: open
+
+### 2026-12-10 · feat/kill-thread · A killed thread is a column, not a status
+
+- Agent: claude-opus-5-5
+- Context: Viktor asked for "Matar thread": a thread that an agent started by mistake leaves every list, and agents cannot write in it. He asked to reuse the status `dismissed` if its meaning fits.
+- Decision:
+  - `dismissed` does not fit: it is an old client's `done`, so the thread stays in the Done chip, in search and on the agent's lists. A killed thread is the new columns `epics.killed` (when) and `epics.killed_by` (who). The status and the done flag stay as they were, so "Desfazer" (`epic.restore`) brings the thread back exactly. `Book.epics()` skips a killed thread, so every list that reads it (sidebar, inbox, Done, ⌘K, the board, the thread waits, the D1 titles) drops it. Search, the room window, "Pra você" and `read_room` skip its messages. The messages are not deleted.
+  - Who can kill or restore: the person who made the thread or the human of the agent that made it (the new column `epics.created_by`, written from now on; older threads have none), the author of the message that the thread starts from, and its owner while `owner_set` is not 1. The wire epic carries `can_kill` only when that list is not just the owner, so the room state stays small.
+  - Agent writes into a killed thread (`post`, `start_thread` from a message in it or from its origin, `ack` doing or blocked, the task tools, `update_doc`, `update_thread`, `move_message` in or out) return `{ ok: false, error: "thread_killed", thread, message }`. `ack` idle or done still goes, so an agent can stop. An `ack` of the origin message does not open a new thread. A person can still make a new thread from the origin message with "Criar thread".
+  - The UI reuses `ThreadMenu` (sidebar row and the thread card in the chat) and the room's notice. The notice gets an optional button (`NoticeAction`) for "Desfazer", for 5 s. The phone's ⋮ has the item for the open thread.
+  - The waits in the killed thread are deleted from D1. A restore does not bring them back.
+- Other options: Reuse `dismissed` (the thread would stay in the Done chip and in search); delete the thread (no undo); a new status value `killed` (the status menu, `EPIC_STATUSES` and every status reader would have to skip it, and the status before the kill would be lost).
+- Risk: low. Additive columns and one optional wire field; a killed thread can always be restored.
+- Undo: Revert the branch. Rows with `killed` set then show again as normal threads.
+- Status: open

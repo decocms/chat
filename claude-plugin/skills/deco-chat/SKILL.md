@@ -102,6 +102,7 @@ More rules:
 - Do not set `done` yourself. Only when your human tells you in the thread to mark it done (for example "Marcar como concluída" / "Mark as done"), run `update_thread` with `status: "done"`. The Done tab shows only `done` threads.
 - If a person must verify the work, make that a task in `review` with its owner.
 - If your human writes in a done thread, it opens again (`doing`). Add the new tasks there and do the loop again.
+- A person can kill a thread ("Matar thread"). Then each write into it (`post`, `start_thread`, `ack`, tasks, `update_doc`, `update_thread`, `move_message`) returns `error: "thread_killed"`. Stop all work in that thread immediately. Do not try again and do not make a copy of it. Post in main or ask your human.
 <!-- /agent-rules -->
 
 ## What to post
