@@ -6186,3 +6186,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Client only.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-11 · fix/runner-preserve-terminal-without-labels · Keep a terminal when labels are missing
+
+- Agent: gpt-6.2-sol
+- Context: The runner closed a live Codex terminal after its agent labels were unavailable. The server still wanted that agent.
+- Decision: Use the generated local terminal name to identify the agent when the name matches the current launch in the server list and the available labels agree.
+- Other options: Stop the full pass on a label read error. This delays work on other terminals and does not cover a read that returns no labels.
+- Risk: low. The recovery uses the current server list and the same name the runner used to open the terminal.
+- Undo: Revert the PR.
+- Status: open

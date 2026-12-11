@@ -64,6 +64,14 @@ test("no agent id: an older runner's terminal is reopened for its room's agent, 
   expect(kinds(reconcile(MAC, [want(A)], [other]))).toEqual(["close:-", "open:1"]);
 });
 
+test("a current terminal stays open when its labels are unavailable", () => {
+  const current = term(null, null, { name: terminalName(A, 1), room: null });
+  expect(kinds(reconcile(MAC, [want(A)], [current]))).toEqual(["keep:1"]);
+  expect(kinds(reconcile(MAC, [], [current]))).toEqual(["close:-"]);
+  expect(kinds(reconcile(MAC, [want(A, { epoch: 2 })], [current]))).toEqual(["close:-", "open:1"]);
+  expect(kinds(reconcile(MAC, [want(A)], [current], [], new Set([current.address])))).toEqual(["reopen:1"]);
+});
+
 test("stale epoch: a terminal of an older launch is reopened, and the agent is not opened twice meanwhile", () => {
   const t = term(A, 1);
   const actions = reconcile(MAC, [want(A, { epoch: 2 })], [t]);
