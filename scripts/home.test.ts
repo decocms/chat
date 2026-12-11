@@ -13,10 +13,7 @@ type PersonalSocketFixture = {
   close(): void;
 };
 import { createHomeApi } from "../web/features/home/api";
-import {
-  AROUND_BEFORE,
-  itemArtifacts,
-} from "../web/features/application/itemArtifact";
+import { itemArtifacts } from "../web/features/application/itemArtifact";
 import {
   byImportance,
   fanClasses,
@@ -1873,7 +1870,7 @@ const artifactMessage = (
   files?: ReturnType<typeof artifactFile>[],
 ) => ({ id, thread: "e", author: "b@test.com", ts: id, text, files });
 
-test("an Inbox item opens on the thing it is about: the asked message's file or room app first", () => {
+test("the Inbox thread's things: its files and room apps, one per name, newest first, then the doc", () => {
   const deck = artifactFile("f2", "apps/apresentacao.html", 2),
     old = artifactFile("f1", "apps/apresentacao.html", 1),
     plan = artifactFile("f3", "plano.pdf");
@@ -1883,63 +1880,35 @@ test("an Inbox item opens on the thing it is about: the asked message's file or 
       2,
       "@leo olha a apresentação nova [[app:room/apresentacao]]",
     ),
+    {
+      ...artifactMessage(3, "apagada", [artifactFile("f4", "x.pdf")]),
+      deleted: 1,
+    },
   ];
-  const result = itemArtifacts({
+  const all = itemArtifacts({
     messages,
     known: [old, deck, plan],
-    focus: 2,
-    doc: "",
+    doc: "# Plano",
     docName: "Doc",
   });
-  // The name in the text opens the newest version of the app; the thread's other file is in the switcher.
-  expect(result.primary).toEqual({
+  // The name in the text opens the newest version of the app; a deleted message's file is not there.
+  expect(all[0]).toEqual({
     kind: "file",
     key: "file:apps/apresentacao.html",
     name: "apresentacao",
     file: deck,
   });
-  expect(result.all.map((item) => item.key)).toEqual([
+  expect(all.map((item) => item.key)).toEqual([
     "file:apps/apresentacao.html",
     "file:plano.pdf",
+    "doc",
   ]);
-});
-
-test("an Inbox item with nothing of its own takes the newest artifact around the ask, else the doc it names, else none", () => {
-  const plan = artifactFile("f3", "plano.pdf");
-  const around = itemArtifacts({
-    messages: [
-      artifactMessage(1, "segue", [plan]),
-      artifactMessage(2, "@leo o que acha?"),
-    ],
-    known: [plan],
-    focus: 2,
-    docName: "Doc",
-  });
-  expect(around.primary?.key).toBe("file:plano.pdf");
-  // Far from the ask (more than AROUND_BEFORE messages back), a file is in the switcher but is not the item's.
-  const far = itemArtifacts({
-    messages: [
-      artifactMessage(1, "segue", [plan]),
-      ...Array.from({ length: AROUND_BEFORE + 1 }, (_, index) =>
-        artifactMessage(index + 2, "conversa"),
-      ),
-      artifactMessage(20, "@leo revisa o doc?"),
-    ],
-    known: [plan],
-    focus: 20,
-    doc: "# Plano",
-    docName: "Doc",
-  });
-  expect(far.primary?.key).toBe("doc");
-  expect(far.all.map((item) => item.key)).toEqual(["doc", "file:plano.pdf"]);
-  const none = itemArtifacts({
-    messages: [artifactMessage(1, "@leo agrupa por thread ou por tipo?")],
-    known: [],
-    focus: 1,
-    doc: "# Plano",
-    docName: "Doc",
-  });
-  expect(none.primary).toBe(null);
+  // No doc text: no doc tab.
+  expect(
+    itemArtifacts({ messages, known: [], doc: " ", docName: "Doc" }).map(
+      (item) => item.key,
+    ),
+  ).toEqual(["file:plano.pdf"]);
 });
 test("mark as read clears the room's dot and waits at once and brings both back when the server refuses", async () => {
   const timer = manualClock(),

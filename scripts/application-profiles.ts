@@ -509,10 +509,13 @@ async function keyboardOverlays(
       exact: true,
     }),
   ).toHaveCount(0);
-  // The Inbox is one list of threads with no row action (Gimenes, mock inbox-ux): no "Resolve all". Desktop: the
-  // Home's ask box is always on top.
+  // The Inbox is one list of threads with no row action (Gimenes, mock inbox-ux): no "Resolve all". Desktop: no
+  // ask box over the list (Gimenes, 2026-12-11); its header is on top.
   await expect(page.locator("[data-inbox-controls]")).toHaveCount(0);
-  if (!phone) await expect(homeInbox.locator("[data-home-hero]")).toBeVisible();
+  if (!phone) {
+    await expect(homeInbox.locator("[data-home-ask]")).toHaveCount(0);
+    await expect(homeInbox.locator("[data-home-inbox-head]")).toBeVisible();
+  }
   await axe(page, "global Inbox open", evidence);
   await page.goBack();
   await page.waitForURL(roomUrl);

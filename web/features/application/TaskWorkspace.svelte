@@ -48,11 +48,10 @@
    * as the room draws it (older pages load on scroll; the item's message is
    * scrolled to and marked), and the room's composer with
    * the same bar over it as in the room (ComposerAsk: the thread's waits on
-   * you, waits/doneAction.ts). When the item is about a thing
-   * (a file, a room app such as a presentation, the thread's doc: see
-   * itemArtifacts for the rule), a button opens it full screen, with what you
-   * are answering and the thread's composer at its foot; the thread's own
-   * "Abrir" on an app or a file does the same. Esc or ✕ comes back. It is the
+   * you, waits/doneAction.ts). The thread's own "Abrir" on an app or a file
+   * opens it full screen, with the thread's other things as tabs (itemArtifacts),
+   * what you are answering and the thread's composer at its foot. Esc or ✕
+   * comes back. It is the
    * room itself, over a connection of its own (services.peekRoom: the data
    * flow's room.get and live events, as a look that is not a read; reduced by
    * reduceRoom; it draws the room's saved copy first, resumes from it and
@@ -436,14 +435,13 @@
       ? itemArtifacts({
           messages: list,
           known: knownViewerFiles(room),
-          focus: anchor,
           doc,
           docName: t("Doc da thread"),
         })
-      : { primary: null, all: [] },
+      : [],
   );
   const shown = $derived.by((): ItemArtifact | null =>
-    chosen ? (artifacts.all.find((item) => item.key === chosen) ?? null) : null,
+    chosen ? (artifacts.find((item) => item.key === chosen) ?? null) : null,
   );
   /** Open a thing of the thread full screen, the thread's composer at its foot. */
   function expand(item: ItemArtifact) {
@@ -481,7 +479,7 @@
   };
   // The thread's own "Abrir" on a room app or a file opens it full screen here too.
   actions.openApp = (target) => {
-    const item = artifacts.all.find(
+    const item = artifacts.find(
       (other) =>
         other.kind === "file" &&
         target.connection === "room" &&
@@ -490,7 +488,7 @@
     if (item) expand(item);
   };
   actions.openSideFile = (file) => {
-    const item = artifacts.all.find(
+    const item = artifacts.find(
       (other) => other.kind === "file" && other.file.name === file.name,
     );
     if (item) expand(item);
@@ -621,20 +619,6 @@
         />{/if}
     </div>
     {#if room && !full}<div data-task-answer class="shrink-0 pt-2">
-        {#if artifacts.primary}<div
-            data-task-item-actions
-            class="flex flex-wrap items-center gap-1.5 px-4 pb-1"
-          >
-            {#if artifacts.primary}{@const primary = artifacts.primary}<Button
-                data-task-open-artifact
-                size="sm"
-                class="h-7 max-w-64 px-2.5 text-xs"
-                onclick={() => expand(primary)}
-                ><Icon icon="expand-01" size={13} /><span class="truncate"
-                  >{t("Abrir {name}", { name: primary.name })}</span
-                ></Button
-              >{/if}
-          </div>{/if}
         <Composer
           {room}
           thread={selected}
@@ -664,7 +648,7 @@
         class="flex h-12 shrink-0 items-stretch gap-1 border-b border-border pr-3 pl-5"
       >
         <div class="flex min-w-0 flex-1 items-stretch overflow-x-auto">
-          {#each artifacts.all as item (item.key)}<button
+          {#each artifacts as item (item.key)}<button
               type="button"
               data-task-artifact-pick={item.key}
               aria-pressed={item.key === shown.key}
