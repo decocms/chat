@@ -87,6 +87,8 @@ export async function auditDesignSystemInbox(
   let data: InboxThreadsResult = { threads: [] };
   let waits: MeResult["waits"] = [];
   const meUrl = (url: URL) => url.pathname === "/api/me";
+  // The web reads pages (?limit=10&cursor=…): match the path, whatever the query.
+  const threadsUrl = (url: URL) => url.pathname === "/api/inbox/threads";
   // Set when the audit tears its routes down: a profile read still in flight
   // then finds its route already handled, which is not a failure.
   let tearingDown = false;
@@ -165,7 +167,7 @@ export async function auditDesignSystemInbox(
         ts: now,
       },
     ];
-    await page.route("**/api/inbox/threads", inboxRoute);
+    await page.route(threadsUrl, inboxRoute);
     await page.route(meUrl, meRoute);
     const list = page.locator("[data-home-inbox] [data-home-phone-inbox]");
     const rows = list.locator("[data-thread-inbox-row]");
@@ -246,7 +248,7 @@ export async function auditDesignSystemInbox(
     throw error;
   } finally {
     tearingDown = true;
-    await page.unroute("**/api/inbox/threads", inboxRoute).catch(() => {
+    await page.unroute(threadsUrl, inboxRoute).catch(() => {
       result.cleanup.push("unroute-inbox");
     });
     await page.unroute(meUrl, meRoute).catch(() => {

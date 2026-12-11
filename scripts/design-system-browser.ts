@@ -67,7 +67,8 @@ try {
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     if (
-      message.location().url.endsWith("/api/inbox/threads") &&
+      new URL(message.location().url, "http://x").pathname ===
+        "/api/inbox/threads" &&
       /500/.test(message.text())
     )
       expectedNetworkFailures.push(message.text());
