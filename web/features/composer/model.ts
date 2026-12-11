@@ -85,6 +85,80 @@ export const fold = (value: string) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9._-]/g, "");
+/** Lowercase with accents stripped, spaces and punctuation kept: the words of a name stay apart. */
+const loose = (value: string) =>
+  value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+/** Without `.`, `_` and `-`: `@anaclaude` finds `@ana-claude`. */
+const compact = (value: string) => value.replace(/[._-]/g, "");
+/** `query` at the start of a word of `text`: at its start or after a character that is not a letter or a digit. */
+function wordStart(text: string, query: string) {
+  const value = loose(text);
+  for (
+    let at = value.indexOf(query);
+    at >= 0;
+    at = value.indexOf(query, at + 1)
+  )
+    if (at === 0 || !/[a-z0-9]/.test(value[at - 1]!)) return true;
+  return false;
+}
+/** How well a typed @partial (folded) names a row of the @ list, or null if it does not: 0 the exact @handle,
+ *  1 the start of the @handle, 2 the start of the name, 3 the start of a word in the name, @handle or email,
+ *  4 anywhere in them. Case and accents never count. The name is the row's label (a person's full name, an agent's
+ *  "owner · agent") and an agent's own name; the email counts only before the @, so a company's domain does not match
+ *  all of its people. */
+export function mentionRank(
+  query: string,
+  row: { handle: string; label: string; email: string; name?: string },
+): number | null {
+  if (!query) return 0;
+  const handle = row.handle,
+    tight = compact(query) || query,
+    names = [row.label, row.name ?? ""].filter(Boolean),
+    local = row.email.split("@")[0] ?? "";
+  if (handle === query || compact(handle) === tight) return 0;
+  if (handle.startsWith(query) || compact(handle).startsWith(tight)) return 1;
+  if (names.some((name) => fold(name).startsWith(query))) return 2;
+  if ([handle, local, ...names].some((text) => wordStart(text, query)))
+    return 3;
+  if (
+    compact(handle).includes(tight) ||
+    fold(local).includes(query) ||
+    names.some((name) => fold(name).includes(query))
+  )
+    return 4;
+  return null;
+}
+/** The rows `query` names, best first (mentionRank); rows that rank the same keep their order. Your own agents stay
+ *  above other people's agents: another person's agent never ranks better than the worst of your agents that match,
+ *  and your agents come first in `rows`, so a tie keeps them first. */
+function ranked<
+  T extends {
+    handle: string;
+    label: string;
+    email: string;
+    name?: string;
+    agent: boolean;
+  },
+>(rows: T[], query: string, me = ""): T[] {
+  if (!query) return rows;
+  const hits = rows
+    .map((row, index) => ({ row, index, rank: mentionRank(query, row) }))
+    .filter(
+      (hit): hit is { row: T; index: number; rank: number } =>
+        hit.rank !== null,
+    );
+  const own = hits.filter((hit) => hit.row.agent && hit.row.email === me);
+  const floor = Math.max(0, ...own.map((hit) => hit.rank));
+  for (const hit of hits)
+    if (hit.row.agent && hit.row.email !== me)
+      hit.rank = Math.max(hit.rank, floor);
+  return hits
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map((hit) => hit.row);
+}
 export function mentionPicks(
   text: string,
   caret: number,
@@ -117,7 +191,11 @@ export function mentionPicks(
     }));
   // Every agent by its full form, `@<handle>-<agent>`, yours too (Gimenes: no short aliases). Another person's one
   // (it needs its id) notifies them and never wakes it. Found by the person's handle and name and by the agent's name.
-  for (const agent of agents) {
+  // Yours first (the callers list them first too), then other people's: ranked() keeps that order.
+  for (const agent of [
+    ...agents.filter((agent) => agent.email === room.me),
+    ...agents.filter((agent) => agent.email !== room.me),
+  ]) {
     const mine = agent.email === room.me;
     if (typeof agent.name !== "string" || !agent.name.trim()) continue;
     if (!mine && !agent.agent_id) continue;
@@ -157,45 +235,37 @@ export function mentionPicks(
     agent_id: undefined,
     name: undefined,
   });
-  const matches = (person: {
-    handle: string;
-    label: string;
-    email: string;
-    name?: string;
-  }) =>
-    !query ||
-    person.handle.startsWith(query) ||
-    (!!person.name && fold(person.name).startsWith(query)) ||
-    fold(person.label).includes(query) ||
-    (!!person.email && fold(person.email).startsWith(query));
-  const here = people.filter(matches);
+  const here = ranked(people, query, room.me);
   // As you type, people of your company who are not here yet come after the room's, marked "Convidar": the send
   // lets them in (or invites them) and the mention reaches them (src/mentionInvite.ts). Never in a DM.
   const outside =
     query && !isDmId(room.id)
-      ? colleagues
-          .filter(
-            (person) =>
-              person.email !== room.me && !room.members.includes(person.email),
-          )
-          .map((person) => {
-            const label = person.name || person.email.split("@")[0];
-            return {
-              email: person.email,
-              handle: mentionHandle(person.email, {
-                members: [...room.members, person.email],
-                names: { ...tagPeople.names, [person.email]: label },
-                handles: room.handles,
-              }),
-              label,
-              agent: false,
-              kind: undefined,
-              invite: true,
-              agent_id: undefined,
-              name: undefined,
-            };
-          })
-          .filter(matches)
+      ? ranked(
+          colleagues
+            .filter(
+              (person) =>
+                person.email !== room.me &&
+                !room.members.includes(person.email),
+            )
+            .map((person) => {
+              const label = person.name || person.email.split("@")[0];
+              return {
+                email: person.email,
+                handle: mentionHandle(person.email, {
+                  members: [...room.members, person.email],
+                  names: { ...tagPeople.names, [person.email]: label },
+                  handles: room.handles,
+                }),
+                label,
+                agent: false,
+                kind: undefined,
+                invite: true,
+                agent_id: undefined,
+                name: undefined,
+              };
+            }),
+          query,
+        )
       : [];
   return {
     start: before.length - match[2].length - 1,
