@@ -18,6 +18,7 @@
     approvedPermission,
     askAnswer,
     askDone,
+    askLines,
     composerAsks,
     heldByComposer,
   } from "../composer/asks";
@@ -98,6 +99,7 @@
           {
             approved: (message) => approvedPermission(room, message, replies),
             held: (message) => heldByComposer(room, message, replies),
+            line: askLines(room, replies),
           },
           // A reminder with a reply or a thread keeps its own row; the others fold with the system lines around them.
           standaloneLines(room),
@@ -391,6 +393,15 @@
                 {room}
                 {replies}
                 {vb}
+              />{:else if message.system}<!-- System lines (presence lines, @vibe's reminders, deploy banners and your
+                   Claude's answered questions) in a row are one small centered line with the faces of the agents they
+                   woke; a hover or a tap opens each line (SystemLine). -->
+              <SystemLine
+                lines={message.system}
+                footer={systemFooter(message.system, footers)}
+                {statuses}
+                ask={(line) => askDone(room, line, replies)}
+                {vb}
               />{:else if done}<AskLine
                 {message}
                 {done}
@@ -398,13 +409,6 @@
               />{:else if message.tag === "call"}<CallLine
                 {message}
                 {room}
-                {vb}
-              />{:else if message.system}<!-- System lines (shared/presenceLine.ts, @vibe's reminders) in a row are one small
-                   centered line with the faces of the agents they woke; a hover or a tap opens each line (SystemLine). -->
-              <SystemLine
-                lines={message.system}
-                footer={systemFooter(message.system, footers)}
-                {statuses}
                 {vb}
               />{:else if message.tag === "presence"}<!-- A moved message's trace (shared/presenceLine.ts moveText):
                    reply_to is the message, so it keeps its own line with its link. -->{#if message.text}<p

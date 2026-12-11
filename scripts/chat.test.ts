@@ -28,6 +28,7 @@ import {
   threadFrom,
 } from "../web/features/chat/model";
 import { lineById } from "../shared/replica/privacy";
+import { askLines } from "../web/features/composer/asks";
 import { agentMark } from "../web/lib/components/agent";
 import { inRoster, rosterAll, rosterOf, rosterRoom } from "../shared/callable";
 const message = (id: number, text = "text", thread = "main"): Message => ({
@@ -1266,4 +1267,77 @@ test("dismissed deploys keep the newest ones and survive bad storage", () => {
     blocked,
   );
   expect(prodCardShown("e", { stage: "deployed", at: 1 }, hidden)).toBe(false);
+});
+
+test("your Claude's answered questions fold with the system lines; an open one, or one with a thread, does not", () => {
+  const ask = (id: number, closed = false): Message => ({
+    ...message(id, "❓ Seu Claude pergunta · **Deploy**\nPosso subir?"),
+    kind: "agent",
+    agent_name: "claude",
+    choices: JSON.stringify({ options: ["Sim", "Não"], closed }),
+    ts: id * 60_000,
+  });
+  const answer = (id: number, to: number, text = "Sim"): Message => ({
+    ...message(id, text),
+    reply_to: to,
+    ts: id * 60_000,
+  });
+  const reminderLine = (id: number): Message => ({
+    ...message(id, "⏰ **loop** · lembrete de Ana\n\nbody"),
+    author: "ai",
+    tag: "reminder",
+    ts: id * 60_000,
+  });
+  // 1 answered, 3 closed (went to the terminal), 5 still open, 7 answered but started a thread.
+  const list = [
+    ask(1),
+    answer(2, 1),
+    reminderLine(3),
+    ask(4, true),
+    ask(5),
+    ask(7),
+    answer(8, 7),
+    reminderLine(9),
+  ];
+  const r: Room = {
+    ...room(list),
+    epics: [
+      {
+        id: "t7",
+        title: "x",
+        from_msg: 7,
+        tasks: [],
+      } as unknown as Room["epics"][number],
+    ],
+  };
+  const line = askLines(r);
+  expect(list.map((m) => line(m))).toEqual([
+    true,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false,
+  ]);
+  // The chat leaves your answers out (askAnswer) before it folds.
+  const shown = list.filter((m) => m.id !== 2 && m.id !== 8);
+  const rows = foldMessages(shown, {
+    approved: () => false,
+    held: (m) => m.id === 5,
+    line,
+  });
+  expect(rows.map((m) => m.system?.map((x) => x.id) ?? m.id)).toEqual([
+    [1, 3, 4],
+    7,
+    [9],
+  ]);
+  expect(systemSummary(rows[0].system!).kinds).toEqual([
+    { kind: "reminder", n: 1 },
+    { kind: "ask", n: 2 },
+  ]);
+  // Another reply to an answered question (not its answer) keeps it out too.
+  const extra = { ...answer(10, 1, "e mais isso"), author: "bia@test" };
+  expect(askLines({ ...r, messages: [...list, extra] })(list[0])).toBe(false);
 });

@@ -1388,6 +1388,7 @@ const EN: Readonly<Record<string, string>> = {
   "outros avisos": "other notices",
   lembretes: "reminders",
   "no ar": "live",
+  perguntas: "questions",
   "{a}, {b} e {c}": "{a}, {b} and {c}",
   fez: "did it",
   "última há {ago}": "last {ago} ago",

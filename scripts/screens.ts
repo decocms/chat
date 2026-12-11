@@ -10286,8 +10286,8 @@ async function prodCardScreens(
  * faces of the agents they woke, and a popover lists each line (chat/SystemLine.svelte). A morning of eight reminders
  * cannot be made on local development (reminders fire on the clock), so this opens the gallery fixture
  * (web/dev/gallery/SystemLinesFixture.svelte) at 1440 px and 390 px, light and dark: the chat and the popover (a hover, a
- * tap on the phone), a flat list with one row per line. The run fails if the eight reminders and two deploy banners are not one row, if a
- * row of faces alone follows it, or if the popover does not list its eleven lines.
+ * tap on the phone), a flat list with one row per line. The run fails if the eight reminders, two deploy banners and two answered questions are not one row, if a
+ * row of faces alone follows it, or if the popover does not list its thirteen lines.
  */
 async function systemLineScreens(
   browser: import("playwright").Browser,
@@ -10311,7 +10311,7 @@ async function systemLineScreens(
       );
       const group = page.locator("[data-system-line]").first();
       await group.waitFor();
-      assert.equal(await group.getAttribute("data-system-line"), "11");
+      assert.equal(await group.getAttribute("data-system-line"), "13");
       assert.equal(
         await page
           .locator("[data-system-row] ~ [data-reaction-row][data-faces-only]")
@@ -10328,7 +10328,7 @@ async function systemLineScreens(
       else await trigger.hover();
       const popover = page.locator("[data-system-popover]");
       await popover.waitFor();
-      assert.equal(await popover.locator("[data-system-event]").count(), 11);
+      assert.equal(await popover.locator("[data-system-event]").count(), 13);
       await page.waitForTimeout(300);
       await page.screenshot({ path: join(out, name("popover")) });
       shots.push(name("popover"));

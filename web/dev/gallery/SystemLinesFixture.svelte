@@ -68,6 +68,31 @@
       tag: "reminder",
       text: `⏰ **${name}** · ${language === "en" ? "reminder from" : "lembrete de"} ${owner}\n\n${body}`,
     });
+  /** A question of your Claude (claude-plugin hooks) and your answer to it: answered, it folds with the system lines. */
+  const asked = (
+    h: number,
+    m: number,
+    text: string,
+    options: string[],
+    reply: string,
+  ) => {
+    const question = msg(h, m, {
+      author: "gimenes@test",
+      kind: "agent",
+      agent_name: "claude",
+      via: "claude",
+      text,
+      choices: JSON.stringify({ options }),
+    });
+    return [
+      question,
+      msg(h, m + 1, {
+        author: "gimenes@test",
+        text: reply,
+        reply_to: question.id,
+      }),
+    ];
+  };
   const LOOP =
     "Leia as threads abertas, feche o que já foi entregue e poste um resumo de 3 linhas do que travou.";
   const messages: Message[] = [
@@ -89,6 +114,13 @@
     ),
     reminder(8, 30, "loop-operacional-3h", "Gimenes", LOOP),
     deploy(8, 45, "🚀 No ar · c4797589 (1.10.128)", "c4797589"),
+    ...asked(
+      8,
+      50,
+      "⏸ Seu Claude pede permissão · **Bash**\nRodar `bun run check`?",
+      ["Aprovar", "Negar"],
+      "Aprovar",
+    ),
     reminder(
       9,
       0,
@@ -106,6 +138,13 @@
     reminder(9, 0, "loop-operacional-3h", "Gimenes", LOOP),
     reminder(9, 30, "loop-operacional-3h", "Gimenes", LOOP),
     deploy(9, 40, "🚀 No ar · 7804720f (1.10.129)", "7804720f"),
+    ...asked(
+      9,
+      45,
+      "❓ Seu Claude pergunta · **Cupom**\nQual vai ser o código do cupom?",
+      ["BLACK25", "BF2026"],
+      "BLACK25",
+    ),
     reminder(10, 0, "loop-operacional-3h", "Gimenes", LOOP),
     msg(10, 14, {
       author: "guilherme@test",
