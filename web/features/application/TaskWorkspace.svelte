@@ -4,7 +4,6 @@
   import { get } from "svelte/store";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import Button from "../../lib/studio/Button.svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import Chat from "../chat/Chat.svelte";
@@ -25,7 +24,9 @@
     roomMessages,
     roomName,
   } from "../room-scope/model";
-  import { threadTitle } from "../room-sidebar/model";
+  import { epicStatus, threadTitle } from "../room-sidebar/model";
+  import EpicActions from "../room-sidebar/EpicActions.svelte";
+  import { createRoomMutations } from "../room-sidebar/session";
   import { roomIcon, type RoomSummary } from "../home/model";
   import { reduceRoom } from "../../app/roomStore";
   import { resumeOf } from "../../../shared/replica/sync";
@@ -69,6 +70,7 @@
     onchanged,
     onopen,
     onclose,
+    ondone,
   }: {
     services: BrowserApplicationServices;
     drafts: ComposerDrafts;
@@ -84,6 +86,8 @@
     /** "Abrir na sala": leave the Home for the room, on this thread. */
     onopen: () => void;
     onclose: () => void;
+    /** The open thread was marked done here (its status control): the Inbox lets its row go. */
+    ondone?: () => void;
   } = $props();
   const roomId = untrack(() => book),
     selected = untrack(() => thread),
@@ -457,7 +461,35 @@
     if (room) {
       side.sync(room, request);
       dialog.sync(room, request);
+      mutations.sync(room, request);
     }
+  });
+  // The thread's status in the header: the room's own control (EpicActions, the same epic.status command and rules
+  // as the room's top bar), drawn with the change in flight.
+  const mutations = createRoomMutations(
+    untrack(() => me()?.email ?? ""),
+    roomId,
+  );
+  onDestroy(() => mutations.dispose());
+  const edits = mutations.edits;
+  const epic = $derived(
+    selected === "main"
+      ? undefined
+      : room?.epics.find((item) => item.id === selected),
+  );
+  const status = $derived.by(() => {
+    void $edits;
+    return epic ? epicStatus(mutations.drawn(epic)) : null;
+  });
+  // Marked done here: the Inbox lets the row go (once, on the change; a thread opened done does not count).
+  let lastStatus: string | null = null;
+  $effect(() => {
+    const now = status;
+    untrack(() => {
+      if (now && lastStatus && lastStatus !== "done" && now === "done")
+        ondone?.();
+      if (now) lastStatus = now;
+    });
   });
   // The viewer is unmounted while the thread doc (or nothing) is shown, and unmounting it empties it: coming back to
   // the same file opens it again, else the app or file is blank (Cecilia #6502).
@@ -552,15 +584,14 @@
       {#if header.thread}<span class="shrink-0 text-subtle-foreground">›</span
         ><span class="min-w-0 truncate font-medium">{header.thread}</span>{/if}
     </h2>
-    <Button
+    {#if epic && room}<EpicActions {epic} owner={mutations} {t} />{/if}
+    <IconButton
       data-task-open-room
-      size="sm"
-      variant="ghost"
-      class="h-8 shrink-0 px-2.5 text-xs text-muted-foreground"
-      onclick={onopen}
-      ><Icon icon="link-external-01" size={13} />{t(
-        "Ver a conversa inteira na sala",
-      )}</Button
+      label={t("Ver a conversa inteira na sala")}
+      size="icon-sm"
+      tooltipSide="bottom"
+      class="text-muted-foreground"
+      onclick={onopen}><Icon icon="link-external-01" size={15} /></IconButton
     >
     <IconButton
       data-task-close

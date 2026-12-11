@@ -2220,6 +2220,95 @@ test("home Inbox workspace: a link to another thread in the open thread opens it
   expect(h.href()).toContain("86f0a8a7");
 });
 
+test("home Inbox workspace: the open thread's header has the room's status control and an icon button to the room; marking it done lets its row go and closes it", async () => {
+  const first = "11111111",
+    second = "22222222";
+  const h = await homeInbox({
+    inboxThreads: async () => ({
+      threads: [
+        inboxThread({ thread: first, title: "Cupom no Pix", ts: 3 }),
+        inboxThread({ thread: second, title: "Deploy", ts: 2 }),
+      ],
+    }),
+  });
+  const unread = {
+    book_id: "aaaaaa",
+    room: "Room",
+    ref: `u${first}`,
+    thread: first,
+    topic: "Cupom no Pix",
+    author: "friend@test",
+    author_name: "Friend",
+    text: "Olha isso",
+    ts: 3,
+  };
+  h.canonicalPersonal(me({ waits: [unread] }));
+  await h.services.personal.refresh();
+  h.inbox.open();
+  await flush();
+  await waitForView(h.target, "[data-thread-inbox-row]");
+  const count = () =>
+    h.target.querySelector("[data-home-inbox-count]")?.textContent?.trim() ??
+    "";
+  expect(count()).toBe("1");
+  h.target
+    .querySelector<HTMLButtonElement>(
+      `[data-thread-inbox-row="aaaaaa/${first}"]`,
+    )!
+    .click();
+  await flush();
+  const room = (done: boolean): Omit<Room, "id" | "typing"> => ({
+    me: "me@test.com",
+    book: { title: "Room", owner: "me@test.com" },
+    members: ["me@test.com", "friend@test"],
+    messages: [
+      { id: 1, thread: first, author: "friend@test", text: "Olha isso", ts: 1 },
+    ],
+    epics: [
+      {
+        id: first,
+        title: "Cupom no Pix",
+        tasks: [],
+        ...(done ? { done } : {}),
+      },
+    ],
+    online: [],
+    suggestions: [],
+  });
+  for (let i = 0; i < 20 && !h.connectionCallbacks.length; i++) await flush();
+  h.connectionCallbacks.at(-1)!.onEvent({ t: "state", ...room(false) });
+  await flush();
+  // The room's own status control (EpicActions), and "see it in the room" as an icon with its label.
+  await waitForView(h.target, "[data-task-workspace] [data-epic-status]");
+  expect(
+    h.target
+      .querySelector("[data-task-workspace] [data-epic-status]")
+      ?.getAttribute("data-epic-status"),
+  ).toBe("todo");
+  const toRoom = h.target.querySelector<HTMLButtonElement>(
+    "[data-task-open-room]",
+  )!;
+  expect(toRoom.getAttribute("aria-label")).toBe(
+    h.services.t("Ver a conversa inteira na sala"),
+  );
+  expect(toRoom.textContent?.trim()).toBe("");
+  // The thread is done (here or by anyone): its row leaves the list, the open thread closes and nothing opens
+  // by itself (opening is reading); the server has no wait in a done thread, so the count follows.
+  h.canonicalPersonal(me({ waits: [] }));
+  h.connectionCallbacks.at(-1)!.onEvent({ t: "state", ...room(true) });
+  await flush();
+  await new Promise((done) => setTimeout(done, 260));
+  await h.services.personal.refresh();
+  await flush();
+  expect(!!h.target.querySelector("[data-task-workspace]")).toBe(false);
+  expect(
+    [...h.target.querySelectorAll("[data-thread-inbox-row]")].map((row) =>
+      row.getAttribute("data-thread-inbox-row"),
+    ),
+  ).toEqual([`aaaaaa/${second}`]);
+  expect(count()).toBe("");
+});
+
 test("real RoomShell rejects connected card-A intent after same-ID canonical msgCard replacement", async () => {
   const h = await actualRoomShell();
   const wire = (title: string, label: string) =>
