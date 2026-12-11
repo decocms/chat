@@ -393,12 +393,13 @@ export function createComposerDrafts(
      *  content only after an ok answer, for a message without an id (an older server). */
     function echoOf(item: OutboxItem, snapshot: Room, legacy: boolean) {
       const me = snapshot.me;
-      const byId = snapshot.messages.find(
-        (message) =>
-          message.client_id === item.clientId &&
-          message.author === me &&
-          message.kind !== "agent",
-      );
+      const matchesId = (message: Message) =>
+        message.client_id === item.clientId &&
+        message.author === me &&
+        message.kind !== "agent";
+      // The Book can include the copy in origins when it falls outside the message window.
+      const byId =
+        snapshot.messages.find(matchesId) ?? snapshot.origins?.find(matchesId);
       if (byId || !legacy || !sends.get(item.clientId)?.ack) return byId;
       return matchingMessage(snapshot, item.thread, {
         text: item.text,

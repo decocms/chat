@@ -1785,6 +1785,49 @@ test("the outbox survives a reload: sending messages go once more when the room 
   expect(last.sent).toHaveLength(0);
   last.drafts.dispose();
 });
+test("a reload confirms a send whose copy is only in the room origins", () => {
+  const storage = memoryStorage();
+  const scopeKey = JSON.stringify(["me@test", "abc123", "main"]);
+  const clientId = "origin-1234";
+  storageOutbox(storage).write(scopeKey, [
+    {
+      clientId,
+      thread: "main",
+      text: "texto inteiro da mensagem",
+      files: [],
+      ts: 1,
+      baseline: 10,
+      status: "sending",
+      retried: true,
+    },
+  ]);
+  const h = sendHarness([], { storage });
+  const copy = message(11, "texto inteiro…", {
+    client_id: clientId,
+    cut: true,
+  });
+  h.entry.sync(
+    {
+      ...room(),
+      origins: [
+        { ...copy, author: "you@test" },
+        { ...copy, kind: "agent" },
+        message(12, "texto inteiro da mensagem"),
+      ],
+    },
+    h.request,
+    h.upload,
+    true,
+  );
+  expect(get(h.entry.outbox)).toHaveLength(1);
+
+  h.entry.sync({ ...room(), origins: [copy] }, h.request, h.upload, true);
+  expect(get(h.entry.outbox)).toEqual([]);
+  expect(storageOutbox(storage).read(scopeKey)).toEqual([]);
+  expect(get(h.entry.state).notice).toBe("sent");
+  expect(h.sent).toHaveLength(0);
+  h.drafts.dispose();
+});
 test("a send that failed on the connection goes once more when the room is live again", async () => {
   const h = sendHarness([{ ok: false, error: "offline" }, "hang"]);
   h.entry.sync(room(), h.request, h.upload, true);
