@@ -102,8 +102,10 @@
     ].filter((l) => !tip.includes(l));
     return [...tip, ...extra];
   });
+  // The keyboard focus is an outline on the hover pill itself (the ::before, with its inset and radius), so it has
+  // the pill's size and round corners (Gimenes: a ring on the whole row was a bigger, square box).
   const ROW =
-    "group/row relative flex w-full min-w-0 cursor-pointer gap-2.5 border-0 bg-transparent px-3 py-2.5 text-left font-sans text-sidebar-foreground no-underline outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:content-[''] hover:before:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-ring max-md:py-3";
+    "group/row relative flex w-full min-w-0 cursor-pointer gap-2.5 border-0 bg-transparent px-3 py-2.5 text-left font-sans text-sidebar-foreground no-underline outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:content-[''] hover:before:bg-sidebar-accent/70 focus-visible:before:bg-sidebar-accent/70 focus-visible:before:outline-2 focus-visible:before:-outline-offset-2 focus-visible:before:outline-ring max-md:py-3";
 </script>
 
 {#snippet body()}
