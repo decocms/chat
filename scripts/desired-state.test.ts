@@ -652,7 +652,8 @@ test("only an agent that a runner opens, or a session opened by hand that lives,
   expect(await seatSwitch.row(w.db as never, ME, h.id, ROOM, true)).toBe(true);
   // Its Claude exits: the hub's list leaves it out once it is quiet for REPORT_GRACE, it falls, and the switch cannot
   // turn it on (only its terminal, or remove).
-  const gone = t + REPORT_GRACE + 1;
+  // (From the clock after its last call: on a slow runner that call is some ms after t.)
+  const gone = Date.now() + REPORT_GRACE + 1;
   await applyLiveSessions(w.db as never, ME, MAC, [], gone);
   expect(await settle(w, gone + 1)).toBe(1);
   expect(await seatSwitch.row(w.db as never, ME, h.id, ROOM, true)).toBe("down");
