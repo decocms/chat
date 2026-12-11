@@ -22,6 +22,7 @@ const { Book } = await import("../src/book");
 const { FOR_YOU_SCHEMA, FOR_YOU_READ_SQL, inboxThread } =
   await import("../src/forYou");
 const { InboxThreadsResult } = await import("../shared/schemas");
+const { inboxThreads } = await import("../src/rooms");
 const voce = "voce@example.com",
   ana = "ana@example.com",
   bia = "bia@example.com",
@@ -427,4 +428,61 @@ test("a person who leaves the room leaves the mirror, so a rejoin is written aga
   await f.say(t, ana, "Tchau");
   await f.settle();
   expect(who(f, t).bia).toEqual(["wrote"]);
+});
+
+/** The Worker's view of D1 for inboxThreads: a batch of SELECTs answers their rows. */
+function workerDb(db: Database) {
+  const prepare = (query: string) => {
+    const bound = (...params: (string | number | null)[]) => ({
+      run: async () => ({
+        meta: { changes: db.query(query).run(...params).changes },
+      }),
+      first: async () => db.query(query).get(...params) ?? null,
+      all: async () => ({ results: db.query(query).all(...params) }),
+    });
+    return { bind: bound, ...bound() };
+  };
+  return {
+    prepare,
+    batch: async (statements: { all: () => Promise<unknown> }[]) =>
+      Promise.all(statements.map((s) => s.all())),
+  };
+}
+
+test("a thread that waits on you with no row (an older wait the room never projected) is in the Inbox, and its room writes the row", async () => {
+  const f = fixture();
+  const t = await f.thread("Canais no Studio");
+  await f.say(t, voce, "Escrevi aqui");
+  await f.say(t, ana, "Respondi");
+  await f.settle();
+  expect(f.news()).toEqual([`voce:u${t}`]);
+  // As before the deploy: the u wait is there, the projection is not.
+  f.db.query(`DELETE FROM for_you`).run();
+  f.room.exec(`DELETE FROM for_you_people; DELETE FROM for_you_heads;`);
+  // main and a DM are never Inbox rows (the rail's and the DM rows'), even with a u wait.
+  f.db
+    .query(
+      `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', 'umain', ?, 'main', '', ?, 'oi', 5)`,
+    )
+    .run(voce, ana);
+  f.db.exec(`ALTER TABLE users ADD COLUMN for_you_v INTEGER`);
+  f.db.query(`UPDATE users SET for_you_v = 1 WHERE email = ?`).run(voce); // the TEMPORARY fill ran
+  const env = {
+    DB: workerDb(f.db),
+    BOOK: { idFromName: (id: string) => id, get: () => f.book },
+  } as unknown as Parameters<typeof inboxThreads>[0];
+  const first = await inboxThreads(env, voce);
+  expect(first.threads.map((x) => [x.thread, x.why])).toEqual([[t, ["need"]]]);
+  expect(first.threads[0]).toMatchObject({
+    title: "Canais no Studio",
+    room: "Produto",
+    last: { author: ana, text: "Respondi" },
+  });
+  InboxThreadsResult.parse(first);
+  // The repair: the room wrote its row (need), so the next read has the full row and no gap.
+  await f.settle();
+  expect(who(f, t)).toEqual({ voce: ["need"] });
+  const second = await inboxThreads(env, voce);
+  expect(second.threads.map((x) => x.thread)).toEqual([t]);
+  expect(second.threads[0]!.creator).not.toBeNull(); // the head, not the wait's copy
 });

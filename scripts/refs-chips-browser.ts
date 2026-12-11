@@ -44,9 +44,26 @@ assert(state, "TEST_WORKER_STATE: the Worker's --persist-to directory");
 const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-refs-chips";
 await mkdir(output, { recursive: true });
 
-/** One statement on the Worker's local D1 (the same files `wrangler dev --persist-to` uses). */
+/** One statement on the Worker's local D1 (the same files `wrangler dev --persist-to` uses). The Worker writes that
+ *  file too (its rooms write the Inbox's for_you rows in the background, src/forYou.ts): a busy file is tried again. */
 function d1(sql: string) {
-  const run = Bun.spawnSync(
+  for (let attempt = 1; ; attempt++) {
+    const run = d1Once(sql);
+    if (
+      run.exitCode === 0 ||
+      attempt >= 6 ||
+      !/SQLITE_BUSY/.test(run.stderr.toString())
+    )
+      return void assert.equal(
+        run.exitCode,
+        0,
+        `d1: ${run.stderr.toString().slice(0, 400)}`,
+      );
+    Bun.sleepSync(250 * attempt);
+  }
+}
+function d1Once(sql: string) {
+  return Bun.spawnSync(
     [
       process.execPath,
       "x",
@@ -63,7 +80,6 @@ function d1(sql: string) {
     ],
     { stdout: "pipe", stderr: "pipe" },
   );
-  assert.equal(run.exitCode, 0, `d1: ${run.stderr.toString().slice(0, 400)}`);
 }
 
 const browser = await chromium.launch({

@@ -25,7 +25,10 @@ import {
   FOR_YOU_OPEN_MAX,
   FOR_YOU_READ_SQL,
   FOR_YOU_VERSION,
+  FOR_YOU_GAPS_SQL,
+  gapThreads,
   inboxThread,
+  type ForYouGap,
   type ForYouRow,
 } from "./forYou";
 import type { InboxThreadsResult } from "../shared/schemas";
@@ -666,16 +669,42 @@ export async function inboxThreads(
     env.DB.prepare(FOR_YOU_READ_SQL).bind(email, 0, FOR_YOU_OPEN_MAX),
     env.DB.prepare(FOR_YOU_READ_SQL).bind(email, 1, FOR_YOU_DONE_MAX),
   ]);
-  const threads = [...(open?.results ?? []), ...(done?.results ?? [])].map(
+  const rows = [...(open?.results ?? []), ...(done?.results ?? [])].map(
     inboxThread,
   );
+  // A thread that waits on you but has no row yet (the room wrote none: an older wait in a room you have not opened
+  // since) shows from its waits, and its room writes the row now (need), so the Inbox number has a row for each.
+  const gaps = (
+    await env.DB.prepare(FOR_YOU_GAPS_SQL)
+      .bind(email, Date.now() - 15 * 60e3)
+      .all<ForYouGap>()
+      .catch(() => ({ results: [] as ForYouGap[] }))
+  ).results;
+  const threads = gaps.length ? [...gapThreads(gaps), ...rows] : rows;
+  const repair = repairForYou(env, email, gaps);
+  if (ctx) ctx.waitUntil(repair);
+  else await repair;
   const tracked = track(env, "inbox_threads", {
     user: email,
-    dims: { n: threads.length, filled: filled ? 1 : 0 },
+    dims: { n: threads.length, filled: filled ? 1 : 0, gaps: gaps.length },
   });
   if (ctx) ctx.waitUntil(tracked);
   else await tracked;
   return { threads };
+}
+/** The rooms with a thread that waits on this person and has no row write it (Book.forYouNeed): one call per such
+ *  room, only while a gap is there. */
+async function repairForYou(env: Env, email: string, gaps: readonly ForYouGap[]) {
+  const byRoom = new Map<string, Set<string>>();
+  for (const g of gaps)
+    byRoom.set(g.book_id, (byRoom.get(g.book_id) ?? new Set()).add(g.thread));
+  await Promise.all(
+    [...byRoom].map(([id, threads]) =>
+      bookStub(env, id)
+        .forYouNeed(id, email, [...threads])
+        .catch((e) => console.error("for you repair", String(e))),
+    ),
+  );
 }
 /** TEMPORARY (docs/housekeeping.md; remove in the follow-up of the Inbox threads stack, with users.for_you_v): the
  *  rows of threads that were for this person before the rooms wrote for_you. Once per person (users.for_you_v): each of

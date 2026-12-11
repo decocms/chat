@@ -6304,3 +6304,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The route's answer has the same shape; only the pick is always empty.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-11 · fix/inbox-union · The Inbox number has a row for each thread
+
+- Agent: claude-opus-5-5
+- Context: Gimenes saw 2 on the Inbox but no row with a number ("the numbers don't match"). The 2 were thread waits in a room that the projection never reached. He chose to include them in the list, and asked that a room's main thread and DMs are not in the Inbox number.
+- Decision:
+  - The Inbox read also returns each thread that waits on you (`u`, `t`, `a`, `b`, `e`) with no `for_you` row, from the wait's own data, and its room writes the row then (`need`).
+  - The Inbox number (header, sidebar row, rail home) counts only threads (`inboxNeedsYou`). The tab title and the app icon keep the total of everything unread, main and DMs included.
+- Other options: Stop counting them (the room tile would still count them). Show main and DMs as Inbox rows (the plan took them out).
+- Risk: low. One more indexed D1 read on each Inbox read; a room call only while a gap is there.
+- Undo: Revert the PR.
+- Status: open
+

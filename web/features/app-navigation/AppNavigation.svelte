@@ -52,7 +52,7 @@
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
-  import { needsYouHere } from "../waits/model";
+  import { inboxNeedsYou, needsYouHere } from "../waits/model";
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import { get } from "svelte/store";
@@ -370,7 +370,7 @@
           if (event.currentTarget.isConnected) controller.callbacks.home();
         }}><RailCube {working} /></RailButton
       ><StateBadge
-        input={needsYouHere($personal.me)}
+        input={inboxNeedsYou($personal.me)}
         {lang}
         size="tray"
         class={cn("pointer-events-none", RAIL_COUNT_AT)}
