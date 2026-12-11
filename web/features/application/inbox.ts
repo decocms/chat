@@ -19,9 +19,16 @@ export type InboxSnapshot = {
   binding: InboxBinding | null;
   /** The Inbox's threads (GET /api/inbox/threads, src/forYou.ts): every thread that is for you, across your rooms. */
   threads: InboxThread[];
+  /** The next page's cursor (null: the list is whole). */
+  next: string | null;
+  /** A next page is on its way. */
+  more: boolean;
   phase: "idle" | "loading" | "ready" | "error";
   error: string | null;
 };
+/** The Inbox reads about this many threads at a time, and the next ones as you scroll (Gimenes: "load about 10
+ *  and do infinite scroll"). */
+export const INBOX_PAGE = 10;
 /** After /api/me's waits change, the Inbox's threads read again once this quiet time passed (a burst = one read). */
 export const THREADS_AGAIN_MS = 2000;
 /** The same thread keeps its object when nothing in it changed (the list keeps its rows). */
@@ -53,6 +60,8 @@ export function createApplicationInbox(
   const state = writable<InboxSnapshot>({
     binding: null,
     threads: [],
+    next: null,
+    more: false,
     phase: "idle",
     error: null,
   });
@@ -91,6 +100,8 @@ export function createApplicationInbox(
       ...value,
       binding: null,
       threads: [],
+      next: null,
+      more: false,
       phase: "idle",
       error: null,
     }));
@@ -137,15 +148,21 @@ export function createApplicationInbox(
     state.update((value) => ({ ...value, phase: "loading", error: null }));
     if (!owns(binding) || ticket !== readRevision) return;
     try {
-      // One D1 read (src/forYou.ts); the web does not read /api/inbox (its 30-room tasks fan-out).
+      // One D1 read (src/forYou.ts); the web does not read /api/inbox (its 30-room tasks fan-out). The first page, as
+      // long as what the list already shows (a read after a change keeps the pages you scrolled to).
+      const shown = get(state).threads.length;
       const read = await reader.run(
-        (signal) => services.personal.api.inboxThreads(signal),
+        (signal) =>
+          services.personal.api.inboxThreads(signal, {
+            limit: Math.min(50, Math.max(INBOX_PAGE, shown)),
+          }),
         AUTH_REQUEST_TIMEOUT,
       );
       if (owns(binding) && ticket === readRevision)
         state.update((value) => ({
           ...value,
           threads: reuseThreads(value.threads, read.threads),
+          next: read.next ?? null,
           phase: "ready",
           error: null,
         }));
@@ -164,10 +181,48 @@ export function createApplicationInbox(
         }));
     }
   }
+  /** The next page (the list's foot came into view): its rows join the list, once each. */
+  async function loadMore(binding: InboxBinding) {
+    const now = get(state);
+    if (!owns(binding) || !now.next || now.more || now.phase !== "ready")
+      return;
+    const cursor = now.next,
+      ticket = readRevision;
+    state.update((value) => ({ ...value, more: true }));
+    try {
+      const read = await services.personal.api.inboxThreads(undefined, {
+        limit: INBOX_PAGE,
+        cursor,
+      });
+      if (!owns(binding) || ticket !== readRevision) return;
+      state.update((value) => {
+        const known = new Set(
+          value.threads.map((row) => `${row.book_id}/${row.thread}`),
+        );
+        return {
+          ...value,
+          threads: [
+            ...value.threads,
+            ...read.threads.filter(
+              (row) => !known.has(`${row.book_id}/${row.thread}`),
+            ),
+          ],
+          next: read.next ?? null,
+          more: false,
+        };
+      });
+    } catch (error) {
+      if (error instanceof HomeFailure && error.status === 401)
+        services.actions.sessionLost();
+      if (owns(binding) && ticket === readRevision)
+        state.update((value) => ({ ...value, more: false }));
+    }
+  }
   return {
     state,
     owns,
     refresh,
+    loadMore,
     open(trigger?: HTMLElement) {
       if (!active || !services.active()) return;
       const data = get(services.personal.state);
@@ -199,6 +254,8 @@ export function createApplicationInbox(
         ...value,
         binding,
         threads: [],
+        next: null,
+        more: false,
         phase: "idle",
         error: null,
       }));
@@ -236,6 +293,8 @@ export function createApplicationInbox(
         ...value,
         binding: null,
         threads: [],
+        next: null,
+        more: false,
         phase: "idle",
         error: null,
       }));

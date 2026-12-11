@@ -257,3 +257,32 @@ test("reentrant new opening wins over the outgoing open", async () => {
   stop();
   h.dispose();
 });
+test("the Inbox reads 10 threads, the next 10 on loadMore (once each), and a later read keeps the pages you scrolled to", async () => {
+  const calls: { limit?: number; cursor?: string | null }[] = [];
+  const page = (from: number, n: number) =>
+    Array.from({ length: n }, (_, i) => thread(`e${from + i}`));
+  const h = await fixture(undefined, async (_signal, query) => {
+    calls.push({ limit: query?.limit, cursor: query?.cursor });
+    if (query?.cursor === "c1")
+      // One row of the first page again (it moved): it is not listed twice.
+      return { threads: [...page(9, 1), ...page(10, 5)], next: null };
+    return { threads: page(0, query?.limit ?? 10), next: "c1" };
+  });
+  h.inbox.open();
+  await settle();
+  const binding = get(h.inbox.state).binding!;
+  expect(calls[0]).toEqual({ limit: 10, cursor: undefined });
+  expect(get(h.inbox.state).threads).toHaveLength(10);
+  expect(get(h.inbox.state).next).toBe("c1");
+  await h.inbox.loadMore(binding);
+  expect(calls[1]).toEqual({ limit: 10, cursor: "c1" });
+  expect(get(h.inbox.state).threads).toHaveLength(15);
+  expect(get(h.inbox.state).next).toBeNull();
+  // Nothing more to load: no call.
+  await h.inbox.loadMore(binding);
+  expect(calls).toHaveLength(2);
+  // A read after a change asks for as many rows as the list shows.
+  await h.inbox.refresh(binding);
+  expect(calls[2]).toEqual({ limit: 15, cursor: undefined });
+  h.dispose();
+});

@@ -157,6 +157,11 @@
               roomId: row.item.book_id,
               thread: row.item.thread,
             })}
+          more={!!$inbox.next}
+          onmore={() => {
+            const binding = $inbox.binding;
+            if (binding && owner.owns(binding)) void owner.loadMore(binding);
+          }}
           empty={left ? "" : t("Nada pra você agora.")}
         />{/if}
     </section>{/if}

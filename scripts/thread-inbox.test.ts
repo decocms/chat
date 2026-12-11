@@ -1,5 +1,5 @@
 // The Inbox's list (web/features/application/threadInbox.ts): the threads that are for you across rooms, in the room
-// sidebar's order (open first, then done; the latest first), with the room's red number from /api/me.
+// sidebar's order (the latest first; open threads only), with the room's red number from /api/me.
 import { expect, test } from "bun:test";
 import {
   mentionedRooms,
@@ -37,7 +37,7 @@ const u = (book_id: string, thread: string) => ({
   ts: 1,
 });
 
-test("open threads first, the latest first, then the done ones; one row per thread", () => {
+test("open threads only, the latest first; one row per thread", () => {
   const rows = threadInboxRows(
     [
       thread({ thread: "e1", ts: 1 }),
@@ -48,16 +48,15 @@ test("open threads first, the latest first, then the done ones; one row per thre
     ],
     { waits: [] },
   );
+  // The done thread is not in the Inbox (Gimenes: no done section).
   expect(rows.map((r) => r.key)).toEqual([
     "bbbbbb/e1",
     "aaaaaa/e3",
     "aaaaaa/e1",
-    "aaaaaa/e2",
   ]);
-  expect(rows.at(-1)!.done).toBe(true);
 });
 
-test("the red number is the room's: a u wait of that thread (counts first); a done thread has none", () => {
+test("the red number is the room's: a u wait of that thread (counts first); a done thread is not listed", () => {
   const me = {
     waits: [u("aaaaaa", "e1"), u("aaaaaa", "e2")],
     counts: { aaaaaa: { e1: 1, e2: 1 }, bbbbbb: { e9: 1 } },
@@ -75,7 +74,7 @@ test("the red number is the room's: a u wait of that thread (counts first); a do
   const by = Object.fromEntries(rows.map((r) => [r.key, r]));
   expect(by["aaaaaa/e1"]!.strong).toBe(true);
   expect(by["aaaaaa/e1"]!.badge).toMatchObject({ count: 1 });
-  expect(by["aaaaaa/e2"]!.badge).toBeNull();
+  expect(by["aaaaaa/e2"]).toBeUndefined();
   expect(by["aaaaaa/e3"]!.strong).toBe(false);
   expect(by["bbbbbb/e9"]!.strong).toBe(true);
   expect(threadInboxUnread(rows)).toBe(2);

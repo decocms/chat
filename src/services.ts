@@ -657,7 +657,7 @@ export function services(
     },
     records: () => readRecords(),
     inbox: () => inbox(env, email),
-    inboxThreads: () => inboxThreads(env, email, ctx),
+    inboxThreads: (page) => inboxThreads(env, email, ctx, page),
     threadDone: (roomId, epicId) =>
       bookStub(env, roomId).inboxDone(roomId, epicId, email),
     isEmail: (s) => EMAIL_RE.test(s),

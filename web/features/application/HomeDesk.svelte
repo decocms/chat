@@ -13,11 +13,8 @@
   import type { ComposerDrafts } from "../composer/drafts";
   import type { BrowserApplicationServices } from "./browser";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
-  import {
-    threadInboxRows,
-    threadInboxUnread,
-    type ThreadInboxRow,
-  } from "./threadInbox";
+  import { inboxNeedsYou } from "../waits/model";
+  import { threadInboxRows, type ThreadInboxRow } from "./threadInbox";
   /**
    * The desktop Home (Gimenes, mock inbox-ux "Proposta"): on the left the
    * Inbox, one list of the threads that are for you in all your rooms (ThreadInbox: the
@@ -48,7 +45,8 @@
     new Map(($personal.me?.books ?? []).map((room) => [room.id, room])),
   );
   const rows = $derived(threadInboxRows($inbox.threads, $personal.me));
-  const unread = $derived(threadInboxUnread(rows));
+  // The server's count (every thread that waits on you), not only the pages loaded so far.
+  const unread = $derived(inboxNeedsYou($personal.me).count);
   const invites = $derived($personal.me?.invites ?? []),
     requests = $derived($personal.me?.requests ?? []);
   const loading = $derived(
@@ -212,6 +210,10 @@
           name={nameOf}
           avatarVersion={(email) => personVersion($personal.me ?? null, email)}
           onopen={(row) => open(row)}
+          more={!!$inbox.next}
+          onmore={() => {
+            if (current()) void owner.loadMore(opening);
+          }}
           empty={invites.length + requests.length
             ? ""
             : t("Nada pra você agora.")}

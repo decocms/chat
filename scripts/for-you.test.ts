@@ -486,3 +486,46 @@ test("a thread that waits on you with no row (an older wait the room never proje
   expect(second.threads.map((x) => x.thread)).toEqual([t]);
   expect(second.threads[0]!.creator).not.toBeNull(); // the head, not the wait's copy
 });
+
+test("pages: 10 open threads at a time with a cursor, every waiting thread on the first page, no done one; no ?limit= is the old whole list", async () => {
+  const f = fixture();
+  const waiting = await f.thread("Antiga com novidade");
+  await f.say(waiting, voce, "Escrevi");
+  await f.say(waiting, ana, "Respondi"); // a u wait for Você
+  const done = await f.thread("Concluída");
+  await f.say(done, voce, "Feito");
+  f.book.setEpicStatus(done, "done");
+  const newer: string[] = [];
+  for (let i = 0; i < 12; i++) {
+    await new Promise((r) => setTimeout(r, 2)); // distinct ts
+    const t = await f.thread(`Nova ${i}`);
+    await f.say(t, voce, `Linha ${i}`);
+    newer.push(t);
+  }
+  await f.settle();
+  f.db.exec(`ALTER TABLE users ADD COLUMN for_you_v INTEGER`);
+  f.db.query(`UPDATE users SET for_you_v = 1 WHERE email = ?`).run(voce);
+  const env = {
+    DB: workerDb(f.db),
+    BOOK: { idFromName: (id: string) => id, get: () => f.book },
+  } as unknown as Parameters<typeof inboxThreads>[0];
+  const first = await inboxThreads(env, voce, undefined, { limit: 10 });
+  InboxThreadsResult.parse(first);
+  const ids = first.threads.map((x) => x.thread);
+  expect(ids.slice(0, 10)).toEqual([...newer].reverse().slice(0, 10));
+  expect(ids).toContain(waiting); // older than the page, but it waits on you
+  expect(ids).not.toContain(done);
+  expect(first.next).toBeString();
+  const second = await inboxThreads(env, voce, undefined, {
+    limit: 10,
+    cursor: first.next!,
+  });
+  const more = second.threads.map((x) => x.thread);
+  expect(more).toEqual([newer[1], newer[0], waiting]);
+  expect(second.next).toBeNull();
+  // The old call (the native apps): open then done, no cursor.
+  const whole = await inboxThreads(env, voce);
+  expect(whole.next).toBeUndefined();
+  expect(whole.threads.map((x) => x.thread)).toContain(done);
+  expect(whole.threads).toHaveLength(14);
+}, 60_000);

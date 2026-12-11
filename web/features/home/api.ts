@@ -54,9 +54,20 @@ export function createHomeApi(fetcher?: FetchLike) {
         .$get({}, { init: { signal, cache: "no-store" } })
         .then((response) => read(response, InboxResult)),
     /** The Inbox's threads: every thread that is for you, across your rooms (src/forYou.ts). */
-    inboxThreads: (signal?: AbortSignal) =>
+    inboxThreads: (
+      signal?: AbortSignal,
+      page?: { limit: number; cursor?: string | null },
+    ) =>
       api.inbox.threads
-        .$get({}, { init: { signal, cache: "no-store" } })
+        .$get(
+          {
+            query: {
+              limit: page ? String(page.limit) : undefined,
+              cursor: page?.cursor ?? undefined,
+            },
+          },
+          { init: { signal, cache: "no-store" } },
+        )
         .then((response) => read(response, InboxThreadsResult)),
     me: (signal?: AbortSignal) =>
       api.me

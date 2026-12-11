@@ -307,3 +307,50 @@ export function gapThreads(gaps: readonly ForYouGap[]): InboxThread[] {
   }
   return [...out.values()];
 }
+
+/** The web's Inbox in pages (GET /api/inbox/threads?limit=10&cursor=…, Gimenes: "load about 10 and scroll for
+ *  more"): open threads only (no done section), newest first, keyset on (ts, book_id, thread) so a page never skips
+ *  or repeats a row while new ones arrive on top. */
+export const FOR_YOU_PAGE_SQL = `SELECT f.*, b.title AS room, u.name AS last_author_name FROM for_you f
+  JOIN members m ON m.book_id = f.book_id AND m.email = f.email
+  JOIN books b ON b.id = f.book_id
+  LEFT JOIN users u ON u.email = f.last_author
+  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL
+    AND (?2 IS NULL OR f.ts < ?2 OR (f.ts = ?2 AND (f.book_id < ?3 OR (f.book_id = ?3 AND f.thread < ?4))))
+  ORDER BY f.ts DESC, f.book_id DESC, f.thread DESC LIMIT ?5`;
+/** The open threads where something waits on the person (their red number, or a task, a question, a thread of
+ *  theirs): on the first page whatever their age, so every row with a badge is in the list from the start and the
+ *  Inbox number always has its rows. */
+export const FOR_YOU_WAITING_SQL = `SELECT DISTINCT f.*, b.title AS room, u.name AS last_author_name FROM for_you f
+  JOIN members m ON m.book_id = f.book_id AND m.email = f.email
+  JOIN books b ON b.id = f.book_id
+  JOIN waits w ON w.book_id = f.book_id AND w.thread = f.thread AND w.email = f.email
+  LEFT JOIN users u ON u.email = f.last_author
+  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL
+    AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%')
+  ORDER BY f.ts DESC LIMIT 100`;
+export const FOR_YOU_PAGE_MAX = 50;
+/** A page's position: the last row's (ts, book_id, thread), opaque to clients. */
+export type ForYouCursor = { ts: number; book: string; thread: string };
+export const encodeCursor = (c: ForYouCursor) =>
+  btoa(JSON.stringify([c.ts, c.book, c.thread]))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+export function decodeCursor(text: string | undefined): ForYouCursor | null {
+  if (!text || text.length > 200) return null;
+  try {
+    const value: unknown = JSON.parse(
+      atob(text.replace(/-/g, "+").replace(/_/g, "/")),
+    );
+    if (
+      Array.isArray(value) &&
+      typeof value[0] === "number" &&
+      Number.isFinite(value[0]) &&
+      typeof value[1] === "string" &&
+      typeof value[2] === "string"
+    )
+      return { ts: value[0], book: value[1], thread: value[2] };
+  } catch {}
+  return null;
+}
