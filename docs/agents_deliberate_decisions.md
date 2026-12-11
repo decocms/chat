@@ -6133,6 +6133,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - No MCP tool for the rules: an agent that can add a rule can approve its own asks.
   - At most 50 rules per person and room.
 - Other options: Send the input to the server and parse it there (more data leaves the computer); match one URL field only (a decoy field passes); show a closed line per approved ask (Dex: closed records filled the chat).
-- Risk: low. The rules apply only to the asks of the person's own agents, an older hook sends no `permission` (no rule applies), and a server before 1.10.121 refuses the argument, so the hook posts the same ask again without it.
+- Risk: low. The rules apply only to the asks of the person's own agents, an older hook sends no `permission` (no rule applies), and a server before 1.10.125 refuses the argument, so the hook posts the same ask again without it.
 - Undo: Revert the rules code, the hook change and their tests.
 - Status: open
