@@ -1,7 +1,6 @@
 import { client } from "../../lib/client/api";
 import { createRoomApi, type FetchLike } from "../../app/transport";
 import { mediaType } from "../composer/model";
-import { sentViaHere } from "../pwa/platform";
 import {
   AgentGrantsResult,
   InboxResult,
@@ -10,9 +9,7 @@ import {
   ErrorBody,
   MeResult,
   OkResult,
-  type PostMessageBody,
   RoomIconResult,
-  RouteResult,
   SearchResult,
   RoomSearchResult,
   StartRoomResult,
@@ -92,32 +89,10 @@ export function createHomeApi(fetcher?: FetchLike) {
           { init: { signal } },
         )
         .then((response) => read(response, RoomSearchResult)),
-    route: (text: string, signal?: AbortSignal) =>
-      api.route
-        .$post({ json: { text } }, { init: { signal } })
-        .then((response) => read(response, RouteResult)),
     startRoom: (text: string, signal?: AbortSignal) =>
       api.books.start
         .$post({ json: { text } }, { init: { signal } })
         .then((response) => read(response, StartRoomResult)),
-    /** `extra`: sent from the ask box (routed), with files already uploaded to this room and a poll after it. */
-    post: (
-      id: string,
-      text: string,
-      thread: string,
-      clientId?: string,
-      extra: Pick<PostMessageBody, "routed" | "files" | "poll"> = {},
-    ) =>
-      createRoomApi(id, fetcher).postMessage({
-        text,
-        thread,
-        client_id: clientId,
-        ...(extra.routed ? { routed: true } : {}),
-        ...(extra.files?.length ? { files: extra.files } : {}),
-        ...(extra.poll ? { poll: extra.poll } : {}),
-        // The app it is sent from: the room keeps it only when you show it (shared/sentVia.ts).
-        sent_via: sentViaHere(),
-      }),
     /** One file into a room, as the room's composer uploads it (POST /api/books/:id/files). */
     upload: (id: string, file: File, signal?: AbortSignal) =>
       createRoomApi(id, (url, init) =>

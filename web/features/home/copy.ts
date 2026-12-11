@@ -97,7 +97,6 @@ const pt = {
   sending: "Enviando…",
   cancel: "Cancelar",
   another: "Outro lugar:",
-  newDestination: "Sala nova “{title}”",
   destination: "Mandar em {where}?",
   createDestination: "Criar “{title}”?",
   noDestination: "Nenhuma sala parece a certa. Criar “{title}”?",
@@ -208,7 +207,6 @@ const pt = {
   deskNone: "Nada espera você.",
   deskOne: "Uma coisa espera você.",
   deskMany: "{n} coisas esperam você.",
-  deskAsk: "O que você quer resolver? Eu acho a sala e a thread certas.",
   deskTask: "Sua tarefa, esperando OK",
   deskCopyAgent: "Copiar pro agent",
   deskCopied: "Copiado. Cole no Claude Code, na pasta do projeto.",
@@ -216,14 +214,10 @@ const pt = {
   deskWaits: "Esperando você",
   deskHello: "Oi, {name}.",
   deskHelloAnon: "Oi.",
-  deskQuestion: "O que vamos resolver hoje?",
-  deskSendTo: "Enviar para",
-  deskOr: "Ou",
   deskFirstRoom: "Criar sua primeira sala",
   deskFirstRoomHelp:
     "Uma sala pra conversa, as tarefas e o doc, com seu time e o agent de cada um.",
   deskConnectHelp: "Cole no Claude Code, dentro da pasta do projeto.",
-  deskAskShort: "O que vamos resolver?",
 } as const;
 const en: Record<keyof typeof pt, string> = {
   inbox: "Inbox",
@@ -324,7 +318,6 @@ const en: Record<keyof typeof pt, string> = {
   sending: "Sending…",
   cancel: "Cancel",
   another: "Another place:",
-  newDestination: "New room “{title}”",
   destination: "Send to {where}?",
   createDestination: "Create “{title}”?",
   noDestination: "No room seems right. Create “{title}”?",
@@ -435,7 +428,6 @@ const en: Record<keyof typeof pt, string> = {
   deskNone: "Nothing waits on you.",
   deskOne: "One thing waits on you.",
   deskMany: "{n} things wait on you.",
-  deskAsk: "What do you want to get done? I'll find the right room and thread.",
   deskTask: "Your task, waiting for an OK",
   deskCopyAgent: "Copy for your agent",
   deskCopied: "Copied. Paste it into Claude Code, in the project folder.",
@@ -443,14 +435,10 @@ const en: Record<keyof typeof pt, string> = {
   deskWaits: "Waiting on you",
   deskHello: "Hi, {name}.",
   deskHelloAnon: "Hi.",
-  deskQuestion: "What are we getting done today?",
-  deskSendTo: "Send to",
-  deskOr: "Or",
   deskFirstRoom: "Create your first room",
   deskFirstRoomHelp:
     "A room for the conversation, the tasks and the doc, with your team and everyone's agent.",
   deskConnectHelp: "Paste it into Claude Code, inside the project folder.",
-  deskAskShort: "What needs doing?",
 };
 export type HomeLanguage = "pt" | "en";
 export type HomeCopyKey = keyof typeof pt;

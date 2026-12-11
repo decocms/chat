@@ -1,7 +1,6 @@
 import type {
   ArchivedResult,
   MeResult,
-  RouteResult,
   SearchResult,
 } from "../../../shared/schemas";
 import { appRouteHash, type AppRouteTarget } from "../apps/model";
@@ -14,9 +13,6 @@ import { isGroupBook } from "../room-scope/groupBook";
 export type RoomSummary = MeResult["books"][number];
 export type Wait = MeResult["waits"][number];
 export type ArchivedRoom = ArchivedResult["books"][number];
-export type Destination =
-  | NonNullable<RouteResult["pick"]>
-  | { book_id: null; epic_id: null; book_title: string; epic_title: null };
 export type RoomTarget = {
   roomId: string;
   thread?: string;
@@ -412,18 +408,6 @@ export const messageTarget = (
 export const epicTarget = (
   epic: SearchResult["epics"][number],
 ): RoomTarget => ({ roomId: epic.room_id, thread: epic.id });
-export function destinations(result: RouteResult): Destination[] {
-  return [
-    ...(result.pick ? [result.pick] : []),
-    ...result.alternatives,
-    {
-      book_id: null,
-      epic_id: null,
-      book_title: result.new_room_title,
-      epic_title: null,
-    },
-  ];
-}
 export const tintClasses = {
   blue: "bg-primary/15 text-primary",
   green: "bg-success/15 text-foreground",

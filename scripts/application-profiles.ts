@@ -501,7 +501,7 @@ async function keyboardOverlays(
   }
   if (atZero) {
     await expect(list).toHaveCount(0);
-    await expect(zeroState.locator("[data-home-ask]")).toBeVisible();
+    await expect(zeroState.locator("h1")).toBeVisible();
   } else await expect(list).toBeVisible();
   await expect(
     page.getByRole("dialog", {
@@ -509,19 +509,18 @@ async function keyboardOverlays(
       exact: true,
     }),
   ).toHaveCount(0);
-  // The Inbox is one list of threads with no row action (Gimenes, mock inbox-ux): no "Resolve all". Desktop: no
-  // ask box over the list (Gimenes, 2026-12-11); its header is on top.
+  // The Inbox is one list of threads with no row action (Gimenes, mock inbox-ux): no "Resolve all". No ask box
+  // anywhere (Gimenes, 2026-12-11); on a desktop the list's header is on top.
   await expect(page.locator("[data-inbox-controls]")).toHaveCount(0);
-  if (!phone) {
-    await expect(homeInbox.locator("[data-home-ask]")).toHaveCount(0);
+  await expect(homeInbox.locator("[data-home-ask]")).toHaveCount(0);
+  if (!phone)
     await expect(homeInbox.locator("[data-home-inbox-head]")).toBeVisible();
-  }
   await axe(page, "global Inbox open", evidence);
   await page.goBack();
   await page.waitForURL(roomUrl);
   await expect(page.locator("[data-composer] textarea")).toBeVisible();
   evidence.keyboard.push(
-    `Global Inbox opens ${byRail ? "from the rail by keyboard" : "at /?inbox"} with ${atZero ? "inbox zero and its ask box" : "its list and controls"}; Back returns to the room`,
+    `Global Inbox opens ${byRail ? "from the rail by keyboard" : "at /?inbox"} with ${atZero ? "inbox zero" : "its list and controls"}; Back returns to the room`,
   );
 }
 

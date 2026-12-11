@@ -645,11 +645,11 @@ test("known Personal global 401 revokes private scope and caches before login re
   await settle();
   h.connections[0]!.callbacks.onEvent(event(canonical()));
   const authority = h.services.appsAuthority()!;
-  h.services.personal.editAsk("Private account draft");
+  h.services.personal.editCreate("Private account draft");
   h.beforeDocumentNavigation(() => {
     expect(h.services.rootRoom.read().room).toBeNull();
     expect(h.services.personal.peek()).toBeNull();
-    expect(get(h.services.personal.draft).ask).toBe("");
+    expect(get(h.services.personal.draft).create).toBe("");
     expect(authority.current()).toBe(false);
     expect(get(h.services.state).sessionDenied).toBe(true);
   });

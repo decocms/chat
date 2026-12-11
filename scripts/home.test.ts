@@ -24,7 +24,6 @@ import {
 import { createPersonalSession } from "../web/features/home/personal";
 import { isGroupBook } from "../web/features/room-scope/groupBook";
 import {
-  createHomeSession,
   createNewRoomSession,
   createArchivedSession,
 } from "../web/features/home/session";
@@ -70,7 +69,6 @@ import {
   me,
   room,
   settle,
-  suggestion,
 } from "./home-fixtures";
 import { createOptimisticWaits } from "../web/features/waits/optimistic";
 import { CONFIRM_MS } from "../shared/sendMetrics";
@@ -247,14 +245,13 @@ test("account identity clears drafts and cancels older agents responses", async 
     { clock: timer.clock },
   );
   await personal.refresh();
-  personal.editAsk("private draft");
   personal.editCreate("private room");
   const request = personal.refreshAgents();
   next = me({ email: "other@test.com" });
   await personal.refresh();
   agents.resolve({ agents: [], last_used: 42 });
   await request;
-  expect(get(personal.draft)).toEqual({ ask: "", create: "", unknown: null });
+  expect(get(personal.draft)).toEqual({ create: "", unknown: null });
   expect(get(personal.state).agents).toBe(null);
   personal.dispose();
 });
@@ -276,63 +273,6 @@ test("Me timeout unlocks explicit retry and a late old result cannot steal it", 
   late.resolve(me({ name: "Late" }));
   await first;
   expect(get(personal.state).me?.name).toBe("Retry");
-  personal.dispose();
-});
-test("route suggestions are owned by their exact draft and page; edits invalidate late suggestions", async () => {
-  const timer = manualClock(),
-    late = deferred<typeof suggestion>(),
-    personal = createPersonalSession(homeApi({ route: () => late.promise }), {
-      clock: timer.clock,
-    });
-  await personal.refresh();
-  const navigated: unknown[] = [];
-  const session = createHomeSession(
-    personal,
-    (t) => navigated.push(t),
-    timer.clock,
-  );
-  session.edit("old request");
-  const request = session.suggest();
-  session.edit("new request");
-  late.resolve(suggestion);
-  await request;
-  expect(get(session.state).result).toBe(null);
-  expect(get(personal.draft).ask).toBe("new request");
-  expect(navigated).toEqual([]);
-  session.dispose();
-  personal.dispose();
-});
-test("successful routing posts once to selected epic and disposal preserves draft without stale navigation", async () => {
-  const timer = manualClock(),
-    posted = deferred<{ ok: true; id: number; thread: string }>();
-  let writes = 0;
-  const personal = createPersonalSession(
-    homeApi({
-      post: async (id, text, thread) => {
-        expect([id, text, thread]).toEqual(["aaaaaa", "hello", "epic-1"]);
-        writes++;
-        return posted.promise;
-      },
-    }),
-    { clock: timer.clock },
-  );
-  await personal.refresh();
-  const navigated: unknown[] = [];
-  const session = createHomeSession(
-    personal,
-    (t) => navigated.push(t),
-    timer.clock,
-  );
-  session.edit("hello");
-  await session.suggest();
-  const pending = session.send();
-  session.send();
-  session.dispose();
-  posted.resolve({ ok: true, id: 12, thread: "epic-1" });
-  await pending;
-  expect(writes).toBe(1);
-  expect(navigated).toEqual([]);
-  expect(get(personal.draft).ask).toBe("hello");
   personal.dispose();
 });
 test("new-room close/remount cannot consume account draft or navigate after old response", async () => {
@@ -533,28 +473,6 @@ test("typed HTTP client rejects malformed successful data and preserves HTTP err
   await expect(refused.archived()).rejects.toThrow("forbidden");
 });
 
-test("a Home post says the app it is sent from (shared/sentVia.ts): the web, or the installed app", async () => {
-  const bodies: unknown[] = [];
-  const api = createHomeApi(async (_url, init) => {
-    bodies.push(JSON.parse(String(init?.body)));
-    return Response.json({ ok: true, id: 1, thread: "main" });
-  });
-  await api.post("aaaaaa", "oi", "main", "9b2f8c1e-0d5a-4c7b");
-  const media = Reflect.get(globalThis, "matchMedia");
-  Reflect.set(globalThis, "matchMedia", (query: string) => ({
-    matches: query === "(display-mode: standalone)",
-  }));
-  try {
-    await api.post("aaaaaa", "oi de novo", "main", "4e5d6c7b-8a9f-4012");
-  } finally {
-    Reflect.set(globalThis, "matchMedia", media);
-  }
-  expect(bodies).toMatchObject([
-    { text: "oi", sent_via: "web" },
-    { text: "oi de novo", sent_via: "pwa" },
-  ]);
-});
-
 test("restore waits for canonical Archived absence and exposes bounded explicit recovery", async () => {
   const timer = manualClock();
   let archived = true,
@@ -721,144 +639,6 @@ test("personal socket ignores replaced/disposed callbacks and current-room messa
   expect(timer.jobs.size).toBe(0);
 });
 
-test("routed send uses the canonical posted thread and clears only its unchanged draft", async () => {
-  const timer = manualClock(),
-    personal = createPersonalSession(
-      homeApi({
-        post: async () => ({ ok: true, id: 44, thread: "canonical-epic" }),
-      }),
-      { clock: timer.clock },
-    );
-  await personal.refresh();
-  const navigated: unknown[] = [],
-    session = createHomeSession(
-      personal,
-      (target) => navigated.push(target),
-      timer.clock,
-    );
-  session.edit("hello");
-  await session.suggest();
-  await session.send();
-  expect(navigated).toEqual([{ roomId: "aaaaaa", thread: "canonical-epic" }]);
-  expect(get(personal.draft).ask).toBe("");
-  // The Home stays (the destination opens beside it): the sent suggestion is gone.
-  expect(get(session.state).busy).toBe("");
-  expect(get(session.state).result).toBe(null);
-  session.dispose();
-  personal.dispose();
-});
-
-test("the ask's file and poll go to the chosen room: uploaded there, posted with the message, once", async () => {
-  const timer = manualClock(),
-    uploads: string[] = [],
-    posts: unknown[] = [];
-  let fail = true;
-  const personal = createPersonalSession(
-    homeApi({
-      upload: async (id, file) => {
-        uploads.push(`${id}:${file.name}`);
-        return {
-          id: `up-${uploads.length}`,
-          name: file.name,
-          type: file.type,
-          size: file.size,
-          author: "a@test.com",
-          ts: 1,
-        };
-      },
-      post: async (...args) => {
-        posts.push(args.slice(0, 2).concat(args[4]));
-        if (fail) {
-          fail = false;
-          throw Error("offline");
-        }
-        return { ok: true, id: 9, thread: "main" };
-      },
-    }),
-    { clock: timer.clock },
-  );
-  await personal.refresh();
-  const navigated: unknown[] = [],
-    session = createHomeSession(
-      personal,
-      (target) => navigated.push(target),
-      timer.clock,
-    );
-  session.addFiles([
-    new File(["%PDF"], "plano.pdf", { type: "application/pdf" }),
-    new File([], "vazio.txt", { type: "text/plain" }),
-  ]);
-  expect(get(session.state).files.map((f) => f.name)).toEqual(["plano.pdf"]);
-  expect(get(session.state).fileError).toContain("vazio.txt");
-  session.setPoll({ question: "Qual?", options: ["A", "B"], multi: false });
-  session.edit("veja isto");
-  await session.suggest();
-  await session.send();
-  expect(get(session.state).error).toBe("offline");
-  await session.send();
-  // The retry posts again but does not upload the file to the room again.
-  expect(uploads).toEqual(["aaaaaa:plano.pdf"]);
-  expect(posts).toEqual([
-    [
-      "aaaaaa",
-      "veja isto",
-      {
-        routed: true,
-        files: ["up-1"],
-        poll: { question: "Qual?", options: ["A", "B"], multi: false },
-      },
-    ],
-    [
-      "aaaaaa",
-      "veja isto",
-      {
-        routed: true,
-        files: ["up-1"],
-        poll: { question: "Qual?", options: ["A", "B"], multi: false },
-      },
-    ],
-  ]);
-  expect(navigated).toEqual([{ roomId: "aaaaaa", thread: undefined }]);
-  expect(get(session.state).files).toEqual([]);
-  expect(get(session.state).poll).toBe(null);
-  session.dispose();
-  personal.dispose();
-});
-
-test("a poll alone is routed by its question and posted to the chosen room", async () => {
-  const timer = manualClock(),
-    routes: string[] = [],
-    posts: unknown[] = [];
-  const personal = createPersonalSession(
-    homeApi({
-      route: async (text) => {
-        routes.push(text);
-        return suggestion;
-      },
-      post: async (...args) => {
-        posts.push([args[0], args[1], args[4]?.poll]);
-        return { ok: true, id: 3, thread: "main" };
-      },
-    }),
-    { clock: timer.clock },
-  );
-  await personal.refresh();
-  const session = createHomeSession(personal, () => {}, timer.clock);
-  session.setPoll({ question: "Pizza?", options: ["Sim", "Não"], multi: true });
-  await session.suggest();
-  await session.send();
-  expect(routes).toEqual(["Pizza?"]);
-  expect(posts).toEqual([
-    [
-      "aaaaaa",
-      "",
-      { question: "Pizza?", options: ["Sim", "Não"], multi: true },
-    ],
-  ]);
-  session.dispose();
-  personal.dispose();
-});
-
 test("remote restoration before HTTP rejection is authoritative and obsoletes its pending callback", async () => {
   const timer = manualClock(),
     ack = deferred<{ ok: true }>();
@@ -913,11 +693,11 @@ test("room identity fences the first Me race and obsolete identity cannot publis
     },
   );
   personal.acceptIdentity("a@test.com");
-  personal.editAsk("private A draft");
+  personal.editCreate("private A draft");
   const pending = personal.refresh();
   expect(personal.acceptIdentity("b@test.com")).toBe(true);
   expect(get(personal.state).me).toBe(null);
-  expect(get(personal.draft).ask).toBe("");
+  expect(get(personal.draft).create).toBe("");
   await personal.refresh();
   late.resolve(me({ email: "a@test.com", name: "Private A" }));
   await pending;
@@ -951,38 +731,6 @@ test("first authenticated room state fences an earlier Me response with unknown 
   personal.dispose();
 });
 
-test("account revision synchronously fences routed send before page unmount", async () => {
-  const timer = manualClock(),
-    posted = deferred<{ ok: true; id: number; thread: string }>();
-  let current = me();
-  const personal = createPersonalSession(
-    homeApi({ me: async () => current, post: () => posted.promise }),
-    { clock: timer.clock },
-  );
-  await personal.refresh();
-  const navigated: unknown[] = [],
-    home = createHomeSession(
-      personal,
-      (value) => navigated.push(value),
-      timer.clock,
-    );
-  home.edit("private A request");
-  await home.suggest();
-  const pending = home.send();
-  current = me({ email: "b@test.com" });
-  personal.acceptIdentity(current.email);
-  personal.editAsk("new B draft");
-  expect(get(home.state).result).toBe(null);
-  home.edit("stale A callback");
-  home.suggest();
-  posted.resolve({ ok: true, id: 99, thread: "epic-1" });
-  await pending;
-  await settle();
-  expect(get(personal.draft).ask).toBe("new B draft");
-  expect(navigated).toEqual([]);
-  home.dispose();
-  personal.dispose();
-});
 test("account revision clears Archived cache and fences late restore before page unmount", async () => {
   const timer = manualClock(),
     restored = deferred<{ ok: true }>();

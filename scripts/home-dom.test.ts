@@ -26,7 +26,6 @@ import {
   me,
   room,
   settle,
-  suggestion,
 } from "./home-fixtures";
 const environment = new Window({ url: "https://deco-chat.test/" });
 for (const name of [
@@ -1301,131 +1300,6 @@ test("Home renders untrusted room metadata as text and passes exact room identit
     true,
   );
 });
-test("Home ask box is the room's chat box: emoji, + menu and dictation that keeps listening", async () => {
-  const rec: import("../web/features/composer/speech").SpeechRecognizer = {
-    lang: "",
-    continuous: false,
-    interimResults: false,
-    onresult: null,
-    onerror: null,
-    onend: null,
-    start() {},
-    stop() {},
-    abort() {},
-  };
-  const previous = Reflect.get(window, "SpeechRecognition");
-  Reflect.set(window, "SpeechRecognition", function SpeechRecognition() {
-    return rec;
-  });
-  cleanups.push(() => Reflect.set(window, "SpeechRecognition", previous));
-  const { personal, rooms, pwa, profile, creator } = await setup();
-  const opened: unknown[] = [],
-    target = document.createElement("div");
-  document.body.append(target);
-  const component = flushSync(() =>
-    mount(Home, {
-      target,
-      props: {
-        pwa,
-        personal,
-        rooms,
-        profile,
-        creator,
-        lang: "en",
-        ago: () => "now",
-        onnavigate: () => {},
-        onhome: () => {},
-        onarchived: () => {},
-        onnew: (trigger?: HTMLElement) => opened.push(trigger),
-        onsettings: () => {},
-        onroommenu: () => {},
-        onsearch: () => {},
-      },
-    }),
-  );
-  cleanups.push(() =>
-    flushSync(() => {
-      void unmount(component);
-    }),
-  );
-  await flush();
-  const box = target.querySelector<HTMLFormElement>("[data-chat-box]")!;
-  expect(
-    [...box.querySelectorAll("button")].map((button) =>
-      button.getAttribute("aria-label"),
-    ),
-  ).toEqual(["More options", "Emoji", "Dictate message", "Send"]);
-  const input = box.querySelector("textarea")!,
-    mic = box.querySelector<HTMLButtonElement>(
-      'button[aria-label="Dictate message"]',
-    )!;
-  input.focus();
-  mic.click();
-  await flush();
-  expect(mic.getAttribute("aria-pressed")).toBe("true");
-  rec.onresult?.({ results: [[{ transcript: "plan the" }]] });
-  await flush();
-  rec.onresult?.({ results: [[{ transcript: "plan the trip" }]] });
-  await flush();
-  expect(input.value).toBe("plan the trip");
-  expect(mic.getAttribute("aria-pressed")).toBe("true");
-  const more = box.querySelector<HTMLButtonElement>("[data-composer-more]")!;
-  more.click();
-  await flush();
-  box.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click();
-  await flush();
-  expect(opened).toEqual([more]);
-});
-test("the ask's + menu is New room and Attach file (no mention or poll outside a room), and a picked file shows as the composer's card", async () => {
-  const { personal, rooms, pwa, profile, creator } = await setup();
-  const target = document.createElement("div");
-  document.body.append(target);
-  const component = flushSync(() =>
-    mount(Home, {
-      target,
-      props: {
-        pwa,
-        personal,
-        rooms,
-        profile,
-        creator,
-        onlanguage: () => {},
-        lang: "en",
-        ago: () => "now",
-        onnavigate: () => {},
-        onhome: () => {},
-        onarchived: () => {},
-        onnew: () => {},
-        onsettings: () => {},
-        onroommenu: () => {},
-        onsearch: () => {},
-      },
-    }),
-  );
-  cleanups.push(() =>
-    flushSync(() => {
-      void unmount(component);
-    }),
-  );
-  await flush();
-  const box = target.querySelector<HTMLFormElement>("[data-chat-box]")!;
-  box.querySelector<HTMLButtonElement>("[data-composer-more]")!.click();
-  await flush();
-  expect(
-    [...box.querySelectorAll('[role="menuitem"]')].map((item) =>
-      item.textContent?.replace(/\s+/g, " ").trim(),
-    ),
-  ).toEqual(["New room", "Attach file or Cmd+V"]);
-  const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
-  Object.defineProperty(input, "files", {
-    configurable: true,
-    value: [new File(["%PDF"], "plan.pdf", { type: "application/pdf" })],
-  });
-  input.dispatchEvent(new Event("change", { bubbles: true }));
-  await flush();
-  const card = target.querySelector("[data-composer-attachment]");
-  expect(card?.textContent).toContain("plan.pdf");
-});
 test("detached tile link/settings actions cannot navigate after canonical row replacement", async () => {
   const navigation: unknown[] = [],
     settings: unknown[] = [],
@@ -1458,62 +1332,6 @@ test("detached tile link/settings actions cannot navigate after canonical row re
   );
   expect(navigation).toEqual([]);
   expect(settings).toEqual([]);
-});
-test("room refresh keeps Home draft/focus, then unmount owns late routing result", async () => {
-  const late = deferred<typeof suggestion>();
-  let latest = me();
-  const { personal, rooms, pwa, profile, creator } = await setup({
-    me: async () => latest,
-    route: () => late.promise,
-  });
-  const target = document.createElement("div");
-  document.body.append(target);
-  const navigation: unknown[] = [],
-    component = flushSync(() =>
-      mount(Home, {
-        target,
-        props: {
-          pwa,
-          personal,
-          rooms,
-          profile,
-          creator,
-          lang: "en",
-          ago: () => "now",
-          onnavigate: (value: RoomTarget) => navigation.push(value),
-          onhome: () => {},
-          onarchived: () => {},
-          onnew: () => {},
-          onsettings: () => {},
-          onroommenu: () => {},
-          onsearch: () => {},
-        },
-      }),
-    );
-  await flush();
-  const textarea = target.querySelector<HTMLTextAreaElement>("#home-ask")!;
-  textarea.focus();
-  textarea.value = "keep my draft";
-  textarea.dispatchEvent(new Event("input", { bubbles: true }));
-  await flush();
-  latest = me({ books: [room("aaaaaa", { title: "Updated remotely" })] });
-  await personal.refresh();
-  await flush();
-  expect(target.querySelector("#home-ask")).toBe(textarea);
-  expect(document.activeElement).toBe(textarea);
-  expect(textarea.value).toBe("keep my draft");
-  target
-    .querySelector("form")!
-    .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  await flush();
-  flushSync(() => {
-    void unmount(component);
-  });
-  late.resolve(suggestion);
-  await flush();
-  expect(get(personal.draft).ask).toBe("keep my draft");
-  expect(navigation).toEqual([]);
-  expect(target.textContent).toBe("");
 });
 test("canonical ask clearance takes the ask card away without hiding the task", async () => {
   const wait = (ref: string): ReturnType<typeof me>["waits"][number] => ({
