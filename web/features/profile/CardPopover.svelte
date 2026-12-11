@@ -28,7 +28,7 @@
     /** The person (an agent's: its person). */
     email: string;
     /** The agent, when it is one: its @name here and kind. */
-    agent?: { name: string; kind?: string | null };
+    agent?: { name: string; kind?: string | null; picture?: string };
     lang?: ProfileLang;
     /** Your DM with the person (only a person's card has the button). */
     ondm?: (email: string) => void;
@@ -88,6 +88,7 @@
           owner={email}
           name={agent.name}
           kind={agent.kind}
+          picture={agent.picture}
           {live}
           lang={language}
           ago={room?.ago}

@@ -12,6 +12,7 @@
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import { copyChatText } from "../chat/clipboard";
+  import { fitAvatar } from "../account/image";
   import { avatarProblem, HooksFailure } from "./api";
   import {
     botUrlProblem,
@@ -73,7 +74,7 @@
   );
   let imageFailed = $state(false);
 
-  const imageProblem = (file: File) => {
+  const imageProblem = (file: Blob) => {
     const problem = avatarProblem(file);
     return problem === "type"
       ? t("Use uma imagem PNG, JPEG ou WebP.")
@@ -100,9 +101,10 @@
   }
   async function chosen(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
+    const picked = input.files?.[0];
     input.value = "";
-    if (!file) return;
+    if (!picked) return;
+    const file = await fitAvatar(picked);
     const why = imageProblem(file);
     if (why) {
       if (pickerFor) error = why;

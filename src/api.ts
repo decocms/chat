@@ -1,4 +1,4 @@
-import { avatarProblem, PERSON_AVATAR_MAX } from "./avatarStore";
+import { AVATAR_MAX, avatarProblem } from "./avatarStore";
 import { handleContentRpc, type ContentPorts } from "./contentRpc";
 import type { ContentMethod } from "../shared/contentRpc";
 import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
@@ -2949,14 +2949,14 @@ export const uploadsApi = meApi
       );
     let bytes: ArrayBuffer;
     try {
-      bytes = await requestBytes(c.req.raw, 1_000_000);
+      bytes = await requestBytes(c.req.raw, AVATAR_MAX);
     } catch (error) {
       if (error instanceof RequestBytesError)
         return c.json(
           {
             error: svc.en
-              ? "Image empty or over 1MB."
-              : "Imagem vazia ou maior que 1MB.",
+              ? "Image empty or over 256 KB."
+              : "Imagem vazia ou maior que 256 KB.",
           } satisfies ErrorBody,
           413,
         );
@@ -2964,7 +2964,7 @@ export const uploadsApi = meApi
     }
     if (!(await svc.allowUpload())) return c.json(slowDown(svc.en), 429);
     // The same check as every bot's and agent's picture: the content must be the declared type.
-    if (avatarProblem({ type, body: bytes }, PERSON_AVATAR_MAX))
+    if (avatarProblem({ type, body: bytes }))
       return c.json(
         {
           error: svc.en

@@ -11,6 +11,10 @@ export const avatarUrl = (email: string, version: number | null | undefined) =>
     ? `/api/avatar/${encodeURIComponent(avatarKey(email))}?v=${version}`
     : undefined;
 
+/** Bytes any picture may have (a person's, a webhook's, a channel bot's, an agent's): the server refuses more, the web
+ *  shrinks a picture to fit (web/features/account/image.ts). */
+export const AVATAR_MAX = 256_000;
+
 const withVersion = (path: string, v: number | null | undefined) =>
   v ? `${path}?v=${v}` : path;
 /** A webhook bot's picture (src/index.ts `/api/books/:room/hook-avatar/:agent`). */
