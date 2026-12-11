@@ -836,10 +836,29 @@ test("a thread row's avatar column is the pins' icon column: px-3, then a size-8
   );
   const row = real.target.querySelector("[data-inbox-row]")!;
   for (const c of ["px-3", "gap-2.5"]) expect(classes(row).has(c)).toBe(true);
-  expect(
-    sizeOf(row.querySelector(":scope > span > span, :scope > span > *")),
-  ).toEqual(["max-md:size-10", "size-8"]);
+  expect(sizeOf(row.querySelector("[data-inbox-avatar] > *"))).toEqual([
+    "max-md:size-10",
+    "size-8",
+  ]);
   real.done();
+});
+
+test("a done thread's avatar is at 45%; an open thread's avatar is not", () => {
+  const view = render(
+    baseRoom({
+      at: 1,
+      epics: [
+        epic("a", "Alpha"),
+        epic("d", "Delta", { done: true }),
+      ] as Room["epics"],
+      messages: [message(1, "a", "oi")],
+    }),
+  );
+  const avatar = (id: string) =>
+    view.target.querySelector(`[data-inbox-row="${id}"] [data-inbox-avatar]`)!;
+  expect(classes(avatar("d")).has("opacity-45")).toBe(true);
+  expect(classes(avatar("a")).has("opacity-45")).toBe(false);
+  view.done();
 });
 
 test("the pin button slides Fixados open and shut in CSS (grid rows 0fr ↔ 1fr, fade), never unmounting it", () => {

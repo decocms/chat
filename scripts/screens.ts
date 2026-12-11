@@ -3104,6 +3104,7 @@ try {
   if (flag("agent-picture")) await agentPictureScreens(browser, shots);
   if (flag("bot-existing")) await botExistingScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
+  if (flag("done-avatar")) await doneAvatarScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
@@ -5879,6 +5880,83 @@ async function killThreadScreens(
   await menu(phone, keep).locator("[data-thread-menu-kill]").waitFor();
   await shot(phone, "kill-thread-menu-390.png");
   await phone.close();
+}
+
+/**
+ * A done thread's avatar at 45% (--done-avatar, room f94aedb83899): a room with two open threads and two done (one of a
+ * colleague), at 1440 px, light and dark, under Todas and Done: the sidebar and a close-up of the rows. The run fails if
+ * a done row's avatar is not at 0.45 or an open row's avatar is not at 1.
+ */
+async function doneAvatarScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const desk = await context.newPage();
+    await threadRoom(
+      "Sala com threads feitas",
+      [
+        { id: "f0000001", title: "Revisar o fluxo de cadastro" },
+        {
+          id: "f0000002",
+          title: "Atualizar a página de preços",
+          theirs: true,
+        },
+        { id: "f0000003", title: "Preparar a demo de sexta", done: true },
+        {
+          id: "f0000004",
+          title: "Corrigir o link do rodapé",
+          theirs: true,
+          done: true,
+        },
+      ],
+      desk,
+      colleague,
+    );
+    for (const chip of ["all", "done"] as const) {
+      await desk.locator(`[data-inbox-chip=${chip}]`).click();
+      await desk.mouse.move(0, 0);
+      await desk.waitForTimeout(400);
+      const looks = await desk
+        .locator("[data-room-sidebar] [data-inbox-wrap]:visible")
+        .evaluateAll((rows) =>
+          rows.map((row) => ({
+            id: row.getAttribute("data-inbox-wrap")!,
+            opacity: getComputedStyle(row.querySelector("[data-inbox-avatar]")!)
+              .opacity,
+          })),
+        );
+      for (const look of looks) {
+        const done = look.id === "f0000003" || look.id === "f0000004";
+        if (look.opacity !== (done ? "0.45" : "1"))
+          throw new Error(
+            `${chip}: the avatar of ${look.id} is at ${look.opacity}`,
+          );
+      }
+      const file = `done-avatar-${chip}-${scheme}-1440.png`;
+      await desk.screenshot({ path: join(out, file) });
+      shots.push(file);
+      const rows = `done-avatar-${chip}-${scheme}-rows.png`;
+      await desk
+        .locator("[data-room-sidebar] [data-inbox-wrap]:visible")
+        .first()
+        .locator("xpath=..")
+        .screenshot({ path: join(out, rows) });
+      shots.push(rows);
+    }
+    await context.close();
+  }
 }
 
 /**
