@@ -24,6 +24,7 @@
   import HookAvatar from "../hooks/HookAvatar.svelte";
   import BotTag from "../hooks/BotTag.svelte";
   import { isBot } from "./model";
+  import { botAvatarUrl } from "../../../shared/avatar";
   /**
    * The room's message search, in the pane beside the chat (like Discord's): by words, by a person, or both. It lists
    * the matches this room has loaded and the server's pages of the room's history, newest first, with "Mostrar mais"
@@ -216,6 +217,7 @@
               size="sm"
               class="text-sm"
             />{:else if isBot(hit)}<HookAvatar
+              src={botAvatarUrl(roomId, hit)}
               class="size-8 rounded-lg"
             />{:else if hit.kind === "agent"}<span
               class="relative size-8 shrink-0"

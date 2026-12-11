@@ -134,6 +134,27 @@ export function createAgentsApi(fetcher?: FetchLike) {
           { init: { signal, cache: "no-store" } },
         )
         .then((response) => read(response, RoomAgentResult)),
+    /** The picture of one of your agents, as raw bytes with their own content-type; null clears it. */
+    setAgentAvatar: (id: string, aid: string, file: Blob | null) => {
+      const param = { ...roomParam(id), aid: encodeURIComponent(aid) };
+      return (
+        file
+          ? room["room-agents"][":aid"].avatar.$put(
+              { param },
+              {
+                init: {
+                  body: file,
+                  headers: { "content-type": file.type },
+                  cache: "no-store",
+                },
+              },
+            )
+          : room["room-agents"][":aid"].avatar.$delete(
+              { param },
+              { init: { cache: "no-store" } },
+            )
+      ).then((response) => read(response, RoomAgentResult));
+    },
     removeAgent: (id: string, aid: string, signal?: AbortSignal) =>
       room["room-agents"][":aid"]
         .$delete(

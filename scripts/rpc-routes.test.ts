@@ -98,6 +98,14 @@ function fixture(overrides: Partial<ApiServices> = {}) {
           ? (saved.push({ table: "agent_remove", value: `${book}:${id}` }),
             { ok: true })
           : { error: "not your agent", status: 404 },
+      setAvatar: async (book, id, img) =>
+        id === "a_1"
+          ? (saved.push({
+              table: "agent_avatar",
+              value: `${book}:${id}:${img ? img.type : "clear"}`,
+            }),
+            { ok: true, avatar: img ? 5 : null })
+          : { error: "not your agent", status: 404 },
     },
     seats: {
       mine: async (book, on, every) => {
@@ -1614,11 +1622,11 @@ test("avatar and room icon: same origin, type, size and rate limits keep their o
       headers: { "content-type": type, ...(origin ? { origin } : {}) },
       body,
     });
-  const png = new Uint8Array([137, 80, 78, 71]);
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
   expect(await (await send("/api/me/avatar", "image/png", png)).json()).toEqual(
     { ok: true, avatar: 7 },
   );
-  expect(f.saved).toContainEqual({ table: "avatar", value: "image/png:4" });
+  expect(f.saved).toContainEqual({ table: "avatar", value: "image/png:8" });
   expect((await send("/api/me/avatar", "image/svg+xml", png)).status).toBe(415);
   expect(
     (await send("/api/me/avatar", "image/png", new Uint8Array(0))).status,
@@ -1698,7 +1706,7 @@ test("raw-body adapters (icon, avatar) go through the typed routes and check the
       f.app.request(input instanceof Request ? input : String(input), init),
     );
   const room = createRoomApi("room", fetcher);
-  const png = new Uint8Array([137, 80, 78, 71]);
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
   expect(await room.setIcon({ type: "image/png", body: png })).toEqual({
     ok: true,
     icon: 9,
@@ -1754,6 +1762,26 @@ test("your agents in a room (src/agentAdmin.ts): add, rename, remove, and each o
   expect(
     saved.filter((x) => x.table.startsWith("agent_")).map((x) => x.value),
   ).toEqual(["r1:m_1:codex:reviewer", "r1:m_1:vim:", "r1:boss", "r1:a_1"]);
+});
+
+test("an agent's picture: raw PUT like a bot's, DELETE clears, not yours is 404", async () => {
+  const { app, saved } = fixture();
+  const url = (id: string) => `/api/books/r1/room-agents/${id}/avatar`;
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const put = (id: string) =>
+    app.request(url(id), {
+      method: "PUT",
+      headers: { "content-type": "image/png" },
+      body: png,
+    });
+  expect(await (await put("a_1")).json()).toEqual({ ok: true });
+  expect((await put("a_9")).status).toBe(404);
+  expect((await app.request(url("a_1"), { method: "DELETE" })).status).toBe(
+    200,
+  );
+  expect(
+    saved.filter((x) => x.table === "agent_avatar").map((x) => x.value),
+  ).toEqual(["r1:a_1:image/png", "r1:a_1:clear"]);
 });
 
 test("the delivery switches write your seats (room_agents, msg 7268 PR 5): Ligar Claude, all, a machine, a sandbox, a session", async () => {

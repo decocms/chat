@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { get } from "svelte/store";
 import { tabTitle } from "../web/features/notifications/title";
-import { avatarKey, avatarUrl } from "../shared/avatar";
+import { avatarKey, avatarUrl, botAvatarUrl } from "../shared/avatar";
 import { dmPeer, roomAvatarVersion } from "../web/features/room-scope/model";
 import type { Room } from "../shared/room";
 type PersonalSocketFixture = {
@@ -1659,6 +1659,27 @@ test("a person's picture URL always carries its version; none without one", () =
 test("an email names one picture and one face whatever its case or spaces", () => {
   expect(avatarKey(" Ana@Test.COM ")).toBe("ana@test.com");
   expect(avatarUrl("Ana@Test.com", 3)).toBe(avatarUrl("ana@test.com", 3));
+});
+test("a bot's line asks for its picture in one way: webhook by agent id, channel bot by the id in its email", () => {
+  const hook = {
+    agent_kind: "webhook",
+    agent_id: "a/b",
+    author: "hook-x@webhook.invalid",
+  };
+  expect(botAvatarUrl("r1", hook)).toBe("/api/books/r1/hook-avatar/a%2Fb");
+  expect(botAvatarUrl("r1", hook, 5)).toBe(
+    "/api/books/r1/hook-avatar/a%2Fb?v=5",
+  );
+  expect(botAvatarUrl("r1", { agent_kind: "webhook", author: "x" })).toBeNull();
+  const id = "0123456789abcdef";
+  const bot = { agent_kind: "channel", author: `bot-${id}@channel.invalid` };
+  expect(botAvatarUrl("r1", bot)).toBe(`/api/books/r1/bot-avatar/${id}`);
+  expect(
+    botAvatarUrl("r1", { agent_kind: "channel", author: "ana@test.com" }),
+  ).toBeNull();
+  expect(
+    botAvatarUrl("r1", { agent_kind: "claude", author: "ana@test.com" }),
+  ).toBeNull();
 });
 test("a DM peer you share no room with still gets their name and picture from the DM row", () => {
   const value = me({

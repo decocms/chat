@@ -9,6 +9,8 @@
 // vault key (it must come back to sign), who made it and when. KV is eventually consistent (about 60 s), so the strong
 // cut is in D1: every call checks that the bot still has a live seat in the room asked for (a removed seat = no access,
 // at once). Uninstall = the seat is removed; the key goes when the bot's last seat does.
+import { channelBotAvatarUrl } from "../shared/avatar";
+import { avatarProblem, putAvatar } from "./avatarStore";
 import {
   botIdInAuthority,
   channelBotEmail,
@@ -32,7 +34,6 @@ import { createRoomAgent, type AgentDb } from "./agentEntity";
 import { safeEqual } from "./auth";
 import { LIVE_SEAT } from "./liveSeat";
 import {
-  avatarProblem,
   newToken,
   randomHex,
   RESERVED,
@@ -66,8 +67,7 @@ export type BotRec = {
 };
 const avatarKey = (id: string) => `bot-avatars/${id}`;
 /** The picture's URL: by bot id, under the room asked, so the route can check that the bot is seated there. */
-const botAvatarUrl = (room: string, id: string, v: number) =>
-  `/api/books/${room}/bot-avatar/${id}?v=${v}`;
+const botAvatarUrl = channelBotAvatarUrl;
 export const botKey = (id: string) => `bot:${id}`;
 export async function getBot(
   env: Pick<Env, "OAUTH_KV">,
@@ -466,10 +466,7 @@ export function botOps(env: Env, email: string) {
       if (img) {
         const bad = avatarProblem(img);
         if (bad) return bad;
-        await env.FILES.put(avatarKey(id), img.body, {
-          httpMetadata: { contentType: img.type },
-        });
-        next.avatar = Date.now();
+        next.avatar = await putAvatar(env.FILES, avatarKey(id), img);
       } else {
         await env.FILES.delete(avatarKey(id));
         delete next.avatar;

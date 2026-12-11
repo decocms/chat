@@ -290,6 +290,8 @@ export const RoomSearchResult = z.object({
       /** The agent's @name and kind when it posted (src/agentNames.ts); null on older messages. */
       agent_name: z.optional(z.nullable(z.string())),
       agent_kind: z.optional(z.nullable(z.string())),
+      /** The webhook's agent id (its picture's name, shared/avatar.ts botAvatarUrl). */
+      agent_id: z.optional(z.nullable(z.string())),
       ts: z.number(),
       files: z.array(z.object({ id: z.string(), name: z.string() })),
       snippet: z.string(),
@@ -587,6 +589,8 @@ export const RoomAgentRow = z.object({
   server_now: z.optional(z.number()),
   /** Its client's plan usage on its machine (5 hours, week), as its runner last reported it; absent when unknown. */
   usage: z.optional(AgentUsage),
+  /** The version of its picture (shared/avatar.ts agentAvatarUrl); absent: none. */
+  avatar: z.optional(z.number()),
 });
 export type RoomAgentRow = z.infer<typeof RoomAgentRow>;
 /** One of your runner agents that you removed here and that its runner has not reported killed yet (src/desiredState.ts
@@ -674,6 +678,8 @@ export const RosterAgent = z.object({
   agent_id: z.optional(z.string()),
   /** Its kind (claude, codex…): the tile its avatar shows, as for your own (the @ list). */
   kind: z.optional(z.string()),
+  /** The version of its picture (shared/avatar.ts agentAvatarUrl); null or absent: none. */
+  avatar: z.optional(z.nullable(z.number())),
   /** Removed from the room (its seat stays, soft deleted): only for its old messages' and acks' names, never shown as
    *  an agent of the room. Only on `roster_removed` rows (an older client reads `roster` as the live agents). */
   removed: z.optional(z.boolean()),

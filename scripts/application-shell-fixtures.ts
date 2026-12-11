@@ -71,6 +71,7 @@ export function shellFixture(
     studioProjects: async () => ({ projects: [] }),
     addAgent: async () => ({ ok: true as const }),
     renameAgent: async () => ({ ok: true as const }),
+    setAgentAvatar: async () => ({ ok: true as const }),
     removeAgent: async () => ({ ok: true as const }),
   };
   const core = createApplicationServices({

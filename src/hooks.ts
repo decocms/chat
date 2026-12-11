@@ -18,6 +18,8 @@ import {
   WEBHOOK_KIND,
   webhookBotEmail,
 } from "../shared/webhookBot";
+import { hookAvatarUrl } from "../shared/avatar";
+import { avatarProblem, putAvatar } from "./avatarStore";
 import {
   AVATAR_TYPES,
   type Hook,
@@ -49,24 +51,6 @@ const ID_RE = /^[0-9a-f]{16}$/;
 /** Names a webhook may not take: they would read as the room's own @vibe. Another name that looks like a person's is
  *  allowed: the "BOT" tag tells them apart. */
 export const RESERVED = /^@?(vibe|ai)$/i;
-export const AVATAR_MAX = 256_000;
-/** The first bytes of the image types allowed (no SVG): the declared type must match the content. */
-const MAGIC: Record<string, (b: Uint8Array) => boolean> = {
-  "image/png": (b) =>
-    [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every(
-      (x, i) => b[i] === x,
-    ),
-  "image/jpeg": (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
-  "image/webp": (b) =>
-    b[0] === 0x52 &&
-    b[1] === 0x49 &&
-    b[2] === 0x46 &&
-    b[3] === 0x46 &&
-    b[8] === 0x57 &&
-    b[9] === 0x45 &&
-    b[10] === 0x42 &&
-    b[11] === 0x50,
-};
 /** The bot's @name in the room (AGENT_NAME in src/agentAdmin.ts): the hook name, lowercased, letters, digits and "-". */
 export const slug = (name: string) =>
   name
@@ -81,26 +65,7 @@ export const slug = (name: string) =>
 export const avatarKey = (room: string, agent: string) =>
   `hook-avatars/${room}/${agent}`;
 /** The picture's URL on our own origin (the GET route in src/index.ts), versioned so a new picture bypasses the cache. */
-export const avatarUrl = (room: string, agent: string, v: number) =>
-  `/api/books/${room}/hook-avatar/${agent}?v=${v}`;
-/** Why a picture is refused (type, size, content), or null. Shared by the webhook's and the channel bot's `setAvatar`. */
-export function avatarProblem(img: {
-  type: string;
-  body: ArrayBuffer;
-}): { error: string; status: 413 | 415 } | null {
-  if (!AVATAR_TYPES.includes(img.type))
-    return { error: "Use a PNG, JPEG or WebP image.", status: 415 };
-  if (!img.body.byteLength || img.body.byteLength > AVATAR_MAX)
-    return { error: "Image empty or over 256 KB.", status: 413 };
-  if (
-    !MAGIC[img.type]!(
-      new Uint8Array(img.body, 0, Math.min(12, img.body.byteLength)),
-    )
-  )
-    return { error: "The image does not match its type.", status: 415 };
-  return null;
-}
-
+export const avatarUrl = hookAvatarUrl;
 type Row = {
   id: string;
   book_id: string;
@@ -467,10 +432,7 @@ export function hookOps(env: Env, email: string, origin: string) {
       if (img) {
         const bad = avatarProblem(img);
         if (bad) return bad;
-        await env.FILES.put(avatarKey(room, row.agent_id), img.body, {
-          httpMetadata: { contentType: img.type },
-        });
-        avatar = Date.now();
+        avatar = await putAvatar(env.FILES, avatarKey(room, row.agent_id), img);
       } else await env.FILES.delete(avatarKey(room, row.agent_id));
       await env.DB.prepare(`UPDATE thread_hooks SET avatar = ? WHERE id = ?`)
         .bind(avatar, id)

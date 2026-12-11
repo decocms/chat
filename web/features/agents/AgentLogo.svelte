@@ -8,10 +8,13 @@
    *  computer icon. */
   let {
     kind,
+    url,
     size = "md",
     dim = false,
   }: {
     kind: AgentKind | "cloud" | "computer";
+    /** The agent's own picture, when it has one. */
+    url?: string;
     size?: "sm" | "md";
     dim?: boolean;
   } = $props();
@@ -31,6 +34,7 @@
     /></span
   >{:else}<AgentMark
     via={kind}
+    {url}
     size={size === "md" ? "sm" : "xs"}
     class={cn(
       size === "md" ? cn(FOOT_FACE, "text-sm") : "rounded-md text-xs",

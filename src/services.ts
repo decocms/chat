@@ -76,7 +76,8 @@ import { aiSpend, growthMetrics, infraMonitor, recordSends } from "./reports";
 import { recordRum } from "./rum";
 import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
-import { addAgent, removeAgent, renameAgent } from "./agentAdmin";
+import { addAgent, removeAgent, renameAgent, setAgentAvatar } from "./agentAdmin";
+import { putAvatar } from "./avatarStore";
 import { seatSwitch } from "./seatSwitch";
 import { settleSwitches } from "./switchSettle";
 import {
@@ -592,6 +593,7 @@ export function services(
     roomAgents: {
       add: (book, input) => addAgent(env.DB, email, { ...input, book }),
       rename: (book, id, name) => renameAgent(env.DB, email, book, id, name),
+      setAvatar: (book, id, img) => setAgentAvatar(env.DB, env.FILES, email, book, id, img),
       remove: (book, id) => removeAgent(env.DB, email, book, id),
     },
     seats: {
@@ -964,10 +966,10 @@ export function services(
     allowUpload: async () =>
       (await env.UPLOAD_LIMIT.limit({ key: email })).success,
     saveAvatar: async (type, bytes) => {
-      await env.FILES.put(`avatars/${email}`, bytes, {
-        httpMetadata: { contentType: type },
+      const v = await putAvatar(env.FILES, `avatars/${email}`, {
+        type,
+        body: bytes,
       });
-      const v = Date.now();
       await env.DB.prepare(
         `UPDATE users SET avatar = ?, avatar_src = 'own' WHERE email = ?`,
       )
