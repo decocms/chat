@@ -6206,3 +6206,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Client only. The lines stay private to you, as before.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-11 · fix/agent-edit-dialog-always · Agent dialog asks for local network access
+
+- Agent: claude-opus-5-5
+- Context: The product owner asked that every pencil of "Seus agents" open "Editar agent", with the repo folder for each agent on this computer (the runner's and the ones opened by hand). The app read the runner (`GET /where`) only when the browser's local network permission was already "granted", and nothing in the app asks for it, so in Chrome the folder never showed and the pencil renamed in place.
+- Decision:
+  - When the dialog opens (a pencil, or a computer in "Adicionar agent", not on a phone, not for a sandbox), the app reads `GET /where` also while the permission is "prompt" or unknown. In Chrome that request shows the browser's prompt. "denied" stops it. After one such read reaches the runner, the background reads and `POST /folder` go on without "granted". The page load still never reads the runner without a grant.
+  - The app also matches the per-person machine id that the server gives a computer that another account registered first (`ownMachine`, sha256 of `<id>|<email>`), computed in the browser.
+  - A session opened by hand gets the folder field with a hint, not "Religar nessa pasta": the runner did not open it, and a new session in another folder does not bind the same agent (`src/agentEntity.ts`, rule 4).
+  - The inline rename is removed: nothing else used it.
+- Other options: Keep the gate and add a separate "Permitir acesso a este computador" button (one more step for the same prompt); show the folder only for the runner's agents (the owner asked for both).
+- Risk: low. Client only. A person who refuses the prompt sees the dialog without the folder.
+- Undo: Revert the PR.
+- Status: open

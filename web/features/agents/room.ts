@@ -59,6 +59,7 @@ export function createRoomAgentSession(
     reader = createAgentLease(clock),
     toggleLease = createAgentLease(clock),
     runner = createLocalRunner({
+      account,
       clock,
       fetcher: options.runnerFetch,
       relayFocus: async (id, signal) => {
@@ -345,6 +346,12 @@ export function createRoomAgentSession(
     roomId,
     state,
     runner,
+    /** The agent dialog opened: read this computer's runner now, so the browser asks for the local network permission
+     *  at that click and not on page load (web/features/agents/runner.ts `ask`). */
+    askRunner() {
+      if (!current()) return;
+      void runner.probe(roomId, get(state).room?.book.title ?? "", false, true);
+    },
     current,
     deny,
     refresh,

@@ -26,6 +26,7 @@
   import { agentAvatarUrl } from "../../../shared/avatar";
   import {
     folderPrefill,
+    onThisComputer,
     runnerPath,
     runnerStateOf,
     type FolderError,
@@ -39,10 +40,13 @@
    * 2. The name, filled with the next free one. Adicionar adds the agent (owner.addAgent), on in this room. On the
    *    computer whose runner answers here (GET /where), also its repo folder: the current one, or the first suggestion
    *    when the current one has no repo. A changed folder is saved on the runner first (POST /folder).
-   * With `edit` (an agent id: the pencil of your agent on this computer, AgentRows), one step to edit that agent: its
-   * picture, its name and the room's repo folder on this computer, filled with the current one. Save saves a changed
-   * folder (POST /folder), then a changed name. When the agent runs in another folder, the dialog stays open with
-   * "Religar nessa pasta" (POST /folder with restart).
+   * With `edit` (an agent id: the pencil of any agent of yours, AgentRows), one step to edit that agent: its picture
+   * and its name, and, when it runs on this computer, the room's repo folder here, filled with the current one. Save
+   * saves a changed folder (POST /folder), then a changed name. When the runner's agent runs in another folder, the
+   * dialog stays open with "Religar nessa pasta" (POST /folder with restart). An agent opened by hand in a terminal has
+   * no restart: the runner did not open it, so a hint says the folder is for the agents the runner opens here.
+   * Opening the dialog reads this computer's runner (owner.askRunner): that request is what makes the browser ask for
+   * the local network permission, so the folder can show.
    */
   let {
     open = $bindable(false),
@@ -92,13 +96,15 @@
     /** Edit: the folder was saved while the agent runs in another one (POST /folder `running`). */
     running = $state(false),
     savedFolder = "",
+    /** The folder field was filled from the runner's answer (it can come after the dialog opened). */
+    filled = false,
     picker = $state<HTMLInputElement>(),
     timer: ReturnType<typeof setTimeout> | undefined,
     active = true;
   const runner = untrack(() => runnerStateOf(owner));
   /** The picked computer is this one (its runner answered /where): the folder field shows. */
   const local = $derived(
-    !!machine && $runner.where?.machine === machine && !!$runner.where?.folder,
+    onThisComputer($runner, machine) && !!$runner.where?.folder,
   );
   const cards = $derived(wizardCards(data.machines ?? []));
   const picked = $derived(cards.find((c) => c.machine.id === machine));
@@ -116,6 +122,13 @@
   const editing = $derived(
     edit ? ((data.mine ?? []).find((p) => p.id === edit) ?? null) : null,
   );
+  /** Edit: an agent that a session opened by hand runs (not the runner): it has no "Religar nessa pasta". */
+  const hand = $derived(step === "edit" && !!editing && !editing.managed);
+  /** Read this computer's runner now (the browser's local network prompt comes with this click, never on page load).
+   *  Not on a phone (it has no runner), not for a cloud sandbox. */
+  const ask = (m: string | null | undefined) => {
+    if (!phone && m && !m.startsWith("sb_")) owner.askRunner?.();
+  };
   // Each time it opens, it starts at step 1; to edit, at the agent's name and folder.
   $effect(() => {
     if (open)
@@ -129,9 +142,22 @@
           kind = editing.kind;
           name = editing.name;
           folder = runnerPath(get(runner).where);
+          filled = !!folder;
           step = "edit";
+          ask(editing.machine);
         } else step = "pick";
       });
+  });
+  // The runner answered after the dialog opened (the browser asked first): fill the folder once.
+  $effect(() => {
+    const where = $runner.where;
+    if (!open || !local || filled || (step !== "edit" && step !== "name"))
+      return;
+    untrack(() => {
+      filled = true;
+      if (!folder.trim())
+        folder = step === "edit" ? runnerPath(where) : folderPrefill(where);
+    });
   });
   // The agent being edited left the list (removed elsewhere): nothing to edit.
   $effect(() => {
@@ -150,8 +176,10 @@
     name = freeName(k, taken);
     error = "";
     folder = folderPrefill(get(runner).where);
+    filled = !!folder;
     folderError = null;
     step = "name";
+    ask(m);
   }
   const errorText = (status: number) =>
     status === 409
@@ -204,7 +232,8 @@
         return;
       }
       savedFolder = saved.folder;
-      running = saved.running;
+      // The runner restarts only an agent it opened: one opened by hand stays in its terminal.
+      running = saved.running && !hand;
       folder = runnerPath(get(runner).where, saved.folder);
     }
     if (wanted !== editing.name) {
@@ -381,8 +410,10 @@
         folderError = null;
         running = false;
       }}
-    />{#if !folderError}<span class="px-0.5 text-xs text-muted-foreground"
-        >{text("folderHint")}</span
+    />{#if !folderError}<span
+        data-folder-hint={hand ? "hand" : "runner"}
+        class="px-0.5 text-xs text-muted-foreground"
+        >{text(hand ? "folderHand" : "folderHint")}</span
       >{/if}
   </div>{/snippet}
 
@@ -396,7 +427,13 @@
       >{/if}<span class="text-muted-foreground">·</span><Icon
       icon="app-laptop"
       class="size-4 shrink-0"
-    /><b class="truncate font-semibold">{label(picked?.machine.name ?? "")}</b>
+    /><b class="truncate font-semibold"
+      >{label(
+        picked?.machine.name ??
+          (step === "edit" ? editing?.machine_name : null) ??
+          text("computer"),
+      )}</b
+    >
   </div>{/snippet}
 
 {#snippet body()}
@@ -605,7 +642,11 @@
           >
             <div class="grid gap-1.5 pr-9">
               <DialogTitle>{text("agentEdit")}</DialogTitle>
-              <DialogDescription>{text("agentEditDesc")}</DialogDescription>
+              <DialogDescription
+                >{text(
+                  local ? "agentEditDesc" : "agentEditDescName",
+                )}</DialogDescription
+              >
             </div>
             {@render pickedChip()}
             <div class="grid gap-1.5">

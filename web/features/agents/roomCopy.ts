@@ -19,6 +19,8 @@ const pt = {
   newFolder: "pasta nova",
   folderLabel: "Pasta do repo",
   folderHint: "O agent abre nessa pasta neste computador.",
+  folderHand:
+    "Você abriu este agent à mão num terminal: ele segue na pasta em que roda. Esta pasta vale para os agents que o deco.chat abrir nesta sala neste computador.",
   folderEmpty: "Pasta vazia, sem repo: o agent não vai ver seu código.",
   folderPaste: "Cole o caminho do repo",
   folderSave: "Salvar",
@@ -174,11 +176,11 @@ const pt = {
   agentNoMachine: "Nenhum computador com o app deco.chat ainda.",
   agentSave: "Adicionar",
   agentCancel: "Cancelar",
-  agentRename: "Renomear",
   agentRenameSave: "Salvar",
   agentEdit: "Editar agent",
   agentEditDesc:
     "O nome é o @ dele em todas as salas. A pasta vale para esta sala neste computador.",
+  agentEditDescName: "O nome é o @ dele em todas as salas.",
   agentPicture: "Trocar imagem",
   agentPictureRemove: "Remover imagem",
   agentPictureBad: "Use uma imagem PNG, JPEG ou WebP, até 256 KB.",
@@ -266,6 +268,8 @@ const en: Record<RoomAgentCopyKey, string> = {
   newFolder: "new folder",
   folderLabel: "Repo folder",
   folderHint: "The agent opens in this folder on this computer.",
+  folderHand:
+    "You opened this agent by hand in a terminal, so it stays in the folder it runs in. This folder is where deco.chat opens this room's agents on this computer.",
   folderEmpty: "Empty folder, no repo: the agent won't see your code.",
   folderPaste: "Paste the repo path",
   folderSave: "Save",
@@ -419,11 +423,11 @@ const en: Record<RoomAgentCopyKey, string> = {
   agentNoMachine: "No computer with the deco.chat app yet.",
   agentSave: "Add",
   agentCancel: "Cancel",
-  agentRename: "Rename",
   agentRenameSave: "Save",
   agentEdit: "Edit agent",
   agentEditDesc:
     "The name is its @ in every room. The folder is for this room on this computer.",
+  agentEditDescName: "The name is its @ in every room.",
   agentPicture: "Change picture",
   agentPictureRemove: "Remove picture",
   agentPictureBad: "Use a PNG, JPEG or WebP image, up to 256 KB.",
