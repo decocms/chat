@@ -1059,11 +1059,13 @@ app.use("*", async (c, next) => {
   }
   c.set("email", email);
   await next();
-  // POST /api/rpc only reads (the content API): it changes nothing the app shows.
+  // Content reads and browser telemetry do not change the account state.
   if (
     c.req.method !== "GET" &&
     c.req.path.startsWith("/api/") &&
     c.req.path !== "/api/rpc" &&
+    c.req.path !== "/api/metrics/sends" &&
+    c.req.path !== "/api/metrics/rum" &&
     !isAppDocumentNavigation(c.req.raw) &&
     c.res.status < 400
   )
