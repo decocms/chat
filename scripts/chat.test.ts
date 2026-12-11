@@ -254,8 +254,28 @@ test("a reminder with a reply or a thread keeps its own row and breaks the run",
     ],
   };
   const rows = foldMessages(list, undefined, standaloneLines(r));
-  expect(rows.map((m) => m.id)).toEqual([1, 2, 3, 4, 5]);
-  expect(rows.map((m) => m.system?.length ?? 0)).toEqual([1, 0, 1, 0, 1]);
+  // Each stays its own row, and the ones with a reply or a thread are still drawn as a system line, alone (Gimenes).
+  expect(rows.map((m) => m.system?.map((x) => x.id))).toEqual([
+    [1],
+    [2],
+    [3],
+    [4],
+    [5],
+  ]);
+  // A reply in another thread (an agent that answers each reminder in its own thread, "loop-operacional") shows
+  // nothing here: the reminders fold as if it were not there.
+  const elsewhere = {
+    ...message(9, "feito", "e1"),
+    kind: "agent",
+    reply_to: 2,
+  };
+  expect(
+    foldMessages(
+      list,
+      undefined,
+      standaloneLines(room([...list, elsewhere])),
+    ).map((m) => m.system?.length),
+  ).toEqual([5]);
   // Without the rule (or with no reply and no thread) they are one row.
   expect(foldMessages(list).map((m) => m.id)).toEqual([1]);
   // A moved message's trace keeps its own row (its link), and breaks a run too.
@@ -454,8 +474,12 @@ test("deploy banners fold with reminders and presence lines; one with a reply or
     ],
   };
   const split = foldMessages(list, undefined, standaloneLines(r));
-  expect(split.map((m) => m.id)).toEqual([1, 3, 4, 5]);
-  expect(split.map((m) => m.system?.length ?? 0)).toEqual([2, 0, 1, 0]);
+  expect(split.map((m) => m.system?.map((x) => x.id))).toEqual([
+    [1, 2],
+    [3],
+    [4],
+    [5],
+  ]);
   // A deleted banner is not a system line.
   expect(foldMessages([{ ...a, deleted: 1 }])[0].system).toBeUndefined();
 });
@@ -1312,14 +1336,14 @@ test("your Claude's answered questions fold with the system lines; an open one, 
   };
   const line = askLines(r);
   expect(list.map((m) => line(m))).toEqual([
-    true,
-    false,
-    false,
-    true,
-    false,
-    false,
-    false,
-    false,
+    "group",
+    null,
+    null,
+    "group",
+    null,
+    "alone",
+    null,
+    null,
   ]);
   // The chat leaves your answers out (askAnswer) before it folds.
   const shown = list.filter((m) => m.id !== 2 && m.id !== 8);
@@ -1330,7 +1354,7 @@ test("your Claude's answered questions fold with the system lines; an open one, 
   });
   expect(rows.map((m) => m.system?.map((x) => x.id) ?? m.id)).toEqual([
     [1, 3, 4],
-    7,
+    [7],
     [9],
   ]);
   expect(systemSummary(rows[0].system!).kinds).toEqual([
@@ -1339,5 +1363,8 @@ test("your Claude's answered questions fold with the system lines; an open one, 
   ]);
   // Another reply to an answered question (not its answer) keeps it out too.
   const extra = { ...answer(10, 1, "e mais isso"), author: "bia@test" };
-  expect(askLines({ ...r, messages: [...list, extra] })(list[0])).toBe(false);
+  expect(askLines({ ...r, messages: [...list, extra] })(list[0])).toBe("alone");
+  // One in another thread does not.
+  const away = { ...extra, thread: "e1" };
+  expect(askLines({ ...r, messages: [...list, away] })(list[0])).toBe("group");
 });

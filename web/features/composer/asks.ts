@@ -1,5 +1,6 @@
 import type { Message, Room } from "../../../shared/room";
 import { messageById } from "../chat/privacy";
+import type { AskLineKind } from "../chat/model";
 import { proposedRule } from "../../../shared/approveRules";
 
 /** A rule's key: its tool and, optionally, its host. */
@@ -223,21 +224,26 @@ export const threadBody = <M extends Message>(
 
 /** An approved permission of your Claude (not a plan, not a question): consecutive ones of one agent fold into one row. */
 /** Which answered (or closed) questions of your Claude are system lines of the chat (Gimenes, after #1148): their
- *  compact line folds with presence lines, reminders and deploy banners. A question that still waits is not one (it
- *  is in the composer), nor one that started a thread or has a reply other than its own answer. */
+ *  compact line folds with presence lines, reminders and deploy banners ("group"). A question that still waits is not
+ *  one (it is in the composer). One that started a thread, or has a reply here other than its own answer, keeps a
+ *  line of its own ("alone"). */
 export function askLines(
   room: Room,
   replies: ReplyIndex = replyIndex(room.messages),
-): (message: Message) => boolean {
+): (message: Message) => AskLineKind {
   return (message) => {
-    if (message.deleted || !askDone(room, message, replies)) return false;
-    if (room.epics.some((epic) => epic.from_msg === message.id)) return false;
+    if (message.deleted || !askDone(room, message, replies)) return null;
+    if (room.epics.some((epic) => epic.from_msg === message.id)) return "alone";
     const answer = answerOf(room, message, replies);
-    return !(replies.get(message.id) ?? []).some(
-      (reply) => reply.id !== answer?.id,
-    );
+    // Only a reply in the same thread counts: one in another thread shows nothing here.
+    return (replies.get(message.id) ?? []).some(
+      (reply) => reply.id !== answer?.id && reply.thread === message.thread,
+    )
+      ? "alone"
+      : "group";
   };
 }
+
 export const approvedPermission = (
   room: Room,
   message: Message,

@@ -12,6 +12,7 @@
   import Message from "./Message.svelte";
   import CallLine from "./CallLine.svelte";
   import SystemLine from "./SystemLine.svelte";
+  import ThreadCards from "../room-sidebar/ThreadCards.svelte";
   import AskLine from "./AskLine.svelte";
   import AskRun from "./AskRun.svelte";
   import {
@@ -402,7 +403,10 @@
                 {statuses}
                 ask={(line) => askDone(room, line, replies)}
                 {vb}
-              />{:else if done}<AskLine
+              />{#if message.system.length === 1}<!-- A line alone may have started a thread: its card stays under it. -->
+                <div class="flex justify-center px-3">
+                  <ThreadCards {room} messageId={message.id} {actions} {vb} />
+                </div>{/if}{:else if done}<AskLine
                 {message}
                 {done}
                 {vb}
