@@ -151,11 +151,14 @@ export const askAgent = (m: ChatMessage) =>
   `${m.author}\n${m.agent_name || m.via || ""}`;
 /** How the thread body sees your Claude's asks (composer/asks.ts): `approved` is an approved permission, `held` a
  *  question that waits in the composer (the body does not draw it). */
+/** An answered question in the chat (composer/asks.ts askLines): one that folds with the system lines ("group"), one
+ *  with a thread or another reply that keeps a line of its own ("alone"), or none. */
+export type AskLineKind = "group" | "alone" | null;
 export type FoldAsks = {
   approved(m: ChatMessage): boolean;
   held(m: ChatMessage): boolean;
   /** An answered (or closed) question that folds with the system lines (composer/asks.ts askLines). */
-  line?(m: ChatMessage): boolean;
+  line?(m: ChatMessage): AskLineKind;
 };
 /** A reminder that @vibe posted for its owner (src/book.ts fireReminders: `⏰ **name** · lembrete de X`). Older rows
  *  that the person posted themselves stay ordinary reminder rows. */
@@ -167,13 +170,15 @@ const deployBanner = (m: ChatMessage) => !m.deleted && !!deployParts(m);
  *  reply or started a thread is a conversation, not a system line. */
 export type Standalone = (m: ChatMessage) => boolean;
 export function standaloneLines(room: Room): Standalone {
-  // Any reply counts, an agent's too (the room's reply index for asks leaves agents out).
-  const replied = new Set<number>();
+  // Any reply counts, an agent's too (the room's reply index for asks leaves agents out), but only one in the same
+  // thread: an agent that answers each reminder in its own thread (Gimenes, "loop-operacional") leaves the reminder
+  // nothing to show here.
+  const replied = new Set<string>();
   for (const m of room.messages)
-    if (m.reply_to != null) replied.add(m.reply_to);
+    if (m.reply_to != null) replied.add(`${m.thread}|${m.reply_to}`);
   return (m) =>
     (vibeReminder(m) || deployBanner(m)) &&
-    (replied.has(m.id) || !!threadFrom(room, m));
+    (replied.has(`${m.thread}|${m.id}`) || !!threadFrom(room, m));
 }
 /** A system line of the timeline: a presence line (shared/presenceLine.ts), a reminder of @vibe or a deploy banner
  *  ("🚀 No ar", Gimenes) that is not `standalone`. A moved message's trace (a presence line with reply_to = the
@@ -190,10 +195,10 @@ export const systemJoins = (
   previous: ChatMessage,
   current: ChatMessage,
   standalone?: Standalone,
-  ask?: (m: ChatMessage) => boolean,
+  ask?: (m: ChatMessage) => AskLineKind,
 ) =>
-  (isSystemLine(previous, standalone) || !!ask?.(previous)) &&
-  (isSystemLine(current, standalone) || !!ask?.(current)) &&
+  (isSystemLine(previous, standalone) || ask?.(previous) === "group") &&
+  (isSystemLine(current, standalone) || ask?.(current) === "group") &&
   !newDay(previous, current);
 export type PresenceKind = "start" | "stop" | "join" | "other";
 /** Who and what one presence line says, read back from its text (pt or en, shared/presenceLine.ts presenceText):
@@ -283,9 +288,17 @@ export function foldMessages(
       continue;
     }
     system = null;
-    if (isSystemLine(m, standalone) || asks?.line?.(m)) {
+    const ask = asks?.line?.(m) ?? null;
+    if (isSystemLine(m, standalone) || ask === "group") {
       run = null;
       system = [m];
+      out.push({ ...m, system: [m] });
+      continue;
+    }
+    // A system line that keeps its own row (a reply or a thread here) is still drawn as one, alone (Gimenes): it
+    // starts no run, so the next line does not join it.
+    if (isSystemLine(m) || ask === "alone") {
+      run = null;
       out.push({ ...m, system: [m] });
       continue;
     }

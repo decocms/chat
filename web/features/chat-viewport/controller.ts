@@ -14,6 +14,7 @@ import {
   askAgent,
   standaloneLines,
   systemJoins,
+  type AskLineKind,
   type Standalone,
 } from "../chat/model";
 
@@ -128,7 +129,7 @@ export function createChatViewport(options: {
     list: Message[];
     replies: ReplyIndex;
     standalone: Standalone;
-    asks: (message: Message) => boolean;
+    asks: (message: Message) => AskLineKind;
   } | null = null;
   function project(shown: Room) {
     if (
