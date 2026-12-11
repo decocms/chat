@@ -126,6 +126,11 @@ export function createHomeApi(fetcher?: FetchLike) {
       room.leave
         .$post({ param: param(id) }, { init: { signal } })
         .then((response) => read(response, OkResult)),
+    /** "Apagar sala": the owner deletes the room for everyone (DELETE /api/books/:id). */
+    deleteRoom: (id: string, signal?: AbortSignal) =>
+      room
+        .$delete({ param: param(id) }, { init: { signal } })
+        .then((response) => read(response, OkResult)),
     read: (id: string, signal?: AbortSignal) =>
       room.read
         .$post({ param: param(id) }, { init: { signal } })

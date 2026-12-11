@@ -10,7 +10,9 @@ export async function openToMe(db: D1Database, roomId: string, email: string) {
   const domain = await orgDomain(db, email);
   if (!domain || isDmId(roomId)) return false;
   return !!(await db
-    .prepare(`SELECT 1 FROM books WHERE id = ? AND org = ? AND dm IS NULL`)
+    .prepare(
+      `SELECT 1 FROM books WHERE id = ? AND org = ? AND dm IS NULL AND deleted_at IS NULL`,
+    )
     .bind(roomId, domain)
     .first());
 }
@@ -78,7 +80,7 @@ export async function orgRooms(
         `SELECT b.id, b.title, b.icon, b.org_by AS opened_by, u.name AS opened_by_name, b.org_at AS opened_at,
                 (SELECT count(*) FROM members m WHERE m.book_id = b.id) AS people
            FROM books b LEFT JOIN users u ON u.email = b.org_by
-          WHERE b.org = ?1 AND b.dm IS NULL
+          WHERE b.org = ?1 AND b.dm IS NULL AND b.deleted_at IS NULL
             AND NOT EXISTS (SELECT 1 FROM members m WHERE m.book_id = b.id AND m.email = ?2)
           ORDER BY (COALESCE(b.org_at, 0) > ?3) DESC, b.updated_at DESC LIMIT 50`,
       )
@@ -128,11 +130,11 @@ export async function requestAccess(
   roomId: string,
   email: string,
 ): Promise<"not_found" | "member" | "limited" | "asked"> {
-  // A DM can't be asked into (src/dm.ts): to anyone outside it, it doesn't exist.
+  // A DM can't be asked into (src/dm.ts): to anyone outside it, it doesn't exist. Nor does a deleted room.
   if (
     isDmId(roomId) ||
     !(await p.db
-      .prepare(`SELECT 1 FROM books WHERE id = ?`)
+      .prepare(`SELECT 1 FROM books WHERE id = ? AND deleted_at IS NULL`)
       .bind(roomId)
       .first())
   )

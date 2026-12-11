@@ -3,7 +3,7 @@ import type { AppNavigationSession } from "./controller";
 import type { ClientClock } from "../../lib/client/clock";
 import { createDeferredModule } from "../deferred-view/module";
 export type NavigationDialogKind =
-  "search" | "create" | "archive" | "leave" | "rename";
+  "search" | "create" | "archive" | "leave" | "delete" | "rename";
 export type NavigationDialogIntent = Readonly<{
   kind: NavigationDialogKind;
   account: string;
@@ -28,6 +28,7 @@ export type NavigationDialogOwners = {
 const kinds: NavigationDialogKind[] = [
   "archive",
   "leave",
+  "delete",
   "rename",
   "create",
   "search",
@@ -37,6 +38,7 @@ const empty = (): NavigationDialogBindings => ({
   create: null,
   archive: null,
   leave: null,
+  delete: null,
   rename: null,
 });
 /** Module lifetime is shared public code; each concurrent canonical opening has its own identity. */
@@ -75,6 +77,7 @@ export function createNavigationPresentation<T>(
       create: creator.open && !creator.inline && !!creator.binding,
       archive: !!nav.archiveId,
       leave: !!nav.leaveId,
+      delete: !!nav.deleteId,
       rename: !!nav.renameId,
     };
     const next = { ...values };
@@ -87,9 +90,11 @@ export function createNavigationPresentation<T>(
           ? nav.archiveId
           : kind === "leave"
             ? nav.leaveId
-            : kind === "rename"
-              ? nav.renameId
-              : null;
+            : kind === "delete"
+              ? nav.deleteId
+              : kind === "rename"
+                ? nav.renameId
+                : null;
       const same =
         previous &&
         open[kind] &&

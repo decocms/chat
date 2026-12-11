@@ -558,6 +558,7 @@ const EN: Readonly<Record<string, string>> = {
   Arquivar: "Archive",
   "Arquivar conversa": "Archive conversation",
   "Sair da sala": "Leave room",
+  "Apagar sala": "Delete room",
   "Arquivar {title}": "Archive {title}",
   "Ainda sem resumo. O @vibe escreve um quando a conversa andar.":
     "No summary yet. @vibe writes one once the conversation gets going.",

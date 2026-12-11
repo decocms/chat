@@ -21,7 +21,7 @@ import { track } from "./track";
 import { roomClashCount } from "./refsNames";
 import { INBOX_MENTIONS_SQL } from "./digestItems";
 import { DECLINE_HOLD_MS } from "./inviteHold";
-import { groupPeople, groupTitle } from "../shared/dm";
+import { groupPeople, groupTitle, isDmId } from "../shared/dm";
 import { splitGroup } from "./dm";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
@@ -45,11 +45,13 @@ export const befriend = (db: D1Database, a: string, b: string) =>
 
 export { DECLINE_HOLD_MS } from "./inviteHold";
 
-/** Puts `who` in the room: they said yes to an invite, or asked to join and were let in. */
+/** Puts `who` in the room: they said yes to an invite, or asked to join and were let in. A deleted room (deleteRoom)
+ *  takes nobody in. */
 export async function joinRoom(env: Env, bookId: string, who: string) {
   const [added] = await env.DB.batch([
     env.DB.prepare(
-      `INSERT OR IGNORE INTO members (book_id, email) VALUES (?, ?)`,
+      `INSERT OR IGNORE INTO members (book_id, email)
+       SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at IS NOT NULL)`,
     ).bind(bookId, who),
     env.DB.prepare(`DELETE FROM invites WHERE book_id = ? AND email = ?`).bind(
       bookId,
@@ -694,4 +696,88 @@ export async function transferOwner(
     method: "POST",
   });
   return true;
+}
+
+/** "Apagar sala": the owner deletes the room for everyone. The books row stays as a tombstone (deleted_at, the member
+ *  list in deleted_members for a later restore); who could reach the room loses it in one D1 batch: the members,
+ *  invites, access requests, waits, held mentions and upload links go, the agents' seats are removed and the webhooks
+ *  revoked (channel bots are seats too). Then the Book closes every socket and stops its alarm. Only a real room: a DM
+ *  or a group is archived per person. Returns who to tell (the members and the open invites, read before the batch). */
+export async function deleteRoom(
+  env: Env,
+  roomId: string,
+  email: string,
+  en = false,
+): Promise<
+  { ok: true; people: string[] } | { error: string; status: 400 | 403 | 404 }
+> {
+  const book = await env.DB.prepare(
+    `SELECT owner, dm, grp, deleted_at FROM books WHERE id = ?`,
+  )
+    .bind(roomId)
+    .first<{
+      owner: string | null;
+      dm: string | null;
+      grp: number | null;
+      deleted_at: number | null;
+    }>();
+  const missing = {
+    error: en ? "Room not found." : "Sala não encontrada.",
+    status: 404 as const,
+  };
+  if (!book || book.deleted_at != null) return missing;
+  if (book.owner !== email)
+    return {
+      error: en
+        ? "Only the room's owner can delete it."
+        : "Só o dono da sala pode apagar a sala.",
+      status: 403,
+    };
+  if (book.dm != null || book.grp != null || isDmId(roomId))
+    return {
+      error: en
+        ? "A conversation can't be deleted, only archived."
+        : "Uma conversa não pode ser apagada, só arquivada.",
+      status: 400,
+    };
+  const people = (
+    await env.DB.prepare(
+      `SELECT email FROM members WHERE book_id = ?1
+       UNION SELECT email FROM invites WHERE book_id = ?1 AND declined_at IS NULL`,
+    )
+      .bind(roomId)
+      .all<{ email: string }>()
+  ).results.map((r) => r.email);
+  const now = Date.now();
+  // The batch is one transaction. Each statement after the first runs only if the first one marked the room now: an
+  // owner change or a second delete between the read and the batch leaves every row as it was.
+  const marked = `EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at = ?2 AND deleted_by = ?3)`;
+  const each = (sql: string) =>
+    env.DB.prepare(`${sql} AND ${marked}`).bind(roomId, now, email);
+  const [mark] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE books SET deleted_at = ?2, deleted_by = ?3,
+              deleted_members = (SELECT json_group_array(email) FROM members WHERE book_id = ?1),
+              org = NULL, org_by = NULL, org_at = NULL, in_call = NULL, guide = NULL
+        WHERE id = ?1 AND owner = ?3 AND deleted_at IS NULL AND dm IS NULL AND grp IS NULL`,
+    ).bind(roomId, now, email),
+    each(`DELETE FROM members WHERE book_id = ?1`),
+    each(`DELETE FROM invites WHERE book_id = ?1`),
+    each(`DELETE FROM access_requests WHERE book_id = ?1`),
+    each(`DELETE FROM waits WHERE book_id = ?1`),
+    each(`DELETE FROM digest_items WHERE book_id = ?1`),
+    each(`DELETE FROM upload_links WHERE book_id = ?1`),
+    each(
+      `UPDATE room_agents SET removed_at = ?2 WHERE book_id = ?1 AND removed_at IS NULL`,
+    ),
+    each(
+      `UPDATE thread_hooks SET revoked_at = ?2 WHERE book_id = ?1 AND revoked_at IS NULL`,
+    ),
+  ]);
+  if (!mark?.meta.changes) return missing;
+  // D1 is the authority: every route reads membership there, so the room is gone even if the Book does not answer.
+  await bookStub(env, roomId)
+    .fetch("https://book/deleted", { method: "POST" })
+    .catch((e) => console.error("room deleted", roomId, String(e)));
+  return { ok: true, people };
 }

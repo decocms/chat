@@ -102,6 +102,9 @@
   const leaveRoom = $derived(
     $personal.me?.books.find((room) => room.id === $nav.leaveId),
   );
+  const deleteRoom = $derived(
+    $personal.me?.books.find((room) => room.id === $nav.deleteId),
+  );
   const renameRoom = $derived(
     $personal.me?.books.find((room) => room.id === $nav.renameId),
   );
@@ -116,6 +119,7 @@
     if ($nav.menu && !menuRoom) controller.closeMenu();
     if ($nav.archiveId && !archiveRoom) controller.closeSettings();
     if ($nav.leaveId && !leaveRoom) controller.closeSettings();
+    if ($nav.deleteId && !deleteRoom) controller.closeSettings();
     if ($nav.renameId && !renameRoom) controller.closeSettings();
     if (
       renameRoom &&

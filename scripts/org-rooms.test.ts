@@ -47,7 +47,7 @@ function world() {
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, org_seen_at INTEGER)`,
   );
   sqlite.run(
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, icon INTEGER, dm TEXT, updated_at INTEGER, org TEXT, org_by TEXT, org_at INTEGER)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, icon INTEGER, dm TEXT, updated_at INTEGER, org TEXT, org_by TEXT, org_at INTEGER, deleted_at INTEGER)`,
   );
   sqlite.run(
     `CREATE TABLE members (book_id TEXT, email TEXT, PRIMARY KEY (book_id, email))`,

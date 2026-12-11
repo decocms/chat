@@ -107,7 +107,7 @@
   }
   const ago = (ts: number) => shortAgo(ts, Date.now(), lang === "en");
   const itemClass = "gap-2";
-  // Archive and Leave: a solid red row under the pointer or the keyboard.
+  // Archive, Leave and Delete: a solid red row under the pointer or the keyboard.
   const destructiveFocus =
     "data-[variant=destructive]:focus:bg-destructive data-[variant=destructive]:focus:text-destructive-foreground dark:data-[variant=destructive]:focus:bg-destructive data-[variant=destructive]:focus:*:[svg]:!text-destructive-foreground";
 </script>
@@ -132,7 +132,7 @@
           event.preventDefault();
           // A dialog the menu opened (archive, leave, rename) takes the focus itself.
           const s = get(controller.state);
-          if (s.archiveId || s.leaveId || s.renameId) return;
+          if (s.archiveId || s.leaveId || s.deleteId || s.renameId) return;
           controller.returnFocus(null)?.focus({ preventScroll: true });
         }}
       >
@@ -259,6 +259,12 @@
             data-room-menu-leave
             onSelect={() => controller.askLeave(id)}
             ><Icon icon="log-out-01" />{t("Sair da sala")}</DropdownMenuItem
+          >{/if}{#if !room.dm && !room.group && room.owner && room.owner === $personal.me?.email}<!-- Its owner deletes the room for everyone (DELETE /api/books/:id). A DM or a group is only archived. --><DropdownMenuItem
+            variant="destructive"
+            class={cn(itemClass, destructiveFocus)}
+            data-room-menu-delete
+            onSelect={() => controller.askDelete(id)}
+            ><Icon icon="trash-01" />{t("Apagar sala")}</DropdownMenuItem
           >{/if}
       </DropdownMenuContent>
     </DropdownMenu>

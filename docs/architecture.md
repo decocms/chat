@@ -144,6 +144,14 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 - The `msgEdit` event carries only the new text (or the delete). The old text, files and card go to `message_edits`. Only the room owner gets them, with `msg.history` and the `history` event to that tab.
 - An edit goes through the secret filter like a send. A deleted message keeps its row and its place, with no text, files or card.
 
+### Delete a room
+
+- The owner deletes a room for everyone: "Apagar sala" in the room's menu, `DELETE /api/books/:id` as the person (`src/rooms.ts` `deleteRoom`). Only a room: a DM or a group answers 400 (each person archives it). Not the owner: 403. An unknown or deleted room: 404.
+- One D1 batch keeps the `books` row as a tombstone (`deleted_at`, `deleted_by`, `deleted_members`: the members' emails as JSON, for a later restore) and clears `org`, `in_call` and `guide`. It deletes the rows of `members`, `invites`, `access_requests`, `waits`, `digest_items` and `upload_links`, sets `room_agents.removed_at` (agents and channel bots) and `thread_hooks.revoked_at` (webhooks).
+- Then the `Book` gets `/deleted`: it keeps a `deleted` flag, ends the call, deletes its alarm, closes every socket and doc editor (4003) and refuses every later write (`addMessage` throws, `fetch` answers 410). The members and the open invites get `{t: "me", book}` and `{t: "agents", book}`.
+- A client sees what a removed member sees: the room leaves `/api/me`, and `room.get` answers FORBIDDEN. `joinRoom`, `requestAccess`, the company list (`src/orgRooms.ts`) and the room link (`src/access.ts`) treat a deleted room as missing.
+- The `Book` storage and the R2 files stay. A purge of deleted rooms is not done yet.
+
 ## Agents
 
 - An agent is the Claude of one person. It acts for that person only.

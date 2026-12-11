@@ -2164,6 +2164,70 @@ test("Leave room sits under Archive for a member, not for the owner or in a DM, 
   expect(left).toEqual(["aaaaaa"]);
 });
 
+test("Delete room is only for the owner of a room, not a member, a DM or a group, and its confirm deletes it for everyone", async () => {
+  const deleted: string[] = [];
+  const dm = "dm00000000000000000bb1";
+  const { h, controller, code } = await pendingNavigation({
+    deleteRoom: async (id) => {
+      deleted.push(id);
+      return { ok: true };
+    },
+  });
+  h.canonical(
+    me({
+      books: [
+        room("aaaaaa", { owner: "other@test.com" }),
+        room("bbbbbb", { owner: "me@test.com" }),
+        room("cccccc", { owner: "me@test.com", group: 1 }),
+        room(dm, { dm: 1, owner: "me@test.com" }),
+      ],
+    }),
+  );
+  await h.services.personal.refresh();
+  await flush();
+  const items = async (id: string) => {
+    controller.openMenu(id, undefined, { x: 0, y: 0 });
+    await flush();
+    await waitForView(document, `[data-room-menu="${id}"]`);
+    return [
+      ...document
+        .querySelector(`[data-room-menu="${id}"]`)!
+        .querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ];
+  };
+  const names = (list: HTMLElement[]) =>
+    list.map((item) => item.textContent?.trim());
+  // A member leaves; only the owner deletes.
+  expect(names(await items("aaaaaa"))).not.toContain("Delete room");
+  // A group and a DM are archived per person, never deleted.
+  expect(names(await items("cccccc"))).not.toContain("Delete room");
+  expect(names(await items(dm))).not.toContain("Delete room");
+  // The owner: last, under Archive, destructive like it.
+  const owner = await items("bbbbbb");
+  expect(names(owner).slice(-2)).toEqual(["Archive", "Delete room"]);
+  const remove = owner.at(-1)!;
+  expect(remove.getAttribute("data-variant")).toBe("destructive");
+  remove.click();
+  await flush();
+  expect(get(controller.state).menu).toBeNull();
+  expect(get(controller.state).deleteId).toBe("bbbbbb");
+  code.resolve(NavigationDialogs);
+  await flush();
+  await waitForView(document, "[data-room-delete]");
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("Delete “Room bbbbbb” for everyone?");
+  expect(dialog.textContent).toContain(
+    "Everyone loses access to the room's messages, docs and files",
+  );
+  const confirm = [
+    ...dialog.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((button) => button.textContent?.trim() === "Delete room")!;
+  expect(confirm.className).toContain("destructive");
+  confirm.click();
+  await flush();
+  expect(deleted).toEqual(["bbbbbb"]);
+});
+
 // The home Inbox (/?inbox, HomeInbox) with typed synthetic HTTP ports; no Worker claim.
 async function homeInbox(overrides: Partial<HomeApi> = {}) {
   const h = shellFixture(overrides);

@@ -148,6 +148,11 @@ const pt = {
   leaveHelp:
     "Você deixa de ver a sala e de receber avisos dela. Pra voltar, alguém precisa te convidar de novo.",
   leaveAction: "Sair",
+  delete: "Apagar sala",
+  deleteTitle: "Apagar “{title}” pra todos?",
+  deleteHelp:
+    "Todo mundo perde o acesso às mensagens, docs e arquivos da sala, e os agents e webhooks dela param. Não dá pra desfazer.",
+  deleteAction: "Apagar sala",
   restore: "Restaurar",
   archived:
     "Salas e conversas que você arquivou. Elas continuam existindo pra quem está nelas.",
@@ -370,6 +375,11 @@ const en: Record<keyof typeof pt, string> = {
   leaveHelp:
     "You stop seeing the room and getting its notifications. To come back, someone has to invite you again.",
   leaveAction: "Leave",
+  delete: "Delete room",
+  deleteTitle: "Delete “{title}” for everyone?",
+  deleteHelp:
+    "Everyone loses access to the room's messages, docs and files, and its agents and webhooks stop. This can't be undone.",
+  deleteAction: "Delete room",
   restore: "Restore",
   archived:
     "Rooms and conversations you archived. They still exist for their other members.",

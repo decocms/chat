@@ -39,6 +39,7 @@ import {
   bookStub,
   invitesFor,
   removeMember,
+  deleteRoom,
   joinRoom,
   createBook,
   openGroup,
@@ -773,6 +774,22 @@ export function services(
         who,
         reqLang(req0),
       ),
+    deleteRoom: async (roomId) => {
+      const r = await deleteRoom(env, roomId, email, en);
+      if (!("ok" in r)) return r;
+      // pokeRoom would find nobody now: the people read before the rows went. `me` refetches their lists (and wakes
+      // their CLI hubs' listeners of this room), `agents` lets their runners stop this room's agents.
+      for (let i = 0; i < r.people.length; i += 50) {
+        const some = r.people.slice(i, i + 50);
+        ctx.waitUntil(
+          Promise.all([
+            poke(env, some, { t: "me", book: roomId }),
+            poke(env, some, { t: "agents", book: roomId }),
+          ]),
+        );
+      }
+      return { ok: true };
+    },
     removeMember: async (roomId, who) => {
       const no = await removeMember(env, roomId, who, en);
       if (!no) ctx.waitUntil(poke(env, [who], { t: "me" }));

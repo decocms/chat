@@ -399,6 +399,12 @@ const ALTERS = [
   // 1 = a private group conversation from "Nova mensagem" (src/rooms.ts openGroup): an ordinary room that the apps
   // list with the DMs (/api/me's MeBook.group), not with the rooms. Null for every other room and for a DM.
   `ALTER TABLE books ADD COLUMN grp INTEGER`,
+  // "Apagar sala" (src/rooms.ts deleteRoom): the owner deleted the room for everyone. The row stays as a tombstone, so
+  // the Book (addressed by the id) never comes back as a new empty room. deleted_members: the members' emails as a
+  // JSON array, kept so that a restore is possible later.
+  `ALTER TABLE books ADD COLUMN deleted_at INTEGER`,
+  `ALTER TABLE books ADD COLUMN deleted_by TEXT`,
+  `ALTER TABLE books ADD COLUMN deleted_members TEXT`,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [
