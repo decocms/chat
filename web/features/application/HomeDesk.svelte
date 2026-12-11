@@ -44,7 +44,14 @@
   const summaries = $derived(
     new Map(($personal.me?.books ?? []).map((room) => [room.id, room])),
   );
-  const rows = $derived(threadInboxRows($inbox.threads, $personal.me));
+  // Threads marked done from the open thread's status: they leave the list at once (the server's next read has them
+  // done too, for_you done = 1), so a read that lands before the room wrote it does not bring them back.
+  let doneHere = $state(new Set<string>());
+  const rows = $derived(
+    threadInboxRows($inbox.threads, $personal.me).filter(
+      (row) => !doneHere.has(row.key),
+    ),
+  );
   // The server's count (every thread that waits on you), not only the pages loaded so far.
   const unread = $derived(inboxNeedsYou($personal.me).count);
   const invites = $derived($personal.me?.invites ?? []),
@@ -244,6 +251,14 @@
             });
           }}
           onclose={() => (working = null)}
+          ondone={() => {
+            if (!working || !current()) return;
+            // The row leaves the list (ThreadInbox animates it out). Nothing else opens by itself: opening is
+            // reading, so the right side shows "Escolha uma thread da lista." until you pick the next one.
+            doneHere = new Set([...doneHere, working.key]);
+            working = null;
+            owner.changed(opening);
+          }}
         />{/key}
     {:else if !loading}<div
         data-home-empty

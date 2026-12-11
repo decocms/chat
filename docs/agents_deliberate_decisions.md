@@ -6327,3 +6327,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the PR.
 - Status: open
 
+### 2026-12-11 · feat/inbox-thread-status · Done in the Inbox: the row leaves, nothing opens
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked for a status control in the open thread's header and for a done thread to leave the Inbox with a smooth transition. He let the agent choose what the right side shows after that, and suggested `animate:flip` with an `out:` transition.
+- Decision:
+  - The control is the room's own (`EpicActions`, with `createRoomMutations`): the same 4 statuses (A fazer, Fazendo, Revisão, Feito), command and rules as the room's top bar.
+  - After done, the right side shows the empty state. The next thread does not open by itself, because opening a thread reads it (the Inbox's rule since the redesign).
+  - The row leaves as the room sidebar's rows do (`InboxList`): its grid row and opacity go to 0 in 200 ms with Tailwind classes, at once with `prefers-reduced-motion`. `animate:flip` is not used, because the style policy bans runtime transition styles. The row is drawn full for one frame and collapses on the next, so the transition runs even when the row gets a new element.
+- Other options: Open the next thread (reads it without a look). `animate:flip` with `out:slide` (against the style policy).
+- Risk: low. Client only; the server already writes `for_you` done = 1 when a thread is done.
+- Undo: Revert the PR.
+- Status: open
+

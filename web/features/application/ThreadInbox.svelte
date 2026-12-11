@@ -7,6 +7,8 @@
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import { cn } from "../../lib/studio/utils";
+  import { untrack } from "svelte";
+  import { inboxDiff } from "../room-sidebar/inbox";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import { epicStatusLook } from "../room-sidebar/model";
   import type { BadgeCopy } from "../waits/badge";
@@ -44,6 +46,64 @@
     onmore?: () => void;
   } = $props();
   const open = $derived(rows.filter((row) => !row.done));
+  // A row that leaves (its thread marked done) goes out as the room sidebar's rows do (InboxList): the grid row to 0
+  // and a fade, 200 ms, in its place; then it is gone. The style policy bans runtime transition styles
+  // (animate:flip), so the rows under it close up with the collapse. prefers-reduced-motion: it goes at once.
+  const LEAVE_MS = 200;
+  const reduced = () =>
+    typeof matchMedia === "function" &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // `closing`: false on the frame it is drawn again (full height), true from the next frame (collapsing), so the
+  // transition runs whether the row kept its element or got a new one.
+  let leaving = $state(
+    new Map<string, { row: ThreadInboxRow; index: number; closing: boolean }>(),
+  );
+  let drawn: ThreadInboxRow[] | null = null;
+  // Before the DOM updates ($effect.pre): the row that left is still drawn in the same update, now collapsing, so
+  // its element is kept and its grid rows and opacity transition (after the update it would be a new element).
+  $effect.pre(() => {
+    const now = open;
+    if (loading) return;
+    untrack(() => {
+      const before = drawn;
+      drawn = now;
+      if (!before || reduced()) return;
+      const { left } = inboxDiff(
+        before.map((row) => row.key),
+        now.map((row) => row.key),
+      );
+      if (!left.length) return;
+      const next = new Map(leaving);
+      for (const key of left) {
+        const index = before.findIndex((row) => row.key === key);
+        if (index < 0) continue;
+        next.set(key, { row: before[index]!, index, closing: false });
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const entry = leaving.get(key);
+            if (!entry) return;
+            const after = new Map(leaving);
+            after.set(key, { ...entry, closing: true });
+            leaving = after;
+          }),
+        );
+        setTimeout(() => {
+          const after = new Map(leaving);
+          after.delete(key);
+          leaving = after;
+        }, LEAVE_MS + 50);
+      }
+      leaving = next;
+    });
+  });
+  const shown = $derived.by(() => {
+    const out = open.filter((row) => !leaving.has(row.key));
+    for (const { row, index } of [...leaving.values()].sort(
+      (a, b) => a.index - b.index,
+    ))
+      out.splice(Math.min(index, out.length), 0, row);
+    return out;
+  });
   /** Calls onmore when the node scrolls into view (or near it), and again each time it comes back. */
   function nearEnd(node: HTMLElement, ask: (() => void) | undefined) {
     let current = ask;
@@ -118,14 +178,27 @@
           class={cn("col-start-2 h-3", index % 2 ? "w-3/4" : "w-11/12")}
         />
       </div>{/each}
-  </div>{:else if !rows.length}<p
+  </div>{:else if !shown.length}<p
     data-thread-inbox-empty
     role="status"
     class="m-0 px-4 py-10 text-center text-sm text-muted-foreground"
   >
     {empty}
   </p>{:else}<div data-thread-inbox class="flex min-w-0 flex-col">
-    {#each open as row (row.key)}{@render line(row)}{/each}
+    {#each shown as row (row.key)}{@const out =
+        leaving.get(row.key)?.closing ?? false}
+      <div
+        data-thread-inbox-wrap={row.key}
+        data-leaving={leaving.has(row.key) || undefined}
+        class={cn(
+          "grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+          out
+            ? "pointer-events-none grid-rows-[0fr] opacity-0"
+            : "grid-rows-[1fr] opacity-100",
+        )}
+      >
+        <div class="min-h-0 overflow-hidden">{@render line(row)}</div>
+      </div>{/each}
     {#if more && onmore}<div
         data-thread-inbox-more
         use:nearEnd={onmore}
