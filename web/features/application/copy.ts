@@ -341,7 +341,6 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu pra reagir agora.": "Couldn’t react right now.",
   "Responder para {name}…": "Reply to {name}…",
   "Sua tarefa": "Your task",
-  "O que vamos fazer agora?": "What should we do next?",
   "Nada esperando você nesta sala. ✓": "Nothing waiting on you in this room. ✓",
   "Buscar emoji…": "Search emoji…",
   // The emoji picker's categories (web/features/composer/EmojiGrid.svelte).

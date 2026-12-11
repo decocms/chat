@@ -56,7 +56,6 @@ export function createPersonalSession(
     online: {} as Record<string, boolean>,
   });
   const draft = writable({
-    ask: "",
     create: "",
     unknown: null as null | { roomId: string; names: string[] },
   });
@@ -117,7 +116,7 @@ export function createPersonalSession(
       deadline = refreshTimer = null;
     }
     if (changed) {
-      draft.set({ ask: "", create: "", unknown: null });
+      draft.set({ create: "", unknown: null });
       serverWaits = [];
       serverCounts = {};
       overlay.clear();
@@ -402,9 +401,6 @@ export function createPersonalSession(
         return { ...s, seen };
       });
     },
-    editAsk(ask: string) {
-      if (active) draft.update((s) => ({ ...s, ask }));
-    },
     editCreate(create: string) {
       if (active) draft.update((s) => ({ ...s, create }));
     },
@@ -426,7 +422,7 @@ export function createPersonalSession(
       if (!active) return;
       dispose();
       identity = null;
-      draft.set({ ask: "", create: "", unknown: null });
+      draft.set({ create: "", unknown: null });
       state.update((value) => ({
         ...value,
         me: null,

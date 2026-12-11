@@ -30,7 +30,6 @@
   } from "./model";
   import RoomTile from "./RoomTile.svelte";
   import { countsOf, needsYouHere, totalNeedsYou } from "../waits/model";
-  import HomeAsk from "./HomeAsk.svelte";
   import ChatList from "./ChatList.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
@@ -56,7 +55,6 @@
     threadInboxRows,
     threadInboxUnread,
   } from "../application/threadInbox";
-  import { keyboardInset } from "./keyboardInset";
   let {
     pwa,
     personal,
@@ -188,7 +186,7 @@
       box.scrollTo({ top: Math.max(box.scrollTop + offset, 8), behavior });
     else scrollTo({ top: Math.max(scrollY + offset, 8), behavior });
   }
-  // On a phone, your rooms as a home screen of icons under the ask box: one tap
+  // On a phone, your rooms as a home screen of icons under the greeting: one tap
   // to any of them, in the rail's order so they stay where your thumb expects.
   // Two rows at most; past that the last icon opens search, which lists all.
   const GRID = 8;
@@ -315,7 +313,7 @@
   }
 </script>
 
-<!-- Connecting an agent, inline under the ask box: the agents' marks, the
+<!-- Connecting an agent, inline under the greeting: the agents' marks, the
      instruction itself and one click to copy it for Claude Code. -->
 {#snippet connectAgent()}<div
     data-home-connect
@@ -368,13 +366,12 @@
   <!-- A phone: the home is the list of conversations, like a chat app (Gimenes #3800).
        Someone with no conversation yet gets the desk below, with its way in.
        Like WhatsApp's chats screen: its own bar ("Conversas" / "Chats" and you; no inbox, Gimenes #4144),
-       a search field, the Inbox tabs as filter chips, the list, and the ask box docked at the foot
-       (its + makes a room or a message, where the floating + was).
+       a search field, the Inbox tabs as filter chips and the list. The bar's + makes a room or a message.
        The shell hides the app's phone bar and the DM list under this layout. -->
   <main
     data-view="home"
     data-home-layout="chats"
-    class="min-h-full bg-background px-2 pb-[calc(5.5rem+env(safe-area-inset-bottom))] font-sans text-base leading-6 text-foreground"
+    class="min-h-full bg-background px-2 pb-[calc(1rem+env(safe-area-inset-bottom))] font-sans text-base leading-6 text-foreground"
   >
     <header
       data-home-bar
@@ -526,25 +523,10 @@
           empty={appText("Nada pra você agora.")}
         />
       </nav>{/if}
-    <!-- The home's ask box, docked where a chat's composer is (thumb reach): what you type goes to the room
-         and thread it fits; where it goes opens above the field, over the list's foot. It rides above the
-         on-screen keyboard (keyboardInset). -->
-    <div
-      use:keyboardInset
-      data-home-dock
-      class="fixed inset-x-0 bottom-0 z-30 bg-background px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] data-keyboard:pb-2"
-    >
-      <div
-        data-home-ask="dock"
-        class="flex min-w-0 flex-col-reverse [&>:last-child:has(>*)]:mb-2"
-      >
-        <HomeAsk {personal} {lang} {onnavigate} {onnew} {onsearch} dock />
-      </div>
-    </div>
   </main>
 {:else}
   <!-- The desk home: the agent's cube, one sentence on what waits on you, the
-       ask box, and what waits as a hand of cards at the foot of the screen
+       way in (first room, connect your agent), and what waits as a hand of cards at the foot of the screen
        (scrolling deals them into a grid). Your rooms follow the cards. -->
   <main
     bind:this={home}
@@ -577,13 +559,13 @@
             $account.me.name?.split(" ")[0]}<Heading
             level={1}
             class="m-0 mt-1 text-center text-4xl font-medium tracking-tight text-balance tabular-nums max-md:text-[28px] max-md:leading-9"
-            >{#if waits.length}{headline}{:else}<!-- Nothing waits: a greeting and a question, the ask box answers it. -->
+            >{#if waits.length}{headline}{:else}<!-- Nothing waits: a greeting, and that nothing waits. -->
               <span class="block"
                 >{first
                   ? text("deskHello", { name: first })
                   : text("deskHelloAnon")}</span
               ><span class="block text-muted-foreground"
-                >{text("deskQuestion")}</span
+                >{text("deskNone")}</span
               >{/if}</Heading
           >{:else if $account.error}<Heading
             level={1}
@@ -615,14 +597,13 @@
       </section>
       {#if $account.me}{@const me = $account.me}
         <div
-          data-home-ask="desk"
-          class="relative z-30 mt-7 flex w-full max-w-[640px] flex-col items-center gap-3 [&>[data-chat-field]]:w-full"
+          data-home-actions
+          class="relative z-30 mt-7 flex w-full max-w-[640px] flex-col items-center gap-3"
         >
-          <HomeAsk {personal} {lang} {onnavigate} {onnew} {onsearch} />
           {#if !me.books.length}<!-- No rooms yet: one clear way in. -->
             <div
               data-home-first-room
-              class="mt-6 flex flex-col items-center gap-3 text-center"
+              class="flex flex-col items-center gap-3 text-center"
             >
               <Button
                 size="lg"

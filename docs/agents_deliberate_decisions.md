@@ -6266,3 +6266,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Web client only; no route changes.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-11 · home-remove-ask · No ask box on the web; `/api/route` stays for the phone apps
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked to remove the Home's ask box ("O que vamos resolver?") from every place it was left (after inbox-remove-composer), and its routing code and `POST /api/route` if no native client uses them. He asked for a clean empty state where it was, and a clear way in for a desktop person with no rooms.
+- Decision:
+  - The web has no ask box: not on the Home (a phone's chats list, the desk Home of a person with no rooms or no conversation) and not on a phone's Inbox at zero. `HomeAsk`, `createHomeSession`, the home API's `route` and `post`, `destinations`, the account's `ask` draft, `keyboardInset` and `createAccountPageOwner` go with it.
+  - `POST /api/route` stays: the iOS app (`ChatAPI.swift`) and the Android app (`ChatApi.kt`) call it from their own ask bars (chat-ux `home.ask-router`).
+  - The desk Home keeps the cube and the greeting; with nothing waiting, the line under "Oi, {name}." is "Nada espera você." (it was the question that the ask box answered). Under it stay "Criar sua primeira sala" (no rooms) and "Conecte seu agent". A phone's chats list keeps its bar's + (new message or room) and loses the docked box; its bottom padding is only the safe area now.
+  - A phone's Inbox at zero is the cube, "Tudo em dia." and "Quando alguém precisar de você, aparece aqui." (the desktop Inbox's empty line).
+- Other options: Remove `/api/route` too (it would break the phone apps' ask bars). Keep the question in the greeting with no box under it.
+- Risk: low. Web client only; no route changes.
+- Undo: Revert the PR.
+- Status: open

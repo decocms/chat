@@ -15,7 +15,6 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { homeText } from "../home/copy";
   import { mountCube } from "../home/cube";
-  import HomeAsk from "../home/HomeAsk.svelte";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { setFaviconBadge } from "../notifications/favicon";
   import { countsOf, totalNeedsYou } from "../waits/model";
@@ -26,8 +25,8 @@
    * room, so it has no scope. On a desktop its bar is a room's: the search on
    * the left, where a room has "Buscar em <sala>" (RoomHeader). On a phone a
    * tap opens the thread in its room, which reads it.
-   * On a phone, inbox zero is the reward: the agent's cube, "All caught up"
-   * and the home's ask box, for what comes next. On a desktop the Inbox's
+   * On a phone, inbox zero is the reward: the agent's cube and "All caught
+   * up". On a desktop the Inbox's
    * list sits beside the thread you open (HomeDesk).
    */
   let {
@@ -133,22 +132,10 @@
         class="m-0 mt-1 text-center text-4xl font-medium tracking-tight text-balance"
       >
         {first ? t("Tudo em dia, {name}.", { name: first }) : t("Tudo em dia.")}
-        <span class="text-muted-foreground"
-          >{t("O que vamos fazer agora?")}</span
-        >
       </h1>
-      <div
-        data-home-ask="inbox"
-        class="mt-7 flex w-full max-w-[640px] flex-col items-center gap-3"
-      >
-        <HomeAsk
-          personal={services.personal}
-          {lang}
-          onnavigate={(target) => services.actions.navigate(target)}
-          onnew={(trigger) => services.navigation.openCreate(trigger)}
-          onsearch={() => services.navigation.openSearch()}
-        />
-      </div>
+      <p class="m-0 mt-3 max-w-80 text-center text-muted-foreground">
+        {t("Quando alguém precisar de você, aparece aqui.")}
+      </p>
     </section>
   {:else if $inbox.binding}<section
       data-home-phone-inbox

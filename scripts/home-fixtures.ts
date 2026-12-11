@@ -1,5 +1,5 @@
 import type { HomeApi } from "../web/features/home/api";
-import type { MeResult, RouteResult } from "../shared/schemas";
+import type { MeResult } from "../shared/schemas";
 import type { AuthClock } from "../web/features/auth/owner";
 export const room = (
   id = "aaaaaa",
@@ -38,17 +38,6 @@ export const me = (extra: Partial<MeResult> = {}): MeResult => ({
   v: "0123456789abcdefabcd",
   ...extra,
 });
-export const suggestion: RouteResult = {
-  pick: {
-    book_id: "aaaaaa",
-    book_title: "Room",
-    epic_id: "epic-1",
-    epic_title: "Epic",
-  },
-  alternatives: [],
-  new_room_title: "A new room",
-  cost: 0,
-};
 export function homeApi(overrides: Partial<HomeApi> = {}): HomeApi {
   return {
     me: async () => me(),
@@ -59,14 +48,12 @@ export function homeApi(overrides: Partial<HomeApi> = {}): HomeApi {
     archived: async () => ({ books: [] }),
     search: async () => ({ rooms: 1, epics: [], messages: [] }),
     roomSearch: async () => ({ messages: [], more: false }),
-    route: async () => suggestion,
     startRoom: async () => ({
       id: "bbbbbb",
       unknown: [],
       invited: [],
       cost: 0,
     }),
-    post: async () => ({ ok: true, id: 1, thread: "main" }),
     upload: async (_id, file) => ({
       id: `f-${file.name}`,
       name: file.name,
