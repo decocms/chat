@@ -814,13 +814,13 @@ describe("the thread body", () => {
       ]),
     );
     await settle();
-    const lines = [...h.target.querySelectorAll("[data-ask-line]")].map(
-      (el) => [el.getAttribute("data-ask-line"), el.textContent?.trim()],
-    );
-    expect(lines).toEqual([
-      ["approved", "Aprovado·Bash·15:36"],
-      ["answered", "LOJA15·Código·15:36"],
-    ]);
+    // Answered, the two questions are one system row (Gimenes, after #1148): "✓ perguntas ×2", each in its popover.
+    expect(h.target.querySelectorAll("[data-ask-line]")).toHaveLength(0);
+    const row = h.target.querySelector("[data-system-line]")!;
+    expect(row.getAttribute("data-system-line")).toBe("2");
+    expect(row.id).toBe("m10");
+    // No people in the summary: it starts with the kind, not " · ".
+    expect(row.textContent?.trim()).toMatch(/^perguntas×2/);
     // The answers themselves are said by the lines.
     expect(h.target.querySelector("[data-chat-message='13']")).toBeNull();
     expect(h.target.querySelector("[data-chat-message='14']")).toBeNull();
@@ -828,7 +828,7 @@ describe("the thread body", () => {
     expect(h.target.textContent).not.toContain("só você");
   });
 
-  test("approved permissions of one agent in a row are one static line", async () => {
+  test("approved and denied permissions in a row are one system row", async () => {
     const tool = (name: string) =>
       `⏸ Seu Claude pede permissão: **mcp__claude-in-chrome__${name}** · clica\n\nSó vale a resposta da sua conta logada aqui.`;
     const run = (id: number, name: string): Message[] => [
@@ -846,24 +846,15 @@ describe("the thread body", () => {
       ]),
     );
     await settle();
-    const lines = () =>
-      [...h.target.querySelectorAll("[data-ask-line]")].map((el) =>
-        el.textContent?.replace(/\s+/g, " ").trim(),
-      );
-    expect(h.target.querySelectorAll("[data-ask-run]")).toHaveLength(1);
-    expect(lines()).toEqual([
-      // "+1" on a computer, "+2" on a phone (it shows only the first tool): CSS shows one of them.
-      "Aprovado 4·computer×2·javascript_tool·+1+2claude-in-chrome·15:36",
-      "Negado: não·mcp__claude-in-chrome__computer·15:36",
-    ]);
-    // Static (owner, Dec 2026): no control opens it, and the approvals' own lines are not drawn.
-    const line = h.target.querySelector("[data-ask-run]")!;
-    expect(
-      line.querySelector("button, [aria-expanded], [role=button]"),
-    ).toBeNull();
-    expect(line.querySelector("[data-ask-run-lines]")).toBeNull();
-    expect(line.id).toBe("m10");
-    for (const id of [12, 14, 16])
+    // The approvals and the deny in a row are one system row with the other system lines (Gimenes, after #1148),
+    // not the older run of approvals and its own lines.
+    expect(h.target.querySelectorAll("[data-ask-run]")).toHaveLength(0);
+    expect(h.target.querySelectorAll("[data-ask-line]")).toHaveLength(0);
+    const row = h.target.querySelector("[data-system-line]")!;
+    expect(row.getAttribute("data-system-line")).toBe("5");
+    expect(row.id).toBe("m10");
+    expect(row.textContent?.replace(/\s+/g, " ")).toContain("perguntas×5");
+    for (const id of [12, 14, 16, 18])
       expect(h.target.querySelector(`#m${id}`)).toBeNull();
   });
 });

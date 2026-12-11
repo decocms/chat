@@ -6,6 +6,7 @@
   import Popover from "../../lib/studio/Popover.svelte";
   import PopoverContent from "../../lib/studio/PopoverContent.svelte";
   import ReaderFace from "./ReaderFace.svelte";
+  import { askView, type AskDone } from "../composer/asks";
   import {
     agentOf,
     footerFaces,
@@ -18,7 +19,7 @@
     type MessageStatus,
   } from "./model";
 
-  /** A run of system lines (presence lines, @vibe's reminders and deploy banners, model.ts isSystemLine) as one small centered line
+  /** A run of system lines (presence lines, @vibe's reminders, deploy banners and your Claude's answered questions, model.ts isSystemLine) as one small centered line
    *  (Gimenes, "C + B" with a popover): a summary, the time span and the faces of the agents the lines woke. A hover,
    *  a tap, or Enter opens a popover with each line, its time and, for a reminder, who ran it and how it ended, one flat
    *  row per line (Gimenes: a list, no accordion). A reminder's own text is the tooltip of its row. A single presence line with no faces stays plain text. */
@@ -26,12 +27,15 @@
     lines,
     footer,
     statuses,
+    ask,
     vb,
   }: {
     lines: readonly ChatMessage[];
     footer?: MessageFooter;
     /** Each message's agents and how their work on it ended (model.ts ackStatuses). */
     statuses: ReadonlyMap<number, readonly MessageStatus[]>;
+    /** An answered question of your Claude: how it ended (composer/asks.ts askDone). */
+    ask?: (line: ChatMessage) => AskDone | null;
     vb: ChatBridge;
   } = $props();
   const first = $derived(lines[0]!);
@@ -39,6 +43,38 @@
   const summary = $derived(systemSummary(lines));
   const reminders = $derived(summary.kinds.some((k) => k.kind === "reminder"));
   const deploys = $derived(summary.kinds.some((k) => k.kind === "deploy"));
+  const asked = $derived(summary.kinds.some((k) => k.kind === "ask"));
+  /** An answered question's answer, as its compact line (AskLine) says it, and what was asked. */
+  const askParts = (line: ChatMessage) => {
+    const done = ask?.(line);
+    if (!done) return null;
+    const view = askView(line);
+    return {
+      done,
+      answer:
+        done.state === "approved"
+          ? vb.t("Aprovado")
+          : done.state === "denied"
+            ? done.label
+              ? `${vb.t("Negado")}: ${done.label}`
+              : vb.t("Negado")
+            : done.state === "terminal"
+              ? vb.t("foi pro terminal")
+              : done.label,
+      subject:
+        view.header ||
+        (view.kind === "plan"
+          ? vb.t("Plano")
+          : view.kind === "permission"
+            ? vb.t("Permissão")
+            : vb.t("Pergunta")),
+      icon: (done.state === "denied"
+        ? "x"
+        : done.state === "terminal"
+          ? "clock"
+          : "check") as "x" | "clock" | "check",
+    };
+  };
   const faces = $derived(footer ? footerFaces(footer, true) : []);
   const STACK = 3;
   const span = $derived(
@@ -64,13 +100,15 @@
       ? vb.t("lembretes")
       : kind === "deploy"
         ? vb.t("no ar")
-        : kind === "start"
-          ? vb.t("começaram a ouvir")
-          : kind === "stop"
-            ? vb.t("pararam de ouvir")
-            : kind === "join"
-              ? vb.t("entraram na sala")
-              : vb.t("outros avisos");
+        : kind === "ask"
+          ? vb.t("perguntas")
+          : kind === "start"
+            ? vb.t("começaram a ouvir")
+            : kind === "stop"
+              ? vb.t("pararam de ouvir")
+              : kind === "join"
+                ? vb.t("entraram na sala")
+                : vb.t("outros avisos");
   /** How an agent's run of a reminder ended, in a word ("fez", "parou"). */
   const stateLabel = (status: MessageStatus) =>
     status.kind === "done"
@@ -106,7 +144,7 @@
   });
   // Plain text when there is nothing more to show: one presence line that woke nobody.
   const plain = $derived(
-    lines.length === 1 && !reminders && !deploys && !faces.length,
+    lines.length === 1 && !reminders && !deploys && !asked && !faces.length,
   );
 
   // The popover: a hover (with intent, so the pointer can travel into it), a tap or a click (which pins it), Enter.
@@ -161,9 +199,12 @@
   const ids = $props.id();
 </script>
 
-{#snippet text(line: ChatMessage)}{@const deploy =
-    deployParts(line)}{#if deploy}<b class="font-medium text-foreground"
-      >{deploy.title}</b
+{#snippet text(line: ChatMessage)}{@const asking =
+    systemParts(line).kind === "ask" ? askParts(line) : null}{@const deploy =
+    deployParts(line)}{#if asking}<b class="font-medium text-foreground"
+      >{asking.answer}</b
+    >{" · "}{asking.subject}{:else if deploy}<b
+      class="font-medium text-foreground">{deploy.title}</b
     >{:else if line.tag === "reminder"}{@const parts =
       reminderParts(line)}{#if parts.name}<b class="font-medium text-foreground"
         >{parts.name}</b
@@ -202,13 +243,15 @@
     >
       {#if reminders}<Icon icon="bell-01" size={12} class="shrink-0" />{/if}
       {#if deploys}<Icon icon="rocket-01" size={12} class="shrink-0" />{/if}
+      {#if asked}<Icon icon="check" size={12} class="shrink-0" />{/if}
       <span class="min-w-0 md:truncate"
         >{#if summary.same}{@render text(first)}{#if lines.length > 1}<span
               data-system-count={lines.length}
               class="ml-1 font-medium tabular-nums">×{lines.length}</span
-            >{/if}{:else}{people}{#each summary.kinds as k (k.kind)}{" · "}{kindLabel(
-              k.kind,
-            )}<span
+            >{/if}{:else}{people}{#each summary.kinds as k, i (k.kind)}{i ||
+            people
+              ? " · "
+              : ""}{kindLabel(k.kind)}<span
               data-system-count={k.n}
               class="ml-1 font-medium tabular-nums">×{k.n}</span
             >{/each}{/if}</span
@@ -258,14 +301,20 @@
         >
           {#each lines as line (line.id)}{@const kind =
               systemParts(line).kind}{@const runs =
-              kind === "reminder" ? (statuses.get(line.id) ?? []) : []}
+              kind === "reminder"
+                ? (statuses.get(line.id) ?? [])
+                : []}{@const asking = kind === "ask" ? askParts(line) : null}
             <li
               data-system-event={line.id}
               data-system-kind={kind}
               class="flex items-center gap-2 rounded-control px-1.5 py-1 text-muted-foreground"
             >
-              {#if kind === "reminder" || kind === "deploy"}<Icon
-                  icon={kind === "deploy" ? "rocket-01" : "bell-01"}
+              {#if kind === "reminder" || kind === "deploy" || asking}<Icon
+                  icon={asking
+                    ? asking.icon
+                    : kind === "deploy"
+                      ? "rocket-01"
+                      : "bell-01"}
                   size={12}
                   class="shrink-0"
                 />{:else}<span aria-hidden="true" class="size-3 shrink-0"
@@ -282,7 +331,23 @@
                     data-system-link
                     class="max-w-24 shrink-0 truncate text-foreground underline decoration-current/40 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:outline-ring"
                     >{link.label || new URL(link.url).hostname}</a
-                  >{/if}{/if}{#each runs as run (`${agentOf(run.ack)}|${run.ack.email}`)}<span
+                  >{/if}{/if}{#if asking}<span
+                  data-system-asker
+                  title={agentName({
+                    name: line.agent_name,
+                    who: line.via || "claude",
+                    email: line.author,
+                  })}
+                  class="inline-flex shrink-0"
+                  ><ReaderFace
+                    face={{
+                      kind: line.agent_kind || line.via || "claude",
+                      email: line.author,
+                      person: false,
+                    }}
+                    {vb}
+                  /></span
+                >{/if}{#each runs as run (`${agentOf(run.ack)}|${run.ack.email}`)}<span
                   data-system-run={run.kind}
                   title={agentName(run.ack)}
                   class="inline-flex shrink-0 items-center gap-1"
@@ -297,8 +362,8 @@
                   >{stateLabel(run)}</span
                 >{/each}<time
                 class="shrink-0 tabular-nums"
-                datetime={new Date(line.ts).toISOString()}
-                >{vb.hhmm(line.ts)}</time
+                datetime={new Date(asking?.done.ts ?? line.ts).toISOString()}
+                >{vb.hhmm(asking?.done.ts ?? line.ts)}</time
               >
             </li>{/each}
         </ol>

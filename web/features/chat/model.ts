@@ -154,6 +154,8 @@ export const askAgent = (m: ChatMessage) =>
 export type FoldAsks = {
   approved(m: ChatMessage): boolean;
   held(m: ChatMessage): boolean;
+  /** An answered (or closed) question that folds with the system lines (composer/asks.ts askLines). */
+  line?(m: ChatMessage): boolean;
 };
 /** A reminder that @vibe posted for its owner (src/book.ts fireReminders: `⏰ **name** · lembrete de X`). Older rows
  *  that the person posted themselves stay ordinary reminder rows. */
@@ -188,9 +190,10 @@ export const systemJoins = (
   previous: ChatMessage,
   current: ChatMessage,
   standalone?: Standalone,
+  ask?: (m: ChatMessage) => boolean,
 ) =>
-  isSystemLine(previous, standalone) &&
-  isSystemLine(current, standalone) &&
+  (isSystemLine(previous, standalone) || !!ask?.(previous)) &&
+  (isSystemLine(current, standalone) || !!ask?.(current)) &&
   !newDay(previous, current);
 export type PresenceKind = "start" | "stop" | "join" | "other";
 /** Who and what one presence line says, read back from its text (pt or en, shared/presenceLine.ts presenceText):
@@ -207,7 +210,7 @@ export function presenceParts(text: string): {
   if (m) return { who: m[1], kind: "join" };
   return { who: null, kind: "other" };
 }
-export type SystemKind = PresenceKind | "reminder" | "deploy";
+export type SystemKind = PresenceKind | "reminder" | "deploy" | "ask";
 /** Who and what one system line says: a reminder's owner (its first name, as the line writes it) and name, or a
  *  presence line's person and kind. */
 export function systemParts(m: ChatMessage): {
@@ -217,6 +220,8 @@ export function systemParts(m: ChatMessage): {
 } {
   const deploy = deployParts(m);
   if (deploy) return { who: null, kind: "deploy", name: deploy.title };
+  // In a row of system lines, a message with choices is an answered question of your Claude (FoldAsks.line).
+  if (m.kind === "agent" && m.choices) return { who: null, kind: "ask" };
   if (m.tag !== "reminder") return presenceParts(m.text || "");
   const { name, head } = reminderParts(m);
   return {
@@ -232,6 +237,7 @@ export function systemSummary(lines: readonly ChatMessage[]) {
     counts: Record<SystemKind, number> = {
       reminder: 0,
       deploy: 0,
+      ask: 0,
       start: 0,
       stop: 0,
       join: 0,
@@ -243,7 +249,7 @@ export function systemSummary(lines: readonly ChatMessage[]) {
     if (who && !people.includes(who)) people.push(who);
   }
   const kinds = (
-    ["reminder", "deploy", "start", "stop", "join", "other"] as const
+    ["reminder", "deploy", "ask", "start", "stop", "join", "other"] as const
   )
     .filter((kind) => counts[kind])
     .map((kind) => ({ kind, n: counts[kind] }));
@@ -271,13 +277,13 @@ export function foldMessages(
     system: ChatMessage[] | null = null;
   for (const m of list) {
     if (isNotice(m)) continue; // @vibe's routine lines are gone (Gui #3317); old ones stay in the DB, hidden here
-    if (system && systemJoins(system.at(-1)!, m, standalone)) {
+    if (system && systemJoins(system.at(-1)!, m, standalone, asks?.line)) {
       system.push(m);
       out[out.length - 1] = { ...system[0], system: [...system] };
       continue;
     }
     system = null;
-    if (isSystemLine(m, standalone)) {
+    if (isSystemLine(m, standalone) || asks?.line?.(m)) {
       run = null;
       system = [m];
       out.push({ ...m, system: [m] });
