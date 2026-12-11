@@ -2,12 +2,11 @@
 // stored (R2, a version = the time it was set) and how it is served (a member's GET, revalidated by its ETag).
 // Who may set which picture, and where its key is, stays with each owner (src/services.ts saveAvatar, src/hooks.ts,
 // src/channelBot.ts, src/agentAdmin.ts); the shape of its URL is shared/avatar.ts.
+import { AVATAR_MAX } from "../shared/avatar";
 import { AVATAR_TYPES } from "../shared/schemas";
 import { fileHeaders } from "./fileHeaders";
 
-/** Bytes a picture may have: a webhook's, a channel bot's and an agent's (a person's own picture: PERSON_AVATAR_MAX). */
-export const AVATAR_MAX = 256_000;
-export const PERSON_AVATAR_MAX = 1_000_000;
+export { AVATAR_MAX };
 /** The first bytes of the image types allowed (no SVG): the declared type must match the content. */
 const MAGIC: Record<string, (b: Uint8Array) => boolean> = {
   "image/png": (b) =>

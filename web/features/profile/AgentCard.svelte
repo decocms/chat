@@ -23,6 +23,7 @@
     owner,
     name,
     kind = null,
+    picture,
     full,
     live = null,
     lang,
@@ -38,6 +39,8 @@
     /** Its @name in the room (claude, claude-2). */
     name: string;
     kind?: string | null;
+    /** Its own picture's URL (shared/avatar.ts agentAvatarUrl, with its version); the kind's tile shows when it has none. */
+    picture?: string;
     /** `@<handle>-<agent>` when the server said it (/a/:id); else made from its person's handle. */
     full?: string;
     live?: AgentLive | null;
@@ -124,6 +127,7 @@
     <div class="relative flex flex-col items-center gap-1 pt-2 text-center">
       <AgentMark
         {via}
+        url={picture}
         tint
         size="xl"
         spin={live?.working}

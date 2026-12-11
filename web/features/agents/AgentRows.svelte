@@ -17,6 +17,7 @@
   import { callableOf } from "./model";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import AgentLogo from "./AgentLogo.svelte";
+  import { fitAvatar } from "../account/image";
   import { avatarProblem } from "../hooks/api";
   import { agentAvatarUrl } from "../../../shared/avatar";
   import { KIND_NAME, machineLabel } from "./wizard";
@@ -244,9 +245,10 @@
   let picker = $state<HTMLInputElement>();
   async function chosen(p: Pick<RoomAgentRow, "id">, event: Event) {
     const input = event.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
+    const picked = input.files?.[0];
     input.value = "";
-    if (!file || busy) return;
+    if (!picked || busy) return;
+    const file = await fitAvatar(picked);
     if (avatarProblem(file)) {
       error = text("agentPictureBad");
       return;

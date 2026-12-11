@@ -268,6 +268,29 @@ const agentMessage = (id: number, text: string): Message => ({
   agent_kind: "claude",
 });
 
+const cardPicture = async (avatar: number | undefined) => {
+  const bridge = vb("claude");
+  bridge.agentsById = { [AGENT]: { ...bridge.agentsById![AGENT]!, avatar } };
+  const h = render(
+    room([{ ...agentMessage(1, "oi"), agent_id: AGENT }]),
+    bridge,
+  );
+  await settle();
+  click(h.target.querySelector("[data-message-avatar] [data-card-trigger]")!);
+  await settle();
+  return document
+    .querySelector("[data-agent-card] [data-avatar=agent] img")
+    ?.getAttribute("src");
+};
+test("the agent's card shows its own picture, with its version (v=)", async () => {
+  expect(await cardPicture(1234)).toBe(
+    `/api/books/r/agent-avatar/${AGENT}?v=1234`,
+  );
+});
+test("the agent's card keeps its kind's tile when it has no picture", async () => {
+  expect(await cardPicture(undefined)).toBeUndefined();
+});
+
 test("hovering an avatar, a name or a mention opens nothing, ever; the wrapper has no box of its own", async () => {
   const text = `oi [@x](${personUrl(UID)}) e [@y](${agentUrl(AGENT)})`;
   const h = render(room([message(1, text)]), vb("claude"));

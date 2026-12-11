@@ -19,6 +19,7 @@
   import PaneEmpty from "../../lib/components/PaneEmpty.svelte";
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
   import { copyChatText } from "../chat/clipboard";
+  import { fitAvatar } from "../account/image";
   import {
     avatarProblem,
     createHooksApi,
@@ -137,9 +138,10 @@
   /** A file the server would refuse says why, before the upload. */
   async function chosen(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
+    const picked = input.files?.[0];
     input.value = "";
-    if (!file || !pickerFor) return;
+    if (!picked || !pickerFor) return;
+    const file = await fitAvatar(picked);
     const problem = avatarProblem(file);
     if (problem) {
       error =
