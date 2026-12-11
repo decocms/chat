@@ -79,6 +79,7 @@ function world() {
     `CREATE TABLE access_requests (book_id TEXT, email TEXT, ts INTEGER, denied INTEGER DEFAULT 0, PRIMARY KEY (book_id, email))`,
     `CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, ts INTEGER)`,
     `CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER)`,
+    `CREATE TABLE for_you (book_id TEXT, thread TEXT, email TEXT)`,
     `CREATE TABLE upload_links (token TEXT PRIMARY KEY, email TEXT, book_id TEXT)`,
     `CREATE TABLE room_agents (id TEXT PRIMARY KEY, email TEXT, book_id TEXT, removed_at INTEGER)`,
     `CREATE TABLE thread_hooks (id TEXT PRIMARY KEY, book_id TEXT, revoked_at INTEGER)`,
@@ -120,6 +121,7 @@ function world() {
     );
     sqlite.run(`INSERT INTO waits VALUES (?, 'm1', ?, 1)`, [id, BIA]);
     sqlite.run(`INSERT INTO digest_items VALUES (?, ?, 1)`, [BIA, id]);
+    sqlite.run(`INSERT INTO for_you VALUES (?, 't1', ?)`, [id, BIA]);
     sqlite.run(`INSERT INTO upload_links VALUES (?, ?, ?)`, [
       `tok-${id}`,
       BIA,
@@ -183,6 +185,7 @@ test("the owner deletes a room for everyone: every way in goes in one batch, the
     "access_requests",
     "waits",
     "digest_items",
+    "for_you",
     "upload_links",
   ])
     expect([table, w.count(table, ROOM)]).toEqual([table, 0]);
@@ -209,6 +212,7 @@ test("the owner deletes a room for everyone: every way in goes in one batch, the
     "access_requests",
     "waits",
     "digest_items",
+    "for_you",
     "upload_links",
   ])
     expect([table, w.count(table, OTHER)]).toEqual([table, 1]);

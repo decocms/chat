@@ -6220,3 +6220,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Client only. A person who refuses the prompt sees the dialog without the folder.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-11 · inbox/for-you-table · The Inbox's threads are a D1 projection
+
+- Agent: claude-opus-5-5
+- Context: Gimenes approved the new Inbox (mock inbox-ux, "Proposta" and "Dados"): one list of the threads that are "for you" in all your rooms. The mock gave two options for the data: a D1 table that the rooms write, or a fan-out of `forYouThreads` to 30 rooms on each read. He did not choose.
+- Decision:
+  - A D1 table `for_you` (`src/forYou.ts`), one row for each thread and person, with the thread's head copied in. The `Book` writes it, with a local mirror, so that only a change goes to D1, on its own queue.
+  - `why` only grows: a thread that needed you once (a task in review) stays in your Inbox until it is done. In the room, `need` stops when the wait goes.
+  - Main-room and DM messages are not in it (the mock: only threads).
+  - The room open repairs it (as `reconcileUnread`). A TEMPORARY fill on the first read of each person (30 newest-opened rooms) adds what was there before the deploy. Done threads are not filled: "Concluídas" starts with the threads done after the deploy.
+  - The Inbox's open thread reads it (`room.here` `reads`), as a tab that shows it. The old look (`peek`) read nothing.
+- Other options: The fan-out on each read (30 Durable Object wakeups and a scan of every open thread's messages on every read, and only 30 rooms). A per-thread head table joined at read time (fewer writes, but the read cannot use the index for its order). A live `need` (needs a join with `waits` at read time and a second row shape).
+- Risk: medium. New writes on each thread message (K rows, K = the people the thread is for, coalesced per burst); `/api/inbox` does not change.
+- Undo: Revert the PR. The table and its rows stay (additive), unused.
+- Status: open

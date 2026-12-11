@@ -216,6 +216,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     tweet: async () => null,
     records: async () => [],
     inbox: async () => ({ waits: [], mentions: [], tasks: [] }),
+    inboxThreads: async () => ({ threads: [] }),
     threadDone: async () => true,
     isEmail: (value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value),
     connect: async (email) =>

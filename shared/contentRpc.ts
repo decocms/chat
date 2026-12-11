@@ -152,13 +152,17 @@ export const ContentMethods = {
   },
   /** Your app shows this room (thread), or left it (here: false). Send it every 30 s while the room is open: the room
    *  counts you as online, reads what arrives in that thread for you, and sends you its live events over /realtime.
-   *  peek: only a look (the Home's open Inbox item): the live events come, and you are not online and read nothing. */
+   *  peek: only a look (the Home's open Inbox item): the live events come, and you are not online and read nothing.
+   *  reads (with peek): the look reads that thread, as a tab that shows it (the Inbox's open thread, src/forYou.ts):
+   *  what is there and what arrives is read for you, and no push comes for it; you are still not online and the rest
+   *  of the room stays unread. */
   "room.here": {
     params: z.object({
       room,
       thread: z._default(thread, "main"),
       here: z._default(z.boolean(), true),
       peek: z.optional(z.boolean()),
+      reads: z.optional(z.boolean()),
     }),
     result: z.object({ online: z.array(z.string()) }),
   },

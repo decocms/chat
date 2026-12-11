@@ -155,6 +155,7 @@ import {
   type RecordsResult,
   RoomSearchQuery,
   type InboxResult,
+  type InboxThreadsResult,
   type ErrorBody,
   type OkResult,
   PostMessageBody,
@@ -328,6 +329,8 @@ export interface ApiServices {
   records(): Promise<RecordSong[]>;
   /** The cross-room Inbox: waits, held-back mentions, the person's open tasks and open threads. */
   inbox(): Promise<InboxResult>;
+  /** The Inbox's threads: every thread that is for the person, across their rooms (src/forYou.ts). */
+  inboxThreads(): Promise<InboxThreadsResult>;
   /** Mark an open thread done from the Inbox; false = no such open thread. */
   threadDone(roomId: string, epicId: string): Promise<boolean>;
   isEmail(s: string): boolean;
@@ -1288,6 +1291,14 @@ export const accountApi = api
   .get("/api/inbox", async (c) =>
     c.json((await c.get("svc").inbox()) satisfies InboxResult, 200),
   )
+  // The Inbox as the room's "Pra você" across rooms (src/forYou.ts). /api/inbox stays as it is for the native apps.
+  .get("/api/inbox/threads", async (c) => {
+    c.header("cache-control", "no-store");
+    return c.json(
+      (await c.get("svc").inboxThreads()) satisfies InboxThreadsResult,
+      200,
+    );
+  })
   .get("/api/me/logins", async (c) => {
     const svc = c.get("svc");
     const rows = await svc.sqlAll(LOGINS_SQL, c.get("email"));
