@@ -498,7 +498,7 @@ test("an agent the runner does not open in time goes off with the reason, and le
   expect((await desiredFor(w.db as never, ME, MAC))[0]).toMatchObject({ agent_id: a.id, epoch: 1 });
 });
 
-test("listening or working holds the switch; a Claude that ran and exited turns it off ('ended'), and the runner does not reopen it", async () => {
+test("a managed agent stays desired during recovery and turns off if its session does not return", async () => {
   const w = world();
   const t = Date.now();
   online(w, t);
@@ -514,7 +514,10 @@ test("listening or working holds the switch; a Claude that ran and exited turns 
   expect(await settle(w, t + 3600_000)).toBe(0);
   // Its Claude exits: the hub's list has no session for it.
   await applyLiveSessions(w.db as never, ME, MAC, [], t + 3600_000);
-  expect(await settle(w, t + 3600_001)).toBe(1);
+  expect(await settle(w, t + 3600_001)).toBe(0);
+  expect(offRow(w, a.id)).toEqual({ on_: 1, off_reason: null });
+  expect(await desiredFor(w.db as never, ME, MAC)).toHaveLength(1);
+  expect(await settle(w, t + 3600_000 + STAGE_WAIT.starting + 1)).toBe(1);
   expect(offRow(w, a.id)).toEqual({ on_: 0, off_reason: "ended" });
   expect(await desiredFor(w.db as never, ME, MAC)).toEqual([]);
 });

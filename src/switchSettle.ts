@@ -15,7 +15,7 @@
 // It runs where the state is read or changes: the app's list of the room's agents (GET /api/books/:id/agents), the
 // machine's desired list (its hub socket, and claude_rooms), and the hub's reports (sessions, a socket that closed).
 
-import { agentStage, type AgentStageReason } from "../shared/agentStage";
+import { agentStage, STAGE_WAIT, type AgentStageReason } from "../shared/agentStage";
 import { agentListens, agentWorking, SESSION_FRESH } from "./agentEntity";
 import { MACHINE_FRESH } from "./delivery";
 import { reconciles } from "./desiredState";
@@ -58,10 +58,14 @@ const settleSql = (scope: SettleScope) => `SELECT ra.id AS ra_id, ra.agent_id, c
 export function settleReason(r: Row, now: number, downSince?: number | null): AgentStageReason | null {
   const sw = r.switched_at ?? 0;
   const ran = !!r.bound_at && r.bound_at >= sw;
+  const online = !!r.machine_seen && now - r.machine_seen < MACHINE_FRESH && !downSince;
+  // Allow the runner to reopen a terminal before removing the agent from its desired list.
+  if (r.managed === 1 && online && r.state === "ended" && r.ended_at != null &&
+      r.ended_at >= sw && now - r.ended_at <= STAGE_WAIT.starting) return null;
   const s = agentStage(
     {
       on: true,
-      online: !!r.machine_seen && now - r.machine_seen < MACHINE_FRESH && !downSince,
+      online,
       // A hub that stopped answering pings: its sessions do not count as listening (as in the app's list).
       listening: r.listening === 1 && !downSince,
       working: r.working === 1 && !downSince,

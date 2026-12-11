@@ -6054,6 +6054,14 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Count only seats in rooms that nobody archived (would delete a bot that a colleague still uses); the token in a JSON body (the picture route has none).
 - Risk: low. Only the 403 is new, for bots in 2 or more rooms.
 - Undo: Revert `mayChange` in `src/channelBot.ts`.
+### 2026-12-09 · fix/herdr-listener-recovery · Managed agent restart window
+
+- Agent: GPT-6
+- Context: One command stopped multiple runner agents. The server removed their switches before the runner could restore them.
+- Decision: Send the first prompt through the existing Herdr terminal input. Use the existing two-minute startup interval for recovery on an online machine.
+- Other options: A prompt file needs a separate file lifecycle. Unlimited recovery can keep retrying a session that cannot start.
+- Risk: medium
+- Undo: Revert the change.
 - Status: open
 
 ### 2026-12-11 · fix/unify-avatar-resolver · One picture code for people, bots and agents
