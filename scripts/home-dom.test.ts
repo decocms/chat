@@ -128,7 +128,7 @@ const { createCallHub, setCallHub } = await import("../web/features/call/hub");
 const { canRenameThread } =
   await import("../web/features/room-sidebar/threadActions");
 import type { Room, RoomEvent } from "../shared/room";
-import type { OrgRoom } from "../shared/schemas";
+import type { InboxThread, OrgRoom } from "../shared/schemas";
 import type { CallApi } from "../web/features/call/callApi";
 import { CALL_THREAD } from "../shared/call";
 import type { RoomScopeBrowser } from "../web/features/room-scope/types";
@@ -520,25 +520,27 @@ test("Home waits use one avatar language: people circles, agents and @vibe squar
   expect(shapes(home)).toEqual(expected);
 });
 test("global Inbox (/?inbox) rejects old connected account controls and closes on identity replacement", async () => {
-  let resolves = 0;
-  const wait = {
-    book_id: "aaaaaa",
-    room: "Room",
-    ref: "m1",
-    thread: "main",
-    topic: null,
-    author: "friend@test",
-    author_name: "Friend",
-    text: "Question",
-    ts: 1,
-  };
   const h = shellFixture({
-    resolve: async () => {
-      resolves++;
-      return { ok: true };
-    },
+    inboxThreads: async () => ({
+      threads: [
+        {
+          book_id: "aaaaaa",
+          room: "Room",
+          thread: "e1",
+          title: "Question thread",
+          why: ["mentioned"],
+          creator: "friend@test",
+          creator_agent: null,
+          last: null,
+          ts: 1,
+          done: false,
+          status: "todo",
+          tasks: { done: 0, total: 0 },
+        },
+      ],
+    }),
   });
-  h.canonical(me({ waits: [wait] }));
+  h.canonical(me());
   const target = document.createElement("div");
   document.body.append(target);
   const component = flushSync(() =>
@@ -555,27 +557,18 @@ test("global Inbox (/?inbox) rejects old connected account controls and closes o
   await flush();
   h.services.actions.navigate("https://deco-chat.test/?inbox");
   await flush();
-  await waitForView(
-    target,
-    "[data-home-inbox] [data-room-inbox-message] button",
-  );
-  const article = [
-    ...target.querySelectorAll<HTMLElement>("[data-room-inbox-message]"),
-  ].find((node) => node.textContent?.includes("Question"))!;
-  expect(article !== undefined).toBe(true);
-  const go = article.querySelector<HTMLButtonElement>("button")!,
-    resolve = article.querySelector<HTMLButtonElement>("[data-inbox-resolve]")!;
-  expect(!!go && !!resolve).toBe(true);
+  await waitForView(target, "[data-home-inbox] [data-thread-inbox-row]");
+  const go = target.querySelector<HTMLButtonElement>(
+    "[data-thread-inbox-row]",
+  )!;
+  expect(go.textContent).toContain("Question thread");
   expect(h.services.personal.peek()?.email).toBe("me@test.com");
-  h.canonical(me({ email: "other@test", waits: [wait] }));
+  h.canonical(me({ email: "other@test" }));
   await h.services.personal.refresh();
   const before = h.href();
   go.click();
-  resolve.click();
-  await new Promise((done) => setTimeout(done, 260));
   await settle();
   expect(h.href()).toBe(before);
-  expect(resolves).toBe(0);
   await flush();
   // The page reopens the Inbox for the new account: the old row is gone.
   expect(go.isConnected).toBe(false);
@@ -2229,6 +2222,32 @@ test("Delete room is only for the owner of a room, not a member, a DM or a group
 });
 
 // The home Inbox (/?inbox, HomeInbox) with typed synthetic HTTP ports; no Worker claim.
+/** One thread of the Inbox (GET /api/inbox/threads). */
+function inboxThread(
+  over: Partial<InboxThread> & Pick<InboxThread, "thread" | "title">,
+): InboxThread {
+  return {
+    book_id: "aaaaaa",
+    room: "Room",
+    why: ["mentioned"],
+    creator: "friend@test",
+    creator_agent: null,
+    last: {
+      id: 1,
+      author: "friend@test",
+      author_name: "Friend",
+      kind: null,
+      name: null,
+      via: null,
+      text: "Olha isso",
+    },
+    ts: 1,
+    done: false,
+    status: "todo",
+    tasks: { done: 0, total: 0 },
+    ...over,
+  };
+}
 async function homeInbox(overrides: Partial<HomeApi> = {}) {
   const h = shellFixture(overrides);
   h.services.start();
@@ -2255,158 +2274,97 @@ async function homeInbox(overrides: Partial<HomeApi> = {}) {
   });
   return { ...h, inbox, target, canonicalPersonal: h.canonical };
 }
-test("home Inbox rejects connected old-opening task controls before DOM flush", async () => {
-  const task: InboxTask = {
-    book_id: "aaaaaa",
-    room: "Room",
-    epic_id: "e",
-    epic: "Canonical epic",
-    task_id: "t1",
-    title: "Owned Inbox task",
-    status: "todo",
-    due: null,
-  };
+test("home Inbox: one list of your threads, open first and done after, with the room's name and no row action; a click opens the thread beside the list as a look that reads it", async () => {
+  const open = inboxThread({
+      thread: "e1",
+      title: "Pagamentos",
+      room: "Produto",
+      ts: 3,
+    }),
+    older = inboxThread({ thread: "e2", title: "Deploy", ts: 2 }),
+    done = inboxThread({
+      thread: "e3",
+      title: "Lançamento",
+      ts: 4,
+      done: true,
+      status: "done",
+    });
   const h = await homeInbox({
-    inbox: async () => ({ waits: [], mentions: [], tasks: [task] }),
+    inboxThreads: async () => ({ threads: [done, older, open] }),
   });
-  h.inbox.open();
-  await flush();
-  await waitForView(h.target, "[data-room-inbox] button");
-  // Your tasks are in the desktop Home's "Tarefas" tab; a task row's open button opens it.
-  const find = () => {
-    h.target
-      .querySelector<HTMLButtonElement>(
-        '[data-home-tab="tasks"][aria-selected="false"]',
-      )
-      ?.click();
-    return [
-      ...h.target.querySelectorAll<HTMLButtonElement>(
-        '[data-room-inbox-message][data-kind="task"] [data-inbox-open]',
-      ),
-    ].find((node) => node.textContent?.includes(task.title));
-  };
-  for (let i = 0; i < 20 && !find(); i++) await flush();
-  const old = find()!;
-  expect(!!old).toBe(true);
-  const binding = get(h.inbox.state).binding!;
-  h.inbox.close(binding);
-  h.inbox.open();
-  expect(old.isConnected).toBe(true);
-  const before = h.href();
-  old.click();
-  expect(h.href()).toBe(before);
-  await flush();
-  for (let i = 0; i < 20 && !find(); i++) await flush();
-  const fresh = find()!;
-  expect(!!fresh).toBe(true);
-  expect(fresh !== old).toBe(true);
-  // A click opens the task's workspace beside the list: the Home stays; "Abrir na sala" leaves for the room.
-  fresh.click();
-  await flush();
-  expect(h.href()).toBe(before);
-  const workspace = h.target.querySelector("[data-task-workspace]");
-  expect(!!workspace).toBe(true);
-  h.target.querySelector<HTMLButtonElement>("[data-task-open-room]")!.click();
-  expect(h.href() !== before).toBe(true);
-  expect(get(h.inbox.state).binding === null).toBe(true);
-});
-
-test("home Inbox old connected question controls cannot act on a same-ID canonical edit before flush", async () => {
-  let writes = 0;
-  const original = {
+  const unread = {
     book_id: "aaaaaa",
-    room: "Room",
-    ref: "m1",
-    thread: "main",
-    topic: null,
+    room: "Produto",
+    ref: "ue1",
+    thread: "e1",
+    topic: "Pagamentos",
     author: "friend@test",
     author_name: "Friend",
-    text: "Original Inbox question",
-    ts: 1,
+    text: "Olha isso",
+    ts: 3,
   };
-  const h = await homeInbox({
-    resolve: async () => {
-      writes++;
-      return { ok: true };
-    },
-  });
-  h.canonicalPersonal(me({ waits: [original] }));
+  h.canonicalPersonal(me({ waits: [unread] }));
   await h.services.personal.refresh();
   h.inbox.open();
   await flush();
-  await waitForView(h.target, "[data-room-inbox-message] button");
-  const article = h.target.querySelector("[data-room-inbox-message]")!,
-    oldGo = article.querySelector<HTMLButtonElement>("button")!,
-    oldResolve = article.querySelector<HTMLButtonElement>(
-      "[data-inbox-resolve]",
-    )!;
-  expect(!!oldGo && !!oldResolve).toBe(true);
-  const edited = { ...original, text: "Edited Inbox question", ts: 2 },
-    person = h.services.personal.peek()!;
-  h.canonicalPersonal(me({ waits: [edited] }));
-  // Synchronous canonical publication deliberately precedes Svelte's DOM flush.
-  h.services.personal.state.update((value) => ({
-    ...value,
-    me: { ...person, waits: [edited] },
-  }));
-  expect(oldGo.isConnected && oldResolve.isConnected).toBe(true);
+  await waitForView(h.target, "[data-thread-inbox-row]");
+  const rows = () => [
+    ...h.target.querySelectorAll<HTMLElement>("[data-thread-inbox-row]"),
+  ];
+  // Open first (latest first), then "Concluídas" and the done ones.
+  expect(
+    rows().map((row) => row.getAttribute("data-thread-inbox-row")),
+  ).toEqual(["aaaaaa/e1", "aaaaaa/e2", "aaaaaa/e3"]);
+  expect(!!h.target.querySelector("[data-thread-inbox-done]")).toBe(true);
+  expect(rows()[0]!.querySelector("[data-inbox-place]")?.textContent).toBe(
+    "Produto",
+  );
+  expect(rows()[0]!.textContent).toContain("Friend:");
+  // The red number is the room's: the thread's u wait. A done thread has none.
+  expect(!!rows()[0]!.querySelector("[data-state-badge]")).toBe(true);
+  expect(!!rows()[2]!.querySelector("[data-state-badge]")).toBe(false);
+  expect(
+    h.target.querySelector("[data-home-inbox-count]")?.textContent?.trim(),
+  ).toBe("1");
+  // No action on a row (no ✓, no dismiss), no tabs, and nothing opens by itself.
+  expect(h.target.querySelectorAll("[data-inbox-resolve]").length).toBe(0);
+  expect(h.target.querySelectorAll("[data-home-tab]").length).toBe(0);
+  expect(!!h.target.querySelector("[data-task-workspace]")).toBe(false);
+  // A row of an older opening does nothing.
+  const old = rows()[1]!;
+  const binding = get(h.inbox.state).binding!;
+  h.inbox.close(binding);
+  h.inbox.open();
   const before = h.href();
-  oldResolve.click();
-  oldGo.click();
-  // The row's exit animation, then the Undo window: send what was resolved now.
-  await new Promise((done) => setTimeout(done, 260));
-  h.inbox.flush();
-  await settle();
-  expect(writes).toBe(0);
+  old.click();
+  await flush();
   expect(h.href()).toBe(before);
+  for (let i = 0; i < 20 && !rows().length; i++) await flush();
+  rows()[0]!.click();
   await flush();
-  const freshArticle = h.target.querySelector("[data-room-inbox-message]")!,
-    freshGo = freshArticle.querySelector<HTMLButtonElement>("button")!,
-    freshResolve = freshArticle.querySelector<HTMLButtonElement>(
-      "[data-inbox-resolve]",
-    )!;
-  expect(freshGo !== oldGo).toBe(true);
-  expect(freshArticle.textContent).toContain(edited.text);
-  freshResolve.click();
-  await new Promise((done) => setTimeout(done, 260));
-  expect(writes).toBe(0);
-  h.inbox.flush();
-  await settle();
-  expect(writes).toBe(1);
-  await flush();
-  h.target
-    .querySelector<HTMLButtonElement>("[data-room-inbox-message] button")!
-    .click();
-  await flush();
-  // A click opens the message's thread beside the list; "Abrir na sala" leaves for the room on it.
+  // The thread opens beside the list (the Home stays), over a look that reads it (peek + reads).
   expect(h.href()).toBe(before);
+  expect(!!h.target.querySelector("[data-task-workspace]")).toBe(true);
+  for (let i = 0; i < 20 && !h.connectionCallbacks.length; i++) await flush();
+  const url = h.connectionCallbacks.at(-1)!.url;
+  expect(typeof url === "function" ? url("") : url).toContain("peek=1&reads=1");
   h.target.querySelector<HTMLButtonElement>("[data-task-open-room]")!.click();
   expect(h.href() !== before).toBe(true);
+  expect(h.href()).toContain("e1");
 });
 
-test("home Inbox workspace: a link to another thread in the item's thread opens it, as in the room", async () => {
-  const item = {
-    book_id: "aaaaaa",
-    room: "Room",
-    ref: "m1",
-    thread: "main",
-    topic: null,
-    author: "friend@test",
-    author_name: "Friend",
-    text: "Olha a outra thread",
-    ts: 1,
-  };
+test("home Inbox workspace: a link to another thread in the open thread opens it, as in the room", async () => {
   const h = await homeInbox({
-    inbox: async () => ({ waits: [item], mentions: [], tasks: [] }),
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "main", title: "Room" })],
+    }),
   });
   h.inbox.open();
   await flush();
-  await waitForView(h.target, "[data-room-inbox-message] button");
+  await waitForView(h.target, "[data-thread-inbox-row]");
   const before = h.href();
-  // The item opens beside the list (the Home stays), its thread read over a peek of its own.
-  h.target
-    .querySelector<HTMLButtonElement>("[data-room-inbox-message] button")!
-    .click();
+  // The thread opens beside the list (the Home stays), read over a look of its own.
+  h.target.querySelector<HTMLButtonElement>("[data-thread-inbox-row]")!.click();
   await flush();
   expect(h.href()).toBe(before);
   const room: Room = {
@@ -3266,59 +3224,6 @@ test("the call's panel in another room goes back to the call's room with the sta
   await flush();
   await flush();
   expect(h.target.querySelector("[data-call-stage]") !== null).toBe(true);
-});
-
-test("home Inbox keeps the item you answered open on the right after it leaves the list (PO #5569)", async () => {
-  const task = (id: string, title: string): InboxTask => ({
-    book_id: "aaaaaa",
-    room: "Room",
-    epic_id: `e${id}`,
-    epic: `Epic ${id}`,
-    task_id: id,
-    title,
-    status: "todo",
-    due: null,
-  });
-  const first = task("t1", "Answered task"),
-    second = task("t2", "Other task");
-  let tasks = [first, second];
-  const h = await homeInbox({
-    inbox: async () => ({ waits: [], mentions: [], tasks }),
-  });
-  h.inbox.open();
-  await flush();
-  await waitForView(h.target, "[data-room-inbox] button");
-  const row = (title: string) =>
-    [
-      ...h.target.querySelectorAll<HTMLButtonElement>(
-        '[data-room-inbox-message][data-kind="task"] [data-inbox-open]',
-      ),
-    ].find((node) => node.textContent?.includes(title));
-  for (let i = 0; i < 20 && !row(first.title); i++) {
-    h.target
-      .querySelector<HTMLButtonElement>(
-        '[data-home-tab="tasks"][aria-selected="false"]',
-      )
-      ?.click();
-    await flush();
-  }
-  row(first.title)!.click();
-  await flush();
-  const workspace = () =>
-    h.target.querySelector<HTMLElement>("[data-home-workspace]")!;
-  expect(workspace().dataset.item).toBe("t:aaaaaa:t1");
-  // The task is done in its room: the Inbox reads again and it leaves the list…
-  tasks = [second];
-  h.inbox.changed(get(h.inbox.state).binding!);
-  for (let i = 0; i < 20 && row(first.title); i++) await flush();
-  expect(!!row(first.title)).toBe(false);
-  // …but it stays open on the right, with nothing left to act on, until you pick another item.
-  expect(workspace().dataset.item).toBe("t:aaaaaa:t1");
-  expect(workspace().dataset.gone).toBe("true");
-  expect(!!h.target.querySelector("[data-task-workspace]")).toBe(true);
-  row(second.title)!.click();
-  await flush();
-  expect(workspace().dataset.item).toBe("t:aaaaaa:t2");
 });
 
 // Folders on the rail (like Discord's): per person, from /api/me's `folders` and each room's `rail_folder`.

@@ -108,8 +108,9 @@
     // The room this look has (its saved copy, or a read before a reconnect) resumes from the room's change log.
     const resume = resumeOf(room);
     const url = new URL(
-      // peek=1: looking at an item from the Inbox is not reading the room (Book.isPeekSocket, room.here peek).
-      `/ws/${encodeURIComponent(roomId)}?t=${encodeURIComponent(selected)}&peek=1${code ? `&rc=${encodeURIComponent(code)}` : ""}${
+      // peek=1&reads=1: the Inbox's open thread is read, as in the room; the rest of the room is not (Book.isPeekSocket,
+      // isReadingPeek, room.here peek and reads).
+      `/ws/${encodeURIComponent(roomId)}?t=${encodeURIComponent(selected)}&peek=1&reads=1${code ? `&rc=${encodeURIComponent(code)}` : ""}${
         resume
           ? `&since=${resume.since}&at=${resume.at}${resume.eh ? `&eh=${encodeURIComponent(resume.eh)}` : ""}&rev=${resume.rev}`
           : ""

@@ -1,72 +1,34 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { get } from "svelte/store";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
-  import VibeCube from "../home/VibeCube.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
-  import Snapshot from "../../lib/components/Snapshot.svelte";
-  import Button from "../../lib/studio/Button.svelte";
-  import { buttonVariants } from "../../lib/studio/button";
-  import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
-  import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
-  import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
-  import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import Skeleton from "../../lib/studio/Skeleton.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import { cn } from "../../lib/studio/utils";
   import HomeAsk from "../home/HomeAsk.svelte";
-  import {
-    personVersion,
-    roomIcon,
-    roomLabel,
-    type RoomSummary,
-  } from "../home/model";
-  import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import { personVersion, roomLabel, type RoomSummary } from "../home/model";
   import Requests from "../app-navigation/Requests.svelte";
   import { homeText } from "../home/copy";
-  import InboxRow from "../room-sidebar/InboxRow.svelte";
-  import type { StateBadgeInput } from "../waits/badge";
-  import { threadWaitLabel } from "../waits/model";
   import TaskWorkspace from "./TaskWorkspace.svelte";
+  import ThreadInbox from "./ThreadInbox.svelte";
   import { paneFocus } from "../room-layout/focus";
   import type { ComposerDrafts } from "../composer/drafts";
   import type { BrowserApplicationServices } from "./browser";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   import {
-    HOME_INBOX_TABS,
-    homeInboxCleared,
-    homeInboxLeave,
-    homeInboxLists,
-    homeInboxSaid,
-    homeInboxWho,
-    homeInboxYourClaude,
-    type HomeInboxCard,
-    type HomeInboxTab,
-  } from "./homeInboxLists";
-  import { inboxAsks, roomInboxModel } from "./roomInboxModel";
+    threadInboxRows,
+    threadInboxUnread,
+    type ThreadInboxRow,
+  } from "./threadInbox";
   /**
-   * The desktop Home is where you work, always split: on the left the ask box
-   * (what you type goes to the right room and thread) and the Inbox in four
-   * tabs; on the right one item open in its workspace (TaskWorkspace: its
-   * conversation, doc, tasks and files, and the composer to dispatch from).
-   * The Home lands on the current tab's first item (or the one you had open,
-   * kept in this browser); a tab opens its first item; when the open item
-   * leaves the list, the one under it opens; ✕ / Esc close it until you choose.
-   * "Pra você": everything that needs you, newest first (asks and @mentions,
-   * your tasks in review, your Claude's questions, answers to what you sent
-   * from the ask box). "Menções": every @ of you. "Tarefas": your open threads
-   * and tasks. (No "Não lidas": a room's news without an ask is not the Inbox's, PO #5566.) Every item is the same card:
-   * "Room › Thread" and the time on top, who wrote and what in the middle,
-   * the actions at the bottom (Responder, Feito, your Claude's choices,
-   * Aprovar). "Abrir na sala" in the workspace leaves for the room. Phones
-   * keep RoomInbox.
-   * On top of "Pra você": your room invites and message requests (Requests),
-   * with Entrar / Aceitar and Recusar. They wait for your yes, so they are the
-   * Inbox's too, not only the user center's (Pamela, 2026-12-09).
-   * Keys: j/k move, Enter / o open, Esc close, r reply, e done, x select,
-   * ? shows them.
+   * The desktop Home (Gimenes, mock inbox-ux "Proposta"): on the left the ask
+   * box (what you type goes to the right room and thread) over the Inbox, one
+   * list of the threads that are for you in all your rooms (ThreadInbox: the
+   * room sidebar's rows, with the room's name), open ones first, then the done
+   * ones. On the right the thread you opened (TaskWorkspace), which reads it
+   * as the room does: its red number goes here and in the room. Nothing opens
+   * by itself (that would read a thread you did not pick). No action on a
+   * row: no ✓, no dismiss. Your room invites and message requests stay on top
+   * (Requests, Pamela 2026-12-09). Keys: j/k move, Enter / o open, Esc close.
    */
   let {
     owner,
@@ -84,59 +46,18 @@
     personal = untrack(() => services.personal.state),
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
-
-  type Tab = HomeInboxTab;
-  type Card = HomeInboxCard;
-
-  let tab = $state<Tab>("foryou");
-  const model = $derived(roomInboxModel($inbox.data, "", true, $inbox.hidden));
   const summaries = $derived(
     new Map(($personal.me?.books ?? []).map((room) => [room.id, room])),
   );
-  const roomName = (book: string, room: string) =>
-    roomLabel($personal.me, book, room, lang);
-  // The tabs' lists: the same model a phone's home draws as chips (homeInboxLists).
-  const lists = $derived(
-    homeInboxLists({
-      data: $inbox.data,
-      hidden: $inbox.hidden,
-      me: $personal.me,
-      lang,
-      t,
-    }),
-  );
-  const feed = $derived(lists.foryou),
-    tasks = $derived(lists.tasks);
+  const rows = $derived(threadInboxRows($inbox.threads, $personal.me));
+  const unread = $derived(threadInboxUnread(rows));
   const invites = $derived($personal.me?.invites ?? []),
     requests = $derived($personal.me?.requests ?? []);
-  const order = $derived(lists[tab]);
-  const tabs = HOME_INBOX_TABS;
-  // New since your last visit: the visit before this one, kept in this browser only.
-  const VISIT_KEY = "vb:home-visit";
-  let lastVisit = $state(Infinity);
-  onMount(() => {
-    try {
-      lastVisit = Number(localStorage.getItem(VISIT_KEY)) || Infinity;
-    } catch {
-      lastVisit = Infinity;
-    }
-    const mark = () => {
-      try {
-        localStorage.setItem(VISIT_KEY, String(Date.now()));
-      } catch {
-        /* No storage (private window): nothing is marked new. */
-      }
-    };
-    mark();
-    return mark;
-  });
-  const fresh = (card: Card) => card.kind !== "task" && card.ts > lastVisit;
-  const asks = $derived(inboxAsks(model.messages, $inbox.hidden));
   const loading = $derived(
-    !feed.length &&
-      !tasks.length &&
-      ($inbox.phase === "loading" || $inbox.phase === "idle"),
+    !rows.length && ($inbox.phase === "loading" || $inbox.phase === "idle"),
   );
+  const roomName = (book: string, room: string) =>
+    roomLabel($personal.me, book, room, lang);
 
   // Relative time: "agora", "5 min", "2h", "3d", then the date.
   let now = $state(Date.now());
@@ -144,7 +65,7 @@
     const timer = setInterval(() => (now = Date.now()), 60_000);
     return () => clearInterval(timer);
   });
-  const since = (ts: number) => {
+  const ago = (ts: number) => {
     const minutes = Math.floor((now - ts) / 60_000);
     if (minutes < 1) return t("agora");
     if (minutes < 60) return `${minutes} min`;
@@ -155,291 +76,42 @@
       month: "short",
     }).format(ts);
   };
-  // Your own Claude: a/b waits, and an answer posted by your agent (its author is you).
-  const yourClaude = (card: Card) => homeInboxYourClaude(card, $personal.me);
-  const name = (card: Card) => homeInboxWho(card, $personal.me, t);
-  const avatarOf = (email: string) => personVersion($personal.me, email);
-  const said = homeInboxSaid;
-  // The row is the room sidebar's (InboxRow): the place on top, then who said what, WhatsApp style.
-  const preview = (card: Card) =>
-    card.kind === "thread"
-      ? { text: `${card.room} · ${card.where}`, who: null }
-      : card.kind === "task"
-        ? {
-            text: [card.room, card.where].filter(Boolean).join(" › "),
-            who: null,
-          }
-        : card.kind === "room"
-          ? {
-              text: card.news
-                ? card.news === 1
-                  ? t("1 nova")
-                  : t("{n} novas", { n: card.news })
-                : card.room,
-              who: null,
-            }
-          : {
-              text: said(card),
-              who: yourClaude(card)
-                ? { kind: "agent" as const, name: name(card) }
-                : { kind: "person" as const, name: name(card) },
-            };
-  // Its one state badge: the waits behind it (with the thread's folded ones); a mention without a wait is an @.
-  const badgeOf = (card: Card): StateBadgeInput | null => {
-    const waits = [card, ...(card.folded ?? [])].flatMap((item) =>
-      item.wait ? [item.wait] : [],
-    );
-    if (waits.length) return { waits };
-    if (card.kind === "room" && card.news) return { unread: card.news };
-    return card.message
-      ? { waits: [{ ref: "m", text: "", author: "" }] }
-      : null;
-  };
-  const statusLabel = (status: string) =>
-    status === "review"
-      ? "revisar"
-      : status === "doing"
-        ? "fazendo"
-        : "a fazer";
-  /** The text as the chat draws it: one line of Markdown-free text, @mentions as chips. */
-  /** Everything in the Inbox can leave it: what ✓ says on each. */
-  const doneLabel = (card: Card) =>
-    card.kind === "room"
-      ? t("Marcar como lida")
-      : card.kind === "task" || card.kind === "thread"
-        ? t("Concluir")
-        : t("Ciente");
-
-  // The current card (keyboard), the selection (asks), the inline reply.
-  let cursor = $state<string | null>(null),
-    selected = $state<Record<string, boolean>>({}),
-    leaving = $state<Record<string, boolean>>({}),
-    notice = $state(""),
-    hints = $state(false),
-    reduced = $state(false);
-  const picked = $derived(
-    feed.filter((card) => card.kind === "ask" && selected[card.key]),
-  );
-  onMount(() => {
-    const query = matchMedia("(prefers-reduced-motion: reduce)");
-    reduced = query.matches;
-    const change = () => (reduced = query.matches);
-    query.addEventListener("change", change);
-    return () => query.removeEventListener("change", change);
-  });
-  const exit = () => (reduced ? 0 : 200);
-  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  function say(text: string) {
-    notice = text;
-    clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => (notice = ""), 2400);
-  }
+  const nameOf = (email: string) => email.split("@")[0] ?? email;
   const current = () => owner.owns(opening);
-  const live = (event: Event) =>
-    current() &&
-    event.currentTarget instanceof HTMLElement &&
-    event.currentTarget.isConnected;
 
-  function pick(next: Tab) {
-    tab = next;
-    cursor = null;
-    // A tab opens its first item.
-    chosen = null;
-    at = 0;
-    closed = false;
-    sent = null;
-  }
-  /** The task open beside the list: one thread of one room, and the card it came from. */
+  /** The thread open beside the list. */
   type Working = {
     key: string;
     book: string;
     thread: string;
-    focus?: number;
     title: string;
     summary?: RoomSummary;
-    card: Card;
   };
-  const workingOf = (card: Card, thread = card.thread || "main"): Working => ({
-    key: card.key,
-    book: card.book,
-    thread,
-    focus: card.message?.messageId ?? card.message?.mention?.msg_id,
-    title: card.room,
-    summary: card.summary,
-    card,
-  });
-  // The split is the Home: the list on the left, one item open on the right. With nothing chosen, the tab's
-  // first item is open; when the open item leaves the list (answered, resolved), the one under it opens.
-  // ✕ / Esc closes it until you choose again (the workspace says so).
-  const OPEN_KEY = "vb:home-open";
-  let chosen = $state<string | null>(null),
-    at = $state(0),
-    closed = $state(false),
-    // What the ask box sent: its destination, which is no item of the list.
-    sent = $state.raw<Working | null>(null),
-    restored = $state(false);
-  onMount(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "null");
-      if (saved && tabs.some((item) => item.id === saved.tab)) {
-        tab = saved.tab;
-        chosen = typeof saved.key === "string" ? saved.key : null;
-      }
-    } catch {
-      /* No storage, or an old value: the first item of Pra você opens. */
-    }
-    restored = true;
-  });
-  // The item shown last. When it leaves the list (you answered it, or cleared it), it stays open on the right,
-  // with what you just sent, until you pick another item or close it (PO #5569); only the list drops it.
-  let kept = $state.raw<Card | null>(null);
-  const openCard = $derived.by(() => {
-    if (closed) return undefined;
-    const found = chosen
-      ? order.find((card) => card.key === chosen)
-      : undefined;
-    if (found) return found;
-    if (chosen && kept?.key === chosen) return kept;
-    return order[Math.min(at, order.length - 1)] ?? order[0];
-  });
-  /** The open item is no longer in the list: it shows, but has nothing left to act on. */
-  const gone = $derived(
-    !!openCard && !order.some((card) => card.key === openCard.key),
-  );
-  $effect(() => {
-    const card = openCard,
-      listed = !gone;
-    if (!card || !listed) return;
-    untrack(() => {
-      kept = card;
-      if (chosen !== card.key) chosen = card.key;
-    });
-  });
-  const working = $derived<Working | null>(
-    sent ?? (openCard ? workingOf(openCard) : null),
-  );
-  $effect(() => {
-    const key = openCard?.key ?? null,
-      shown = tab;
-    if (!restored) return;
-    try {
-      localStorage.setItem(OPEN_KEY, JSON.stringify({ tab: shown, key }));
-    } catch {
-      /* No storage: nothing is remembered. */
-    }
-  });
-  function open(card: Card) {
+  let working = $state.raw<Working | null>(null),
+    cursor = $state<string | null>(null);
+  function open(row: ThreadInboxRow) {
     if (!current()) return;
-    cursor = card.key;
-    chosen = card.key;
-    at = Math.max(
-      0,
-      order.findIndex((item) => item.key === card.key),
-    );
-    closed = false;
-    sent = null;
-  }
-  function close() {
-    closed = true;
-    sent = null;
+    cursor = row.key;
+    working = {
+      key: row.key,
+      book: row.item.book_id,
+      thread: row.item.thread,
+      title: roomName(row.item.book_id, row.item.room),
+      summary: summaries.get(row.item.book_id),
+    };
   }
   /** What the ask box sent: its destination opens beside the list, you stay on the Home. */
   function work(target: { roomId: string; thread?: string }) {
     if (!current()) return;
     const summary = summaries.get(target.roomId);
     const thread = target.thread ?? "main";
-    sent = workingOf(
-      {
-        key: `x:${target.roomId}:${thread}`,
-        kind: "room",
-        book: target.roomId,
-        room: roomName(target.roomId, summary?.title ?? ""),
-        thread,
-        where: "",
-        author: "",
-        authorName: null,
-        text: "",
-        about: "",
-        ts: 0,
-        summary,
-      },
+    working = {
+      key: `x:${target.roomId}:${thread}`,
+      book: target.roomId,
       thread,
-    );
-  }
-  /** "Abrir na sala": leave the Home for the item in its room. */
-  function leaveFor(card: Card) {
-    if (!current()) return;
-    homeInboxLeave(owner, opening, card, (target) =>
-      services.actions.navigate(target),
-    );
-  }
-  /** ✓ on anything: what waits on you leaves with Undo (resolveLater), a room is marked read, a task is done. */
-  function done(cards: Card[]) {
-    if (!current()) return;
-    const gone = new Set(cards.map((card) => card.key));
-    const index = order.findIndex((card) => card.key === cursor);
-    if (cards.some((card) => card.key === cursor))
-      cursor =
-        order.slice(index + 1).find((card) => !gone.has(card.key))?.key ?? null;
-    for (const card of cards) delete selected[card.key];
-    const read = cards.filter((card) => card.kind === "room");
-    for (const card of read)
-      if (card.summary)
-        services.personal.seen(
-          card.book,
-          Math.max(card.summary.last_human_id, card.summary.last_agent_id),
-        );
-    if (read.length) say(t("Marcada como lida"));
-    // Your open tasks: ✓ is Concluir (the task is done in its room).
-    for (const card of cards)
-      if (card.kind === "task" && card.task) {
-        const task = card.task;
-        leaving[card.key] = true;
-        void owner.completeTask(opening, task).then((ok) => {
-          delete leaving[card.key];
-          if (current())
-            say(
-              ok
-                ? t("Tarefa concluída")
-                : t("Não deu pra enviar. Tente de novo."),
-            );
-        });
-      }
-    // An open thread of yours: ✓ is Concluir (the thread is done in its room).
-    for (const card of cards)
-      if (card.kind === "thread" && card.wait) {
-        const wait = card.wait;
-        leaving[card.key] = true;
-        void owner.completeThread(opening, wait).then((ok) => {
-          delete leaving[card.key];
-          if (current())
-            say(
-              ok
-                ? t("Thread concluída")
-                : t("Não deu pra enviar. Tente de novo."),
-            );
-        });
-      }
-    // Everything else that waits on you leaves with Undo: a wait, or a held @mention. A thread's row resolves all its
-    // items: its messages, its held @mentions and its tasks in review (homeInboxCleared).
-    const { waits, mentions } = homeInboxCleared(cards);
-    if (!waits.length && !mentions.length) return;
-    const leave = cards.filter(
-      (card) =>
-        card.kind !== "room" && card.kind !== "task" && card.kind !== "thread",
-    );
-    for (const card of leave) leaving[card.key] = true;
-    setTimeout(() => {
-      for (const card of leave) delete leaving[card.key];
-      if (current()) owner.resolveLater(opening, waits, mentions);
-    }, exit());
-  }
-  /** Responder: the item opens beside the list and its composer takes the keyboard. */
-  let workspace = $state<ReturnType<typeof TaskWorkspace> | null>(null);
-  function startReply(card: Card) {
-    if (!current()) return;
-    open(card);
-    void tick().then(() => workspace?.focusComposer());
+      title: roomName(target.roomId, summary?.title ?? ""),
+      summary,
+    };
   }
   function editable(target: EventTarget | null) {
     return (
@@ -459,24 +131,7 @@
       editable(event.target)
     )
       return;
-    // A focused action (Responder, a choice, the tabs) takes its own Enter.
-    if (
-      event.key === "Enter" &&
-      event.target instanceof Element &&
-      !!event.target.closest("button, a, [role='tab']") &&
-      !event.target.closest("[data-inbox-open]")
-    )
-      return;
-    if (event.key === "?") {
-      event.preventDefault();
-      hints = !hints;
-      return;
-    }
-    if (event.key === "Escape" && hints) {
-      hints = false;
-      return;
-    }
-    // Esc: out of the full-screen thing first, then the open item closes.
+    // Esc: out of the full-screen thing first, then the open thread closes.
     if (event.key === "Escape" && get(paneFocus)) {
       event.preventDefault();
       paneFocus.set(false);
@@ -484,40 +139,33 @@
     }
     if (event.key === "Escape" && working) {
       event.preventDefault();
-      close();
+      working = null;
       return;
     }
-    const index = order.findIndex((card) => card.key === cursor),
-      card = order[index];
+    const index = rows.findIndex((row) => row.key === cursor);
     const move = (to: number) => {
-      const next = order[Math.max(0, Math.min(order.length - 1, to))];
+      const next = rows[Math.max(0, Math.min(rows.length - 1, to))];
       if (!next) return;
-      cursor = next.key;
       event.preventDefault();
-      // Focus moves with the cursor (the card's ring shows where you are).
-      void tick().then(() =>
-        document
-          .querySelector<HTMLElement>(
-            `[data-inbox-row="${CSS.escape(next.key)}"] [data-inbox-open]`,
-          )
-          ?.focus({ preventScroll: false }),
-      );
+      cursor = next.key;
+      document
+        .querySelector<HTMLElement>(
+          `[data-thread-inbox-row="${CSS.escape(next.key)}"]`,
+        )
+        ?.focus();
     };
     if (event.key === "j" || event.key === "ArrowDown") move(index + 1);
     else if (event.key === "k" || event.key === "ArrowUp") move(index - 1);
-    else if (!card) return;
-    else if (event.key === "Enter" || event.key === "o") {
+    else if ((event.key === "Enter" || event.key === "o") && rows[index]) {
+      // A focused row takes its own Enter (a click).
+      if (
+        event.key === "Enter" &&
+        event.target instanceof Element &&
+        event.target.closest("button, a")
+      )
+        return;
       event.preventDefault();
-      open(card);
-    } else if (event.key === "r") {
-      event.preventDefault();
-      startReply(card);
-    } else if (event.key === "e") {
-      event.preventDefault();
-      done(picked.length ? picked : [card]);
-    } else if (event.key === "x" && card.kind === "ask") {
-      event.preventDefault();
-      selected[card.key] = !selected[card.key];
+      open(rows[index]!);
     }
   }
 </script>
@@ -526,7 +174,6 @@
 
 <section
   data-home-desk
-  data-room-inbox
   aria-label={t("Caixa de entrada")}
   class="relative flex min-h-0 min-w-0 flex-1 flex-row bg-background font-sans text-foreground"
 >
@@ -534,8 +181,7 @@
     data-home-list
     class="flex min-h-0 w-[420px] shrink-0 flex-col border-r border-border"
   >
-    <!-- The ask box on top of the list (16px above it, 20px under it), as high as the open item's header:
-         the two rows of tabs line up. -->
+    <!-- The ask box on top of the list, as high as the open thread's header. -->
     <header data-home-hero class="flex h-[92px] shrink-0 items-start px-4 pt-4">
       <div data-home-ask="inbox" class="w-full">
         <HomeAsk
@@ -549,140 +195,70 @@
       </div>
     </header>
     <div
-      class="flex h-11 shrink-0 items-stretch gap-1 border-b border-border px-4"
+      data-home-inbox-head
+      class="flex h-11 shrink-0 items-center gap-2 border-b border-border pr-2 pl-4"
     >
-      <div role="tablist" aria-label={t("Caixa de entrada")} class="flex">
-        {#each tabs as item (item.id)}{@const count =
-            lists[item.id].length +
-            (item.id === "foryou"
-              ? invites.length + requests.length
-              : 0)}<button
-            type="button"
-            role="tab"
-            data-home-tab={item.id}
-            aria-selected={tab === item.id}
-            class={cn(
-              "-mb-px flex cursor-pointer items-center gap-1.5 border-0 border-b-2 bg-transparent px-3 font-sans first:pl-0 text-sm whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              tab === item.id
-                ? "border-foreground font-medium text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-            onclick={() => pick(item.id)}
-            >{t(item.label)}{#if count}{#if item.id === "foryou"}<span
-                  data-home-tab-count
-                  class="min-w-5 rounded-full bg-destructive px-1.5 text-center text-[11px] leading-5 font-medium text-destructive-foreground tabular-nums"
-                  >{count}</span
-                >{:else}<span
-                  data-home-tab-count
-                  class="text-xs font-normal text-muted-foreground tabular-nums"
-                  >{count}</span
-                >{/if}{/if}</button
-          >{/each}
-      </div>
-      {#if picked.length}<span
-          data-inbox-selection
-          class="ml-auto flex items-center gap-1 self-center text-xs text-muted-foreground"
-          >{t("{n} selecionados", { n: picked.length })}<Button
-            size="sm"
-            variant="ghost"
-            class="h-7 px-2 text-xs"
-            onclick={(event) => {
-              if (live(event)) done(picked);
-            }}>{t("Resolver selecionados")}</Button
-          ></span
+      <h2 class="m-0 text-sm font-medium">{t("Caixa de entrada")}</h2>
+      {#if unread}<!-- Every notification number is red (Gimenes). --><span
+          data-home-inbox-count
+          class="min-w-5 rounded-full bg-destructive px-1.5 text-center text-[11px] leading-5 font-medium text-destructive-foreground tabular-nums"
+          >{unread}</span
         >{/if}
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          data-home-reply-menu
-          aria-label={t("Mais ações")}
-          class={cn(
-            buttonVariants({ variant: "ghost", size: "icon-sm" }),
-            "size-8 shrink-0 self-center text-muted-foreground",
-            !picked.length && "ml-auto",
-          )}><Icon icon="dots-horizontal" size={15} /></DropdownMenuTrigger
-        >
-        <DropdownMenuContent align="end" class="w-56 font-sans">
-          <DropdownMenuItem
-            data-inbox-resolve-all
-            disabled={!asks.length}
-            onSelect={() => {
-              if (current()) owner.resolveLater(opening, asks);
-            }}
-            ><Icon icon="check-circle" />{asks.length
-              ? t("Resolver todos os pedidos ({n})", { n: asks.length })
-              : t("Resolver todos os pedidos")}</DropdownMenuItem
-          >
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <IconButton
+        data-home-inbox-search
+        label={t("Buscar")}
+        size="icon-sm"
+        class="ml-auto text-muted-foreground"
+        onclick={() => services.navigation.openSearch()}
+        ><Icon icon="search-md" size={15} /></IconButton
+      >
     </div>
-    <div class="min-h-0 flex-1 overflow-auto px-2 pt-3 pb-16">
-      {#if tab === "foryou"}<div data-home-invites>
-          <Requests
-            {invites}
-            {requests}
-            title={homeText(lang, "invitesAndRequests")}
-            {lang}
-            variant="list"
-            onjoin={services.navigation.callbacks.answerInvite}
-            onanswer={services.navigation.callbacks.answerRequest}
-          />
-        </div>{/if}
-      {#if $inbox.error && $inbox.error !== "resolve"}<ErrorState
+    <div class="min-h-0 flex-1 overflow-auto px-2 pt-2 pb-16">
+      <div data-home-invites>
+        <Requests
+          {invites}
+          {requests}
+          title={homeText(lang, "invitesAndRequests")}
+          {lang}
+          variant="list"
+          onjoin={services.navigation.callbacks.answerInvite}
+          onanswer={services.navigation.callbacks.answerRequest}
+        />
+      </div>
+      {#if $inbox.error}<ErrorState
           title={t("Não foi possível carregar a caixa de entrada.")}
           compact
           onretry={() => {
             if (current()) void owner.refresh(opening);
           }}
           retryLabel={t("Tentar de novo")}
+        />{:else}<ThreadInbox
+          {rows}
+          me={$personal.me?.email ?? ""}
+          {loading}
+          selected={working?.key ?? null}
+          {t}
+          {ago}
+          name={nameOf}
+          avatarVersion={(email) => personVersion($personal.me ?? null, email)}
+          onopen={(row) => open(row)}
+          empty={invites.length + requests.length
+            ? ""
+            : t("Nada pra você agora.")}
         />{/if}
-      {#if $inbox.error === "resolve"}<ErrorState
-          title={t("Não deu pra resolver agora. Tente de novo.")}
-          compact
-        />{/if}
-
-      {#if loading}<div
-          data-inbox-loading
-          role="status"
-          aria-label={t("Carregando…")}
-          class="grid gap-px"
-        >
-          {#each [0, 1, 2, 3] as index (index)}<div
-              class="grid grid-cols-[28px_minmax(0,1fr)] gap-x-3 gap-y-1.5 px-3 py-2.5"
-            >
-              <Skeleton class="size-7 rounded-full" />
-              <Skeleton class="h-3.5 w-2/5 self-center" />
-              <Skeleton
-                class={cn("col-start-2 h-3.5", index % 2 ? "w-3/4" : "w-11/12")}
-              />
-            </div>{/each}
-        </div>
-      {:else if order.length}<div
-          data-home-feed={tab}
-          data-home-tasks={tab === "tasks" || undefined}
-          role="tabpanel"
-          class="grid gap-px"
-        >
-          {#each order as item (item.wait ?? item.message?.mention ?? item.task ?? item.key)}{@render row(
-              item,
-            )}{/each}
-        </div>
-      {/if}
     </div>
   </div>
   <div
     data-home-workspace
     data-item={working?.key}
-    data-gone={gone || undefined}
     class="min-h-0 min-w-0 flex-1"
   >
     {#if working}
       {#key working.key}<TaskWorkspace
-          bind:this={workspace}
           {services}
           {drafts}
           book={working.book}
           thread={working.thread}
-          focus={working.focus}
           title={working.title}
           summary={working.summary}
           onchanged={() => {
@@ -690,185 +266,27 @@
           }}
           onopen={() => {
             if (!working || !current()) return;
-            // What the ask box sent has no Inbox item: go to its room and thread.
-            if (working.key.startsWith("x:"))
-              services.actions.navigate({
-                roomId: working.book,
-                thread: working.thread,
-              });
-            else leaveFor(working.card);
+            services.actions.navigate({
+              roomId: working.book,
+              thread: working.thread,
+            });
           }}
-          onclose={close}
+          onclose={() => (working = null)}
         />{/key}
-    {:else if !loading && !($inbox.error && !order.length)}{@render empty(
-        order.length || (tab === "foryou" && invites.length + requests.length)
-          ? t("Escolha um item da lista.")
-          : tab === "foryou"
-            ? t("Nada esperando você.")
-            : tab === "mentions"
-              ? t("Nenhuma menção.")
-              : t("Nenhuma tarefa aberta."),
-        !order.length && !invites.length && !requests.length && tab === "foryou"
-          ? t(
+    {:else if !loading}<div
+        data-home-empty
+        class="flex h-full flex-col items-center justify-center gap-1 px-6 py-14 text-center"
+      >
+        <p class="m-0 text-sm font-medium">
+          {rows.length
+            ? t("Escolha uma thread da lista.")
+            : t("Nada pra você agora.")}
+        </p>
+        {#if !rows.length}<p class="m-0 max-w-80 text-sm text-muted-foreground">
+            {t(
               "Mande algo na caixa acima. Quando alguém precisar de você, aparece aqui.",
-            )
-          : "",
-      )}{/if}
+            )}
+          </p>{/if}
+      </div>{/if}
   </div>
-
-  {#if hints}<p
-      data-home-hints
-      class="absolute inset-x-0 bottom-0 m-0 animate-in border-t bg-background border-border px-4 py-2 text-center text-xs text-muted-foreground duration-150 ease-out [--tw-enter-opacity:0] motion-reduce:animate-none"
-    >
-      {t(
-        "j/k mover · Enter abrir a tarefa · Esc fechar · r responder · e resolver · x selecionar",
-      )}
-    </p>{/if}
-  {#if !$inbox.undo && notice}<div
-      data-inbox-notice
-      role="status"
-      class="absolute bottom-10 left-1/2 z-10 flex -translate-x-1/2 animate-in items-center gap-2 rounded-lg bg-foreground px-4 py-2.5 text-sm whitespace-nowrap text-background shadow-lg duration-200 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:0.5rem] motion-reduce:animate-none"
-    >
-      <Icon icon="check-circle" size={14} />{notice}
-    </div>{/if}
-  {#if $inbox.undo}<div
-      data-inbox-undo
-      role="status"
-      class="absolute bottom-10 left-1/2 z-10 flex -translate-x-1/2 animate-in items-center gap-3 rounded-lg bg-foreground py-2 pr-2 pl-4 text-sm whitespace-nowrap text-background shadow-lg duration-200 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:0.5rem] motion-reduce:animate-none"
-    >
-      <Icon icon="check-circle" size={14} />
-      <span
-        >{$inbox.undo === 1
-          ? t("1 pedido resolvido")
-          : t("{n} pedidos resolvidos", { n: $inbox.undo })}</span
-      ><Button
-        size="sm"
-        variant="ghost"
-        class="h-7 text-background hover:bg-background/15 hover:text-background"
-        onclick={(event) => {
-          if (live(event)) owner.undo(opening);
-        }}>{t("Desfazer")}</Button
-      >
-    </div>{/if}
 </section>
-
-{#snippet empty(title: string, detail = "")}<div
-    data-home-empty
-    class="flex h-full flex-col items-center justify-center gap-1 px-6 py-14 text-center"
-  >
-    <p class="m-0 text-sm font-medium">{title}</p>
-    {#if detail}<p class="m-0 max-w-80 text-sm text-muted-foreground">
-        {detail}
-      </p>{/if}
-  </div>{/snippet}
-
-<!-- Who wrote it: a person, @vibe, your Claude, a task (in review or open), a room. -->
-{#snippet face(row: Card)}{#if row.kind === "thread"}<span
-      class="grid size-7 shrink-0 place-items-center text-muted-foreground"
-      ><Icon icon="message-circle-01" size={16} /></span
-    >{:else if yourClaude(row)}<AgentMark
-      via={row.wait?.via}
-      class="text-xs"
-    />{:else if row.kind === "task"}<span
-      class="grid size-7 shrink-0 place-items-center text-muted-foreground"
-      ><Icon icon="circle" size={18} /></span
-    >{:else if row.kind === "review"}<span
-      class="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"
-      ><Icon icon="check-circle" size={14} /></span
-    >{:else if row.kind === "room"}<RoomAvatar
-      title={row.room}
-      icon={row.summary ? roomIcon(row.summary) : null}
-      {lang}
-      size="xs"
-      surface="background"
-    />{:else if row.author === "ai"}<VibeCube
-      class="text-xs text-foreground"
-    />{:else if row.author}<PersonAvatar
-      data-avatar="person"
-      size="xs"
-      email={row.author}
-      version={avatarOf(row.author)}
-    />{/if}{/snippet}
-
-<!-- One item in two lines (docs/design.md › Lists): who, where and when; then what, one line, as the chat
-     draws it. A click opens it beside the list; Ciente shows on the row's hover or focus (always on touch). -->
-{#snippet row(item: Card)}<div
-    data-inbox-row={item.key}
-    data-leaving={leaving[item.key] || undefined}
-    class={cn(
-      "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
-      leaving[item.key]
-        ? "pointer-events-none grid-rows-[0fr] opacity-0"
-        : "grid-rows-[1fr] opacity-100",
-    )}
-  >
-    <div class="min-h-0 overflow-hidden">
-      <Snapshot value={item}
-        >{#snippet children(row)}<article
-            data-room-inbox-message
-            data-home-card
-            data-kind={row.kind}
-            data-fresh={fresh(row) || undefined}
-            data-working={working?.key === row.key || undefined}
-            aria-current={cursor === row.key || undefined}
-            class="group relative"
-            onfocusin={() => {
-              if (current()) cursor = row.key;
-            }}
-          >
-            <InboxRow
-              data-inbox-open=""
-              selected={working?.key === row.key}
-              title={row.kind === "task" || row.kind === "thread"
-                ? row.text
-                : row.where || row.room}
-              time={row.kind === "task"
-                ? row.task?.status && row.task.status !== "todo"
-                  ? t(statusLabel(row.task.status))
-                  : null
-                : row.kind === "thread" && row.open
-                  ? t(threadWaitLabel(row.open))
-                  : row.ts
-                    ? since(row.ts)
-                    : null}
-              count={(row.count ?? 1) > 1
-                ? {
-                    n: row.count ?? 1,
-                    label: row.folded?.length
-                      ? t("{n} itens", { n: row.count ?? 1 })
-                      : t("{n} mensagens", { n: row.count ?? 1 }),
-                  }
-                : null}
-              strong={fresh(row)}
-              preview={preview(row)}
-              badge={badgeOf(row)}
-              {t}
-              labels={{ you: t("Você") }}
-              onopen={(event) => {
-                if (live(event)) open(row);
-              }}
-            >
-              {#snippet avatar()}{@render face(row)}{/snippet}
-            </InboxRow>
-            <IconButton
-              data-inbox-resolve
-              label={row.kind === "task" ? t("Concluir") : doneLabel(row)}
-              size="icon-xs"
-              tooltipSide="left"
-              class="absolute top-2 right-2 z-10 bg-sidebar text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-background [@media(hover:none)]:opacity-100"
-              onclick={(event) => {
-                if (live(event)) done([row]);
-              }}><Icon icon="check" size={14} /></IconButton
-            >
-            {#if row.kind === "ask" && selected[row.key]}<span
-                data-inbox-selected
-                class="pointer-events-none absolute top-2.5 bottom-2.5 left-0 w-0.5 rounded-full bg-foreground"
-              ></span>{/if}
-          </article>{/snippet}</Snapshot
-      >
-    </div>
-  </div>{/snippet}
-
-<!-- What the open item asks of you, above its composer: your task in review is approved or sent back,
-     your Claude's question is answered with its buttons, an ask or a room is acknowledged (Ciente). The
-     message itself is the composer under it. -->

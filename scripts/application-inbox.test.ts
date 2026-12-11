@@ -21,7 +21,7 @@ const wait = {
 };
 async function fixture(
   resolve: HomeApi["resolve"] = async () => ({ ok: true }),
-  inboxRead?: HomeApi["inbox"],
+  inboxRead?: HomeApi["inboxThreads"],
   api: Partial<HomeApi> = {},
 ) {
   const timer = manualClock(),
@@ -60,9 +60,7 @@ async function fixture(
         return canonical;
       },
       resolve,
-      inbox:
-        inboxRead ??
-        (async () => ({ waits: canonical.waits, mentions: [], tasks: [] })),
+      inboxThreads: inboxRead ?? (async () => ({ threads: [] })),
       ...api,
     }),
     pwa: () => ({
@@ -183,33 +181,27 @@ test("Inbox deadline settles an ignored-abort write without refreshing after its
   h.dispose();
 });
 
-const mention = {
+/** One thread of the Inbox (GET /api/inbox/threads). */
+const thread = (id: string, title = `Thread ${id}`) => ({
   book_id: "aaaaaa",
   room: "Room",
-  msg_id: 7,
-  thread: "main",
-  author: "friend@test",
-  author_name: "Friend",
-  text: "Mention",
+  thread: id,
+  title,
+  why: ["wrote"],
+  creator: "me@test.com",
+  creator_agent: null,
+  last: null,
   ts: 1,
-};
-const task = {
-  book_id: "aaaaaa",
-  room: "Room",
-  epic_id: "e",
-  epic: "Epic",
-  task_id: "task1",
-  title: "Task",
-  status: "doing",
-  due: null,
-};
+  done: false,
+  status: "todo",
+  tasks: { done: 0, total: 0 },
+});
+type Threads = Awaited<ReturnType<HomeApi["inboxThreads"]>>;
 test("Inbox ignored-abort read deadline permits explicit retry and ignores late older data", async () => {
-  const first = deferred<Awaited<ReturnType<HomeApi["inbox"]>>>();
+  const first = deferred<Threads>();
   let reads = 0;
   const h = await fixture(undefined, async () =>
-    ++reads === 1
-      ? first.promise
-      : { waits: [wait], mentions: [mention], tasks: [task] },
+    ++reads === 1 ? first.promise : { threads: [thread("e1", "Fresh")] },
   );
   h.inbox.open();
   const binding = get(h.inbox.state).binding!;
@@ -220,20 +212,18 @@ test("Inbox ignored-abort read deadline permits explicit retry and ignores late 
   expect(get(h.inbox.state).phase).toBe("error");
   expect(reads).toBe(1);
   await h.inbox.refresh(binding);
-  expect(get(h.inbox.state).data.mentions).toEqual([mention]);
-  first.resolve({ waits: [], mentions: [], tasks: [] });
+  expect(get(h.inbox.state).threads.map((t) => t.title)).toEqual(["Fresh"]);
+  first.resolve({ threads: [thread("e1", "Old")] });
   await settle();
   expect(get(h.inbox.state).phase).toBe("ready");
-  expect(get(h.inbox.state).data.tasks).toEqual([task]);
+  expect(get(h.inbox.state).threads.map((t) => t.title)).toEqual(["Fresh"]);
   h.dispose();
 });
-test("closed and replaced Inbox openings never accept late rows or stale row navigation", async () => {
-  const first = deferred<Awaited<ReturnType<HomeApi["inbox"]>>>();
+test("closed and replaced Inbox openings never accept late rows", async () => {
+  const first = deferred<Threads>();
   let reads = 0;
   const h = await fixture(undefined, async () =>
-    ++reads === 1
-      ? first.promise
-      : { waits: [wait], mentions: [{ ...mention }], tasks: [{ ...task }] },
+    ++reads === 1 ? first.promise : { threads: [thread("e1", "Current")] },
   );
   h.inbox.open();
   const old = get(h.inbox.state).binding!;
@@ -241,22 +231,9 @@ test("closed and replaced Inbox openings never accept late rows or stale row nav
   h.inbox.close(old);
   h.inbox.open();
   await settle();
-  const binding = get(h.inbox.state).binding!,
-    current = get(h.inbox.state).data.mentions[0];
-  first.resolve({
-    waits: [],
-    mentions: [{ ...mention, text: "Old private response" }],
-    tasks: [],
-  });
+  first.resolve({ threads: [thread("e9", "Old private thread")] });
   await settle();
-  expect(get(h.inbox.state).data.mentions).toEqual([mention]);
-  const before = h.href();
-  h.inbox.openMention(old, current);
-  h.inbox.openMention(binding, { ...current });
-  expect(h.href()).toBe(before);
-  h.inbox.openMention(binding, current);
-  expect(h.href()).toContain("/b/aaaaaa#m7");
-  expect(get(h.inbox.state).binding).toBeNull();
+  expect(get(h.inbox.state).threads.map((t) => t.title)).toEqual(["Current"]);
   h.dispose();
 });
 test("Inbox read401 clears document authority and late account reads cannot restore private data", async () => {
@@ -266,47 +243,25 @@ test("Inbox read401 clears document authority and late account reads cannot rest
   h.inbox.open();
   await settle();
   expect(h.services.active()).toBe(false);
-  expect(get(h.inbox.state).data).toEqual({
-    waits: [],
-    mentions: [],
-    tasks: [],
-    threads: [],
-  });
+  expect(get(h.inbox.state).threads).toEqual([]);
   h.dispose();
-  const late = deferred<Awaited<ReturnType<HomeApi["inbox"]>>>();
+  const late = deferred<Threads>();
   const other = await fixture(undefined, () => late.promise);
   other.inbox.open();
   await settle();
   other.canonical(me({ email: "other@test", waits: [] }));
   await other.services.personal.refresh();
-  late.resolve({ waits: [wait], mentions: [mention], tasks: [task] });
+  late.resolve({ threads: [thread("e1")] });
   await settle();
   expect(get(other.inbox.state).binding).toBeNull();
-  expect(get(other.inbox.state).data.mentions).toEqual([]);
+  expect(get(other.inbox.state).threads).toEqual([]);
   other.dispose();
-});
-test("canonical task navigation preserves its exact epic and closes only the current opening", async () => {
-  const h = await fixture(undefined, async () => ({
-    waits: [],
-    mentions: [],
-    tasks: [task],
-  }));
-  h.inbox.open();
-  await settle();
-  const binding = get(h.inbox.state).binding!,
-    row = get(h.inbox.state).data.tasks[0];
-  h.inbox.openTask(binding, row);
-  const url = new URL(h.href());
-  expect(url.pathname).toBe("/b/aaaaaa");
-  expect(url.searchParams.get("t")).toBe("e");
-  expect(get(h.inbox.state).binding).toBeNull();
-  h.dispose();
 });
 test("reentrant loading publication cannot start a replaced read or allocate its deadline", async () => {
   let reads = 0;
   const h = await fixture(undefined, async () => {
     reads++;
-    return { waits: [], mentions: [mention], tasks: [] };
+    return { threads: [thread("e1")] };
   });
   let replaced = false;
   const stop = h.inbox.state.subscribe((value) => {
@@ -320,6 +275,26 @@ test("reentrant loading publication cannot start a replaced read or allocate its
   expect(reads).toBe(1);
   expect(get(h.inbox.state).phase).toBe("ready");
   stop();
+  h.dispose();
+});
+test("the threads read again once after /api/me's waits change (a burst is one read)", async () => {
+  let reads = 0;
+  const h = await fixture(undefined, async () => {
+    reads++;
+    return { threads: [thread("e1")] };
+  });
+  h.inbox.open();
+  await settle();
+  expect(reads).toBe(1);
+  for (const text of ["a", "b", "c"]) {
+    h.canonical(me({ waits: [{ ...wait, ref: "ue1", text }] }));
+    await h.services.personal.refresh();
+  }
+  await settle();
+  expect(reads).toBe(1);
+  h.timer.advance(2000);
+  await settle();
+  expect(reads).toBe(2);
   h.dispose();
 });
 test("reentrant close publication cannot resurrect captured private opening after session loss or disposal", async () => {
@@ -347,11 +322,9 @@ test("reentrant close publication cannot resurrect captured private opening afte
     h.dispose();
   }
 });
-test("reentrant new opening and newer route win over outgoing open and row navigation", async () => {
+test("reentrant new opening wins over the outgoing open", async () => {
   const h = await fixture(undefined, async () => ({
-    waits: [wait],
-    mentions: [mention],
-    tasks: [],
+    threads: [thread("e1")],
   }));
   let armed = false,
     replacement: InboxBinding | null = null;
@@ -367,22 +340,8 @@ test("reentrant new opening and newer route win over outgoing open and row navig
   await settle();
   expect(get(h.inbox.state).binding).toBe(replacement!);
   stop();
-  const binding = get(h.inbox.state).binding!,
-    row = get(h.inbox.state).data.mentions[0];
-  let leave = false;
-  const stopRoute = h.inbox.state.subscribe((value) => {
-    if (leave && !value.binding) {
-      leave = false;
-      h.services.actions.navigate({ roomId: "bbbbbb" });
-    }
-  });
-  leave = true;
-  h.inbox.openMention(binding, row);
-  expect(new URL(h.href()).pathname).toBe("/b/bbbbbb");
-  stopRoute();
   h.dispose();
 });
-
 test("edited canonical wait replaces its row identity before old controls can navigate or resolve", async () => {
   let writes = 0;
   const h = await fixture(async () => {
@@ -413,60 +372,6 @@ test("edited canonical wait replaces its row identity before old controls can na
   h.dispose();
 });
 
-// Valls, 2/12: resolved items came back. The thread's row sends its thread, so the server also clears what this list
-// never loaded; once the server says ok, the rows stay gone even while the next read is still on its way.
-test("a resolved thread row sends its thread and its held @mention stays gone before the next read", async () => {
-  const held = {
-    book_id: "aaaaaa",
-    room: "Room",
-    msg_id: 2,
-    thread: "main",
-    author: "friend@test",
-    author_name: "Friend",
-    text: "@me look",
-    ts: 2,
-  };
-  const later = deferred<Awaited<ReturnType<HomeApi["inbox"]>>>();
-  let reads = 0;
-  const sent: Parameters<HomeApi["resolveMany"]>[0][] = [];
-  const h = await fixture(
-    undefined,
-    async () =>
-      ++reads === 1
-        ? { waits: [wait], mentions: [held], tasks: [] }
-        : later.promise,
-    {
-      resolveMany: async (items) => {
-        sent.push(items);
-        return { ok: true };
-      },
-    },
-  );
-  h.inbox.open();
-  await settle();
-  const binding = get(h.inbox.state).binding!;
-  const data = get(h.inbox.state).data;
-  expect(data.mentions).toHaveLength(1);
-  h.inbox.resolveLater(binding, data.waits, data.mentions);
-  expect(get(h.inbox.state).hidden).toEqual(["aaaaaa/m1", "aaaaaa/d2"]);
-  // The server still has the ask until the ✓ is sent: /api/me answers without it after.
-  h.canonical(me({ waits: [] }));
-  h.timer.advance(5000);
-  await settle();
-  expect(sent).toEqual([
-    [
-      { book_id: "aaaaaa", ref: "m1", thread: "main" },
-      { book_id: "aaaaaa", ref: "d2", thread: "main" },
-    ],
-  ]);
-  const after = get(h.inbox.state);
-  expect(after.hidden).toEqual([]);
-  expect(after.data.waits).toEqual([]);
-  expect(after.data.mentions).toEqual([]);
-  later.resolve({ waits: [], mentions: [], tasks: [] });
-  await settle();
-  h.dispose();
-});
 test("✓ (Ciente) on a thread's news (u<thread>) sends it and the row stays gone", async () => {
   const news = { ...wait, ref: "uep1", thread: "ep1", text: "News" };
   const sent: unknown[][] = [];

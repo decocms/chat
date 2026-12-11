@@ -1,0 +1,158 @@
+<script lang="ts">
+  // The Inbox's list (Gimenes, mock inbox-ux "Proposta"): one row per thread that is for you, across your rooms, the
+  // room sidebar's thread row (InboxRow, as InboxList draws it) with the room's name. Open threads first, then
+  // "Concluídas", muted. No actions on a row: opening it is reading it, as in the room (threadInbox.ts).
+  import AgentMark from "../../lib/components/AgentMark.svelte";
+  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
+  import Skeleton from "../../lib/studio/Skeleton.svelte";
+  import { cn } from "../../lib/studio/utils";
+  import InboxRow from "../room-sidebar/InboxRow.svelte";
+  import { epicStatusLook } from "../room-sidebar/model";
+  import type { BadgeCopy } from "../waits/badge";
+  import type { ThreadInboxRow } from "./threadInbox";
+  let {
+    rows,
+    me,
+    loading = false,
+    selected = null,
+    t,
+    ago,
+    name,
+    avatarVersion,
+    onopen,
+    empty,
+  }: {
+    rows: readonly ThreadInboxRow[];
+    /** Your email: your own last line reads "✓✓ Você:". */
+    me: string;
+    loading?: boolean;
+    /** The row open beside the list (its key). */
+    selected?: string | null;
+    t: BadgeCopy &
+      ((pt: string, vars?: Record<string, string | number>) => string);
+    ago: (ts: number) => string;
+    name: (email: string) => string;
+    avatarVersion: (email: string) => number | null | undefined;
+    onopen: (row: ThreadInboxRow, event: MouseEvent) => void;
+    /** The text when there is no row. */
+    empty: string;
+  } = $props();
+  const open = $derived(rows.filter((row) => !row.done)),
+    done = $derived(rows.filter((row) => row.done));
+  // Why a thread is here, in the mock's words (the server only adds reasons: an unknown one is left out).
+  const whyLabel = (why: string) =>
+    why === "need"
+      ? t("Espera você")
+      : why === "mentioned"
+        ? t("Você foi marcado")
+        : why === "wrote"
+          ? t("Você abriu ou escreveu")
+          : why === "agent"
+            ? t("Seu agent falou")
+            : "";
+  const tip = (row: ThreadInboxRow) => [
+    row.item.title,
+    t("Por que está aqui: {why}", {
+      why: row.item.why.map(whyLabel).filter(Boolean).join(", "),
+    }),
+  ];
+  const preview = (row: ThreadInboxRow) => {
+    const last = row.item.last;
+    if (!last) return null;
+    const agent = last.kind === "agent";
+    return {
+      text: last.text,
+      who:
+        last.author === me && !agent
+          ? { kind: "you" as const }
+          : agent
+            ? {
+                kind: "agent" as const,
+                name: last.name || "agent",
+                via: last.via ?? undefined,
+              }
+            : {
+                kind: "person" as const,
+                name: last.author_name || name(last.author),
+              },
+    };
+  };
+</script>
+
+{#if loading && !rows.length}<div
+    data-thread-inbox-loading
+    role="status"
+    aria-label={t("Carregando…")}
+    class="grid gap-px"
+  >
+    {#each [0, 1, 2, 3] as index (index)}<div
+        class="grid grid-cols-[32px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 px-3 py-2.5"
+      >
+        <Skeleton class="size-8 rounded-full" />
+        <Skeleton class="h-3.5 w-2/5 self-center" />
+        <Skeleton
+          class={cn("col-start-2 h-3", index % 2 ? "w-3/4" : "w-11/12")}
+        />
+      </div>{/each}
+  </div>{:else if !rows.length}<p
+    data-thread-inbox-empty
+    role="status"
+    class="m-0 px-4 py-10 text-center text-sm text-muted-foreground"
+  >
+    {empty}
+  </p>{:else}<div data-thread-inbox class="flex min-w-0 flex-col">
+    {#each open as row (row.key)}{@render line(row)}{/each}
+    {#if done.length}<p
+        data-thread-inbox-done
+        class="m-0 px-3 pt-4 pb-1 text-xs font-medium text-muted-foreground"
+      >
+        {t("Concluídas")}
+      </p>
+      {#each done as row (row.key)}{@render line(row)}{/each}{/if}
+  </div>{/if}
+
+{#snippet line(row: ThreadInboxRow)}{@const item = row.item}<InboxRow
+    data-thread-inbox-row={row.key}
+    data-inbox-open=""
+    data-done={row.done ? "" : undefined}
+    selected={selected === row.key}
+    title={item.title}
+    place={item.room}
+    time={item.ts ? ago(item.ts) : null}
+    strong={row.strong}
+    muted={row.done}
+    done={row.done}
+    preview={preview(row)}
+    badge={row.badge}
+    {t}
+    progress={{
+      value: row.progress,
+      color: epicStatusLook(row.status).text,
+    }}
+    tip={tip(row)}
+    labels={{ you: t("Você") }}
+    onopen={(event) => onopen(row, event)}
+  >
+    {#snippet avatar()}<span class={cn("block", row.done && "opacity-45")}
+        >{#if item.creator_agent && item.creator}<!-- The room's agent avatar: its tile, the person it speaks for in the corner. -->
+          <span class="relative block size-8 max-md:size-10"
+            ><AgentMark
+              via={item.creator_agent.via ?? undefined}
+              tint
+              size="base"
+              class="size-8 text-base max-md:size-10 max-md:text-lg"
+            /><PersonAvatar
+              size="xs"
+              email={item.creator}
+              version={avatarVersion(item.creator) ?? undefined}
+              class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
+            /></span
+          >{:else}<PersonAvatar
+            email={item.creator ?? undefined}
+            version={item.creator
+              ? (avatarVersion(item.creator) ?? undefined)
+              : undefined}
+            class="size-8 max-md:size-10"
+          />{/if}</span
+      >{/snippet}
+  </InboxRow>{/snippet}

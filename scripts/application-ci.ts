@@ -305,7 +305,7 @@ try {
               output: resolve(reportDirectory, "gallery"),
             },
             {
-              name: "current RoomInbox verification",
+              name: "Inbox threads verification",
               script: "scripts/design-system-browser.ts",
               args: ["--inbox-only"],
               output: resolve(reportDirectory, "inbox"),
