@@ -1,6 +1,12 @@
 import { client } from "../../lib/client/api";
 import { clientClock } from "../../lib/client/clock";
-import { deviceClass, routeKind, type RumValue } from "../../../shared/rum";
+import {
+  RUM_BODY_MAX,
+  deviceClass,
+  routeKind,
+  type RumReportBody,
+  type RumValue,
+} from "../../../shared/rum";
 import { coverage, createNavTracker, type NavTracker } from "./nav";
 import { createTypingMeter } from "./typing";
 import { createRum, stackFrame, BEAT_MS, type Rum } from "./collector";
@@ -92,6 +98,15 @@ export function markBoot(name: "app" | "room") {
   } catch {}
 }
 
+/** Drop optional origin classes from reports above the UTF-8 body cap. */
+export function fitRumReport(body: RumReportBody): RumReportBody {
+  const { unclean } = body;
+  if (!unclean?.some((exit) => exit.dev)) return body;
+  if (new TextEncoder().encode(JSON.stringify(body)).byteLength <= RUM_BODY_MAX)
+    return body;
+  return { ...body, unclean: unclean.map(({ dev: _, ...exit }) => exit) };
+}
+
 function install(win: Window & typeof globalThis): Rum {
   const doc = win.document;
   const api = client(win.location.origin);
@@ -130,7 +145,7 @@ function install(win: Window & typeof globalThis): Rum {
       return typeof used === "number" ? used / 1048576 : undefined;
     },
     async post(body) {
-      const res = await api.api.metrics.rum.$post({ json: body });
+      const res = await api.api.metrics.rum.$post({ json: fitRumReport(body) });
       return res.ok;
     },
     beacon: (body) =>
@@ -138,7 +153,7 @@ function install(win: Window & typeof globalThis): Rum {
       // text/plain: a JSON Blob type is not CORS-safelisted, and some browsers refuse it in a beacon.
       win.navigator.sendBeacon(
         api.api.metrics.rum.$url().toString(),
-        JSON.stringify(body),
+        JSON.stringify(fitRumReport(body)),
       ),
   });
   boot = {
