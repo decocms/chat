@@ -6384,4 +6384,24 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Use the observer's class as a fallback. That attributes legacy signals to a mode the originating page may never have used.
 - Risk: The historical per-device rows use the observer's class. Wait until the rolling report has moved past the release before comparing classes.
 - Undo: Revert the patch. Existing rollup rows remain valid counts of observed signals.
+
+### 2026-12-11 · feat/inbox-v2-briefing · Inbox v2: the briefing and the requests first
+
+- Agent: claude-opus-5-5
+- Context: Pamela's mock "Inbox v2" (thread 40f2d1a0) and her messages: a short title (≤32 characters), at most two sentences (≤90 each) and at most three buttons, from a phrase bank fed by data the app has; one list of threads and DMs, the requests first with their verb, "Você" pinned; the briefing does not repeat the list (a button lights its row); a phone's Inbox tab is the briefing and its Conversas tab the same list. Gimenes gave the work to this agent and approved it beforehand. The mock leaves some choices open; these are the ones taken here.
+- Decision:
+  - The phrase bank and the request of a row are pure code in `web/features/application/briefing.ts`, not in `shared/` as the mock says: no server code uses them (`docs/folder-map.md`), and chat-desktop ports them to Rust. The copy goes through the app's `t()` and the EN map, and the limits are measured on the text in the app's language.
+  - The verb of a row is the main action of the bar over the composer for the row's first wait (`waits/doneAction.ts`, b › a › m › t › e): b (your agent waits in the terminal), a and m → "Responder"; t → "Aprovar"; e ready → "Fechar". Not "Aprovar" for b, because b has no approve action. A stale e, an r and a u are not requests. Between rows the order is the mock's: your agent blocked, a one-click ok, a thread to close, a reply; the oldest first.
+  - N in the title and "+N marcados" are the request rows of the list. A wait in a room's main thread has no row, so it is not counted.
+  - A request whose thread is on a later page gets its row from the wait itself (`waitingThreadRows`), instead of a server change that pulls m and e threads to the first page: no API change for the native clients.
+  - On a computer the list takes the DM list's place in the app's sidebar (`InboxList`), and the user center stays at its foot in the shell, so it is not drawn again on each Inbox ↔ conversation change. The list and the briefing share a small store (`inboxDesk.ts`: the lit row, the rows done here). The column is 320px on the Inbox (273px for the DM list).
+  - Favoritos stay at the top of the list (Pedro #831); the mock does not show them.
+  - "Você" is always in the list, pinned on top, as it was always in the DM column. Its request (often your agent's) counts.
+  - The phone's Conversas tab is the one list, and a second chip "Salas" keeps today's list with rooms only (`ChatList rooms`): a phone has no rail, and the mock has no other way to a room.
+  - The number on the phone's Inbox tab is the app's red number (the conversations unread for you), not the count of requests the mock suggests: "a notification is an unread conversation" (Gimenes, 04/12) stays. Conversas gets a red dot while a conversation is unread.
+  - Not in v1: "Voltou!" after 3 days away (it needs a last visit; a per-device timestamp would be wrong across devices), the "Sem gracinha" setting, the gender of "acordada/acordado" (no profile field; the neutral "Ainda por aqui?"), a summary of what you did today (no data), and the agent-written summary.
+  - No `track()` event: the browser app has no event path (the same as the earlier entries).
+- Other options: The bank in `shared/`. A server query that pulls m and e threads to the first page (it changes the API for chat-desktop and iOS). HomeDesk drawing the list and the user center itself. Requests counted from all waits. The Inbox tab counting requests. A phone with no way to a room but search.
+- Risk: medium. The desktop home's left column and the phone's home change. The list's order and the badges keep their rules.
+- Undo: Revert the PR.
 - Status: open

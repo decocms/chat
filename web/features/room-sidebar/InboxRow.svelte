@@ -17,6 +17,7 @@
   import StateBadge from "../waits/StateBadge.svelte";
   import {
     badgeTip,
+    stateBadge,
     type BadgeCopy,
     type StateBadgeInput,
   } from "../waits/badge";
@@ -43,6 +44,8 @@
     menu,
     menuOpen = false,
     shortcut = null,
+    verb = null,
+    lit = false,
     ...rest
   }: {
     /** A link (a DM) or, without it, a button (a thread). */
@@ -87,6 +90,11 @@
      *  the row), its keys for `aria-keyshortcuts`, and the tooltip's line. The modifier with the digit opens the row
      *  (InboxList). */
     shortcut?: { hint: string; aria: string; tip: string } | null;
+    /** What the row asks of you (the Inbox's one list, Pamela's v2): the verb before the preview and a dot at the end
+     *  ("Aprovar · …"). `label` names the dot for a screen reader. */
+    verb?: { text: string; label: string } | null;
+    /** A briefing button or name points at this row: it lights as hovered. */
+    lit?: boolean;
     [key: `data-${string}`]: string | undefined;
   } = $props();
   // A time in the text ("… 17:30 UTC", a call thread's title) reads in this device's time zone.
@@ -157,7 +165,9 @@
     >
       {#if pending}<Skeleton class="h-3 w-3/4" />{:else}<span
           class="min-w-0 flex-1 truncate text-xs text-muted-foreground"
-          >{#if draft}<span data-inbox-draft
+          >{#if verb}<b data-inbox-verb class="mr-1 font-medium text-special"
+              >{verb.text}</b
+            >{/if}{#if draft}<span data-inbox-draft
               ><Icon
                 icon="pencil-01"
                 size={12}
@@ -178,6 +188,12 @@
             {/if}<span data-inbox-preview-text>{oneLine(preview.text)}</span
             >{/if}</span
         >{/if}
+      {#if verb && !(badge && stateBadge(badge))}<!-- A request, not a notification: a small dot, never a number. --><span
+          data-inbox-request
+          role="img"
+          aria-label={verb.label}
+          class="size-2 shrink-0 rounded-full bg-special"
+        ></span>{/if}
       {#if badge}<StateBadge
           input={badge}
           {t}
@@ -206,6 +222,7 @@
       class={cn(
         ROW,
         selected && "before:bg-sidebar-accent hover:before:bg-sidebar-accent",
+        lit && !selected && "before:bg-highlight",
       )}
       onclick={(event) => {
         if (
@@ -234,6 +251,7 @@
         menu && "pointer-coarse:select-none [-webkit-touch-callout:none]",
         (selected || menuOpen) &&
           "before:bg-sidebar-accent hover:before:bg-sidebar-accent",
+        lit && !selected && "before:bg-highlight",
       )}
       onclick={(event) => {
         if (event.currentTarget.isConnected) onopen(event);

@@ -1,43 +1,33 @@
 <script lang="ts">
   import { onMount, untrack, type Snippet } from "svelte";
   import { get } from "svelte/store";
-  import ErrorState from "../../lib/components/ErrorState.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import { personVersion } from "../home/model";
-  import Requests from "../app-navigation/Requests.svelte";
-  import { searchShortcut } from "../app-navigation/shortcut";
-  import { homeText } from "../home/copy";
-  import ThreadInbox from "./ThreadInbox.svelte";
+  import HomeBriefing from "./HomeBriefing.svelte";
   import { paneFocus } from "../room-layout/focus";
   import type { BrowserApplicationServices } from "./browser";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   import type { ApplicationRoomList } from "./shellTypes";
-  import { inboxNeedsYou } from "../waits/model";
-  import {
-    conversationRows,
-    inboxListRows,
-    threadInboxRows,
-    type InboxListRow,
-  } from "./threadInbox";
+  import { deskRows, type InboxDesk } from "./inboxDesk";
+  import type { InboxListRow } from "./threadInbox";
   /**
-   * The desktop Home (Gimenes, mock inbox-ux "Proposta"): on the left the
-   * Inbox, one list of the threads that are for you in all your rooms (ThreadInbox: the
-   * room sidebar's rows, with the room's name), open ones first, then the done
-   * ones. On the right the thread you opened: the room itself (RoomScene, as a DM beside the DM list), opened as a
-   * look that reads that thread (`/b/:id?t=…&inbox=1`, services: peek + reads), so its red number goes here and in
-   * the room. The open thread is the route: Back steps through what you opened. Nothing opens by itself (that would
-   * read a thread you did not pick). No action on a row: no ✓, no dismiss. Your room invites and message requests
-   * stay on top (Requests, Pamela 2026-12-09). Keys: j/k move, Enter / o open, Esc close.
+   * The desktop Home (Pamela's Inbox v2): the Inbox's one list stands in the app's sidebar (InboxList); this is what is
+   * beside it. Nothing open: the briefing (HomeBriefing), a short title, two sentences and up to three buttons that
+   * light their row in the list. A row or a button opens the thread or the conversation here: the room itself
+   * (RoomScene, as a DM beside the DM list), opened as a look that reads it (`/b/:id?t=…&inbox=1`, services: peek +
+   * reads), so its red number goes here and in the room. The open item is the route: Back steps through what you
+   * opened; Esc or the rail's cube go back to the briefing. Nothing opens by itself (that would read a thread you did
+   * not pick). Keys: j/k move in the list, Enter / o open, Esc close.
    */
   let {
     owner,
     binding,
     services,
+    desk,
     room,
   }: {
     owner: ApplicationInbox;
     binding: InboxBinding;
     services: BrowserApplicationServices;
+    desk: InboxDesk;
     /** The room the list opened (AppShell's room view), with the list's header and Done. */
     room?: Snippet<[ApplicationRoomList]>;
   } = $props();
@@ -45,46 +35,29 @@
     inbox = untrack(() => owner.state),
     personal = untrack(() => services.personal.state),
     application = untrack(() => services.state),
+    done = untrack(() => desk.done),
     t = untrack(() => services.t);
-  const lang = $derived(services.language === "en" ? "en" : "pt");
-  // Threads marked done from the open thread's status: they leave the list at once (the server's next read has them
-  // done too, for_you done = 1), so a read that lands before the room wrote it does not bring them back.
-  let doneHere = $state(new Set<string>());
-  // One list (Pamela's v2): the threads that are for you and your conversations (DMs, "Você", groups), newest
-  // first; a conversation older than the threads loaded so far waits for them (threadInbox.ts inboxListRows).
-  const rows = $derived(
-    inboxListRows(
-      threadInboxRows($inbox.threads, $personal.me),
-      conversationRows($personal.me, $personal.seen),
-      $inbox.phase === "ready" && !$inbox.next,
-    ).filter((row) => !doneHere.has(row.key)),
-  );
-  // The server's count (every thread that waits on you), not only the pages loaded so far.
-  const unread = $derived(inboxNeedsYou($personal.me).count);
-  const invites = $derived($personal.me?.invites ?? []),
-    requests = $derived($personal.me?.requests ?? []);
+  // One list (Pamela's v2), the same rows as the sidebar's (inboxDesk.ts deskRows); rows marked done here leave it at
+  // once (the server's next read has them done too, for_you done = 1).
+  const rows = $derived(deskRows($inbox, $personal.me, $personal.seen, $done));
+  // Before the first page the briefing waits ("Você" is always a row, so the rows are never empty): it must not say
+  // "Zerado" for a moment.
   const loading = $derived(
-    !rows.length && ($inbox.phase === "loading" || $inbox.phase === "idle"),
+    !$inbox.threads.length &&
+      ($inbox.phase === "loading" || $inbox.phase === "idle"),
   );
 
-  // Relative time: "agora", "5 min", "2h", "3d", then the date.
+  // The briefing's clock: its date line and its phrase follow the hour.
   let now = $state(Date.now());
   onMount(() => {
+    // A new binding reads the list again: what was marked done before is in that read.
+    desk.done.set(new Set());
     const timer = setInterval(() => (now = Date.now()), 60_000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      desk.lit.set(null);
+    };
   });
-  const ago = (ts: number) => {
-    const minutes = Math.floor((now - ts) / 60_000);
-    if (minutes < 1) return t("agora");
-    if (minutes < 60) return `${minutes} min`;
-    if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}h`;
-    if (minutes < 60 * 24 * 7) return `${Math.floor(minutes / 60 / 24)}d`;
-    return new Intl.DateTimeFormat(services.locale, {
-      day: "numeric",
-      month: "short",
-    }).format(ts);
-  };
-  const nameOf = (email: string) => email.split("@")[0] ?? email;
   const current = () => owner.owns(opening);
 
   /** The thread open beside the list: the route's (`?inbox=1`), so Back and Forward follow what you opened. */
@@ -105,6 +78,7 @@
   function show(row: InboxListRow, replace = false) {
     if (!current()) return;
     cursor = row.key;
+    desk.lit.set(null);
     services.actions.navigate(
       row.kind === "thread"
         ? { roomId: row.item.book_id, thread: row.item.thread, inbox: true }
@@ -120,9 +94,11 @@
    *  the empty state. The done thread is not a step of Back. */
   function advance(key: string) {
     if (!current()) return;
-    const at = rows.findIndex((row) => row.key === key);
-    const next = at < 0 ? undefined : (rows[at + 1] ?? rows[at - 1]);
-    doneHere = new Set([...doneHere, key]);
+    // Not into "Você", pinned on top: it is not a thread of the list's flow.
+    const flow = rows.filter((row) => row.section !== "pinned");
+    const at = flow.findIndex((row) => row.key === key);
+    const next = at < 0 ? undefined : (flow[at + 1] ?? flow[at - 1]);
+    done.set(new Set([...get(done), key]));
     if (next) show(next, true);
     else services.actions.navigate("/", true);
     owner.changed(opening);
@@ -207,68 +183,6 @@
   aria-label={t("Caixa de entrada")}
   class="relative flex h-full min-h-0 min-w-0 flex-1 flex-row font-sans text-foreground"
 >
-  <!-- The app shell's home surface (AppShell) is the frame behind the list and the empty state; the room the list
-       opens draws its own frame (RoomLayoutFrame), as a DM's does beside the DM list. -->
-  <div
-    data-home-list
-    class="my-2 flex min-h-0 w-[420px] shrink-0 flex-col border-r border-border"
-  >
-    <div
-      data-home-inbox-head
-      class="flex h-13 shrink-0 items-center gap-2 border-b border-border px-4"
-    >
-      <h2 class="m-0 text-sm font-medium">{t("Caixa de entrada")}</h2>
-      {#if unread}<!-- Every notification number is red (Gimenes). --><span
-          data-home-inbox-count
-          class="min-w-5 rounded-full bg-destructive px-1.5 text-center text-[11px] leading-5 font-medium text-destructive-foreground tabular-nums"
-          >{unread}</span
-        >{/if}
-      <!-- The list's keys (handled in keys() below). Search is in the rail and ⌘K, not here (Gimenes, mock topbar-ux "C"). -->
-      <span
-        data-home-inbox-keys
-        aria-hidden="true"
-        class="ml-auto shrink-0 text-xs text-muted-foreground">j / k · ↵</span
-      >
-    </div>
-    <div class="min-h-0 flex-1 overflow-auto px-2 pt-2 pb-16">
-      <div data-home-invites>
-        <Requests
-          {invites}
-          {requests}
-          title={homeText(lang, "invitesAndRequests")}
-          {lang}
-          variant="list"
-          onjoin={services.navigation.callbacks.answerInvite}
-          onanswer={services.navigation.callbacks.answerRequest}
-        />
-      </div>
-      {#if $inbox.error}<ErrorState
-          title={t("Não foi possível carregar a caixa de entrada.")}
-          compact
-          onretry={() => {
-            if (current()) void owner.refresh(opening);
-          }}
-          retryLabel={t("Tentar de novo")}
-        />{:else}<ThreadInbox
-          {rows}
-          me={$personal.me?.email ?? ""}
-          {loading}
-          selected={open?.key ?? null}
-          {t}
-          {ago}
-          name={nameOf}
-          avatarVersion={(email) => personVersion($personal.me ?? null, email)}
-          onopen={(row) => show(row)}
-          more={!!$inbox.next}
-          onmore={() => {
-            if (current()) void owner.loadMore(opening);
-          }}
-          empty={invites.length + requests.length
-            ? ""
-            : t("Nada pra você agora.")}
-        />{/if}
-    </div>
-  </div>
   <div
     data-home-workspace
     data-item={open?.key}
@@ -280,30 +194,13 @@
       >
         {@render room(list)}
       </div>
-    {:else if !loading}<div
-        data-home-empty
-        class="flex h-full flex-col items-center justify-center gap-1 px-6 py-14 text-center"
-      >
-        <p class="m-0 text-sm font-medium">
-          {rows.length
-            ? t("Escolha uma thread da lista.")
-            : t("Nada pra você agora.")}
-        </p>
-        {#if !rows.length}<p class="m-0 max-w-80 text-sm text-muted-foreground">
-            {t("Quando alguém precisar de você, aparece aqui.")}
-          </p>{/if}
-        <button
-          type="button"
-          data-home-search
-          class="mt-4 flex h-8 w-64 max-w-full cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-muted px-2.5 text-left font-sans text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          onclick={() => services.navigation.openSearch()}
-          ><Icon icon="search-md" size={14} class="shrink-0" /><span
-            class="min-w-0 flex-1 truncate">{t("Buscar em tudo")}</span
-          ><kbd
-            class="shrink-0 rounded border border-border bg-background px-1.5 font-sans text-[11px] leading-[18px] text-muted-foreground"
-            >{searchShortcut}</kbd
-          ></button
-        >
-      </div>{/if}
+    {:else if !loading}<HomeBriefing
+        {rows}
+        {t}
+        locale={services.locale}
+        {now}
+        onopen={(row) => show(row)}
+        onlight={(key) => desk.lit.set(key)}
+      />{/if}
   </div>
 </section>
