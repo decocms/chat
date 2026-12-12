@@ -88,6 +88,7 @@ export function rosterOf(
     agentId?: unknown,
     kind?: unknown,
     avatar?: unknown,
+    on?: unknown,
   ) => {
     if (
       typeof email !== "string" ||
@@ -111,6 +112,7 @@ export function rosterOf(
       ...(id ? { agent_id: id } : {}),
       ...(typeof kind === "string" && kind ? { kind } : {}),
       ...(typeof avatar === "number" && avatar ? { avatar } : {}),
+      ...(on === 0 ? { off: true } : {}),
       ...(removed ? { removed: true } : {}),
     });
   };
@@ -121,8 +123,9 @@ export function rosterOf(
       agent_id?: unknown;
       kind?: unknown;
       avatar?: unknown;
+      on_?: unknown;
     };
-    add(r.email, r.name, r.agent_id, r.kind, r.avatar);
+    add(r.email, r.name, r.agent_id, r.kind, r.avatar, r.on_);
   }
   for (const s of sandboxes) add(s.email, s.name);
   return out;

@@ -2223,7 +2223,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       // Every agent of the room, of every member (its @name for its person here): the app shows only these (an ack, a
       // "visto" face). A removed agent has no room row any more, so its old acks do not show "working" forever.
       svc.sqlAll(
-        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar FROM room_agents ra LEFT JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")} AND (m.email IS NOT NULL OR ra.kind = '${CHANNEL_KIND}')`, // a channel bot is in no room's members: its live seat is in the roster so the @ list offers it
+        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar, ra.on_ FROM room_agents ra LEFT JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")} AND (m.email IS NOT NULL OR ra.kind = '${CHANNEL_KIND}')`, // a channel bot is in no room's members: its live seat is in the roster so the @ list offers it
         id,
       ),
       // The room's other agents by id, removed or of a past member (roster_removed): only so their old messages and acks

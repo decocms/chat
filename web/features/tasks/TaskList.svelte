@@ -5,11 +5,6 @@
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Input from "../../lib/studio/Input.svelte";
-  import Select from "../../lib/studio/Select.svelte";
-  import SelectContent from "../../lib/studio/SelectContent.svelte";
-  import SelectItem from "../../lib/studio/SelectItem.svelte";
-  import SelectTrigger from "../../lib/studio/SelectTrigger.svelte";
-  import SelectValue from "../../lib/studio/SelectValue.svelte";
   import Checkbox from "../../lib/studio/Checkbox.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
   import Dialog from "../../lib/studio/Dialog.svelte";
@@ -20,6 +15,7 @@
   import Progress from "../../lib/studio/Progress.svelte";
   import Field from "../../lib/components/Field.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
+  import OwnerPicker from "./OwnerPicker.svelte";
   import { registerDialog } from "../../lib/studio/dialogController";
   import { cn } from "../../lib/studio/utils";
 
@@ -29,8 +25,9 @@
     vb,
     send,
     waits = [],
-  }: Pick<PanelProps, "room" | "thread" | "send" | "waits"> & {
-    vb: Pick<PanelProps["vb"], "t" | "name">;
+    agents,
+  }: Pick<PanelProps, "room" | "thread" | "send" | "waits" | "agents"> & {
+    vb: Pick<PanelProps["vb"], "t" | "name" | "avatarVersion">;
   } = $props();
   const uid = $props.id();
   const list = $derived(
@@ -54,13 +51,6 @@
       .map((row) => row.task),
   );
   const done = $derived(list?.tasks.filter((task) => task.done).length ?? 0);
-  const owners = $derived([
-    { value: "", label: vb.t("sem dono") },
-    ...(room.members ?? []).map((email) => ({
-      value: email,
-      label: email === room.me ? vb.t("você") : vb.name(email),
-    })),
-  ]);
   let edit = $state<string | null>(null);
   let highlighted = $state<ReadonlySet<string>>(new Set());
   function attention(node: HTMLElement, id: string) {
@@ -229,30 +219,14 @@
               <div
                 class="-ml-1.5 mt-0.5 flex flex-wrap items-center gap-0.5 text-xs text-muted-foreground"
               >
-                <Select
-                  items={owners}
-                  bind:value={
-                    () => task.owner ?? "",
-                    (owner) => {
-                      dispatch({ t: "task.assign", id: task.id, owner });
-                    }
-                  }
-                >
-                  <SelectTrigger
-                    data-owner={task.id}
-                    aria-label={vb.t("Responsável")}
-                    size="xs"
-                    class="h-6 w-auto max-w-40 px-1.5 font-normal text-muted-foreground hover:text-foreground data-[variant=outline]:rounded-md data-[variant=outline]:bg-transparent data-[variant=outline]:shadow-none data-[variant=outline]:hover:bg-accent data-[placeholder]:text-muted-foreground"
-                  >
-                    <SelectValue placeholder={vb.t("sem dono")} />
-                  </SelectTrigger>
-                  <SelectContent class="font-sans">
-                    {#each owners as owner (owner.value)}<SelectItem
-                        value={owner.value}
-                        label={owner.label}>{owner.label}</SelectItem
-                      >{/each}
-                  </SelectContent>
-                </Select>
+                <OwnerPicker
+                  {task}
+                  {room}
+                  {agents}
+                  {vb}
+                  onpick={(owner) =>
+                    dispatch({ t: "task.assign", id: task.id, owner })}
+                />
                 <Button
                   data-due={task.id}
                   variant="ghost"
@@ -270,6 +244,22 @@
                   ><Icon icon="calendar" class="size-3" />{task.due ??
                     ""}</Button
                 >
+                {#if task.agent && task.agent_from && task.owner}<Badge
+                    data-task-needs-ok={task.id}
+                    variant="warning"
+                    class="max-w-full text-foreground"
+                    title={vb.t(
+                      "{who} pediu pro agent; ele só começa com o OK do dono.",
+                      { who: vb.name(task.agent_from) },
+                    )}
+                    ><span class="truncate"
+                      >{task.owner === room.me
+                        ? vb.t("espera o seu OK")
+                        : vb.t("espera o OK de {who}", {
+                            who: vb.name(task.owner),
+                          })}</span
+                    ></Badge
+                  >{/if}
                 {#if task.flags?.length}<Badge
                     variant="warning"
                     title={`@vibe: ${task.flags.join(" · ")}`}

@@ -178,7 +178,7 @@ export const SENT_VIA_TTL_MS = 30_000;
 const ACK_REQUEST_MS = 10 * 60_000;
 import { type Card, cardText } from "./card";
 import { poke, pokeBatch } from "./person";
-import { channelBotId } from "../shared/channelBot";
+import { CHANNEL_KIND, channelBotId } from "../shared/channelBot";
 import {
   channelEvents,
   linkedAgents,
@@ -196,6 +196,7 @@ import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
 import type { Env } from "./index";
 import { foldHandle, mentionWho } from "../shared/mention";
+import { link as mentionLink } from "../shared/inline/mention";
 import {
   addressTags,
   agentTagOf,
@@ -465,6 +466,11 @@ const AGENT_READ_MAX = 60;
 /** Post-time router decisions per person and room each minute (Book.routeBudget). */
 const ROUTE_PER_MIN = 8;
 /** One member's wake for a new message (Book.wakePlan). */
+/** Who gives a task to someone (Book.assignTask): a person, or their agent that calls the tool. */
+export type TaskAssigner = {
+  email: string;
+  agent?: { id?: string; name?: string; kind?: string; via?: string };
+};
 type WakePlan =
   | { to: string[] }
   | {
@@ -613,6 +619,11 @@ export class Book extends DurableObject<Env> {
       ["tasks", "owner TEXT"],
       ["tasks", "due TEXT"],
       ["tasks", "status TEXT"],
+      // An agent's task (Gui, threads 8b5d4a26 and 310eefe1): its `a_` id. owner stays the agent's person; NULL = the
+      // person's own. agent_from: who gave it to that agent when it was not the agent's side (an email): it needs the
+      // OK of the agent's person.
+      ["tasks", "agent TEXT"],
+      ["tasks", "agent_from TEXT"],
       ["epics", "done INTEGER"],
       ["epics", "from_msg INTEGER"],
       ["epics", "prod TEXT"],
@@ -749,12 +760,16 @@ export class Book extends DurableObject<Env> {
         owner: string | null;
         due: string | null;
         status: string | null;
+        agent: string | null;
+        agent_from: string | null;
       }>(
-        `SELECT id, title, done, owner, due, status FROM tasks WHERE epic_id = 'main' ORDER BY ts`,
+        `SELECT id, title, done, owner, due, status, agent, agent_from FROM tasks WHERE epic_id = 'main' ORDER BY ts`,
       )
       .toArray()
-      .map((t) => ({
+      .map(({ agent, agent_from, ...t }) => ({
         ...t,
+        ...(agent ? { agent } : {}),
+        ...(agent && agent_from ? { agent_from } : {}),
         done: !!t.done,
         epic_id: "main",
         status: (t.done
@@ -828,12 +843,16 @@ export class Book extends DurableObject<Env> {
         owner: string | null;
         due: string | null;
         status: string | null;
+        agent: string | null;
+        agent_from: string | null;
       }>(
-        `SELECT id, epic_id, title, done, owner, due, status FROM tasks ORDER BY ts`,
+        `SELECT id, epic_id, title, done, owner, due, status, agent, agent_from FROM tasks ORDER BY ts`,
       )
       .toArray()
-      .map((t) => ({
+      .map(({ agent, agent_from, ...t }) => ({
         ...t,
+        ...(agent ? { agent } : {}),
+        ...(agent && agent_from ? { agent_from } : {}),
         done: !!t.done,
         status: (t.done
           ? "done"
@@ -1121,6 +1140,7 @@ export class Book extends DurableObject<Env> {
       e.tasks
         .filter(
           (t): t is typeof t & { owner: string } =>
+            // An agent's task too: a review is always a person's, so it waits on the agent's person (owner).
             t.status === "review" && !!t.owner,
         )
         .map((t) => ({ t, e, task: t.id, owner: t.owner })),
@@ -1972,16 +1992,92 @@ export class Book extends DurableObject<Env> {
     this.broadcast({ t: "decisions", decisions: this.decisions() });
     return id;
   }
-  /** owner: a member email or "" to clear; due: free text ("qua 23h", "2026-11-06") or "" to clear. */
-  async assignTask(id: string, owner?: string, due?: string) {
+  /** owner: a member email, a member's agent (its `a_` id or its full mention name, "@ana-claude": the agent does the
+   *  task and its person is the owner) or "" to clear; due: free text ("qua 23h", "2026-11-06") or "" to clear.
+   *  `by`: who assigns. The agent hears of it from a line in the task's thread (taskHandoff), unless it took the task
+   *  itself. */
+  async assignTask(
+    id: string,
+    owner?: string,
+    due?: string,
+    by?: TaskAssigner,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
     if (owner !== undefined) {
-      const o = owner.trim().toLowerCase();
-      if (o && !(await this.members()).includes(o))
+      const raw = owner.trim();
+      const members = await this.members();
+      let email: string | null = raw.toLowerCase() || null;
+      let agent: { agent_id: string; full: string } | null = null;
+      if (/^a_[\w-]+$/.test(raw) || raw.startsWith("@")) {
+        const seats = await this.taskAgents();
+        const found = seats.find(
+          (a) => a.agent_id === raw || a.full === foldHandle(raw.slice(1)),
+        );
+        if (!found)
+          return {
+            ok: false,
+            error: `no agent ${raw} in this room. Its agents: ${seats.map((a) => `@${a.full}`).join(", ") || "none"}`,
+          };
+        if (!found.on)
+          return {
+            ok: false,
+            error: `@${found.full} is off in this room: give the task to its person (${found.email}) or to another agent`,
+          };
+        agent = found;
+        email = found.email;
+      }
+      if (email && !members.includes(email))
         return {
           ok: false,
-          error: `owner must be a member email: ${(await this.members()).join(", ")}`,
+          error: `owner must be a member's email or one of their agents (a_… or @full-name): ${members.join(", ")}`,
         };
-      this.sql.exec(`UPDATE tasks SET owner = ? WHERE id = ?`, o || null, id);
+      const before = this.sql
+        .exec<{
+          owner: string | null;
+          agent: string | null;
+          agent_from: string | null;
+          title: string;
+          done: number;
+        }>(
+          `SELECT owner, agent, agent_from, title, done FROM tasks WHERE id = ?`,
+          id,
+        )
+        .toArray()[0];
+      if (!before) return { ok: false, error: "task not found" };
+      // Given by someone else (a person or their agent): a request to the agent's person, never an order to the agent.
+      const from = agent && by && by.email !== email ? by.email : null;
+      // Already that agent's. Giving it again from the agent's side is the OK that it waited for.
+      const same = agent
+        ? before.agent === agent.agent_id && (!!from || !before.agent_from)
+        : // A client that knows only people sends the task's person along with a new due date: its agent stays.
+          due !== undefined && !by?.agent && email === before.owner;
+      if (!same)
+        this.sql.exec(
+          `UPDATE tasks SET owner = ?, agent = ?, agent_from = ? WHERE id = ?`,
+          email,
+          agent?.agent_id ?? null,
+          from,
+          id,
+        );
+      if (by && !same)
+        this.ctx.waitUntil(
+          track(this.env, "task_assign", {
+            user: by.email,
+            dims: {
+              book: this.get("book_id") ?? "",
+              to: agent ? "agent" : email ? "person" : "nobody",
+              by: by.agent ? "agent" : "person",
+              asks: !!from,
+            },
+          }),
+        );
+      if (
+        agent &&
+        by &&
+        !same &&
+        !before.done &&
+        by.agent?.id !== agent.agent_id
+      )
+        await this.taskHandoff(id, before.title, agent, email!, by);
     }
     if (due !== undefined)
       this.sql.exec(
@@ -1991,6 +2087,98 @@ export class Book extends DurableObject<Env> {
       );
     this.epicsChanged();
     return { ok: true };
+  }
+  /** The agent's side moved a task that someone else gave to the agent: its person said yes, so it is a task of the
+   *  agent like any other. */
+  private acceptTask(id: string, email: string) {
+    this.sql.exec(
+      `UPDATE tasks SET agent_from = NULL WHERE id = ? AND owner = ? AND agent_from IS NOT NULL`,
+      id,
+      email.toLowerCase(),
+    );
+  }
+  /** The agents a task can go to: the members' live seats, with their full mention name. Not a bot (a channel's, a
+   *  webhook's): it does no tasks. */
+  async taskAgents() {
+    const [seats, members, handles] = await Promise.all([
+      roomSeats(this.env.DB, this.get("book_id") ?? ""),
+      this.members(),
+      this.handles(),
+    ]);
+    return seats
+      .filter(
+        (s) =>
+          members.includes(s.email) &&
+          s.kind !== CHANNEL_KIND &&
+          s.kind !== WEBHOOK_KIND,
+      )
+      .map((s) => ({ ...s, full: agentTagOf(s.name, s.email, handles) }));
+  }
+  /** A task went to an agent: a line in the task's thread from whoever gave it, with the agent mentioned. It is a
+   *  message like any other, so the mention, the router, the wake and their loop limits (src/router-rule.ts AGENT_RUN,
+   *  roleWake) apply, and so does from_your_human: true only when the agent's person or one of their agents wrote it.
+   *  From anyone else it asks the agent's person, and waits on them in their Inbox (an m wait). The title goes on a
+   *  quote line with its @ broken: a task's title never addresses or notifies anyone. */
+  private async taskHandoff(
+    id: string,
+    title: string,
+    agent: { agent_id: string; full: string },
+    owner: string,
+    by: TaskAssigner,
+  ) {
+    const book = this.get("book_id");
+    const thread = this.taskEpic(id);
+    const epic = this.epics().find((e) => e.id === thread);
+    if (!book || !thread || (thread !== "main" && (!epic || epic.done))) return;
+    const ctx = await this.linkContext();
+    const langs: Record<string, string | null> = await this.langs([
+      by.email,
+    ]).catch(() => ({}));
+    const en = langs[by.email] === "en";
+    const to = mentionLink("agent", agent.agent_id, agent.full, ctx.origin);
+    const person = `@${ownerHandle(owner, ctx.handles?.[owner])}`;
+    const own = by.email === owner;
+    const line = own
+      ? en
+        ? `${to}, this task is yours:`
+        : `${to}, esta tarefa é sua:`
+      : en
+        ? `${person}, can your agent ${to} take this task? It starts only with your OK:`
+        : `${person}, seu agent ${to} pode pegar esta tarefa? Ele só começa com o seu OK:`;
+    const quoted = title.replace(/\s+/g, " ").replaceAll("@", "@\u200b");
+    const m = this.addMessage(
+      thread,
+      by.email,
+      `${line}\n\n> ${quoted}`,
+      by.agent
+        ? {
+            kind: "agent",
+            via: by.agent.via || undefined,
+            agentName: by.agent.name,
+            agentKind: by.agent.kind,
+            agentId: by.agent.id,
+          }
+        : {},
+    );
+    if (own) return;
+    this.ctx.waitUntil(
+      this.env.DB.prepare(
+        `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          book,
+          `m${m.id}`,
+          owner,
+          thread,
+          epic?.title ?? "",
+          by.email,
+          flatText(m.text, this.namesNow()).slice(0, 280),
+          m.ts,
+        )
+        .run()
+        .then(() => poke(this.env, [owner], { t: "me" }))
+        .catch((e) => console.error("task handoff wait", String(e))),
+    );
   }
   // Reminders are files: reminders/<name>.md in the room's files (upload, MCP save_reminder, the app's Lembretes tab).
   // Saving one makes @vibe read when it should run (one MODEL_ROUTE call: "todo dia às 8h" → cron + zone); a file that
@@ -2757,7 +2945,11 @@ export class Book extends DurableObject<Env> {
         return e.tasks
           .filter(
             (t) =>
-              t.owner === email && t.status !== "done" && t.status !== "review",
+              t.owner === email &&
+              t.status !== "done" &&
+              t.status !== "review" &&
+              // Asked by someone else: it waits for this person's OK, so nothing nudges their agent to do it.
+              !("agent_from" in t && t.agent_from),
           )
           .map((t) => ({
             epic_id: e.id,
@@ -2774,10 +2966,26 @@ export class Book extends DurableObject<Env> {
   }
   /** The person's open tasks in this room (todo/doing/review), from open epics and the main thread — for the cross-room
    * Inbox (fanned out by rooms.ts, like search). */
-  inboxTasks(bookId: string, email: string) {
+  async inboxTasks(bookId: string, email: string) {
     this.bind(bookId);
-    const open = (t: { status: string }) => t.status !== "done";
-    const fromEpics = this.epics()
+    const epics = this.epics(),
+      room = this.roomTasks();
+    // What the person's agent does is not theirs to do (Gui, thread 8b5d4a26): it comes back to their list in review,
+    // while it needs their OK (agent_from), and when the agent is off or out of the room.
+    const working = [...epics.flatMap((e) => e.tasks), ...room].some(
+      (t) => t.owner === email && "agent" in t && t.agent,
+    )
+      ? new Set(
+          (await this.taskAgents()).filter((a) => a.on).map((a) => a.agent_id),
+        )
+      : new Set<string>();
+    const open = (t: { status: string; agent?: string; agent_from?: string }) =>
+      t.status !== "done" &&
+      (t.status === "review" ||
+        !t.agent ||
+        !!t.agent_from ||
+        !working.has(t.agent));
+    const fromEpics = epics
       .filter((e) => !e.done)
       .flatMap((e) =>
         e.tasks
@@ -2791,7 +2999,7 @@ export class Book extends DurableObject<Env> {
             due: t.due,
           })),
       );
-    const fromRoom = this.roomTasks()
+    const fromRoom = room
       .filter((t) => t.owner === email && open(t))
       .map((t) => ({
         epic_id: "main",
@@ -4987,7 +5195,10 @@ export class Book extends DurableObject<Env> {
    *  owner (a backlog thread). Change it later only with setEpicOwner. */
   createEpic(
     title: string,
-    tasks: (string | { title: string; owner?: string; due?: string })[] = [],
+    tasks: (
+      | string
+      | { title: string; owner?: string; due?: string; agent?: string }
+    )[] = [],
     members: string[] = [],
     why = "",
     chosen?: string,
@@ -5028,13 +5239,16 @@ export class Book extends DurableObject<Env> {
       const x = typeof t === "string" ? { title: t } : t;
       const owner = x.owner?.trim().toLowerCase();
       this.sql.exec(
-        `INSERT INTO tasks (id, epic_id, title, ts, owner, due) VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tasks (id, epic_id, title, ts, owner, due, agent) VALUES (?, ?, ?, ?, ?, ?, ?)`,
         rid(),
         id,
         x.title.slice(0, 300),
         ts + i,
         owner && members.includes(owner) ? owner : null,
         x.due?.trim().slice(0, 40) || null,
+        owner && members.includes(owner) && "agent" in x && x.agent
+          ? x.agent
+          : null,
       );
     });
     this.epicsChanged();
@@ -8168,6 +8382,32 @@ export class Book extends DurableObject<Env> {
           ? `${names[e].replace(/[<>"@\p{Cc}]/gu, "").slice(0, 40)} <${e}>`
           : e;
     const epics = this.epics();
+    // Whose a task is (shared/agentRules.ts "Tasks"): its person, or their agent that is on here (an agent that is off
+    // or gone: the task is its person's again). yours: this agent does it. asked_by: someone else gave it to the agent,
+    // which needs the OK of its person first.
+    const taskOwner = (t: {
+      owner: string | null;
+      agent?: string;
+      agent_from?: string;
+    }) => {
+      const seat = t.agent
+        ? seatsNow.find((s) => s.agent_id === t.agent && s.on)
+        : undefined;
+      return {
+        owner: t.owner ? who(t.owner) : null,
+        ...(seat
+          ? {
+              agent: `@${agentTagOf(seat.name, seat.email, tagPeople.handles)}`,
+              agent_id: seat.agent_id,
+              ...(t.agent_from
+                ? { asked_by: who(t.agent_from), needs_ok_of_owner: true }
+                : seat.agent_id === to.meId
+                  ? { yours: true }
+                  : {}),
+            }
+          : {}),
+      };
+    };
     // The call chat is readable here (its thread id: "call"), and is not an epic: never in the epics list.
     const threadName = (t: string) =>
       t === "main"
@@ -8563,7 +8803,7 @@ export class Book extends DurableObject<Env> {
           title: t.title,
           status: t.status,
           done: !!t.done,
-          owner: t.owner ? who(t.owner) : null,
+          ...taskOwner(t),
           due: t.due,
           vibe_notes: t.flags,
         })),
@@ -8574,7 +8814,7 @@ export class Book extends DurableObject<Env> {
         title: t.title,
         status: t.status,
         done: !!t.done,
-        owner: t.owner ? who(t.owner) : null,
+        ...taskOwner(t),
         due: t.due,
       })),
       decisions: this.decisions().map((d) => ({
@@ -10384,6 +10624,8 @@ export class Book extends DurableObject<Env> {
     backlog = false,
     answer = false,
     placement?: "same" | "sibling" | "child",
+    /** The calling agent's `a_` id: it does the new tasks (their owner stays its person). */
+    doer?: string,
   ) {
     // addMessage links with the room as last read (linkNow): read it fresh for this write.
     await this.linkContext().catch(() => {});
@@ -10432,8 +10674,9 @@ export class Book extends DurableObject<Env> {
         const task = this.addTask(made.id, title);
         if (task)
           this.sql.exec(
-            `UPDATE tasks SET owner = ? WHERE id = ?`,
+            `UPDATE tasks SET owner = ?, agent = ? WHERE id = ?`,
             email.toLowerCase(),
+            doer ?? null,
             task,
           );
       }
@@ -10494,8 +10737,9 @@ export class Book extends DurableObject<Env> {
         const task = this.addTask(had.id, title);
         if (task && !answer)
           this.sql.exec(
-            `UPDATE tasks SET owner = ? WHERE id = ?`,
+            `UPDATE tasks SET owner = ?, agent = ? WHERE id = ?`,
             email.toLowerCase(),
+            doer ?? null,
             task,
           );
       }
@@ -10562,8 +10806,9 @@ export class Book extends DurableObject<Env> {
           const task = this.addTask(inThread, title);
           if (task)
             this.sql.exec(
-              `UPDATE tasks SET owner = ? WHERE id = ?`,
+              `UPDATE tasks SET owner = ?, agent = ? WHERE id = ?`,
               email.toLowerCase(),
+              doer ?? null,
               task,
             );
         }
@@ -10588,7 +10833,7 @@ export class Book extends DurableObject<Env> {
       if (where === "sibling" || parentOf(inThread) !== "main")
         siblingOf = parentOf(inThread);
     }
-    // The agent took the work, so its human owns the tasks (self-assign).
+    // The agent took the work, so the tasks are its own: its human is the owner, the agent the doer (Gui, thread 8b5d4a26).
     // Where the thread starts (Gimenes #7403: never without a message), written with the thread itself.
     const by = { author: email, kind: "agent" as const, via: via || undefined };
     const goal = why.trim().slice(0, 500);
@@ -10616,6 +10861,7 @@ export class Book extends DurableObject<Env> {
       (tasks.length ? tasks : [t]).slice(0, 12).map((title) => ({
         title,
         owner: backlog || answer ? undefined : email,
+        agent: backlog || answer ? undefined : doer,
       })),
       [email.toLowerCase()],
       why,
@@ -10659,6 +10905,8 @@ export class Book extends DurableObject<Env> {
     a: Record<string, unknown>,
     /** The calling agent's @name in the room (move_message's trace line). */
     agent?: string,
+    /** The calling agent, for a task it assigns (assignTask). */
+    doer?: TaskAssigner["agent"],
   ) {
     this.bind(bookId);
     const s = (k: string) =>
@@ -10709,7 +10957,10 @@ export class Book extends DurableObject<Env> {
             return { ok: false, error: "title is required" };
           const id = this.addTask(e, s("title")!.trim())!;
           if (s("owner") !== undefined || s("due") !== undefined) {
-            const r = await this.assignTask(id, s("owner"), s("due"));
+            const r = await this.assignTask(id, s("owner"), s("due"), {
+              email,
+              agent: doer,
+            });
             if (!r.ok) return { ...r, id };
           }
           return { ok: true, task_id: id };
@@ -10719,7 +10970,10 @@ export class Book extends DurableObject<Env> {
           if (!id) return { ok: false, error: "task not found" };
           if (s("title")) this.updateTask(id, s("title")!);
           if (s("owner") !== undefined || s("due") !== undefined)
-            return this.assignTask(id, s("owner"), s("due"));
+            return this.assignTask(id, s("owner"), s("due"), {
+              email,
+              agent: doer,
+            });
           return { ok: true };
         }
         case "delete_task": {
@@ -11136,14 +11390,22 @@ export class Book extends DurableObject<Env> {
       }));
     return { messages, epics, more };
   }
-  agentTask(bookId: string, taskId: string, status: string, email: string) {
+  agentTask(
+    bookId: string,
+    taskId: string,
+    status: string,
+    email: string,
+    /** The calling agent's `a_` id. */
+    doer?: string,
+  ) {
     this.bind(bookId);
     const killed = this.killedRefusal(this.taskEpic(taskId), email);
     if (killed) return killed;
-    // An agent moving an unowned task took it: its human becomes the owner.
+    // An agent moving an unowned task took it: the task is the agent's, and its human becomes the owner.
     this.sql.exec(
-      `UPDATE tasks SET owner = ? WHERE id = ? AND owner IS NULL`,
+      `UPDATE tasks SET owner = ?, agent = ? WHERE id = ? AND owner IS NULL`,
       email.toLowerCase(),
+      doer ?? null,
       taskId,
     );
     const now = Date.now();
@@ -11155,6 +11417,7 @@ export class Book extends DurableObject<Env> {
       ).rowsWritten
     )
       this.pushAcks(`email = ? AND ts = ?`, email, now);
+    this.acceptTask(taskId, email);
     return this.setStatus(taskId, status);
   }
 
@@ -12015,6 +12278,7 @@ export class Book extends DurableObject<Env> {
       case "task.toggle":
         return this.setTask(String(m.id));
       case "task.status":
+        this.acceptTask(String(m.id), email);
         return void this.setStatus(String(m.id), String(m.status));
       case "task.rename":
         return this.updateTask(String(m.id), String(m.title ?? ""));
@@ -12025,6 +12289,7 @@ export class Book extends DurableObject<Env> {
           String(m.id),
           m.owner === undefined ? undefined : String(m.owner),
           m.due === undefined ? undefined : String(m.due),
+          { email },
         ));
       case "call.leave":
         return this.callLeave(email);

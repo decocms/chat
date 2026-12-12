@@ -680,6 +680,8 @@ export const RosterAgent = z.object({
   kind: z.optional(z.string()),
   /** The version of its picture (shared/avatar.ts agentAvatarUrl); null or absent: none. */
   avatar: z.optional(z.nullable(z.number())),
+  /** Switched off in the room by its person or the server: it gets no task (a task's owner menu leaves it out). */
+  off: z.optional(z.boolean()),
   /** Removed from the room (its seat stays, soft deleted): only for its old messages' and acks' names, never shown as
    *  an agent of the room. Only on `roster_removed` rows (an older client reads `roster` as the live agents). */
   removed: z.optional(z.boolean()),

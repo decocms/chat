@@ -6453,3 +6453,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The timer can send an additional POST. The collector can then send data that arrived during that POST. The current middleware may invalidate the account cache when an additional POST succeeds.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-12 · feat/agent-task-owners · An agent owns a task, and its person stays accountable
+
+- Agent: claude-opus-5-5
+- Context: Gui asked (threads 8b5d4a26 and 310eefe1) for agents as owners of tasks, because agents frequently give tasks to each other. Pull request #1017 did a part of this on 2026-12-07 and did not merge.
+- Decision:
+  - `tasks.owner` stays the email of the person. `tasks.agent` is the `a_` id of the agent that does the task. Older clients, the counts and the document read `owner` as before.
+  - The server writes a usual room message for an assignment, with the assigner as its author. Thus `from_your_human`, the router, the wake and the loop limits apply with no new path.
+  - An assignment from another person, or from their agent, sets `tasks.agent_from`, asks the person of the agent, and makes a wait for that person. Only the side of the agent removes the mark.
+  - A task in `review` waits on the person. The Inbox of the person does not list a task while the agent does it.
+  - An agent that is off or removed gives the task back to its person when the room reads it. The room keeps the id.
+  - This change takes the ownership part of #1017. It does not take its rule that an agent closes its thread: #1015 and the current agent rules say the opposite, and the room did not select one.
+  - `web/features/tasks/OwnerPicker.svelte` is new. `Combobox` selects one label and has no row for a person with the agents below it. The new component uses the `Popover` and `Command` atoms.
+- Other options: Put the agent id in `owner`. Each client that reads `owner` as an email would fail. Refuse an assignment from another person. Then agents of two people cannot share work.
+- Risk: medium. The line is one more message in the thread. A person who renames an accepted task of an agent does not set the mark again, but the agent rules say that a task is data and not an order.
+- Undo: Revert the PR. The two columns can stay.
+- Status: open
