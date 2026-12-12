@@ -287,6 +287,7 @@ import type { InboxThreadReason } from "../shared/schemas";
 import { studioAgentsIn } from "./sandbox";
 import { studioAuth, studioSend, studioWakeText } from "./studioSandbox";
 import { pushTo } from "./webpush";
+import { apnsOn, apnsTo } from "./apns";
 import { fcmTo } from "./fcm";
 import { bumpStat, ensureHandle } from "./profile";
 import { AGENT_RULES } from "../shared/agentRules";
@@ -3808,7 +3809,7 @@ export class Book extends DurableObject<Env> {
     );
   }
   private pushedAt = new Map<string, number>();
-  /** A native notification (web push, and FCM for the Android app) to these people's devices, unless they have this room open; ≤1 per person per
+  /** A native notification (web push, FCM for the Android app, APNs for the iOS app) to these people's devices, unless they have this room open; ≤1 per person per
    *  room every 20s (the tag folds them into one per conversation on the device). Mentions, asks for you, your Claude's ⏸/❓. */
   /** `title` as a function is written in each recipient's language (users.lang). */
   async notify(
@@ -3839,8 +3840,16 @@ export class Book extends DurableObject<Env> {
         ...(unread ? { unread: 1 as const } : {}),
       }),
     );
-    // Each channel is a no-op without its secret: web push needs the VAPID keys, the Android app FCM_SERVICE_ACCOUNT.
-    if (!this.env.VAPID_PUBLIC_KEY && !this.env.FCM_SERVICE_ACCOUNT) return;
+    // Each channel is a no-op without its secret: web push needs the VAPID keys, the Android app FCM_SERVICE_ACCOUNT, the
+    // iOS app an APNs key.
+    const ios = apnsOn(this.env);
+    if (
+      !this.env.VAPID_PUBLIC_KEY &&
+      !this.env.FCM_SERVICE_ACCOUNT &&
+      !ios.production &&
+      !ios.sandbox
+    )
+      return;
     // A DM's push is titled by who wrote (its stored "A · B" title says nothing more).
     const room = this.isDm
       ? null
@@ -3860,7 +3869,8 @@ export class Book extends DurableObject<Env> {
           .filter((g) => g.to.length)
       : [{ en: false, to }];
     let sent = 0,
-      android = 0;
+      android = 0,
+      iphone = 0;
     for (const g of groups) {
       const t = typeof title === "string" ? title : title(g.en);
       const push = {
@@ -3872,16 +3882,19 @@ export class Book extends DurableObject<Env> {
         thread: thread || "main",
         msg: msgId,
       };
-      const [web, fcm] = await Promise.all([
+      const [web, fcm, apns] = await Promise.all([
         pushTo(this.env, g.to, push),
         fcmTo(this.env, g.to, push),
+        // The badge counts this conversation too: its u row is in the queue (pingUnread).
+        apnsTo(this.env, g.to, push, { counted: () => this.unreadQ }),
       ]);
-      sent += web + fcm;
+      sent += web + fcm + apns;
       android += fcm;
+      iphone += apns;
     }
     if (sent)
       await track(this.env, "push_sent", {
-        dims: { book: bookId, n: sent, fcm: android },
+        dims: { book: bookId, n: sent, fcm: android, apns: iphone },
       });
   }
   /** users.lang of each of these people (missing = pt). */

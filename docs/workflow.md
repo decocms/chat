@@ -141,6 +141,21 @@ To turn it on (ask a human first: it is a secret of the Worker):
 
 `GET /api/push/key` then answers `fcm: true`.
 
+## Push to the iOS app (APNs)
+
+The iOS app (bundle id `cx.deco.ios`, team `V8H62PWVV9`) gets its push through the Apple Push Notification service (`src/apns.ts`). Without the secrets, the Worker sends nothing to the app. The app can still register its device.
+
+To turn it on (ask a human first: these are secrets of the Worker):
+
+1. In the Apple Developer portal, Identifiers, open `cx.deco.ios` and turn on the capability "Push Notifications".
+2. In Keys, make a key with "Apple Push Notifications service (APNs)". Select the environment Production. Download the `.p8` file (Apple lets you download it one time). It is not an App Store Connect API key.
+3. Run `bunx wrangler secret put APNS_KEY` and paste the full text of the `.p8` file. Run `bunx wrangler secret put APNS_KEY_ID` and paste the 10-character Key ID.
+4. For the builds that Xcode installs, make a second key for the environment Sandbox. Put it in `APNS_SANDBOX_KEY` and `APNS_SANDBOX_KEY_ID`. If you have an older key that works in both environments, put it in both pairs.
+
+`GET /api/push/key` then answers `apns: { production: true, sandbox: true }`.
+
+APNs accepts only HTTP/2. The local Worker (`bun run dev`) uses HTTP/1.1, so a push to the iOS app fails there with "Network connection lost". Test it on a deployed Worker: `POST /api/push/test` with `{ "apns_token": "…" }`.
+
 ## Test the call locally
 
 Each change to the call (`web/features/call/`, `src/calls.ts`, `recorder/`) gets this test, and its screenshots go in the pull request.

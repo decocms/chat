@@ -6453,3 +6453,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The timer can send an additional POST. The collector can then send data that arrived during that POST. The current middleware may invalidate the account cache when an additional POST succeeds.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-12 · ios/apns-push · iOS push through APNs, like FCM
+
+- Agent: Claude Opus 5.5
+- Context: The iOS app needs push, and a native app has no Web Push. The owner asked for token-based APNs, inactive without secrets, with the rules of `Book.notify`. Some details were not given.
+- Decision:
+  - An APNs device token is the address of a device, like an FCM token (2026-12-01 · android/h-fcm). Thus D1 `apns_tokens` does not break rule 1 of `AGENTS.md`.
+  - Each environment has its own pair of secrets, because Apple now makes a team key for Sandbox or for Production. A pair that is missing turns off only that environment. `GET /api/push/key` answers `apns: { production, sandbox }`.
+  - The bundle id and the team id are constants in `src/apns.ts`, like `ANDROID_PACKAGE`.
+  - All isolates share one provider token, in `OAUTH_KV` for 50 minutes. Apple refuses a connection that gets a new token more than once in 20 minutes. The token is not sealed: it is valid for 1 hour, and it can only send notifications to this app. The key itself stays a Worker secret.
+  - A device row is deleted on 410 and on `BadDeviceToken`. `DeviceTokenNotForTopic` and each other error keep it. A build that sends the wrong `environment` loses its row on the first push and gets it back on its next start.
+  - 5 devices for each person and 200 requests for each push. The newest device of each person goes first, so the cap drops second devices before it drops a person. No retry. A refused key (403) or a timeout (10 seconds) stops the rest of that push for its environment.
+  - The badge is the total of `NEEDS_YOU_SQL`, read after the room's own write (`unreadQ`). If the read fails, the push goes without a badge.
+  - The badge goes down only when the app opens or with the next push: a read on another device sends no push to iOS.
+- Other options: One key for both environments (new keys cannot do it). A provider token for each isolate (429 `TooManyProviderTokenUpdates`, and lost pushes). A silent push on each read to lower the badge (more requests, and iOS limits them).
+- Risk: low. Without the secrets, nothing is sent. With them, Apple sees the title and the start of each message sent to an iOS device. `README.md` (Security model) says this.
+- Undo: Revert the commit. The empty table `apns_tokens` can stay (schemas change only by addition).
+- Status: open

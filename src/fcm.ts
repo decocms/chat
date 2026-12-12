@@ -37,17 +37,17 @@ export function serviceAccount(env: Pick<Env, "FCM_SERVICE_ACCOUNT">): ServiceAc
 }
 export const fcmOn = (env: Pick<Env, "FCM_SERVICE_ACCOUNT">) => serviceAccount(env) !== null;
 
-const b64url = (b: Uint8Array) => {
+export const b64url = (b: Uint8Array) => {
   let s = "";
   for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
-const utf8 = (s: string) => new Uint8Array(new TextEncoder().encode(s));
+export const utf8 = (s: string) => new Uint8Array(new TextEncoder().encode(s));
 
 /** The DER bytes of a PKCS#8 PEM ("-----BEGIN PRIVATE KEY-----"). The JSON keeps the newlines as "\n". */
 export function pemToPkcs8(pem: string): Uint8Array<ArrayBuffer> {
   const m = /-----BEGIN PRIVATE KEY-----([\s\S]+?)-----END PRIVATE KEY-----/.exec(pem.replace(/\\n/g, "\n"));
-  if (!m) throw new Error("FCM_SERVICE_ACCOUNT: private_key is not a PKCS#8 PEM");
+  if (!m) throw new Error("the private key is not a PKCS#8 PEM");
   const bin = atob(m[1].replace(/\s+/g, ""));
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
@@ -116,7 +116,7 @@ export const FCM_DEVICES_PER_PUSH = 5;
 export const FCM_CONCURRENCY = 6;
 
 /** Run `fn` on each item, at most `limit` at one time. */
-async function eachLimited<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
+export async function eachLimited<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
   let next = 0;
   const worker = async () => {
     while (next < items.length) await fn(items[next++]!);

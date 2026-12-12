@@ -6,7 +6,7 @@
 // the conversation. D1 is written only when that changes. The actual Book over in-memory SQLite; D1 is a second
 // bun:sqlite database.
 import { Database } from "bun:sqlite";
-import { expect, mock, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { resolveRefs } from "../shared/refs";
 import { link } from "../shared/inline/mention";
 mock.module("cloudflare:workers", () => ({
@@ -703,4 +703,75 @@ test("a mention link is a mention whatever its label, in an older message with n
   await f.say(t, carla, "Alguém viu?");
   expect(f.news()).toContain(`voce:u${t}`);
   expect(f.news()).not.toContain(`bia:u${t}`);
+});
+
+test("the iOS app's push says the conversation's number: the badge counts the one that just became unread", async () => {
+  const f = fixture();
+  f.db
+    .exec(`CREATE TABLE apns_tokens (token TEXT PRIMARY KEY, email TEXT, env TEXT, created_at INTEGER);
+    INSERT INTO apns_tokens VALUES ('aa', '${voce}', 'production', 1), ('bb', '${ana}', 'production', 1);`);
+  // D1 is slow to write the conversation: the push waits for it, or its badge is 1 short.
+  const env = (f.book as unknown as { env: { DB: ReturnType<typeof d1> } }).env;
+  const prepare = env.DB.prepare;
+  env.DB.prepare = (query) => {
+    const st = prepare(query);
+    if (!query.startsWith("INSERT INTO waits")) return st;
+    const bind: typeof st.bind = (...params) => {
+      const b = st.bind(...params);
+      const run = async () => (
+        await new Promise((r) => setTimeout(r, 10)),
+        b.run()
+      );
+      return { ...b, run };
+    };
+    return { ...st, bind };
+  };
+  const pair = (await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"],
+  )) as CryptoKeyPair;
+  const der = (await crypto.subtle.exportKey(
+    "pkcs8",
+    pair.privateKey,
+  )) as ArrayBuffer;
+  Object.assign(env, {
+    APNS_KEY: `-----BEGIN PRIVATE KEY-----\n${Buffer.from(der).toString("base64")}\n-----END PRIVATE KEY-----`,
+    APNS_KEY_ID: "ABC123DEFG",
+    OAUTH_KV: { get: async () => null, put: async () => {} },
+  });
+  const sent: { device: string; badge: number; thread: string; id: string }[] =
+    [];
+  const spy = spyOn(globalThis, "fetch").mockImplementation((async (
+    url: string,
+    init: RequestInit,
+  ) => {
+    const body = JSON.parse(String(init.body));
+    sent.push({
+      device: url.split("/").pop()!,
+      badge: body.aps.badge,
+      thread: body.thread,
+      id: new Headers(init.headers).get("apns-collapse-id")!,
+    });
+    return new Response(null, { status: 200 });
+  }) as unknown as typeof fetch);
+  try {
+    const t = await f.thread("Lançamento");
+    await f.say(t, voce, "Vou cuidar do deploy.");
+    await f.say(t, ana, "Já subiu?");
+    await f.say(t, ana, "Confere aí."); // still unread: no second push
+    const aa = { device: "aa", thread: t, id: `vb-room01-${t}` };
+    expect(sent).toEqual([{ ...aa, badge: 1 }]);
+    (f.book as unknown as { pushedAt: Map<string, number> }).pushedAt.clear(); // 20 s later
+    await f.say("main", ana, "@voce pode olhar?");
+    expect(sent[1]).toEqual({
+      device: "aa",
+      badge: 2,
+      thread: "main",
+      id: "vb-room01-main",
+    });
+    expect(sent).toHaveLength(2);
+  } finally {
+    spy.mockRestore();
+  }
 });

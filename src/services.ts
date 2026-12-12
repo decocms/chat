@@ -66,6 +66,7 @@ import {
   startRecorder,
 } from "./calls";
 import { pushTo } from "./webpush";
+import { apnsOn, apnsTo } from "./apns";
 import { fcmOn, fcmTo } from "./fcm";
 import { checkFreestyleKey, sandboxOps, saveKey } from "./sandbox";
 import { studioProjects, studioSignOut } from "./studioSandbox";
@@ -578,13 +579,17 @@ export function services(
       ),
     vapidKey: env.VAPID_PUBLIC_KEY ?? null,
     fcmOn: fcmOn(env),
-    // With a target, only the devices named: an endpoint alone sends no FCM, an FCM token alone sends no web push.
+    apnsOn: apnsOn(env),
+    // With a target, only the devices named: an endpoint alone sends only web push, and so on.
     pushToMe: async (p, to) => {
-      const [web, android] = await Promise.all([
+      const [web, android, ios] = await Promise.all([
         !to || to.endpoint ? pushTo(env, [email], p, to?.endpoint) : 0,
         !to || to.fcmToken ? fcmTo(env, [email], p, to?.fcmToken) : 0,
+        !to || to.apnsToken
+          ? apnsTo(env, [email], p, { token: to?.apnsToken })
+          : 0,
       ]);
-      return web + android;
+      return web + android + ios;
     },
     sqlAll: async (query, ...binds) =>
       (

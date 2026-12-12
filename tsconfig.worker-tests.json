@@ -23,6 +23,7 @@
     "scripts/session-boundary.test.ts",
     "scripts/logout-all.test.ts",
     "scripts/fcm.test.ts",
+    "scripts/apns.test.ts",
     "scripts/mcp-request-boundary.test.ts",
     "scripts/github-identity.test.ts",
     "scripts/report-analytics.test.ts",
