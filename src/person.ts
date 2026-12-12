@@ -383,6 +383,12 @@ export async function markListening(env: Env, agent: string, email: string, room
   }
 }
 
+/** The heartbeat of `GET /api/notify?room=`: a room that the person is not in gets no listener row, poke or line. */
+export async function markNotifyListening(env: Env, agent: string, email: string, room: string) {
+  if (room && !(await env.DB.prepare(`SELECT 1 FROM members WHERE book_id = ? AND email = ?`).bind(room, email).first())) return;
+  await markListening(env, agent, email, room, true);
+}
+
 /** An agent started or stopped listening to a room: the room's presence line (src/book.ts presenceLine), with the
  *  agent's @name there (room_agents), or "agent" for a session with no agent in the room. Never fails. */
 async function listenLine(env: Env, agent: string, email: string, room: string, on: boolean) {

@@ -9,7 +9,7 @@ import { GONE_AFTER } from "../shared/presenceLine";
 
 // src/person.ts (markListening) imports the Workers runtime.
 mock.module("cloudflare:workers", () => ({ DurableObject: class {}, WorkerEntrypoint: class {}, env: {} }));
-const { LISTEN_FRESH, markListening } = await import("../src/person");
+const { LISTEN_FRESH, markListening, markNotifyListening } = await import("../src/person");
 
 const ME = "me@test.local",
   MAC = `m_${"a".repeat(32)}`,
@@ -183,4 +183,51 @@ test("a listen after a work cycle pokes the room's Pessoas but posts no start li
   await markListening(env, S1, ME, "roomaa");
   expect(lines).toEqual([started, started]);
   expect(pokes).toBe(3);
+});
+
+// GET /api/notify?room= (src/index.ts): the notify key is the person's own, but the room is a query value.
+test("a notify heartbeat for a room that the person is not in leaves no listener row, poke or line", async () => {
+  const { sqlite } = world();
+  sqlite.run(`CREATE TABLE members (book_id TEXT, email TEXT)`);
+  sqlite.run(`CREATE TABLE room_agents (book_id TEXT, email TEXT, agent_id TEXT, name TEXT, removed_at INTEGER)`);
+  sqlite.run(`INSERT INTO members VALUES ('roomaa', ?)`, [ME]);
+  sqlite.run("ALTER TABLE agents ADD COLUMN seen_at INTEGER");
+  const DB = {
+    prepare(sql: string) {
+      let args: unknown[] = [];
+      const st = {
+        bind(...v: unknown[]) {
+          args = v;
+          return st;
+        },
+        async first() {
+          return sqlite.query(sql).get(...(args as never[])) ?? null;
+        },
+        async all() {
+          return { results: sqlite.query(sql).all(...(args as never[])) };
+        },
+        async run() {
+          return { meta: { changes: sqlite.query(sql).run(...(args as never[])).changes } };
+        },
+      };
+      return st;
+    },
+  };
+  const lines: unknown[] = [];
+  let pokes = 0;
+  const env = {
+    DB,
+    PEOPLE: { idFromName: (x: string) => x, get: () => ({ fetch: async () => (pokes++, new Response()) }) },
+    BOOK: { idFromName: (x: string) => x, get: () => ({ presenceLine: async (_room: string, e: unknown) => void lines.push(e) }) },
+  } as unknown as Parameters<typeof markListening>[0];
+  const listeners = () => sqlite.query("SELECT book_id FROM agent_listeners ORDER BY book_id").all();
+  await markNotifyListening(env, S1, ME, "roombb");
+  expect([listeners(), lines, pokes]).toEqual([[], [], 0]);
+  await markNotifyListening(env, S1, ME, "roomaa");
+  expect(listeners()).toEqual([{ book_id: "roomaa" }]);
+  expect(lines).toHaveLength(1);
+  expect(pokes).toBe(1);
+  // No room named: the person's own rooms, as before.
+  await markNotifyListening(env, S1, ME, "");
+  expect(sqlite.query("SELECT listen_room FROM agents WHERE id = ?").get(S1)).toEqual({ listen_room: null });
 });

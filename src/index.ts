@@ -81,7 +81,7 @@ import { LiveBody, RecordedBody } from "../shared/schemas";
 import { pushTo } from "./webpush";
 export { Book } from "./book";
 export { Person } from "./person";
-import { markListening, poke, pokeRoom } from "./person";
+import { markNotifyListening, poke, pokeRoom } from "./person";
 import {
   ROOM_AGENTS_ALTERS,
   ROOM_AGENTS_NAME_INDEX,
@@ -883,7 +883,7 @@ app.get("/api/notify", async (c) => {
   const origin = new URL(c.req.url).origin;
   // Presence: this agent is listening (to one room, or to all of its person's rooms when listen_room is null).
   c.executionCtx.waitUntil(
-    markListening(c.env, row.agent, row.email, onlyRoom, true),
+    markNotifyListening(c.env, row.agent, row.email, onlyRoom),
   );
   const deadline = Date.now() + 50_000;
   for (;;) {
