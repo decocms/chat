@@ -269,6 +269,62 @@ test("a DM → another DM → the DM keeps the one DM list: the same nodes, noth
   );
   expect(remounted).toBe(0);
 });
+test("the computer's sidebar is cut in two halves with their own scroll, the Inbox over the DMs, and the user center pinned under them (Gimenes)", async () => {
+  const h = shellFixture(),
+    target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() =>
+    mount(ApplicationShellHarness, {
+      target,
+      props: { services: h.services, effects: h.effects },
+    }),
+  );
+  cleanups.push(() =>
+    flushSync(() => {
+      void unmount(component);
+    }),
+  );
+  await flush();
+  await waitForView(target, "[data-home-dms] [data-inbox-list]");
+  const aside = target.querySelector<HTMLElement>("[data-home-dms]")!;
+  const list = aside.querySelector<HTMLElement>("[data-inbox-list]")!;
+  // The list fills what the user center leaves: it grows, and it may shrink below its rows.
+  expect(list.classList.contains("flex-1")).toBe(true);
+  expect(list.classList.contains("min-h-0")).toBe(true);
+  const halves = [...list.querySelectorAll<HTMLElement>("[data-inbox-half]")];
+  expect(halves.map((half) => half.dataset.inboxHalf)).toEqual([
+    "threads",
+    "talks",
+  ]);
+  for (const half of halves) {
+    // Half each: the same flex-1 from a zero basis, so their rows never change the cut.
+    for (const name of ["flex-1", "basis-0", "min-h-0"])
+      expect(half.classList.contains(name)).toBe(true);
+    expect(half.querySelector("[data-section-header]")).not.toBeNull();
+    const scroll = half.querySelectorAll<HTMLElement>("[data-inbox-scroll]");
+    expect(scroll.length).toBe(1);
+    for (const name of ["overflow-y-auto", "min-h-0", "flex-1"])
+      expect(scroll[0]!.classList.contains(name)).toBe(true);
+  }
+  // "Você" is pinned on top of the Inbox half; the DMs half has no thread row.
+  expect(
+    halves[0]!.querySelector("[data-thread-inbox-row][data-pinned]"),
+  ).not.toBeNull();
+  expect(
+    halves[1]!.querySelector(
+      "[data-thread-inbox-row]:not([data-conversation-row])",
+    ),
+  ).toBeNull();
+  // The user center is the aside's own child after the list, outside both scrolls: it never moves with them.
+  const center = aside.querySelector<HTMLElement>("[data-user-center]")!;
+  expect(center).not.toBeNull();
+  expect(center.closest("[data-inbox-scroll]")).toBeNull();
+  expect(center.closest("[data-inbox-list]")).toBeNull();
+  expect(
+    list.compareDocumentPosition(center) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
 test("direct Account composition preserves profile confirmation and supplies real notification/agent snippets", async () => {
   const h = shellFixture(),
     target = document.createElement("div");
@@ -2445,7 +2501,7 @@ test("home Inbox: a link to another thread in the open thread leaves the list fo
   expect(h.href()).not.toContain("inbox=1");
 });
 
-test("home Inbox: your conversations are rows of the one list (Pamela's v2), newest first with the threads; a DM opens beside the list and the DM column does not list it again", async () => {
+test("home Inbox: your conversations are rows of the list's lower half (Gimenes), under the threads; a DM opens beside the list and the DM column does not list it again", async () => {
   const dm = "dm000000000000000000bb";
   const h = await inboxShell({
     me: async () =>
@@ -2468,7 +2524,13 @@ test("home Inbox: your conversations are rows of the one list (Pamela's v2), new
   });
   await h.services.personal.refresh();
   await flush();
-  expect(h.rows()).toEqual([`${dm}/main`, "aaaaaa/e1"]);
+  // Two halves (Gimenes): the threads for you on top, the DMs under them, whatever their age.
+  expect(h.rows()).toEqual(["aaaaaa/e1", `${dm}/main`]);
+  expect(
+    h.target.querySelector(
+      `[data-inbox-half="talks"] [data-conversation-row="${dm}"]`,
+    ),
+  ).not.toBeNull();
   const row = h.target.querySelector(`[data-conversation-row="${dm}"]`)!;
   expect(row.textContent).toContain("Bom dia");
   // The DM column has the Inbox row selected and no conversation of its own here.

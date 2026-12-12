@@ -1,7 +1,9 @@
 <script lang="ts">
-  // The Inbox's one list on a computer (Pamela's v2), in the app's sidebar where the DM list is elsewhere: every thread
-  // and conversation that calls you, in one column ("Conversas"). "Você" on top, then what asks something of you (the
-  // verb in the row), then the rest, newest first (threadInbox.ts inboxListRows). The briefing or the room it opened
+  // The Inbox's list on a computer (Pamela's v2), in the app's sidebar where the DM list is elsewhere: every thread
+  // and conversation that calls you ("Conversas"), in two halves (Gimenes): "Caixa de entrada" on top ("Você" pinned,
+  // what asks something of you with its verb, then the threads for you, newest first), and "Mensagens diretas" under
+  // it (the DMs and group conversations, newest first), each half with its own scroll (inboxDesk.ts deskSides),
+  // and the user center pinned under both (AppShell). The briefing or the room it opened
   // stands at its right (HomeDesk); a briefing button lights its row here (inboxDesk.ts `lit`). The `+` starts a
   // conversation, as in the DM list; your room invites and message requests stay on top (Pamela 2026-12-09).
   import { onMount, untrack } from "svelte";
@@ -15,7 +17,8 @@
   import ThreadInbox from "./ThreadInbox.svelte";
   import type { BrowserApplicationServices } from "./browser";
   import type { ApplicationInbox } from "./inbox";
-  import { deskRows, type InboxDesk } from "./inboxDesk";
+  import SectionHeader from "../room-sidebar/SectionHeader.svelte";
+  import { deskSides, type InboxDesk } from "./inboxDesk";
   import type { InboxListRow } from "./threadInbox";
   let {
     owner,
@@ -33,11 +36,16 @@
     done = untrack(() => desk.done),
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
-  const rows = $derived(deskRows($inbox, $personal.me, $personal.seen, $done));
+  // Two halves (Gimenes): the threads for you on top, your conversations under them, each with its own scroll.
+  const sides = $derived(
+    deskSides($inbox, $personal.me, $personal.seen, $done),
+  );
+  const count = $derived(sides.threads.length + sides.talks.length);
   const invites = $derived($personal.me?.invites ?? []),
     requests = $derived($personal.me?.requests ?? []);
   const loading = $derived(
-    !rows.length && ($inbox.phase === "loading" || $inbox.phase === "idle"),
+    !sides.threads.length &&
+      ($inbox.phase === "loading" || $inbox.phase === "idle"),
   );
   let now = $state(Date.now());
   onMount(() => {
@@ -77,17 +85,19 @@
   }
 </script>
 
+<!-- The sidebar between its header and the user center, cut in the middle: two halves of the same height, each
+     with its own scroll, so neither list pushes the other (or the user center) away. -->
 <nav
   aria-label={homeText(lang, "dmConversations")}
   data-inbox-list
-  class="flex min-h-0 flex-col gap-3 font-sans text-sm leading-5"
+  class="flex min-h-0 flex-1 flex-col gap-3 font-sans text-sm leading-5"
 >
   <SidebarHeader class="md:pr-2 md:pl-4"
     ><h2 class="m-0 min-w-0 flex-1 truncate text-sm font-semibold">
       {homeText(lang, "dmConversations")}<span
         data-inbox-list-count
         class="ml-1.5 font-normal text-muted-foreground tabular-nums"
-        >{rows.length || ""}</span
+        >{count || ""}</span
       >
     </h2>
     {#if $personal.me}<NewMessage
@@ -98,45 +108,83 @@
         ongroup={services.navigation.callbacks.group}
       />{/if}</SidebarHeader
   >
-  <FavoriteRooms controller={services.navigation} {lang} />
-  <div data-home-invites class="-mx-2 empty:hidden">
-    <Requests
-      {invites}
-      {requests}
-      title={homeText(lang, "invitesAndRequests")}
-      {lang}
-      variant="list"
-      onjoin={services.navigation.callbacks.answerInvite}
-      onanswer={services.navigation.callbacks.answerRequest}
-    />
-  </div>
   <!-- One list per binding: a new account's Inbox draws new rows, and an old row's click does nothing. -->
-  {#key $inbox.binding}<div class="-mx-2 min-h-0">
-      {#if $inbox.error}<ErrorState
-          title={t("Não foi possível carregar a caixa de entrada.")}
-          compact
-          onretry={() => {
-            const binding = owns();
-            if (binding) void owner.refresh(binding);
-          }}
-          retryLabel={t("Tentar de novo")}
-        />{:else}<ThreadInbox
-          {rows}
-          me={$personal.me?.email ?? ""}
-          {loading}
-          {selected}
-          lit={$lit}
-          {t}
-          {ago}
-          name={nameOf}
-          avatarVersion={(email) => personVersion($personal.me ?? null, email)}
-          onopen={(row) => open(row)}
-          more={!!$inbox.next}
-          onmore={() => {
-            const binding = owns();
-            if (binding) void owner.loadMore(binding);
-          }}
-          empty={t("Nada pra você agora.")}
-        />{/if}
-    </div>{/key}
+  {#key $inbox.binding}<section
+      data-inbox-half="threads"
+      aria-label={homeText(lang, "inbox")}
+      class="flex min-h-0 flex-1 basis-0 flex-col"
+    >
+      <SectionHeader title={homeText(lang, "inbox")} />
+      <div
+        data-inbox-scroll
+        class="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        <div class="px-2 empty:hidden">
+          <FavoriteRooms controller={services.navigation} {lang} />
+        </div>
+        <div data-home-invites class="empty:hidden">
+          <Requests
+            {invites}
+            {requests}
+            title={homeText(lang, "invitesAndRequests")}
+            {lang}
+            variant="list"
+            onjoin={services.navigation.callbacks.answerInvite}
+            onanswer={services.navigation.callbacks.answerRequest}
+          />
+        </div>
+        {#if $inbox.error}<ErrorState
+            title={t("Não foi possível carregar a caixa de entrada.")}
+            compact
+            onretry={() => {
+              const binding = owns();
+              if (binding) void owner.refresh(binding);
+            }}
+            retryLabel={t("Tentar de novo")}
+          />{:else}{@render list(sides.threads, {
+            loading,
+            more: !!$inbox.next,
+            empty: t("Nada pra você agora."),
+          })}{/if}
+      </div>
+    </section>
+    <section
+      data-inbox-half="talks"
+      aria-label={homeText(lang, "dms")}
+      class="flex min-h-0 flex-1 basis-0 flex-col"
+    >
+      <SectionHeader title={homeText(lang, "dms")} />
+      <div
+        data-inbox-scroll
+        class="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        {@render list(sides.talks, {
+          loading: false,
+          more: false,
+          empty: t("Nada pra você agora."),
+        })}
+      </div>
+    </section>{/key}
 </nav>
+
+{#snippet list(
+  rows: InboxListRow[],
+  { loading, more, empty }: { loading: boolean; more: boolean; empty: string },
+)}<ThreadInbox
+    {rows}
+    me={$personal.me?.email ?? ""}
+    {loading}
+    {selected}
+    lit={$lit}
+    {t}
+    {ago}
+    name={nameOf}
+    avatarVersion={(email) => personVersion($personal.me ?? null, email)}
+    onopen={(row) => open(row)}
+    {more}
+    onmore={() => {
+      const binding = owns();
+      if (binding) void owner.loadMore(binding);
+    }}
+    {empty}
+  />{/snippet}
