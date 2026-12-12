@@ -6405,3 +6405,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. The desktop home's left column and the phone's home change. The list's order and the badges keep their rules.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-12 · fix/ws-report-send-window · Use send hours for socket volume
+
+- Agent: gpt-6.2-sol
+- Context: The product report filtered hourly socket aggregates by the time they reached D1. In the 03:01 UTC sample, it counted 440,375 UTF-16 units of `state` sent before the reporting period.
+- Decision: Use the recorded UTC send hour for the last 24 completed hours. Keep the receipt-time bounds for the D1 index and the query cutoff. Describe the output as received aggregates of JSON UTF-16 units.
+- Other options: Keep the receipt-time window. A delayed Book alarm can bring sends from earlier days into that window.
+- Risk: The reported total can change as eligible aggregates reach D1.
+- Undo: Revert the PR.
+- Status: open

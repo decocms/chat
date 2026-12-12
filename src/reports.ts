@@ -275,10 +275,21 @@ async function wsStateLine(env: Env, start: number, end: number) {
   // Reconnects by the close code of the socket they replace (rc): 1006 = dropped without a close (network/sleep), 1001 = going away (deploy/tab), none = a fresh open.
   const rcs = await env.DB.prepare(`SELECT coalesce(json_extract(dims, '$.rc'), '-') AS rc, count(*) AS n FROM events WHERE name = 'ws_state' AND ts >= ? AND ts < ? GROUP BY rc ORDER BY n DESC LIMIT 6`).bind(start, end).all<{ rc: string; n: number }>();
   const rcLine = rcs.results.map((x) => `${x.rc === "-" ? "abertura" : `rc ${x.rc}`} ${x.n}×`).join(" · ");
-  // Everything the rooms sent over their sockets, by event kind (Book.sendTo → ws_bytes, flushed hourly).
-  const wire = await env.DB.prepare(`SELECT json_extract(dims, '$.t') AS t, sum(json_extract(dims, '$.n')) AS n, sum(json_extract(dims, '$.bytes')) AS b FROM events WHERE name = 'ws_bytes' AND ts >= ? AND ts < ? GROUP BY t ORDER BY b DESC LIMIT 6`).bind(start, end).all<{ t: string; n: number; b: number }>();
-  const wireLine = wire.results.map((x) => `${x.t} ${bytes(x.b)} (${x.n}×, ${bytes(x.b / Math.max(1, x.n))} cada)`).join(" · ");
-  return `\n- Abrir sala (estado do WS, últimas 24h): **${r.n}×**, média ${bytes(r.avg ?? 0)}, maior ${bytes(r.mx)} (sala ${big?.book}: ${big?.top}${big?.msgs ? `; messages: ${big.msgs}` : ""})${httpLine}${people ? `\n  - Quem mais abriu: ${people}` : ""}${rcLine ? `\n  - Reconexões pelo código do socket anterior: ${rcLine}` : ""}${pushes ? `\n- Empurrões grandes pelo WS (≥20 KB): ${pushes}` : ""}${wireLine ? `\n- Tudo que saiu pelos sockets das salas, por tipo: ${wireLine}` : ""}`;
+  // Book.sendTo groups sends by UTC hour. Count finished hours by send time, with ts as the indexed receipt bound.
+  const hour = 3_600_000;
+  const endHour = Math.floor(end / hour);
+  const firstHour = endHour - 24;
+  const wire = await env.DB.prepare(
+    `SELECT json_extract(dims, '$.t') AS t, sum(json_extract(dims, '$.n')) AS n, sum(json_extract(dims, '$.bytes')) AS b
+     FROM events WHERE name = 'ws_bytes' AND ts >= ? AND ts < ?
+       AND json_extract(dims, '$.h') >= ? AND json_extract(dims, '$.h') < ?
+     GROUP BY t ORDER BY b DESC LIMIT 6`,
+  ).bind(firstHour * hour, end, firstHour, endHour).all<{ t: string; n: number; b: number }>();
+  const wireLine = wire.results.map((x) => {
+    const avg = Math.round(x.b / Math.max(1, x.n));
+    return `${x.t} ${x.b.toLocaleString("pt-BR")} (${x.n}×, ${avg.toLocaleString("pt-BR")} cada)`;
+  }).join(" · ");
+  return `\n- Abrir sala (estado do WS, últimas 24h): **${r.n}×**, média ${bytes(r.avg ?? 0)}, maior ${bytes(r.mx)} (sala ${big?.book}: ${big?.top}${big?.msgs ? `; messages: ${big.msgs}` : ""})${httpLine}${people ? `\n  - Quem mais abriu: ${people}` : ""}${rcLine ? `\n  - Reconexões pelo código do socket anterior: ${rcLine}` : ""}${pushes ? `\n- Empurrões grandes pelo WS (≥20 KB): ${pushes}` : ""}${wireLine ? `\n- Sockets das salas nas últimas 24 horas UTC completas de envio (agregados recebidos em unidades UTF-16 do JSON) · ${wireLine}` : ""}`;
 }
 
 /** The Claudes' tool calls (agent_call) by tool and client: what the /mcp requests are. */
