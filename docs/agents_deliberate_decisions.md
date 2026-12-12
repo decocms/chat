@@ -6443,3 +6443,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The rollup omits up to one hour of recent reports.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-12 · ops/rum-late-room-boot · Send a late room boot mark
+
+- Agent: gpt-6.2-sol
+- Context: A first room can finish its boot after the first RUM report succeeds. Its mark then waits for a separate report trigger.
+- Decision: Schedule the existing report timer for a new room boot mark on a visible page after the start report. Check the room boot limit before adding the mark. A POST in flight can schedule a follow-up when it succeeds.
+- Other options: Delay the first report. This would keep the session count pending for longer.
+- Risk: low. The timer can send an additional POST. The collector can then send data that arrived during that POST. The current middleware may invalidate the account cache when an additional POST succeeds.
+- Undo: Revert the commit.
+- Status: open

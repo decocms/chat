@@ -1,6 +1,7 @@
 import type { ClientClock } from "../../lib/client/clock";
 import {
   RUM_REPORT_ERRORS,
+  RUM_BOOT_ROOM_MAX_MS,
   RUM_ROUTES,
   RUM_REPORT_UNCLEAN,
   RUM_SESSION_ERRORS,
@@ -34,8 +35,8 @@ import {
  *   The observer sweeps on a heartbeat when its own previous beat is recent, so a machine waking from sleep gives
  *   the other pages time to beat again.
  * - A page reports once soon after it starts (it counts the session, with the boot marks), then when it is hidden
- *   (navigator.sendBeacon), and SOON_MS after a new error or a dead page it found. What a report carries counts as
- *   sent when the report leaves; a failed POST puts it back, so a hide during a POST does not send it twice.
+ *   (navigator.sendBeacon), and SOON_MS after a late room boot, a new error or a dead page it found. What a report
+ *   carries counts as sent when it leaves. A failed POST puts it back, so a hide during a POST does not send it twice.
  * - Each value (LCP, INP, CLS, heap, boot) goes once; the counters (errors, long tasks) go as what is new. Heap goes
  *   at pagehide, or at a hide after HEAP_MIN_SAMPLES heartbeats (a phone seldom fires pagehide).
  */
@@ -367,7 +368,12 @@ export function createRum(env: RumEnvironment): Rum {
     },
     value(name, v) {
       if (values.has(name) || !Number.isFinite(v) || v < 0) return;
-      values.set(name, { v: Math.round(v), sent: false });
+      const rounded = Math.round(v);
+      if (name === "boot_room" && rounded > RUM_BOOT_ROOM_MAX_MS) return;
+      values.set(name, { v: rounded, sent: false });
+      // A POST in flight schedules its own follow-up on success.
+      if (name === "boot_room" && started && !flushing && !hidden)
+        soon(SOON_MS);
     },
     longTask(ms) {
       lt.n++;

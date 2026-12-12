@@ -381,6 +381,99 @@ test("a hide while a POST is in flight does not send the same things again; a fa
   });
 });
 
+test("room boot at the initial POST keeps the usual delivery", async () => {
+  let now = 0;
+  const before = page({ storage: new Map(), now: () => now });
+  const during = page({ storage: new Map(), now: () => now });
+  const release = during.holdPosts();
+  before.rum.value("boot_room", START_MS - 1);
+  now = START_MS;
+  await before.run(now);
+  await during.run(now);
+  expect(before.posts[0]?.values?.boot_room).toBe(START_MS - 1);
+  expect(during.posts[0]?.values?.boot_room).toBeUndefined();
+  now += 1000;
+  const bootMs = now;
+  during.rum.value("boot_room", bootMs);
+  now += SOON_MS;
+  await during.run(now);
+  expect(during.posts).toHaveLength(1);
+  release();
+  await during.run(now);
+  const next = now + SOON_MS;
+  await during.run(next - 1);
+  expect(during.posts).toHaveLength(1);
+  now = next;
+  await during.run(now);
+  await before.run(now);
+  expect(before.posts).toHaveLength(1);
+  expect(during.posts[1]?.values?.boot_room).toBe(bootMs);
+  expect(during.posts[1]?.start).toBeUndefined();
+});
+
+test("a late room boot joins one follow-up POST on a visible page", async () => {
+  let now = 0;
+  const p = page({ storage: new Map(), now: () => now });
+  now = START_MS;
+  await p.run(now);
+  expect(p.posts[0]?.start).toBe(true);
+  expect(p.posts[0]?.values?.boot_room).toBeUndefined();
+  now += 1000;
+  const bootMs = now;
+  p.rum.value("boot_room", NaN);
+  p.rum.value("boot_room", 600_001);
+  p.rum.value("boot_room", bootMs);
+  p.rum.value("boot_room", bootMs + 1);
+  now += 1000;
+  p.rum.error("error", "boom", "a.js", 1);
+  await p.run(bootMs + SOON_MS - 1);
+  expect(p.posts).toHaveLength(1);
+  now = bootMs + SOON_MS;
+  await p.run(now);
+  expect(p.posts).toHaveLength(2);
+  expect(p.posts[1]?.values?.boot_room).toBe(bootMs);
+  expect(p.posts[1]?.start).toBeUndefined();
+  expect(p.posts[1]?.errors).toHaveLength(1);
+  p.rum.hide();
+  expect(p.beacons).toHaveLength(0);
+});
+
+test("a hide delivers the late boot before its follow-up timer", async () => {
+  let now = 0;
+  const p = page({ storage: new Map(), now: () => now });
+  now = START_MS;
+  await p.run(now);
+  now += 1000;
+  p.rum.value("boot_room", now);
+  p.rum.hide();
+  expect(p.beacons[0]?.values?.boot_room).toBe(now);
+  expect(p.beacons[0]?.start).toBeUndefined();
+  now += SOON_MS;
+  await p.run(now);
+  expect(p.posts).toHaveLength(1);
+  expect(p.beacons).toHaveLength(1);
+});
+
+test("a failed late boot POST waits for the next report trigger", async () => {
+  let now = 0;
+  const p = page({ storage: new Map(), now: () => now });
+  now = START_MS;
+  await p.run(now);
+  now += 1000;
+  const bootMs = now;
+  p.rum.value("boot_room", bootMs);
+  p.failPosts();
+  now += SOON_MS;
+  await p.run(now);
+  expect(p.posts[1]?.values?.boot_room).toBe(bootMs);
+  now += SOON_MS;
+  await p.run(now);
+  expect(p.posts).toHaveLength(2);
+  p.rum.hide();
+  expect(p.beacons[0]?.values?.boot_room).toBe(bootMs);
+  expect(p.beacons[0]?.start).toBeUndefined();
+});
+
 test("values go once, long tasks as what is new; heap waits for pagehide or 5 minutes", async () => {
   let now = 0;
   const p = page({
