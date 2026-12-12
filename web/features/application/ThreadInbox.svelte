@@ -32,6 +32,7 @@
     empty,
     more = false,
     onmore,
+    lit = null,
   }: {
     rows: readonly R[];
     /** Your email: your own last line reads "✓✓ Você:". */
@@ -50,7 +51,14 @@
     /** More rows wait on the server: the foot of the list asks for them (onmore). */
     more?: boolean;
     onmore?: () => void;
+    /** The row a briefing button points at (its key): it lights (Pamela's v2). */
+    lit?: string | null;
   } = $props();
+  // A request's verb in its row, and the dot's words.
+  const verbOf = (row: InboxListRow) =>
+    row.request
+      ? { text: t(row.request.verb), label: t("Pedido pra você") }
+      : null;
   const open = $derived(rows.filter((row) => !row.done));
   // A row that leaves (its thread marked done) goes out as the room sidebar's rows do (InboxList): the grid row to 0
   // and a fade, 200 ms, in its place; then it is gone. The style policy bans runtime transition styles
@@ -191,8 +199,13 @@
   >
     {empty}
   </p>{:else}<div data-thread-inbox class="flex min-w-0 flex-col">
-    {#each shown as row (row.key)}{@const out =
+    {#each shown as row, index (row.key)}{@const out =
         leaving.get(row.key)?.closing ?? false}
+      {#if index > 0 && row.section && shown[index - 1]?.section && shown[index - 1]?.section !== row.section}<hr
+          data-thread-inbox-divider={row.section}
+          aria-hidden="true"
+          class="mx-3 my-1.5 h-px border-0 bg-border"
+        />{/if}
       <div
         data-thread-inbox-wrap={row.key}
         data-leaving={leaving.has(row.key) || undefined}
@@ -226,12 +239,17 @@
 {#snippet talk(row: ConversationRow, source: R)}<InboxRow
     data-thread-inbox-row={row.key}
     data-conversation-row={row.roomId}
+    data-pinned={row.pinned ? "" : undefined}
     data-inbox-open=""
     selected={selected === row.key}
-    title={row.title}
-    time={row.ts ? ago(row.ts) : null}
+    lit={lit === row.key}
+    verb={verbOf(row)}
+    title={row.pinned ? t("Você") : row.title}
+    time={row.ts && !row.pinned ? ago(row.ts) : null}
     strong={row.strong}
-    preview={row.preview}
+    preview={row.pinned && !row.request
+      ? { text: t("notas, rascunhos e lembretes"), who: null }
+      : row.preview}
     badge={row.badge}
     {t}
     labels={{ you: t("Você") }}
@@ -252,6 +270,8 @@
     data-inbox-open=""
     data-done={row.done ? "" : undefined}
     selected={selected === row.key}
+    lit={lit === row.key}
+    verb={verbOf(row)}
     title={item.title}
     place={item.room}
     time={item.ts ? ago(item.ts) : null}

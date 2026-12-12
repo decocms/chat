@@ -474,35 +474,16 @@ async function keyboardOverlays(
   }
   const homeInbox = page.locator("[data-home-inbox]");
   await expect(homeInbox).toBeVisible();
-  // Phones at inbox zero get the reward instead of an empty list (#502): the
-  // cube, "All caught up" and the home's ask box. Earlier profiles read the
-  // fixture rooms, so either state is legitimate; wait until the Inbox has
-  // settled (zero, or the list once loaded) and check the one it shows.
-  const zeroState = homeInbox.locator("[data-home-inbox-zero]"),
-    list = homeInbox.locator(
-      phone ? "[data-home-phone-inbox]" : "[data-home-desk]",
-    );
-  let atZero = false;
-  if (phone) {
-    await expect
-      .poll(
-        async () =>
-          (await zeroState.isVisible())
-            ? "zero"
-            : (await list.isVisible()) &&
-                (await list.locator("[data-thread-inbox-loading]").count()) ===
-                  0
-              ? "list"
-              : "settling",
-        { message: "Phone Inbox must settle on its list or inbox zero" },
-      )
-      .not.toBe("settling");
-    atZero = await zeroState.isVisible();
-  }
-  if (atZero) {
-    await expect(list).toHaveCount(0);
-    await expect(zeroState.locator("h1")).toBeVisible();
-  } else await expect(list).toBeVisible();
+  // Pamela's Inbox v2: the briefing (title, at most two sentences, at most three buttons) on both, at zero too. On a
+  // phone it is the Inbox tab (with the tabs at the foot); on a desktop it stands beside the one list (the sidebar).
+  const briefing = homeInbox.locator("[data-home-briefing]");
+  await expect(briefing).toBeVisible();
+  await expect(briefing.locator("[data-briefing-title]")).toBeVisible();
+  expect(
+    await briefing.locator("[data-briefing-action]").count(),
+  ).toBeLessThanOrEqual(3);
+  if (phone) await expect(page.locator("[data-phone-tabs]")).toBeVisible();
+  const atZero = (await briefing.locator("[data-briefing-zero]").count()) > 0;
   await expect(
     page.getByRole("dialog", {
       name: t("Caixa de entrada"),
@@ -513,8 +494,7 @@ async function keyboardOverlays(
   // anywhere (Gimenes, 2026-12-11); on a desktop the list's header is on top.
   await expect(page.locator("[data-inbox-controls]")).toHaveCount(0);
   await expect(homeInbox.locator("[data-home-ask]")).toHaveCount(0);
-  if (!phone)
-    await expect(homeInbox.locator("[data-home-inbox-head]")).toBeVisible();
+  if (!phone) await expect(page.locator("[data-inbox-list]")).toBeVisible();
   await axe(page, "global Inbox open", evidence);
   await page.goBack();
   await page.waitForURL(roomUrl);

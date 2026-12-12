@@ -169,10 +169,14 @@ export async function auditDesignSystemInbox(
     ];
     await page.route(threadsUrl, inboxRoute);
     await page.route(meUrl, meRoute);
-    const list = page.locator("[data-home-inbox] [data-home-phone-inbox]");
-    const rows = list.locator("[data-thread-inbox-row]");
-    const inboxUrl = `${base}/?inbox`;
-    /** The global Inbox. This audit is at 390 px, where the rail is hidden: open it by its URL. */
+    // Pamela's Inbox v2: on a phone the Inbox tab is the briefing; the list is the Conversas tab (`/`), the same one
+    // list as the computer's ("Você" pinned on top, then the requests, then the rest).
+    const list = page.locator('[data-home-inbox-list="talk"]');
+    const rows = list.locator(
+      "[data-thread-inbox-row]:not([data-pinned]):not([data-conversation-row])",
+    );
+    const inboxUrl = `${base}/`;
+    /** The one list. This audit is at 390 px, where the rail is hidden: open it by its URL. */
     async function openInbox() {
       const before = result.inboxReads;
       await page.goto(inboxUrl);

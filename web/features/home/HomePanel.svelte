@@ -29,12 +29,7 @@
     type WaitKind,
   } from "./model";
   import RoomTile from "./RoomTile.svelte";
-  import {
-    countsOf,
-    inboxNeedsYou,
-    needsYouHere,
-    totalNeedsYou,
-  } from "../waits/model";
+  import { countsOf, needsYouHere, totalNeedsYou } from "../waits/model";
   import ChatList from "./ChatList.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
@@ -56,6 +51,9 @@
   import { createApplicationCopy } from "../application/copy";
   import ThreadInbox from "../application/ThreadInbox.svelte";
   import { mentionedRooms, threadInboxRows } from "../application/threadInbox";
+  import { deskRows } from "../application/inboxDesk";
+  import PhoneTabs from "./PhoneTabs.svelte";
+  import ErrorState from "../../lib/components/ErrorState.svelte";
   let {
     pwa,
     personal,
@@ -79,6 +77,7 @@
     oncompanyopen,
     oncompanyclose,
     inbox,
+    oninbox,
   }: HomeBridge = $props();
   const account = $derived(personal.state);
   const pwaView = $derived(pwa.state);
@@ -95,19 +94,20 @@
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
   ) => homeText(lang, key, vars);
-  // A phone's list of conversations, with one chip for the Inbox ("Pra você": the threads that are for you in all your
-  // rooms, the desktop Home's list, ThreadInbox) beside "Todas" (the list itself). The page holds the Inbox open for
-  // it (AppShell).
+  // A phone's Conversas tab (Pamela's v2): the Inbox's one list, the same rows as the computer's ("Você" on top, then
+  // what asks something of you, then the rest), with the Inbox tab (the briefing) beside it at the foot. A phone has
+  // no rail, so a second chip keeps your rooms one tap away ("Salas": today's list, rooms only). The page holds the
+  // Inbox open for its threads (AppShell).
   const appText = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
   const inboxView = untrack(() => inbox?.state);
   // The chip you picked stays while you go into a room and back (this tab only).
   const CHIP_KEY = "vb:home-chip";
-  let chip = $state<"all" | "foryou">(
+  let chip = $state<"talk" | "rooms">(
     untrack(() => {
       try {
-        return sessionStorage.getItem(CHIP_KEY) === "foryou" ? "foryou" : "all";
+        return sessionStorage.getItem(CHIP_KEY) === "rooms" ? "rooms" : "talk";
       } catch {
-        return "all";
+        return "talk";
       }
     }),
   );
@@ -116,17 +116,22 @@
       ? threadInboxRows($inboxView.threads, $account.me)
       : [],
   );
+  const talkRows = $derived(
+    $account.me
+      ? deskRows(
+          $inboxView ?? { threads: [], phase: "idle", next: null },
+          $account.me,
+          $account.seen,
+          new Set(),
+        )
+      : [],
+  );
+  const unreadTalk = $derived(
+    talkRows.some((row) => row.kind === "conversation" && row.strong),
+  );
   const chips = $derived([
-    { id: "all" as const, label: appText("Todas"), count: 0 },
-    ...(inbox
-      ? [
-          {
-            id: "foryou" as const,
-            label: appText("Pra você"),
-            count: inboxNeedsYou($account.me).count,
-          },
-        ]
-      : []),
+    { id: "talk" as const, label: appText("Conversas") },
+    { id: "rooms" as const, label: appText("Salas") },
   ]);
   // The rooms where a thread unread for you mentions you: their rows get the "@" badge in Todas.
   const mentionRooms = $derived(mentionedRooms(threadRows));
@@ -372,7 +377,7 @@
   <main
     data-view="home"
     data-home-layout="chats"
-    class="min-h-full bg-background px-2 pb-[calc(1rem+env(safe-area-inset-bottom))] font-sans text-base leading-6 text-foreground"
+    class="min-h-full bg-background px-2 pb-[calc(4.5rem+env(safe-area-inset-bottom))] font-sans text-base leading-6 text-foreground"
   >
     <header
       data-home-bar
@@ -463,11 +468,7 @@
                 /* No storage: the chip resets when you come back. */
               }
               scrollTo({ top: 0 });
-            }}
-            >{option.label}{#if option.count}<span
-                data-home-chip-count
-                class="tabular-nums">{option.count}</span
-              >{/if}</button
+            }}>{option.label}</button
           >{/each}
       </div>{/if}
     <!-- The phone's user center (Gimenes, step 4): the desktop sidebar's rows, in its order, under the search. Each row
@@ -496,7 +497,7 @@
           /></UserCenter
         >
       </div>{/if}
-    {#if chip === "all"}<ChatList
+    {#if chip === "rooms"}<ChatList
         me={$account.me}
         seen={$account.seen}
         now={$account.now}
@@ -505,31 +506,54 @@
         {onnavigate}
         onmenu={onroommenu}
         mentioned={mentionRooms}
+        rooms
       />{:else}<nav
-        data-home-inbox-list={chip}
-        aria-label={appText("Pra você")}
+        data-home-inbox-list="talk"
+        aria-label={appText("Conversas")}
         class="w-full px-2"
       >
-        <ThreadInbox
-          rows={threadRows}
-          me={$account.me.email}
-          loading={$inboxView?.phase !== "ready" &&
-            $inboxView?.phase !== "error"}
-          t={appText}
-          {ago}
-          name={(email) => email.split("@")[0] ?? email}
-          avatarVersion={(email) => personVersion($account.me ?? null, email)}
-          onopen={(row) =>
-            onnavigate({ roomId: row.item.book_id, thread: row.item.thread })}
-          more={!!$inboxView?.next}
-          onmore={() => {
-            const binding = $inboxView?.binding;
-            if (inbox && binding && inbox.owns(binding))
-              void inbox.loadMore(binding);
-          }}
-          empty={appText("Nada pra você agora.")}
-        />
+        {#if $inboxView?.error}<ErrorState
+            title={appText("Não foi possível carregar a caixa de entrada.")}
+            compact
+            onretry={() => {
+              const binding = $inboxView?.binding;
+              if (inbox && binding && inbox.owns(binding))
+                void inbox.refresh(binding);
+            }}
+            retryLabel={appText("Tentar de novo")}
+          />{:else}<ThreadInbox
+            rows={talkRows}
+            me={$account.me.email}
+            loading={!!inbox &&
+              $inboxView?.phase !== "ready" &&
+              $inboxView?.phase !== "error"}
+            t={appText}
+            {ago}
+            name={(email) => email.split("@")[0] ?? email}
+            avatarVersion={(email) => personVersion($account.me ?? null, email)}
+            onopen={(row) =>
+              onnavigate(
+                row.kind === "thread"
+                  ? { roomId: row.item.book_id, thread: row.item.thread }
+                  : { roomId: row.roomId },
+              )}
+            more={!!$inboxView?.next}
+            onmore={() => {
+              const binding = $inboxView?.binding;
+              if (inbox && binding && inbox.owns(binding))
+                void inbox.loadMore(binding);
+            }}
+            empty={appText("Nada pra você agora.")}
+          />{/if}
       </nav>{/if}
+    {#if oninbox}<PhoneTabs
+        current="chats"
+        count={waiting}
+        dot={unreadTalk}
+        t={appText}
+        {oninbox}
+        onchats={() => {}}
+      />{/if}
   </main>
 {:else}
   <!-- The desk home: the agent's cube, one sentence on what waits on you, the

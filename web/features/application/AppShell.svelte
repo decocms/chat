@@ -14,6 +14,8 @@
   } from "./shellTypes";
   import { createApplicationShellEffects } from "./shellBrowser";
   import { createApplicationInbox } from "./inbox";
+  import { createInboxDesk } from "./inboxDesk";
+  import InboxList from "./InboxList.svelte";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
   import { isConversationRoom } from "../home/model";
@@ -81,7 +83,9 @@
     services.actions.navigate(`/b/${live.room}`);
   }
   const inbox = untrack(() => createApplicationInbox(services)),
-    inboxView = inbox.state;
+    inboxView = inbox.state,
+    // The Inbox's list in the sidebar and the briefing beside it (Pamela's v2) share a lit row and the rows done here.
+    inboxDesk = createInboxDesk();
   let active = true,
     theme = $state<ApplicationTheme>(untrack(() => effects.theme()));
   const current = () => active && services.active();
@@ -277,6 +281,9 @@
       if (current()) services.navigation.openMenu(id, trigger, point);
     },
     inbox,
+    oninbox: () => {
+      if (current()) services.navigation.callbacks.inbox?.();
+    },
     onsearch: () => {
       if (current()) services.navigation.openSearch();
     },
@@ -349,7 +356,10 @@
         [
           "grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] md:h-dvh md:grid-rows-[minmax(0,1fr)] md:overflow-hidden md:bg-sidebar",
           paged
-            ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
+            ? homeInbox && !phone.current
+              ? // The Inbox's one list is wider than the DM list: a row has its verb and its room (Pamela's v2).
+                "md:grid-cols-[68px_320px_minmax(0,1fr)]"
+              : "md:grid-cols-[68px_273px_minmax(0,1fr)]"
             : "md:grid-cols-[68px_minmax(0,1fr)]",
         ],
     "group/shell bg-background text-sm leading-6 text-foreground",
@@ -386,17 +396,21 @@
         data-home-dms
         class="{settings || dmRoute
           ? 'hidden md:flex'
-          : ''} max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overflow-y-auto md:overscroll-contain md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2 md:[scrollbar-gutter:stable]"
+          : ''} max-md:group-has-[[data-home-layout=chats]]/shell:hidden max-md:group-has-[[data-home-layout=briefing]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overflow-y-auto md:overscroll-contain md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2 md:[scrollbar-gutter:stable]"
       >
         {#if settings}<SettingsNav
             lang={services.language}
             onhome={() => {
               if (current()) services.actions.home();
             }}
+          />{:else if homeInbox && !phone.current}<!-- The Inbox's one list (Pamela's v2): threads and conversations
+            together, in the DM list's place; the briefing or what it opened is beside it (HomeDesk). --><InboxList
+            owner={inbox}
+            desk={inboxDesk}
+            {services}
           />{:else}<DmNav
             controller={services.navigation}
             lang={services.language}
-            inbox={homeInbox && !phone.current}
           />{/if}
         {#snippet liveCallPanel()}{#if $liveCall}<CallPanel
               call={$liveCall.session}
@@ -469,6 +483,7 @@
     >
       {#if homeInbox}{#if HomeInbox}<HomeInbox
             owner={inbox}
+            desk={inboxDesk}
             {services}
             room={listRoomView}
           />{:else}<DeferredRouteStatus
