@@ -811,11 +811,48 @@ test.each(["web", "pwa"] as const)(
       { metric: "unclean:home", dev: "unknown", n: 1 },
       { metric: "unclean:room", dev: `desktop/chrome/${origin.app}/l`, n: 1 },
     ]);
-    const line = await rumLine(env, now);
+    const line = await rumLine(env, now + 3_600_000);
     expect(line).toContain("saídas sujas (crash, OOM, kill): **2000.0/1k**");
     expect(line).not.toContain("`unknown`");
   },
 );
+
+test("the RUM report counts 24 complete UTC hours of receipt", async () => {
+  const { db, env } = d1();
+  const hour = 3_600_000;
+  const end = Date.UTC(2026, 11, 12, 12);
+  const from = end - 24 * hour;
+  const dev = { os: "ios", br: "safari", app: "pwa", vw: "s" } as const;
+  const excluded = { os: "android", br: "chrome", app: "web", vw: "s" } as const;
+  const error = {
+    kind: "error",
+    msg: "sample error",
+    src: "app.js",
+    line: 1,
+  } as const;
+  await recordRum(env, { dev: excluded, start: true }, from - 1);
+  await recordRum(env, { dev, start: true, sampled: true }, from);
+  await recordRum(
+    env,
+    { dev, start: true, errors: [{ ...error, n: 2 }] },
+    end - 1,
+  );
+  await recordRum(
+    env,
+    { dev: excluded, start: true, errors: [{ ...error, n: 3 }] },
+    end,
+  );
+
+  const line = await rumLine(env, end + hour / 2);
+  expect(line).toContain("24 horas UTC completas de recepção");
+  expect(line).toContain("**2** sessões (1 com Web Vitals)");
+  expect(line).toContain("Erros JS: **1000.0/1k sessões** (2)");
+  expect(line).toContain("`ios/safari/pwa/s` 2 sessões");
+  expect(line).not.toContain("`android/chrome/web/s`");
+  expect(line).toContain("Erros vistos nas últimas 24h (total desde a 1ª vez)");
+  expect(line).toContain("`sample error` app.js:1 ×5");
+  db.close();
+});
 
 test("the server rolls reports up by hour, metric and device class, and caps new error fingerprints", async () => {
   const { db, env } = d1();
