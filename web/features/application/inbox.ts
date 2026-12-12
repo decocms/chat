@@ -61,6 +61,10 @@ export function createApplicationInbox(
   >,
   clock?: AuthClock,
 ) {
+  // Threads marked done from the open thread (`markDone`): out of the list at once, before the server's next read
+  // has them done too (for_you done = 1), so a read that lands before the room wrote it does not bring them back.
+  // The sidebar's list (InboxNav) and the page beside it (HomeDesk) read the same set. A new binding clears it.
+  const done = writable<ReadonlySet<string>>(new Set());
   const state = writable<InboxSnapshot>({
     binding: null,
     threads: [],
@@ -225,8 +229,16 @@ export function createApplicationInbox(
         state.update((value) => ({ ...value, more: false }));
     }
   }
+  /** The Home's open thread changed something in a room: /api/me and the list read again. */
+  function changed(binding: InboxBinding) {
+    if (!owns(binding)) return;
+    services.personal.invalidate();
+    void services.personal.refresh();
+    void refresh(binding);
+  }
   return {
     state,
+    done,
     owns,
     refresh,
     loadMore,
@@ -259,6 +271,7 @@ export function createApplicationInbox(
         ...context,
         generation: ++generation,
       };
+      done.set(new Set());
       state.update((value) => ({
         ...value,
         binding,
@@ -282,13 +295,14 @@ export function createApplicationInbox(
       )
         trigger.focus();
     },
-    /** The Home's open thread changed something in a room: /api/me and the list read again. */
-    changed(binding: InboxBinding) {
+    /** The open thread was marked done (`${book_id}/${thread}`): its row leaves the list now, then the list reads
+     *  again. */
+    markDone(binding: InboxBinding, key: string) {
       if (!owns(binding)) return;
-      services.personal.invalidate();
-      void services.personal.refresh();
-      void refresh(binding);
+      done.set(new Set([...get(done), key]));
+      changed(binding);
     },
+    changed,
     dispose() {
       if (!active) return;
       active = false;

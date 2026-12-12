@@ -14,10 +14,10 @@
   } from "./shellTypes";
   import { createApplicationShellEffects } from "./shellBrowser";
   import { createApplicationInbox } from "./inbox";
-  import { createInboxDesk } from "./inboxDesk";
-  import InboxList from "./InboxList.svelte";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
+  import HomeSidebar from "./HomeSidebar.svelte";
+  import InboxNav from "./InboxNav.svelte";
   import { isConversationRoom } from "../home/model";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
   import SettingsNav from "../app-navigation/SettingsNav.svelte";
@@ -83,9 +83,7 @@
     services.actions.navigate(`/b/${live.room}`);
   }
   const inbox = untrack(() => createApplicationInbox(services)),
-    inboxView = inbox.state,
-    // The Inbox's list in the sidebar and the briefing beside it (Pamela's v2) share a lit row and the rows done here.
-    inboxDesk = createInboxDesk();
+    inboxView = inbox.state;
   let active = true,
     theme = $state<ApplicationTheme>(untrack(() => effects.theme()));
   const current = () => active && services.active();
@@ -196,6 +194,14 @@
       isConversationRoom($personal.me, $application.route.target.roomId),
   );
   const framed = $derived(paged || dmRoute);
+  // A computer's home sidebar shows the DM list or the Inbox's list (HomeSidebar, Gimenes's Inbox v3): the Inbox at
+  // `/?inbox` and while a thread it opened is beside it (`?inbox=1`), so a reload keeps it; the DMs everywhere else.
+  const sidebarMode = $derived<"dms" | "inbox">(
+    listRoute ||
+      ($application.route.kind === "home" && !!$application.route.inbox)
+      ? "inbox"
+      : "dms",
+  );
   // Phones: Settings has only a back in its bar (Gimenes #4068). It returns to the page you came
   // from in this app; a Settings page that was the first page loaded goes to Home instead.
   let landing: string | undefined,
@@ -281,9 +287,6 @@
       if (current()) services.navigation.openMenu(id, trigger, point);
     },
     inbox,
-    oninbox: () => {
-      if (current()) services.navigation.callbacks.inbox?.();
-    },
     onsearch: () => {
       if (current()) services.navigation.openSearch();
     },
@@ -356,10 +359,7 @@
         [
           "grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] md:h-dvh md:grid-rows-[minmax(0,1fr)] md:overflow-hidden md:bg-sidebar",
           paged
-            ? homeInbox && !phone.current
-              ? // The Inbox's one list is wider than the DM list: a row has its verb and its room (Pamela's v2).
-                "md:grid-cols-[68px_320px_minmax(0,1fr)]"
-              : "md:grid-cols-[68px_273px_minmax(0,1fr)]"
+            ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
             : "md:grid-cols-[68px_minmax(0,1fr)]",
         ],
     "group/shell bg-background text-sm leading-6 text-foreground",
@@ -394,21 +394,33 @@
         (data-home-layout="chats") already holds the DMs, so the list is not drawn under it. -->
       <aside
         data-home-dms
-        class="{settings || dmRoute
-          ? 'hidden md:flex'
-          : ''} max-md:group-has-[[data-home-layout=chats]]/shell:hidden max-md:group-has-[[data-home-layout=briefing]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overflow-y-auto md:overscroll-contain md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2 md:[scrollbar-gutter:stable]"
+        class={[
+          settings || dmRoute ? "hidden md:flex" : "",
+          "max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overscroll-contain md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2",
+          // The settings' sections scroll with the aside; the home's lists scroll themselves (HomeSidebar), one scroll
+          // each, with the user center pinned under them.
+          settings
+            ? "md:overflow-y-auto md:[scrollbar-gutter:stable]"
+            : "md:overflow-hidden",
+        ]}
       >
         {#if settings}<SettingsNav
             lang={services.language}
             onhome={() => {
               if (current()) services.actions.home();
             }}
-          />{:else if homeInbox && !phone.current}<!-- The Inbox's one list (Pamela's v2): threads and conversations
-            together, in the DM list's place; the briefing or what it opened is beside it (HomeDesk). --><InboxList
-            owner={inbox}
-            desk={inboxDesk}
-            {services}
-          />{:else}<DmNav
+          />{:else if !phone.current}<HomeSidebar mode={sidebarMode}
+            >{#snippet dms()}<DmNav
+                controller={services.navigation}
+                lang={services.language}
+              />{/snippet}{#snippet threads()}<InboxNav
+                owner={inbox}
+                {services}
+                onback={() => {
+                  if (current()) services.actions.home();
+                }}
+              />{/snippet}</HomeSidebar
+          >{:else}<DmNav
             controller={services.navigation}
             lang={services.language}
           />{/if}
@@ -483,8 +495,8 @@
     >
       {#if homeInbox}{#if HomeInbox}<HomeInbox
             owner={inbox}
-            desk={inboxDesk}
             {services}
+            inbox={sidebarMode === "inbox"}
             room={listRoomView}
           />{:else}<DeferredRouteStatus
             phase={$homeInboxModuleView.phase}

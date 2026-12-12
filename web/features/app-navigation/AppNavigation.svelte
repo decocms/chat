@@ -357,14 +357,15 @@
   )}
 >
   <!-- Desktop: the logo sits in a band as tall as a room's header, so the divider below it meets the header's line. -->
-  <!-- The cube opens the Caixa de entrada (the desktop's Home) and carries what waits on you (Gimenes #3967); it turns while an agent works. -->
+  <!-- The cube opens the desktop's Home, the DM list (Início; Gimenes's Inbox v3), and carries what waits on you in the
+       Inbox (Gimenes #3967); it turns while an agent works. -->
   <span class="max-md:hidden md:flex md:h-[51px] md:shrink-0 md:items-center"
     ><span class="relative flex" data-tour="inbox"
       ><RailButton
         bind:ref={homeButton}
         label={working
-          ? `${text("inbox")} · ${text("agentsWorking")}`
-          : text("inbox")}
+          ? `${text("startTitle")} · ${text("agentsWorking")}`
+          : text("startTitle")}
         current={atHome}
         onclick={(event) => {
           if (event.currentTarget.isConnected) controller.callbacks.home();

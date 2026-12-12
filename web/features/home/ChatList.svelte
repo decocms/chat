@@ -54,7 +54,6 @@
     onnavigate,
     onmenu,
     mentioned,
-    rooms = false,
   }: {
     me: MeResult;
     seen: Record<string, number>;
@@ -66,16 +65,11 @@
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
     /** Rooms with an @ of you not yet seen (the Inbox's mentions); asks waiting on you count without it. */
     mentioned?: ReadonlySet<string>;
-    /** Rooms only (the phone's "Salas" chip, Pamela's v2): no DM, no group and no waits on top; those are in the one
-     *  list of the Conversas chip. */
-    rooms?: boolean;
   } = $props();
   const mentionsYou = (roomId: string) =>
     !!mentioned?.has(roomId) ||
     (byRoom.get(roomId) ?? []).some((wait) => asksYou(wait));
-  const rows = $derived(
-    chatList(me).filter(({ room }) => !rooms || (!room.dm && room.group !== 1)),
-  );
+  const rows = $derived(chatList(me));
   // A group conversation's row shows two of its people's faces (GroupAvatar), not the room's.
   const groups = $derived(
     new Map(groupEntries(me).map((entry) => [entry.room.id, entry])),
@@ -83,9 +77,7 @@
   const byRoom = $derived(waitsByRoom(me.waits));
   const waits = $derived(byImportance(me.waits));
   let expanded = $state(false);
-  const pinned = $derived(
-    rooms ? [] : expanded ? waits : waits.slice(0, PINNED),
-  );
+  const pinned = $derived(expanded ? waits : waits.slice(0, PINNED));
   const who = (wait: Wait) =>
     claudeWait(wait)
       ? homeText(lang, "yourClaude")

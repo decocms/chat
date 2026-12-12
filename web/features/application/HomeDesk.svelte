@@ -1,65 +1,55 @@
 <script lang="ts">
   import { onMount, untrack, type Snippet } from "svelte";
   import { get } from "svelte/store";
-  import HomeBriefing from "./HomeBriefing.svelte";
   import { paneFocus } from "../room-layout/focus";
   import type { BrowserApplicationServices } from "./browser";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   import type { ApplicationRoomList } from "./shellTypes";
-  import { deskSides, type InboxDesk } from "./inboxDesk";
-  import type { InboxListRow } from "./threadInbox";
+  import HomeNotice from "./HomeNotice.svelte";
+  import { threadInboxRows, type ThreadInboxRow } from "./threadInbox";
   /**
-   * The desktop Home (Pamela's Inbox v2): the Inbox's one list stands in the app's sidebar (InboxList); this is what is
-   * beside it. Nothing open: the briefing (HomeBriefing), a short title, two sentences and up to three buttons that
-   * light their row in the list. A row or a button opens the thread or the conversation here: the room itself
-   * (RoomScene, as a DM beside the DM list), opened as a look that reads it (`/b/:id?t=…&inbox=1`, services: peek +
-   * reads), so its red number goes here and in the room. The open item is the route: Back steps through what you
-   * opened; Esc or the rail's cube go back to the briefing. Nothing opens by itself (that would read a thread you did
-   * not pick). Keys: j/k move in the list, Enter / o open, Esc close.
+   * The desktop Home's page (Gimenes, Inbox v3), right of the app's sidebar (HomeSidebar: the DM list, or the
+   * Inbox's list). Nothing open: Pamela's notice (HomeNotice). A thread the Inbox's list opened: the room itself
+   * (RoomScene, as a DM beside the DM list), opened as a look that reads that thread (`/b/:id?t=…&inbox=1`,
+   * services: peek + reads), so its red number goes here and in the room. The open thread is the route: Back steps
+   * through what you opened. Nothing opens by itself (that would read a thread you did not pick).
+   * Keys: j/k move in the sidebar's list, Enter / o open, Esc closes the thread, then leaves the Inbox for the DMs.
    */
   let {
     owner,
     binding,
     services,
-    desk,
+    inbox: inboxMode,
     room,
   }: {
     owner: ApplicationInbox;
     binding: InboxBinding;
     services: BrowserApplicationServices;
-    desk: InboxDesk;
+    /** The sidebar shows the Inbox's list (`/?inbox`, or a thread it opened). */
+    inbox: boolean;
     /** The room the list opened (AppShell's room view), with the list's header and Done. */
     room?: Snippet<[ApplicationRoomList]>;
   } = $props();
   const opening = untrack(() => binding),
     inbox = untrack(() => owner.state),
+    done = untrack(() => owner.done),
     personal = untrack(() => services.personal.state),
     application = untrack(() => services.state),
-    done = untrack(() => desk.done),
     t = untrack(() => services.t);
-  // The sidebar's rows in its order, its threads then its conversations (inboxDesk.ts deskSides); rows marked done
-  // here leave it at once (the server's next read has them done too, for_you done = 1).
-  const sides = $derived(
-    deskSides($inbox, $personal.me, $personal.seen, $done),
+  // The Inbox's rows, in the sidebar's order: Done opens the next one.
+  const rows = $derived(
+    threadInboxRows($inbox.threads, $personal.me).filter(
+      (row) => !$done.has(row.key),
+    ),
   );
-  const rows = $derived([...sides.threads, ...sides.talks]);
-  // Before the first page the briefing waits ("Você" is always a row, so the rows are never empty): it must not say
-  // "Zerado" for a moment.
   const loading = $derived(
-    !$inbox.threads.length &&
-      ($inbox.phase === "loading" || $inbox.phase === "idle"),
+    !rows.length && ($inbox.phase === "loading" || $inbox.phase === "idle"),
   );
-
-  // The briefing's clock: its date line and its phrase follow the hour.
+  // The notice's clock: its date line follows the day.
   let now = $state(Date.now());
   onMount(() => {
-    // A new binding reads the list again: what was marked done before is in that read.
-    desk.done.set(new Set());
     const timer = setInterval(() => (now = Date.now()), 60_000);
-    return () => {
-      clearInterval(timer);
-      desk.lit.set(null);
-    };
+    return () => clearInterval(timer);
   });
   const current = () => owner.owns(opening);
 
@@ -74,37 +64,27 @@
         }
       : null;
   });
-  let cursor = $state<string | null>(null);
-  $effect(() => {
-    if (open) cursor = open.key;
-  });
-  function show(row: InboxListRow, replace = false) {
+  function show(row: ThreadInboxRow, replace = false) {
     if (!current()) return;
-    cursor = row.key;
-    desk.lit.set(null);
     services.actions.navigate(
-      row.kind === "thread"
-        ? { roomId: row.item.book_id, thread: row.item.thread, inbox: true }
-        : { roomId: row.roomId, thread: "main", inbox: true },
+      { roomId: row.item.book_id, thread: row.item.thread, inbox: true },
       replace,
     );
   }
+  /** Closing the thread keeps the Inbox's list in the sidebar. */
   function close() {
-    if (current() && open) services.actions.navigate("/");
+    if (current() && open) services.actions.navigate("/?inbox");
   }
   /** Marked done here: its row leaves the list (ThreadInbox animates it out) and the next thread opens in its place,
    *  or the one above when it was the last (Gimenes: "avança para a próxima thread"; opening it reads it). None left:
-   *  the empty state. The done thread is not a step of Back. */
+   *  the notice. The done thread is not a step of Back. */
   function advance(key: string) {
     if (!current()) return;
-    // Not into "Você", pinned on top: it is not a thread of the list's flow.
-    const flow = rows.filter((row) => row.section !== "pinned");
-    const at = flow.findIndex((row) => row.key === key);
-    const next = at < 0 ? undefined : (flow[at + 1] ?? flow[at - 1]);
-    done.set(new Set([...get(done), key]));
+    const at = rows.findIndex((row) => row.key === key);
+    const next = at < 0 ? undefined : (rows[at + 1] ?? rows[at - 1]);
     if (next) show(next, true);
-    else services.actions.navigate("/", true);
-    owner.changed(opening);
+    else services.actions.navigate("/?inbox", true);
+    owner.markDone(opening, key);
   }
   const list = $derived.by((): ApplicationRoomList | null => {
     const value = open;
@@ -130,6 +110,12 @@
         !!target.closest('[role="dialog"], [role="menu"]'))
     );
   }
+  /** The rows of the sidebar's list in view (HomeSidebar's active pane): the DMs' links or the Inbox's rows. */
+  const visibleRows = () => [
+    ...document.querySelectorAll<HTMLElement>(
+      "[data-home-pane][data-active] :is([data-dm] > a, [data-thread-inbox-row])",
+    ),
+  ];
   function keys(event: KeyboardEvent) {
     if (
       !current() ||
@@ -140,42 +126,46 @@
       editable(event.target)
     )
       return;
-    // Esc: out of the full-screen thing first, then the open thread closes.
-    if (event.key === "Escape" && get(paneFocus)) {
-      event.preventDefault();
-      paneFocus.set(false);
+    // Esc: out of the full-screen thing first, then the open thread closes, then the Inbox gives way to the DMs.
+    if (event.key === "Escape") {
+      if (get(paneFocus)) {
+        event.preventDefault();
+        paneFocus.set(false);
+      } else if (open) {
+        event.preventDefault();
+        close();
+      } else if (inboxMode) {
+        event.preventDefault();
+        services.actions.home();
+      }
       return;
     }
-    if (event.key === "Escape" && open) {
+    if (!["j", "k", "ArrowDown", "ArrowUp", "o"].includes(event.key)) return;
+    const items = visibleRows();
+    if (!items.length) return;
+    const focused = items.findIndex((row) => row === document.activeElement);
+    const at =
+      focused >= 0
+        ? focused
+        : items.findIndex((row) => row.getAttribute("aria-current") === "page");
+    if (event.key === "o") {
+      if (focused < 0) return;
       event.preventDefault();
-      close();
+      items[focused]!.click();
       return;
     }
-    const index = rows.findIndex((row) => row.key === cursor);
-    const move = (to: number) => {
-      const next = rows[Math.max(0, Math.min(rows.length - 1, to))];
-      if (!next) return;
-      event.preventDefault();
-      cursor = next.key;
-      document
-        .querySelector<HTMLElement>(
-          `[data-thread-inbox-row="${CSS.escape(next.key)}"]`,
+    const down = event.key === "j" || event.key === "ArrowDown";
+    const next =
+      items[
+        Math.max(
+          0,
+          Math.min(items.length - 1, at < 0 ? 0 : at + (down ? 1 : -1)),
         )
-        ?.focus();
-    };
-    if (event.key === "j" || event.key === "ArrowDown") move(index + 1);
-    else if (event.key === "k" || event.key === "ArrowUp") move(index - 1);
-    else if ((event.key === "Enter" || event.key === "o") && rows[index]) {
-      // A focused row takes its own Enter (a click).
-      if (
-        event.key === "Enter" &&
-        event.target instanceof Element &&
-        event.target.closest("button, a")
-      )
-        return;
-      event.preventDefault();
-      show(rows[index]!);
-    }
+      ];
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+    next.scrollIntoView({ block: "nearest" });
   }
 </script>
 
@@ -197,13 +187,13 @@
       >
         {@render room(list)}
       </div>
-    {:else if !loading}<HomeBriefing
+    {:else}<HomeNotice
         {rows}
+        {loading}
         {t}
         locale={services.locale}
         {now}
         onopen={(row) => show(row)}
-        onlight={(key) => desk.lit.set(key)}
       />{/if}
   </div>
 </section>

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--inbox-v2] [--inbox-split] [--mention-search] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--mention-search] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3392,7 +3392,8 @@ try {
   }
   if (flag("inbox-room")) {
     // The Inbox opens the room itself beside its list (`?inbox=1`, RoomScene): a room with three open threads of
-    // yours, the list at 1440 px light and dark, a thread open beside it, a send (dimmed while it goes, as in the
+    // yours; at 1440 px light and dark the DM list with Pamela's notice (`/`), the Inbox's list in the sidebar
+    // (`/?inbox`), a thread open beside it, a send (dimmed while it goes, as in the
     // room) and ⌘⇧E (Done: its row goes and the next thread opens); the phone at 390 px opens the room alone.
     const seed = await browser.newPage({
       viewport: { width: 1440, height: 900 },
@@ -3422,6 +3423,33 @@ try {
         },
       ]),
     );
+    // A test colleague answers in two of the threads: they are unread for you (a red number, and the notice names
+    // them).
+    const domain =
+      (
+        (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+      ).email.split("@")[1] ?? "";
+    const colleague = `bia@${domain}`;
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO members (book_id, email) VALUES ('${product}', '${colleague}')`}`.quiet();
+    const bia = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    await bia.goto(`${base}/api/dev/as?email=${encodeURIComponent(colleague)}`);
+    await bia.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
+    await commands(
+      bia,
+      product,
+      [threads[2]!, threads[0]!].map((thread, index) => ({
+        t: "msg",
+        thread: thread.id,
+        text: index
+          ? "O Pix já passou na homologação."
+          : "Podemos lançar na segunda?",
+        client_id: crypto.randomUUID(),
+      })),
+    );
+    await bia.close();
     await seed.close();
     const row = (page: Page, thread: string) =>
       page.locator(`[data-thread-inbox-row="${product}/${thread}"]`);
@@ -3432,8 +3460,25 @@ try {
         locale: "pt-BR",
       });
       const page = await context.newPage();
+      // Inbox v3: `/` is the DM list with Pamela's notice beside it; the Inbox row slides the sidebar to the
+      // Inbox's list (`/?inbox`).
       await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      await page.locator("[data-home-notice] [data-notice-title]").waitFor();
+      await page.mouse.move(900, 860);
+      await page.waitForTimeout(600);
+      await page.screenshot({
+        path: join(out, `inbox-v3-dms-1440-${scheme}.png`),
+      });
+      shots.push(`inbox-v3-dms-1440-${scheme}.png`);
+      await page.locator("[data-home-inbox-desk] a").click();
+      await page.waitForURL(/\?inbox/);
       await row(page, threads[0]!.id).waitFor();
+      await page.mouse.move(900, 860);
+      await page.waitForTimeout(600);
+      await page.screenshot({
+        path: join(out, `inbox-v3-inbox-1440-${scheme}.png`),
+      });
+      shots.push(`inbox-v3-inbox-1440-${scheme}.png`);
       await row(page, threads[scheme === "light" ? 1 : 0]!.id).click();
       await page
         .locator("[data-home-workspace] [data-composer] textarea")
@@ -3454,7 +3499,12 @@ try {
         shots.push("inbox-room-sent-1440.png");
         await page.locator("[data-epic-status]").first().click();
         await page.locator('[data-epic-status-choice="done"]').first().click();
-        await page.waitForURL(new RegExp(`t=${threads[2]!.id}`));
+        // Done: the next row of the list opens in its place.
+        await page.waitForURL(
+          (url) =>
+            url.searchParams.has("t") &&
+            url.searchParams.get("t") !== threads[1]!.id,
+        );
         await page.waitForTimeout(600);
         await page.screenshot({ path: join(out, "inbox-room-done-1440.png") });
         shots.push("inbox-room-done-1440.png");
@@ -3476,292 +3526,6 @@ try {
     await phone.screenshot({ path: join(out, "inbox-room-390.png") });
     shots.push("inbox-room-390.png");
     await context.close();
-  }
-  if (flag("inbox-v2")) {
-    // Pamela's Inbox v2: the one list ("Você" on top, the requests with their verb, then the rest) and the briefing
-    // beside it. A room "Produto" with five threads and two colleagues (test people), two DMs, and four requests
-    // faked in /api/me (a task in review, a thread ready to close, a message for you): the briefing at 1440 px light
-    // and dark, a button's hover lighting its row, the thread it opens, the zero state ("Tudo em dia") with no
-    // request, and the phone's Inbox and Conversas tabs at 390 px. The clock is fixed (a Friday, 9:12 in São Paulo).
-    const json = (email?: string) => ({
-      "content-type": "application/json",
-      origin: base,
-      ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
-    });
-    const post = async (path: string, body: unknown, email?: string) => {
-      const response = await fetch(`${base}${path}`, {
-        method: "POST",
-        headers: json(email),
-        body: JSON.stringify(body),
-      });
-      if (!response.ok) throw new Error(`inbox-v2 ${path}: ${response.status}`);
-      return (await response.json()) as { id?: string };
-    };
-    const bruno = "bruno@example.test",
-      carla = "carla@example.test";
-    const { id: product } = await post("/api/books", { title: "Produto" });
-    for (const [email, name] of [
-      [bruno, "Bruno Lima"],
-      [carla, "Carla Souza"],
-    ] as const) {
-      await post(`/api/books/${product!}/members`, { email });
-      await post("/api/me", { name }, email);
-      await post(`/api/books/${product!}/invite`, { yes: true }, email);
-    }
-    const seed = await browser.newPage();
-    await seed.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
-    const threads = [
-      "Fotos do catálogo a 45%",
-      "Pagamentos com Pix",
-      "Deploy da API nova",
-      "Lançamento de janeiro",
-      "Revisão do onboarding",
-    ].map((title) => ({ id: crypto.randomUUID().slice(0, 8), title }));
-    await commands(
-      seed,
-      product!,
-      threads.flatMap((thread) => [
-        { t: "epic", title: thread.title, id: thread.id },
-        {
-          t: "msg",
-          thread: thread.id,
-          text: `Abri esta thread: ${thread.title}.`,
-          client_id: crypto.randomUUID(),
-        },
-      ]),
-    );
-    await seed.close();
-    await post(
-      `/api/books/${product!}/post`,
-      { text: "Subi os prints, pode olhar?", thread: threads[1]!.id },
-      bruno,
-    );
-    await post(
-      `/api/books/${product!}/post`,
-      { text: "Pode ser o ícone no lugar do link?", thread: threads[3]!.id },
-      carla,
-    );
-    const dm = await post("/api/friends", { email: bruno });
-    await post(
-      `/api/books/${dm.id!}/post`,
-      { text: "viu o vídeo do painel?", thread: "main" },
-      bruno,
-    );
-    const NOW = new Date("2026-12-11T09:12:00-03:00").getTime(),
-      HOUR = 3_600_000;
-    const wait = (
-      ref: string,
-      thread: string,
-      author: string,
-      author_name: string | null,
-      text: string,
-      ago: number,
-    ) => ({
-      book_id: product!,
-      room: "Produto",
-      ref,
-      thread,
-      topic: null,
-      author,
-      author_name,
-      text,
-      ts: NOW - ago,
-    });
-    const requests = [
-      wait("t1", threads[1]!.id, "", null, "Prints do painel", 11 * HOUR),
-      wait(
-        `e${threads[0]!.id}`,
-        threads[0]!.id,
-        "",
-        null,
-        "review|4/4",
-        20 * HOUR,
-      ),
-      wait(
-        "m77",
-        threads[3]!.id,
-        carla,
-        "Carla Souza",
-        "Pode ser o ícone?",
-        2 * HOUR,
-      ),
-      wait("t2", threads[2]!.id, "", null, "Deploy da API", 5 * HOUR),
-    ];
-    const open = async (
-      phone: boolean,
-      scheme: "light" | "dark",
-      zero: boolean,
-    ) => {
-      const context = await browser.newContext({
-        viewport: phone
-          ? { width: 390, height: 844 }
-          : { width: 1440, height: 900 },
-        isMobile: phone,
-        hasTouch: phone,
-        colorScheme: scheme,
-        locale: "pt-BR",
-        timezoneId: "America/Sao_Paulo",
-      });
-      const page = await context.newPage();
-      await page.clock.setFixedTime(
-        zero ? NOW + (phone ? 12 : 7.5) * HOUR : NOW + (phone ? 5.3 * HOUR : 0),
-      );
-      await page.route(/\/api\/me(\?|$)/, async (route) => {
-        const response = await route.fetch();
-        const me = (await response.json()) as Record<string, unknown>;
-        await route.fulfill({
-          response,
-          json: {
-            ...me,
-            waits: zero ? [] : requests,
-            counts: zero ? {} : { [product!]: { [threads[1]!.id]: 1 } },
-          },
-        });
-      });
-      return { context, page };
-    };
-    const save = async (page: Page, file: string) => {
-      await page.waitForTimeout(700);
-      await page.screenshot({ path: join(out, file) });
-      shots.push(file);
-    };
-    for (const scheme of ["light", "dark"] as const) {
-      for (const zero of [false, true]) {
-        const tag = `${zero ? "zero-" : ""}${scheme}`;
-        const desk = await open(false, scheme, zero);
-        await desk.page.goto(`${base}/`, { waitUntil: "networkidle" });
-        await desk.page.locator("[data-home-briefing]").waitFor();
-        assert.equal(
-          await desk.page.locator("[data-briefing-action]").count(),
-          zero ? 0 : 3,
-          "at most three buttons",
-        );
-        const title = (
-          await desk.page.locator("[data-briefing-title]").innerText()
-        ).trim();
-        assert.ok([...title].length <= 32, `title at most 32: ${title}`);
-        await save(desk.page, `inbox-v2-1440-${tag}.png`);
-        if (!zero) {
-          const first = desk.page.locator("[data-briefing-action]").first();
-          const key = await first.getAttribute("data-briefing-action");
-          await first.hover();
-          await desk.page
-            .locator(`[data-thread-inbox-row="${key}"][class*="bg-highlight"]`)
-            .waitFor();
-          await save(desk.page, `inbox-v2-hover-1440-${scheme}.png`);
-          await first.click();
-          await desk.page
-            .locator("[data-home-workspace] [data-composer]")
-            .first()
-            .waitFor();
-          await save(desk.page, `inbox-v2-open-1440-${scheme}.png`);
-        }
-        await desk.context.close();
-        const phone = await open(true, scheme, zero);
-        await phone.page.goto(`${base}/?inbox`, { waitUntil: "networkidle" });
-        await phone.page.locator("[data-home-briefing]").waitFor();
-        await save(phone.page, `inbox-v2-phone-inbox-390-${tag}.png`);
-        if (!zero) {
-          await phone.page.locator('[data-phone-tab="chats"]').tap();
-          await phone.page
-            .locator('[data-home-inbox-list="talk"] [data-pinned]')
-            .waitFor();
-          await save(phone.page, `inbox-v2-phone-chats-390-${scheme}.png`);
-        }
-        await phone.context.close();
-      }
-    }
-  }
-  if (flag("inbox-split")) {
-    // The computer's sidebar split in two (Gimenes): the threads for you on top, the DMs and group conversations
-    // under them, each half with its own scroll, and the user center pinned at the foot (it never scrolls). A room
-    // "Produto" with 24 threads of yours and 18 people who each wrote you a DM, at 1440 px light and dark: the
-    // sidebar as it opens, then both halves scrolled to their end (the user center stays where it was).
-    const json = (email?: string) => ({
-      "content-type": "application/json",
-      origin: base,
-      ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
-    });
-    const post = async (path: string, body: unknown, email?: string) => {
-      const response = await fetch(`${base}${path}`, {
-        method: "POST",
-        headers: json(email),
-        body: JSON.stringify(body),
-      });
-      if (!response.ok)
-        throw new Error(`inbox-split ${path}: ${response.status}`);
-      return (await response.json()) as { id?: string };
-    };
-    const { id: product } = await post("/api/books", { title: "Produto" });
-    const people = Array.from({ length: 18 }, (_, i) => ({
-      email: `pessoa${i + 1}@example.test`,
-      name: `Pessoa ${i + 1}`,
-    }));
-    for (const person of people) {
-      await post(`/api/books/${product!}/members`, { email: person.email });
-      await post("/api/me", { name: person.name }, person.email);
-      await post(`/api/books/${product!}/invite`, { yes: true }, person.email);
-      const dm = await post("/api/friends", { email: person.email });
-      await post(
-        `/api/books/${dm.id!}/post`,
-        { text: `Oi, aqui é ${person.name}.`, thread: "main" },
-        person.email,
-      );
-    }
-    const seed = await browser.newPage();
-    await seed.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
-    const threads = Array.from({ length: 24 }, (_, i) => ({
-      id: crypto.randomUUID().slice(0, 8),
-      title: `Thread de teste ${i + 1}`,
-    }));
-    await commands(
-      seed,
-      product!,
-      threads.flatMap((thread) => [
-        { t: "epic", title: thread.title, id: thread.id },
-        {
-          t: "msg",
-          thread: thread.id,
-          text: `Abri esta thread: ${thread.title}.`,
-          client_id: crypto.randomUUID(),
-        },
-      ]),
-    );
-    await seed.close();
-    for (const scheme of ["light", "dark"] as const) {
-      const context = await browser.newContext({
-        viewport: { width: 1440, height: 900 },
-        colorScheme: scheme,
-        locale: "pt-BR",
-      });
-      const page = await context.newPage();
-      await page.goto(`${base}/`, { waitUntil: "networkidle" });
-      await page.locator("[data-thread-inbox-row]").first().waitFor();
-      await page.waitForTimeout(700);
-      await page.screenshot({
-        path: join(out, `inbox-split-1440-${scheme}.png`),
-      });
-      shots.push(`inbox-split-1440-${scheme}.png`);
-      const foot = page.locator("[data-user-center]");
-      const before = await foot.boundingBox();
-      await page.evaluate(() => {
-        for (const node of document.querySelectorAll<HTMLElement>(
-          "[data-home-dms], [data-home-dms] *",
-        ))
-          if (node.scrollHeight > node.clientHeight + 1)
-            node.scrollTop = node.scrollHeight;
-      });
-      await page.waitForTimeout(400);
-      const after = await foot.boundingBox();
-      console.log(
-        `inbox-split ${scheme}: user center y ${before?.y} -> ${after?.y}`,
-      );
-      await page.screenshot({
-        path: join(out, `inbox-split-scrolled-1440-${scheme}.png`),
-      });
-      shots.push(`inbox-split-scrolled-1440-${scheme}.png`);
-      await context.close();
-    }
   }
   if (flag("inbox-invites")) {
     // Invites and message requests on top of the home Inbox (Pamela, 2026-12-09): a pending room invite and a

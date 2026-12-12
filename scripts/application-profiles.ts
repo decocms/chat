@@ -459,9 +459,12 @@ async function keyboardOverlays(
   const roomUrl = page.url();
   const railInbox = page
     .locator("[data-app-navigation]")
-    // "Caixa de entrada", or "Caixa de entrada · um agente está trabalhando" while an agent is busy (#502).
+    // The cube is the Home (Início, the DM list; Inbox v3), or "Início · um agente está trabalhando" while an agent
+    // is busy (#502).
     .getByRole("button", {
-      name: new RegExp(`^${t("Caixa de entrada")}(?: · .+)?$`),
+      name: new RegExp(
+        `^${homeText(profile.lang === "en" ? "en" : "pt", "startTitle")}(?: · .+)?$`,
+      ),
     });
   const byRail = !phone && (await railInbox.count()) > 0;
   if (byRail) {
@@ -474,16 +477,35 @@ async function keyboardOverlays(
   }
   const homeInbox = page.locator("[data-home-inbox]");
   await expect(homeInbox).toBeVisible();
-  // Pamela's Inbox v2: the briefing (title, at most two sentences, at most three buttons) on both, at zero too. On a
-  // phone it is the Inbox tab (with the tabs at the foot); on a desktop it stands beside the one list (the sidebar).
-  const briefing = homeInbox.locator("[data-home-briefing]");
-  await expect(briefing).toBeVisible();
-  await expect(briefing.locator("[data-briefing-title]")).toBeVisible();
-  expect(
-    await briefing.locator("[data-briefing-action]").count(),
-  ).toBeLessThanOrEqual(3);
-  if (phone) await expect(page.locator("[data-phone-tabs]")).toBeVisible();
-  const atZero = (await briefing.locator("[data-briefing-zero]").count()) > 0;
+  // Phones at inbox zero get the reward instead of an empty list (#502): the
+  // cube, "All caught up" and the home's ask box. Earlier profiles read the
+  // fixture rooms, so either state is legitimate; wait until the Inbox has
+  // settled (zero, or the list once loaded) and check the one it shows.
+  const zeroState = homeInbox.locator("[data-home-inbox-zero]"),
+    list = homeInbox.locator(
+      phone ? "[data-home-phone-inbox]" : "[data-home-desk]",
+    );
+  let atZero = false;
+  if (phone) {
+    await expect
+      .poll(
+        async () =>
+          (await zeroState.isVisible())
+            ? "zero"
+            : (await list.isVisible()) &&
+                (await list.locator("[data-thread-inbox-loading]").count()) ===
+                  0
+              ? "list"
+              : "settling",
+        { message: "Phone Inbox must settle on its list or inbox zero" },
+      )
+      .not.toBe("settling");
+    atZero = await zeroState.isVisible();
+  }
+  if (atZero) {
+    await expect(list).toHaveCount(0);
+    await expect(zeroState.locator("h1")).toBeVisible();
+  } else await expect(list).toBeVisible();
   await expect(
     page.getByRole("dialog", {
       name: t("Caixa de entrada"),
@@ -491,10 +513,17 @@ async function keyboardOverlays(
     }),
   ).toHaveCount(0);
   // The Inbox is one list of threads with no row action (Gimenes, mock inbox-ux): no "Resolve all". No ask box
-  // anywhere (Gimenes, 2026-12-11); on a desktop the list's header is on top.
+  // anywhere (Gimenes, 2026-12-11). On a desktop the list is in the sidebar (Inbox v3: the DM list at `/`, the
+  // Inbox's list at `/?inbox`) and Pamela's notice is beside it.
   await expect(page.locator("[data-inbox-controls]")).toHaveCount(0);
   await expect(homeInbox.locator("[data-home-ask]")).toHaveCount(0);
-  if (!phone) await expect(page.locator("[data-inbox-list]")).toBeVisible();
+  if (!phone) {
+    await expect(page.locator("[data-home-sidebar]")).toHaveAttribute(
+      "data-home-sidebar",
+      byRail ? "dms" : "inbox",
+    );
+    await expect(homeInbox.locator("[data-home-notice]")).toBeVisible();
+  }
   await axe(page, "global Inbox open", evidence);
   await page.goBack();
   await page.waitForURL(roomUrl);
