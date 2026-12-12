@@ -6,7 +6,7 @@
   import type { BrowserApplicationServices } from "./browser";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   import type { ApplicationRoomList } from "./shellTypes";
-  import { deskRows, type InboxDesk } from "./inboxDesk";
+  import { deskSides, type InboxDesk } from "./inboxDesk";
   import type { InboxListRow } from "./threadInbox";
   /**
    * The desktop Home (Pamela's Inbox v2): the Inbox's one list stands in the app's sidebar (InboxList); this is what is
@@ -37,9 +37,12 @@
     application = untrack(() => services.state),
     done = untrack(() => desk.done),
     t = untrack(() => services.t);
-  // One list (Pamela's v2), the same rows as the sidebar's (inboxDesk.ts deskRows); rows marked done here leave it at
-  // once (the server's next read has them done too, for_you done = 1).
-  const rows = $derived(deskRows($inbox, $personal.me, $personal.seen, $done));
+  // The sidebar's rows in its order, its threads then its conversations (inboxDesk.ts deskSides); rows marked done
+  // here leave it at once (the server's next read has them done too, for_you done = 1).
+  const sides = $derived(
+    deskSides($inbox, $personal.me, $personal.seen, $done),
+  );
+  const rows = $derived([...sides.threads, ...sides.talks]);
   // Before the first page the briefing waits ("Você" is always a row, so the rows are never empty): it must not say
   // "Zerado" for a moment.
   const loading = $derived(

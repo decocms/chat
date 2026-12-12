@@ -206,7 +206,8 @@
     // Its own type: the home's aside inherits the shell's leading-6 (24px), a DM's room sidebar leading-5 (20px).
     // Inherited, every row was 4px taller at home, so Inbox ↔ Você moved the list (Gimenes).
     "flex min-h-0 flex-col gap-3 font-sans text-sm leading-5",
-    "md:shrink-0",
+    // Desktop: the list scrolls itself, between the header and the user center, which stays pinned (Gimenes).
+    "md:flex-1",
   ]}
 >
   <!-- The sidebar's name, like a room's, with a new message (+) at its end. -->
@@ -229,8 +230,7 @@
   <ul
     class={[
       "m-0 flex min-h-0 list-none flex-col overflow-y-auto",
-      // The desktop sidebar scrolls whole, so the list runs behind the user center (like a room's).
-      "-mx-2 px-2 max-md:-mx-4 max-md:px-4 md:overflow-visible",
+      "-mx-2 px-2 max-md:-mx-4 max-md:px-4 md:flex-1 md:overscroll-contain",
     ]}
   >
     <!-- Desktop: Home is the Caixa de entrada (Gimenes #3967), one row with its count. -->

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--inbox-v2] [--mention-search] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--inbox-v2] [--inbox-split] [--mention-search] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3670,6 +3670,97 @@ try {
         }
         await phone.context.close();
       }
+    }
+  }
+  if (flag("inbox-split")) {
+    // The computer's sidebar split in two (Gimenes): the threads for you on top, the DMs and group conversations
+    // under them, each half with its own scroll, and the user center pinned at the foot (it never scrolls). A room
+    // "Produto" with 24 threads of yours and 18 people who each wrote you a DM, at 1440 px light and dark: the
+    // sidebar as it opens, then both halves scrolled to their end (the user center stays where it was).
+    const json = (email?: string) => ({
+      "content-type": "application/json",
+      origin: base,
+      ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+    });
+    const post = async (path: string, body: unknown, email?: string) => {
+      const response = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: json(email),
+        body: JSON.stringify(body),
+      });
+      if (!response.ok)
+        throw new Error(`inbox-split ${path}: ${response.status}`);
+      return (await response.json()) as { id?: string };
+    };
+    const { id: product } = await post("/api/books", { title: "Produto" });
+    const people = Array.from({ length: 18 }, (_, i) => ({
+      email: `pessoa${i + 1}@example.test`,
+      name: `Pessoa ${i + 1}`,
+    }));
+    for (const person of people) {
+      await post(`/api/books/${product!}/members`, { email: person.email });
+      await post("/api/me", { name: person.name }, person.email);
+      await post(`/api/books/${product!}/invite`, { yes: true }, person.email);
+      const dm = await post("/api/friends", { email: person.email });
+      await post(
+        `/api/books/${dm.id!}/post`,
+        { text: `Oi, aqui é ${person.name}.`, thread: "main" },
+        person.email,
+      );
+    }
+    const seed = await browser.newPage();
+    await seed.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
+    const threads = Array.from({ length: 24 }, (_, i) => ({
+      id: crypto.randomUUID().slice(0, 8),
+      title: `Thread de teste ${i + 1}`,
+    }));
+    await commands(
+      seed,
+      product!,
+      threads.flatMap((thread) => [
+        { t: "epic", title: thread.title, id: thread.id },
+        {
+          t: "msg",
+          thread: thread.id,
+          text: `Abri esta thread: ${thread.title}.`,
+          client_id: crypto.randomUUID(),
+        },
+      ]),
+    );
+    await seed.close();
+    for (const scheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale: "pt-BR",
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      await page.locator("[data-thread-inbox-row]").first().waitFor();
+      await page.waitForTimeout(700);
+      await page.screenshot({
+        path: join(out, `inbox-split-1440-${scheme}.png`),
+      });
+      shots.push(`inbox-split-1440-${scheme}.png`);
+      const foot = page.locator("[data-user-center]");
+      const before = await foot.boundingBox();
+      await page.evaluate(() => {
+        for (const node of document.querySelectorAll<HTMLElement>(
+          "[data-home-dms], [data-home-dms] *",
+        ))
+          if (node.scrollHeight > node.clientHeight + 1)
+            node.scrollTop = node.scrollHeight;
+      });
+      await page.waitForTimeout(400);
+      const after = await foot.boundingBox();
+      console.log(
+        `inbox-split ${scheme}: user center y ${before?.y} -> ${after?.y}`,
+      );
+      await page.screenshot({
+        path: join(out, `inbox-split-scrolled-1440-${scheme}.png`),
+      });
+      shots.push(`inbox-split-scrolled-1440-${scheme}.png`);
+      await context.close();
     }
   }
   if (flag("inbox-invites")) {
