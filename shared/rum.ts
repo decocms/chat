@@ -136,12 +136,13 @@ export function boundsOf(metric: string): readonly number[] | null {
   return null;
 }
 const value = (max: number) => z.number().check(z.minimum(0), z.maximum(max));
+export const RUM_BOOT_ROOM_MAX_MS = 600_000;
 export const RumValues = z.object({
   lcp: z.optional(value(600_000)),
   inp: z.optional(value(600_000)),
   cls: z.optional(value(100_000)),
   boot_app: z.optional(value(600_000)),
-  boot_room: z.optional(value(600_000)),
+  boot_room: z.optional(value(RUM_BOOT_ROOM_MAX_MS)),
   heap_p95: z.optional(value(65_536)),
   heap_max: z.optional(value(65_536)),
   cov_room: z.optional(value(100)),
