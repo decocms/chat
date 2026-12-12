@@ -5,11 +5,11 @@ import {
   RUM_REPORT_UNCLEAN,
   RUM_SESSION_ERRORS,
   RUM_VITALS_SAMPLE,
+  RumDevice,
   errorSource,
   normalizeErrorMessage,
   routeKind,
   sampleQuantile,
-  type RumDevice,
   type RumError,
   type RumReportBody,
   type RumUnclean,
@@ -28,11 +28,11 @@ import {
 /**
  * Browser RUM, the part without the DOM (browser.ts wires it to the page). shared/rum.ts has the wire format.
  *
- * - Each page writes a marker in localStorage (KEY): its route kind, last heap sample and heartbeat time, and `clean`
- *   while the page is hidden or gone (pagehide, visibilitychange hidden). A marker that is not clean and has no
- *   heartbeat for DEAD_MS is a page that died (a crash, an OOM, a kill): a page on this device reports it once, at
- *   its heartbeat (not at its start: after a machine wakes, the other live pages may not have beaten yet). A page
- *   whose own last heartbeat is older than DEAD_MS slept too, so it does not judge the others on that heartbeat.
+ * - Each page writes its device class, route kind, last heap sample, heartbeat time and `clean` flag to localStorage.
+ *   The marker is clean while the page is hidden or gone (pagehide, visibilitychange hidden). Another page reports an
+ *   unclean marker after DEAD_MS without a heartbeat. A stopped or temporarily stalled page can leave this signal.
+ *   The observer sweeps on a heartbeat when its own previous beat is recent, so a machine waking from sleep gives
+ *   the other pages time to beat again.
  * - A page reports once soon after it starts (it counts the session, with the boot marks), then when it is hidden
  *   (navigator.sendBeacon), and SOON_MS after a new error or a dead page it found. What a report carries counts as
  *   sent when the report leaves; a failed POST puts it back, so a hide during a POST does not send it twice.
@@ -100,6 +100,7 @@ type Marker = {
   route: RumUnclean["route"];
   heap?: number;
   clean: boolean;
+  dev?: RumDevice;
 };
 export const RUM_KEY = "vb:rum:pages";
 export const BEAT_MS = 20_000;
@@ -187,14 +188,17 @@ export function createRum(env: RumEnvironment): Rum {
       if (!m || typeof m.at !== "number" || m.clean) delete markers[id];
       else if (sweep && now - m.at > DEAD_MS) {
         delete markers[id];
-        if (unclean.length < RUM_REPORT_UNCLEAN)
+        if (unclean.length < RUM_REPORT_UNCLEAN) {
+          const origin = RumDevice.safeParse(m.dev);
           unclean.push({
             // Another build wrote it: only known values go (the server refuses a report with others).
             route: RUM_ROUTES.includes(m.route) ? m.route : "other",
             ...(typeof m.heap === "number" && m.heap >= 0 && m.heap <= 65_536
               ? { heap: m.heap }
               : {}),
+            ...(origin.success ? { dev: origin.data } : {}),
           });
+        }
       }
     }
     const last = heap[heap.length - 1];
@@ -203,6 +207,7 @@ export function createRum(env: RumEnvironment): Rum {
       route: routeKind(env.path()),
       ...(last !== undefined ? { heap: last } : {}),
       clean: hidden,
+      dev,
     };
     const ids = Object.keys(markers);
     if (ids.length > MAX_MARKERS)

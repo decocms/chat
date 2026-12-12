@@ -165,6 +165,8 @@ export const RumUnclean = z.object({
   /** The route kind the dead page was on, and its last heap sample (MB), if the browser has one. */
   route: z.enum(RUM_ROUTES),
   heap: z.optional(value(65_536)),
+  /** The class of the page whose marker stopped. Legacy markers omit it. */
+  dev: z.optional(RumDevice),
 });
 export type RumUnclean = z.infer<typeof RumUnclean>;
 

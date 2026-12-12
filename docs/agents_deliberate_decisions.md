@@ -6375,3 +6375,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Client only.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-11 · fix/rum-unclean-origin · Attribute unclean signals to their page
+
+- Agent: gpt-6.2-sol
+- Context: A browser tab and its installed PWA can share storage. A paused tab's marker was counted against the PWA that observed it, and the reverse reproduced in the collector and database test.
+- Decision: Save the page's existing device class with its heartbeat marker. Send it through the optional unclean field and aggregate by that class. Legacy markers count in the overall total under an unknown class. If the new metadata pushes a report over the UTF-8 cap, the browser removes the origin classes from that report. The detector still counts missing heartbeats, including stalls, and rollups use the report's receipt time.
+- Other options: Use the observer's class as a fallback. That attributes legacy signals to a mode the originating page may never have used.
+- Risk: The historical per-device rows use the observer's class. Wait until the rolling report has moved past the release before comparing classes.
+- Undo: Revert the patch. Existing rollup rows remain valid counts of observed signals.
+- Status: open

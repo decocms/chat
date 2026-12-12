@@ -32,6 +32,7 @@ import {
 
 const HOUR = 3_600_000,
   DAY = 86_400_000;
+const UNKNOWN_DEVICE = "unknown";
 const B = Array.from({ length: RUM_BUCKETS }, (_, i) => `b${i}`);
 export const RUM_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS rum_rollup (hour INTEGER NOT NULL, metric TEXT NOT NULL, dev TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, sum REAL NOT NULL DEFAULT 0, ${B.map((b) => `${b} INTEGER NOT NULL DEFAULT 0`).join(", ")}, PRIMARY KEY (hour, metric, dev))`,
@@ -43,8 +44,14 @@ const UPSERT = `INSERT INTO rum_rollup (hour, metric, dev, n, sum, ${B.join(", "
   ON CONFLICT (hour, metric, dev) DO UPDATE SET n = n + excluded.n, sum = sum + excluded.sum, ${B.map((b) => `${b} = ${b} + excluded.${b}`).join(", ")}`;
 
 type Db = Pick<D1Database, "prepare" | "batch">;
-/** One rollup row to add: count, sum and the count of each histogram bucket (`b`, sparse). */
-type Add = { metric: string; n: number; sum: number; b?: Record<number, number> };
+/** One rollup row to add. An unclean signal uses the marked page's device class. */
+type Add = {
+  metric: string;
+  n: number;
+  sum: number;
+  b?: Record<number, number>;
+  dev?: string;
+};
 
 /** The rollup rows of one report (one per metric; values with their bucket). */
 export function rollupOf(body: RumReportBody): Add[] {
@@ -59,9 +66,17 @@ export function rollupOf(body: RumReportBody): Add[] {
   const errs = (body.errors ?? []).reduce((t, e) => t + e.n, 0);
   if (errs) out.push({ metric: "error", n: errs, sum: 0 });
   for (const u of body.unclean ?? [])
-    out.push({ metric: `unclean:${u.route}`, n: 1, sum: u.heap ?? 0, ...(u.heap !== undefined ? { b: { [bucketOf(RUM_VALUES.heap_max, u.heap)]: 1 } } : {}) });
+    out.push({
+      metric: `unclean:${u.route}`,
+      n: 1,
+      sum: u.heap ?? 0,
+      dev: u.dev ? deviceKey(u.dev) : UNKNOWN_DEVICE,
+      ...(u.heap !== undefined
+        ? { b: { [bucketOf(RUM_VALUES.heap_max, u.heap)]: 1 } }
+        : {}),
+    });
   // Navigations: one row per kind and source, however many the report carries.
-  const hist = new Map<string, Required<Add>>();
+  const hist = new Map<string, Required<Omit<Add, "dev">>>();
   const into = (metric: string, v: number) => {
     const a = hist.get(metric) ?? { metric, n: 0, sum: 0, b: {} },
       i = bucketOf(boundsOf(metric) ?? NAV_BOUNDS, v);
@@ -104,7 +119,14 @@ export async function recordRum(env: { DB: Db }, body: RumReportBody, now = Date
     dev = deviceKey(body.dev),
     dayStart = Math.floor(now / DAY) * DAY;
   const stmts = rollupOf(body).map((a) =>
-    env.DB.prepare(UPSERT).bind(hour, a.metric, dev, a.n, a.sum, ...B.map((_, i) => a.b?.[i] ?? 0)),
+    env.DB.prepare(UPSERT).bind(
+      hour,
+      a.metric,
+      a.dev ?? dev,
+      a.n,
+      a.sum,
+      ...B.map((_, i) => a.b?.[i] ?? 0),
+    ),
   );
   for (const e of body.errors ?? []) {
     // The page normalized it already; again here, since a report can come from anything.
@@ -230,6 +252,7 @@ export async function rumLine(env: { DB: Db }, now = Date.now()) {
   };
   const typing = jank(all);
   const devs = [...byDev]
+    .filter(([dev]) => dev !== UNKNOWN_DEVICE)
     .sort((a, b) => n(b[1], "session") - n(a[1], "session"))
     .slice(0, 6)
     .map(([dev, m]) => {

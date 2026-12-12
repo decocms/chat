@@ -7,6 +7,7 @@ import {
   RUM_MSG_MAX,
   RUM_REPORT_ERRORS,
   RUM_REPORT_NAVS,
+  RUM_REPORT_UNCLEAN,
   RUM_NEW_ERRORS_PER_DAY,
   RUM_VALUES,
   RumReportBody,
@@ -16,6 +17,7 @@ import {
   histQuantile,
   normalizeErrorMessage,
   routeKind,
+  type RumDevice,
 } from "../shared/rum";
 import {
   createRum,
@@ -27,6 +29,7 @@ import {
   START_MS,
 } from "../web/features/rum/collector";
 import { pruneRum, recordRum, rumLine, RUM_SCHEMA } from "../src/rum";
+import { fitRumReport } from "../web/features/rum/browser";
 import { coverage, createNavTracker } from "../web/features/rum/nav";
 import { BURST_MS, createTypingMeter } from "../web/features/rum/typing";
 
@@ -159,6 +162,7 @@ function page(opts: {
   path?: string;
   heap?: number;
   hidden?: boolean;
+  device?: RumDevice;
 }) {
   const timers: { fn: () => void; at: number }[] = [];
   const posts: RumReportBody[] = [],
@@ -180,7 +184,8 @@ function page(opts: {
     },
     path: () => opts.path ?? "/b/room1",
     pageUrl: () => "https://chat.decocms.com/b/room1",
-    device: () => ({ os: "desktop", br: "chrome", app: "web", vw: "l" }),
+    device: () =>
+      opts.device ?? { os: "desktop", br: "chrome", app: "web", vw: "l" },
     hidden: opts.hidden ?? false,
     heapMb: () => opts.heap,
     beacon: (b) => {
@@ -241,7 +246,9 @@ test("a page that died visible is reported once, at another page's heartbeat; a 
   now += BEAT_MS;
   c.rum.beat();
   await c.run(now + SOON_MS);
-  expect(c.posts[1]!.unclean).toEqual([{ route: "room", heap: 812 }]);
+  expect(c.posts[1]!.unclean).toEqual([
+    { route: "room", heap: 812, dev: c.posts[1]!.dev },
+  ]);
   // Nobody reports it again.
   const d = page({ storage, now: () => now });
   now += BEAT_MS;
@@ -278,7 +285,13 @@ test("a marker from an unknown build cannot break the report", async () => {
     [
       RUM_KEY,
       JSON.stringify({
-        x: { at: 1, route: "settings", heap: -4, clean: false },
+        x: {
+          at: 1,
+          route: "settings",
+          heap: -4,
+          clean: false,
+          dev: { os: "future", br: "chrome", app: "pwa", vw: "l" },
+        },
         y: "junk",
       }),
     ],
@@ -757,6 +770,53 @@ function d1() {
   return { db, env: { DB } };
 }
 
+test.each(["web", "pwa"] as const)(
+  "the rollup attributes an unclean signal to its %s origin, with legacy origins unknown",
+  async (originApp) => {
+    const { db, env } = d1();
+    const storage = new Map<string, string>();
+    let now = 1_000_000;
+    const origin = {
+      os: "desktop",
+      br: "chrome",
+      app: originApp,
+      vw: "l",
+    } as const;
+    const observer = {
+      ...origin,
+      app: originApp === "web" ? "pwa" : "web",
+    } as const;
+    storage.set(
+      RUM_KEY,
+      JSON.stringify({ legacy: { at: now, route: "home", clean: false } }),
+    );
+    page({ storage, now: () => now, device: origin });
+    now += DEAD_MS + 1;
+    const p = page({ storage, now: () => now, device: observer });
+    now += BEAT_MS;
+    p.rum.beat();
+    await p.rum.flush();
+
+    const report = RumReportBody.parse(p.posts[0]);
+    expect(report.dev).toEqual(observer);
+    expect(report.unclean).toEqual([
+      { route: "home" },
+      { route: "room", dev: origin },
+    ]);
+    await recordRum(env, report, now);
+    expect(
+      db.query("SELECT metric, dev, n FROM rum_rollup ORDER BY metric").all(),
+    ).toEqual([
+      { metric: "session", dev: `desktop/chrome/${observer.app}/l`, n: 1 },
+      { metric: "unclean:home", dev: "unknown", n: 1 },
+      { metric: "unclean:room", dev: `desktop/chrome/${origin.app}/l`, n: 1 },
+    ]);
+    const line = await rumLine(env, now);
+    expect(line).toContain("saídas sujas (crash, OOM, kill): **2000.0/1k**");
+    expect(line).not.toContain("`unknown`");
+  },
+);
+
 test("the server rolls reports up by hour, metric and device class, and caps new error fingerprints", async () => {
   const { db, env } = d1();
   const now = Date.UTC(2026, 11, 10, 12, 30);
@@ -824,7 +884,7 @@ test("the server rolls reports up by hour, metric and device class, and caps new
         "SELECT count(DISTINCT hour) AS h, count(DISTINCT dev) AS d FROM rum_rollup",
       )
       .get(),
-  ).toEqual({ h: 1, d: 1 });
+  ).toEqual({ h: 1, d: 2 });
   // The server normalizes again: a report can come from anything.
   expect(
     db.query("SELECT msg, src, n, first_seen, last_seen FROM rum_errors").all(),
@@ -974,8 +1034,8 @@ test("the server rolls navigations up by kind and source, with the IndexedDB rea
   ]);
 });
 
-test("the largest valid report fits the 16 KB body cap", () => {
-  const body: RumReportBody = {
+function largeReport(): RumReportBody {
+  return {
     dev: { os: "android", br: "samsung", app: "web", vw: "m" },
     start: true,
     sampled: true,
@@ -998,9 +1058,10 @@ test("the largest valid report fits the 16 KB body cap", () => {
       line: 10_000_000 - i,
       n: 10_000,
     })),
-    unclean: Array.from({ length: 5 }, () => ({
+    unclean: Array.from({ length: RUM_REPORT_UNCLEAN }, () => ({
       route: "profile" as const,
       heap: 65_536,
+      dev: { os: "android", br: "samsung", app: "web", vw: "m" },
     })),
     navs: Array.from({ length: RUM_REPORT_NAVS }, () => ({
       kind: "thread" as const,
@@ -1021,8 +1082,32 @@ test("the largest valid report fits the 16 KB body cap", () => {
       slow: 86_400_000,
     },
   };
-  expect(RumReportBody.safeParse(body).success).toBe(true);
-  expect(new TextEncoder().encode(JSON.stringify(body)).length).toBeLessThan(
-    RUM_BODY_MAX,
-  );
+}
+
+test("the browser keeps unclean origins when the report fits", () => {
+  const body = largeReport();
+  const wire = JSON.stringify(fitRumReport(body));
+  expect(new TextEncoder().encode(wire).byteLength).toBeLessThan(RUM_BODY_MAX);
+  expect(RumReportBody.parse(JSON.parse(wire))).toEqual(body);
+});
+
+test("the browser drops only unclean origins when a multibyte report exceeds the body cap", () => {
+  const body = largeReport();
+  for (const error of body.errors!.slice(0, 12))
+    error.msg = "界".repeat(RUM_MSG_MAX);
+  const original = JSON.stringify(body);
+  const utf8 = new TextEncoder();
+  expect(original.length).toBeLessThan(RUM_BODY_MAX);
+  expect(utf8.encode(original).byteLength).toBeGreaterThan(RUM_BODY_MAX);
+
+  const wire = JSON.stringify(fitRumReport(body));
+  expect(utf8.encode(wire).byteLength).toBeLessThanOrEqual(RUM_BODY_MAX);
+  expect(RumReportBody.parse(JSON.parse(wire))).toEqual({
+    ...body,
+    unclean: Array.from({ length: RUM_REPORT_UNCLEAN }, () => ({
+      route: "profile",
+      heap: 65_536,
+    })),
+  });
+  expect(JSON.stringify(body)).toBe(original);
 });
