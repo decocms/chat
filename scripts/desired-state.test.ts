@@ -11,7 +11,7 @@ import { offIn } from "../src/delivery";
 import { KILL_RETRY, KILL_WINDOW, applyRunnerReport, desiredFor, desiredFromRows, killFor, kills, parseReport, reconciles } from "../src/desiredState";
 import { ROOM_AGENTS_SCHEMA, seatOf } from "../src/roomAgents";
 import { seatSwitch } from "../src/seatSwitch";
-import { settleSwitches } from "../src/switchSettle";
+import { settleSwitches, REARM_MAX } from "../src/switchSettle";
 import { applyLiveSessions, markMachineDown } from "../src/agentPresence";
 import { BOOT_HOLD, STAGE_WAIT } from "../shared/agentStage";
 import { entityColumns } from "./agentEntityFixture";
@@ -500,25 +500,66 @@ test("an agent the runner does not open in time goes off with the reason, and le
   expect((await desiredFor(w.db as never, ME, MAC))[0]).toMatchObject({ agent_id: a.id, epoch: 1 });
 });
 
-test("listening or working holds the switch; a Claude that ran and exited turns it off ('ended'), and the runner does not reopen it", async () => {
+test("listening or working holds the switch; a managed Codex that ran and ended cleanly is relaunched (codex resume), not turned off", async () => {
   const w = world();
   const t = Date.now();
   online(w, t);
-  const a = await add(w);
+  const a = await add(w, { kind: "codex" });
   const [d] = await desiredFor(w.db as never, ME, MAC);
+  expect(d.epoch).toBe(0);
   w.conn("s_1");
-  expect((await selfIn(w.db, call("s_1", { token: d.token }), ROOM))?.name).toBe("claude");
+  expect((await selfIn(w.db, call("s_1", { token: d.token }), ROOM))).toBeTruthy();
+  // The agent has a conversation to resume (its last session id), kept across the clean end.
+  w.sqlite.run(`UPDATE agents SET claude_session_id = 'codex-conv-1' WHERE id = ?`, [a.id]);
   w.sqlite.run(`UPDATE agents SET listening_at = ?, listen_room = ? WHERE id = 's_1'`, [t, ROOM]);
   online(w, t + 10 * 60_000);
   expect(await settle(w, t + 10 * 60_000)).toBe(0);
-  // It works on a message (no wait for an hour): its hub says its Claude lives, so it holds.
+  // It works for an hour: its hub says its Codex lives, so it holds.
   online(w, t + 3600_000);
   expect(await settle(w, t + 3600_000)).toBe(0);
-  // Its Claude exits: the hub's list has no session for it.
+  // Its Codex reaches task_complete and exits: the hub's list has no session for it.
   await applyLiveSessions(w.db as never, ME, MAC, [], t + 3600_000);
+  // Instead of off, the switch stays on and the agent is relaunched: a new launch epoch, its stages reset.
   expect(await settle(w, t + 3600_001)).toBe(1);
-  expect(offRow(w, a.id)).toEqual({ on_: 0, off_reason: "ended" });
+  expect(offRow(w, a.id)).toEqual({ on_: 1, off_reason: null });
+  const [again] = await desiredFor(w.db as never, ME, MAC);
+  expect(again).toMatchObject({ agent_id: a.id, epoch: 1, session: "codex-conv-1" });
+  // The relaunch is an agent_rearm event (count 1), not an agent_off.
+  expect(events(w, "agent_off")).toHaveLength(0);
+  expect(events(w, "agent_rearm").map((e) => [e.dims.agent, e.dims.count, e.dims.state])).toEqual([[a.id, 1, "ended"]]);
+});
+
+test("the clean-end relaunch is bounded: past REARM_MAX in the window the switch goes off with 'ended_thrash'", async () => {
+  const w = world();
+  const t = Date.now();
+  online(w, t);
+  const a = await add(w, { kind: "codex" });
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  w.conn("s_1");
+  await selfIn(w.db, call("s_1", { token: d.token }), ROOM);
+  // The budget is already spent in the current window (REARM_MAX re-arms): the next clean end thrashes off.
+  w.sqlite.run(`UPDATE room_agents SET rearm_at = ?, rearm_n = ? WHERE agent_id = ?`, [t + 1, REARM_MAX, a.id]);
+  online(w, t + 2);
+  await applyLiveSessions(w.db as never, ME, MAC, [], t + 2);
+  expect(await settle(w, t + 3)).toBe(1);
+  expect(offRow(w, a.id)).toEqual({ on_: 0, off_reason: "ended_thrash" });
   expect(await desiredFor(w.db as never, ME, MAC)).toEqual([]);
+  // Its person turns it on again: a fresh launch and a fresh re-arm budget (rearm counters cleared).
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, true);
+  expect(offRow(w, a.id)).toEqual({ on_: 1, off_reason: null });
+  expect(w.sqlite.query(`SELECT rearm_at, rearm_n FROM room_agents WHERE agent_id = ?`).get(a.id)).toEqual({ rearm_at: null, rearm_n: null });
+});
+
+test("a session opened by hand (managed = 0) that ran and exited still turns off ('ended'): only managed agents relaunch", async () => {
+  const w = world();
+  const t = Date.now();
+  online(w, t);
+  const h = (await handAgent(w, "claude"))!;
+  w.conn("s_h");
+  await selfIn(w.db, call("s_h", { folder: FOLDER }), ROOM);
+  await applyLiveSessions(w.db as never, ME, MAC, [], t);
+  expect(await settle(w, t + 1)).toBe(1);
+  expect(offRow(w, h.id)).toEqual({ on_: 0, off_reason: "ended" });
 });
 
 test("a machine whose hub dropped (a laptop that sleeps): reconnecting for a while, then off as 'offline'", async () => {
@@ -594,6 +635,8 @@ test("each switch the server turns off is an agent_off event: the reason, who se
   const [d] = await desiredFor(w.db as never, ME, MAC);
   w.conn("s_1");
   await selfIn(w.db, call("s_1", { token: d.token }), ROOM);
+  // Its clean-end re-arm budget is already spent, so this clean end turns it off (not relaunch) with 'ended_thrash'.
+  w.sqlite.run(`UPDATE room_agents SET rearm_at = ?, rearm_n = ? WHERE agent_id = ?`, [t + 3600_000, REARM_MAX, a.id]);
   // Its hub's list leaves its session out an hour later: one agent_session_end, then the switch goes off.
   online(w, t + 3600_000);
   await applyLiveSessions(w.db as never, ME, MAC, [], t + 3600_000);
@@ -601,7 +644,7 @@ test("each switch the server turns off is an agent_off event: the reason, who se
   expect(await settleSwitches(w.db as never, { email: ME, machine: MAC }, t + 3600_000 + 5_000, { via: "hub" })).toBe(1);
   const [off] = events(w, "agent_off");
   expect(off.user).toBe(ME);
-  expect(off.dims).toMatchObject({ reason: "ended", via: "hub", book: ROOM, agent: a.id, machine: MAC, managed: true, state: "ended", end_reason: "exited", ended_s: 5, down: false, batch: 1 });
+  expect(off.dims).toMatchObject({ reason: "ended_thrash", via: "hub", book: ROOM, agent: a.id, machine: MAC, managed: true, state: "ended", end_reason: "exited", ended_s: 5, down: false, batch: 1 });
   expect(off.dims.on_s).toBeGreaterThanOrEqual(3600);
   // A settle that turns nothing off writes nothing.
   expect(await settleSwitches(w.db as never, { email: ME, machine: MAC }, t + 3600_000 + 10_000, { via: "hub" })).toBe(0);

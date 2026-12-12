@@ -24,7 +24,33 @@ import { agentListens, agentWorking, SESSION_FRESH } from "./agentEntity";
 import { MACHINE_FRESH } from "./delivery";
 import { reconciles } from "./desiredState";
 import { LIVE_SEAT } from "./liveSeat";
+import { relaunch, type SeatDb } from "./seatSwitch";
 import { track } from "./track";
+
+// A managed agent (its machine's runner opens it) that ran and whose session ended cleanly while its machine is online
+// used to go off with reason 'ended' and stay off until a person flipped its switch (src/agentEntity.ts rearm only
+// re-arms agents opened by hand, managed = 0). An always-on managed Codex ("codex resume") that is meant to keep
+// listening was turned off the moment it finished a turn-batch (Codex exits → the hub reports it ended, src/agentPresence.ts
+// applyLiveSessions). Instead of switching it off, settleSwitches now relaunches it in place (epoch + 1 and a new nonce,
+// the same new launch a switch makes, src/seatSwitch.ts relaunch): its switch stays on, so it stays in the machine's
+// desired list and the runner reopens it with `codex resume`/`claude --resume`. The offline/sleep path ('offline',
+// 'reconnecting') and an agent opened by hand are untouched (epics c8e35912, 182962fb).
+//
+// Anti-thrash: a clean end that relaunches can loop (resume → concludes at once → exits → ended → relaunch → …). A
+// managed agent is relaunched at most REARM_MAX times per REARM_WINDOW (room_agents.rearm_at, rearm_n; a person turning
+// the switch on clears them, src/seatSwitch.ts flip). Past that it falls back to the old behavior — the switch goes off —
+// but with the distinct reason 'ended_thrash', so a spinning agent is diagnosable and does not loop forever.
+
+/** At most this many clean-end relaunches of a managed agent per REARM_WINDOW before it is left off ('ended_thrash'). */
+export const REARM_MAX = 3;
+/** The window the re-arm count is measured in. */
+export const REARM_WINDOW = 10 * 60_000;
+/** The off reason when the re-arm budget is spent: a free-text reason (like 'channel_failing'), not an AgentStageReason,
+ *  so it shows the switch off with no specific text (src/api.ts) and never loops. */
+export const REARM_THRASH_REASON = "ended_thrash";
+
+/** The reason a settle writes to room_agents.off_reason: a stage reason, or the thrash fallback. */
+export type SettleOffReason = AgentStageReason | typeof REARM_THRASH_REASON;
 
 type Stmt = { bind(...values: unknown[]): Stmt; all<T = unknown>(): Promise<{ results: T[] }>; run(): Promise<{ meta: { changes: number } }> };
 export type SettleDb = { prepare(sql: string): Stmt };
@@ -50,11 +76,13 @@ export type SettleRow = {
   runner_v: string | null;
   listening: number;
   working: number;
+  rearm_at: number | null;
+  rearm_n: number | null;
 };
 
 /** The SQL of the switches that are on in the scope (binds: email, book or machine, since). */
 const settleSql = (scope: SettleScope) => `SELECT ra.id AS ra_id, ra.agent_id, ra.book_id AS book, coalesce(e.machine_id, ra.machine_id) AS machine, ra.switched_at, ra.runner_at, ra.started_at,
-    coalesce(e.managed, 0) AS managed, e.state, e.end_reason, e.started_at AS bound_at, e.ended_at, (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound,
+    ra.rearm_at, ra.rearm_n, coalesce(e.managed, 0) AS managed, e.state, e.end_reason, e.started_at AS bound_at, e.ended_at, (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound,
     x.seen_at AS machine_seen, x.runner_v, ${agentListens("e", "ra.book_id", "?3")} AS listening, ${agentWorking("e", "?3")} AS working
   FROM room_agents ra JOIN agents e ON e.id = ra.agent_id LEFT JOIN machines x ON x.id = coalesce(e.machine_id, ra.machine_id)
   WHERE ra.email = ?1 AND ra.on_ = 1 AND coalesce(ra.kind, '') != 'sandbox' AND coalesce(e.state, '') != 'removed' AND ${LIVE_SEAT("ra")}
@@ -94,7 +122,7 @@ export type SettleVia = "app" | "checkin" | "hub";
 const ageS = (now: number, t: number | null) => (t ? Math.round((now - t) / 1000) : undefined);
 
 /** The dims of an `agent_off` event: the reason, and how old each stage of the switch was when it went off. Pure (tested). */
-export function offDims(r: SettleRow, reason: AgentStageReason, now: number, o: { via?: SettleVia; down: boolean; batch: number }) {
+export function offDims(r: SettleRow, reason: SettleOffReason, now: number, o: { via?: SettleVia; down: boolean; batch: number }) {
   return {
     reason,
     via: o.via,
@@ -130,26 +158,61 @@ export async function settleSwitches(
   const where = "book" in scope ? scope.book : scope.machine;
   const rows = (await db.prepare(settleSql(scope)).bind(scope.email, where, now - SESSION_FRESH).all<SettleRow>()).results;
   let n = 0;
-  const off: { r: SettleRow; reason: AgentStageReason; down: boolean }[] = [];
+  const off: { r: SettleRow; reason: SettleOffReason; down: boolean }[] = [];
+  const rearmed: { r: SettleRow; count: number }[] = [];
   for (const r of rows) {
     const downSince = r.machine ? opts.downSince?.(r.machine) : null;
     const reason = settleReason(r, now, downSince);
     if (!reason) continue;
+    // A managed agent that ran and whose session ended cleanly while its machine is online: relaunch it in place
+    // (codex resume) instead of switching it off, so an always-on agent keeps listening. The offline/sleep path
+    // ('offline', 'reconnecting') never reaches here as 'ended'. Bounded against a resume→end→resume loop.
+    const online = !!r.machine_seen && now - r.machine_seen < MACHINE_FRESH && !downSince;
+    if (reason === "ended" && r.managed === 1 && online) {
+      const inWindow = !!r.rearm_at && now - r.rearm_at <= REARM_WINDOW;
+      const count = (inWindow ? (r.rearm_n ?? 0) : 0) + 1;
+      if (count <= REARM_MAX) {
+        // Keep the switch on (it stays in the machine's desired list) and start a new launch: epoch + 1 and a new nonce
+        // (relaunch), the opening stages reset, so the runner reopens its terminal and resumes the conversation. The
+        // switched_at guard makes this act only on the turn on we read (a switch flip meanwhile is not touched).
+        const done = await db
+          .prepare(
+            `UPDATE room_agents SET switched_at = ?1, runner_at = NULL, started_at = NULL, off_reason = NULL, off_at = NULL,
+               rearm_at = ?2, rearm_n = ?3 WHERE id = ?4 AND on_ = 1 AND coalesce(switched_at, 0) = ?5`,
+          )
+          .bind(now, inWindow ? r.rearm_at : now, count, r.ra_id, r.switched_at ?? 0)
+          .run();
+        if (!done.meta.changes) continue;
+        await relaunch(db as unknown as SeatDb, [r.agent_id]);
+        n++;
+        rearmed.push({ r, count });
+        continue;
+      }
+      // The re-arm budget is spent: fall back to switching off, with a distinct reason so it is diagnosable.
+    }
+    const offReason: SettleOffReason = reason === "ended" && r.managed === 1 && online ? REARM_THRASH_REASON : reason;
     // Only this turn on: a switch turned on again meanwhile (switched_at moved) is not touched.
     const done = await db
       .prepare(`UPDATE room_agents SET on_ = 0, off_reason = ?1, off_at = ?2 WHERE id = ?3 AND on_ = 1 AND coalesce(switched_at, 0) = ?4`)
-      .bind(reason, now, r.ra_id, r.switched_at ?? 0)
+      .bind(offReason, now, r.ra_id, r.switched_at ?? 0)
       .run();
     if (!done.meta.changes) continue;
     n++;
-    off.push({ r, reason, down: !!downSince });
+    off.push({ r, reason: offReason, down: !!downSince });
     // A session opened by hand that went quiet (no call in SESSION_FRESH, no hub that says it lives) ended: when it calls
     // again it is live again and its switch comes back on (src/agentEntity.ts refresh, rearm).
     if (r.managed !== 1 && r.state === "live" && r.working !== 1)
       await db.prepare(`UPDATE agents SET state = 'ended', ended_at = ?1, end_reason = 'quiet' WHERE id = ?2 AND state = 'live'`).bind(now, r.agent_id).run();
   }
-  await Promise.all(
-    off.map((o) => track({ DB: db }, "agent_off", { user: scope.email, dims: offDims(o.r, o.reason, now, { via: opts.via, down: o.down, batch: off.length }) })),
-  );
+  await Promise.all([
+    ...off.map((o) => track({ DB: db }, "agent_off", { user: scope.email, dims: offDims(o.r, o.reason, now, { via: opts.via, down: o.down, batch: off.length }) })),
+    // A relaunch keeps the switch on: it is an `agent_rearm` event (not `agent_off`), so a loop is visible in the data.
+    ...rearmed.map(({ r, count }) =>
+      track({ DB: db }, "agent_rearm", {
+        user: scope.email,
+        dims: { via: opts.via, book: r.book, agent: r.agent_id, machine: r.machine ?? undefined, state: r.state ?? undefined, end_reason: r.end_reason ?? undefined, count, ended_s: ageS(now, r.ended_at) },
+      }),
+    ),
+  ]);
   return n;
 }

@@ -59,6 +59,7 @@ async function flip(db: SeatDb, where0: string, binds: unknown[], on: boolean, n
     .prepare(
       `UPDATE room_agents SET on_ = ?1, switched_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN ?2 ELSE switched_at END,
          runner_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN NULL ELSE runner_at END, started_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN NULL ELSE started_at END,
+         rearm_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN NULL ELSE rearm_at END, rearm_n = CASE WHEN ?1 = 1 AND on_ = 0 THEN NULL ELSE rearm_n END,
          off_reason = NULL, off_at = NULL
        WHERE ${where}`,
     )

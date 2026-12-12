@@ -166,10 +166,22 @@ test("the callable list has one row per agent even when the server sends an agen
   expect(rows.map((row) => row.name)).toEqual(["bugmac"]);
 });
 
-test("the list never shows on and not listening: an agent whose Claude ran and exited is off, with the reason", async () => {
+test("a managed agent whose Claude ran and ended cleanly on an online machine is relaunched (stays on), not shown off", async () => {
   const { sqlite, app } = world();
   sqlite.run(`UPDATE agents SET listening_at = NULL WHERE id = 's_1'`);
   sqlite.run(`UPDATE agents SET state = 'ended' WHERE conn_id = 's_1'`);
+  const data = AgentsResult.parse(await (await app.request(`/api/books/${ROOM}/agents`)).json());
+  // It stays on and relaunches (codex resume); its switch is not off, so no off_reason (src/switchSettle.ts).
+  expect(data.mine?.[0]).toMatchObject({ name: "bugmac", on: true, listening: false });
+  expect(data.mine?.[0]?.off_reason).toBeUndefined();
+});
+
+test("the list never shows on and not listening: an agent whose Claude exited while its machine is offline is off, with the reason", async () => {
+  const { sqlite, app } = world();
+  sqlite.run(`UPDATE agents SET listening_at = NULL WHERE id = 's_1'`);
+  sqlite.run(`UPDATE agents SET state = 'ended' WHERE conn_id = 's_1'`);
+  // The machine is offline: a relaunch there would never land, so the switch goes off with the reason.
+  sqlite.run(`UPDATE machines SET seen_at = NULL`);
   const data = AgentsResult.parse(await (await app.request(`/api/books/${ROOM}/agents`)).json());
   expect(data.mine?.[0]).toMatchObject({ name: "bugmac", on: false, listening: false, off_reason: "ended" });
   expect(data.claude_on).toBe(false);
