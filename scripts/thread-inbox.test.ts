@@ -6,6 +6,12 @@ import {
   threadInboxRows,
   threadInboxUnread,
 } from "../web/features/application/threadInbox";
+import { get, writable } from "svelte/store";
+import {
+  createThreadsHover,
+  HOVER_FRESH_MS,
+} from "../web/features/application/threadsHover";
+import { HomeFailure } from "../web/features/home/api";
 import type { InboxThread } from "../shared/schemas";
 import { inboxNeedsYou } from "../web/features/waits/model";
 import {
@@ -166,4 +172,99 @@ test("Pamela's notice: the day, how many threads are unread for you, and their t
   expect(text(notice([], "Sábado", pt).sentence)).toBe(
     "Quando alguém falar com você numa thread, ela aparece no Inbox.",
   );
+});
+
+/** The rail cube's hover list (threadsHover.ts) over fake ports. */
+function hoverFixture() {
+  const personal = writable({ identityRevision: 1 });
+  const inbox = writable<{ binding: object | null }>({ binding: null });
+  const answers: (() => Promise<{ threads: InboxThread[] }>)[] = [];
+  let now = 1000,
+    reads = 0,
+    lost = 0;
+  const hover = createThreadsHover(
+    {
+      active: () => true,
+      personal: {
+        state: personal,
+        api: {
+          inboxThreads: () => {
+            reads++;
+            return answers.shift()!();
+          },
+        },
+      },
+      actions: { sessionLost: () => lost++ },
+    } as unknown as Parameters<typeof createThreadsHover>[0],
+    { state: inbox } as unknown as Parameters<typeof createThreadsHover>[1],
+    () => now,
+  );
+  return {
+    hover,
+    personal,
+    inbox,
+    answers,
+    view: () => get(hover.state),
+    reads: () => reads,
+    lost: () => lost,
+    tick: (ms: number) => (now += ms),
+  };
+}
+
+test("the hover list reads at most once per 30 s, and nothing while the Inbox's own list is open", async () => {
+  const h = hoverFixture();
+  h.inbox.set({ binding: {} });
+  await h.hover.read();
+  expect(h.reads()).toBe(0);
+  h.inbox.set({ binding: null });
+  h.answers.push(async () => ({ threads: [thread({ thread: "e1" })] }));
+  await h.hover.read();
+  for (let i = 0; i < 20; i++) await h.hover.read();
+  expect(h.reads()).toBe(1);
+  expect(h.view()).toMatchObject({
+    phase: "ready",
+    threads: [{ thread: "e1" }],
+  });
+  h.tick(HOVER_FRESH_MS);
+  h.answers.push(async () => ({ threads: [] }));
+  await h.hover.read();
+  expect(h.reads()).toBe(2);
+  expect(h.view()).toEqual({ phase: "ready", threads: [] });
+});
+
+test("the hover list: a failed read is an error, not an empty list; it keeps the rows it had and does not retry by itself", async () => {
+  const h = hoverFixture();
+  h.answers.push(() => Promise.reject(new HomeFailure("down", 503)));
+  await h.hover.read();
+  expect(h.view()).toEqual({ phase: "error", threads: [] });
+  await h.hover.read();
+  expect(h.reads()).toBe(1);
+  // "Tentar de novo" reads at once.
+  h.answers.push(async () => ({ threads: [thread({ thread: "e1" })] }));
+  await h.hover.read(true);
+  expect(h.view().phase).toBe("ready");
+  h.tick(HOVER_FRESH_MS);
+  h.answers.push(() => Promise.reject(new HomeFailure("down", 503)));
+  await h.hover.read();
+  expect(h.view()).toMatchObject({
+    phase: "error",
+    threads: [{ thread: "e1" }],
+  });
+  h.tick(HOVER_FRESH_MS);
+  h.answers.push(() => Promise.reject(new HomeFailure("out", 401)));
+  await h.hover.read();
+  expect(h.lost()).toBe(1);
+});
+
+test("the hover list never shows another account's threads, nor a late answer of the old one", async () => {
+  const h = hoverFixture();
+  let answer!: (value: { threads: InboxThread[] }) => void;
+  h.answers.push(() => new Promise((resolve) => (answer = resolve)));
+  const old = h.hover.read();
+  h.personal.set({ identityRevision: 2 });
+  h.answers.push(async () => ({ threads: [thread({ thread: "new" })] }));
+  await h.hover.read();
+  answer({ threads: [thread({ thread: "old" })] });
+  await old;
+  expect(h.view().threads.map((row) => row.thread)).toEqual(["new"]);
 });

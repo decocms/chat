@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--mention-search] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--threads-hover] [--mention-search] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3526,6 +3526,163 @@ try {
     await phone.screenshot({ path: join(out, "inbox-room-390.png") });
     shots.push("inbox-room-390.png");
     await context.close();
+  }
+  if (flag("threads-hover")) {
+    // The rail cube's hover list (ThreadsHover): ten threads of yours in two rooms, seen from one of them at
+    // 1440 px, light (Portuguese) and dark (English); then the empty, failed and loading lists.
+    const rooms: { id: string; threads: string[] }[] = [];
+    const seed = await browser.newPage();
+    for (const [title, names] of [
+      [
+        "Produto",
+        [
+          "Pagamentos com Pix",
+          "Deploy da API nova",
+          "Busca",
+          "Onboarding",
+          "Tema escuro",
+        ],
+      ],
+      [
+        "Financeiro",
+        [
+          "Nota de novembro",
+          "Reembolso",
+          "Contrato",
+          "Orçamento 2027",
+          "Frete grátis",
+        ],
+      ],
+    ] as const) {
+      const made = await fetch(`${base}/api/books`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base },
+        body: JSON.stringify({ title }),
+      });
+      const { id } = (await made.json()) as { id: string };
+      await seed.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      const threads = names.map((name) => ({
+        id: crypto.randomUUID().slice(0, 8),
+        name,
+      }));
+      await commands(
+        seed,
+        id,
+        threads.flatMap((thread) => [
+          { t: "epic", title: thread.name, id: thread.id },
+          {
+            t: "msg",
+            thread: thread.id,
+            text: `Abri esta thread: ${thread.name}.`,
+            client_id: crypto.randomUUID(),
+          },
+        ]),
+      );
+      rooms.push({ id, threads: threads.map((thread) => thread.id) });
+    }
+    await seed.close();
+    const panel = "[data-threads-hover]";
+    for (const [scheme, lang, answer] of [
+      ["light", "pt", null],
+      ["dark", "en", null],
+      ["light", "pt", "empty"],
+      ["light", "pt", "failed"],
+      ["dark", "pt", "failed"],
+      ["light", "pt", "loading"],
+    ] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale: lang === "pt" ? "pt-BR" : "en-US",
+      });
+      const page = await context.newPage();
+      let reads = 0;
+      await page.route(/\/api\/inbox\/threads/, async (route) => {
+        reads++;
+        if (answer === "failed")
+          return route.fulfill({ status: 503, json: {} });
+        if (answer === "empty") return route.fulfill({ json: { threads: [] } });
+        if (answer === "loading") return;
+        return route.continue();
+      });
+      const [first, second] = rooms as [(typeof rooms)[0], (typeof rooms)[0]];
+      await page.goto(`${base}/b/${first.id}?t=${first.threads[0]}`, {
+        waitUntil: "networkidle",
+      });
+      const composer = page.locator("[data-composer] textarea").first();
+      await composer.focus();
+      const before = await page
+        .locator("[data-composer]")
+        .first()
+        .boundingBox();
+      const cube = page.locator("[data-threads-hover-trigger]");
+      await cube.hover();
+      await page.locator(panel).waitFor();
+      if (!answer)
+        await page.locator(`${panel} [data-thread-inbox-row]`).nth(9).waitFor();
+      await page.waitForTimeout(500);
+      const name = `threads-hover-${answer ?? "list"}-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, name) });
+      shots.push(name);
+      assert.ok(
+        await composer.evaluate((node) => node === document.activeElement),
+        "a hover keeps the focus where you type",
+      );
+      assert.deepEqual(
+        await page.locator("[data-composer]").first().boundingBox(),
+        before,
+        "nothing moves under the list",
+      );
+      if (answer) {
+        await context.close();
+        continue;
+      }
+      // The current thread is marked. Esc closes; a second hover within 30 s reads nothing.
+      assert.equal(
+        await page
+          .locator(`${panel} [aria-current]`)
+          .getAttribute("data-thread-inbox-row"),
+        `${first.id}/${first.threads[0]}`,
+      );
+      await page.keyboard.press("Escape");
+      await page.locator(panel).waitFor({ state: "detached" });
+      await page.mouse.move(900, 500);
+      await cube.hover();
+      await page.locator(panel).waitFor();
+      assert.equal(reads, 1, "one read for two openings");
+      // The pointer crosses to the list and it stays; leaving closes it.
+      const target = page.locator(
+        `${panel} [data-thread-inbox-row="${second.id}/${second.threads[4]}"]`,
+      );
+      await target.hover();
+      await page.waitForTimeout(500);
+      assert.ok(await page.locator(panel).isVisible());
+      await page.mouse.move(1000, 700, { steps: 5 });
+      await page.locator(panel).waitFor({ state: "detached" });
+      // The keyboard: → opens it on the first row, Esc gives the focus back to the cube.
+      await cube.focus();
+      await page.keyboard.press("ArrowRight");
+      await page.waitForFunction(() =>
+        document.activeElement?.hasAttribute("data-thread-inbox-row"),
+      );
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() =>
+        document.activeElement?.hasAttribute("data-threads-hover-trigger"),
+      );
+      // A click on a row goes straight to the thread, in its room.
+      await cube.hover();
+      await target.click();
+      await page.waitForURL(
+        new RegExp(`/b/${second.id}\\?t=${second.threads[4]}`),
+      );
+      await page.locator(panel).waitFor({ state: "detached" });
+      // A click on the cube goes home, and the hover does not open after it.
+      await cube.click();
+      await page.waitForURL(`${base}/`);
+      await page.waitForTimeout(600);
+      assert.equal(await page.locator(panel).count(), 0);
+      await context.close();
+    }
   }
   if (flag("inbox-invites")) {
     // Invites and message requests on top of the home Inbox (Pamela, 2026-12-09): a pending room invite and a

@@ -2308,6 +2308,76 @@ test("home sidebar (Inbox v3): the DM list at /, its Inbox row slides the same s
   expect(sidebar()?.getAttribute("data-home-sidebar")).toBe("dms");
 });
 
+test("the rail cube's hover list (Gui): from a room, → on the cube shows your threads of every room, the open one marked; a row goes straight to its thread, not beside the Inbox; the cube's click still goes home", async () => {
+  const did: string[] = [];
+  let reads = 0;
+  const h = await inboxShell({
+    inboxThreads: async () => {
+      reads++;
+      return {
+        threads: [
+          inboxThread({ thread: "e1", title: "Pagamentos", ts: 3 }),
+          inboxThread({
+            book_id: "bbbbbb",
+            room: "Financeiro",
+            thread: "e2",
+            title: "Nota de novembro",
+            ts: 2,
+          }),
+        ],
+      };
+    },
+    threadsHover: async (what) => {
+      did.push(what);
+      return { ok: true as const };
+    },
+  });
+  const cube = () =>
+    h.target.querySelector<HTMLButtonElement>("[data-threads-hover-trigger]")!;
+  const panel = () =>
+    document.querySelector<HTMLElement>(
+      '[data-threads-hover][data-state="open"]',
+    );
+  const right = async () => {
+    cube().dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+    await flush();
+  };
+  // The Inbox's list is in the sidebar: no second copy of it.
+  await right();
+  expect(panel()).toBe(null);
+  h.services.actions.navigate("https://deco-chat.test/b/aaaaaa?t=e1");
+  await flush();
+  const before = reads;
+  expect(panel()).toBe(null);
+  await right();
+  await waitForView(document.body, "[data-threads-hover] [data-inbox-open]");
+  expect(reads).toBe(before + 1);
+  const rows = [
+    ...panel()!.querySelectorAll<HTMLElement>("[data-thread-inbox-row]"),
+  ];
+  expect(
+    rows.map((row) => [
+      row.getAttribute("data-thread-inbox-row"),
+      row.getAttribute("aria-current"),
+    ]),
+  ).toEqual([
+    ["aaaaaa/e1", "page"],
+    ["bbbbbb/e2", null],
+  ]);
+  expect(rows[1]!.textContent).toContain("Financeiro · Friend:");
+  rows[1]!.click();
+  await flush();
+  expect(panel()).toBe(null);
+  expect(h.href()).toBe("https://deco-chat.test/b/bbbbbb?t=e2");
+  expect(did).toEqual(["open", "click"]);
+  cube().click();
+  await flush();
+  expect(h.href()).toBe("https://deco-chat.test/");
+  expect(panel()).toBe(null);
+});
+
 test("home Inbox: a row opens the room itself beside the list, as a look that reads that thread; the list stays, with its header (room › thread ↗, status, ✕); ↗ leaves the list for the room", async () => {
   const h = await inboxShell({
     inboxThreads: async () => ({

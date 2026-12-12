@@ -58,6 +58,7 @@ The Inbox is the room sidebar's "Pra você" for all your rooms (Gimenes, Inbox v
 6. On a phone your room invites and message requests stay on top of the list (`Requests`). On a computer they are in the user center.
 7. Keys: `j` and `k` move in the sidebar's list in view (the DMs or the Inbox), Enter or `o` opens, Esc closes the open thread, then goes back from the Inbox to the DMs (an Esc that ends a pane's full view only ends it).
 8. A phone's Chats list has two chips: "Todas" (the chats) and "Pra você" (this list).
+9. On a computer, the pointer on the rail's cube for 150 ms opens this list in a small popover (`ThreadsHover`, Gui 2026-12-12): the same rows and order, 8 rows and then scroll, the open thread marked, and "Abrir Inbox" at the foot. A click on a row opens the thread in its room. The popover is over the page: nothing moves, and the focus stays where you type. It closes 150 ms after the pointer leaves the cube and the popover, or with Esc. From the keyboard, → on the cube opens it and moves the focus into it. A click on the cube goes home, as before. It does not open while the Inbox's list is in the sidebar. On a page of the home it shows the list that is already loaded. In a room it reads `GET /api/inbox/threads?limit=30`, at most one time in 30 seconds for each tab (failures included). Each opening and each click on a row sends one `threads_hover` event (`did`: `open` or `click`).
 
 ## A home
 

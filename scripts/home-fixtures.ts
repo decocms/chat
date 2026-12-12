@@ -43,6 +43,7 @@ export function homeApi(overrides: Partial<HomeApi> = {}): HomeApi {
     me: async () => me(),
     inbox: async () => ({ waits: [], mentions: [], tasks: [] }),
     inboxThreads: async () => ({ threads: [] }),
+    threadsHover: async () => ({ ok: true as const }),
     threadDone: async () => ({ ok: true as const }),
     agents: async () => ({ agents: [], last_used: null }),
     archived: async () => ({ books: [] }),

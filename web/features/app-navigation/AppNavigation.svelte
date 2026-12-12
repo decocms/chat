@@ -56,7 +56,7 @@
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import { get } from "svelte/store";
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import type { AppNavigationSession } from "./controller";
   import { searchShortcut } from "./shortcut";
   let {
@@ -66,6 +66,7 @@
     inRoom = false,
     accountInSidebar = false,
     onback,
+    cubeHover,
     loadDialogs = () =>
       import("./AppNavigationDialogs.svelte").then((module) => module.default),
   }: {
@@ -77,6 +78,8 @@
     accountInSidebar?: boolean;
     /** Phones: the bar is only this back (Settings, Gimenes #4068). */
     onback?: () => void;
+    /** Desktop: what a hover on the cube opens (ThreadsHover). It draws the cube it gets, with its props. */
+    cubeHover?: Snippet<[Snippet<[Record<string, unknown>]>]>;
     /** Public-code transport seam; owners and canonical records are never supplied by the loader. */
     loadDialogs?: () => Promise<
       typeof import("./AppNavigationDialogs.svelte").default
@@ -360,17 +363,20 @@
   <!-- The cube opens the desktop's Home, the DM list (Início; Gimenes's Inbox v3), and carries what waits on you in the
        Inbox (Gimenes #3967); it turns while an agent works. -->
   <span class="max-md:hidden md:flex md:h-[51px] md:shrink-0 md:items-center"
-    ><span class="relative flex" data-tour="inbox"
-      ><RailButton
+    >{#snippet cube(props: Record<string, unknown>)}<RailButton
+        onclick={(event) => {
+          if (event.currentTarget.isConnected) controller.callbacks.home();
+        }}
+        {...props}
         bind:ref={homeButton}
         label={working
           ? `${text("startTitle")} · ${text("agentsWorking")}`
           : text("startTitle")}
-        current={atHome}
-        onclick={(event) => {
-          if (event.currentTarget.isConnected) controller.callbacks.home();
-        }}><RailCube {working} /></RailButton
-      ><StateBadge
+        current={atHome}><RailCube {working} /></RailButton
+      >{/snippet}<span class="relative flex" data-tour="inbox"
+      >{#if cubeHover}{@render cubeHover(cube)}{:else}{@render cube(
+          {},
+        )}{/if}<StateBadge
         input={inboxNeedsYou($personal.me)}
         {lang}
         size="tray"
