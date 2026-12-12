@@ -719,8 +719,9 @@ try {
       await expect(composer).toHaveValue(`Root draft ${token}`);
       await a
         .locator('[data-view="room-navigation"]')
-        // The rail's cube: "Inbox", or "Inbox · an agent is working" while a room's agent is busy (#502).
-        .getByRole("button", { name: /^Inbox(?: · an agent is working)?$/ })
+        // The rail's cube: "Home" (the DM list, Inbox v3), or "Home · an agent is working" while a room's agent is
+        // busy (#502).
+        .getByRole("button", { name: /^Home(?: · an agent is working)?$/ })
         .click();
       await expect(a.locator('[data-view="home"]')).toBeVisible();
       await a
