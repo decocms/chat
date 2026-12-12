@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--mention-search] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--taskowners] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--mention-search] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3199,6 +3199,7 @@ try {
   if (flag("auto-approve")) await autoApproveScreens(browser, shots);
   if (flag("receipts")) await receiptsScreens(browser, shots);
   if (flag("system-lines")) await systemLineScreens(browser, shots);
+  if (flag("taskowners")) await taskOwnerScreens(browser, shots);
   if (flag("typing")) await typingScreens(browser, shots);
   if (flag("agentchip")) await agentChipScreens(browser, shots);
   if (flag("footer")) await footerScreens(browser, shots);
@@ -7791,6 +7792,110 @@ async function tildeScreens(
   if (struck.join("|") !== "A|o cluster novo")
     throw new Error(`tilde: struck ${JSON.stringify(struck)}`);
   await page.close();
+}
+
+/** --taskowners: a task belongs to a person or to one of their agents (Gui, thread 310eefe1). Ana has two agents and
+ *  Bruno one. Ana's agent opens the thread (its tasks are its own), and Bruno's agent gives a task to Ana's other agent,
+ *  so that task waits for Ana's OK. Saves the thread with its owner menu open, and the menu filtered, at 1440 px
+ *  (Portuguese, light and dark) and 390 px (English). The run fails if an owner or a menu row is wrong. */
+async function taskOwnerScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const ana = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const bruno = `bruno-${Date.now().toString(36)}@example.test`;
+  const post = async (path: string, body: unknown, email = ana) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+  };
+  await post("/api/me", { name: "Ana Souza" });
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  const claude = await connectTestAgent(ana, "Claude Code (test)");
+  const { room_id } = (await claude("create_room", {
+    title: "Sala de teste",
+  })) as { room_id: string };
+  await post(`/api/books/${room_id}/members`, { email: bruno });
+  await post(`/api/books/${room_id}/invite`, { yes: true }, bruno);
+  const codex = await connectTestAgent(ana, "Codex (test)");
+  const brunoClaude = await connectTestAgent(bruno, "Claude Code (test)");
+  for (const tool of [claude, codex, brunoClaude]) {
+    await tool.switchOn(room_id);
+    await tool("read_room", { room_id });
+  }
+  const { you_are } = (await codex("read_room", { room_id })) as {
+    you_are: { agent_id: string };
+  };
+  const { epic_id } = (await claude("start_thread", {
+    room_id,
+    title: "Home: layout novo",
+    why: "A home nova no ar",
+    tasks: ["Fazer o layout novo da home"],
+  })) as { epic_id: string };
+  const given = await brunoClaude("add_task", {
+    room_id,
+    epic_id,
+    title: "Revisar as imagens da vitrine",
+    owner: you_are.agent_id,
+  });
+  assert(given.task_id, `taskowners: ${JSON.stringify(given)}`);
+  await claude("add_task", {
+    room_id,
+    epic_id,
+    title: "Aprovar o layout",
+    owner: ana,
+  });
+  for (const [width, height, locale, scheme] of [
+    [1440, 900, "pt-BR", "light"],
+    [1440, 900, "pt-BR", "dark"],
+    [390, 844, "en-US", "light"],
+  ] as const) {
+    const page = await browser.newPage({
+      viewport: { width, height },
+      locale,
+      colorScheme: scheme,
+    });
+    await page.goto(`${base}/b/${room_id}?t=${epic_id}`, {
+      waitUntil: "networkidle",
+    });
+    if (!(await page.locator("[data-document-tasks]:visible").count()))
+      await page
+        .locator('[data-room-bar] [data-room-pane-button="doc"]:visible')
+        .first()
+        .click();
+    const tasks = page.locator("[data-document-tasks]:visible").first();
+    await tasks
+      .locator("[data-owner-agent] [data-avatar=agent]")
+      .nth(1)
+      .waitFor({ timeout: 10000 });
+    assert.equal(await tasks.locator("[data-task-needs-ok]").count(), 1);
+    const shot = async (step: string) => {
+      await page.waitForTimeout(300);
+      const file = `taskowners-${width}-${scheme}-${step}.png`;
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    await tasks.locator("[data-owner]").last().click();
+    const rows = page.locator("[data-owner-option]:visible");
+    await rows.first().waitFor({ timeout: 5000 });
+    // Nobody, Ana and her two agents, Bruno and his.
+    assert.equal(await rows.count(), 6);
+    await shot("menu");
+    await page.locator("[data-slot=command-input]:visible").fill("codex");
+    await page.waitForTimeout(200);
+    assert.equal(await rows.count(), 1);
+    await shot("filter");
+    await page.close();
+  }
 }
 
 /** --msgref: an agent names an earlier message as a bare `#m<id>`, next to a pull request number. 1440 px and 390 px.

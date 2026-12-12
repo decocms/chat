@@ -2,6 +2,7 @@ import type { Bridge, Wait } from "./types";
 import type { RequestRoomCommand } from "./roomConnection";
 import type { SendRoomCommand } from "../../shared/commands";
 import type { Attachment, Room } from "./roomStore";
+import type { RosterAgent } from "../../shared/schemas";
 export type { Task, Epic, Reminder, Decision } from "./roomStore";
 export type RoomFile = Attachment;
 export type PanelRoom = Pick<
@@ -31,6 +32,8 @@ export type PanelProps = {
   send: Send;
   request: RequestRoomCommand;
   waits?: Wait[];
+  /** The room's agents (its roster), for a task's owner. */
+  agents?: readonly RosterAgent[];
   onopen?: (epic: string) => void;
   /** Go to a message of this room in its thread (a decision's source). */
   onjump?: (id: number) => void;

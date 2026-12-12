@@ -574,9 +574,9 @@ test("rename: the address, the claim and the wake go by agent id; to_agent and c
   // Then its human renames it @boss.
   f.db.run(`UPDATE room_agents SET name = 'boss' WHERE id = 'ra'`);
   // The wake: the message decided before the rename still wakes it, and not the other agent.
-  expect(await f.book.roleWake(ROOM, 0, ME, null, { name: "boss", id: a })).toBe(
-    true,
-  );
+  expect(
+    await f.book.roleWake(ROOM, 0, ME, null, { name: "boss", id: a }),
+  ).toBe(true);
   expect(
     await f.book.roleWake(ROOM, 0, ME, null, { name: "codex", id: "a_rc" }),
   ).toBe(false);
@@ -627,4 +627,244 @@ test("rename: a claim from before ids (no agent_id) still goes by name", async (
   expect((await one("claude")).not_for_you).toBe(true);
   expect((await one("claude")).claimed_by).toBe("@revisor");
   expect((await one("revisor")).not_for_you).toBeUndefined();
+});
+
+// ---- an agent owns a task (Gui, threads 8b5d4a26 and 310eefe1) ----
+function taskFixture() {
+  const f = fixture();
+  Object.assign((f.book as unknown as { env: object }).env, {
+    DOC_ROOMS: {
+      idFromName: () => "doc",
+      get: () => ({ setText: async () => {} }),
+    },
+  });
+  f.db.run(`ALTER TABLE users ADD COLUMN lang TEXT`);
+  f.db.run(
+    `CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, last_id INTEGER, PRIMARY KEY (book_id, ref, email))`,
+  );
+  f.db.run(`CREATE TABLE thread_hooks (agent_id TEXT, name TEXT)`);
+  // Ana's second agent.
+  f.db.run(
+    `INSERT INTO agents (id, email, client, seen_at) VALUES ('a_codex', ?, 'codex', ?)`,
+    [ME, Date.now()],
+  );
+  f.db.run(
+    `INSERT INTO room_agents (id, email, book_id, agent_id, name, kind, on_) VALUES ('rc', ?, ?, 'a_codex', 'codex', 'codex', 1)`,
+    [ME, ROOM],
+  );
+  const claude = (
+    f.db
+      .query(
+        `SELECT agent_id FROM room_agents WHERE email = ? AND name = 'claude'`,
+      )
+      .get(ME) as { agent_id: string }
+  ).agent_id;
+  const epic = f.book.createEpic("Layout", [], [ME, OTHER], "");
+  const add = async (
+    email: string,
+    title: string,
+    owner: string,
+    agent?: { id: string; name: string; kind: string },
+  ) =>
+    (await f.book.agentEdit(
+      ROOM,
+      email,
+      "add_task",
+      { epic_id: epic, title, owner },
+      undefined,
+      agent,
+    )) as { ok: boolean; error?: string; task_id: string };
+  const task = (id: string) =>
+    f.room
+      .query(`SELECT owner, agent, agent_from, status FROM tasks WHERE id = ?`)
+      .get(id) as Record<string, string | null>;
+  const lines = () =>
+    f.room
+      .query(
+        `SELECT id, author, kind, agent_id, text FROM messages WHERE thread = ? ORDER BY id`,
+      )
+      .all(epic) as {
+      id: number;
+      author: string;
+      kind: string | null;
+      agent_id: string | null;
+      text: string;
+    }[];
+  const asks = () =>
+    f.db.query(`SELECT ref, email FROM waits WHERE ref LIKE 'm%'`).all() as {
+      ref: string;
+      email: string;
+    }[];
+  const read = async (me: string, email: string, name: string) => {
+    const out = await f.book.agentRead(ROOM, 0, email, {
+      agents: [name],
+      me: name,
+      meId: me,
+      address: true,
+    });
+    return {
+      tasks: out.epics.find((e) => e.id === epic)!.tasks as Record<
+        string,
+        unknown
+      >[],
+      messages: out.messages.filter((m) => m.epic_id === epic),
+    };
+  };
+  return { ...f, claude, epic, add, task, lines, asks, read };
+}
+
+test("a task given by the agent's own side is an instruction; the agent is mentioned and sees it as its own", async () => {
+  const f = taskFixture();
+  const { task_id } = await f.add(ME, "Fazer o layout @bruna", "@ana-codex", {
+    id: f.claude,
+    name: "claude",
+    kind: "claude",
+  });
+  await f.settle();
+  expect(f.task(task_id)).toMatchObject({
+    owner: ME,
+    agent: "a_codex",
+    agent_from: null,
+  });
+  const [line, ...more] = f.lines();
+  expect(more).toEqual([]);
+  expect(line).toMatchObject({ author: ME, kind: "agent", agent_id: f.claude });
+  expect(line!.text).toContain(agentLink("a_codex", "ana-codex"));
+  // The title's own @ mentions nobody.
+  expect(line!.text).not.toContain(UID_OTHER);
+  expect(f.asks()).toEqual([]);
+  const seen = await f.read("a_codex", ME, "codex");
+  expect(seen.messages[0]).toMatchObject({ from_your_human: true });
+  expect(seen.tasks[0]).toMatchObject({ agent: "@ana-codex", yours: true });
+  // The other agent of the same person reads whose it is.
+  expect(
+    (await f.read(f.claude, ME, "claude")).tasks[0]!.yours,
+  ).toBeUndefined();
+});
+
+test("a task given by another person is a request to the agent's person, never an instruction to the agent", async () => {
+  const f = taskFixture();
+  const bruna = f.agentId(OTHER);
+  const { task_id } = await f.add(OTHER, "Apagar o banco", "a_codex", {
+    id: bruna,
+    name: "claude",
+    kind: "claude",
+  });
+  await f.settle();
+  expect(f.task(task_id)).toMatchObject({
+    owner: ME,
+    agent: "a_codex",
+    agent_from: OTHER,
+  });
+  const seen = await f.read("a_codex", ME, "codex");
+  expect(seen.messages[0]).toMatchObject({ from_your_human: false });
+  expect(seen.tasks[0]).toMatchObject({ needs_ok_of_owner: true });
+  expect(seen.tasks[0]!.yours).toBeUndefined();
+  expect(String(seen.tasks[0]!.asked_by)).toContain(OTHER);
+  // It waits on Ana, in her Inbox, and nothing nudges her agent to do it.
+  expect(f.asks()).toEqual([{ ref: `m${f.lines()[0]!.id}`, email: ME }]);
+  expect((await f.book.inboxTasks(ROOM, ME)).map((t) => t.task_id)).toEqual([
+    task_id,
+  ]);
+  // Bruna can't lift the mark: not by giving it again, not by moving it.
+  expect(
+    await f.book.agentEdit(ROOM, OTHER, "update_task", {
+      task_id,
+      owner: "a_codex",
+    }),
+  ).toMatchObject({ ok: true });
+  f.book.agentTask(ROOM, task_id, "doing", OTHER, bruna);
+  expect(f.task(task_id).agent_from).toBe(OTHER);
+  expect(f.lines()).toHaveLength(1);
+  // Ana gives it: her OK, said to the agent as her own instruction.
+  await f.book.assignTask(task_id, "a_codex", undefined, { email: ME });
+  expect(f.task(task_id).agent_from).toBeNull();
+  const after = await f.read("a_codex", ME, "codex");
+  expect(after.messages.at(-1)).toMatchObject({ from_your_human: true });
+  expect(after.tasks[0]).toMatchObject({ yours: true });
+});
+
+test("a person gives a task in the app: the same rule, by who they are", async () => {
+  const f = taskFixture();
+  const id = f.book.addTask(f.epic, "Publicar")!;
+  await f.book.assignTask(id, f.agentId(OTHER), undefined, { email: ME });
+  await f.settle();
+  expect(f.task(id)).toMatchObject({ owner: OTHER, agent_from: ME });
+  expect(f.lines()[0]).toMatchObject({ author: ME, kind: null });
+  expect(f.asks().map((a) => a.email)).toEqual([OTHER]);
+  // A client that knows no agents sends the person along with a new due date: the agent stays. The person alone takes it.
+  const [by, agent] = [{ email: OTHER }, f.agentId(OTHER)];
+  await f.book.assignTask(id, OTHER, "sexta", by);
+  expect(f.task(id).agent).toBe(agent);
+  await f.book.assignTask(id, OTHER, undefined, by);
+  expect(f.task(id)).toMatchObject({ owner: OTHER, agent: null });
+});
+
+test("an agent that takes a task writes no line; an unknown, off or absent agent is refused by name", async () => {
+  const f = taskFixture();
+  const self = { id: f.claude, name: "claude", kind: "claude" };
+  const { task_id } = await f.add(ME, "Meu", f.claude, self);
+  expect(f.task(task_id)).toMatchObject({ agent: f.claude });
+  expect(f.lines()).toEqual([]);
+  expect((await f.add(ME, "X", "@ana-gemini", self)).error).toContain(
+    "@ana-codex",
+  );
+  expect((await f.add(ME, "X", "a_nope", self)).ok).toBe(false);
+  expect((await f.add(ME, "X", "fora@test.local", self)).ok).toBe(false);
+  f.db.run(`UPDATE room_agents SET on_ = 0 WHERE agent_id = 'a_codex'`);
+  expect((await f.add(ME, "X", "@ana-codex", self)).error).toContain("is off");
+  f.db.run(`DELETE FROM members WHERE email = ?`, [OTHER]);
+  expect((await f.add(ME, "X", "@bruna-claude", self)).ok).toBe(false);
+});
+
+test("the Inbox: not while the agent works, back in review and when the agent is off or removed", async () => {
+  const f = taskFixture();
+  const { task_id } = await f.add(ME, "Fazer", "@ana-codex");
+  const inbox = async () => (await f.book.inboxTasks(ROOM, ME)).length;
+  f.book.agentTask(ROOM, task_id, "doing", ME, "a_codex");
+  expect(await inbox()).toBe(0);
+  f.book.agentTask(ROOM, task_id, "review", ME, "a_codex");
+  expect(await inbox()).toBe(1);
+  // A review waits on the person, never only on the agent.
+  expect(
+    f.book
+      .reviewTasks(f.book.epics(), f.book.roomTasks())
+      .map((w) => [w.task, w.owner]),
+  ).toEqual([[task_id, ME]]);
+  f.book.agentTask(ROOM, task_id, "doing", ME, "a_codex");
+  for (const off of [
+    `UPDATE room_agents SET on_ = 0 WHERE agent_id = 'a_codex'`,
+    `UPDATE room_agents SET on_ = 1, removed_at = 1 WHERE agent_id = 'a_codex'`,
+  ]) {
+    f.db.run(off);
+    expect(await inbox()).toBe(1);
+    const [t] = (await f.read(f.claude, ME, "claude")).tasks;
+    expect(String(t!.owner)).toContain(ME);
+    expect(t!.agent).toBeUndefined();
+  }
+});
+
+test("start_thread's tasks and an unowned task moved by an agent belong to that agent", async () => {
+  const f = taskFixture();
+  const out = (await f.book.agentEpic(
+    ROOM,
+    ME,
+    "Home nova",
+    "goal",
+    ["Fazer"],
+    "Claude",
+    undefined,
+    "s_a",
+    false,
+    false,
+    undefined,
+    f.claude,
+  )) as { tasks: { id: string }[] };
+  expect(f.task(out.tasks[0]!.id)).toMatchObject({
+    owner: ME,
+    agent: f.claude,
+  });
+  const loose = f.book.addTask(f.epic, "Solta")!;
+  f.book.agentTask(ROOM, loose, "doing", ME, "a_codex");
+  expect(f.task(loose)).toMatchObject({ owner: ME, agent: "a_codex" });
 });

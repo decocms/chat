@@ -1164,6 +1164,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           send: threadSend,
           request: threadRequest,
           waits,
+          agents: agent ? get(agent.state).data?.roster : undefined,
           onopen: pickThread,
           onjump: (id: number) => {
             if (owned()) navigateMessage(id);

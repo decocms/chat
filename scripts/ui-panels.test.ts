@@ -283,6 +283,24 @@ function change(el: Element) {
 }
 const selectTrigger = "[data-slot=select-trigger]";
 /** Opens a Studio Select from its trigger and picks one option, as a mouse does. */
+/** The rows of a task's open owner menu (web/features/tasks/OwnerPicker.svelte). */
+const ownerOptions = () =>
+  [
+    ...window.document.querySelectorAll<HTMLElement>("[data-owner-option]"),
+  ] as unknown as HTMLElement[];
+function openOwners(trigger: Element) {
+  (trigger as HTMLElement).click();
+  flushSync();
+  return ownerOptions();
+}
+function chooseOwner(trigger: Element, value: string) {
+  const option = openOwners(trigger).find(
+    (o) => o.dataset.ownerOption === value,
+  );
+  if (!option) throw new Error(`Missing owner: ${value}`);
+  option.click();
+  flushSync();
+}
 function choose(trigger: Element, value: string) {
   trigger.dispatchEvent(
     new window.PointerEvent("pointerdown", {
@@ -426,8 +444,8 @@ describe("room panels", () => {
     flushSync();
     expect(checkbox.getAttribute("aria-checked")).toBe("false");
     const owner = target.querySelector("[data-owner]")!;
-    expect(shown(owner)).toBe("você");
-    choose(owner, "you@test");
+    expect(owner.textContent?.trim()).toBe("você");
+    chooseOwner(owner, "you@test");
     target.querySelector<HTMLElement>("[data-task-title]")!.click();
     flushSync();
     const edit = target.querySelector<HTMLInputElement>("[data-task-edit]")!;
@@ -443,6 +461,60 @@ describe("room panels", () => {
       { t: "task.assign", id: "t", owner: "you@test" },
       { t: "task.rename", id: "t", title: "New title" },
     ]);
+  }, 30_000);
+  test("a task's owner can be an agent: listed under its person, yours first, filtered by text", async () => {
+    const room = fixture();
+    room.epics[0].tasks[0] = {
+      ...room.epics[0].tasks[0],
+      owner: "you@test",
+      agent: "a_you",
+      agent_from: "me@test",
+    };
+    const roster = [
+      { email: "you@test", name: "claude", agent_id: "a_you", kind: "claude" },
+      { email: "you@test", name: "gemini", agent_id: "a_off", off: true },
+      { email: "you@test", name: "ci", agent_id: "a_hook", kind: "webhook" },
+      { email: "me@test", name: "codex", agent_id: "a_me", kind: "codex" },
+    ];
+    const { target, events } = render("tasks", room, { agents: roster });
+    const owner = target.querySelector("[data-owner]")!;
+    expect(owner.querySelector("[data-avatar=agent]")).not.toBeNull();
+    expect(owner.textContent).toContain("claude de you@test");
+    // Given by someone else: it says whose OK it waits for.
+    expect(
+      target.querySelector("[data-task-needs-ok]")?.textContent?.trim(),
+    ).toBe("espera o OK de you@test");
+    expect(openOwners(owner).map((o) => o.dataset.ownerOption)).toEqual([
+      "",
+      "me@test",
+      "a_me",
+      "you@test",
+      "a_you",
+    ]);
+    const search = document.querySelector<HTMLInputElement>(
+      "[data-slot=command-input]",
+    )!;
+    search.value = "codex";
+    search.dispatchEvent(new window.Event("input", { bubbles: true }));
+    flushSync();
+    await Bun.sleep(50);
+    flushSync();
+    expect(ownerOptions().map((o) => o.dataset.ownerOption)).toEqual(["a_me"]);
+    ownerOptions()[0]!.click();
+    flushSync();
+    expect(events).toEqual([{ t: "task.assign", id: "t", owner: "a_me" }]);
+  }, 30_000);
+  test("a task of an agent that is off or gone shows its person", () => {
+    const room = fixture();
+    room.epics[0].tasks[0] = {
+      ...room.epics[0].tasks[0],
+      owner: "you@test",
+      agent: "a_gone",
+    };
+    const { target } = render("tasks", room, { agents: [] });
+    const owner = target.querySelector("[data-owner]")!;
+    expect(owner.textContent?.trim()).toBe("you@test");
+    expect(owner.querySelector("[data-avatar=agent]")).toBeNull();
   }, 30_000);
   test("an epic's task list shows its count and bar only once it has tasks (Gimenes #3957)", () => {
     const empty = fixture();
@@ -520,8 +592,8 @@ describe("room panels", () => {
       "Não deu pra enviar agora",
     );
     const owner = target.querySelector("[data-owner]")!;
-    choose(owner, "you@test");
-    expect(shown(owner)).toBe("você");
+    chooseOwner(owner, "you@test");
+    expect(owner.textContent?.trim()).toBe("você");
     target.querySelector<HTMLElement>("[data-task-title]")!.click();
     flushSync();
     const edit = target.querySelector<HTMLInputElement>("[data-task-edit]")!;

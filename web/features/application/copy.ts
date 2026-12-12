@@ -451,6 +451,13 @@ const EN: Readonly<Record<string, string>> = {
   "Aprovar os {n}": "Approve all {n}",
   Confirmar: "Confirm",
   "{via} de {who}": "{who}'s {via}",
+  "seu {via}": "your {via}",
+  "Buscar pessoa ou agent…": "Search people or agents…",
+  "Ninguém com esse nome.": "No one with that name.",
+  "espera o seu OK": "waits for your OK",
+  "espera o OK de {who}": "waits for {who}'s OK",
+  "{who} pediu pro agent; ele só começa com o OK do dono.":
+    "{who} asked the agent; it starts only with its owner's OK.",
   "O agent de quem pegar a tarefa também vê isso.":
     "Whoever's agent picks up the task sees this too.",
   agora: "now",

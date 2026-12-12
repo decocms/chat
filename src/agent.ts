@@ -970,7 +970,7 @@ export const TOOLS = [
   {
     name: "add_task",
     description:
-      'Add a task to a thread, or to the room itself with epic_id "main" (the room doc\'s "## Tarefas" checklist: pending items that belong to no thread, like a decision waiting on someone), optionally with an owner (a member\'s email) and a due date (short text, e.g. "qua 23h"). Use it when cleaning up or planning: you organize the room yourself. A task in review with an owner shows as waiting on them.',
+      'Add a task to a thread, or to the room itself with epic_id "main" (the room doc\'s "## Tarefas" checklist: pending items that belong to no thread, like a decision waiting on someone), optionally with an owner and a due date (short text, e.g. "qua 23h"). Owner: an agent that does it (its full mention name, "@ana-claude", or its id a_…; yours is in read_room\'s you_are), or the email of a person (a check, an approval). An agent of your human gets it as work. An agent of another person gets it as a request: it starts only with the OK of that person. Use it when cleaning up or planning: you organize the room yourself. A task in review waits on its person, also when an agent does it.',
     inputSchema: {
       type: "object",
       properties: {
@@ -980,7 +980,10 @@ export const TOOLS = [
           description: 'a thread id, or "main" for the room\'s own tasks',
         },
         title: { type: "string" },
-        owner: { type: "string", description: "member email" },
+        owner: {
+          type: "string",
+          description: "an agent (@full-name or a_… id) or a member's email",
+        },
         due: { type: "string" },
       },
       required: ["room_id", "epic_id", "title"],
@@ -989,7 +992,7 @@ export const TOOLS = [
   {
     name: "update_task",
     description:
-      "Rename a task and/or set its owner (member email) and due date; an empty string clears owner or due. Status: set_task_status.",
+      "Rename a task and/or set its owner (an agent: its full mention name @ana-claude or its id a_…; or a member's email) and due date; an empty string clears owner or due. The agent is told in the task's thread; an agent of another person starts only with the OK of that person. Status: set_task_status.",
     inputSchema: {
       type: "object",
       properties: {
@@ -3444,6 +3447,7 @@ async function call(
         str(a.task_id),
         str(a.status),
         me.email,
+        (await selfOf(db, me, id)).id,
       );
     }
     case "start_thread": {
@@ -3484,6 +3488,8 @@ async function call(
           a.placement === "child"
           ? a.placement
           : undefined,
+        // Its tasks are this agent's (Gui, thread 8b5d4a26).
+        (await selfOf(db, me, id)).id,
       );
       // An owner is never chosen at creation (an old client may still send one): the thread is the request author's.
       const ownerNote = str(a.owner)
@@ -3514,13 +3520,21 @@ async function call(
       const id = await room();
       if (!(await env.AGENT_LIMIT.limit({ key: me.email })).success)
         throw new Error("rate limited. Wait a bit.");
+      // Who assigns a task: the line that tells its agent carries this agent's name (Book.taskHandoff).
+      const assigns =
+        (name === "add_task" || name === "update_task") && !!str(a.owner);
+      const self =
+        assigns || name === "move_message" ? await selfOf(db, me, id) : null;
       const edited = await bookStub(env, id).agentEdit(
         id,
         me.email,
         name,
         a,
         name === "move_message"
-          ? ((await selfOf(db, me, id)).name ?? baseName(me.client))
+          ? (self?.name ?? baseName(me.client))
+          : undefined,
+        assigns && self
+          ? { ...self, via: str(a.model) || me.client }
           : undefined,
       );
       if (name === "update_thread" && a.prod === "deployed")
