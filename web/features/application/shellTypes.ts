@@ -4,6 +4,17 @@ export type ApplicationTheme = "auto" | "light" | "dark";
 /** A room has no Inbox of its own: the Inbox is global (`/?inbox`). */
 export type ApplicationRoomPresentation = {
   services: BrowserApplicationServices;
+  /** A room drawn beside the Home's list (`?inbox=1` on a computer): its header gets ↗ and ✕, and marking its
+   *  thread done here moves the list on (HomeDesk). */
+  list?: ApplicationRoomList;
+};
+export type ApplicationRoomList = {
+  /** ↗: the whole conversation in the room, without the list. */
+  onroom(): void;
+  /** ✕: back to the list with nothing open. */
+  onclose(): void;
+  /** The open thread was marked done here (its status control, ⌘⇧E): its row goes and the next one opens. */
+  ondone(thread: string): void;
 };
 /** Browser presentation effects; account/transport ownership remains in services. */
 export type ApplicationShellEffects = {

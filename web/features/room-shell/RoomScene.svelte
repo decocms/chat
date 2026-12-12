@@ -9,6 +9,7 @@
   import type { RoomResources } from "../application/roomResources";
   import type { RoomScope, RoomScopeBrowser } from "../room-scope/types";
   import type { RoomLayoutBrowser } from "../room-layout/types";
+  import type { ApplicationRoute } from "../app-navigation/router";
   import { createRoomScope } from "../room-scope/controller";
   import { createRoomScopeBrowser } from "../room-scope/browser";
   import { createRoomLayout } from "../room-layout/controller";
@@ -96,6 +97,11 @@
   const conversation = $derived(
     isConversationRoom($personal.me, captured.roomId),
   );
+  const application = untrack(() => services.state);
+  // Opened from the Home's list (`?inbox=1`) on a computer: drawn beside the list as a DM is (no room sidebar, the
+  // pane closed at first), with the list's header (↗ to the room, ✕) and its Done moving the list on.
+  const opened = (route: ApplicationRoute) =>
+    route.kind === "room" && route.target.inbox === true;
   let active = true,
     scoped: RoomScope | undefined;
   const current = () => active && services.ownsRoom(captured);
@@ -111,8 +117,10 @@
         captured.roomGeneration,
       ]),
       current,
-      documentHidden: untrack(() =>
-        isConversationRoom(get(personal).me, captured.roomId),
+      documentHidden: untrack(
+        () =>
+          isConversationRoom(get(personal).me, captured.roomId) ||
+          opened(get(services.state).route),
       ),
       onDocumentClosed: () => scoped?.actions.closeDocument(),
       onPane: (pane) => {
@@ -128,6 +136,9 @@
     view = owner.state,
     geometry = layout.state;
   scoped = owner;
+  const beside = $derived(
+    !!presentation.list && opened($application.route) && !$geometry.mobile,
+  );
   // Selection mode of "Encaminhar" in this thread: its bar takes the composer's place, as in WhatsApp.
   const forwarding = $derived(
     !!$view?.chat?.actions.forward &&
@@ -495,7 +506,7 @@
   // A group that /api/me listed after the layout started (a first load): its room document column closes, as a DM's
   // is never open on its own (Thales, after #1098).
   $effect(() => {
-    if (conversation) untrack(() => layout.concealDocument());
+    if (conversation || beside) untrack(() => layout.concealDocument());
   });
   $effect(() => {
     if (!conversation) return;
@@ -638,7 +649,7 @@
   stage={staged ? callBeside : undefined}
   stageOnly={chatHidden}
   {labels}
-  noSidebar={conversation}
+  noSidebar={conversation || beside}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
 >
@@ -709,6 +720,7 @@
         {current}
         {back}
         tabs={$view.toolbar}
+        list={beside ? presentation.list : undefined}
         viewControls={callReady && !callIdle ? callControls : undefined}
         agentsOnline={$view.sidebar.presence?.agents.filter(
           (agent) => agent.listening,

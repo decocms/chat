@@ -1,49 +1,47 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onMount, untrack, type Snippet } from "svelte";
   import { get } from "svelte/store";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { personVersion, roomLabel, type RoomSummary } from "../home/model";
+  import { personVersion } from "../home/model";
   import Requests from "../app-navigation/Requests.svelte";
   import { searchShortcut } from "../app-navigation/shortcut";
   import { homeText } from "../home/copy";
-  import TaskWorkspace from "./TaskWorkspace.svelte";
   import ThreadInbox from "./ThreadInbox.svelte";
   import { paneFocus } from "../room-layout/focus";
-  import type { ComposerDrafts } from "../composer/drafts";
   import type { BrowserApplicationServices } from "./browser";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
+  import type { ApplicationRoomList } from "./shellTypes";
   import { inboxNeedsYou } from "../waits/model";
   import { threadInboxRows, type ThreadInboxRow } from "./threadInbox";
   /**
    * The desktop Home (Gimenes, mock inbox-ux "Proposta"): on the left the
    * Inbox, one list of the threads that are for you in all your rooms (ThreadInbox: the
    * room sidebar's rows, with the room's name), open ones first, then the done
-   * ones. On the right the thread you opened (TaskWorkspace), which reads it
-   * as the room does: its red number goes here and in the room. Nothing opens
-   * by itself (that would read a thread you did not pick). No action on a
-   * row: no ✓, no dismiss. Your room invites and message requests stay on top
-   * (Requests, Pamela 2026-12-09). Keys: j/k move, Enter / o open, Esc close.
+   * ones. On the right the thread you opened: the room itself (RoomScene, as a DM beside the DM list), opened as a
+   * look that reads that thread (`/b/:id?t=…&inbox=1`, services: peek + reads), so its red number goes here and in
+   * the room. The open thread is the route: Back steps through what you opened. Nothing opens by itself (that would
+   * read a thread you did not pick). No action on a row: no ✓, no dismiss. Your room invites and message requests
+   * stay on top (Requests, Pamela 2026-12-09). Keys: j/k move, Enter / o open, Esc close.
    */
   let {
     owner,
     binding,
     services,
-    drafts,
+    room,
   }: {
     owner: ApplicationInbox;
     binding: InboxBinding;
     services: BrowserApplicationServices;
-    drafts: ComposerDrafts;
+    /** The room the list opened (AppShell's room view), with the list's header and Done. */
+    room?: Snippet<[ApplicationRoomList]>;
   } = $props();
   const opening = untrack(() => binding),
     inbox = untrack(() => owner.state),
     personal = untrack(() => services.personal.state),
+    application = untrack(() => services.state),
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
-  const summaries = $derived(
-    new Map(($personal.me?.books ?? []).map((room) => [room.id, room])),
-  );
   // Threads marked done from the open thread's status: they leave the list at once (the server's next read has them
   // done too, for_you done = 1), so a read that lands before the room wrote it does not bring them back.
   let doneHere = $state(new Set<string>());
@@ -59,8 +57,6 @@
   const loading = $derived(
     !rows.length && ($inbox.phase === "loading" || $inbox.phase === "idle"),
   );
-  const roomName = (book: string, room: string) =>
-    roomLabel($personal.me, book, room, lang);
 
   // Relative time: "agora", "5 min", "2h", "3d", then the date.
   let now = $state(Date.now());
@@ -82,27 +78,60 @@
   const nameOf = (email: string) => email.split("@")[0] ?? email;
   const current = () => owner.owns(opening);
 
-  /** The thread open beside the list. */
-  type Working = {
-    key: string;
-    book: string;
-    thread: string;
-    title: string;
-    summary?: RoomSummary;
-  };
-  let working = $state.raw<Working | null>(null),
-    cursor = $state<string | null>(null);
-  function open(row: ThreadInboxRow) {
+  /** The thread open beside the list: the route's (`?inbox=1`), so Back and Forward follow what you opened. */
+  const open = $derived.by(() => {
+    const route = $application.route;
+    return route.kind === "room" && route.target.inbox === true
+      ? {
+          key: `${route.target.roomId}/${route.target.thread || "main"}`,
+          roomId: route.target.roomId,
+          thread: route.target.thread || "main",
+        }
+      : null;
+  });
+  let cursor = $state<string | null>(null);
+  $effect(() => {
+    if (open) cursor = open.key;
+  });
+  function show(row: ThreadInboxRow, replace = false) {
     if (!current()) return;
     cursor = row.key;
-    working = {
-      key: row.key,
-      book: row.item.book_id,
-      thread: row.item.thread,
-      title: roomName(row.item.book_id, row.item.room),
-      summary: summaries.get(row.item.book_id),
-    };
+    services.actions.navigate(
+      { roomId: row.item.book_id, thread: row.item.thread, inbox: true },
+      replace,
+    );
   }
+  function close() {
+    if (current() && open) services.actions.navigate("/");
+  }
+  /** Marked done here: its row leaves the list (ThreadInbox animates it out) and the next thread opens in its place,
+   *  or the one above when it was the last (Gimenes: "avança para a próxima thread"; opening it reads it). None left:
+   *  the empty state. The done thread is not a step of Back. */
+  function advance(key: string) {
+    if (!current()) return;
+    const at = rows.findIndex((row) => row.key === key);
+    const next = at < 0 ? undefined : (rows[at + 1] ?? rows[at - 1]);
+    doneHere = new Set([...doneHere, key]);
+    if (next) show(next, true);
+    else services.actions.navigate("/", true);
+    owner.changed(opening);
+  }
+  const list = $derived.by((): ApplicationRoomList | null => {
+    const value = open;
+    if (!value) return null;
+    return {
+      onroom: () => {
+        if (current())
+          services.actions.navigate({
+            roomId: value.roomId,
+            thread: value.thread,
+            inbox: false,
+          });
+      },
+      onclose: close,
+      ondone: (thread) => advance(`${value.roomId}/${thread}`),
+    };
+  });
   function editable(target: EventTarget | null) {
     return (
       target instanceof HTMLElement &&
@@ -127,9 +156,9 @@
       paneFocus.set(false);
       return;
     }
-    if (event.key === "Escape" && working) {
+    if (event.key === "Escape" && open) {
       event.preventDefault();
-      working = null;
+      close();
       return;
     }
     const index = rows.findIndex((row) => row.key === cursor);
@@ -155,7 +184,7 @@
       )
         return;
       event.preventDefault();
-      open(rows[index]!);
+      show(rows[index]!);
     }
   }
 </script>
@@ -165,11 +194,13 @@
 <section
   data-home-desk
   aria-label={t("Caixa de entrada")}
-  class="relative flex min-h-0 min-w-0 flex-1 flex-row bg-background font-sans text-foreground"
+  class="relative flex h-full min-h-0 min-w-0 flex-1 flex-row font-sans text-foreground"
 >
+  <!-- The app shell's home surface (AppShell) is the frame behind the list and the empty state; the room the list
+       opens draws its own frame (RoomLayoutFrame), as a DM's does beside the DM list. -->
   <div
     data-home-list
-    class="flex min-h-0 w-[420px] shrink-0 flex-col border-r border-border"
+    class="my-2 flex min-h-0 w-[420px] shrink-0 flex-col border-r border-border"
   >
     <div
       data-home-inbox-head
@@ -211,12 +242,12 @@
           {rows}
           me={$personal.me?.email ?? ""}
           {loading}
-          selected={working?.key ?? null}
+          selected={open?.key ?? null}
           {t}
           {ago}
           name={nameOf}
           avatarVersion={(email) => personVersion($personal.me ?? null, email)}
-          onopen={(row) => open(row)}
+          onopen={(row) => show(row)}
           more={!!$inbox.next}
           onmore={() => {
             if (current()) void owner.loadMore(opening);
@@ -229,42 +260,15 @@
   </div>
   <div
     data-home-workspace
-    data-item={working?.key}
-    class="min-h-0 min-w-0 flex-1"
+    data-item={open?.key}
+    class={["min-h-0 min-w-0 flex-1", !(open && room) && "my-2 mr-2"]}
   >
-    {#if working}
-      {#key working.key}<TaskWorkspace
-          {services}
-          {drafts}
-          book={working.book}
-          thread={working.thread}
-          title={working.title}
-          summary={working.summary}
-          onchanged={() => {
-            if (current()) owner.changed(opening);
-          }}
-          onopen={() => {
-            if (!working || !current()) return;
-            services.actions.navigate({
-              roomId: working.book,
-              thread: working.thread,
-            });
-          }}
-          onclose={() => (working = null)}
-          ondone={() => {
-            if (!working || !current()) return;
-            // The row leaves the list (ThreadInbox animates it out) and the next thread opens in its place, or the
-            // one above when it was the last (Gimenes: "avança para a próxima thread"; opening it reads it). An
-            // empty list shows the empty state.
-            const key = working.key,
-              at = rows.findIndex((row) => row.key === key);
-            const next = at < 0 ? undefined : (rows[at + 1] ?? rows[at - 1]);
-            doneHere = new Set([...doneHere, key]);
-            working = null;
-            if (next) open(next);
-            owner.changed(opening);
-          }}
-        />{/key}
+    {#if open && list && room}<div
+        data-room-root
+        class="h-full min-h-0 min-w-0 overflow-hidden"
+      >
+        {@render room(list)}
+      </div>
     {:else if !loading}<div
         data-home-empty
         class="flex h-full flex-col items-center justify-center gap-1 px-6 py-14 text-center"

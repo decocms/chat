@@ -38,8 +38,11 @@
   // Expand ends with the file: Esc, closing it, or leaving the pane.
   $effect(() => () => paneFocus.set(false));
   const escape = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && $paneFocus && !event.defaultPrevented)
+    if (event.key === "Escape" && $paneFocus && !event.defaultPrevented) {
+      // Handled: the same Esc must not also close what is under it (the Home's list closes its room on Esc).
+      event.preventDefault();
       paneFocus.set(false);
+    }
   };
 </script>
 

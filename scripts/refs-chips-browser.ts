@@ -600,7 +600,7 @@ try {
     await field.fill("");
   });
 
-  // The Home's composer (TaskWorkspace) offers the room's agents in its @ list too.
+  // The room the Home's list opens (beside the list, `?inbox=1`) offers the room's agents in its @ list too.
   await run("m-home-composer-offers-agents", async () => {
     await post(ana, `/api/books/${room}/post`, {
       text: "mcase olha a home",
@@ -612,9 +612,9 @@ try {
     );
     const bia = await person("bia-chips@example.com");
     await bia.goto(`${base}/`);
-    // The thread opens in the Home's workspace on a click (nothing opens by itself).
+    // The thread opens beside the list on a click (nothing opens by itself).
     const workspaceField = bia.locator(
-      "[data-task-workspace] [data-composer] textarea",
+      "[data-home-workspace] [data-composer] textarea",
     );
     const item = bia
       .locator("[data-thread-inbox-row]")
@@ -623,8 +623,9 @@ try {
     await expect(workspaceField.or(item).first()).toBeVisible();
     await bia.screenshot({ path: `${output}/m-inbox.png` });
     if (!(await workspaceField.count())) await item.click();
+    await expect(bia).toHaveURL(/inbox=1/);
     const field = bia
-      .locator("[data-task-workspace] [data-composer] textarea")
+      .locator("[data-home-workspace] [data-composer] textarea")
       .first();
     await expect(field).toBeVisible();
     await field.click();

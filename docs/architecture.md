@@ -55,7 +55,7 @@ Rules:
 
 ## Real-time messages
 
-- The browser opens one WebSocket to the person (`/realtime` → `Person`). The room socket (`/ws/:id` → `Book`) and `/ws-me` (the old name of `/realtime`) are deprecated. The app opens them only when the data flow is off (`DATAFLOW_WSME=off`): a room over `/ws/:id`, the call over `/ws/:id?call=1`, the Home's look at one item over `/ws/:id?peek=1`, and its personal socket over `/ws-me`. Tabs of an older app also still open them.
+- The browser opens one WebSocket to the person (`/realtime` → `Person`). The room socket (`/ws/:id` → `Book`) and `/ws-me` (the old name of `/realtime`) are deprecated. The app opens them only when the data flow is off (`DATAFLOW_WSME=off`): a room over `/ws/:id`, the call over `/ws/:id?call=1`, a room opened from the Home's list over `/ws/:id?peek=1&reads=1`, and its personal socket over `/ws-me`. Tabs of an older app also still open them.
 - The ws-me data flow (on for everyone; `src/flags.ts` has the kill switch): the app opens no `/ws/:id`. `/realtime` sends `{ t: "room", book, ids, kind, seq }` and the app reads the content and sends the commands with the content API (`POST /api/rpc`). The room's other events come as `{ t: "live" }` while the room is open (`room.here`). Read [content-rpc.md](content-rpc.md).
 - Calls in the native desktop app (decocms/chat-desktop, phase 1) are off by default: `/api/me` `flags.calls` is `true` only for the people of the Worker var `NATIVE_CALLS` (`on` = everyone, emails = only those; not set, empty or `off` = nobody). `src/flags.ts`.
 - The Durable Objects use WebSocket hibernation. An idle socket costs nothing.

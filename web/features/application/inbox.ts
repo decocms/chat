@@ -1,6 +1,7 @@
 import { get, writable } from "svelte/store";
 import type { BrowserApplicationServices } from "./browser";
 import type { ApplicationRoomScope } from "./types";
+import type { ApplicationRoute } from "../app-navigation/router";
 import type { InboxThread } from "../../../shared/schemas";
 import { HomeFailure } from "../home/api";
 import { AUTH_REQUEST_TIMEOUT, type AuthClock } from "../auth/owner";
@@ -14,6 +15,9 @@ export type InboxBinding = {
   navigationRevision: number;
   roomScope?: ApplicationRoomScope;
   trigger?: HTMLElement;
+  /** The Home's list (`open({ page })`): it stays open while you move between its pages (the Home and the rooms it
+   *  opened, `page(route)`), so opening an item does not read the list again. */
+  page?: (route: ApplicationRoute) => boolean;
 };
 export type InboxSnapshot = {
   binding: InboxBinding | null;
@@ -43,7 +47,7 @@ function reuseThreads(previous: readonly InboxThread[], next: InboxThread[]) {
 }
 /** The global Inbox (Gimenes, mock inbox-ux): the threads that are for you, read for one account and opening. It
  *  owns no waits (the red numbers are /api/me's) and has no action of its own: opening a thread reads it in its room
- *  (TaskWorkspace's look, or the room). Every callback belongs to one account/opening. */
+ *  (the room beside the list, or the room). Every callback belongs to one account/opening. */
 export function createApplicationInbox(
   services: Pick<
     BrowserApplicationServices,
@@ -79,10 +83,12 @@ export function createApplicationInbox(
     return (
       active &&
       services.active() &&
-      (!binding.roomScope || services.ownsRoom(binding.roomScope)) &&
-      route.navigationGeneration === binding.navigationRevision &&
-      (route.route.kind === "room" ? route.route.target.roomId : null) ===
-        binding.roomId &&
+      (binding.page
+        ? binding.page(route.route)
+        : (!binding.roomScope || services.ownsRoom(binding.roomScope)) &&
+          route.navigationGeneration === binding.navigationRevision &&
+          (route.route.kind === "room" ? route.route.target.roomId : null) ===
+            binding.roomId) &&
       account.identityRevision === binding.revision &&
       account.me?.email === binding.account
     );
@@ -129,8 +135,9 @@ export function createApplicationInbox(
   });
   let navigation = get(services.state).navigationGeneration;
   const stopRoute = services.state.subscribe((value) => {
+    const page = get(state).binding?.page;
     if (
-      navigation !== value.navigationGeneration ||
+      (navigation !== value.navigationGeneration && !page?.(value.route)) ||
       value.sessionDenied ||
       value.lifecycle === "disposed"
     )
@@ -223,7 +230,7 @@ export function createApplicationInbox(
     owns,
     refresh,
     loadMore,
-    open(trigger?: HTMLElement) {
+    open(trigger?: HTMLElement, page?: (route: ApplicationRoute) => boolean) {
       if (!active || !services.active()) return;
       const data = get(services.personal.state);
       const person = data.me;
@@ -237,10 +244,12 @@ export function createApplicationInbox(
           before.route.kind === "room" ? before.route.target.roomId : null,
         navigationRevision: before.navigationGeneration,
         trigger,
+        // A page binding follows its pages, never one room's scope.
         roomScope:
-          before.route.kind === "room"
+          before.route.kind === "room" && !page
             ? (services.roomScope() ?? undefined)
             : undefined,
+        ...(page ? { page } : {}),
       };
       const departure = generation + 1;
       close();

@@ -5,7 +5,8 @@
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   import type { BrowserApplicationServices } from "./browser";
-  import type { ComposerDrafts } from "../composer/drafts";
+  import type { Snippet } from "svelte";
+  import type { ApplicationRoomList } from "./shellTypes";
   import HomeDesk from "./HomeDesk.svelte";
   import ThreadInbox from "./ThreadInbox.svelte";
   import Requests from "../app-navigation/Requests.svelte";
@@ -26,20 +27,22 @@
    * tap opens the thread in its room, which reads it.
    * On a phone, inbox zero is the reward: the agent's cube and "All caught
    * up". On a desktop the Inbox's
-   * list sits beside the thread you open (HomeDesk).
+   * list sits beside the thread you open (HomeDesk: the room itself, `room`).
    */
   let {
     owner,
     services,
-    drafts,
+    room,
   }: {
     owner: ApplicationInbox;
     services: BrowserApplicationServices;
-    drafts: ComposerDrafts;
+    /** On a computer, the room the list opened (AppShell's room view beside the list). */
+    room?: Snippet<[ApplicationRoomList]>;
   } = $props();
   const inbox = untrack(() => owner.state),
     t = untrack(() => services.t),
-    personal = untrack(() => services.personal.state);
+    personal = untrack(() => services.personal.state),
+    application = untrack(() => services.state);
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const mobile = new MediaQuery(MOBILE_QUERY);
   // The window's name and the tab's dot carry what waits for you, as on a room (RoomHeader) and the phone's Home.
@@ -82,8 +85,11 @@
   });
 </script>
 
+<!-- The room the list opened names the tab itself (RoomHeader). -->
 <svelte:head
-  ><title>{tabTitle("", waiting, installed.current)}</title></svelte:head
+  >{#if $application.route.kind !== "room"}<title
+      >{tabTitle("", waiting, installed.current)}</title
+    >{/if}</svelte:head
 >
 
 <div
@@ -97,7 +103,7 @@
               {owner}
               {binding}
               {services}
-              {drafts}
+              {room}
             />{/snippet}</Snapshot
         >{/key}{/if}
   {:else if zero}<section

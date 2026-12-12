@@ -13,7 +13,6 @@ type PersonalSocketFixture = {
   close(): void;
 };
 import { createHomeApi } from "../web/features/home/api";
-import { itemArtifacts } from "../web/features/application/itemArtifact";
 import {
   byImportance,
   fanClasses,
@@ -35,6 +34,9 @@ import {
 import {
   createApplicationRouter,
   applicationRoute,
+  keepListFlag,
+  listPage,
+  roomTransition,
 } from "../web/features/app-navigation/router";
 import {
   plainWaitText,
@@ -1618,65 +1620,6 @@ const artifactMessage = (
   files?: ReturnType<typeof artifactFile>[],
 ) => ({ id, thread: "e", author: "b@test.com", ts: id, text, files });
 
-test("the Inbox thread's things: its files and room apps, one per name, newest first, then the doc", () => {
-  const deck = artifactFile("f2", "apps/apresentacao.html", 2),
-    old = artifactFile("f1", "apps/apresentacao.html", 1),
-    plan = artifactFile("f3", "plano.pdf");
-  const messages = [
-    artifactMessage(1, "o plano", [plan]),
-    artifactMessage(
-      2,
-      "@leo olha a apresentação nova [[app:room/apresentacao]]",
-    ),
-    {
-      ...artifactMessage(3, "apagada", [artifactFile("f4", "x.pdf")]),
-      deleted: 1,
-    },
-  ];
-  const all = itemArtifacts({
-    messages,
-    known: [old, deck, plan],
-    doc: "# Plano",
-    docName: "Doc",
-  });
-  // The name in the text opens the newest version of the app; a deleted message's file is not there.
-  expect(all[0]).toEqual({
-    kind: "file",
-    key: "file:apps/apresentacao.html",
-    name: "apresentacao",
-    file: deck,
-  });
-  expect(all.map((item) => item.key)).toEqual([
-    "file:apps/apresentacao.html",
-    "file:plano.pdf",
-    "doc",
-  ]);
-  // No doc text: no doc tab.
-  expect(
-    itemArtifacts({ messages, known: [], doc: " ", docName: "Doc" }).map(
-      (item) => item.key,
-    ),
-  ).toEqual(["file:plano.pdf"]);
-});
-test("the Inbox thread's things: an app card's #app:room/<name> button names its room app (app_open)", () => {
-  const app = artifactFile("f5", "apps/inbox-home.html");
-  const card = JSON.stringify({
-    root: "c",
-    elements: {
-      b: {
-        type: "LinkButton",
-        props: { label: "Abrir inbox-home", url: "#app:room/inbox-home" },
-      },
-    },
-  });
-  expect(
-    itemArtifacts({
-      messages: [{ ...artifactMessage(1, "Abri o app **inbox-home**."), card }],
-      known: [app],
-      docName: "Doc",
-    }).map((item) => item.key),
-  ).toEqual(["file:apps/inbox-home.html"]);
-});
 test("mark as read clears the room's dot and waits at once and brings both back when the server refuses", async () => {
   const timer = manualClock(),
     ack = deferred<{ ok: true }>();
@@ -1781,4 +1724,57 @@ test("Favoritos keeps a new star until the room list confirms the write", async 
   expect(get(rooms.starred)).toEqual({});
   rooms.dispose();
   personal.dispose();
+});
+
+test("a room opened from the Home's list is `?inbox=1`: it round-trips, a move in that room and thread keeps it, another thread or ↗ leaves the list", () => {
+  const opened = { roomId: "aaaaaa", thread: "e1", inbox: true };
+  expect(targetHref(opened)).toBe("/b/aaaaaa?t=e1&inbox=1");
+  const route = applicationRoute(`https://vb.test${targetHref(opened)}`);
+  expect(route).toMatchObject({ kind: "room", target: opened });
+  expect(listPage(route)).toBe(true);
+  expect(listPage({ kind: "home" })).toBe(true);
+  expect(listPage(applicationRoute("https://vb.test/b/aaaaaa?t=e1"))).toBe(
+    false,
+  );
+  // A message, a file, the doc of the same thread: still beside the list (and the flag reaches its href).
+  const jump = keepListFlag(route, {
+    roomId: "aaaaaa",
+    thread: "e1",
+    messageId: 7,
+  });
+  expect(targetHref(jump)).toBe("/b/aaaaaa?t=e1&inbox=1#m7");
+  expect(
+    keepListFlag(route, { roomId: "aaaaaa", thread: "e1", document: true })
+      .inbox,
+  ).toBe(true);
+  // Another thread, another room, or ↗ (inbox: false on purpose): the list is left.
+  expect(
+    keepListFlag(route, { roomId: "aaaaaa", thread: "e2" }).inbox,
+  ).toBeUndefined();
+  expect(
+    keepListFlag(route, { roomId: "bbbbbb", thread: "e1" }).inbox,
+  ).toBeUndefined();
+  expect(
+    targetHref(
+      keepListFlag(route, { roomId: "aaaaaa", thread: "e1", inbox: false }),
+    ),
+  ).toBe("/b/aaaaaa?t=e1");
+  // From a room that the list did not open, nothing is added.
+  expect(
+    keepListFlag(applicationRoute("https://vb.test/b/aaaaaa?t=e1"), {
+      roomId: "aaaaaa",
+      thread: "e1",
+    }).inbox,
+  ).toBeUndefined();
+  // Between the list and what it opened there is no room transition (the list stays); into a room there is.
+  expect(roomTransition({ kind: "home" }, route)).toBe(false);
+  expect(
+    roomTransition(route, applicationRoute("https://vb.test/b/bbbbbb?inbox=1")),
+  ).toBe(false);
+  expect(
+    roomTransition(
+      { kind: "home" },
+      applicationRoute("https://vb.test/b/aaaaaa"),
+    ),
+  ).toBe(true);
 });

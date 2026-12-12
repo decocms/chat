@@ -60,5 +60,12 @@
     data-room-generation={snapshot.generation}
     class="contents"
   >
-    <RoomSkeleton {roomId} {thread} {services} onhome={home} />
+    <RoomSkeleton
+      {roomId}
+      {thread}
+      {services}
+      onhome={home}
+      beside={$application.route.kind === "room" &&
+        $application.route.target.inbox === true}
+    />
   </div>{/if}

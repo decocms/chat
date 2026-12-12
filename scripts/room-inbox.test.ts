@@ -4,7 +4,6 @@ import type { InboxResult } from "../shared/schemas";
 import type { Wait, InboxMention, InboxTask } from "../web/app/types";
 import {
   inboxAsks,
-  openedFocus,
   pruneResolved,
   roomInboxModel,
   inboxToDo,
@@ -275,13 +274,6 @@ test("a resolved thread leaves the Inbox's copy with its older messages and held
     ),
   ).toEqual([6, 8, 1]);
   expect(pruneResolved(data, [])).toBe(data);
-});
-
-test("an open item keeps the message it opened on while its thread's row moves to newer ones (França)", () => {
-  let anchor = openedFocus(undefined, 10);
-  for (const next of [12, 15, undefined]) anchor = openedFocus(anchor, next);
-  expect(anchor).toBe(10);
-  expect(openedFocus(undefined, undefined)).toBeUndefined();
 });
 
 test("Pra fazer: a task in review, your Claude's question, a thread of yours ready or called about; never what is unread", () => {

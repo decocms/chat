@@ -950,38 +950,6 @@ test("coming back to a room by itself reopens the thread you left; a link still 
   h.services.dispose();
 });
 
-test("the Inbox's peek reads and saves the room's saved copy, for the signed-in account only", async () => {
-  const saved = new Map<string, Room>();
-  const loads: string[] = [];
-  const cache: RoomCache = {
-    load: async (account, id) => {
-      loads.push(`${account}/${id}`);
-      const room = saved.get(id);
-      return room && room.me === account ? room : null;
-    },
-    save: (account, room) => void saved.set(room.id, { ...room, me: account }),
-    drop: (id) => void saved.delete(id),
-    keep: () => {},
-    clear: () => saved.clear(),
-  };
-  const h = fixture("http://vb.test/", "development", undefined, cache);
-  // Before /api/me: no account, nothing read.
-  expect(await h.services.peekReplica.load("aaaaaa")).toBeNull();
-  expect(loads).toEqual([]);
-  h.services.start();
-  await settle();
-  const account = get(h.services.personal.state).me!.email;
-  h.services.peekReplica.save(canonical("aaaaaa", account));
-  h.services.peekReplica.save(canonical("bbbbbb", "other@test.com"));
-  h.services.peekReplica.save({
-    ...canonical("cccccc", account),
-    members: ["other@test.com"],
-  });
-  expect([...saved.keys()]).toEqual(["aaaaaa"]);
-  expect((await h.services.peekReplica.load("aaaaaa"))?.id).toBe("aaaaaa");
-  expect(loads).toEqual([`${account}/aaaaaa`]);
-});
-
 test("the places you had on screen: newest first, once each, ten kept, saved on the device per account", () => {
   const saved = new Map<string, string>(),
     storage = {

@@ -6,6 +6,7 @@ import {
   type InboxBinding,
 } from "../web/features/application/inbox";
 import { HomeFailure } from "../web/features/home/api";
+import { listPage } from "../web/features/app-navigation/router";
 import type { HomeApi } from "../web/features/home/api";
 import { homeApi, me, manualClock, deferred, settle } from "./home-fixtures";
 const wait = {
@@ -284,5 +285,37 @@ test("the Inbox reads 10 threads, the next 10 on loadMore (once each), and a lat
   // A read after a change asks for as many rows as the list shows.
   await h.inbox.refresh(binding);
   expect(calls[2]).toEqual({ limit: 15, cursor: undefined });
+  h.dispose();
+});
+
+test("the Home's list (a page binding) stays open while you move between its pages, and closes outside them", async () => {
+  const reads: number[] = [];
+  const h = await fixture(undefined, async () => {
+    reads.push(1);
+    return { threads: [thread("e1"), thread("e2")] };
+  });
+  const page = (route: Parameters<typeof listPage>[0]) => listPage(route);
+  h.inbox.open(undefined, page);
+  await settle();
+  const binding = get(h.inbox.state).binding!;
+  expect(get(h.inbox.state).threads.length).toBe(2);
+  expect(reads.length).toBe(1);
+  // Open a thread, then another room's, then the Home again: the same opening, read once.
+  for (const href of [
+    "https://vb.test/b/aaaaaa?t=e1&inbox=1",
+    "https://vb.test/b/bbbbbb?t=e2&inbox=1",
+    "https://vb.test/",
+  ]) {
+    h.services.actions.navigate(href);
+    await settle();
+    expect(get(h.inbox.state).binding).toBe(binding);
+    expect(h.inbox.owns(binding)).toBe(true);
+  }
+  expect(reads.length).toBe(1);
+  // A room the list did not open (↗, a link to another thread): the list closes.
+  h.services.actions.navigate("https://vb.test/b/aaaaaa?t=e1");
+  await settle();
+  expect(get(h.inbox.state).binding).toBe(null);
+  expect(h.inbox.owns(binding)).toBe(false);
   h.dispose();
 });
