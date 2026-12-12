@@ -777,6 +777,8 @@ const EN: Readonly<Record<string, string>> = {
   "Te mencionaram": "You were mentioned",
   "Suas tarefas": "Your tasks",
   "Suas threads": "Your threads",
+  "Não foi possível carregar suas threads.": "Could not load your threads.",
+  "Abrir Inbox": "Open Inbox",
   "Pronta pra fechar": "Ready to close",
   "Parada há 3 dias": "Stalled for 3 days",
   "Em andamento": "In progress",

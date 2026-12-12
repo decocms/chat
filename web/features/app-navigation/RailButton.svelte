@@ -18,6 +18,7 @@
     icon,
     hint,
     current = false,
+    tooltip = true,
     ref = $bindable(null),
     children,
     badge,
@@ -28,6 +29,8 @@
     /** Shown after the label in the tooltip, e.g. a keyboard shortcut. */
     hint?: string;
     current?: boolean;
+    /** false: something else opens beside it on hover (ThreadsHover). */
+    tooltip?: boolean;
     ref?: HTMLButtonElement | null;
     children?: Snippet;
     /** Drawn inside the button after the icon (positioned absolutely by the caller). */
@@ -35,7 +38,7 @@
   } = $props();
 </script>
 
-<Tooltip>
+<Tooltip disabled={!tooltip}>
   <TooltipTrigger>
     {#snippet child({ props })}
       <button

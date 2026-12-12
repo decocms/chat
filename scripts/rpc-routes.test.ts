@@ -2006,6 +2006,15 @@ test("send records: JSON from the app and text/plain from the beacon; anything e
   expect(junk.status).toBe(400);
 });
 
+test("the hover list's numbers: open and click only", async () => {
+  const f = fixture();
+  const post = async (did: string) =>
+    (await f.json("/api/metrics/threads-hover", { did })).status;
+  expect([await post("open"), await post("click"), await post("x")]).toEqual([
+    200, 200, 400,
+  ]);
+});
+
 test("rum: the app's JSON or its text/plain beacon; bad, too many or too large reports are refused", async () => {
   const report = {
     dev: { os: "android", br: "chrome", app: "pwa", vw: "s" },

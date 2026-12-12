@@ -1064,11 +1064,12 @@ app.use("*", async (c, next) => {
   }
   c.set("email", email);
   await next();
-  // POST /api/rpc only reads (the content API): it changes nothing the app shows.
+  // POST /api/rpc only reads (the content API), and the hover list's numbers: they change nothing the app shows.
   if (
     c.req.method !== "GET" &&
     c.req.path.startsWith("/api/") &&
     c.req.path !== "/api/rpc" &&
+    c.req.path !== "/api/metrics/threads-hover" &&
     !isAppDocumentNavigation(c.req.raw) &&
     c.res.status < 400
   )

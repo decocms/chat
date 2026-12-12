@@ -29,6 +29,7 @@
     onmore,
     roomIcon = () => null,
     lang = "pt",
+    tips = true,
   }: {
     rows: readonly ThreadInboxRow[];
     /** Your email: your own last line reads "✓✓ Você:". */
@@ -50,6 +51,8 @@
     /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. */
     roomIcon?: (bookId: string) => string | null;
     lang?: "pt" | "en";
+    /** The tooltip of a row (why the thread is here). */
+    tips?: boolean;
   } = $props();
   /** Who spoke last in the thread (its avatar): an agent, a person, else whoever opened it. */
   const lastSpeaker = (
@@ -247,7 +250,7 @@
     preview={preview(row)}
     badge={row.badge}
     {t}
-    tip={tip(row)}
+    tip={tips ? tip(row) : undefined}
     labels={{ you: t("Você") }}
     onopen={(event) => onopen(row, event)}
   >

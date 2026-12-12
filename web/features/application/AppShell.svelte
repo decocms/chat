@@ -18,6 +18,7 @@
   import DmNav from "../app-navigation/DmNav.svelte";
   import HomeSidebar from "./HomeSidebar.svelte";
   import InboxNav from "./InboxNav.svelte";
+  import ThreadsHover from "./ThreadsHover.svelte";
   import { isConversationRoom } from "../home/model";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
   import SettingsNav from "../app-navigation/SettingsNav.svelte";
@@ -381,7 +382,14 @@
         onreload={() => {
           if (current()) services.actions.reload();
         }}
-      />{/if}
+        >{#snippet cubeHover(cube)}<ThreadsHover
+            owner={inbox}
+            {services}
+            off={framed && !settings && sidebarMode === "inbox"}
+            {ago}
+            {cube}
+          />{/snippet}</AppNavigation
+      >{/if}
     {#if $personal.me && framed}<!-- Desktop: one framed surface under the DM list and the page,
       the same as a room's (RoomLayoutFrame), so the list doesn't jump when you go from a DM back home. -->
       <div

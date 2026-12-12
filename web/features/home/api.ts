@@ -15,6 +15,7 @@ import {
   StartRoomResult,
   TINTS,
   type RailItem,
+  type ThreadsHoverBody,
 } from "../../../shared/schemas";
 export type RoomTint = (typeof TINTS)[number] | null;
 export class HomeFailure extends Error {
@@ -69,6 +70,11 @@ export function createHomeApi(fetcher?: FetchLike) {
           { init: { signal, cache: "no-store" } },
         )
         .then((response) => read(response, InboxThreadsResult)),
+    /** The rail's hover list of threads was opened, or a row of it clicked: a number only (track). */
+    threadsHover: (did: ThreadsHoverBody["did"]) =>
+      api.metrics["threads-hover"]
+        .$post({ json: { did } })
+        .then((response) => read(response, OkResult)),
     me: (signal?: AbortSignal) =>
       api.me
         .$get({ query: {} }, { init: { signal } })

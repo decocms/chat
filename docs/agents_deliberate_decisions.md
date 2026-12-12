@@ -6453,3 +6453,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The timer can send an additional POST. The collector can then send data that arrived during that POST. The current middleware may invalidate the account cache when an additional POST succeeds.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-12 · feat/threads-hover · A hover on the cube lists your threads
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for a quick hover with his threads of all the rooms (room f94aedb83899, thread 0ce88f15, #11868). The app for computers had a panel for this, "Conversas ativas", which he found too big. The web had none.
+- Decision:
+  - Put the list on the rail's cube, in a `Popover` with `openOnHover`. `HoverCard` is a tooltip: the focus cannot go into it, so its rows do not work from the keyboard.
+  - Two new files: `ThreadsHover.svelte` (the popover) and `threadsHover.ts` (the read). The rows are the Inbox's `ThreadInbox`, without their tooltips. The order is the Inbox's: the latest first, not the unread first.
+  - In a room, read one page of 30 threads, at most one time in 30 seconds. Do not keep the Inbox open in each room: it reads again each time your waits change.
+  - A click opens the thread in its room, not beside the Inbox's list (`inbox=1`).
+  - Measure with a new route, `POST /api/metrics/threads-hover`. It does not send the `me` poke that other writes send, because it changes nothing that the app shows.
+- Other options: Open the list from a new rail button (one more control). Extend `HoverCard`. Send the numbers on `GET /api/inbox/threads` (it has no clicks, and the throttle hides openings).
+- Risk: low. A person who rests the pointer on the cube sees the list in place of the tooltip "Início".
+- Undo: Revert the PR.
+- Status: open

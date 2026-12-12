@@ -103,6 +103,7 @@ import {
   type AppRelease,
   ProfileSettingsBody,
   ReadReceiptsBody,
+  ThreadsHoverBody,
   AutoApproveBody,
   AutoApproveResult,
   MessageViaBody,
@@ -3132,6 +3133,11 @@ export const uploadsApi = meApi
   .post("/api/metrics/rum", rumReport, async (c) => {
     if (!(await c.get("svc").recordRum(c.req.valid("json"))))
       return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
+    return c.json(ok, 200);
+  })
+  // The rail's hover list of threads (web ThreadsHover): is it used?
+  .post("/api/metrics/threads-hover", body(ThreadsHoverBody), (c) => {
+    c.get("svc").track("threads_hover", { did: c.req.valid("json").did });
     return c.json(ok, 200);
   })
   // The Worker and the site per day, for the report rooms' app apps/infra-monitor.html (deco_chat_infra).

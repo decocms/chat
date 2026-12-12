@@ -1668,6 +1668,9 @@ export const AgentResult = z.object({
 });
 export type AgentResult = z.infer<typeof AgentResult>;
 export const ProfileSettingsBody = z.object({ public: z.boolean() });
+/** POST /api/metrics/threads-hover: the rail's hover list of threads was opened, or a row of it clicked. */
+export const ThreadsHoverBody = z.object({ did: z.enum(["open", "click"]) });
+export type ThreadsHoverBody = z.infer<typeof ThreadsHoverBody>;
 /** POST /api/me/read-receipts: read receipts in your DMs, reciprocal (off hides yours and theirs). */
 export const ReadReceiptsBody = z.object({ on: z.boolean() });
 export const AutoApproveBody = z.object({ on: z.boolean() });
