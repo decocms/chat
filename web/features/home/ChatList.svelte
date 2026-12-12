@@ -1,40 +1,31 @@
 <script lang="ts">
   import type { MeResult, OrgRoom } from "../../../shared/schemas";
-  import Button from "../../lib/studio/Button.svelte";
   import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import { createApplicationCopy } from "../application/copy";
-  import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import {
     roomMenuTrigger,
     type MenuPoint,
   } from "../app-navigation/roomMenuTrigger";
   import { homeText, type HomeLanguage } from "./copy";
-  import { byImportance } from "./deskHand";
   import { needsYouHere } from "../waits/model";
   import {
     chatList,
-    claudeWait,
     callText,
-    dmEntry,
     groupEntries,
     lastLine,
-    homeWaitText,
     roomIcon,
-    roomLabel,
     targetHref,
     asksYou,
     unreadCount,
-    waitTarget,
     waitsByRoom,
     type RoomTarget,
-    type Wait,
   } from "./model";
   /**
-   * The phone's home, like a chat app's: what waits on you pinned on top (the
-   * most pressing first, a few at most; "See all" opens the rest in place,
-   * as WhatsApp does, Gimenes #3942), then every room and DM, the newest message first, each with its
+   * The phone's home, like a chat app's: one list, no sections (Gimenes, after Inbox v3: no "Waiting for you"
+   * above "Chats"; what waits on you is its room's badge, and the "Pra você" chip lists it). Every room and DM,
+   * the newest message first, each with its
    * avatar (✻, waits), its name, who wrote last and what, and when with the
    * unread count and an @ when it mentions you (its StateBadge). A room where an
    * agent works says so in place of its last line. Invites and message
@@ -44,7 +35,6 @@
    * (Gimenes: "all should copy for you and use the same sizes"). The avatar is the room's (or the DM's person, or
    * a group's two faces), at the Inbox avatar's 40px.
    */
-  const PINNED = 3;
   let {
     me,
     seen,
@@ -75,15 +65,6 @@
     new Map(groupEntries(me).map((entry) => [entry.room.id, entry])),
   );
   const byRoom = $derived(waitsByRoom(me.waits));
-  const waits = $derived(byImportance(me.waits));
-  let expanded = $state(false);
-  const pinned = $derived(expanded ? waits : waits.slice(0, PINNED));
-  const who = (wait: Wait) =>
-    claudeWait(wait)
-      ? homeText(lang, "yourClaude")
-      : wait.author === "ai"
-        ? "@vibe"
-        : (wait.author_name || wait.author.split("@")[0] || "").split(" ")[0];
   const t = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
   const titleOf = (
     room: (typeof rows)[number]["room"],
@@ -95,60 +76,9 @@
         : dm.name
       : (room.title ?? "deco.chat");
   const href = (id: string) => targetHref({ roomId: id });
-  const place = (wait: Wait) =>
-    roomLabel(me, wait.book_id, wait.room, lang) +
-    (wait.topic ? ` · ${wait.topic}` : "");
 </script>
 
 <nav data-home-chats aria-label={homeText(lang, "chats")} class="w-full px-2">
-  {#if pinned.length}<section data-home-waiting class="mb-2">
-      <SectionHeader
-        level={4}
-        title={homeText(lang, "waiting", { n: waits.length })}
-      />
-      <ul class="m-0 list-none p-0">
-        {#each pinned as wait (wait.book_id + wait.ref)}{@const room =
-            me.books.find((book) => book.id === wait.book_id)}{@const dm =
-            dmEntry(me, wait.book_id)}
-          <li>
-            <InboxRow
-              href={targetHref(waitTarget(wait))}
-              title={place(wait)}
-              time={ago(wait.ts)}
-              strong
-              preview={{
-                text: `${who(wait)}: ${homeWaitText(wait, lang)}`,
-                who: null,
-              }}
-              badge={{ waits: [wait] }}
-              {t}
-              labels={{ you: t("Você") }}
-              onopen={() => onnavigate(waitTarget(wait))}
-            >
-              {#snippet avatar()}<RoomAvatar
-                  size="base"
-                  title={dm ? dm.name : wait.room}
-                  icon={room ? roomIcon(room) : undefined}
-                  person={dm}
-                  {lang}
-                  surface="background"
-                />{/snippet}
-            </InboxRow>
-          </li>{/each}
-      </ul>
-      {#if waits.length > PINNED}<Button
-          variant="ghost"
-          size="sm"
-          class="ml-1"
-          data-home-waiting-more
-          aria-expanded={expanded}
-          onclick={() => (expanded = !expanded)}
-          >{expanded
-            ? homeText(lang, "showLess")
-            : homeText(lang, "seeAllWaiting", { n: waits.length })}</Button
-        >{/if}
-    </section>
-    <SectionHeader level={4} title={homeText(lang, "chats")} />{/if}
   <ul class="m-0 list-none p-0">
     {#each rows as { room, dm } (room.id)}{@const here = needsYouHere(
         me,
