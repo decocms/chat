@@ -68,7 +68,8 @@ function fixture(grants: Grant[], pageSize = 100, failRevoke?: string) {
   const sessionAfter = () => writes.filter((w) => w.query.includes("session_after"));
   const pushDeletes = () => writes.filter((w) => w.query.startsWith("DELETE FROM push_subs")).map((w) => w.values);
   const fcmDeletes = () => writes.filter((w) => w.query.startsWith("DELETE FROM fcm_tokens")).map((w) => w.values);
-  return { email, env, post, cookie, revoked, listed, sessionAfter, pushDeletes, fcmDeletes, event };
+  const apnsDeletes = () => writes.filter((w) => w.query.startsWith("DELETE FROM apns_tokens")).map((w) => w.values);
+  return { email, env, post, cookie, revoked, listed, sessionAfter, pushDeletes, fcmDeletes, apnsDeletes, event };
 }
 
 const grants: Grant[] = [
@@ -88,6 +89,7 @@ test("a native app's person token signs out everywhere and revokes only the pers
   expect(h.revoked).toEqual(["phone", "desktop"]);
   expect(h.pushDeletes()).toEqual([[h.email]]);
   expect(h.fcmDeletes()).toEqual([[h.email]]);
+  expect(h.apnsDeletes()).toEqual([[h.email]]);
   expect(await h.event()).toEqual({ user: h.email, dims: { apps: 2 } });
 });
 
@@ -99,12 +101,14 @@ test("the browser's cookie on the same origin also revokes the native apps", asy
   expect(h.revoked).toEqual(["phone", "desktop"]);
   expect(h.pushDeletes()).toEqual([[h.email]]);
   expect(h.fcmDeletes()).toEqual([[h.email]]);
+  expect(h.apnsDeletes()).toEqual([[h.email]]);
 });
 
 test("a cookie from another origin is refused before any write", async () => {
   const h = fixture(grants);
   const res = await h.post({ cookie: await h.cookie(), origin: "https://evil.test" });
   expect(res.status).toBe(403);
+  expect(h.apnsDeletes()).toEqual([]);
   expect(h.sessionAfter()).toHaveLength(0);
   expect(h.pushDeletes()).toEqual([]);
   expect(h.fcmDeletes()).toEqual([]);

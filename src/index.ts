@@ -110,6 +110,12 @@ export type Env = {
   /** FCM HTTP v1 (src/fcm.ts): the JSON of a Firebase service account (project_id, client_email, private_key) with the
    *  role "Firebase Cloud Messaging API Admin". Missing: the Android app gets no push. */
   FCM_SERVICE_ACCOUNT?: string;
+  /** APNs (src/apns.ts): the .p8 key and its 10-character id, for TestFlight and App Store builds, then for the builds
+   *  that Xcode installs. Missing: the devices of that environment get no push. */
+  APNS_KEY?: string;
+  APNS_KEY_ID?: string;
+  APNS_SANDBOX_KEY?: string;
+  APNS_SANDBOX_KEY_ID?: string;
   ASSETS: Fetcher;
   BOOK: DurableObjectNamespace<Book>;
   /** The app's push channel per person (src/person.ts). */
@@ -284,6 +290,9 @@ const SCHEMA = [
   // last person who registered it.
   `CREATE TABLE IF NOT EXISTS fcm_tokens (token TEXT PRIMARY KEY, email TEXT, platform TEXT, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS fcm_tokens_email ON fcm_tokens (email)`,
+  // The iOS app's APNs device token (src/apns.ts), the same way. env: production | sandbox (which APNs host knows it).
+  `CREATE TABLE IF NOT EXISTS apns_tokens (token TEXT PRIMARY KEY, email TEXT, env TEXT, created_at INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS apns_tokens_email ON apns_tokens (email)`,
   // Calls (src/calls.ts): the bytes that browsers in calls received, per month ("2026-11").
   `CREATE TABLE IF NOT EXISTS call_usage (month TEXT PRIMARY KEY, bytes INTEGER)`,
   // Folders on a person's rail (src/railFolders.ts): yours only; members.rail_folder says which folder a room is in.

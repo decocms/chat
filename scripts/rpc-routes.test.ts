@@ -209,6 +209,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     waitCleared: () => {},
     vapidKey: "public-key",
     fcmOn: false,
+    apnsOn: { production: false, sandbox: false },
     pushToMe: async () => 1,
     sqlAll: async () => [],
     search: async () => ({ rooms: 0, epics: [], messages: [] }),
@@ -867,7 +868,11 @@ test("push settings expose the public key and validate subscription writes", asy
   const f = fixture();
   const key = await f.app.request("/api/push/key");
   expect(key.status).toBe(200);
-  expect(await key.json()).toEqual({ key: "public-key", fcm: false });
+  expect(await key.json()).toEqual({
+    key: "public-key",
+    fcm: false,
+    apns: { production: false, sandbox: false },
+  });
   for (const payload of [
     { endpoint: "http://bad", p256dh: "k", auth: "a" },
     { endpoint: "https://push", p256dh: "k" },
@@ -900,7 +905,7 @@ test("the welcome test push goes to this device only, with the first name in the
   const pushes: {
     title: string;
     body: string;
-    to?: { endpoint?: string; fcmToken?: string };
+    to?: { endpoint?: string; fcmToken?: string; apnsToken?: string };
   }[] = [];
   const pushToMe: ApiServices["pushToMe"] = async (p, to) => {
     pushes.push({ title: p.title, body: p.body, to });
@@ -942,6 +947,7 @@ test("the Android app registers its FCM token for the signed-in person, also bef
   expect(await (await f.app.request("/api/push/key")).json()).toEqual({
     key: "public-key",
     fcm: true,
+    apns: { production: false, sandbox: false },
   });
   for (const payload of [
     {},
@@ -3202,4 +3208,67 @@ test("POST /api/rpc: over the person's limit is 429 with retry-after, and a CLI 
     error?: { code: number };
   };
   expect(denied.error?.code).toBe(-32601);
+});
+
+test("the iOS app registers its APNs token for the signed-in person, also before a key exists", async () => {
+  const tracked: { name: string; dims?: Record<string, unknown> }[] = [];
+  const targets: unknown[] = [];
+  const f = fixture({
+    apnsOn: { production: true, sandbox: false },
+    track: (name, dims) => void tracked.push({ name, dims }),
+    pushToMe: async (_p, to) => (targets.push(to), 1),
+  });
+  expect(await (await f.app.request("/api/push/key")).json()).toMatchObject({
+    apns: { production: true, sandbox: false },
+  });
+  // The token goes in the path of a URL: only hex.
+  for (const token of [undefined, "", "a b", "../x", "ab?c", "a".repeat(401)]) {
+    const payload = { token, environment: "production" };
+    expect((await f.json("/api/push/apns/subscribe", payload)).status).toBe(
+      400,
+    );
+    expect((await f.json("/api/push/apns/unsubscribe", payload)).status).toBe(
+      400,
+    );
+    if (token !== undefined)
+      expect(
+        (await f.json("/api/push/test", { apns_token: token })).status,
+      ).toBe(400);
+  }
+  for (const environment of [undefined, "development"])
+    expect(
+      (await f.json("/api/push/apns/subscribe", { token: "ab", environment }))
+        .status,
+    ).toBe(400);
+  expect(f.writes).toHaveLength(0);
+  const token = "AB".repeat(32),
+    stored = token.toLowerCase();
+  for (const path of ["subscribe", "unsubscribe"])
+    expect(
+      (
+        await f.json(`/api/push/apns/${path}`, {
+          token,
+          environment: "sandbox",
+        })
+      ).status,
+    ).toBe(200);
+  expect(f.writes[0]!.query).toContain("INSERT OR REPLACE INTO apns_tokens");
+  expect(f.writes[0]!.values.slice(0, 3)).toEqual([
+    stored,
+    "test@example.com",
+    "sandbox",
+  ]);
+  expect(f.writes[1]!.query).toContain("LIMIT 20");
+  expect(f.writes[2]!.query).toContain("DELETE FROM apns_tokens WHERE token");
+  expect(f.writes[2]!.values).toEqual([stored, "test@example.com"]);
+  expect((await f.json("/api/push/test", { apns_token: token })).status).toBe(
+    200,
+  );
+  expect(targets).toEqual([
+    { endpoint: undefined, fcmToken: undefined, apnsToken: stored },
+  ]);
+  expect(tracked).toEqual([
+    { name: "push_subscribed", dims: { via: "apns", platform: "sandbox" } },
+    { name: "push_test", dims: { sent: 1, device: 1, via: "apns" } },
+  ]);
 });

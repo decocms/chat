@@ -94,16 +94,28 @@ export const PushSubscribeBody = z.object({
 const FcmToken = z
   .string()
   .check(z.minLength(1), z.maxLength(4096), z.regex(/^\S+$/));
+/** The iOS app's APNs device token, in hex (src/apns.ts). Apple gives it no fixed length. It goes in a URL path. */
+const ApnsToken = z
+  .string()
+  .check(z.maxLength(400), z.regex(/^[0-9a-f]+$/i), z.toLowerCase());
 export const PushTestBody = z.object({
   endpoint: z.optional(z.string().check(z.maxLength(1000))),
-  /** The Android app: this device's FCM token. With `endpoint` or `fcm_token`, the push goes only to those devices. */
+  /** The Android app: this device's FCM token. With a device named here, the push goes only to those devices. */
   fcm_token: z.optional(FcmToken),
+  /** The iOS app: this device's APNs token, the same way. */
+  apns_token: z.optional(ApnsToken),
 });
 export const FcmSubscribeBody = z.object({
   token: FcmToken,
   platform: z.optional(z.literal("android")),
 });
 export const FcmUnsubscribeBody = z.object({ token: FcmToken });
+/** `environment`: the build's aps-environment. TestFlight and the App Store are production, Xcode's builds sandbox. */
+export const ApnsSubscribeBody = z.object({
+  token: ApnsToken,
+  environment: z.enum(["production", "sandbox"]),
+});
+export const ApnsUnsubscribeBody = z.object({ token: ApnsToken });
 export const PushUnsubscribeBody = z.object({
   endpoint: z.optional(z.string()),
 });
@@ -165,10 +177,12 @@ export const FileSourceBody = z.object({ mode: z.enum(["rendered", "code"]) });
 
 export const OkResult = z.object({ ok: z.literal(true) });
 export type OkResult = z.infer<typeof OkResult>;
-/** `key`: the VAPID public key for web push (null = off). `fcm`: the server can send to the Android app (FCM). */
+/** `key`: the VAPID public key for web push (null = off). `fcm`: the server can send to the Android app (FCM).
+ *  `apns`: it can send to the iOS app's devices of that environment. */
 export const PushKeyResult = z.object({
   key: z.nullable(z.string()),
   fcm: z.boolean(),
+  apns: z.object({ production: z.boolean(), sandbox: z.boolean() }),
 });
 export type PushKeyResult = z.infer<typeof PushKeyResult>;
 export const PushTestResult = z.object({

@@ -162,6 +162,8 @@ import {
   type PostMessageResult,
   PushSubscribeBody,
   PushTestBody,
+  ApnsSubscribeBody,
+  ApnsUnsubscribeBody,
   FcmSubscribeBody,
   FcmUnsubscribeBody,
   type PushKeyResult,
@@ -305,10 +307,12 @@ export interface ApiServices {
   vapidKey: string | null;
   /** FCM_SERVICE_ACCOUNT is set: the Android app can get pushes (src/fcm.ts). */
   fcmOn: boolean;
-  /** Push to your devices (web push and the Android app). With `endpoint` and/or `fcmToken`, only to those devices. */
+  /** The APNs key of each environment is set: the iOS app's devices there can get pushes (src/apns.ts). */
+  apnsOn: { production: boolean; sandbox: boolean };
+  /** Push to your devices (web push and the native apps). With `to`, only to the devices it names. */
   pushToMe(
     p: { title: string; body: string; url: string; tag: string },
-    to?: { endpoint?: string; fcmToken?: string },
+    to?: { endpoint?: string; fcmToken?: string; apnsToken?: string },
   ): Promise<number>;
   /** Rows of one query, as the database returns them (routes parse them with a schema before answering). */
   sqlAll(query: string, ...binds: Bind[]): Promise<unknown[]>;
@@ -705,6 +709,8 @@ const sendReport = beaconBody(SendReportBody, 64 * 1024);
 const rumReport = beaconBody(RumReportBody, RUM_BODY_MAX);
 /** The Android devices one person can register (fcm_tokens rows). */
 export const FCM_MAX_DEVICES = 20;
+/** The same for the iOS app (apns_tokens rows). */
+export const APNS_MAX_DEVICES = 20;
 /** The test push when you turn notifications on, in your language, with your first name if we know it. */
 export function testPush(en: boolean, name: string | null) {
   const first = name?.trim().split(/\s+/)[0] ?? "";
@@ -857,6 +863,7 @@ export const api = roomPosts
       {
         key: c.get("svc").vapidKey,
         fcm: c.get("svc").fcmOn,
+        apns: c.get("svc").apnsOn,
       } satisfies PushKeyResult,
       200,
     ),
@@ -928,17 +935,55 @@ export const api = roomPosts
       return c.json(ok, 200);
     },
   )
-  // The welcome push when you turn notifications on (settings → This device, or the Android app): to that device only.
+  // The iOS app's device (src/apns.ts), the same way: it registers on each start, also before the APNs key exists.
+  .post(
+    "/api/push/apns/subscribe",
+    body(ApnsSubscribeBody, "bad token"),
+    async (c) => {
+      const b = c.req.valid("json"),
+        svc = c.get("svc");
+      await svc.sql(
+        `INSERT OR REPLACE INTO apns_tokens (token, email, env, created_at) VALUES (?, ?, ?, ?)`,
+        b.token,
+        c.get("email"),
+        b.environment,
+        Date.now(),
+      );
+      await svc.sql(
+        `DELETE FROM apns_tokens WHERE email = ?1 AND token NOT IN (SELECT token FROM apns_tokens WHERE email = ?1 ORDER BY created_at DESC LIMIT ${APNS_MAX_DEVICES})`,
+        c.get("email"),
+      );
+      svc.track("push_subscribed", { via: "apns", platform: b.environment });
+      return c.json(ok, 200);
+    },
+  )
+  .post(
+    "/api/push/apns/unsubscribe",
+    body(ApnsUnsubscribeBody, "bad token"),
+    async (c) => {
+      await c
+        .get("svc")
+        .sql(
+          `DELETE FROM apns_tokens WHERE token = ? AND email = ?`,
+          c.req.valid("json").token,
+          c.get("email"),
+        );
+      return c.json(ok, 200);
+    },
+  )
+  // The welcome push when you turn notifications on (settings → This device, or a native app): to that device only.
   .post("/api/push/test", body(PushTestBody), async (c) => {
     const svc = c.get("svc"),
-      { endpoint, fcm_token } = c.req.valid("json");
+      { endpoint, fcm_token, apns_token } = c.req.valid("json");
     const [row] = await svc.sqlAll(
       `SELECT name FROM users WHERE email = ?`,
       c.get("email"),
     );
     const name = zm.object({ name: zm.nullable(zm.string()) }).safeParse(row);
     const to =
-      endpoint || fcm_token ? { endpoint, fcmToken: fcm_token } : undefined;
+      endpoint || fcm_token || apns_token
+        ? { endpoint, fcmToken: fcm_token, apnsToken: apns_token }
+        : undefined;
     const sent = await svc.pushToMe(
       {
         ...testPush(svc.en, name.success ? name.data.name : null),
@@ -950,7 +995,7 @@ export const api = roomPosts
     svc.track("push_test", {
       sent,
       device: to ? 1 : 0,
-      ...(fcm_token ? { via: "fcm" } : {}),
+      ...(fcm_token ? { via: "fcm" } : apns_token ? { via: "apns" } : {}),
     });
     return c.json({ ok: true as const, sent } satisfies PushTestResult, 200);
   })
