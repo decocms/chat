@@ -396,6 +396,7 @@
           />{:else}<DmNav
             controller={services.navigation}
             lang={services.language}
+            inbox={homeInbox && !phone.current}
           />{/if}
         {#snippet liveCallPanel()}{#if $liveCall}<CallPanel
               call={$liveCall.session}

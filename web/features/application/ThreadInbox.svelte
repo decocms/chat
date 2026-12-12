@@ -1,10 +1,12 @@
-<script lang="ts">
+<script lang="ts" generics="R extends InboxListRow">
   // The Inbox's list (Gimenes, mock inbox-ux "Proposta"): one row per thread that is for you, across your rooms, the
   // room sidebar's thread row (InboxRow, as InboxList draws it) with the room's name. Open threads only, newest
-  // first (Gimenes: no done section). The next page loads when the list's foot comes into view (`onmore`). No
+  // first (Gimenes: no done section). On a computer your conversations (DMs, "Você", groups) are rows of the same
+  // list, the DM list's row (Pamela's v2, threadInbox.ts inboxListRows). The next page loads when the list's foot comes into view (`onmore`). No
   // actions on a row: opening it is reading it, as in the room (threadInbox.ts).
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
+  import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { untrack } from "svelte";
@@ -12,7 +14,11 @@
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import { epicStatusLook } from "../room-sidebar/model";
   import type { BadgeCopy } from "../waits/badge";
-  import type { ThreadInboxRow } from "./threadInbox";
+  import type {
+    ConversationRow,
+    InboxListRow,
+    ThreadInboxRow,
+  } from "./threadInbox";
   let {
     rows,
     me,
@@ -27,7 +33,7 @@
     more = false,
     onmore,
   }: {
-    rows: readonly ThreadInboxRow[];
+    rows: readonly R[];
     /** Your email: your own last line reads "✓✓ Você:". */
     me: string;
     loading?: boolean;
@@ -38,7 +44,7 @@
     ago: (ts: number) => string;
     name: (email: string) => string;
     avatarVersion: (email: string) => number | null | undefined;
-    onopen: (row: ThreadInboxRow, event: MouseEvent) => void;
+    onopen: (row: R, event: MouseEvent) => void;
     /** The text when there is no row. */
     empty: string;
     /** More rows wait on the server: the foot of the list asks for them (onmore). */
@@ -56,9 +62,9 @@
   // `closing`: false on the frame it is drawn again (full height), true from the next frame (collapsing), so the
   // transition runs whether the row kept its element or got a new one.
   let leaving = $state(
-    new Map<string, { row: ThreadInboxRow; index: number; closing: boolean }>(),
+    new Map<string, { row: R; index: number; closing: boolean }>(),
   );
-  let drawn: ThreadInboxRow[] | null = null;
+  let drawn: R[] | null = null;
   // Before the DOM updates ($effect.pre): the row that left is still drawn in the same update, now collapsing, so
   // its element is kept and its grid rows and opacity transition (after the update it would be a new element).
   $effect.pre(() => {
@@ -197,7 +203,12 @@
             : "grid-rows-[1fr] opacity-100",
         )}
       >
-        <div class="min-h-0 overflow-hidden">{@render line(row)}</div>
+        <div class="min-h-0 overflow-hidden">
+          {#if row.kind === "conversation"}{@render talk(
+              row as ConversationRow,
+              row,
+            )}{:else}{@render line(row as ThreadInboxRow, row)}{/if}
+        </div>
       </div>{/each}
     {#if more && onmore}<div
         data-thread-inbox-more
@@ -212,7 +223,31 @@
       </div>{/if}
   </div>{/if}
 
-{#snippet line(row: ThreadInboxRow)}{@const item = row.item}<InboxRow
+{#snippet talk(row: ConversationRow, source: R)}<InboxRow
+    data-thread-inbox-row={row.key}
+    data-conversation-row={row.roomId}
+    data-inbox-open=""
+    selected={selected === row.key}
+    title={row.title}
+    time={row.ts ? ago(row.ts) : null}
+    strong={row.strong}
+    preview={row.preview}
+    badge={row.badge}
+    {t}
+    labels={{ you: t("Você") }}
+    onopen={(event) => onopen(source, event)}
+  >
+    {#snippet avatar()}{#if row.group}<GroupAvatar
+          people={row.group.others}
+          label={row.title}
+        />{:else if row.dm}<PersonAvatar
+          email={row.dm.email}
+          version={row.dm.version ?? undefined}
+          class="size-8 max-md:size-10"
+        />{/if}{/snippet}
+  </InboxRow>{/snippet}
+
+{#snippet line(row: ThreadInboxRow, source: R)}{@const item = row.item}<InboxRow
     data-thread-inbox-row={row.key}
     data-inbox-open=""
     data-done={row.done ? "" : undefined}
@@ -232,7 +267,7 @@
     }}
     tip={tip(row)}
     labels={{ you: t("Você") }}
-    onopen={(event) => onopen(row, event)}
+    onopen={(event) => onopen(source, event)}
   >
     {#snippet avatar()}<span class={cn("block", row.done && "opacity-45")}
         >{#if item.creator_agent && item.creator}<!-- The room's agent avatar: its tile, the person it speaks for in the corner. -->
