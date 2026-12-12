@@ -6415,3 +6415,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: The reported total can change as eligible aggregates reach D1.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-12 · inbox-v3-sidebar · Inbox v3: the Inbox swaps the sidebar's list
+
+- Agent: claude-opus-5-5
+- Context: Gimenes rejected Inbox v2 (thread 40f2d1a0): the cube goes back to the DM list he had, the "Inbox" row swaps the sidebar's list to the Inbox's threads (the same rows as a room's "Pra você"), the middle is Pamela's notice, no "needs me", approvals or briefing, and both lists have the same width and the same row component. He approved the mock (inbox-v3.html) and its defaults: the badge counts threads with unread, DMs stay out of the Inbox, done threads leave it.
+- Decision:
+  - Revert #1177, #1180 and #1181 (the mixed list, the briefing and the 50/50 split) and build on #1176, instead of hiding their parts. The phone goes back to its list before #1180 too (no PhoneTabs, no phone briefing): the briefing was its Inbox tab.
+  - The Inbox mode is the route: `/?inbox`, and a thread it opened (`?inbox=1`). A reload keeps it, Back steps out of it. No new route.
+  - Two new components: `HomeSidebar` (the track with the two lists, so the sidebar slides and is not drawn again) and `InboxNav` (the Inbox's header with ← and its list). `DmNav` and `HomeDesk` each own one other thing, and the existing `ThreadInbox` and `InboxRow` draw the rows.
+  - The width is the room sidebar's (272px and its border, as the DM list was), not the mock's 300px, so a room, a DM and the home line up.
+  - The row's avatar is who spoke last (`InboxThread.last`), with the room's tile (`RoomAvatar` 2xs) in its corner; no progress bar, so a thread row has the DM row's height.
+  - Pamela's notice (`HomeNotice`, `notice.ts`) uses plain rules (the day, the count of threads unread for you, their titles), not a phrase bank. The mock's sentence ("o Tavano quer lançar a pmenos…") needs a summary that the app does not have.
+  - The rows marked done from the open thread are in the Inbox's owner (`inbox.ts` `done`, `markDone`), which the list and the page share.
+  - On a computer the invites and message requests stay in the user center only.
+- Other options: Keep v2's files and hide them. A 300px column. A third route for the mode. A phrase bank for the notice.
+- Risk: medium. The desktop home's sidebar and the phone's Inbox change. The red numbers and `/api/inbox/threads` do not change.
+- Undo: Revert the PR.
+- Status: open

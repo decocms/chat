@@ -29,8 +29,6 @@ export type HomeBridge = {
   onsearch: () => void;
   /** The application's Inbox, held open by the page on a phone's `/`: its tabs are the list's chips. */
   inbox?: ApplicationInbox;
-  /** The phone's Inbox tab (`/?inbox`, the briefing): its tab bar goes there from the Conversas tab. */
-  oninbox?: () => void;
   /** Answers a room invite: the phone's home shows invites over its list. */
   onjoin?: (room: string, yes: boolean) => Promise<void>;
   /** Answers a message request: the phone's home shows them over its list. */

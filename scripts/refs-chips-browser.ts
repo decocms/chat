@@ -611,7 +611,8 @@ try {
       `INSERT INTO for_you (book_id, thread, email, why, topic, creator, creator_agent, last_id, last_author, last_text, ts, done, status, tasks_done, tasks_total) VALUES ('${room}', 'main', 'bia-chips@example.com', '["mentioned"]', 'mcase', '${email}', 0, 1, '${email}', 'mcase olha a home', ${Date.now()}, 0, 'todo', 0, 0)`,
     );
     const bia = await person("bia-chips@example.com");
-    await bia.goto(`${base}/`);
+    // The Inbox's list is in the sidebar at `/?inbox` (Inbox v3; `/` shows the DM list).
+    await bia.goto(`${base}/?inbox`);
     // The thread opens beside the list on a click (nothing opens by itself).
     const workspaceField = bia.locator(
       "[data-home-workspace] [data-composer] textarea",

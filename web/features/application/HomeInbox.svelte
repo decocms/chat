@@ -8,32 +8,35 @@
   import type { Snippet } from "svelte";
   import type { ApplicationRoomList } from "./shellTypes";
   import HomeDesk from "./HomeDesk.svelte";
-  import HomeBriefing from "./HomeBriefing.svelte";
-  import PhoneTabs from "../home/PhoneTabs.svelte";
+  import ThreadInbox from "./ThreadInbox.svelte";
   import Requests from "../app-navigation/Requests.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
-  import { deskRows, type InboxDesk } from "./inboxDesk";
+  import { personVersion, roomIcon } from "../home/model";
+  import { threadInboxRows } from "./threadInbox";
   import { homeText } from "../home/copy";
+  import { mountCube } from "../home/cube";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { setFaviconBadge } from "../notifications/favicon";
   import { countsOf, totalNeedsYou } from "../waits/model";
   /**
-   * The home's page (`/` on a desktop, `/?inbox` on a phone): your Inbox for all rooms (Pamela's v2). It has no room,
-   * so it has no scope. On a desktop the one list stands in the app's sidebar (InboxList) and this page is what is
-   * beside it (HomeDesk): the briefing, or the thread or conversation you opened (the room itself, `room`). On a
-   * phone this page is the Inbox tab: the briefing, with the tabs at the foot (PhoneTabs); a tap opens the room,
-   * which reads it.
+   * The home's page (`/` and `/?inbox` on a desktop, `/?inbox` on a phone): your Inbox for all rooms, the threads
+   * that are for you (ThreadInbox: the room sidebar's rows, with the room's name). It has no room, so it has no
+   * scope. On a desktop the list is in the app's sidebar (InboxNav, Gimenes's Inbox v3) and this page is what is
+   * beside it (HomeDesk): Pamela's notice, or the thread you opened (the room itself, `room`). On a phone this page
+   * is the list, and a tap opens the thread in its room, which reads it; inbox zero is the reward: the agent's cube
+   * and "All caught up".
    */
   let {
     owner,
     services,
-    desk,
+    inbox: inboxMode = false,
     room,
   }: {
     owner: ApplicationInbox;
     services: BrowserApplicationServices;
-    /** On a computer, what the list in the sidebar (InboxList) and the briefing beside it share. */
-    desk: InboxDesk;
+    /** On a computer, the sidebar shows the Inbox's list (`/?inbox`, or a thread it opened): Esc goes back to the
+     *  DMs. */
+    inbox?: boolean;
     /** On a computer, the room the list opened (AppShell's room view beside the list). */
     room?: Snippet<[ApplicationRoomList]>;
   } = $props();
@@ -48,20 +51,38 @@
   const waiting = $derived(totalNeedsYou(countsOf($personal.me)));
   $effect(() => setFaviconBadge(waiting > 0));
   onDestroy(() => setFaviconBadge(false));
-  // The phone's Inbox tab is the briefing (Pamela's v2) over the same one list as the Conversas tab (HomePanel).
-  const rows = $derived(
-    deskRows($inbox, $personal.me, $personal.seen, new Set()),
-  );
+  // Zero: no thread for you and no invite or message request, once this
+  // binding has read it (a later refresh keeps the cube up), and nothing failed.
+  let loaded = $state.raw<InboxBinding | null>(null);
+  $effect(() => {
+    if ($inbox.phase === "ready" && $inbox.binding) loaded = $inbox.binding;
+  });
+  const rows = $derived(threadInboxRows($inbox.threads, $personal.me));
   const invites = $derived($personal.me?.invites ?? []),
     requests = $derived($personal.me?.requests ?? []);
-  // A conversation unread: Conversas gets a dot.
-  const unreadTalk = $derived(
-    rows.some((row) => row.kind === "conversation" && row.strong),
+  const left = $derived(rows.length + invites.length + requests.length);
+  const nameOf = (email: string) => email.split("@")[0] ?? email;
+  const ago = (ts: number) => {
+    const minutes = Math.floor((Date.now() - ts) / 60_000);
+    if (minutes < 1) return t("agora");
+    if (minutes < 60) return `${minutes} min`;
+    if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}h`;
+    if (minutes < 60 * 24 * 7) return `${Math.floor(minutes / 60 / 24)}d`;
+    return new Intl.DateTimeFormat(services.locale, {
+      day: "numeric",
+      month: "short",
+    }).format(ts);
+  };
+  const zero = $derived(
+    !!$inbox.binding &&
+      loaded === $inbox.binding &&
+      !$inbox.error &&
+      left === 0,
   );
-  let now = $state(Date.now());
+  const first = $derived($personal.me?.name?.split(" ")[0] ?? "");
+  let cube = $state<HTMLCanvasElement | null>(null);
   $effect(() => {
-    const timer = setInterval(() => (now = Date.now()), 60_000);
-    return () => clearInterval(timer);
+    if (cube) return mountCube(cube);
   });
 </script>
 
@@ -83,29 +104,46 @@
               {owner}
               {binding}
               {services}
-              {desk}
+              inbox={inboxMode}
               {room}
             />{/snippet}</Snapshot
         >{/key}{/if}
+  {:else if zero}<section
+      data-home-inbox-zero
+      class="flex min-h-0 flex-1 animate-in flex-col items-center justify-center overflow-auto px-8 pt-8 pb-[12vh] duration-500 ease-out [--tw-enter-opacity:0] [--tw-enter-scale:0.97] motion-reduce:animate-none"
+    >
+      <canvas
+        bind:this={cube}
+        width="512"
+        height="512"
+        aria-hidden="true"
+        class="size-[200px] shrink-0"
+      ></canvas>
+      <h1
+        class="m-0 mt-1 text-center text-4xl font-medium tracking-tight text-balance"
+      >
+        {first ? t("Tudo em dia, {name}.", { name: first }) : t("Tudo em dia.")}
+      </h1>
+      <p class="m-0 mt-3 max-w-80 text-center text-muted-foreground">
+        {t("Quando alguém precisar de você, aparece aqui.")}
+      </p>
+    </section>
   {:else if $inbox.binding}<section
       data-home-phone-inbox
-      data-home-layout="briefing"
-      class="relative flex h-full min-h-0 flex-1 flex-col bg-background"
+      aria-label={t("Caixa de entrada")}
+      class="h-full min-h-0 flex-1 overflow-auto bg-background px-2 pt-2 pb-16 font-sans text-foreground"
     >
-      {#if invites.length + requests.length}<div
-          data-home-invites
-          class="px-2 pt-2"
-        >
-          <Requests
-            {invites}
-            {requests}
-            title={homeText(lang, "invitesAndRequests")}
-            {lang}
-            variant="list"
-            onjoin={services.navigation.callbacks.answerInvite}
-            onanswer={services.navigation.callbacks.answerRequest}
-          />
-        </div>{/if}
+      <div data-home-invites>
+        <Requests
+          {invites}
+          {requests}
+          title={homeText(lang, "invitesAndRequests")}
+          {lang}
+          variant="list"
+          onjoin={services.navigation.callbacks.answerInvite}
+          onanswer={services.navigation.callbacks.answerRequest}
+        />
+      </div>
       {#if $inbox.error}<ErrorState
           title={t("Não foi possível carregar a caixa de entrada.")}
           compact
@@ -114,28 +152,30 @@
             if (binding && owner.owns(binding)) void owner.refresh(binding);
           }}
           retryLabel={t("Tentar de novo")}
-        />{:else if $inbox.phase === "ready" || $inbox.threads.length}<HomeBriefing
+        />{:else}<ThreadInbox
           {rows}
+          me={$personal.me?.email ?? ""}
+          loading={$inbox.phase !== "ready"}
           {t}
-          locale={services.locale}
-          {now}
-          phone
-          total={rows.length}
+          {ago}
+          name={nameOf}
+          avatarVersion={(email) => personVersion($personal.me ?? null, email)}
+          {lang}
+          roomIcon={(id) => {
+            const book = $personal.me?.books.find((room) => room.id === id);
+            return (book && roomIcon(book)) || null;
+          }}
           onopen={(row) =>
-            services.actions.navigate(
-              row.kind === "thread"
-                ? { roomId: row.item.book_id, thread: row.item.thread }
-                : { roomId: row.roomId },
-            )}
-          onlist={() => services.actions.navigate("/")}
+            services.actions.navigate({
+              roomId: row.item.book_id,
+              thread: row.item.thread,
+            })}
+          more={!!$inbox.next}
+          onmore={() => {
+            const binding = $inbox.binding;
+            if (binding && owner.owns(binding)) void owner.loadMore(binding);
+          }}
+          empty={left ? "" : t("Nada pra você agora.")}
         />{/if}
-      <PhoneTabs
-        current="inbox"
-        count={waiting}
-        dot={unreadTalk}
-        {t}
-        oninbox={() => {}}
-        onchats={() => services.actions.navigate("/")}
-      />
     </section>{/if}
 </div>
