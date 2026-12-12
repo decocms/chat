@@ -1445,7 +1445,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Remove the limit of 3 and show all the waits always. Remember the open state per browser.
 - Risk: low.
 - Undo: Revert this commit.
-- Status: open
+- Status: undone on 2026-12-12 (mobile-home-no-waiting, Gimenes): the phone home has no waiting section any more.
 
 ### 2026-11-23 · feat/chat-copy-transcript · A copy across messages reads as WhatsApp's
 

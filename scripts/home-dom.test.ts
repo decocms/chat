@@ -3099,7 +3099,7 @@ test("Favoritos is on top of the DM list only with the Inbox open, not in a room
   expect(favorites()).toEqual(["aaaaaa"]);
 });
 
-test("the phone home's waiting list opens the rest in place, and closes it again (Gimenes #3942)", async () => {
+test('the phone home is one list: no "Waiting for you" section over "Chats", a wait is its room\'s badge (Gimenes, after Inbox v3)', async () => {
   const { default: ChatList } =
     await import("../web/features/home/ChatList.svelte");
   const wait = (
@@ -3123,6 +3123,7 @@ test("the phone home's waiting list opens the rest in place, and closes it again
       target,
       props: {
         me: me({
+          books: [room("aaaaaa"), room("bbbbbb")],
           waits: ["m1", "m2", "m3", "m4", "m5"].map((ref, i) =>
             wait(ref, i + 1),
           ),
@@ -3142,17 +3143,19 @@ test("the phone home's waiting list opens the rest in place, and closes it again
     target.remove();
   });
   await flush();
-  const rows = () => target.querySelectorAll("[data-home-waiting] li").length;
-  const more = () =>
-    target.querySelector<HTMLButtonElement>("[data-home-waiting-more]")!;
-  expect(rows()).toBe(3);
-  expect(more().textContent).toContain("See all 5");
-  flushSync(() => more().click());
-  expect(rows()).toBe(5);
-  expect(more().getAttribute("aria-expanded")).toBe("true");
-  expect(more().textContent).toContain("Show less");
-  flushSync(() => more().click());
-  expect(rows()).toBe(3);
+  expect(target.querySelector("[data-home-waiting]")).toBeNull();
+  expect(target.querySelector("h1, h2, h3, h4, h5, h6")).toBeNull();
+  expect(target.textContent).not.toContain("waiting for you");
+  // One row per room, the waits on the room's own row (its badge), none above the list.
+  const rows = [...target.querySelectorAll("[data-home-chats] li")];
+  expect(
+    rows.map((row) =>
+      row.querySelector("[data-home-chat]")?.getAttribute("data-home-chat"),
+    ),
+  ).toEqual(["aaaaaa", "bbbbbb"]);
+  expect(
+    rows[0]!.querySelector("[data-inbox-title-line]")?.textContent,
+  ).toContain("Room aaaaaa");
 });
 
 test("the phone's Todas rows are the Inbox's rows: InboxRow, the 40px avatar, the same type (Gimenes: same sizes as Pra você)", async () => {
@@ -3178,7 +3181,10 @@ test("the phone's Todas rows are the Inbox's rows: InboxRow, the 40px avatar, th
     mount(ChatList, {
       target,
       props: {
-        me: me({ waits: [wait("m1", 1)] }),
+        me: me({
+          books: [room("aaaaaa"), room("bbbbbb")],
+          waits: [wait("m1", 1)],
+        }),
         seen: {},
         now: 10,
         lang: "en",
