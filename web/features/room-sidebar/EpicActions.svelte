@@ -33,10 +33,13 @@
     epic,
     owner,
     t,
+    ondone,
   }: {
     epic: Epic;
     owner: RoomMutations;
     t: (text: string, vars?: Record<string, string | number>) => string;
+    /** "Feito" was picked here (beside the Home's list it moves the list on at once). */
+    ondone?: () => void;
   } = $props();
   const edits = untrack(() => owner.edits);
   const drawn = $derived.by(() => {
@@ -58,6 +61,8 @@
   function choose(status: EpicStatus) {
     if (status === current) return;
     void owner.edit({ t: "epic.status", id: epic.id, status });
+    // After the edit has its epic: moving on shows another thread (and another epic here).
+    if (status === "done") ondone?.();
   }
 </script>
 

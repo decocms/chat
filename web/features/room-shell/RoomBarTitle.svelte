@@ -13,6 +13,9 @@
   import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { localTimes } from "../chat/time";
+  import IconButton from "../../lib/studio/IconButton.svelte";
+  import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import type { ApplicationRoomList } from "../application/shellTypes";
   import {
     canRenameThread,
     renamedTitle,
@@ -33,6 +36,9 @@
     owner,
     vb,
     quietLabel = true,
+    list,
+    roomIcon = null,
+    lang = "pt",
   }: {
     room: Room;
     thread: string;
@@ -40,6 +46,11 @@
     vb: SidebarBridge;
     /** Show "Sala principal" in a room's main thread; the header leaves it out where the room's actions stand. */
     quietLabel?: boolean;
+    /** Beside the Home's list (no room sidebar names the room): the room's name before the title and, right after
+     *  the title, ↗ to the whole conversation in the room (Gimenes, #1175). Its Done moves the list on. */
+    list?: ApplicationRoomList;
+    roomIcon?: string | null;
+    lang?: "pt" | "en";
   } = $props();
   const t = $derived(vb.t);
   const peer = $derived(dmPeer(room));
@@ -98,6 +109,8 @@
       void renameThread(owner, epic, next, (text) => vb.notice?.(text), t);
   }
   const quiet = $derived(!epic && !suggestion && !person && !group);
+  // A DM or a group conversation is the room already: no room name before it and no ↗.
+  const crumb = $derived(!!list && !person && !group);
   // The face beside the title: the epic's owner, or the DM's person.
   const face = $derived((epic ? epic.owner : person) ?? undefined);
 </script>
@@ -106,7 +119,19 @@
   data-room-bar-title
   class="@container flex min-w-0 flex-1 items-center gap-1 font-sans text-sm text-foreground"
 >
-  {#if !quiet || quietLabel}<h2
+  {#if crumb}<RoomAvatar
+      title={room.book.title}
+      icon={roomIcon}
+      {lang}
+      size="xs"
+      surface="background"
+    /><span
+      data-inbox-crumb-room
+      class="max-w-48 shrink truncate pl-1 text-muted-foreground"
+      >{room.book.title}</span
+    ><span aria-hidden="true" class="shrink-0 text-subtle-foreground">›</span
+    >{/if}
+  {#if !quiet || quietLabel || crumb}<h2
       data-thread-title
       {title}
       class={[
@@ -160,10 +185,24 @@
           /></button
         >{:else}<span class="truncate">{title}</span>{/if}
     </h2>{/if}
+  {#if crumb && list}<!-- Right after the thread's title, outside its truncation: it never shrinks or hides. --><IconButton
+      data-inbox-open-room
+      label={t("Ver a conversa inteira na sala")}
+      size="icon-xs"
+      tooltipSide="bottom"
+      class="-ml-0.5 shrink-0 text-muted-foreground"
+      onclick={() => list.onroom()}
+      ><Icon icon="link-external-01" size={13} /></IconButton
+    >{/if}
   {#if suggestion}<span
       class="min-w-0 shrink-[2] truncate text-xs text-muted-foreground"
       >✦ {t("sugestão do @vibe")}</span
     >{/if}
-  {#if epic}<EpicActions {epic} {owner} {t} />{/if}
+  {#if epic}<EpicActions
+      {epic}
+      {owner}
+      {t}
+      ondone={list ? () => list.ondone(epic.id) : undefined}
+    />{/if}
   <MutationStatus {owner} {t} />
 </div>

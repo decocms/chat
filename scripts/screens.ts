@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--mention-search] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--mention-search] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3388,6 +3388,93 @@ try {
     await wide.waitForTimeout(400);
     await wide.screenshot({ path: join(out, "center-room-1440.png") });
     shots.push("center-room-1440.png");
+    await context.close();
+  }
+  if (flag("inbox-room")) {
+    // The Inbox opens the room itself beside its list (`?inbox=1`, RoomScene): a room with three open threads of
+    // yours, the list at 1440 px light and dark, a thread open beside it, a send (dimmed while it goes, as in the
+    // room) and ⌘⇧E (Done: its row goes and the next thread opens); the phone at 390 px opens the room alone.
+    const seed = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title: "Produto" }),
+    });
+    const { id: product } = (await made.json()) as { id: string };
+    await seed.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
+    const threads = [
+      "Pagamentos com Pix",
+      "Deploy da API nova",
+      "Lançamento de janeiro",
+    ].map((title) => ({ id: crypto.randomUUID().slice(0, 8), title }));
+    await commands(
+      seed,
+      product,
+      threads.flatMap((thread) => [
+        { t: "epic", title: thread.title, id: thread.id },
+        {
+          t: "msg",
+          thread: thread.id,
+          text: `Abri esta thread: ${thread.title}.`,
+          client_id: crypto.randomUUID(),
+        },
+      ]),
+    );
+    await seed.close();
+    const row = (page: Page, thread: string) =>
+      page.locator(`[data-thread-inbox-row="${product}/${thread}"]`);
+    for (const scheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale: "pt-BR",
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      await row(page, threads[0]!.id).waitFor();
+      await row(page, threads[scheme === "light" ? 1 : 0]!.id).click();
+      await page
+        .locator("[data-home-workspace] [data-composer] textarea")
+        .waitFor();
+      assert.match(
+        page.url(),
+        /inbox=1/,
+        "the Inbox opens the room beside the list",
+      );
+      await page.waitForTimeout(600);
+      await page.screenshot({
+        path: join(out, `inbox-room-1440-${scheme}.png`),
+      });
+      shots.push(`inbox-room-1440-${scheme}.png`);
+      if (scheme === "light") {
+        await send(page, "Revisei, está certo.");
+        await page.screenshot({ path: join(out, "inbox-room-sent-1440.png") });
+        shots.push("inbox-room-sent-1440.png");
+        await page.locator("[data-epic-status]").first().click();
+        await page.locator('[data-epic-status-choice="done"]').first().click();
+        await page.waitForURL(new RegExp(`t=${threads[2]!.id}`));
+        await page.waitForTimeout(600);
+        await page.screenshot({ path: join(out, "inbox-room-done-1440.png") });
+        shots.push("inbox-room-done-1440.png");
+      }
+      await context.close();
+    }
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+    });
+    const phone = await context.newPage();
+    await phone.goto(`${base}/?inbox`, { waitUntil: "networkidle" });
+    await row(phone, threads[0]!.id).tap();
+    await phone.locator("[data-composer]").first().waitFor();
+    assert.doesNotMatch(phone.url(), /inbox=1/, "a phone opens the room alone");
+    await phone.waitForTimeout(600);
+    await phone.screenshot({ path: join(out, "inbox-room-390.png") });
+    shots.push("inbox-room-390.png");
     await context.close();
   }
   if (flag("inbox-invites")) {

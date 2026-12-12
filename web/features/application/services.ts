@@ -18,6 +18,7 @@ import {
   createApplicationRouter,
   roomTransition,
   roomIdFromPath,
+  keepListFlag as keepRoomListFlag,
   type ApplicationRoute,
   type PresentationThread,
 } from "../app-navigation/router";
@@ -243,10 +244,13 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   // The room socket /ws/:id is deprecated (docs/content-rpc.md, "The old routes"): only when the data flow is off. Its
   // url also tells the HTTP connection which room, thread and resume it is for.
   const legacyRoom = options.roomConnection ?? createRoomConnection;
+  // A room opened from the Home's list (`?inbox=1`) is the Inbox's look, as the old task workspace was: its thread is
+  // read, the rest of the room is not and you are not online there (Book peek + reads, PO #5569). Set per open.
+  let rootLook = false;
   const root = createRootRoomSession({
     url: (id, thread, code, resume, lite) =>
       browser.socketUrl(
-        `/ws/${id}?t=${encodeURIComponent(thread)}&ed=1&fp=1${lite ? "&lite=1" : ""}${code ? `&rc=${encodeURIComponent(code)}` : ""}${
+        `/ws/${id}?t=${encodeURIComponent(thread)}&ed=1&fp=1${rootLook ? "&peek=1&reads=1" : ""}${lite ? "&lite=1" : ""}${code ? `&rc=${encodeURIComponent(code)}` : ""}${
           resume
             ? `&since=${resume.since}&at=${resume.at}${resume.eh ? `&eh=${encodeURIComponent(resume.eh)}` : ""}&rev=${resume.rev}`
             : ""
@@ -262,6 +266,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
                 ...linkOptions,
                 hub: dataflow,
                 api: dataflowApi,
+                ...(rootLook ? { peek: true, reads: true } : {}),
               })
             : legacyRoom(linkOptions),
       });
@@ -441,10 +446,15 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       currentLease()?.adapter.deferNavigation(callback) ?? false,
     sameRoom(target) {
       const snapshot = root.read();
+      const look = target.inbox === true;
       if (
         snapshot.roomId !== target.roomId ||
         !snapshot.room ||
-        !snapshot.connection
+        !snapshot.connection ||
+        // Into or out of the Home's list: the room opens again, as a look or as the room (who reads what differs).
+        look !== rootLook ||
+        // The deprecated room socket does not move a look to another thread (Book thread.open): it opens again.
+        (look && !dataflowOn() && (target.thread || "main") !== snapshot.thread)
       )
         return false;
       publishRoute();
@@ -742,6 +752,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       // The room socket open makes the server send {t:"me"} (src/index.ts), so an open person socket already
       // brings the new /api/me; a second fetch here was a duplicate on each room change.
       personal.ensure();
+      rootLook = route.target.inbox === true;
       root.open(route.target.roomId, route.target.thread || "main");
     }
   }
@@ -759,7 +770,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       };
       return;
     }
-    value = resumeRoom(value);
+    value = keepListFlag(get(state).route, resumeRoom(value));
     const to =
       typeof value === "string"
         ? applicationRoute(new URL(value, browser.href()).href)
@@ -768,6 +779,16 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   }
   /** Opening another room by itself (the rail, the home, search) goes back to the thread you left there. A link to
    *  a thread, a message, a file or a pane goes where it says. */
+  function keepListFlag(
+    from: ApplicationRoute,
+    value: string | RoomTarget,
+  ): string | RoomTarget {
+    if (typeof value !== "string") return keepRoomListFlag(from, value);
+    const route = applicationRoute(new URL(value, browser.href()).href);
+    if (route.kind !== "room") return value;
+    const kept = keepRoomListFlag(from, route.target);
+    return kept === route.target ? value : kept;
+  }
   function resumeRoom(value: string | RoomTarget) {
     if (
       typeof value === "string" ||
@@ -893,36 +914,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
     roomScope,
     ownsRoom: owns,
-    /** A room shown without opening it (the Home's open Inbox thread): over the data flow, room.get and room.here with
-     *  peek and reads (not online; that thread is read, as in the room, and nothing else); the deprecated
-     *  /ws/:id?peek=1&reads=1 only when the data flow is off. The url names the room and thread either way. */
-    peekRoom(connectionOptions: RoomConnectionOptions) {
-      return dataflow && dataflowApi && dataflowOn()
-        ? createHttpRoomConnection({
-            ...connectionOptions,
-            hub: dataflow,
-            api: dataflowApi,
-            peek: true,
-            reads: true,
-          })
-        : legacyRoom(connectionOptions);
-    },
-    /** The saved copy (IndexedDB, the same rows as the open room's) of a room the peek shows: it draws first, the peek
-     *  resumes from it, and what the peek reads is saved back, as the open room does. Nothing is kept in memory here,
-     *  and nothing without IndexedDB (a private window) or for another account. */
-    peekReplica: {
-      load(roomId: string): Promise<Room | null> {
-        const account = get(personal.state).me?.email;
-        return account && options.roomCache
-          ? options.roomCache.load(account, roomId)
-          : Promise.resolve(null);
-      },
-      save(room: Room) {
-        const account = get(personal.state).me?.email;
-        if (account && room.me === account && isRoomMember(room))
-          options.roomCache?.save(account, room);
-      },
-    },
     syncAgents,
     refreshRoomAgents,
     appsAuthority() {

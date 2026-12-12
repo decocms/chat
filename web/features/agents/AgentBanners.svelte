@@ -17,6 +17,7 @@
     name,
     onopen,
     lang = "pt",
+    quiet = false,
   }: {
     owner: RoomAgentSession;
     origin: string;
@@ -25,6 +26,9 @@
     /** Unused: "Seu agent espera você" moved to the user center (AskRow, Gimenes #6617). */
     onnavigate?(id: number, thread: string): void;
     lang?: "pt" | "en";
+    /** A room opened beside the Home's list (`?inbox=1`): a look at one thread, not a visit, so no welcome tour over
+     *  the Inbox. */
+    quiet?: boolean;
   } = $props();
   const view = untrack(() => owner.state);
   const text = (key: Parameters<typeof roomAgentText>[1]) =>
@@ -50,7 +54,7 @@
       !$view.startDismissed,
   );
   $effect(() => {
-    if ($view.welcome && owner.current())
+    if ($view.welcome && owner.current() && !quiet)
       return registerDialog(() => owner.closeWelcome());
   });
   function open() {
@@ -107,7 +111,7 @@
   {/if}
 </div>
 <Dialog
-  open={$view.welcome && owner.current()}
+  open={$view.welcome && owner.current() && !quiet}
   onOpenChange={(open) => {
     if (!open) owner.closeWelcome();
   }}

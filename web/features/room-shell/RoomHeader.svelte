@@ -11,14 +11,21 @@
   import type { ThreadHeaderProps } from "../room-sidebar/types";
   import DocumentToolbar from "../documents/DocumentToolbar.svelte";
   import type { DocumentPane } from "../documents/types";
-  import type { ApplicationRoomPresentation } from "../application/shellTypes";
+  import type {
+    ApplicationRoomList,
+    ApplicationRoomPresentation,
+  } from "../application/shellTypes";
   import type { RoomLayoutController } from "../room-layout/types";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
-  import { isThreadDoneKey, threadTitle } from "../room-sidebar/model";
+  import {
+    epicStatus,
+    isThreadDoneKey,
+    threadTitle,
+  } from "../room-sidebar/model";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import type { SidebarProps } from "../../app/sidebar";
   import { dmPeer, roomAvatarVersion } from "../room-scope/model";
@@ -69,6 +76,7 @@
     onstartcall,
     onstartcallplain,
     oninvite,
+    list,
   }: {
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
@@ -91,6 +99,9 @@
     onstartcallplain?: () => void;
     /** Desktop, a room you are in: "Convidar pessoas" right after Pessoas opens the invite modal. */
     oninvite?: (trigger: HTMLElement) => void;
+    /** Desktop, drawn beside the Home's list: the room's name before the thread, ↗ after it, ✕ at the end; the panes
+     *  in ⋮ and no call or invite (a narrow column); Done moves the list on. */
+    list?: ApplicationRoomList;
   } = $props();
   const personal = untrack(() => presentation.services.personal.state),
     geometry = untrack(() => layout.state);
@@ -358,11 +369,14 @@
     }));
   });
   // Desktop: Doc and Pessoas are buttons in the bar (Gui #6295); ⋮ keeps the other panes.
+  // Beside the Home's list the column is narrow: every pane is in ⋮ there.
   const desktopBar = $derived(
-    desktopMenu.filter((item) => BAR_PANES.includes(item.pane)),
+    list ? [] : desktopMenu.filter((item) => BAR_PANES.includes(item.pane)),
   );
   const desktopMore = $derived(
-    desktopMenu.filter((item) => !BAR_PANES.includes(item.pane)),
+    list
+      ? desktopMenu
+      : desktopMenu.filter((item) => !BAR_PANES.includes(item.pane)),
   );
   // The pane open beside the chat, for the pressed button, the ✓ in ⋮ and the chip.
   const openPane = $derived(
@@ -403,13 +417,19 @@
       const epic = header.room.epics.find((item) => item.id === header.thread);
       if (!epic || event.repeat || event.isComposing) return;
       event.preventDefault();
+      const closing = epicStatus(header.owner.drawn(epic)) !== "done";
+      // Read now: Done beside the Home's list moves on, and this header may be gone when the answer comes.
+      const notice = header.vb.notice;
       void toggleThreadDone(
         header.owner,
         epic,
         "shortcut",
-        (text) => header.vb.notice?.(text),
+        (text) => notice?.(text),
         header.vb.t,
       );
+      // Beside the Home's list, marking it done moves the list on at once (as the status control does), after the
+      // edit has its epic.
+      if (list && closing) list.ondone(epic.id);
       return;
     }
     if (!isPanelToggleKey(event, mac)) return;
@@ -458,7 +478,9 @@
           class={[
             "size-10 rounded-full",
             // Desktop: ← only in a thread, back to the room's main thread (Gimenes #6122).
-            expectedThread === "main" ? "md:hidden" : "md:-ml-1 md:size-8",
+            expectedThread === "main" || list
+              ? "md:hidden"
+              : "md:-ml-1 md:size-8",
           ].join(" ")}
           onclick={(event) => {
             if (!live(event)) return;
@@ -527,6 +549,9 @@
         owner={header.owner}
         vb={header.vb}
         quietLabel={!mainNoName}
+        {list}
+        roomIcon={header.roomIcon}
+        lang={en ? "en" : "pt"}
       />
     </div>
   </div>
@@ -541,7 +566,7 @@
           />{/if}
       </div>{/if}
     <!-- Desktop: a room's search is in its sidebar inbox; a DM (no inbox) keeps it here, at the bar's end (Gimenes #4326). -->
-    {#if conversation}{@render search(
+    {#if conversation && !list}{@render search(
         [
           "mr-1 h-8 px-2.5 transition-[width] duration-150",
           searching.person ? "w-64" : "w-44 focus-within:w-60",
@@ -560,7 +585,7 @@
                 class="text-xs text-muted-foreground tabular-nums"
                 >{item.count}</span
               >{/if}</Button
-          >{/each}{#if oninvite && !conversation}<IconButton
+          >{/each}{#if oninvite && !conversation && !list}<IconButton
             label={t("Convidar pessoas")}
             tooltipSide="bottom"
             data-room-invite-button
@@ -570,7 +595,7 @@
             onclick={(event) => {
               if (live(event)) oninvite(event.currentTarget);
             }}><Icon icon="user-plus-01" size={18} /></IconButton
-          >{/if}{#if onstartcall}<IconButton
+          >{/if}{#if onstartcall && !list}<IconButton
             label={peerName
               ? t("Ligar para {name}", { name: peerName })
               : t("Iniciar chamada")}
@@ -643,6 +668,16 @@
           ></DropdownMenu
         >
       </div>{/if}
+    {#if list}<!-- Beside the Home's list: ✕ closes the thread, the list stays (Esc too, HomeDesk). --><IconButton
+        data-inbox-close
+        label={t("Fechar")}
+        tooltipSide="bottom"
+        size="icon-sm"
+        class="hidden shrink-0 text-muted-foreground hover:text-foreground md:inline-flex"
+        onclick={(event) => {
+          if (live(event)) list.onclose();
+        }}><Icon icon="x" size={16} /></IconButton
+      >{/if}
     {#if $geometry.mobile}{#each phoneBar as item (item.pane)}<IconButton
           label={item.label}
           tooltipSide="bottom"

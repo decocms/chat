@@ -316,7 +316,7 @@ export function createHttpRoomConnection(
   options: RoomConnectionOptions & {
     hub: DataflowHub;
     api: DataflowApi;
-    /** Only a look (the Home's open Inbox item, as /ws/:id?peek=1 was): room.here with peek, so the room sends its
+    /** Only a look (a room opened from the Home's list, as /ws/:id?peek=1 was): room.here with peek, so the room sends its
      *  live events and does not count you online or read for you; thread.open is not sent. */
     peek?: boolean;
     /** With peek: the look reads its thread, as a tab that shows it (the Inbox's open thread, room.here reads). */
@@ -439,8 +439,12 @@ export function createHttpRoomConnection(
       // The thread on screen: room.here's heartbeat carries it from now on (thread.open marks it read now).
       if (command.t === "thread.open") {
         thread = command.thread;
-        // A look reads nothing: the next heartbeat carries the thread.
-        if (options.peek) return { ok: true };
+        // A look reads nothing, so no thread.open: a look that reads its thread (the Home's list) says where it
+        // is now (room.here reads it); one that does not waits for the next heartbeat.
+        if (options.peek) {
+          if (options.reads) here(true);
+          return { ok: true };
+        }
       }
       const out = await options.api.command(roomId, command);
       if (!out) return { ok: false, error: "offline" };

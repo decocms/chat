@@ -30,8 +30,11 @@
     thread = "main",
     services,
     onhome,
+    beside = false,
   }: {
     roomId: string | null;
+    /** Drawn beside the Home's list (`?inbox=1`): no room sidebar and no doc, as a DM's. */
+    beside?: boolean;
     /** The thread the URL opens (?t=): on a phone, main reads the room's name at once. */
     thread?: string;
     services: BrowserApplicationServices;
@@ -40,6 +43,8 @@
   const personal = untrack(() => services.personal.state);
   // A DM's (or a group conversation's) sidebar is your DM list, already known: draw it for real, so it stays put.
   const dm = $derived(!!roomId && isConversationRoom($personal.me, roomId));
+  // The app shell draws what is at the left (the DM list, or the Home's list): this is the right half.
+  const half = $derived(dm || beside);
   // Phone: a room's main thread reads its icon and name, like RoomHeader.
   const roomMain = $derived(thread === "main" && !dm);
   const room = $derived(
@@ -95,7 +100,7 @@
   data-room-skeleton
   class={[
     "grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)] overflow-hidden bg-background font-sans text-sm text-foreground [container-type:inline-size] md:bg-sidebar md:py-2 md:pr-2",
-    !dm && "md:pl-px",
+    !half && "md:pl-px",
   ]}
 >
   <!-- Desktop: the room's one frame (RoomLayoutFrame): sidebar, one top bar over
@@ -104,13 +109,13 @@
     class={[
       "contents md:grid md:min-h-0 md:grid-cols-[auto_minmax(0,1fr)_auto] md:grid-rows-[52px_minmax(0,1fr)] md:overflow-hidden md:bg-background",
       // A DM: the app shell draws the DM list and the frame around it (AppShell); this is its right half.
-      dm ? "md:rounded-r-surface" : "md:rounded-surface md:shadow-edge",
+      half ? "md:rounded-r-surface" : "md:rounded-surface md:shadow-edge",
     ]}
   >
     <!-- Sidebar: the room's name (the main thread), epics, Pinned, People, then
        your Claude and you at its foot. -->
     <!-- A DM's list is AppShell's, drawn beside this already (the same instance as on the Inbox). -->
-    {#if !dm}<aside
+    {#if !half}<aside
         aria-hidden="true"
         class="hidden w-room-sidebar min-h-0 flex-col gap-6 border-r border-border bg-sidebar px-2 pb-2 text-sidebar-foreground md:row-span-2 md:flex"
       >
@@ -345,7 +350,7 @@
     <!-- Doc: a few lines at the width the room opens with (vb.docW, the same
        width animation the room's doc cell seeks); its tabs are in the top bar.
        None when you left the pane closed, as the room will open (vb.docClosed). -->
-    {#if !dm && documentOpen}<section
+    {#if !half && documentOpen}<section
         data-room-skeleton-document
         aria-hidden="true"
         use:roomDocumentWidth

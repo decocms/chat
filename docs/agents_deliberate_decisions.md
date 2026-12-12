@@ -6349,3 +6349,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The composer uses the Book's existing identity fields.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-11 · feat/inbox-roomscene · The Inbox opens the room itself beside its list
+
+- Agent: claude-opus-5-5
+- Context: Gimenes saw that a message sent from the Inbox did not behave like one sent in the room. The Inbox drew its own copy of the room (`TaskWorkspace`, `peekRoom`, `peekReplica`). That copy had no unsent messages (no "enviando…", no retry), no typing, no voice, and its own scroll. He chose the simple fix: the Inbox draws the room's own `RoomScene`, the way a DM is drawn beside the DM list. This is also the engine for Pamela's Inbox v2 (one list of DMs and threads).
+- Decision:
+  - The route is the room's, with a flag: `/b/:id?t=<thread>&inbox=1`. On a computer the shell draws the Inbox's list and, beside it, the room without its sidebar. A phone ignores the flag. A move inside the same thread keeps the flag (`keepListFlag`). Another thread drops it, and so does ↗ (`inbox: false`).
+  - The room opens as a look that reads only its thread (`peek=1&reads=1` on the socket; `peek` and `reads` on the data flow), not as a full open. A full open marks the whole room read and clears every ask in it, which the Inbox avoids on purpose (PO #5569). When the look moves to another thread, the data flow sends `room.here` at once. The old socket opens the room again, because it ignores `thread.open` on a look. No server change.
+  - The Inbox's binding stays open while the route stays on one of its pages (`page`), so opening an item does not read the list again.
+  - Done advances only when you mark the thread done here (`EpicActions`, ⌘⇧E), through `ApplicationRoomPresentation.list.ondone`. When someone else marks it done, nothing moves.
+  - Abrir opens the room's own pane, as in the room. Its Expand covers the right side only. Beside the list, the panes are all in ⋮, and invite, call and search are hidden.
+  - Beside the list, the room's first-visit welcome tour (`AgentBanners`) does not open. It is a look at one thread, and a 4-step dialog over the Inbox broke its flow. The welcome is still marked as seen on that first open, so it does not open later in the room either.
+- Other options: Pass the missing props (outbox, typing, voice) to the old copy and keep it, which keeps two room views that drift apart. A full room open, which clears the room's other asks and broadcasts online on every open. A separate `/inbox/:room/:thread` path, which would duplicate the room's routing.
+- Risk: medium. The room's header and layout gain a mode beside the list. The Inbox's tests moved to the real room view.
+- Undo: Revert the PR.
+- Status: open

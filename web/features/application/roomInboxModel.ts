@@ -263,10 +263,3 @@ export function pruneResolved(
     ? data
     : { ...data, waits, mentions };
 }
-/** The message an open Inbox item scrolls to: the one it opened on. A thread's row moves to its newest message as the
- *  thread goes on (one row per thread), and following it scrolled the open thread back down to each new message while
- *  you read up (França). Another item is another workspace (HomeDesk's {#key}), with its own. */
-export const openedFocus = (
-  opened: number | undefined,
-  next: number | undefined,
-) => opened ?? next;

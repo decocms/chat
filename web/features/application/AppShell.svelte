@@ -6,8 +6,8 @@
   import type { Snippet } from "svelte";
   import type { BrowserApplicationServices } from "./browser";
   import { studioType } from "../../lib/components/type";
-  import type { ComposerDrafts } from "../composer/drafts";
   import type {
+    ApplicationRoomList,
     ApplicationRoomPresentation,
     ApplicationShellEffects,
     ApplicationTheme,
@@ -17,6 +17,7 @@
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
   import { isConversationRoom } from "../home/model";
+  import { listRoom, type ApplicationRoute } from "../app-navigation/router";
   import SettingsNav from "../app-navigation/SettingsNav.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
@@ -44,13 +45,10 @@
   import { appBadgeCount, createAppBadge } from "../notifications/appBadge";
   let {
     services,
-    drafts,
     roomSnippet,
     effects = createApplicationShellEffects(window, document),
   }: {
     services: BrowserApplicationServices;
-    /** The rooms' composer drafts: the Home's task workspace writes in the same ones. */
-    drafts: ComposerDrafts;
     roomSnippet: Snippet<[ApplicationRoomPresentation]>;
     effects?: ApplicationShellEffects;
   } = $props();
@@ -131,10 +129,19 @@
   // keeps the Home, for its first-room and connect-agent steps. A phone keeps
   // its list of conversations at `/`.
   const phone = new MediaQuery(MOBILE_QUERY);
+  // A room the Inbox opened (`/b/:id?…&inbox=1`) on a computer: drawn at the Inbox's right, the list staying put
+  // (HomeDesk), as a DM is drawn beside the DM list. A phone shows the room alone, as before.
+  const listRoute = $derived(listRoom($application.route) && !phone.current);
+  // The Inbox's binding stays open across its own pages: the Home and the rooms it opened (inbox.ts `page`).
+  const inboxPage = (route: ApplicationRoute) =>
+    route.kind === "home" || (listRoom(route) && !phone.current);
+  // The rooms that are drawn as rooms (the room's own frame and sidebar), not inside the Home.
+  const roomPage = $derived($application.route.kind === "room" && !listRoute);
   const homeInbox = $derived(
-    $application.route.kind === "home" &&
-      (!!$application.route.inbox ||
-        (!phone.current && ($personal.me?.books.length ?? 1) > 0)),
+    listRoute ||
+      ($application.route.kind === "home" &&
+        (!!$application.route.inbox ||
+          (!phone.current && ($personal.me?.books.length ?? 1) > 0))),
   );
   // A phone's `/`: the list of conversations with the Inbox's tabs as chips over it (HomePanel). The page holds
   // the Inbox open for their counts, as the desktop Home does; no Inbox sheet opens over it.
@@ -151,7 +158,7 @@
       $personal.me &&
       !$inboxView.binding
     )
-      untrack(() => inbox.open());
+      untrack(() => inbox.open(undefined, inboxPage));
   });
   $effect(() => {
     $application.lifecycle;
@@ -173,12 +180,15 @@
   });
   // Home and settings share one frame: the rail, a sidebar (your DMs, or the settings' sections) and the page.
   const settings = $derived($application.route.kind === "settings"),
-    paged = $derived($application.route.kind === "home" || settings);
+    paged = $derived(
+      $application.route.kind === "home" || settings || listRoute,
+    );
   // A DM is drawn in the home's layout on a computer: the same DM list (one instance) at its left, the conversation
   // where the Inbox was. Inbox ↔ DM and DM ↔ DM swap only the right side (Gimenes: the avatars refreshed). A group
   // conversation is drawn the same way (Thales, PR 1094 follow-up).
   const dmRoute = $derived(
-    $application.route.kind === "room" &&
+    roomPage &&
+      $application.route.kind === "room" &&
       isConversationRoom($personal.me, $application.route.target.roomId),
   );
   const framed = $derived(paged || dmRoute);
@@ -320,10 +330,15 @@
   });
 </script>
 
+<!-- The room the Inbox opened, beside its list (HomeDesk): the same room view as a room route. -->
+{#snippet listRoomView(list: ApplicationRoomList)}{@render roomSnippet({
+    services,
+    list,
+  })}{/snippet}
 <div
   data-app-shell
   class={[
-    $application.route.kind === "room"
+    roomPage
       ? [
           "grid h-dvh min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden md:bg-sidebar",
           dmRoute
@@ -349,7 +364,7 @@
   {#if !$application.sessionDenied}
     {#if $personal.me}<AppNavigation
         controller={services.navigation}
-        inRoom={$application.route.kind === "room"}
+        inRoom={roomPage}
         accountInSidebar={framed}
         onback={settings ? settingsBack : undefined}
         lang={services.language}
@@ -435,23 +450,26 @@
       </aside>{/if}
     <div
       data-application-route
-      class={$application.route.kind === "room"
+      class={roomPage
         ? [
             "col-start-1 row-start-1 h-full min-h-0 min-w-0 overflow-hidden",
             dmRoute ? "md:col-start-3" : "md:col-start-2",
           ]
-        : [
-            "col-start-1 row-start-2 min-w-0 md:row-start-1 md:my-2 md:mr-2 md:min-h-0 md:overflow-y-auto md:overscroll-contain",
-            paged
-              ? // Inside the home's surface, right of the DM list: that surface draws the frame.
-                "relative md:col-start-3 md:rounded-r-surface"
-              : "md:col-start-2 md:ml-px md:rounded-surface md:bg-background md:shadow-edge",
-          ]}
+        : homeInbox && !phone.current
+          ? // The Inbox's list and what it opened, full height: each draws its part of the home's frame (HomeDesk).
+            "col-start-1 row-start-2 min-w-0 md:relative md:col-start-3 md:row-start-1 md:min-h-0 md:overflow-hidden"
+          : [
+              "col-start-1 row-start-2 min-w-0 md:row-start-1 md:my-2 md:mr-2 md:min-h-0 md:overflow-y-auto md:overscroll-contain",
+              paged
+                ? // Inside the home's surface, right of the DM list: that surface draws the frame.
+                  "relative md:col-start-3 md:rounded-r-surface"
+                : "md:col-start-2 md:ml-px md:rounded-surface md:bg-background md:shadow-edge",
+            ]}
     >
       {#if homeInbox}{#if HomeInbox}<HomeInbox
             owner={inbox}
             {services}
-            {drafts}
+            room={listRoomView}
           />{:else}<DeferredRouteStatus
             phase={$homeInboxModuleView.phase}
             lang={services.language}

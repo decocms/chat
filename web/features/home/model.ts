@@ -20,6 +20,9 @@ export type RoomTarget = {
   fileId?: string;
   document?: boolean;
   app?: AppRouteTarget;
+  /** Opened from the Home's list (`?inbox=1`): on a computer the room is drawn beside the list, as a DM is
+   *  (AppShell `listRoute`). `false`: a move that leaves the list on purpose (↗ to the room). */
+  inbox?: boolean;
 };
 export const copyRoomTarget = (target: RoomTarget): RoomTarget => ({
   ...target,
@@ -388,6 +391,7 @@ export const messageIdentity = (value: string | number | undefined) => {
 export function targetHref(target: RoomTarget) {
   const query = new URLSearchParams();
   if (target.thread && target.thread !== "main") query.set("t", target.thread);
+  if (target.inbox) query.set("inbox", "1");
   return `/b/${encodeURIComponent(target.roomId)}${query.size ? `?${query}` : ""}${target.fileId ? "#f" + encodeURIComponent(target.fileId) : target.messageId ? "#m" + target.messageId : target.document ? "#doc" : target.app ? (appRouteHash(target.app) ?? "") : ""}`;
 }
 export function waitTarget(wait: Wait): RoomTarget {
