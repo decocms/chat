@@ -8,7 +8,8 @@ mock.module("cloudflare:workers", () => ({
   env: {},
 }));
 const { meFor, services } = await import("../src/services");
-const { Person, pokeRoommates, socketWire } = await import("../src/person");
+const { Person, poke, pokeRoommates, socketWire } =
+  await import("../src/person");
 import type { Env } from "../src/index";
 
 // GET /api/me's cache in the Person DO (src/person.ts), with a fake DO and a fake D1 that counts reads.
@@ -278,4 +279,88 @@ test("Person poke sends each socket its own format", async () => {
   expect(sent.jsonrpc.map((frame) => JSON.parse(frame))).toEqual([
     { jsonrpc: "2.0", method: "agents", params: { book: "r1" } },
   ]);
+});
+
+function personWithMeCache() {
+  const cached = { body: '{"name":"A"}', at: Date.now() };
+  const data = new Map<string, unknown>([
+    ["gen", 7],
+    ["me", cached],
+  ]);
+  const app: string[] = [];
+  const olderHub: string[] = [];
+  const sockets = [
+    { tags: ["jsonrpc", "app"], send: (frame: string) => app.push(frame) },
+    {
+      tags: ["tagged", "m:mac"],
+      send: (frame: string) => olderHub.push(frame),
+    },
+  ];
+  const person = Object.create(Person.prototype) as Person;
+  Object.assign(person, {
+    ctx: {
+      storage: {
+        get: async (k: string) => data.get(k),
+        put: async (k: string, v: unknown) => void data.set(k, v),
+        delete: async (k: string) => data.delete(k),
+      },
+      getWebSockets: () => sockets,
+      getTags: (s: (typeof sockets)[number]) => s.tags,
+    },
+  });
+  return { person, data, cached, app, olderHub };
+}
+
+test("a refresh-only poke keeps the account answer and generation and sends the normal frame", async () => {
+  const f = personWithMeCache();
+  const env = {
+    PEOPLE: {
+      idFromName: (x: string) => x,
+      get: () => ({
+        fetch: (url: string, init: RequestInit) =>
+          f.person.fetch(new Request(url, init)),
+      }),
+    },
+  } as unknown as Env;
+  await poke(env, ["a@x.com"], { t: "me" }, { keepMeCache: true });
+  const hit = await f.person.fetch(new Request("https://person/me"));
+  expect(hit.status).toBe(200);
+  expect(hit.headers.get("x-gen")).toBe("7");
+  expect(await hit.text()).toBe(f.cached.body);
+  expect(f.data.get("me")).toBe(f.cached);
+  expect(f.app).toEqual(['{"jsonrpc":"2.0","method":"me","params":{}}']);
+  expect(f.olderHub).toEqual(['{"t":"me"}']);
+
+  await poke(env, ["a@x.com"], { t: "me" });
+  const miss = await f.person.fetch(new Request("https://person/me"));
+  expect(miss.status).toBe(404);
+  expect(miss.headers.get("x-gen")).toBe("8");
+  await f.person.fetch(
+    new Request("https://person/me", {
+      method: "PUT",
+      headers: { "x-gen": "7" },
+      body: f.cached.body,
+    }),
+  );
+  expect(f.data.has("me")).toBe(false);
+  expect(f.app[1]).toBe(f.app[0]!);
+  expect(f.olderHub[1]).toBe(f.olderHub[0]!);
+});
+
+test("the refresh-only header cannot preserve the cache for a batch or room-scoped event", async () => {
+  for (const body of ['[{"t":"me"}]', '{"t":"me","book":"r1"}']) {
+    const f = personWithMeCache();
+    const response = await f.person.fetch(
+      new Request("https://person/poke", {
+        method: "POST",
+        body,
+        headers: { "x-person-keep-me-cache": "1" },
+      }),
+    );
+    expect(response.status).toBe(204);
+    expect(f.data.has("me")).toBe(false);
+    expect(f.data.get("gen")).toBe(8);
+    expect(f.app).toHaveLength(1);
+    expect(f.olderHub).toHaveLength(1);
+  }
 });

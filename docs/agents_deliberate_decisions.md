@@ -6453,3 +6453,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The timer can send an additional POST. The collector can then send data that arrived during that POST. The current middleware may invalidate the account cache when an additional POST succeeds.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-12 · ops/keep-me-cache-on-telemetry · Keep the cache during telemetry
+
+- Agent: gpt-6.2-sol
+- Context: A successful telemetry POST invalidates the account cache. Its `me` event also tells open tabs to check the app version.
+- Decision: Test a private header on the single `Person` poke. Keep the cache and its generation for the canonical `me` event. Send the same event to every client.
+- Other options: Drop both the event and invalidation. An open tab could learn about a new release later.
+- Risk: medium. The prototype can show a hook question after its 15-minute limit. A local test confirmed this. Check the expiry on a cache hit before release.
+- Undo: Revert the commit.
+- Status: open

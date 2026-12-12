@@ -15,6 +15,7 @@ const APP = "app";
 /** A CLI hub that keeps room replicas (cli/hubReplica.ts) asks for the room events too (/mcp?rooms=1): its socket
  *  carries this tag. It gets the content-free {t:"room"} events, never the live ones, and is never presence. */
 const HUB = "hub";
+const KEEP_ME_CACHE = "x-person-keep-me-cache";
 /** The app's own socket: /realtime, and /ws-me, its old name (older tabs). */
 export const isAppSocketPath = (path: string) => path === "/realtime" || path === "/ws-me";
 /** How many room events the Person DO keeps for /ws-me?since= (the ws-me data flow). */
@@ -30,7 +31,7 @@ const PresenceNotice = z.object({ email: z.string(), online: z.boolean(), at: z.
 /** One per person (idFromName(email)): the app's push channel for what lives outside an open room (the rail's unread
  * dots and ✻, "esperando você", the room's Claudes and sandboxes). Sockets hibernate; a poke tells every open tab
  * "this changed, fetch it once" ({t:"me"} → /api/me, {t:"agents", book} → that room's /api/books/:id/agents).
- * It also keeps the last /api/me answer: served from here (no D1) until a {t:"me"} poke marks it stale, or 5 min.
+ * It also keeps the last /api/me answer: served from here (no D1) until a poke marks it stale, or 5 min.
  * Presence: it tells the Person DOs of your DM contacts when your app opens or closes (src/presence.ts), keeps theirs
  * (`p:<email>`) and sends them to your app as {t:"presence"}: the full list when a socket opens, then each change. */
 export class Person extends DurableObject<Env> {
@@ -56,7 +57,8 @@ export class Person extends DurableObject<Env> {
       }
       return new Response(null, { status: 101, webSocket: client });
     }
-    const path = new URL(req.url).pathname;
+    const url = new URL(req.url);
+    const path = url.pathname;
     // The person's /mcp calls in the last 60 s, reported in batches by every isolate (src/mcpCap.ts). Memory only: an
     // evicted object starts over, which is fine for a cap.
     if (path === "/mcp-count" && req.method === "POST") {
@@ -73,7 +75,7 @@ export class Person extends DurableObject<Env> {
       return new Response(null, { status: 204 });
     }
     if (path === "/me") {
-      // gen: bumped by every {t:"me"} poke, so an answer computed before a change never lands after it.
+      // gen: bumped on invalidation, so an answer computed before a change never lands after it.
       const gen = (await this.ctx.storage.get<number>("gen")) ?? 0;
       if (req.method === "PUT") {
         if (Number(req.headers.get("x-gen")) === gen) await this.ctx.storage.put("me", { body: await req.text(), at: Date.now() });
@@ -93,11 +95,19 @@ export class Person extends DurableObject<Env> {
       try { events = JSON.parse(body) as unknown[]; } catch {}
       for (const event of events)
         if (event && typeof event === "object") await this.deliver(JSON.stringify(event)).catch((e) => console.error("person deliver", String(e)));
-    } else await this.deliver(body);
+    } else {
+      const keepMeCache =
+        url.hostname === "person" &&
+        path === "/poke" &&
+        req.method === "POST" &&
+        body === '{"t":"me"}' &&
+        req.headers.get(KEEP_ME_CACHE) === "1";
+      await this.deliver(body, keepMeCache);
+    }
     return new Response(null, { status: 204 });
   }
   /** One poke: logged when it is a room event, then sent to the sockets. */
-  private async deliver(raw: string) {
+  private async deliver(raw: string, keepMeCache = false) {
     let msg = raw;
     // A room's message event (the ws-me data flow): numbered, kept for /realtime?since=, and sent to the app only.
     // A live event is neither numbered nor kept.
@@ -106,7 +116,7 @@ export class Person extends DurableObject<Env> {
     // A change of the person's agents (a switch, an agent added, renamed or removed, a listener): each machine's hub
     // gets its desired list again (src/desiredState.ts), so its runner opens and closes what the server says.
     if (msg.includes('"t":"agents"')) this.ctx.waitUntil(this.pushDesired());
-    if (msg.includes('"t":"me"')) { // stale: the next /api/me reads D1
+    if (!keepMeCache && msg.includes('"t":"me"')) { // stale: the next /api/me reads D1
       await this.ctx.storage.delete("me");
       await this.ctx.storage.put("gen", ((await this.ctx.storage.get<number>("gen")) ?? 0) + 1);
     }
@@ -321,11 +331,17 @@ export function socketWire(url: URL): "jsonrpc" | "tagged" {
 }
 
 /** Tell these people's open apps that something changed. Fire and forget, ≤50 people per call. */
-export function poke(env: Env, emails: Iterable<string>, msg: PersonEvent) {
+export function poke(
+  env: Env,
+  emails: Iterable<string>,
+  msg: PersonEvent,
+  { keepMeCache = false }: { keepMeCache?: boolean } = {},
+) {
   const body = JSON.stringify(msg);
+  const headers = keepMeCache ? { [KEEP_ME_CACHE]: "1" } : undefined;
   return Promise.all(
     [...new Set(emails)].slice(0, 50).map((e) =>
-      env.PEOPLE.get(env.PEOPLE.idFromName(e.toLowerCase())).fetch("https://person/poke", { method: "POST", body }).catch(() => {}),
+      env.PEOPLE.get(env.PEOPLE.idFromName(e.toLowerCase())).fetch("https://person/poke", { method: "POST", body, headers }).catch(() => {}),
     ),
   );
 }
