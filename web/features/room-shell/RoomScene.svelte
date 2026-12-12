@@ -752,7 +752,10 @@
              toasts and the camera's dialog. -->
         {#if $geometry.mobile || !staged}{@render callStage(false)}{/if}
         <div>
-          {#if $view.banners}<AgentBanners {...$view.banners} />{/if}
+          {#if $view.banners}<AgentBanners
+              {...$view.banners}
+              quiet={beside}
+            />{/if}
         </div>
         <div class="px-4"><ThreadFiles {...$view.threadFiles} /></div>
       </div>

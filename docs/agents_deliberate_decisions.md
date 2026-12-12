@@ -6360,6 +6360,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The Inbox's binding stays open while the route stays on one of its pages (`page`), so opening an item does not read the list again.
   - Done advances only when you mark the thread done here (`EpicActions`, ⌘⇧E), through `ApplicationRoomPresentation.list.ondone`. When someone else marks it done, nothing moves.
   - Abrir opens the room's own pane, as in the room. Its Expand covers the right side only. Beside the list, the panes are all in ⋮, and invite, call and search are hidden.
+  - Beside the list, the room's first-visit welcome tour (`AgentBanners`) does not open. It is a look at one thread, and a 4-step dialog over the Inbox broke its flow. The welcome is still marked as seen on that first open, so it does not open later in the room either.
 - Other options: Pass the missing props (outbox, typing, voice) to the old copy and keep it, which keeps two room views that drift apart. A full room open, which clears the room's other asks and broadcasts online on every open. A separate `/inbox/:room/:thread` path, which would duplicate the room's routing.
 - Risk: medium. The room's header and layout gain a mode beside the list. The Inbox's tests moved to the real room view.
 - Undo: Revert the PR.
