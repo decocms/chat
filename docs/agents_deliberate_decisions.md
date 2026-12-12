@@ -6433,3 +6433,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. The desktop home's sidebar and the phone's Inbox change. The red numbers and `/api/inbox/threads` do not change.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-12 · ops/rum-closed-report-hours · Use complete hours for RUM reports
+
+- Agent: gpt-6.2-sol
+- Context: The product report included part of the current UTC hour in its 24-hour RUM totals.
+- Decision: Use 24 complete UTC hours of receipt for the rollup. Label the fingerprint list separately. It uses the last 24 hours of `last_seen` and shows cumulative counts.
+- Other options: Include the partial hour. Its counts and percentiles change until the hour ends. Apply the rollup bounds to `last_seen`. A repeat in the current hour would remove that fingerprint from the list.
+- Risk: low. The rollup omits up to one hour of recent reports.
+- Undo: Revert the PR.
+- Status: open

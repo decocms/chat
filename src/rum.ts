@@ -203,11 +203,12 @@ function qa(a: Agg | undefined, metric: string, p: number, unit = "") {
 const q = (m: Map<string, Agg>, metric: string, p: number, unit = "") => qa(m.get(metric), metric, p, unit);
 const perSession = (n: number, sessions: number) => (sessions ? (n / sessions).toFixed(1) : "?");
 
-/** The RUM lines of the product report (src/reports.ts productReport): the last 24 hours. */
+/** The RUM lines of the product report (src/reports.ts productReport). */
 export async function rumLine(env: { DB: Db }, now = Date.now()) {
-  const from = Math.floor((now - DAY) / HOUR) * HOUR;
+  const end = Math.floor(now / HOUR) * HOUR;
+  const from = end - DAY;
   const rows = (
-    await env.DB.prepare(`SELECT metric, dev, n, sum, ${B.join(", ")} FROM rum_rollup WHERE hour >= ?`).bind(from).all<Row>()
+    await env.DB.prepare(`SELECT metric, dev, n, sum, ${B.join(", ")} FROM rum_rollup WHERE hour >= ? AND hour < ?`).bind(from, end).all<Row>()
   ).results;
   const { all, byDev } = sumRollup(rows);
   const sessions = all.get("session")?.n ?? 0;
@@ -261,7 +262,7 @@ export async function rumLine(env: { DB: Db }, now = Date.now()) {
     })
     .join("");
   return (
-    `\n- Navegador (RUM, últimas 24h): **${sessions}** sessões (${n(all, "vitals")} com Web Vitals)` +
+    `\n- Navegador (RUM, 24 horas UTC completas de recepção): **${sessions}** sessões (${n(all, "vitals")} com Web Vitals)` +
     `\n  - Erros JS: **${per1k(n(all, "error"), sessions)}/1k sessões** (${n(all, "error")}) · saídas sujas (crash, OOM, kill): **${per1k(n(all, "unclean"), sessions)}/1k**${unclean ? ` (${unclean})` : ""} · heap na saída suja p50 ${qa(all.get("unclean"), "heap_max", 0.5, " MB")}` +
     `\n  - Heap p95 por sessão: p95 ${q(all, "heap_p95", 0.95, " MB")} · máximo p95 ${q(all, "heap_max", 0.95, " MB")}` +
     `\n  - LCP p75 ${q(all, "lcp", 0.75, " ms")} · INP p75 ${q(all, "inp", 0.75, " ms")} · CLS p75 ${q(all, "cls", 0.75)} · tarefas longas ${n(all, "longtask")} (${Math.round((all.get("longtask")?.sum ?? 0) / 1000)} s)` +
@@ -273,6 +274,6 @@ export async function rumLine(env: { DB: Db }, now = Date.now()) {
     `\n  - Digitação no composer: tecla → tela p50 / p95 **${q(all, "type_lat", 0.5, " ms")} / ${q(all, "type_lat", 0.95, " ms")}** (${n(all, "type_lat")} teclas) · tempo em quadros > ${JANK_MS} ms ao digitar: **${typing.share}** (${typing.frames} de ${n(all, "type_jank")} quadros) · ${typing.fps} fps efetivos` +
     `\n  - Cobertura do IndexedDB no início da sessão (salas e DMs suas salvas; threads não contadas): salas p50 ${q(all, "cov_room", 0.5, "%")} · DMs p50 ${q(all, "cov_dm", 0.5, "%")}` +
     `\n  - Por dispositivo (os/navegador/app/largura):${devs}` +
-    (errors.length ? `\n  - Erros mais comuns (total desde a 1ª vez): ${errors.map((e) => `\`${e.msg.slice(0, 100)}\` ${e.src}:${e.line} ×${e.n}`).join(" · ")}` : "")
+    (errors.length ? `\n  - Erros vistos nas últimas 24h (total desde a 1ª vez): ${errors.map((e) => `\`${e.msg.slice(0, 100)}\` ${e.src}:${e.line} ×${e.n}`).join(" · ")}` : "")
   );
 }
