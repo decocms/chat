@@ -2,10 +2,13 @@
 // sidebar's order (the latest first; open threads only), with the room's red number from /api/me.
 import { expect, test } from "bun:test";
 import {
+  conversationRows,
+  inboxListRows,
   mentionedRooms,
   threadInboxRows,
   threadInboxUnread,
 } from "../web/features/application/threadInbox";
+import { me, room } from "./home-fixtures";
 import type { InboxThread } from "../shared/schemas";
 import { inboxNeedsYou } from "../web/features/waits/model";
 
@@ -121,4 +124,64 @@ test("the Inbox number is the list's: every thread unread for you, 1 each; a roo
   expect(badges).toBe(inboxNeedsYou(me).count);
   expect(threadInboxUnread(rows)).toBe(inboxNeedsYou(me).count);
   expect(inboxNeedsYou(me).waits.every((w) => w.thread !== "main")).toBe(true);
+});
+
+test("one list (Pamela's v2): threads and conversations newest first; a conversation older than the threads loaded waits for them", () => {
+  const account = me({
+    dm: "dm000000000000000000aa",
+    books: [
+      room("dm000000000000000000dd", {
+        dm: 1,
+        title: "Caio",
+        updated_at: 50,
+        members: "me@test.com,caio@test",
+      }),
+      room("dm000000000000000000bb", {
+        dm: 1,
+        title: "Ana",
+        updated_at: 300,
+        members: "me@test.com,ana@test",
+        last_text: "oi",
+        last_by: "ana@test",
+      }),
+      room("dm000000000000000000cc", {
+        dm: 1,
+        title: "Bia",
+        updated_at: 120,
+        members: "me@test.com,bia@test",
+      }),
+    ],
+  });
+  const talks = conversationRows(account, {});
+  // "Você" keeps its own row in the DM column: not in the list.
+  expect(talks.map((row) => [row.key, row.title, row.ts])).toEqual([
+    ["dm000000000000000000bb/main", "ana@test", 300],
+    ["dm000000000000000000cc/main", "bia@test", 120],
+    ["dm000000000000000000dd/main", "caio@test", 50],
+  ]);
+  // The DM's last line is its preview (a DM's other person is implied).
+  expect(talks[0]!.preview).toEqual({ text: "oi", who: null });
+  const threads = threadInboxRows(
+    [thread({ thread: "e1", ts: 200 }), thread({ thread: "e2", ts: 100 })],
+    account,
+  );
+  const keys = (complete: boolean) =>
+    inboxListRows(threads, talks, complete).map((row) => row.key);
+  // More threads to load: down to the oldest thread loaded (100); Caio (50) waits.
+  expect(keys(false)).toEqual([
+    "dm000000000000000000bb/main",
+    "aaaaaa/e1",
+    "dm000000000000000000cc/main",
+    "aaaaaa/e2",
+  ]);
+  // The threads are whole: every conversation, in its place.
+  expect(keys(true)).toEqual([
+    "dm000000000000000000bb/main",
+    "aaaaaa/e1",
+    "dm000000000000000000cc/main",
+    "aaaaaa/e2",
+    "dm000000000000000000dd/main",
+  ]);
+  // Before the first page: nothing yet (it would jump when the threads come).
+  expect(inboxListRows([], talks, false)).toEqual([]);
 });

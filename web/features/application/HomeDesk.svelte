@@ -13,7 +13,12 @@
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   import type { ApplicationRoomList } from "./shellTypes";
   import { inboxNeedsYou } from "../waits/model";
-  import { threadInboxRows, type ThreadInboxRow } from "./threadInbox";
+  import {
+    conversationRows,
+    inboxListRows,
+    threadInboxRows,
+    type InboxListRow,
+  } from "./threadInbox";
   /**
    * The desktop Home (Gimenes, mock inbox-ux "Proposta"): on the left the
    * Inbox, one list of the threads that are for you in all your rooms (ThreadInbox: the
@@ -45,10 +50,14 @@
   // Threads marked done from the open thread's status: they leave the list at once (the server's next read has them
   // done too, for_you done = 1), so a read that lands before the room wrote it does not bring them back.
   let doneHere = $state(new Set<string>());
+  // One list (Pamela's v2): the threads that are for you and your conversations (DMs, "Você", groups), newest
+  // first; a conversation older than the threads loaded so far waits for them (threadInbox.ts inboxListRows).
   const rows = $derived(
-    threadInboxRows($inbox.threads, $personal.me).filter(
-      (row) => !doneHere.has(row.key),
-    ),
+    inboxListRows(
+      threadInboxRows($inbox.threads, $personal.me),
+      conversationRows($personal.me, $personal.seen),
+      $inbox.phase === "ready" && !$inbox.next,
+    ).filter((row) => !doneHere.has(row.key)),
   );
   // The server's count (every thread that waits on you), not only the pages loaded so far.
   const unread = $derived(inboxNeedsYou($personal.me).count);
@@ -93,11 +102,13 @@
   $effect(() => {
     if (open) cursor = open.key;
   });
-  function show(row: ThreadInboxRow, replace = false) {
+  function show(row: InboxListRow, replace = false) {
     if (!current()) return;
     cursor = row.key;
     services.actions.navigate(
-      { roomId: row.item.book_id, thread: row.item.thread, inbox: true },
+      row.kind === "thread"
+        ? { roomId: row.item.book_id, thread: row.item.thread, inbox: true }
+        : { roomId: row.roomId, thread: "main", inbox: true },
       replace,
     );
   }

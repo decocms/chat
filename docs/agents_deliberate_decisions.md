@@ -6365,3 +6365,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. The room's header and layout gain a mode beside the list. The Inbox's tests moved to the real room view.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-11 · feat/inbox-one-list · The desktop Inbox is one list of threads and conversations
+
+- Agent: claude-opus-5-5
+- Context: Pamela's Inbox v2 (thread 40f2d1a0) asks for one list that mixes the DMs and the Inbox's threads. Gimenes split the work: this stack builds the shared engine (the list's model, the room beside the list), and Pamela's PR adds the briefing at the top, the phrase bank, the phone's "Conversas" and the desktop styling. The threads load 10 at a time, and the DMs come whole from `/api/me`.
+- Decision: `threadInbox.ts` `conversationRows` and `inboxListRows` build the list: the DMs you talked in and your group conversations, newest first with the threads. A conversation older than the oldest thread loaded waits until the threads are whole, so a page that loads never moves the rows above. "Você" keeps its fixed row in the DM column. `ThreadInbox` draws both kinds with the same `InboxRow`. A DM opens beside the list like a thread (`?inbox=1`), and its header has no room name and no ↗. While the Inbox is beside it, the DM column does not list the conversations again. The phone is unchanged; Pamela's PR changes it.
+- Other options: Two sections (conversations, then threads), which is not one list. A merge by time without the cutoff, which makes the order jump when a page loads. A new list component, which would duplicate `ThreadInbox`'s leaving animation and paging.
+- Risk: low. Client only.
+- Undo: Revert the PR.
+- Status: open

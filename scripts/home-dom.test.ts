@@ -2431,6 +2431,54 @@ test("home Inbox: a link to another thread in the open thread leaves the list fo
   expect(h.href()).not.toContain("inbox=1");
 });
 
+test("home Inbox: your conversations are rows of the one list (Pamela's v2), newest first with the threads; a DM opens beside the list and the DM column does not list it again", async () => {
+  const dm = "dm000000000000000000bb";
+  const h = await inboxShell({
+    me: async () =>
+      me({
+        books: [
+          room(),
+          room(dm, {
+            dm: 1,
+            title: "Ana",
+            updated_at: 5,
+            members: "me@test.com,ana@test",
+            last_text: "Bom dia",
+            last_by: "ana@test",
+          }),
+        ],
+      }),
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "e1", title: "Pagamentos", ts: 3 })],
+    }),
+  });
+  await h.services.personal.refresh();
+  await flush();
+  expect(h.rows()).toEqual([`${dm}/main`, "aaaaaa/e1"]);
+  const row = h.target.querySelector(`[data-conversation-row="${dm}"]`)!;
+  expect(row.textContent).toContain("Bom dia");
+  // The DM column has the Inbox row selected and no conversation of its own here.
+  expect(h.target.querySelector(`[data-dm-nav] [data-dm="${dm}"]`)).toBe(null);
+  await h.open(`${dm}/main`, {
+    me: "me@test.com",
+    book: { title: "Ana", owner: "me@test.com", dm: true },
+    members: ["me@test.com", "ana@test"],
+    messages: [
+      { id: 1, thread: "main", author: "ana@test", text: "Bom dia", ts: 1 },
+    ],
+    epics: [],
+    online: [],
+    suggestions: [],
+  });
+  expect(h.href()).toBe(`https://deco-chat.test/b/${dm}?inbox=1`);
+  // A DM is the room already: its header has the person, ✕, and no room name or ↗.
+  const bar = h.target.querySelector("[data-room-bar]")!;
+  expect(!!bar.querySelector("[data-inbox-close]")).toBe(true);
+  expect(bar.querySelector("[data-inbox-crumb-room]")).toBe(null);
+  expect(bar.querySelector("[data-inbox-open-room]")).toBe(null);
+  expect(h.target.querySelector(`[data-dm-nav] [data-dm="${dm}"]`)).toBe(null);
+});
+
 test("a phone shows a room the Inbox opened (inbox=1) as the room alone, with no list beside it", async () => {
   environment.happyDOM.setViewport({ width: 400, height: 800 });
   cleanups.push(() =>

@@ -74,9 +74,13 @@
   let {
     controller,
     lang,
+    inbox = false,
   }: {
     controller: AppNavigationSession;
     lang: HomeLanguage;
+    /** The Home's Inbox is beside this (a computer, `/` or a room it opened): your conversations are rows of its one
+     *  list (Pamela's v2), so they are not listed here again ("Você" stays), and its row stays selected. */
+    inbox?: boolean;
   } = $props();
   const personal = $derived(controller.personal.state),
     nav = $derived(controller.state),
@@ -219,7 +223,7 @@
       />{/if}</SidebarHeader
   >
   <!-- Favoritos only with the Inbox open (Pedro, #831): not in a room, a DM or Você. -->
-  {#if !current}<FavoriteRooms {controller} {lang} />{/if}
+  {#if !current || inbox}<FavoriteRooms {controller} {lang} />{/if}
   <!-- The DM rows go edge to edge (their own padding inside): the list reaches the sidebar's
        edges and the other rows keep their inset. -->
   <ul
@@ -234,7 +238,7 @@
          the same x edges and the icon keeps the DM rows' inner padding. Height untouched. -->
     <li data-home-inbox-desk class="-mx-1 max-md:hidden">
       <InboxRow
-        selected={!current}
+        selected={!current || inbox}
         waiting={inboxNeedsYou($personal.me)}
         {lang}
         oninbox={controller.callbacks.home}
@@ -261,10 +265,10 @@
         />
       </li>{/if}
     {#if dms}{@render dm(dms.self)}
-      {#if conversations.length}<li class="mt-3">
+      {#if conversations.length && !inbox}<li class="mt-3">
           <SectionHeader title={homeText(lang, "dmConversations")} />
         </li>{/if}
-      {#each conversations as row ((row.dm ?? row.group)?.room.id)}{#if row.dm}{@render dm(
+      {#each inbox ? [] : conversations as row ((row.dm ?? row.group)?.room.id)}{#if row.dm}{@render dm(
             row.dm,
           )}{:else if row.group}{@render group(row.group)}{/if}{/each}{/if}
     <!-- The DMs you archived stay out of the list above; one row takes you to them in the Archive. -->
