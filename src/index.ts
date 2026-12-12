@@ -47,6 +47,7 @@ import { sendDigests } from "./digest";
 
 import { jwks } from "./mcpauth";
 import { assetLinks } from "./androidLinks";
+import { appSiteAssociation } from "./iosLinks";
 import {
   agentFor,
   avatarEmail,
@@ -1004,6 +1005,10 @@ app.get("/api/tray/latest", async (c) => {
 // Android App Links: the native app opens /b/<room> links itself (src/androidLinks.ts). Public, no session.
 app.get("/.well-known/assetlinks.json", (c) =>
   c.json(assetLinks(c.env), 200, { "cache-control": "public, max-age=3600" }),
+);
+// Universal links: the same for the iOS app (src/iosLinks.ts).
+app.get("/.well-known/apple-app-site-association", (c) =>
+  c.json(appSiteAssociation, 200, { "cache-control": "public, max-age=3600" }),
 );
 
 // A built file that exists never reaches the Worker (ASSETS serves it first). One that reaches it is from an older
