@@ -368,9 +368,14 @@ function humanLinks(text: string, context: RichContext): RichNode[] {
 export const RICH_LIMITS = {
   source: 65536,
   nodes: 2048,
+  /** A doc or a file is one tree on screen, not one of many messages, and its source budget is larger: a list of 45
+   * ideas (52,000 characters) has 2,400 nodes. */
+  documentNodes: 16384,
   depth: 48,
   svgNodes: 128,
 } as const;
+const nodeBudget = (policy?: RichPolicy) =>
+  policy ? RICH_LIMITS.documentNodes : RICH_LIMITS.nodes;
 export type ParsedRichSource = {
   text: string;
   mode: RichMode;
@@ -430,13 +435,14 @@ export function parseRichSource(
   const text = policy === "document" ? source : emojify(source);
   if (mode !== "markdown") return { text, mode };
   try {
-    const tree = markdownTree(text, policy === "document");
+    const nodes = nodeBudget(policy);
+    const tree = markdownTree(text, policy === "document", nodes);
     let count = 0,
       svg = 0;
     const pending = [{ node: tree.fragment as Tree.Node, depth: 0 }];
     while (pending.length) {
       const { node, depth } = pending.pop()!;
-      if (++count > RICH_LIMITS.nodes || depth > RICH_LIMITS.depth)
+      if (++count > nodes || depth > RICH_LIMITS.depth)
         throw new Error("Rich tree limit");
       if (
         "namespaceURI" in node &&
@@ -762,10 +768,11 @@ export function projectRichSource(
   }
   const result = nodes(fragment.childNodes);
   let count = 0;
-  const pending = [...result];
+  const pending = [...result],
+    budget = nodeBudget(context.policy);
   while (pending.length) {
     const node = pending.pop()!;
-    if (++count > RICH_LIMITS.nodes) return [{ kind: "text", text }];
+    if (++count > budget) return [{ kind: "text", text }];
     if ("children" in node) pending.push(...node.children);
   }
   return result;

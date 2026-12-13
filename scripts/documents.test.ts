@@ -323,6 +323,26 @@ test("named source budgets preserve full literal content and policy changes inva
     ),
   ).toBe(true);
 });
+test("a long list of ideas renders as Markdown in a doc and a file, and the node budget still ends", () => {
+  const ideas = Array.from(
+    { length: 45 },
+    (_, i) =>
+      `### ${i + 1}. Idea\n\n` +
+      "- **Label:** A sentence. **Other:** one more.\n".repeat(10),
+  ).join("\n");
+  for (const policy of ["document", "file-preview"] as const) {
+    const all = descendants(richText(ideas, "markdown", context(policy)));
+    const count = (tag: string) =>
+      all.filter((node) => node.kind === "element" && node.tag === tag).length;
+    expect([count("h3"), count("li"), count("strong")]).toEqual([45, 450, 900]);
+    const huge = "- **a** b\n".repeat(5000);
+    expect(richText(huge, "markdown", context(policy))).toEqual([
+      { kind: "text", text: huge },
+    ]);
+  }
+  // A chat message keeps its smaller budget: many of them are on screen.
+  expect(richText(ideas, "markdown", context())).toHaveLength(1);
+});
 test("semantic live task placement replaces the existing heading/list or marker and keeps other content", () => {
   const nodes = richText(
     "# Intro\n\nHello\n\n## Tarefas\n\n- old task\n\nAfter",

@@ -44,7 +44,11 @@ type KnownToken =
  * exact-version adapter; upgrades must pass split-tag, namespace, table-repair and text-flush regressions.
  * No protected/underscore parser methods or HTML serialization/rendering APIs are called.
  */
-export function markdownTree(source: string, documentImages = false) {
+export function markdownTree(
+  source: string,
+  documentImages: boolean,
+  nodeLimit: number,
+) {
   const parsedSource = documentImages
     ? markdownSource(source)
     : {
@@ -67,7 +71,7 @@ export function markdownTree(source: string, documentImages = false) {
     createElement(
       ...args: Parameters<typeof defaultTreeAdapter.createElement>
     ) {
-      if (++emitted > 4096) throw new Error("Rich parser node limit");
+      if (++emitted > nodeLimit) throw new Error("Rich parser node limit");
       const element = defaultTreeAdapter.createElement(...args);
       if (pending?.tag === args[0]) metadata.set(element, pending.metadata);
       return element;
