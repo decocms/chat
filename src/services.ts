@@ -11,7 +11,7 @@ import { readRecords } from "./records";
 import type { ApiServices } from "./api";
 import type { Env } from "./index";
 import * as z from "zod/mini";
-import { LISTEN_FRESH, poke, pokeRoom, pokeRoommates } from "./person";
+import { LISTEN_FRESH, ME_CACHE_LANGUAGE, poke, pokeRoom, pokeRoommates } from "./person";
 import { EMAIL_RE } from "./auth";
 import { asLang, cookieLang, reqLang } from "./lang";
 import {
@@ -41,6 +41,7 @@ import {
   deleteRoom,
   joinRoom,
   createBook,
+  hookWaitCutoff,
   openGroup,
   inbox,
   inboxThreads,
@@ -141,12 +142,19 @@ export async function meFor(
   req: Request,
 ): Promise<MeResult> {
   const db = env.DB;
+  const selectedLanguage = cookieLang(req);
   const person = env.PEOPLE.get(env.PEOPLE.idFromName(email));
   const cached = await person.fetch("https://person/me").catch(() => null);
   if (cached?.ok) {
     // A cache written by an older deploy that no longer fits the schema is recomputed, not served.
     const hit = MeData.safeParse(await cached.json().catch(() => null));
-    if (hit.success)
+    const cutoff = hookWaitCutoff();
+    // Recompute expired hook waits so the next row can fill a place in the capped list.
+    if (
+      hit.success &&
+      (!selectedLanguage || cached.headers.get(ME_CACHE_LANGUAGE) === selectedLanguage) &&
+      !hit.data.waits.some((w) => /^[aA]/.test(w.ref) && w.ts < cutoff)
+    )
       return {
         ...hit.data,
         v: await currentVersion(env, req.url),
@@ -266,17 +274,18 @@ export async function meFor(
     email,
     friends.results.map((f) => String(f.email)),
   );
-  const lang = cookieLang(req) ?? (me?.lang ? null : reqLang(req));
-  if (me && lang && lang !== me.lang)
-    ctx.waitUntil(
-      db
+  const lang = selectedLanguage ?? (me?.lang ? null : reqLang(req));
+  const rememberLanguage = me && lang && lang !== me.lang
+    ? db
         .prepare(`UPDATE users SET lang = ? WHERE email = ?`)
         .bind(lang, email)
-        .run(),
-    );
+        .run()
+    : undefined;
+  if (rememberLanguage) ctx.waitUntil(rememberLanguage);
   // A room whose last line was deleted (Book.relast): its tombstone in your language, as the chat shows it.
+  const language = asLang(selectedLanguage ?? me?.lang ?? reqLang(req));
   const tombstone =
-    asLang(cookieLang(req) ?? me?.lang ?? reqLang(req)) === "en"
+    language === "en"
       ? "Message deleted"
       : "Mensagem apagada";
   for (const b of books.results) if (b.last_deleted) b.last_text = tombstone; // raw-text: written, not read: the tombstone
@@ -355,19 +364,25 @@ export async function meFor(
   });
   if (dropped.length) console.error("/api/me dropped rows off schema", dropped);
   const gen = cached?.headers.get("x-gen");
-  if (gen)
+  if (gen) {
+    // An explicit preference can use a tagged hit after the account row records that language.
+    const cacheLanguage = rememberLanguage?.then(
+      (result) => result.success && result.meta.changes > 0 ? language : null,
+      () => null,
+    ) ?? Promise.resolve(me?.lang === language ? language : null);
     ctx.waitUntil(
-      person
-        .fetch("https://person/me", {
+      cacheLanguage.then((lang) =>
+        person.fetch("https://person/me", {
           method: "PUT",
           body: JSON.stringify(out),
-          headers: { "x-gen": gen },
-        })
+          headers: { "x-gen": gen, ...(lang ? { [ME_CACHE_LANGUAGE]: lang } : {}) },
+        }))
         .then(
           () => {},
           () => {},
         ),
     );
+  }
   return MeResult.parse({
     ...out,
     v: await currentVersion(env, req.url),

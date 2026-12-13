@@ -506,6 +506,9 @@ export const threadWaitsFor = async (db: D1Database, email: string) =>
         ts: number;
       }>()
   ).results;
+/** A hook question lives at most 630 s. The row it leaves behind expires after 15 min. */
+export const hookWaitCutoff = (now = Date.now()) => now - 15 * 60e3;
+
 /** The waits on you, newest first, capped at 60. A thread's news (u<thread>, shared/threadForYou.ts) comes after the
  *  rest, so many busy threads never push an ask or a task past the cap. */
 export const waitsFor = async (
@@ -523,7 +526,7 @@ export const waitsFor = async (
          WHERE w.email = ? AND m.archived_at IS NULL AND (?2 IS NULL OR w.book_id = ?2)
            AND NOT (w.ref LIKE 'a%' AND w.ts < ?3) AND NOT (${QUIET_THREAD_SQL}) ORDER BY w.ref LIKE 'u%', w.ts DESC LIMIT 60`,
       )
-      .bind(email, bookId ?? null, Date.now() - 15 * 60e3) // a hook question lives ≤630s; a row it left behind (killed) expires
+      .bind(email, bookId ?? null, hookWaitCutoff())
       .all<{
         book_id: string;
         room: string;

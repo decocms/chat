@@ -9,6 +9,7 @@ import { applyLiveSessions, expireRoomListeners, markMachineDown, type HubSocket
 import { applyRunnerReport, desiredFor, killFor, parseReport } from "./desiredState";
 import { settleSwitches } from "./switchSettle";
 import { startLine } from "../shared/presenceLine";
+import type { Lang } from "./lang";
 
 /** The app's sockets (/ws-me) carry this tag besides their wire: presence counts only them, never a CLI hub. */
 const APP = "app";
@@ -16,6 +17,8 @@ const APP = "app";
  *  carries this tag. It gets the content-free {t:"room"} events, never the live ones, and is never presence. */
 const HUB = "hub";
 const KEEP_ME_CACHE = "x-person-keep-me-cache";
+export const ME_CACHE_LANGUAGE = "x-me-language";
+type MeCache = { body: string; at: number; lang?: Lang };
 /** The app's own socket: /realtime, and /ws-me, its old name (older tabs). */
 export const isAppSocketPath = (path: string) => path === "/realtime" || path === "/ws-me";
 /** How many room events the Person DO keeps for /ws-me?since= (the ws-me data flow). */
@@ -76,16 +79,25 @@ export class Person extends DurableObject<Env> {
     }
     if (path === "/me") {
       // gen: bumped on invalidation, so an answer computed before a change never lands after it.
-      const gen = (await this.ctx.storage.get<number>("gen")) ?? 0;
       if (req.method === "PUT") {
-        if (Number(req.headers.get("x-gen")) === gen) await this.ctx.storage.put("me", { body: await req.text(), at: Date.now() });
+        const body = await req.text();
+        const gen = (await this.ctx.storage.get<number>("gen")) ?? 0;
+        if (Number(req.headers.get("x-gen")) === gen) {
+          const lang = req.headers.get(ME_CACHE_LANGUAGE);
+          await this.ctx.storage.put<MeCache>("me", {
+            body,
+            at: Date.now(),
+            ...(lang === "pt" || lang === "en" ? { lang } : {}),
+          });
+        }
         return new Response(null, { status: 204 });
       }
-      const me = await this.ctx.storage.get<{ body: string; at: number }>("me");
+      const gen = (await this.ctx.storage.get<number>("gen")) ?? 0;
+      const me = await this.ctx.storage.get<MeCache>("me");
       // The generation rides on hits too: a hit the Worker can't use (written by an older deploy, off today's schema) is
       // recomputed and replaced under the same race guard, instead of costing D1 reads until it expires.
       return me && Date.now() - me.at < 5 * 60e3
-        ? new Response(me.body, { headers: { "content-type": "application/json", "x-gen": String(gen) } })
+        ? new Response(me.body, { headers: { "content-type": "application/json", "x-gen": String(gen), ...(me.lang ? { [ME_CACHE_LANGUAGE]: me.lang } : {}) } })
         : new Response(null, { status: 404, headers: { "x-gen": String(gen) } });
     }
     const body = await req.text();

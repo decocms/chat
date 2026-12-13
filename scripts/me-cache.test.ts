@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { MeData, MeResult } from "../shared/schemas";
 // src/services.ts reaches modules that import the Workers runtime; the bits they name are enough here.
@@ -8,7 +8,7 @@ mock.module("cloudflare:workers", () => ({
   env: {},
 }));
 const { meFor, services } = await import("../src/services");
-const { Person, poke, pokeRoommates, socketWire } =
+const { ME_CACHE_LANGUAGE, Person, poke, pokeRoommates, socketWire } =
   await import("../src/person");
 import type { Env } from "../src/index";
 
@@ -16,20 +16,32 @@ import type { Env } from "../src/index";
 function fakeEnv(
   cached: unknown,
   profile: Record<string, unknown> = { name: "A", avatar: null, lang: "pt" },
+  options: { lastDeleted?: boolean; refuseLanguageWrite?: boolean } = {},
 ) {
   let gen = 3;
   let stored: string | null =
     cached === undefined ? null : JSON.stringify(cached);
+  let storedLanguage: string | null = null;
   const reads: string[] = [];
   const person = {
     async fetch(url: string, init?: RequestInit) {
       if (init?.method === "PUT") {
-        if (Number(new Headers(init.headers).get("x-gen")) === gen)
+        const headers = new Headers(init.headers);
+        if (Number(headers.get("x-gen")) === gen) {
           stored = String(init.body);
+          storedLanguage = headers.get(ME_CACHE_LANGUAGE);
+        }
         return new Response(null, { status: 204 });
       }
       return stored
-        ? new Response(stored, { headers: { "x-gen": String(gen) } })
+        ? new Response(stored, {
+            headers: {
+              "x-gen": String(gen),
+              ...(storedLanguage
+                ? { [ME_CACHE_LANGUAGE]: storedLanguage }
+                : {}),
+            },
+          })
         : new Response(null, {
             status: 404,
             headers: { "x-gen": String(gen) },
@@ -56,6 +68,7 @@ function fakeEnv(
             read_id: 0,
             sandboxes_running: 0,
             members: "a@x.com",
+            ...(options.lastDeleted ? { last_deleted: 1 } : {}),
           },
         ]
       : sql.includes("FROM friends")
@@ -86,11 +99,19 @@ function fakeEnv(
           : [];
   const DB = {
     prepare(sql: string) {
+      let args: unknown[] = [];
       const st = {
-        bind: () => st,
+        bind: (...values: unknown[]) => ((args = values), st),
         all: async () => (reads.push(sql), { results: rows(sql) }),
         first: async () => (reads.push(sql), profile),
-        run: async () => ({}),
+        run: async () => {
+          if (sql.startsWith("UPDATE users SET lang")) {
+            if (options.refuseLanguageWrite) throw Error("D1 unavailable");
+            profile.lang = args[0];
+            return { success: true, meta: { changes: 1 } };
+          }
+          return {};
+        },
       };
       return st;
     },
@@ -102,12 +123,20 @@ function fakeEnv(
       fetch: async () => new Response(null, { headers: { etag: '"v9"' } }),
     },
   } as unknown as Env;
-  return { env, reads, stored: () => stored, bump: () => gen++ };
+  return {
+    env,
+    reads,
+    stored: () => stored,
+    storedLanguage: () => storedLanguage,
+    bump: () => gen++,
+  };
 }
 const ctx = { waitUntil: (p: Promise<unknown>) => void p };
 const req = new Request("https://chat.decocms.com/api/me", {
   headers: { cookie: "vb_lang=pt" },
 });
+const withoutChoice = new Request(req.url);
+const enChoice = new Request(req.url, { headers: { cookie: "vb_lang=en" } });
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 test("SQLite malformed optional avatar preserves valid profile and produces a valid cached consumer response", async () => {
@@ -161,6 +190,97 @@ test("an answer computed before a poke is not stored after it (race guard kept)"
   await p;
   await flush();
   expect(f.stored()).toBeNull();
+});
+
+test("a hook wait expires after the strict cutoff and recomputes the complete list", async () => {
+  const now = 1_767_220_000_000;
+  const clock = spyOn(Date, "now").mockReturnValue(now);
+  try {
+    const seeded = await meFor(fakeEnv(undefined).env, ctx, "a@x.com", req);
+    const hook = { ...seeded.waits[0]!, ref: "A42", ts: now - 15 * 60_000 };
+    const waits = [
+      hook,
+      ...Array.from({ length: 59 }, (_, i) => ({
+        ...seeded.waits[0]!,
+        ref: `m${i + 100}`,
+        ts: hook.ts - i - 1,
+      })),
+    ];
+    const f = fakeEnv({ ...seeded, waits });
+    const boundary = await meFor(f.env, ctx, "a@x.com", withoutChoice);
+    expect(boundary.cached).toBe(true);
+    expect(boundary.waits).toHaveLength(60);
+    expect(f.reads).toHaveLength(0);
+
+    clock.mockReturnValue(now + 1);
+    const expired = await meFor(f.env, ctx, "a@x.com", withoutChoice);
+    expect(expired.cached).toBeUndefined();
+    expect(expired.waits).toEqual(seeded.waits);
+    expect(f.reads.some((sql) => sql.includes("w.ts < ?3"))).toBe(true);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("explicit language uses a matching cache tag and maintains the stored preference", async () => {
+  const profile = { name: "A", avatar: null, lang: "pt" };
+  const options = { lastDeleted: true };
+  const seeded = await meFor(
+    fakeEnv(undefined, profile, options).env,
+    ctx,
+    "a@x.com",
+    req,
+  );
+  const f = fakeEnv(seeded, profile, options);
+  const legacy = await meFor(f.env, ctx, "a@x.com", withoutChoice);
+  expect(legacy.cached).toBe(true);
+  expect(legacy.books[0]!.last_text).toBe("Mensagem apagada");
+  expect(f.reads).toHaveLength(0);
+
+  const first = await meFor(f.env, ctx, "a@x.com", enChoice);
+  await flush();
+  expect(first.cached).toBeUndefined();
+  expect(first.books[0]!.last_text).toBe("Message deleted");
+  expect(profile.lang).toBe("en");
+  expect(f.storedLanguage()).toBe("en");
+  expect(JSON.parse(f.stored()!)).not.toHaveProperty("lang");
+  expect(first).not.toHaveProperty("lang");
+
+  const reads = f.reads.length;
+  const hit = await meFor(f.env, ctx, "a@x.com", enChoice);
+  expect(hit.cached).toBe(true);
+  expect(hit.v).toBe(first.v);
+  expect(f.reads.length).toBe(reads);
+
+  const back = await meFor(f.env, ctx, "a@x.com", req);
+  await flush();
+  expect(back.cached).toBeUndefined();
+  expect(back.books[0]!.last_text).toBe("Mensagem apagada");
+  expect(profile.lang).toBe("pt");
+  expect(f.storedLanguage()).toBe("pt");
+});
+
+test("a failed language write leaves the cache eligible for a retry on an explicit choice", async () => {
+  const profile = { name: "A", avatar: null, lang: "pt" };
+  const background: Promise<unknown>[] = [];
+  const requestCtx = {
+    waitUntil: (promise: Promise<unknown>) => void background.push(promise),
+  };
+  const f = fakeEnv(undefined, profile, {
+    lastDeleted: true,
+    refuseLanguageWrite: true,
+  });
+  const first = await meFor(f.env, requestCtx, "a@x.com", enChoice);
+  await Promise.allSettled(background);
+  expect(first.books[0]!.last_text).toBe("Message deleted");
+  expect(profile.lang).toBe("pt");
+  expect(f.stored()).not.toBeNull();
+  expect(f.storedLanguage()).toBeNull();
+  const reads = f.reads.length;
+  const retry = await meFor(f.env, requestCtx, "a@x.com", enChoice);
+  await Promise.allSettled(background);
+  expect(retry.cached).toBeUndefined();
+  expect(f.reads.length).toBeGreaterThan(reads);
 });
 
 // A changed picture reaches everyone who draws it: you and each person you share a room with (DMs too), one query.
@@ -363,4 +483,52 @@ test("the refresh-only header cannot preserve the cache for a batch or room-scop
     expect(f.app).toHaveLength(1);
     expect(f.olderHub).toHaveLength(1);
   }
+});
+
+test("the Person keeps language metadata outside the cached account body", async () => {
+  const { person, cached } = personWithMeCache();
+  const url = "https://person/me";
+  const old = await person.fetch(new Request(url));
+  expect(old.headers.get(ME_CACHE_LANGUAGE)).toBeNull();
+  for (const language of ["en", "unknown"]) {
+    const put = await person.fetch(
+      new Request(url, {
+        method: "PUT",
+        headers: { "x-gen": "7", [ME_CACHE_LANGUAGE]: language },
+        body: cached.body,
+      }),
+    );
+    expect(put.status).toBe(204);
+    const hit = await person.fetch(new Request(url));
+    expect(hit.headers.get(ME_CACHE_LANGUAGE)).toBe(
+      language === "en" ? "en" : null,
+    );
+    expect(await hit.text()).toBe(cached.body);
+  }
+});
+
+test("a cache PUT with a pending body checks the generation after a real poke", async () => {
+  const { person, cached } = personWithMeCache();
+  const url = "https://person/me";
+  const started = Promise.withResolvers<void>();
+  const body = Promise.withResolvers<string>();
+  const stale = Object.assign(
+    new Request(url, { method: "PUT", headers: { "x-gen": "7" } }),
+    {
+      text() {
+        started.resolve();
+        return body.promise;
+      },
+    },
+  );
+  const pending = person.fetch(stale);
+  await started.promise;
+  await person.fetch(
+    new Request("https://person/poke", { method: "POST", body: '{"t":"me"}' }),
+  );
+  body.resolve(cached.body);
+  expect((await pending).status).toBe(204);
+  const miss = await person.fetch(new Request(url));
+  expect(miss.status).toBe(404);
+  expect(miss.headers.get("x-gen")).toBe("8");
 });
