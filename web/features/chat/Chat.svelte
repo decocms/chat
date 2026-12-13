@@ -326,7 +326,16 @@
           {vb}
           {room}
           {actions}
-        />
+        /><!-- The threads that were born here from this same message: the message shows them here too, as in main. -->
+        <div class="px-3 [&:has([data-thread-card])]:pb-3">
+          <ThreadCards
+            {room}
+            messageId={origin.id}
+            inside={thread}
+            {actions}
+            {vb}
+          />
+        </div>
         <div
           class="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground"
         >

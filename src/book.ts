@@ -897,9 +897,14 @@ export class Book extends DurableObject<Env> {
         owner_set: number | null;
         created_by: string | null;
         origin_author: string | null;
+        asked_msg: number | null;
+        asked_thread: string | null;
       }>(
-        `SELECT e.id, e.title, e.done, e.from_msg, e.prod, e.owner, e.ts, e.pinned, e.status, e.owner_set, e.created_by, m.author AS origin_author
-         FROM epics e LEFT JOIN messages m ON m.id = e.from_msg WHERE e.killed IS NULL ORDER BY e.pos IS NULL, e.pos, e.ts`,
+        // `r`: the request that the thread's first line links from another thread (the same lines as epicsFrom).
+        `SELECT e.id, e.title, e.done, e.from_msg, e.prod, e.owner, e.ts, e.pinned, e.status, e.owner_set, e.created_by, m.author AS origin_author, r.id AS asked_msg, r.thread AS asked_thread
+         FROM epics e LEFT JOIN messages m ON m.id = e.from_msg
+           LEFT JOIN messages r ON r.id = m.reply_to AND (m.thread = 'main' OR m.kind = 'agent') AND r.thread NOT IN ('main', m.thread)
+         WHERE e.killed IS NULL ORDER BY e.pos IS NULL, e.pos, e.ts`,
       )
       .toArray()
       .map(
@@ -910,6 +915,8 @@ export class Book extends DurableObject<Env> {
           owner_set,
           created_by,
           origin_author,
+          asked_msg,
+          asked_thread,
           ...e
         }) => {
           const killers = wireKillers(
@@ -934,6 +941,9 @@ export class Book extends DurableObject<Env> {
             ...e,
             status,
             parent: parent.get(e.id) ?? null,
+            ...(asked_msg && asked_thread
+              ? { asked: { msg: asked_msg, thread: asked_thread } }
+              : {}),
             files: files.get(e.id) ?? [],
             prod: storedProd(e.prod, (kind) =>
               console.warn("book stored projection", kind),

@@ -24,6 +24,7 @@
     href,
     selected = false,
     title,
+    inside = null,
     place = null,
     time = null,
     count = null,
@@ -49,6 +50,8 @@
     href?: string;
     selected?: boolean;
     title: string;
+    /** A thread right under the one it was born in: one level in, with these words for a screen reader. */
+    inside?: string | null;
     /** Where the row is (the Inbox: the room's name), at the start of the preview line ("room · Ana: …"). A room's
      *  own rows have none. */
     place?: string | null;
@@ -128,7 +131,10 @@
           "min-w-0 flex-1 truncate text-[13px] leading-5",
           strong ? "font-semibold" : "font-medium",
           muted && "text-muted-foreground",
-        )}>{localTimes(title)}</span
+        )}
+        >{localTimes(title)}{#if inside}<span data-inbox-inside class="sr-only"
+            >{` (${localTimes(inside)})`}</span
+          >{/if}</span
       >
       {#if count}<!-- A count is red, as every notification count (Gimenes): the number, its words for a screen reader. --><span
           data-inbox-count
@@ -229,6 +235,7 @@
       aria-current={selected ? "page" : undefined}
       class={cn(
         ROW,
+        inside && "pl-8",
         // A long press opens the row's menu, so on a touch screen it does not also select the title.
         menu && "pointer-coarse:select-none [-webkit-touch-callout:none]",
         (selected || menuOpen) &&

@@ -6,7 +6,7 @@
   import { agentVia } from "../../lib/components/agent";
   import { cn } from "../../lib/studio/utils";
   import type { SidebarBridge } from "../../app/sidebar";
-  import { epicStatusLook } from "./model";
+  import { epicStatusLook, threadParents } from "./model";
   import { isBot } from "../chat/model";
   import InboxRow from "./InboxRow.svelte";
   import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
@@ -34,6 +34,7 @@
     inboxChips,
     inboxLoading,
     markParts,
+    nestRows,
     keepForYou,
     nextTask,
     waitKinds,
@@ -105,9 +106,13 @@
   // rows, whatever the room's size (Gimenes: the chips felt slow; a room with 600 threads crashed the tab).
   const passes = (row: InboxRowData, key: InboxFilter) =>
     key === "all" ? true : key === "done" ? row.done : row.forYou;
-  const view = $derived({
-    rows: whole.rows.filter((row) => passes(row, active)),
-  });
+  const parents = $derived(threadParents(room.epics));
+  const view = $derived(
+    nestRows(
+      whole.rows.filter((row) => passes(row, active)),
+      parents,
+    ),
+  );
 
   // The pinned items at the top, on or off per room (this browser).
   const pinsKey = $derived(`vb:inboxPins:${room.id}`);
@@ -330,21 +335,24 @@
   const reduced = () =>
     typeof matchMedia === "function" &&
     matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let leaving = $state(new Map<string, { row: InboxRowData; index: number }>());
+  let leaving = $state(
+    new Map<string, { row: InboxRowData; index: number; inside?: string }>(),
+  );
   let fresh = $state(new Set<string>());
   let drawn: {
     room: string;
     filter: InboxFilter;
     rows: InboxRowData[];
+    inside: ReadonlyMap<string, string>;
   } | null = null;
   $effect(() => {
-    const rows = view.rows,
+    const { rows, inside } = view,
       key = active,
       id = room.id;
     if (loading) return;
     untrack(() => {
       const before = drawn;
-      drawn = { room: id, filter: key, rows };
+      drawn = { room: id, filter: key, rows, inside };
       if (!before || before.filter !== key || before.room !== id) {
         leaving = new Map();
         fresh = new Set();
@@ -361,7 +369,11 @@
         // Its place in the chip's list as it was drawn.
         const index = before.rows.findIndex((row) => row.epic.id === id);
         if (index < 0) continue;
-        next.set(id, { row: before.rows[index]!, index });
+        next.set(id, {
+          row: before.rows[index]!,
+          index,
+          inside: before.inside.get(id),
+        });
         setTimeout(() => {
           const after = new Map(leaving);
           after.delete(id);
@@ -725,6 +737,9 @@
               {@const youLast =
                 !!row.last && row.last.author === room.me && !agent}
               {@const out = leaving.has(row.epic.id)}
+              {@const inside =
+                view.inside.get(row.epic.id) ??
+                leaving.get(row.epic.id)?.inside}
               {@const draft =
                 thread === row.epic.id ? undefined : drafts?.get(row.epic.id)}
               <div
@@ -744,6 +759,11 @@
                     data-inbox-row={row.epic.id}
                     selected={thread === row.epic.id}
                     title={row.epic.title}
+                    inside={inside
+                      ? vb.t("dentro de “{thread}”", {
+                          thread: threadName(inside),
+                        })
+                      : null}
                     time={row.at ? vb.ago(row.at) : null}
                     strong={!!row.unread}
                     muted={row.done}

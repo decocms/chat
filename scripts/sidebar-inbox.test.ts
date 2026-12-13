@@ -22,9 +22,11 @@ import {
   inboxCache,
   inboxReveal,
   inboxWindow,
+  nestRows,
   INBOX_HIDDEN_ROWS,
   INBOX_ROW_HEIGHT,
 } from "../web/features/room-sidebar/inbox";
+import { threadParents } from "../web/features/room-sidebar/model";
 
 const ME = "gimenes@deco.cx";
 const epic = (id: string, over: Partial<Epic> = {}): Epic =>
@@ -718,4 +720,75 @@ test("incremental rows: the same result as a full rebuild", () => {
   expect(inboxRows(more, (id) => id === "f4", undefined, cache)).toEqual(
     inboxRows(more, (id) => id === "f4"),
   );
+});
+
+test("the thread a thread was born in: its parent, its request's thread, or the first thread of its message", () => {
+  const parents = threadParents([
+    epic("top", { from_msg: 1, owner: ME, created: 1 }),
+    epic("child", { from_msg: 10, parent: "top" }),
+    epic("sibling", { from_msg: 2, asked: { msg: 11, thread: "top" } }),
+    epic("deep", {
+      from_msg: 12,
+      parent: "top",
+      asked: { msg: 13, thread: "child" },
+    }),
+    // Listed first but made later: the message's own thread is the older one.
+    epic("late", { from_msg: 3, created: 9 }),
+    epic("own", { from_msg: 3, owner: ME, created: 5 }),
+    // Backlog threads of one message, with no thread of its own: side by side.
+    epic("b1", { from_msg: 4, owner: null, created: 1 }),
+    epic("b2", { from_msg: 4, owner: null, created: 2 }),
+  ]);
+  expect(Object.fromEntries(parents)).toEqual({
+    child: "top",
+    sibling: "top",
+    deep: "top",
+    late: "own",
+  });
+});
+
+test("rows born in another thread go right under it, one level in", () => {
+  const row = (id: string, done = false) => ({ epic: { id }, done });
+  const nest = (
+    rows: ReturnType<typeof row>[],
+    parents: [string, string][],
+  ) => {
+    const out = nestRows(rows, new Map(parents));
+    return out.rows.map(
+      ({ epic }) => (out.inside.has(epic.id) ? "> " : "") + epic.id,
+    );
+  };
+  // The group stands where its newest row stood; the third level has the same indent.
+  expect(
+    nest(
+      [row("c2"), row("x"), row("p"), row("c1"), row("g")],
+      [
+        ["c1", "p"],
+        ["c2", "p"],
+        ["g", "c1"],
+      ],
+    ),
+  ).toEqual(["p", "> c2", "> c1", "> g", "x"]);
+  // A parent out of the list: a plain row. One more level up that is in the list still holds it.
+  expect(nest([row("c"), row("x")], [["c", "gone"]])).toEqual(["c", "x"]);
+  expect(
+    nest(
+      [row("g"), row("p")],
+      [
+        ["g", "gone"],
+        ["gone", "p"],
+      ],
+    ),
+  ).toEqual(["p", "> g"]);
+  // Open and done stay apart, and a loop in the data ends.
+  expect(nest([row("c"), row("p", true)], [["c", "p"]])).toEqual(["c", "p"]);
+  expect(
+    nest(
+      [row("a"), row("b")],
+      [
+        ["a", "b"],
+        ["b", "a"],
+      ],
+    ),
+  ).toHaveLength(2);
 });

@@ -318,7 +318,11 @@ test("placement sibling opens a thread beside the asking one, from a line that r
     kind: "agent",
     reply_to: source.id,
   });
-  expect(f.book.epics().find((e) => e.id === out.epic_id)?.parent).toBeFalsy();
+  const sibling = f.book.epics().find((e) => e.id === out.epic_id);
+  expect(sibling?.parent).toBeFalsy();
+  // It says which request it came from, and where: the app shows it there.
+  expect(sibling?.asked).toEqual({ msg: source.id, thread: "aaaa0005" });
+  expect(f.book.epics().find((e) => e.id === "aaaa0005")?.asked).toBeUndefined();
   // The request now has its thread: a retry returns it instead of a second one.
   const again = (await f.book.agentEpic(
     "abcdef",

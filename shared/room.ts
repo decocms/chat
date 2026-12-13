@@ -111,6 +111,8 @@ export const EpicSchema = z.object({
   owner: maybe(str),
   from_msg: maybe(num),
   parent: maybe(str),
+  /** A thread that starts from a line linking a request in another thread (a sibling, Book.agentEpic; #343): that request and its thread. */
+  asked: opt(z.object({ msg: num, thread: str })),
   kept: opt(bool),
   files: opt(z.array(z.object({ id: str, name: str, type: str, n: num }))),
   flags: opt(strings),

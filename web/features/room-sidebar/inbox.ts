@@ -262,6 +262,33 @@ export function inboxView(rows: InboxRow[], filter: InboxFilter) {
   return { counts, rows: rows.filter(pass).sort(inboxOrder) };
 }
 
+/** Puts each thread right under the one it was born in (threadParents), one level in: `inside` has the row it is under.
+ *  A group stands where its newest row stood, so a new message still moves its thread up. Only rows of the list
+ *  count: a thread whose parent is not in it, or is done while it is open (or the reverse), stays a plain row. */
+export function nestRows<T extends { epic: { id: string }; done: boolean }>(
+  rows: readonly T[],
+  parents: ReadonlyMap<string, string>,
+) {
+  const listed = new Map(rows.map((row) => [row.epic.id, row])),
+    inside = new Map<string, string>(),
+    groups = new Map<string, T[]>();
+  for (const row of rows) {
+    // The outermost thread of the list that holds it: deeper levels share one indent.
+    let top = row.epic.id;
+    const seen = new Set([top]);
+    for (let id = parents.get(top); id && !seen.has(id); id = parents.get(id)) {
+      seen.add(id);
+      if (listed.get(id)?.done === row.done) top = id;
+    }
+    if (top !== row.epic.id) inside.set(row.epic.id, top);
+    const group = groups.get(top) ?? [];
+    if (top === row.epic.id) group.unshift(row);
+    else group.push(row);
+    groups.set(top, group);
+  }
+  return { rows: [...groups.values()].flat(), inside };
+}
+
 /** A short "when" for a row: agora, 5 min, 3 h, ontem, 4 d. */
 export function shortAgo(ts: number, now: number, en = false) {
   const ms = ts < 1e12 ? ts * 1000 : ts;

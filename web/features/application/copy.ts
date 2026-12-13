@@ -1678,6 +1678,7 @@ const EN: Readonly<Record<string, string>> = {
     "This thread's discussion. The agents read the tasks, the doc and the main room.",
   "ver na sala principal": "see in the main room",
   "ver em “{thread}”": "see in “{thread}”",
+  "dentro de “{thread}”": "inside “{thread}”",
   "{who} está fazendo isso": "{who} is on it",
   "{who} fez isso": "{who} did it",
   "aguardando {who}": "waiting on {who}",

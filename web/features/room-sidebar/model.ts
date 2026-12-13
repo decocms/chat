@@ -93,6 +93,30 @@ export function messageCount(
         loaded.filter((message) => message.id > (room.countsAt ?? 0)).length
     : loaded.length;
 }
+/** The thread each thread was born in, by id: the one that has its origin message (`parent`), else the one that has the
+ *  request its line links (`asked`: a sibling), else the first thread of the same message in main (the request's own
+ *  thread). A first thread with no owner is a backlog one, not the request's: then they are all side by side. */
+export function threadParents(
+  epics: readonly Pick<
+    Epic,
+    "id" | "from_msg" | "parent" | "asked" | "owner" | "created"
+  >[],
+) {
+  const first = new Map<number, (typeof epics)[number]>(),
+    parents = new Map<string, string>();
+  for (const epic of epics) {
+    if (epic.from_msg == null) continue;
+    const had = first.get(epic.from_msg);
+    if (!had || (epic.created ?? 0) < (had.created ?? 0))
+      first.set(epic.from_msg, epic);
+  }
+  for (const epic of epics) {
+    const own = epic.from_msg == null ? undefined : first.get(epic.from_msg);
+    const parent = epic.parent ?? epic.asked?.thread ?? (own?.owner && own.id);
+    if (parent && parent !== epic.id) parents.set(epic.id, parent);
+  }
+  return parents;
+}
 /** Preserve loaded newest-message precedence, descendant traversal cap and summarized versions. */
 export function treeFiles(
   room: Pick<Room, "epics" | "messages">,
