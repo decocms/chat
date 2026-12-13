@@ -416,7 +416,7 @@ function personWithMeCache() {
       send: (frame: string) => olderHub.push(frame),
     },
   ];
-  const person = Object.create(Person.prototype) as Person;
+  const person = Object.create(Person.prototype) as InstanceType<typeof Person>;
   Object.assign(person, {
     ctx: {
       storage: {
