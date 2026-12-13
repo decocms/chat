@@ -16,7 +16,8 @@ export function createAppConsent(current: () => boolean) {
         return Promise.resolve(false);
       return new Promise((resolve) => {
         const item = {
-          question: Object.freeze({ what, detail: detail.slice(0, 600) }),
+          // The whole detail: the person allows exactly what runs (a post is up to 4,000 chars).
+          question: Object.freeze({ what, detail }),
           resolve,
         };
         queue.push(item);

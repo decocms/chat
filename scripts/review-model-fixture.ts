@@ -2,7 +2,7 @@
 // API, Book/R2, SDK bridge or checkEmbed; unknown requests fail closed.
 import { createServer } from "node:http";
 import * as z from "zod/mini";
-import { EMBED_QUESTIONS } from "../src/embed-review-contract";
+import { EMBED_QUESTIONS, REVIEW_WINDOW } from "../src/embed-review-contract";
 import { appProbeDocument, REVIEW_DENY_DOCUMENT } from "./app-probe-documents";
 export const REVIEW_FIXTURE_MODEL = "fixture/embed-review";
 const question = <T extends string>(instructions: T) =>
@@ -13,7 +13,7 @@ const question = <T extends string>(instructions: T) =>
 const Request = z.strictObject({
   model: z.literal(REVIEW_FIXTURE_MODEL),
   state: z.strictObject({
-    html: z.string().check(z.minLength(1), z.maxLength(24_000)),
+    html: z.string().check(z.minLength(1), z.maxLength(REVIEW_WINDOW)),
   }),
   questions: z.strictObject({
     credentials: question(EMBED_QUESTIONS.credentials),
