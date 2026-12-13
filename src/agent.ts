@@ -1456,7 +1456,7 @@ export const unreadRooms = (
        FROM members m JOIN books b ON b.id = m.book_id
        LEFT JOIN agents ag ON ag.id = ?1
        LEFT JOIN agent_reads c ON c.agent = ?1 AND c.book_id = b.id
-       ${seatJoin("b.id")}
+       ${seatJoin("b.id", only ? "seat" : "connection")}
        WHERE m.email = ?2 AND m.archived_at IS NULL AND coalesce(b.last_msg_id, 0) > coalesce(c.last_id, 0) AND b.updated_at > ?3 ${only ? "AND b.id = ?4" : ""}
          AND ${seatOn("b.id")} = ${muted ? 0 : 1} LIMIT 20`,
     )
