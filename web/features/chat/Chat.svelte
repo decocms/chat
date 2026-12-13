@@ -360,9 +360,11 @@
             size="sm"
             data-origin-id={origin.id}
             onclick={() => actions.navigate(origin!.id, origin!.thread)}
-            >{origin.thread === "main" || !originThread
+            >{origin.thread === "main"
               ? vb.t("ver na sala principal")
-              : vb.t("ver em “{thread}”", { thread: originThread })} ↩</Button
+              : originThread
+                ? vb.t("ver em “{thread}”", { thread: originThread })
+                : vb.t("ver mensagem")} ↩</Button
           >
         </div>
       </div>{/if}

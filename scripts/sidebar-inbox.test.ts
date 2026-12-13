@@ -26,7 +26,7 @@ import {
   INBOX_HIDDEN_ROWS,
   INBOX_ROW_HEIGHT,
 } from "../web/features/room-sidebar/inbox";
-import { threadParents } from "../web/features/room-sidebar/model";
+import { threadParents, threadsAt } from "../web/features/room-sidebar/model";
 
 const ME = "gimenes@deco.cx";
 const epic = (id: string, over: Partial<Epic> = {}): Epic =>
@@ -791,4 +791,35 @@ test("rows born in another thread go right under it, one level in", () => {
       ],
     ),
   ).toHaveLength(2);
+});
+
+test("a message shows the threads asked inside the one it started, when they stand beside it (Gui #11941)", () => {
+  // The real shape: 46 started "a"; "b" and "c" start from lines 54 and 56 in the parent, and their requests were
+  // written in "a" (55 and 57 are the lines that the move of each request left there).
+  const epics = [
+    epic("list", { from_msg: 44 }),
+    epic("a", { from_msg: 46, parent: "list" }),
+    epic("b", {
+      from_msg: 54,
+      parent: "list",
+      asked: { msg: 55, thread: "a" },
+    }),
+    epic("c", {
+      from_msg: 56,
+      parent: "list",
+      asked: { msg: 57, thread: "a" },
+    }),
+  ];
+  const at = (id: number) => threadsAt(epics, id).map((e) => e.id);
+  expect(at(46)).toEqual(["a", "b", "c"]);
+  expect(at(54)).toEqual(["b"]);
+  // The request itself, now the first message of "b": never a card of its own thread.
+  expect(at(48)).toEqual([]);
+  // The message that started the parent does not take them.
+  expect(at(44)).toEqual(["list"]);
+  expect(Object.fromEntries(threadParents(epics))).toEqual({
+    a: "list",
+    b: "list",
+    c: "list",
+  });
 });

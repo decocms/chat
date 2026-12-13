@@ -7,7 +7,7 @@ import {
   type Suggestion,
 } from "../../../shared/room";
 import type { IconName } from "../../lib/studio/icons";
-import { prettyModel } from "../chat/model";
+import { bornFrom, prettyModel } from "../chat/model";
 import { epicStatus as storedStatus } from "../../../shared/epicStatus";
 import { callableOf } from "../agents/model";
 import { targetHref } from "../home/model";
@@ -92,6 +92,22 @@ export function messageCount(
     ? (room.counts[thread] ?? 0) +
         loaded.filter((message) => message.id > (room.countsAt ?? 0)).length
     : loaded.length;
+}
+/** The threads that a message shows: the ones born from it (bornFrom), and the ones asked inside the thread it started
+ *  that stand beside that thread (threads go 2 levels deep, so a request inside a sub-thread opens its sibling). */
+export function threadsAt(epics: readonly Epic[], messageId: number) {
+  const started = new Map(
+    epics
+      .filter((epic) => epic.parent && epic.from_msg === messageId)
+      .map((epic) => [epic.id, epic.parent]),
+  );
+  return epics.filter(
+    (epic) =>
+      bornFrom(epic, messageId) ||
+      (!!epic.asked &&
+        !!epic.parent &&
+        started.get(epic.asked.thread) === epic.parent),
+  );
 }
 /** The thread each thread was born in, by id: the one that has its origin message (`parent`), else the one that has the
  *  request its line links (`asked`: a sibling), else the first thread of the same message in main (the request's own

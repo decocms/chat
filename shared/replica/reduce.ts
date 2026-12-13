@@ -167,6 +167,11 @@ export function reduceRoom(
       return {
         ...s,
         messages: updateMessage(event.id, { thread: event.thread }),
+        origins: s.origins?.map((message) =>
+          message.id === event.id
+            ? { ...message, thread: event.thread }
+            : message,
+        ),
       };
     case "closed":
       return {

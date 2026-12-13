@@ -1,8 +1,7 @@
 <script lang="ts">
   import type { Room } from "../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
-  import { bornFrom } from "../chat/model";
-  import { messageCount, threadParents, treeFiles } from "./model";
+  import { messageCount, threadParents, threadsAt, treeFiles } from "./model";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -32,12 +31,8 @@
     countsAt = $derived(room.countsAt);
   const parents = $derived(inside ? threadParents(epics) : null);
   const cards = $derived.by(() =>
-    epics
-      .filter(
-        (epic) =>
-          bornFrom(epic, messageId) &&
-          (!parents || parents.get(epic.id) === inside),
-      )
+    threadsAt(epics, messageId)
+      .filter((epic) => !parents || parents.get(epic.id) === inside)
       .map((epic) => {
         const replies = messages.filter(
           (message) => message.thread === epic.id,

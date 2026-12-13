@@ -6114,6 +6114,53 @@ async function childThreadScreens(
     await cards(desk, "[data-chat-origin]"),
     [],
   );
+  // One thread per message: the agent opens the first thread from the request, asks the other questions inside it,
+  // opens a thread from each one (2 levels at most: beside the first) and moves the question there.
+  const shop = "aaaa2222";
+  await commands(desk, room_id, [
+    { t: "epic", title: "Loja nova: lista do quadro", id: shop },
+  ]);
+  const board = await say(shop, "Segue o quadro. Pergunta o que faltar.");
+  const first = await start("Vitrine: estilo", board, { placement: "child" });
+  const moved: string[] = [];
+  const questions: number[] = [];
+  for (const title of ["Balcão: medidas", "Letreiro: cor"]) {
+    const { id } = (await tool("post", {
+      room_id,
+      thread: first,
+      text: `${title}. O que falta decidir?`,
+    })) as { id: number };
+    const thread = await start(title, id, { placement: "child" });
+    await tool("move_message", { room_id, message_id: id, thread });
+    questions.push(id);
+    moved.push(thread);
+  }
+  await open(desk, shop);
+  await desk.locator("[data-inbox-chip=all]").click();
+  await check(
+    "cards at a request whose other threads were asked inside its first",
+    await cards(desk, `#m${board}`),
+    [first, ...moved],
+  );
+  await check(
+    "rows of that request",
+    (await rows(desk))
+      .slice(1, 4)
+      .flatMap((row) => (row.inside ? [row.id] : []))
+      .sort(),
+    [first, ...moved],
+  );
+  await desk.locator(`#m${board}`).scrollIntoViewIfNeeded();
+  await shot(desk, "child-threads-moved-1440.png");
+  await open(desk, moved[0]!);
+  await check(
+    "cards of a thread at its own first message",
+    await cards(desk, `#m${questions[0]}`),
+    [],
+  );
+  await open(desk, first);
+  const back = await desk.locator("[data-origin-id]").innerText();
+  assert.match(back, /Loja nova/, "the origin card names the parent thread");
   await desk.close();
   const phone = await browser.newPage({
     viewport: { width: 390, height: 844 },

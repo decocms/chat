@@ -124,7 +124,7 @@ function fixture() {
     }[];
   const ageAcks = (ms: number) =>
     db.query(`UPDATE acks SET ts = ts - ?`).run(ms);
-  return { book, run, messages, epic, acks, ageAcks };
+  return { db, book, run, messages, epic, acks, ageAcks };
 }
 
 test("the sidebar's Nova thread writes the title in main and the thread starts from it; the same id again makes nothing", async () => {
@@ -654,4 +654,33 @@ test("the router's answer thread gets the model's title; the cut text stays when
   expect(g.epic(g.book.epicsFrom(q2.id)[0].id)?.title).toBe(
     "quanto custa o plano anual?",
   );
+});
+
+test("several threads from one request: the questions asked in its first thread and moved out still lead to it (Gui #11941)", async () => {
+  const f = fixture();
+  await f.run({ t: "epic", title: "Padaria", id: "aaaa0040" });
+  await f.run({ t: "msg", thread: "aaaa0040", text: "segue o quadro" });
+  const request = f.messages().find((m) => m.thread === "aaaa0040")!;
+  const start = async (title: string, from: number) =>
+    ((await f.book.agentEpic("abcdef", email, title, "", ["Fazer"], "Claude Opus 5.5", from, "", false, false, "child")) as {
+      epic_id: string;
+    }).epic_id;
+  const first = await start("Vitrine", request.id);
+  for (const title of ["Balcão", "Letreiro"]) {
+    const question = f.book.addMessage(first, email, `${title}?`, { kind: "agent" });
+    const id = await start(title, question.id);
+    const epic = () => f.book.epics().find((e) => e.id === id)!;
+    // Its line is in the parent (2 levels at most) and replies to the question, written in the first thread.
+    expect(epic().parent).toBe("aaaa0040");
+    expect(epic().asked).toEqual({ msg: question.id, thread: first });
+    expect(
+      await f.book.agentEdit("abcdef", email, "move_message", { message_id: question.id, thread: id }),
+    ).toEqual({ ok: true });
+    // The question is now inside the thread it opened: the line it left in the first thread stands for it.
+    const trace = f.messages().find((m) => m.thread === first && m.reply_to === question.id)!;
+    expect(epic().asked).toEqual({ msg: trace.id, thread: first });
+  }
+  // With no such line (a move from before Dec 7), nothing says where it was asked: no link, and never the thread itself.
+  f.db.exec(`DELETE FROM messages WHERE tag = 'presence'`);
+  expect(f.book.epics().some((e) => e.asked)).toBe(false);
 });

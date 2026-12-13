@@ -882,6 +882,18 @@ export class Book extends DurableObject<Env> {
         .toArray()
         .map((r) => [r.thread, r.ts]),
     );
+    // The line that move_message leaves in the thread a message was written in (moveText, tag presence, reply_to = the
+    // message): the first one says where that was. Read only when a thread's request now is inside that same thread.
+    let left: Map<number, { msg: number; thread: string }> | undefined;
+    const writtenIn = (msg: number) =>
+      (left ??= new Map(
+        this.sql
+          .exec<{ id: number; thread: string; reply_to: number }>(
+            `SELECT id, thread, reply_to FROM messages WHERE author = 'ai' AND tag = 'presence' AND reply_to IS NOT NULL ORDER BY id DESC`,
+          )
+          .toArray()
+          .map((r) => [r.reply_to, { msg: r.id, thread: r.thread }]),
+      )).get(msg);
     // A killed thread (shared/threadKill.ts) is in no list: every reader of epics() skips it.
     return this.sql
       .exec<{
@@ -936,14 +948,20 @@ export class Book extends DurableObject<Env> {
                 ? chosen
                 : "todo";
           const f = flags[e.id] ?? {};
+          // The request its first line links, and the thread it was written in: never the thread itself. An agent can
+          // move the request into the new thread: then the line it left behind stands for it.
+          const asked =
+            asked_thread === e.id
+              ? writtenIn(asked_msg!)
+              : asked_msg && asked_thread
+                ? { msg: asked_msg, thread: asked_thread }
+                : undefined;
           // Deploy stage after "Claude fez": { stage: "deployed" | "verified", at, note } set by agents (update_thread prod).
           return {
             ...e,
             status,
             parent: parent.get(e.id) ?? null,
-            ...(asked_msg && asked_thread
-              ? { asked: { msg: asked_msg, thread: asked_thread } }
-              : {}),
+            ...(asked && asked.thread !== "main" ? { asked } : {}),
             files: files.get(e.id) ?? [],
             prod: storedProd(e.prod, (kind) =>
               console.warn("book stored projection", kind),
@@ -10833,6 +10851,8 @@ export class Book extends DurableObject<Env> {
               ),
               { tag: "presence", quiet: true, replyTo: id },
             );
+            // A thread's parent and request follow the message (epics()).
+            this.pushEpics(this.epics(), this.roomTasks());
             this.ctx.waitUntil(
               track(this.env, "message_moved", {
                 user: email,
