@@ -405,6 +405,75 @@ test("commands over room.command: tab-only answers are applied, a refusal comes 
   expect(srv.calls.at(-1)).toBe("here:room01:e1:true");
 });
 
+test("HTTP file index calls in the same turn share one response and allow a retry in the next turn", async () => {
+  type CommandResponse = Awaited<ReturnType<DataflowApi["command"]>>;
+  const srv = server();
+  const requests: ReturnType<typeof deferred<CommandResponse>>[] = [];
+  const api: DataflowApi = {
+    ...srv.a,
+    command: (room, command) => {
+      if (command.t !== "files.get") return srv.a.command(room, command);
+      const response = deferred<CommandResponse>();
+      requests.push(response);
+      return response.promise;
+    },
+  };
+  const events: RoomEvent[] = [];
+  const connection = createHttpRoomConnection({
+    url: () => "https://x/ws/room01",
+    api,
+    hub: createDataflowHub({ api, account: () => me }),
+    onEvent: (event) => events.push(event),
+    onRemoved: () => {},
+    onUnavailable: () => {},
+  });
+  const files = { t: "files.get" } as const;
+  connection.start();
+  try {
+    const first = connection.request(files);
+    const second = connection.request(files);
+    expect(connection.send(files)).toBe(true);
+    expect(requests).toHaveLength(1);
+    expect(second).toBe(first);
+
+    await Promise.resolve();
+    expect(connection.send(files)).toBe(true);
+    const retry = connection.request(files);
+    expect(retry).not.toBe(first);
+    expect(requests).toHaveLength(2);
+    requests[1]!.resolve({ ok: false, error: "offline" });
+    expect(await retry).toEqual({ ok: false, error: "offline" });
+    requests[0]!.resolve({ ok: true, events: [{ t: "files", files: [] }] });
+    expect(await Promise.all([first, second])).toEqual([
+      { ok: true },
+      { ok: true },
+    ]);
+    await flush();
+    expect(events.filter((event) => event.t === "files")).toHaveLength(1);
+
+    const other = { t: "doc.get", epic: "e1" } as const;
+    await Promise.all([connection.request(other), connection.request(other)]);
+    expect(srv.calls.filter((call) => call === "command:doc.get")).toHaveLength(
+      2,
+    );
+
+    const stale = connection.request(files);
+    expect(requests).toHaveLength(3);
+    connection.dispose();
+    expect(connection.send(files)).toBe(false);
+    expect(await connection.request(files)).toEqual({
+      ok: false,
+      error: "offline",
+    });
+    requests[2]!.resolve({ ok: true, events: [{ t: "files", files: [] }] });
+    await stale;
+    await flush();
+    expect(events.filter((event) => event.t === "files")).toHaveLength(1);
+  } finally {
+    connection.dispose();
+  }
+});
+
 test("seq: kept per account across reloads, learned from {t:seq}, a resync reads the open room again; events.since catches up", async () => {
   const storage = memory();
   const srv = server();

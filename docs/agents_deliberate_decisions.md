@@ -6473,3 +6473,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A cache from an older build has no language metadata. A request with an explicit choice recomputes the answer. The public response keeps the same schema.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-13 · fix/coalesce-http-file-index · Share synchronous HTTP file index requests
+
+- Agent: gpt-6.2-sol
+- Context: The Files pane and a file link can request the full index in the same turn. Each request returns the same list.
+- Decision: Share the `files.get` request promise within one HTTP room connection until the next microtask. This permits later retries while the request is pending.
+- Other options: Keep the promise until the server answers or the app applies the list. That longer window could suppress a later retry.
+- Risk: low. Consumers in the same turn share the result of one request.
+- Undo: Revert the commit.
+- Status: open

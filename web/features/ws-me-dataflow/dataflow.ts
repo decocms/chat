@@ -341,6 +341,7 @@ export function createHttpRoomConnection(
   // Everything that reaches the session goes through this chain: a read that started later lands later, so an
   // older read never overwrites a newer one, and nothing lands before the room's first read.
   let chain: Promise<void> = Promise.resolve();
+  let fileIndexRequest: Promise<CommandOutcome> | undefined;
   const enqueue = (step: () => Promise<void> | void) => {
     chain = chain.then(step).catch(() => {});
   };
@@ -380,6 +381,27 @@ export function createHttpRoomConnection(
     if (disposed) return;
     here(true);
     heartbeat = schedule(beat, HERE_EVERY_MS);
+  }
+  async function dispatch(command: RoomCommand): Promise<CommandOutcome> {
+    // The thread on screen: room.here's heartbeat carries it from now on (thread.open marks it read now).
+    if (command.t === "thread.open") {
+      thread = command.thread;
+      // A look reads nothing, so no thread.open: a look that reads its thread (the Home's list) says where it
+      // is now (room.here reads it); one that does not waits for the next heartbeat.
+      if (options.peek) {
+        if (options.reads) here(true);
+        return { ok: true };
+      }
+    }
+    const out = await options.api.command(roomId, command);
+    if (!out) return { ok: false, error: "offline" };
+    if (!out.ok) return out;
+    // What the socket would have sent to this tab alone (files, doc, history, a repeated send).
+    for (const event of out.events)
+      enqueue(() => {
+        if (!disposed) options.onEvent(event);
+      });
+    return { ok: true };
   }
   const connection = {
     start() {
@@ -434,27 +456,18 @@ export function createHttpRoomConnection(
       void connection.request(command);
       return true;
     },
-    async request(command: RoomCommand): Promise<CommandOutcome> {
-      if (disposed || !started) return { ok: false, error: "offline" };
-      // The thread on screen: room.here's heartbeat carries it from now on (thread.open marks it read now).
-      if (command.t === "thread.open") {
-        thread = command.thread;
-        // A look reads nothing, so no thread.open: a look that reads its thread (the Home's list) says where it
-        // is now (room.here reads it); one that does not waits for the next heartbeat.
-        if (options.peek) {
-          if (options.reads) here(true);
-          return { ok: true };
-        }
-      }
-      const out = await options.api.command(roomId, command);
-      if (!out) return { ok: false, error: "offline" };
-      if (!out.ok) return out;
-      // What the socket would have sent to this tab alone (files, doc, history, a repeated send).
-      for (const event of out.events)
-        enqueue(() => {
-          if (!disposed) options.onEvent(event);
+    request(command: RoomCommand): Promise<CommandOutcome> {
+      if (disposed || !started)
+        return Promise.resolve({ ok: false, error: "offline" });
+      if (command.t !== "files.get") return dispatch(command);
+      if (!fileIndexRequest) {
+        fileIndexRequest = dispatch(command);
+        // Share a list request among synchronous consumers. A later retry can send before it finishes.
+        queueMicrotask(() => {
+          fileIndexRequest = undefined;
         });
-      return { ok: true };
+      }
+      return fileIndexRequest;
     },
     /** Read the room again (a failed read, a catch-up gap), with backoff. */
     resync() {
