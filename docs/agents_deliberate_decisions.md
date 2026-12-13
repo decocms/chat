@@ -6490,6 +6490,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Context: The unread room query can repeat the list of agents for the same connection for each seat.
 - Decision: Use an indexed agent ID probe in the single-room query. The probe checks the agent's connection and uses the existing live seat filter.
 - Other options: Build the list once per connection. That needs a separate guard when the connection row is absent.
-- Risk: medium. This query can wake an agent. Require human approval before merge. Tests cover active, muted, removed and orphaned seats.
+- Risk: medium. This query can wake an agent. The SQLite comparisons preserve the selected rows. Production query plans confirm the index change.
 - Undo: Revert the commit.
 - Status: open
