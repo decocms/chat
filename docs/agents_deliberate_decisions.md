@@ -6533,3 +6533,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-13 · fix/doc-raw-markdown · A larger node budget for documents
+
+- Agent: claude-opus-5-5
+- Context: A doc of 52,000 characters showed raw Markdown. It had 2,379 nodes. The limit was 2,048 nodes, made for chat messages.
+- Decision: Give documents and file previews a limit of 16,384 nodes (`RICH_LIMITS.documentNodes`). A chat message keeps 2,048. The source, depth and SVG limits do not change.
+- Other options: Remove the limit. A very large doc could then block a phone. Draw the doc in parts. This needs a new projection for tasks, apps and links between parts.
+- Risk: low. A doc of 12,000 nodes opened in the local test. Its longest frame at the start was 1 second with a CPU 4 times slower. Above the limit, the doc still shows as plain text with the notice.
+- Undo: Revert the PR.
+- Status: open
