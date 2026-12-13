@@ -134,23 +134,44 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
         )
           resized();
       });
-      const observe = () => {
-        resize.disconnect();
-        resize.observe(element);
-        for (const child of element.children) resize.observe(child);
+      const observedChildren = new Set<Element>();
+      const syncResizeTargets = () => {
+        for (const child of observedChildren) {
+          if (child.parentElement === element) continue;
+          resize.unobserve(child);
+          observedChildren.delete(child);
+        }
+        for (const child of element.children) {
+          if (observedChildren.has(child)) continue;
+          resize.observe(child);
+          observedChildren.add(child);
+        }
+      };
+      const rearmOlder = () => {
         near?.disconnect();
         const line = element.querySelector("[data-chat-older]");
         if (line) near?.observe(line);
       };
+      let resizeTargetsDirty = false;
       const mutation = new MutationObserver((records) => {
-        if (!active || !element.isConnected) return;
+        if (!active) return;
+        resizeTargetsDirty ||= records.some(
+          (record) => record.target === element,
+        );
+        if (!element.isConnected) return;
         // A message's hover toolbar mounts while a wheel moves messages under the pointer, before the scroll
         // event unpins the chat: growth() then pulled the reader back to the bottom.
         if (records.every(hoverOnly)) return;
-        observe();
+        if (resizeTargetsDirty) {
+          resizeTargetsDirty = false;
+          syncResizeTargets();
+        }
+        rearmOlder();
         growth();
       });
-      observe();
+      resize.observe(element);
+      syncResizeTargets();
+      rearmOlder();
       mutation.observe(element, { childList: true, subtree: true });
       element.addEventListener("scroll", scroll);
       element.ownerDocument.fonts?.addEventListener("loadingdone", resized);
