@@ -1224,7 +1224,6 @@ const EN: Readonly<Record<string, string>> = {
   "Nada a fazer.": "Nothing to do.",
   "Arraste um card pra cá.": "Drag a card here.",
   "nova tarefa": "new task",
-  "Nova tarefa": "New task",
   Thread: "Thread",
   "Ainda não tem thread nem tarefa. Crie uma thread na barra ao lado, ou peça pro seu agent organizar o projeto em threads e tarefas.":
     "No threads or tasks yet. Create a thread in the sidebar, or ask your agent to organize the project into threads and tasks.",
@@ -1252,7 +1251,6 @@ const EN: Readonly<Record<string, string>> = {
   "sem dono": "no owner",
   Prazo: "Due date",
   "Apagar task": "Delete task",
-  "nova task": "new task",
   "Prazo (ex.: sex, qua 23h, 06/11). Vazio tira o prazo:":
     "Due (e.g. Fri, Wed 11pm, 11/06). Empty removes it:",
   "Abrir numa aba": "Open in a tab",

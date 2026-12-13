@@ -682,9 +682,9 @@
           label={item.label}
           tooltipSide="bottom"
           data-room-pane-button={item.pane}
-          aria-current={sheetPane === item.pane ? "page" : undefined}
+          aria-pressed={sheetPane === item.pane}
           size="icon"
-          class="size-10 shrink-0 rounded-full aria-[current=page]:bg-accent md:hidden"
+          class="size-10 shrink-0 rounded-full aria-pressed:bg-accent md:hidden"
           onclick={(event) => {
             if (live(event) && current()) onPane?.(item.pane);
           }}><Icon icon={item.icon} size={20} /></IconButton

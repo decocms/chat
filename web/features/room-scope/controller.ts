@@ -108,6 +108,7 @@ import type { RichActions, RichNavigation } from "../rich-text/types";
 import type { AppLink } from "../../../shared/inline/urls";
 import type { ComposerUpload } from "../composer/types";
 import type { ComposerEntry } from "../composer/drafts";
+import { paneFocus } from "../room-layout/focus";
 import type { DocumentPane } from "../documents/types";
 import { createRoomApi } from "../../app/transport";
 import {
@@ -162,15 +163,33 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   );
   const selected = () => frame()?.thread ?? "main";
   const forThread = (thread: string) => current() && selected() === thread;
+  /** The doc is on screen and the chat is not: a phone's doc, or Expand on a computer. */
+  const docHidesChat = () => {
+    const view = layout.read();
+    return (
+      view.pane === "doc" &&
+      (view.mobile
+        ? view.sheet === "doc"
+        : view.documentVisible && get(paneFocus))
+    );
+  };
+  /** The thread that the composer writes to: the chat on screen, or the doc's own thread while the doc hides the chat.
+   *  The room's doc is the main thread's, also when you opened it from a thread (Gui #11950). */
+  const composerThread = () =>
+    docHidesChat() && get(document.state).target?.epicId === null
+      ? "main"
+      : selected();
   function composerRequestFor(thread: string): RequestRoomCommand {
     return (command) => {
-      if (!forThread(thread)) return failed();
+      if (!forThread(thread) && !(current() && composerThread() === thread))
+        return failed();
       if (command.t !== "msg") return request(command);
       if ((command.thread ?? "main") !== thread) return failed();
       const target = side.target();
       return request({
         ...command,
         viewing: target?.roomId === scope.roomId ? target.id : undefined,
+        from_doc: docHidesChat() || undefined,
       });
     };
   }
@@ -1074,12 +1093,20 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         if (!snapshot || !value) break;
         const thread = snapshot.thread,
           owned = () => forThread(thread),
+          writesTo = composerThread(),
           waits = me()?.waits ?? [],
           display = get(layout.state);
         if (nextKeep !== "stay" && nextKeep !== "anchor" && nextKeep !== true)
           viewport.followLatest();
         chatPresentation.capture(nextKeep, true);
         const revision = ++chatRevision;
+        // Its draft exists before the composer reads it: to create one while the view draws is an error in Svelte.
+        if (writesTo !== thread)
+          resources.composer.entry({
+            account: scope.account,
+            roomId: scope.roomId,
+            thread: writesTo,
+          });
         const appProps: import("../apps/types").AppsProps = {
           ask: (prompt) => {
             if (owned()) composeIn(thread, (entry) => addPrompt(entry, prompt));
@@ -1485,10 +1512,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             ? null
             : {
                 room: value,
-                thread,
+                thread: writesTo,
+                // A phone, while you edit the doc: the keyboard leaves room for one field.
+                hidden:
+                  display.mobile &&
+                  docHidesChat() &&
+                  get(document.state).mode === "edit",
                 vb: bridge,
                 drafts: resources.composer,
-                typing: typingIn(snapshot.typers, thread, value.me).map(name),
+                typing: typingIn(snapshot.typers, writesTo, value.me).map(name),
                 // typing.start only for the thread on screen; typing.end also once you left it for another thread
                 // of this room (the composer closes after the switch). After a room switch the 5 s expiry ends it.
                 sendTyping: (command) =>
@@ -1496,7 +1528,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     (command.t === "typing.end" || owned()) &&
                     send(command)
                   ),
-                request: composerRequestFor(thread),
+                request: composerRequestFor(writesTo),
                 upload,
                 voice: {
                   current: owned,
@@ -1546,7 +1578,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 waits: waits.filter(
                   (wait) =>
                     wait.book_id === scope.roomId &&
-                    wait.thread === thread &&
+                    wait.thread === writesTo &&
                     /^[bmtr]/.test(wait.ref),
                 ),
                 resolveWait: (ref) =>
@@ -1554,7 +1586,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     ? services.rooms.resolve(scope.roomId, ref)
                     : undefined,
                 navigate: (id) => {
-                  if (owned()) navigateMessage(id, thread);
+                  if (owned()) navigateMessage(id, writesTo);
                 },
               },
           suggestion: pre
@@ -1836,6 +1868,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         syncAgent();
       }
       project("stay");
+    }),
+  );
+  // What the composer reads of the doc: the room's or the thread's, its mode, and Expand.
+  let composerProjection = "";
+  track(
+    derived([document.state, paneFocus], ([view, expanded]) =>
+      [view.target?.epicId === null, view.mode, expanded].join("|"),
+    ).subscribe((next) => {
+      const first = !composerProjection;
+      if (next === composerProjection) return;
+      composerProjection = next;
+      if (!first && current()) project("stay");
     }),
   );
   track(

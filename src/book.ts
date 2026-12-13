@@ -11702,6 +11702,8 @@ export class Book extends DurableObject<Env> {
               thread: thread === "main" ? "main" : "epic",
               files: files.length || undefined,
               marks: hasInlineMark(text) || undefined,
+              // From the message box under a doc (web/features/room-scope/controller.ts docHidesChat).
+              doc: m.from_doc === true || undefined,
             },
           }),
         );

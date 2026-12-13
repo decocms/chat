@@ -25,6 +25,8 @@
   );
   // The phone room's bottom bar: a sixth grid row, absent on desktop.
   const tabs = $derived($view.mobile && !!props.tabbar);
+  // Phone: the doc leaves the composer's row free, so the same message box stays under it (Gui #11950).
+  const overComposer = $derived($view.mobile && $view.pane === "doc" && !tabs);
   const docPresented = $derived($view.presentedSheet === "doc");
   const docLive = $derived(!$view.mobile || $view.sheet === "doc");
   const rightVisible = $derived($view.documentVisible);
@@ -57,7 +59,12 @@
         "col-start-2 row-start-3 row-end-6 z-20 h-full w-full animate-room-pane"
       : $view.mobile
         ? // Phones: the pane takes the chat's place (under the top bar and the files strip), not a drawer.
-          "col-start-2 row-start-3 row-end-6 z-20 h-full w-full animate-room-pane pb-[env(safe-area-inset-bottom)]"
+          [
+            "col-start-2 row-start-3 z-20 h-full w-full animate-room-pane",
+            overComposer
+              ? "row-end-5"
+              : "row-end-6 pb-[env(safe-area-inset-bottom)]",
+          ]
         : focus
           ? // The width animation stays (a new one would start unseeked and come back narrow); the !important width wins over it.
             [
@@ -261,7 +268,10 @@
     </div>
     <div
       bind:this={composer}
-      inert={props.overlayOpen || ($view.mobile && !!$view.sheet)}
+      inert={props.overlayOpen ||
+        ($view.mobile &&
+          !!$view.sheet &&
+          !(overComposer && $view.sheet === "doc"))}
       data-room-composer
       class={props.overlayOpen
         ? "hidden"
@@ -273,7 +283,11 @@
               tabs
                 ? "" // The bar under it carries the home-bar inset.
                 : $view.mobile
-                  ? "pb-[env(safe-area-inset-bottom)]"
+                  ? [
+                      "pb-[env(safe-area-inset-bottom)]",
+                      // Over the doc, so the @ list that opens upwards shows.
+                      overComposer && "relative z-30",
+                    ]
                   : // No overflow-hidden: it clipped the @ mention list, which opens above the composer. The composer itself takes the rounded corners.
                     [
                       "mb-2 rounded-br-surface [&>[data-composer]]:rounded-br-surface",
@@ -282,7 +296,11 @@
                     ],
             ]}
     >
-      {#if focus}{@render props.focusPeek?.()}{/if}
+      {#if focus}{@render props.focusPeek?.()}{:else if overComposer && $view.sheet === "doc"}<div
+          class="flex justify-center px-3 py-1 empty:hidden"
+        >
+          {@render props.focusPeek?.()}
+        </div>{/if}
       {@render props.composer()}
     </div>
     <div

@@ -29,6 +29,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { paneIcons } from "./paneIcons";
+  import { paneFocus } from "../room-layout/focus";
   let {
     text,
     epic,
@@ -213,7 +214,11 @@
     </div>{/if}{/snippet}
 <div
   data-document-preview
-  class="min-h-0 min-w-0 flex-1 overflow-auto p-4 font-sans text-foreground break-words"
+  class={[
+    "min-h-0 min-w-0 flex-1 overflow-auto p-4 font-sans text-foreground break-words",
+    // In Expand the composer floats over the doc's foot: the end scrolls clear of it.
+    $paneFocus && "pb-32",
+  ]}
 >
   {#if !epic && text.trim() && props.room.docNotes?.length}<aside
       aria-label={props.lang === "en"

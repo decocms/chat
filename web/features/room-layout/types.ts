@@ -82,7 +82,7 @@ export type RoomLayoutProps = {
   stageFull?: boolean;
   chat: Snippet;
   composer: Snippet;
-  /** In Expand, one line over the floating composer (what came back after you wrote). */
+  /** One line over the composer while a pane hides the chat (Expand, a phone's doc): what came back after you wrote. */
   focusPeek?: Snippet;
   /** The phone's bottom tab bar, a row under the composer on phones only. */
   tabbar?: Snippet;

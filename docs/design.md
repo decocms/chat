@@ -138,8 +138,18 @@ The phone layout is B: one line, like WhatsApp (Gimenes #6016, #6030, #6032, #60
    - A room's main thread: "3 online · 2 agentes" when other people are online, "2 agentes trabalhando" when only agents listen, else the first names of the members.
    - A thread: the room's name and the epic's progress.
    - A DM: "online" when the person is online.
-3. At the end of the bar: the Doc and Equipe icons (Gui #6295), the search icon (it opens the Search pane), then ⋮. The ⋮ menu has "Renomear thread" in an epic that you can rename (it opens a dialog with the title; the phone's title is not a field), then "Iniciar chamada" ("Ligar para <name>" in a DM) while the room has no call, then the other panes of the room: Arquivos, Apps and Lembretes (`phoneMenuPanes`, Gimenes #6117). Decisões is in the doc bar's ⋯, as on desktop. A DM has no Doc and no Equipe. A group conversation has a DM's bar (its people's faces, its title, and the members' names under it), with no Doc and no Equipe (no room document column, as in a DM). A button or an item opens that pane in the doc sheet. The button or item of the open pane has the accent background.
+3. At the end of the bar: the Doc and Equipe icons (Gui #6295), the search icon (it opens the Search pane), then ⋮. The ⋮ menu has "Renomear thread" in an epic that you can rename (it opens a dialog with the title; the phone's title is not a field), then "Iniciar chamada" ("Ligar para <name>" in a DM) while the room has no call, then the other panes of the room: Arquivos, Apps and Lembretes (`phoneMenuPanes`, Gimenes #6117). Decisões is in the doc bar's ⋯, as on desktop. A DM has no Doc and no Equipe. A group conversation has a DM's bar (its people's faces, its title, and the members' names under it), with no Doc and no Equipe (no room document column, as in a DM). A button or an item opens that pane in the doc sheet. The button or item of the open pane has the accent background. A press on it closes the pane and goes back to the chat, in the same thread and at the same place (Gui #11950). Back does the same.
 4. When a pane is open in the doc sheet, the bar shows the name of the pane, with the room's name under it. ← closes the sheet and goes back to the chat. There is no strip of pane tabs under the bar: use the Doc and Equipe buttons or ⋮ to go to a different pane.
+
+### The message box and the doc
+
+The agents write the docs and the tasks. A person asks for a change in a message (Gui #11950). The task list has no field to add a task.
+
+1. A room has one composer. It is under the chat. When the doc hides the chat, the composer is at the foot of the doc: on a phone, and in Expand on a computer. It does not scroll with the doc.
+2. The composer writes to the thread of the chat on the screen. When the doc hides the chat, it writes to the thread of the doc. The room's doc is the main thread's (`composerThread` in `room-scope/controller.ts`). The draft of a thread is the same in the two places.
+3. After a send, the person stays in the doc. A line over the composer (`FocusPeek`) shows the sent message for 4 seconds, then the agent at work or the last reply. A message that did not go stays there as "Não enviada". A click on the line opens the chat of that thread.
+4. An old version of the doc keeps the composer: the message goes to the same thread.
+5. On a phone, the composer is hidden while the person edits the doc, because the keyboard leaves space for one field only.
 
 ### The drawer on phones
 

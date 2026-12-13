@@ -198,6 +198,7 @@ export async function roomScopeFixture(
     requests,
     publish,
     room,
+    layout: state,
     resizeDocument(width: number) {
       state.update((value) => ({
         ...value,

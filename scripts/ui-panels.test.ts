@@ -444,18 +444,17 @@ describe("room panels", () => {
       { t: "task.rename", id: "t", title: "New title" },
     ]);
   }, 30_000);
-  test("an epic's task list shows its count and bar only once it has tasks (Gimenes #3957)", () => {
+  test("an epic's task list shows only once it has tasks, with no field to add one (Gimenes #3957, Gui #11950)", () => {
     const empty = fixture();
     empty.epics[0].tasks = [];
-    expect(
-      render("tasks", empty).target.querySelector("[data-task-progress]"),
-    ).toBe(null);
+    expect(render("tasks", empty).target.querySelector("section")).toBe(null);
     const one = render("tasks", fixture()).target;
+    expect(one.querySelector("form")).toBe(null);
     expect(
       one.querySelector("[data-task-progress]")?.getAttribute("aria-valuetext"),
     ).toBe("0/1");
   });
-  test("task drafts and active edits stay in their room/thread scope", () => {
+  test("active task edits stay in their room/thread scope", () => {
     const room = fixture();
     room.epics.push({
       id: "other",
@@ -465,63 +464,24 @@ describe("room panels", () => {
       ],
     });
     const { target, events, update } = render("tasks", room);
-    const draft = target.querySelector<HTMLInputElement>("#newTask input")!;
-    draft.value = "Draft for original epic";
-    draft.dispatchEvent(new window.Event("input", { bubbles: true }));
     target.querySelector<HTMLElement>("[data-task-title]")!.click();
     flushSync();
     update({ ...room });
-    expect(
-      target.querySelector<HTMLInputElement>("#newTask input")?.value,
-    ).toBe("Draft for original epic");
     expect(target.querySelector("[data-task-edit]")).not.toBeNull();
     update(room, "other");
-    expect(
-      target.querySelector<HTMLInputElement>("#newTask input")?.value,
-    ).toBe("");
     expect(target.querySelector("[data-task-edit]")).toBeNull();
-    target
-      .querySelector("#newTask")!
-      .dispatchEvent(
-        new window.Event("submit", { bubbles: true, cancelable: true }),
-      );
     expect(events).toEqual([]);
-    const next = target.querySelector<HTMLInputElement>("#newTask input")!;
-    next.value = "Task for other epic";
-    next.dispatchEvent(new window.Event("input", { bubbles: true }));
-    target
-      .querySelector("#newTask")!
-      .dispatchEvent(
-        new window.Event("submit", { bubbles: true, cancelable: true }),
-      );
-    expect(events).toEqual([
-      { t: "task.add", epic: "other", title: "Task for other epic" },
-    ]);
-    update({ ...room, id: "another-room" }, "other");
-    expect(
-      target.querySelector<HTMLInputElement>("#newTask input")?.value,
-    ).toBe("");
   }, 30_000);
-  test("task commands retain drafts and controls when disconnected", () => {
+  test("task commands retain edits and controls when disconnected", () => {
     const { target, events } = render("tasks", fixture(), {
       send: () => false,
     });
-    const draft = target.querySelector<HTMLInputElement>("#newTask input")!;
-    draft.value = "Keep this offline draft";
-    draft.dispatchEvent(new window.Event("input", { bubbles: true }));
-    target
-      .querySelector("#newTask")!
-      .dispatchEvent(
-        new window.Event("submit", { bubbles: true, cancelable: true }),
-      );
-    flushSync();
-    expect(draft.value).toBe("Keep this offline draft");
-    expect(target.querySelector('[role="alert"]')?.textContent).toContain(
-      "Não deu pra enviar agora",
-    );
     const owner = target.querySelector("[data-owner]")!;
     choose(owner, "you@test");
     expect(shown(owner)).toBe("você");
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain(
+      "Não deu pra enviar agora",
+    );
     target.querySelector<HTMLElement>("[data-task-title]")!.click();
     flushSync();
     const edit = target.querySelector<HTMLInputElement>("[data-task-edit]")!;
