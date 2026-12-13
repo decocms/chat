@@ -6135,7 +6135,13 @@ async function childThreadScreens(
     questions.push(id);
     moved.push(thread);
   }
-  await open(desk, shop);
+  // The room as it is now, before a link to a new thread: the page's own copy of the room can be older than it.
+  await desk.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  await desk
+    .locator(`[data-room-sidebar] [data-inbox-row="${moved[1]}"]`)
+    .waitFor();
+  await desk.locator(`[data-room-sidebar] [data-inbox-row="${shop}"]`).click();
+  await desk.locator("[data-chat-origin]").waitFor();
   await desk.locator("[data-inbox-chip=all]").click();
   await check(
     "cards at a request whose other threads were asked inside its first",
