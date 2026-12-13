@@ -1064,15 +1064,21 @@ app.use("*", async (c, next) => {
   }
   c.set("email", email);
   await next();
-  // POST /api/rpc only reads (the content API): it changes nothing the app shows.
+  // The content API sends its own account pokes.
   if (
     c.req.method !== "GET" &&
     c.req.path.startsWith("/api/") &&
     c.req.path !== "/api/rpc" &&
     !isAppDocumentNavigation(c.req.raw) &&
     c.res.status < 400
-  )
-    c.executionCtx.waitUntil(poke(c.env, [email], { t: "me" }));
+  ) {
+    // Telemetry writes only metrics. Keep the account refresh for the app version check.
+    const keepMeCache =
+      c.req.method === "POST" &&
+      c.res.status === 200 &&
+      (c.req.path === "/api/metrics/sends" || c.req.path === "/api/metrics/rum");
+    c.executionCtx.waitUntil(poke(c.env, [email], { t: "me" }, { keepMeCache }));
+  }
 });
 
 // Local dev only: the daily reports' text, without waiting for the cron.

@@ -6453,3 +6453,23 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The timer can send an additional POST. The collector can then send data that arrived during that POST. The current middleware may invalidate the account cache when an additional POST succeeds.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-12 · ops/keep-me-cache-on-telemetry · Keep the cache during telemetry
+
+- Agent: gpt-6.2-sol
+- Context: A successful telemetry POST invalidates the account cache. Its `me` event also tells open tabs to check the app version.
+- Decision: Test a private header on the single `Person` poke. Keep the cache and its generation for the canonical `me` event. Send the same event to every client.
+- Other options: Drop both the event and invalidation. An open tab could learn about a new release later.
+- Risk: medium. The prototype can show a hook question after its 15-minute limit. A local test confirmed this. Check the expiry on a cache hit before release.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-12 · ops/guard-me-cache-on-telemetry · Check account cache freshness
+
+- Agent: gpt-6.2-sol
+- Context: A telemetry POST can preserve the account cache. A hook wait can expire before the cache expires. The language switch writes a cookie and reloads the app.
+- Decision: Recompute the answer if a cached hook wait expires or the cookie differs from the cache language. Store the language as private cache metadata after D1 records the preference. Read the PUT body before the `Person` checks the generation.
+- Other options: Drop expired entries from the cached list. This would leave out the next entries in the list. Clear the whole cache on each telemetry POST. This would recompute answers that are current.
+- Risk: low. A cache from an older build has no language metadata. A request with an explicit choice recomputes the answer. The public response keeps the same schema.
+- Undo: Revert the commit.
+- Status: open
