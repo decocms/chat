@@ -6493,3 +6493,43 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. This query can wake an agent. The SQLite comparisons preserve the selected rows. Production query plans confirm the index change.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-13 · feat/doc-message-box · One composer, under the chat or the doc
+
+- Agent: Claude Opus 5.5
+- Context: Gui (#11950) wants the message box always at the foot of the doc. The doc hides the chat on a phone and in Expand. On a computer it is usually beside the chat.
+- Decision: Keep one composer on the screen. When the doc hides the chat, the room's composer stays under the doc and writes to the doc's thread (the room's doc: the main thread). When the doc is beside the chat, only the chat's composer shows and it writes to the chat's thread, also if the pane shows the room's doc.
+- Other options: A second composer in the pane when it shows the room's doc beside a thread. Two boxes would be on the screen with two targets, and a pasted or dropped file would go to the two drafts.
+- Risk: low.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-13 · feat/doc-message-box · Composer in edit mode and old versions
+
+- Agent: Claude Opus 5.5
+- Context: The doc has an edit mode and a version picker. Gui did not say if the composer shows there.
+- Decision: Hide the composer on a phone in edit mode. Keep it in Expand on a computer, as before. Keep it over an old version, so that the person can ask to go back to it. Hide the task list when it has no task and no warning, because only the field was there.
+- Other options: Show the composer in edit mode on a phone. The keyboard would leave a few lines of the doc between two text fields.
+- Risk: low.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-13 · feat/doc-message-box · The line over the composer shows more
+
+- Agent: Claude Opus 5.5
+- Context: `FocusPeek` hid your sent message and the agent's reply while an agent worked. It also showed the reply of your own agent as your message, for 4 seconds only.
+- Decision: Show first a message that did not go, then the newest message, then who works. Count a message as yours only if an agent did not write it. This also changes Expand on every pane.
+- Other options: A new notice in the doc. The line already exists for this use.
+- Risk: low.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-13 · feat/doc-message-box · Count the messages sent from a doc
+
+- Agent: Claude Opus 5.5
+- Context: Each new user-facing surface needs a `track()` event.
+- Decision: Add the optional field `from_doc` to the `msg` command. The room adds `doc` to its `message` event and does not store it in the message.
+- Other options: A new HTTP route for a new event. It would add one request to each message.
+- Risk: low.
+- Undo: Revert the commit.
+- Status: open

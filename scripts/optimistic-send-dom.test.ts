@@ -6,14 +6,17 @@ import { plugin } from "bun";
 import { readFileSync } from "node:fs";
 import { compile, compileModule } from "svelte/compiler";
 import { Window as HappyDOMWindow } from "happy-dom";
-import { get } from "svelte/store";
+import { get, writable } from "svelte/store";
 import type { Room } from "../web/app/roomStore";
 import type { ChatBridge, ChatProps } from "../web/app/chatTypes";
 import type { CommandOutcome, RoomCommand } from "../shared/commands";
 import type { Message } from "../shared/room";
 import type { ComposerProps } from "../web/features/composer/types";
 import { createComposerDrafts } from "../web/features/composer/drafts";
-import { storageOutbox } from "../web/features/composer/outbox";
+import {
+  storageOutbox,
+  type OutboxItem,
+} from "../web/features/composer/outbox";
 import { optimisticReactions } from "../web/features/chat/optimisticReactions";
 
 const window = new HappyDOMWindow({
@@ -88,7 +91,7 @@ plugin({
     }));
   },
 });
-const { flushSync, tick } = await import("svelte");
+const { flushSync, mount, tick, unmount } = await import("svelte");
 const { mountView } = await import("./ui-panel-mount");
 
 const vb: ChatBridge = {
@@ -321,6 +324,53 @@ describe("optimistic send", () => {
     // The same element, the mouse never left it: no second pointerenter, and the bar is there with its edit action.
     expect(h.q("[data-chat-message='11']")).toBe(row);
     expect(row.querySelector("[data-edit-message]")).not.toBeNull();
+  });
+
+  test("over a doc, the line above the composer shows your message, your agent's reply, and a send that failed (Gui #11950)", async () => {
+    const { default: FocusPeek } =
+      await import("../web/features/room-shell/FocusPeek.svelte");
+    const outbox = writable<OutboxItem[]>([]),
+      later = Date.now() + 1_000;
+    const line = (list: Message[]) => {
+      const target = document.createElement("div");
+      document.body.append(target);
+      const view = mount(FocusPeek, {
+        target,
+        props: {
+          room: roomWith(list),
+          thread: "main",
+          list,
+          me: "me@test",
+          vb,
+          outbox,
+          onopen: () => {},
+        },
+      });
+      active.push({ destroy: () => void unmount(view) });
+      flushSync();
+      return () => target.querySelector("[data-focus-peek]")?.textContent;
+    };
+    expect(line([said(10, "antes")])()).toBeUndefined();
+    const mine = line([said(11, "muda isso", { ts: later })]);
+    expect(mine()).toContain("Você");
+    const reply = line([
+      said(12, "mudei", { ts: later, kind: "agent", agent_name: "claude" }),
+    ]);
+    expect(reply()).toContain("claude de me@test");
+    expect(reply()).not.toContain("✓");
+    outbox.set([
+      {
+        clientId: "c1",
+        thread: "main",
+        text: "não foi",
+        files: [],
+        ts: later,
+        baseline: 12,
+        status: "failed",
+      },
+    ]);
+    flushSync();
+    expect(reply()).toBe("Não enviadanão foi");
   });
 
   test("a failed send is Não enviada; Tentar de novo resends with the same client_id and the copy replaces it", async () => {

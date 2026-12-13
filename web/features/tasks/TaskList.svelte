@@ -85,7 +85,6 @@
   }
   let title = $state("");
   let editInput = $state<HTMLInputElement | null>(null);
-  let newTitle = $state("");
   let error = $state("");
   let dueID = $state<string | null>(null);
   let dueOpen = $state(false);
@@ -138,7 +137,8 @@
   });
 </script>
 
-{#if list}
+<!-- No field to add a task: a person asks in the message box under the doc, and the agent writes the task (Gui #11950). -->
+{#if list && (list.tasks.length || list.flags?.length)}
   <section
     class="m-0 box-border space-y-3 rounded-surface bg-background p-3 font-sans text-sm text-foreground"
     aria-label={vb.t("Tarefas")}
@@ -292,30 +292,6 @@
         </div>
       {/each}
     </div>
-    <form
-      id="newTask"
-      class="flex items-center gap-2"
-      onsubmit={(event) => {
-        event.preventDefault();
-        if (
-          newTitle.trim() &&
-          dispatch({ t: "task.add", epic: thread, title: newTitle })
-        )
-          newTitle = "";
-      }}
-    >
-      <Input
-        aria-label={vb.t("nova task")}
-        placeholder={vb.t("nova task")}
-        bind:value={newTitle}
-      />
-      <IconButton
-        type="submit"
-        label={vb.t("Nova tarefa")}
-        variant="outline"
-        size="icon"><Icon icon="plus" /></IconButton
-      >
-    </form>
   </section>
 {/if}
 {#if dueTask}

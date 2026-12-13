@@ -16,6 +16,7 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     files: z.optional(z.array(z.string())),
     reply_to: z.optional(z.nullable(num)),
     viewing: z.optional(z.string()), // the file open beside the chat (#2408)
+    from_doc: z.optional(z.boolean()), // sent from the message box under a doc that hides the chat (analytics only)
     // The same on each retry of this send: the room answers a retry with the first message (Book.byClientId).
     client_id: z.optional(ClientIdSchema),
     // People of your company that the text @mentions, picked with "Convidar" in the composer: the room lets them in

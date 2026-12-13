@@ -325,6 +325,47 @@ test("closing the side file clears viewing and stale or mismatched composer thre
   }
 });
 
+test("while the doc hides the chat, the composer writes to the doc's own thread (Gui #11950)", async () => {
+  const h = await roomScopeFixture();
+  try {
+    const composer = () => get(h.owner.state)!.composer!;
+    const doc = get(h.owner.state)!.document.owner;
+    h.owner.actions.setThread("other");
+    doc.chooseRoom(true);
+    // Beside the chat (a computer), the composer is the chat's, whatever the doc.
+    h.layout.update((view) => ({ ...view, documentVisible: true }));
+    expect(composer().thread).toBe("other");
+    // A phone's doc covers the chat: the room's doc is the main thread's, the thread's doc is the thread's.
+    h.layout.update((view) => ({ ...view, mobile: true, sheet: "doc" }));
+    expect(composer().thread).toBe("main");
+    const sent = await composer().request({
+      t: "msg",
+      thread: "main",
+      text: "from the room doc",
+    });
+    expect(sent.ok).toBe(true);
+    const command = h.app.roomCommands
+      .filter((item) => item.t === "msg")
+      .at(-1)!;
+    expect(command.t === "msg" && command.from_doc).toBe(true);
+    doc.chooseRoom(false);
+    expect(composer().thread).toBe("other");
+    expect(composer().hidden).toBe(false);
+    // The doc's editor has the phone's keyboard; the composer comes back after it.
+    doc.mode("edit");
+    expect(composer().hidden).toBe(true);
+    doc.mode("preview");
+    expect(composer().hidden).toBe(false);
+    // Closed: the chat's composer, and its messages are not from the doc.
+    h.layout.update((view) => ({ ...view, sheet: null }));
+    await composer().request({ t: "msg", thread: "other", text: "chat" });
+    const last = h.app.roomCommands.filter((item) => item.t === "msg").at(-1)!;
+    expect(last.t === "msg" && last.from_doc).toBeUndefined();
+  } finally {
+    h.dispose();
+  }
+});
+
 test("openApp events select Apps behind navigation guards and remote events require a reader grant", async () => {
   const h = await roomScopeFixture();
   h.publish({ ...h.room, doc: "[[app:abcdef123456/screen]]\n" });

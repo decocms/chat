@@ -256,13 +256,24 @@ try {
   const pane = await documentCell.evaluate((node) => {
     const box = node.getBoundingClientRect(),
       root = node.closest("[data-room-layout]")!.getBoundingClientRect();
-    return { bottom: box.bottom, rootBottom: root.bottom, height: box.height };
+    const composer = node
+      .closest("[data-room-layout]")!
+      .querySelector("[data-room-composer]")!
+      .getBoundingClientRect();
+    return {
+      bottom: box.bottom,
+      composerTop: composer.top,
+      composerBottom: composer.bottom,
+      rootBottom: root.bottom,
+      height: box.height,
+    };
   });
   samples.push(pane);
   assert(pane.height > 0);
   assert(
-    Math.abs(pane.bottom - pane.rootBottom) < 1,
-    "The phone pane reaches the bottom of the room, where the chat was",
+    Math.abs(pane.bottom - pane.composerTop) < 1 &&
+      Math.abs(pane.composerBottom - pane.rootBottom) < 1,
+    "The phone doc takes the chat's place, over the room's composer (Gui #11950)",
   );
   await page.keyboard.press("Escape");
   await expect.poll(alpha).toBe(0);

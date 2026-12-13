@@ -17,6 +17,8 @@
   import RoomLayout from "../room-layout/RoomLayout.svelte";
   import Sidebar from "../room-sidebar/Sidebar.svelte";
   import Chat from "../chat/Chat.svelte";
+  import { visibleChatMessages } from "../chat/privacy";
+  import { paneFocus } from "../room-layout/focus";
   import Composer from "../composer/Composer.svelte";
   import DocumentPanel from "../documents/DocumentPanel.svelte";
   import { docDecisionsOpen } from "../documents/decisionsInDoc";
@@ -332,6 +334,15 @@
     }
     if (expectedThread !== "main") owner.actions.setThread("main");
     else services.actions.home();
+  }
+  /** From the line over the composer while a pane hides the chat: the chat of the thread that the composer writes to. */
+  function showChat() {
+    const value = get(owner.state);
+    if (!current() || !value?.composer) return;
+    const thread = value.composer.thread;
+    paneFocus.set(false);
+    if (thread !== value.header.thread) owner.actions.setThread(thread);
+    else if (layout.read().mobile) layout.closeSheet();
   }
   function edgeBack(cells: RoomLayoutCells) {
     const win = cells.root.ownerDocument.defaultView;
@@ -730,7 +741,9 @@
           ? () => call.join(false, false)
           : undefined}
         onPane={(pane) => {
-          if (current()) owner.actions.setPane(pane, { open: true });
+          // Phone: the open pane's own button closes it, back to the chat (Gui #11950), as the header does on desktop.
+          if (current())
+            owner.actions.setPane(pane, { open: true, toggle: true });
         }}
         oninvite={!conversation &&
         $view.sidebar.room.members.includes($view.sidebar.room.me)
@@ -765,12 +778,18 @@
           {...$view.suggestion}
         />{:else if $view.chat}<Chat {...$view.chat} />{/if}
     {/if}{/snippet}
-  {#snippet focusPeek()}{#if $view?.chat && $personal.me}<FocusPeek
+  {#snippet focusPeek()}{#if $view?.chat && $view.composer && $personal.me}<FocusPeek
         room={$view.chat.room}
-        thread={$view.chat.thread}
-        list={$view.chat.list}
+        thread={$view.composer.thread}
+        list={visibleChatMessages($view.chat.room, $view.composer.thread)}
         me={$personal.me.email}
         vb={$view.chat.vb}
+        outbox={$view.composer.drafts.entry({
+          account: $view.composer.room.me,
+          roomId: $view.composer.room.id,
+          thread: $view.composer.thread,
+        }).outbox}
+        onopen={showChat}
       />{/if}{/snippet}
   {#snippet composer()}{#if $view?.composer}{#if forwarding}<ForwardBar
           count={$forwardSelection?.ids.length ?? 0}

@@ -3177,6 +3177,7 @@ try {
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
+  if (flag("doc-message")) await docMessageScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
   if (flag("main-actions")) await mainActionsScreens(browser, shots);
   if (flag("thread-actions")) await threadActionsScreens(browser, shots);
@@ -6101,6 +6102,229 @@ async function killThreadScreens(
   await menu(phone, keep).locator("[data-thread-menu-kill]").waitFor();
   await shot(phone, "kill-thread-menu-390.png");
   await phone.close();
+}
+
+/**
+ * The message box under a doc (--doc-message, Gui #11950), in a thread with a long doc, two tasks and a long chat.
+ * At 390 px: the top bar's Doc button opens the doc and closes it, back to the same place in the chat; so does Back. The
+ * message box stays under the doc while it scrolls, its draft is the chat's, and a message goes to the doc's own
+ * thread (the room's doc: the main thread). At 1440 px: one message box beside the doc, over the doc in Expand.
+ * The run fails if one of these is not so.
+ */
+async function docMessageScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Oficina de cerâmica",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const { id: first } = (await tool("post", {
+    room_id,
+    text: "Vou organizar a oficina de sábado.",
+  })) as { id: number };
+  const { epic_id: thread } = (await tool("start_thread", {
+    room_id,
+    title: "Oficina de sábado",
+    why: "Organizar a oficina",
+    from_message_id: first,
+  })) as { epic_id: string };
+  const check = (ok: boolean, text: string) => {
+    if (!ok) throw new Error(`doc-message: ${text}`);
+    console.log(`doc-message: ok: ${text}`);
+  };
+  const steps = Array.from(
+    { length: 30 },
+    (_, i) =>
+      `${i + 1}. Passo ${i + 1} da oficina: preparar a mesa, a argila e as ferramentas.`,
+  ).join("\n");
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "pt-BR",
+  });
+  await phone.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  await commands(phone, room_id, [
+    {
+      t: "doc",
+      epic: thread,
+      text: `# Oficina de sábado\n\n**Objetivo:** doze pessoas fazem a primeira caneca.\n\n${steps}\n\n## Tarefas\n- [ ] Comprar a argila\n- [ ] Reservar o forno\n`,
+    },
+    {
+      t: "doc",
+      text: "# Oficina de cerâmica\n\nAulas abertas, uma por mês.\n",
+    },
+    ...Array.from({ length: 25 }, (_, i) => ({
+      t: "msg",
+      thread,
+      text: `Recado ${i + 1} da oficina.`,
+    })),
+  ]);
+  const layout = (page: Page) => page.locator("[data-room-layout]");
+  const button = (page: Page) =>
+    page.locator('[data-room-bar] [data-room-pane-button="doc"]:visible');
+  const box = (page: Page) =>
+    page.locator("[data-room-composer] [data-composer]:visible");
+  const field = (page: Page) => box(page).getByRole("textbox").first();
+  const preview = (page: Page) =>
+    page.locator("[data-document] [data-document-preview]:visible");
+  const peek = (page: Page) => page.locator("[data-focus-peek]");
+  const typed = (page: Page) =>
+    field(page).evaluate((node) =>
+      node instanceof HTMLTextAreaElement ? node.value : node.textContent,
+    );
+  const top = () =>
+    phone.locator("[data-room-chat]").evaluate((node) => node.scrollTop);
+  const closed = () =>
+    phone.waitForFunction(
+      () => !document.querySelector("[data-room-layout][data-sheet]"),
+    );
+  const opened = () =>
+    phone.locator('[data-room-layout][data-sheet="doc"]').waitFor();
+  const url = `${base}/b/${room_id}?t=${thread}`;
+  await phone.goto(url, { waitUntil: "networkidle" });
+  await phone
+    .locator("[data-chat-message]", { hasText: "Recado 25 da oficina." })
+    .waitFor();
+  await phone
+    .locator("[data-room-chat]")
+    .evaluate((node) => node.scrollBy(0, -300));
+  await phone.waitForTimeout(300);
+  const before = await top();
+  await shot(phone, "doc-message-chat-390.png");
+  await button(phone).tap();
+  await opened();
+  await shot(phone, "doc-message-open-390.png");
+  check(
+    (await button(phone).getAttribute("aria-pressed")) === "true",
+    "the open doc's button is pressed",
+  );
+  check(
+    (await phone.locator("[data-document-tasks] form").count()) === 0,
+    "the doc has no field to add a task",
+  );
+  const at = (await box(phone).boundingBox())!;
+  await preview(phone).evaluate((node) => node.scrollTo(0, node.scrollHeight));
+  await shot(phone, "doc-message-end-390.png");
+  const after = (await box(phone).boundingBox())!,
+    last = (await phone.locator("[data-task]").last().boundingBox())!;
+  check(
+    after.y === at.y && after.y + after.height <= 844,
+    "the message box stays at the foot while the doc scrolls",
+  );
+  check(last.y + last.height <= after.y, "the doc's last task is over it");
+  const draft = "Troca o passo 3 pelo";
+  await field(phone).fill(draft);
+  await button(phone).tap();
+  await closed();
+  check(
+    (await button(phone).getAttribute("aria-pressed")) === "false" &&
+      phone.url() === url,
+    "the same button closes the doc, in the same thread",
+  );
+  check(
+    Math.abs((await top()) - before) < 2,
+    "the chat is where the person left it",
+  );
+  check((await typed(phone)) === draft, "the draft is in the chat's box too");
+  await shot(phone, "doc-message-closed-390.png");
+  await button(phone).tap();
+  await opened();
+  await phone.goBack();
+  await closed();
+  check(phone.url() === url, "Back closes the doc, in the same thread");
+  await button(phone).tap();
+  await opened();
+  const message = `${draft} passo 4, por favor.`;
+  await field(phone).fill(message);
+  await box(phone).locator("[data-composer-send]").tap();
+  await peek(phone).filter({ hasText: message }).waitFor();
+  await shot(phone, "doc-message-sent-390.png");
+  check(
+    (await layout(phone).getAttribute("data-sheet")) === "doc" &&
+      (await typed(phone)) === "",
+    "after the send the person is in the doc, with an empty box",
+  );
+  await tool("post", {
+    room_id,
+    thread,
+    text: "Troquei: o passo 4 agora vem antes do 3.",
+  });
+  await peek(phone).filter({ hasText: "Troquei" }).waitFor();
+  await shot(phone, "doc-message-reply-390.png");
+  await phone.locator("[data-document-edit]").tap();
+  await box(phone).waitFor({ state: "hidden" });
+  await shot(phone, "doc-message-edit-390.png");
+  await phone.locator("[data-document-edit]").tap();
+  await box(phone).waitFor();
+  // The room's doc, from the thread: the message goes to the main thread.
+  await phone.locator("[data-document-more]").tap();
+  await phone.locator("[data-document-scope=room]").click();
+  await preview(phone).getByText("Aulas abertas").waitFor();
+  const toMain = "Coloca também uma aula de torno.";
+  await field(phone).fill(toMain);
+  await box(phone).locator("[data-composer-send]").tap();
+  await peek(phone).filter({ hasText: toMain }).waitFor();
+  await shot(phone, "doc-message-room-390.png");
+  await peek(phone).tap();
+  await closed();
+  const row = (page: Page, text: string) =>
+    page.locator("[data-chat-message]", { hasText: text });
+  await row(phone, toMain).waitFor();
+  check(
+    !phone.url().includes(thread) && (await row(phone, message).count()) === 0,
+    "the room doc's message is in the main thread, the thread doc's is not",
+  );
+  await phone.goto(url, { waitUntil: "networkidle" });
+  await row(phone, message).waitFor();
+  check(
+    (await row(phone, toMain).count()) === 0,
+    "the thread doc's message is in its thread",
+  );
+  await phone.close();
+
+  const desk = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await desk.goto(url, { waitUntil: "networkidle" });
+  const pane = desk.locator("[data-room-document]");
+  if (!(await pane.isVisible())) await button(desk).click();
+  await pane.waitFor();
+  if ((await layout(desk).getAttribute("data-pane")) !== "doc")
+    await button(desk).click();
+  await preview(desk).waitFor();
+  check((await box(desk).count()) === 1, "one message box beside the doc");
+  await shot(desk, "doc-message-split-1440.png");
+  await button(desk).click();
+  await pane.waitFor({ state: "hidden" });
+  await shot(desk, "doc-message-closed-1440.png");
+  await button(desk).click();
+  await pane.waitFor();
+  await desk.locator("[data-document-expand]").click();
+  const over = "Acrescenta o horário de chegada.";
+  await field(desk).fill(over);
+  await preview(desk).evaluate((node) => node.scrollTo(0, node.scrollHeight));
+  await desk.waitForTimeout(300);
+  const end = (await desk.locator("[data-task]").last().boundingBox())!;
+  check(
+    end.y + end.height <= (await box(desk).boundingBox())!.y,
+    "Expand: the doc's last task is over the message box",
+  );
+  await desk.keyboard.press("Enter");
+  await peek(desk).filter({ hasText: over }).waitFor();
+  await shot(desk, "doc-message-expand-1440.png");
+  await desk.close();
 }
 
 /**

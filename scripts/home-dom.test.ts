@@ -783,6 +783,37 @@ test("the room's top bar shows Doc and Pessoas as buttons, not only in ⋮ (Gui 
     expect(button!.closest('[role="menu"]')).toBe(null);
   }
 });
+test("on a phone the open doc's button closes the doc, and the composer stays usable under it (Gui #11950)", async () => {
+  environment.happyDOM.setViewport({ width: 390 });
+  cleanups.push(() => environment.happyDOM.setViewport({ width: 1024 }));
+  const h = await actualRoomShell();
+  h.publish(h.canonical);
+  await flush();
+  const at = <T extends HTMLElement>(selector: string) =>
+    h.target.querySelector<T>(selector)!;
+  const bar = (pane: string) =>
+    at(`[data-room-bar] [data-room-pane-button="${pane}"][aria-label]`);
+  const button = () => bar("doc");
+  const look = () => [
+    at("[data-room-layout]").dataset.sheet,
+    button().getAttribute("aria-pressed"),
+    at("[data-room-chat]").hasAttribute("inert"),
+    at("[data-room-composer]").hasAttribute("inert"),
+  ];
+  expect(look()).toEqual([undefined, "false", false, false]);
+  button().click();
+  await flush();
+  expect(look()).toEqual(["doc", "true", true, false]);
+  // Another pane takes the composer's row too.
+  bar("people").click();
+  await flush();
+  expect(look()).toEqual(["doc", "false", true, true]);
+  button().click();
+  await flush();
+  button().click();
+  await flush();
+  expect(look()[1]).toBe("false");
+});
 test("the room's star, link and webhooks are always in the sidebar's top row after its name; the main top bar has no name and no buttons (Gimenes 9111186c, 10161)", async () => {
   const favorites: [string, boolean][] = [];
   const h = await actualRoomShell({
