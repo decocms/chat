@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--mention-search] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--child-threads] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--mention-search] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3177,6 +3177,7 @@ try {
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
+  if (flag("child-threads")) await childThreadScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
   if (flag("main-actions")) await mainActionsScreens(browser, shots);
   if (flag("thread-actions")) await threadActionsScreens(browser, shots);
@@ -5966,6 +5967,218 @@ async function threadMenuScreens(
   await phone.locator("[data-inbox-chip=done]").tap();
   await row(phone, other).waitFor({ state: "visible" });
   await shot(phone, "threadmenu-done-390.png");
+  await phone.close();
+}
+
+/**
+ * Threads born in another thread (--child-threads, threadParents). A test agent opens threads from a message
+ * inside a thread (child and sibling) and from a message in main that already has its thread. The message where they
+ * were born must show their cards, and their rows must be under that thread, one level in: 1440 px in Portuguese,
+ * 390 px in English. `--before` takes the same screens without the checks.
+ */
+async function childThreadScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Padaria de teste",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const desk = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await desk.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  const say = async (thread: string, text: string) => {
+    await commands(desk, room_id, [{ t: "msg", thread, text }]);
+    const read = (await tool("read_room", {
+      room_id,
+      ...(thread === "main" ? {} : { epic_id: thread }),
+    })) as { messages: { id: number; text: string }[] };
+    const id = read.messages.find((m) => m.text === text)?.id;
+    if (!id) throw new Error(`child-threads: "${text}" is not in ${thread}`);
+    return id;
+  };
+  const start = async (title: string, from: number, extra: object) => {
+    const made = (await tool("start_thread", {
+      room_id,
+      title,
+      why: `${title}.`,
+      from_message_id: from,
+      ...extra,
+    })) as { epic_id?: string };
+    if (!made.epic_id) throw new Error(`child-threads: no thread "${title}"`);
+    return made.epic_id;
+  };
+  const menu = "aaaa1111";
+  await commands(desk, room_id, [
+    { t: "epic", title: "Cardápio: ideias de inverno", id: menu },
+  ]);
+  const ideas = await say(menu, "Anotei as ideias. Abre uma thread por ideia.");
+  const born = [
+    await start("Sopas: três sabores", ideas, { backlog: true }),
+    await start("Pães: fermentação longa", ideas, { backlog: true }),
+  ];
+  const aside = await say(menu, "E o forno novo?");
+  const oven = await start("Forno: orçamento", aside, { placement: "sibling" });
+  // In main: the ack opens the message's own thread, then two more start from the same message.
+  const party = await say("main", "Vamos planejar a festa de fim de ano.");
+  const { thread: own } = (await tool("ack", {
+    room_id,
+    message_id: party,
+    status: "doing",
+  })) as { thread: string };
+  const parts = [
+    await start("Festa: lista de convidados", party, { backlog: true }),
+    await start("Festa: música", party, { backlog: true }),
+  ];
+  const cards = (page: Page, scope: string) =>
+    page
+      .locator(`${scope} [data-thread-card]`)
+      .evaluateAll((all) =>
+        all.map((el) => el.getAttribute("data-thread-card")!).sort(),
+      );
+  const check = async (what: string, got: string[], want: string[]) => {
+    console.log(`child-threads: ${what}: ${got.length} of ${want.length}`);
+    if (!flag("before")) assert.deepEqual(got, [...want].sort(), what);
+  };
+  const shot = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const open = async (page: Page, thread: string) => {
+    await page.goto(`${base}/b/${room_id}?t=${thread}`, {
+      waitUntil: "networkidle",
+    });
+    await page.locator("[data-chat-origin]").waitFor();
+  };
+  const rows = (page: Page) =>
+    page.locator("[data-room-sidebar] [data-inbox-wrap]").evaluateAll((all) =>
+      all.map((el) => ({
+        id: el.getAttribute("data-inbox-wrap")!,
+        inside: !!el.querySelector("[data-inbox-inside]"),
+      })),
+    );
+  await open(desk, menu);
+  await desk.locator("[data-inbox-chip=all]").click();
+  await check(
+    "cards at the message in a thread",
+    await cards(desk, `#m${ideas}`),
+    born,
+  );
+  await check("cards at a sibling's request", await cards(desk, `#m${aside}`), [
+    oven,
+  ]);
+  const list = await rows(desk);
+  await check(
+    "rows one level in",
+    list
+      .filter((row) => row.inside)
+      .map((row) => row.id)
+      .sort(),
+    [...born, oven, ...parts],
+  );
+  if (!flag("before"))
+    for (const [parent, children] of [
+      [menu, [...born, oven]],
+      [own, parts],
+    ] as const) {
+      const at = list.findIndex((row) => row.id === parent);
+      assert.deepEqual(
+        list
+          .slice(at + 1, at + 1 + children.length)
+          .map((row) => row.id)
+          .sort(),
+        [...children].sort(),
+        "the children are right under their thread",
+      );
+    }
+  await shot(desk, "child-threads-1440.png");
+  await open(desk, own);
+  await desk.locator("[data-inbox-chip=all]").click();
+  await check(
+    "cards at the origin of the message's own thread",
+    await cards(desk, "[data-chat-origin]"),
+    parts,
+  );
+  await shot(desk, "child-threads-origin-1440.png");
+  await open(desk, parts[0]!);
+  await check(
+    "cards at the origin of a child",
+    await cards(desk, "[data-chat-origin]"),
+    [],
+  );
+  // One thread per message: the agent opens the first thread from the request, asks the other questions inside it,
+  // opens a thread from each one (2 levels at most: beside the first) and moves the question there.
+  const shop = "aaaa2222";
+  await commands(desk, room_id, [
+    { t: "epic", title: "Loja nova: lista do quadro", id: shop },
+  ]);
+  const board = await say(shop, "Segue o quadro. Pergunta o que faltar.");
+  const first = await start("Vitrine: estilo", board, { placement: "child" });
+  const moved: string[] = [];
+  const questions: number[] = [];
+  for (const title of ["Balcão: medidas", "Letreiro: cor"]) {
+    const { id } = (await tool("post", {
+      room_id,
+      thread: first,
+      text: `${title}. O que falta decidir?`,
+    })) as { id: number };
+    const thread = await start(title, id, { placement: "child" });
+    await tool("move_message", { room_id, message_id: id, thread });
+    questions.push(id);
+    moved.push(thread);
+  }
+  // The room as it is now, before a link to a new thread: the page's own copy of the room can be older than it.
+  await desk.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  await desk
+    .locator(`[data-room-sidebar] [data-inbox-row="${moved[1]}"]`)
+    .waitFor();
+  await desk.locator(`[data-room-sidebar] [data-inbox-row="${shop}"]`).click();
+  await desk.locator("[data-chat-origin]").waitFor();
+  await desk.locator("[data-inbox-chip=all]").click();
+  await check(
+    "cards at a request whose other threads were asked inside its first",
+    await cards(desk, `#m${board}`),
+    [first, ...moved],
+  );
+  await check(
+    "rows of that request",
+    (await rows(desk))
+      .slice(1, 4)
+      .flatMap((row) => (row.inside ? [row.id] : []))
+      .sort(),
+    [first, ...moved],
+  );
+  await desk.locator(`#m${board}`).scrollIntoViewIfNeeded();
+  await shot(desk, "child-threads-moved-1440.png");
+  await open(desk, moved[0]!);
+  await check(
+    "cards of a thread at its own first message",
+    await cards(desk, `#m${questions[0]}`),
+    [],
+  );
+  await open(desk, first);
+  const back = await desk.locator("[data-origin-id]").innerText();
+  assert.match(back, /Loja nova/, "the origin card names the parent thread");
+  await desk.close();
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    locale: "en-US",
+    hasTouch: true,
+    isMobile: true,
+  });
+  await open(phone, menu);
+  await shot(phone, "child-threads-390.png");
+  await phone.locator("[data-phone-title]").tap();
+  await phone.locator("[data-inbox-chip=all]").tap();
+  await shot(phone, "child-threads-list-390.png");
   await phone.close();
 }
 

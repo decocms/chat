@@ -278,3 +278,13 @@ test("shared/replica stays isomorphic: no Svelte, no DOM globals, no node: impor
     expect(source).not.toMatch(/\b(window|document|indexedDB|localStorage)\./);
   }
 });
+
+test("a moved message moves in the origins too: the origin card names its thread now", () => {
+  const origin = { id: 2, author: "a@test", text: "x", ts: 1, thread: "main" };
+  const next = reduceRoom(
+    room("r", "a@test", { origins: [origin] }),
+    { t: "moved", id: 2, thread: "aaaa1111" },
+    "r",
+  );
+  expect(next?.origins?.[0]?.thread).toBe("aaaa1111");
+});

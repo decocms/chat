@@ -18,7 +18,7 @@ import {
 } from "../../../shared/inline/flatten";
 import { lineById } from "../../../shared/replica/privacy";
 import { isCallNote } from "../../../shared/call";
-import type { Ack, Room } from "../../../shared/room";
+import type { Ack, Epic, Room } from "../../../shared/room";
 import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
 import type { RichAuthor } from "../rich-text/types";
 import { isGroupBook } from "../room-scope/groupBook";
@@ -335,6 +335,11 @@ export { messageThreadTitle as threadTitle } from "../../../shared/messageThread
 /** A thread id the client picks (8 hex, as the server's own): the app opens it, and a retry does not make two. */
 export const newThreadId = () =>
   crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+/** Whether a thread was born from this message: it starts from it, or from a line that links it (`asked`). */
+export const bornFrom = (
+  epic: Pick<Epic, "from_msg" | "asked">,
+  messageId: number,
+) => epic.from_msg === messageId || epic.asked?.msg === messageId;
 /** A message can start a thread: not in a DM, not a status line, and not the start of a thread already, either
  *  itself or through the line in main that replies to it (a thread from inside a thread). The room's `origins`
  *  carry every live thread's origin, so a thread view knows main's lines without loading main. */
@@ -343,7 +348,7 @@ export const newThreadId = () =>
 /** It runs for each message on each room change: it reads the few epics and looks up their origin lines by id, not
  * all the messages for each message. */
 export const threadFrom = (room: Room, m: ChatMessage) =>
-  room.epics.find((epic) => epic.from_msg === m.id)?.id ??
+  room.epics.find((epic) => bornFrom(epic, m.id))?.id ??
   room.epics.find(
     (epic) =>
       !!epic.from_msg &&

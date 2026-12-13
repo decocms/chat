@@ -6493,3 +6493,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. This query can wake an agent. The SQLite comparisons preserve the selected rows. Production query plans confirm the index change.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-13 · fix/child-threads-visible · Threads show where they were born, one level in
+
+- Agent: Claude Opus 5.5
+- Context: Gui (#11941) did not see, at his message, the cards of the threads that his agent opened from it, and the sidebar did not show that a thread is inside another. He asked for a minimal indent of one level. He did not say what "inside" is for a sibling, which has no `parent`, or how the list is sorted.
+- Decision:
+  - "Inside" is the thread where the request was written. It is `parent`, else the thread of the request that a sibling's line links (`Epic.asked`, new on the wire, read from the messages that exist), else the first thread of the same message. The agent placement rules do not change.
+  - The last case is only for a first thread with an owner. Without an owner it is a backlog thread, not the thread of the request, and all the threads of that message stay side by side.
+  - One message gets one thread (#5068), so an agent that wants several asks each question inside the first thread, opens a thread from it (it stands beside the first: 2 levels) and moves the question there. The message that started the first thread shows all of them. The link is stored data: the new thread's line replies to the question, and the line of `move_message` says in which thread the question was written. Neither rule changes. A question moved before 2026-12-07 left no line: those threads have no link and get no card there.
+  - Such a thread also keeps the card under its own line in the parent thread, as before.
+  - An origin card whose thread is not in the list says "ver mensagem", not "ver na sala principal".
+  - The origin card of a thread shows the cards of the threads born there from the same message. The origin card of the other threads does not repeat them.
+  - In the sidebar a thread goes right under its parent. The group stands where its newest row stood. A row whose parent is not in the list, or is done while the row is open (or the reverse), has no indent. Deeper levels share one indent.
+- Other options: Indent only the threads with `parent` (a sibling asked inside a thread would still look unrelated). Indent without a new order (an indent far from its parent means nothing). Make `parent` on the server include siblings (files, native apps and the 2-level rule read it).
+- Risk: low. A sibling that an agent opened for a different subject is under the thread that asked for it, not beside it. A thread that gets a message brings its group up.
+- Undo: Revert the commit. No data changes.
+- Status: open

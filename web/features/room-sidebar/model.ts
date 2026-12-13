@@ -7,7 +7,7 @@ import {
   type Suggestion,
 } from "../../../shared/room";
 import type { IconName } from "../../lib/studio/icons";
-import { prettyModel } from "../chat/model";
+import { bornFrom, prettyModel } from "../chat/model";
 import { epicStatus as storedStatus } from "../../../shared/epicStatus";
 import { callableOf } from "../agents/model";
 import { targetHref } from "../home/model";
@@ -92,6 +92,46 @@ export function messageCount(
     ? (room.counts[thread] ?? 0) +
         loaded.filter((message) => message.id > (room.countsAt ?? 0)).length
     : loaded.length;
+}
+/** The threads that a message shows: the ones born from it (bornFrom), and the ones asked inside the thread it started
+ *  that stand beside that thread (threads go 2 levels deep, so a request inside a sub-thread opens its sibling). */
+export function threadsAt(epics: readonly Epic[], messageId: number) {
+  const started = new Map(
+    epics
+      .filter((epic) => epic.parent && epic.from_msg === messageId)
+      .map((epic) => [epic.id, epic.parent]),
+  );
+  return epics.filter(
+    (epic) =>
+      bornFrom(epic, messageId) ||
+      (!!epic.asked &&
+        !!epic.parent &&
+        started.get(epic.asked.thread) === epic.parent),
+  );
+}
+/** The thread each thread was born in, by id: the one that has its origin message (`parent`), else the one that has the
+ *  request its line links (`asked`: a sibling), else the first thread of the same message in main (the request's own
+ *  thread). A first thread with no owner is a backlog one, not the request's: then they are all side by side. */
+export function threadParents(
+  epics: readonly Pick<
+    Epic,
+    "id" | "from_msg" | "parent" | "asked" | "owner" | "created"
+  >[],
+) {
+  const first = new Map<number, (typeof epics)[number]>(),
+    parents = new Map<string, string>();
+  for (const epic of epics) {
+    if (epic.from_msg == null) continue;
+    const had = first.get(epic.from_msg);
+    if (!had || (epic.created ?? 0) < (had.created ?? 0))
+      first.set(epic.from_msg, epic);
+  }
+  for (const epic of epics) {
+    const own = epic.from_msg == null ? undefined : first.get(epic.from_msg);
+    const parent = epic.parent ?? epic.asked?.thread ?? (own?.owner && own.id);
+    if (parent && parent !== epic.id) parents.set(epic.id, parent);
+  }
+  return parents;
 }
 /** Preserve loaded newest-message precedence, descendant traversal cap and summarized versions. */
 export function treeFiles(

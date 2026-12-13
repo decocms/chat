@@ -326,7 +326,16 @@
           {vb}
           {room}
           {actions}
-        />
+        /><!-- The threads that were born here from this same message: the message shows them here too, as in main. -->
+        <div class="px-3 [&:has([data-thread-card])]:pb-3">
+          <ThreadCards
+            {room}
+            messageId={origin.id}
+            inside={thread}
+            {actions}
+            {vb}
+          />
+        </div>
         <div
           class="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground"
         >
@@ -351,9 +360,11 @@
             size="sm"
             data-origin-id={origin.id}
             onclick={() => actions.navigate(origin!.id, origin!.thread)}
-            >{origin.thread === "main" || !originThread
+            >{origin.thread === "main"
               ? vb.t("ver na sala principal")
-              : vb.t("ver em “{thread}”", { thread: originThread })} ↩</Button
+              : originThread
+                ? vb.t("ver em “{thread}”", { thread: originThread })
+                : vb.t("ver mensagem")} ↩</Button
           >
         </div>
       </div>{/if}

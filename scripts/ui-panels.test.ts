@@ -3618,6 +3618,46 @@ describe("chat", () => {
     ).toBeNull();
     expect(target.querySelectorAll("#m8 [data-thread-card]")).toHaveLength(1);
   }, 30_000);
+  test("a message shows the threads born from it inside a thread too, and on its own thread's origin", () => {
+    const origin = message(7, "Origin"),
+      asked = { ...message(8, "Request"), thread: "own" };
+    const room = {
+      ...fixture(),
+      messages: [asked],
+      epics: [
+        {
+          id: "own",
+          title: "Own",
+          tasks: [],
+          from_msg: 7,
+          owner: "ana@example.test",
+          created: 1,
+        },
+        { id: "more", title: "More", tasks: [], from_msg: 7, created: 2 },
+        // A sibling starts from a line in main that links the request.
+        {
+          id: "beside",
+          title: "Beside",
+          tasks: [],
+          from_msg: 90,
+          created: 3,
+          asked: { msg: 8, thread: "own" },
+        },
+      ],
+    };
+    const cards = (target: ParentNode, scope: string) =>
+      [...target.querySelectorAll(`${scope} [data-thread-card]`)].map((card) =>
+        card.getAttribute("data-thread-card"),
+      );
+    const own = renderChat(room, { thread: "own", origin });
+    expect(cards(own.target, "[data-chat-origin]")).toEqual(["more"]);
+    expect(cards(own.target, "#m8")).toEqual(["beside"]);
+    const more = renderChat(
+      { ...room, messages: [] },
+      { thread: "more", origin },
+    );
+    expect(cards(more.target, "[data-chat-origin]")).toEqual([]);
+  }, 30_000);
   test("thread cards use canonical descendants and exact metadata-only file callbacks", async () => {
     const source = message(71, "Request"),
       room: Room = {

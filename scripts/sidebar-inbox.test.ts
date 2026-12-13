@@ -22,9 +22,11 @@ import {
   inboxCache,
   inboxReveal,
   inboxWindow,
+  nestRows,
   INBOX_HIDDEN_ROWS,
   INBOX_ROW_HEIGHT,
 } from "../web/features/room-sidebar/inbox";
+import { threadParents, threadsAt } from "../web/features/room-sidebar/model";
 
 const ME = "gimenes@deco.cx";
 const epic = (id: string, over: Partial<Epic> = {}): Epic =>
@@ -718,4 +720,106 @@ test("incremental rows: the same result as a full rebuild", () => {
   expect(inboxRows(more, (id) => id === "f4", undefined, cache)).toEqual(
     inboxRows(more, (id) => id === "f4"),
   );
+});
+
+test("the thread a thread was born in: its parent, its request's thread, or the first thread of its message", () => {
+  const parents = threadParents([
+    epic("top", { from_msg: 1, owner: ME, created: 1 }),
+    epic("child", { from_msg: 10, parent: "top" }),
+    epic("sibling", { from_msg: 2, asked: { msg: 11, thread: "top" } }),
+    epic("deep", {
+      from_msg: 12,
+      parent: "top",
+      asked: { msg: 13, thread: "child" },
+    }),
+    // Listed first but made later: the message's own thread is the older one.
+    epic("late", { from_msg: 3, created: 9 }),
+    epic("own", { from_msg: 3, owner: ME, created: 5 }),
+    // Backlog threads of one message, with no thread of its own: side by side.
+    epic("b1", { from_msg: 4, owner: null, created: 1 }),
+    epic("b2", { from_msg: 4, owner: null, created: 2 }),
+  ]);
+  expect(Object.fromEntries(parents)).toEqual({
+    child: "top",
+    sibling: "top",
+    deep: "top",
+    late: "own",
+  });
+});
+
+test("rows born in another thread go right under it, one level in", () => {
+  const row = (id: string, done = false) => ({ epic: { id }, done });
+  const nest = (
+    rows: ReturnType<typeof row>[],
+    parents: [string, string][],
+  ) => {
+    const out = nestRows(rows, new Map(parents));
+    return out.rows.map(
+      ({ epic }) => (out.inside.has(epic.id) ? "> " : "") + epic.id,
+    );
+  };
+  // The group stands where its newest row stood; the third level has the same indent.
+  expect(
+    nest(
+      [row("c2"), row("x"), row("p"), row("c1"), row("g")],
+      [
+        ["c1", "p"],
+        ["c2", "p"],
+        ["g", "c1"],
+      ],
+    ),
+  ).toEqual(["p", "> c2", "> c1", "> g", "x"]);
+  // A parent out of the list: a plain row. One more level up that is in the list still holds it.
+  expect(nest([row("c"), row("x")], [["c", "gone"]])).toEqual(["c", "x"]);
+  expect(
+    nest(
+      [row("g"), row("p")],
+      [
+        ["g", "gone"],
+        ["gone", "p"],
+      ],
+    ),
+  ).toEqual(["p", "> g"]);
+  // Open and done stay apart, and a loop in the data ends.
+  expect(nest([row("c"), row("p", true)], [["c", "p"]])).toEqual(["c", "p"]);
+  expect(
+    nest(
+      [row("a"), row("b")],
+      [
+        ["a", "b"],
+        ["b", "a"],
+      ],
+    ),
+  ).toHaveLength(2);
+});
+
+test("a message shows the threads asked inside the one it started, when they stand beside it (Gui #11941)", () => {
+  // The real shape: 46 started "a"; "b" and "c" start from lines 54 and 56 in the parent, and their requests were
+  // written in "a" (55 and 57 are the lines that the move of each request left there).
+  const epics = [
+    epic("list", { from_msg: 44 }),
+    epic("a", { from_msg: 46, parent: "list" }),
+    epic("b", {
+      from_msg: 54,
+      parent: "list",
+      asked: { msg: 55, thread: "a" },
+    }),
+    epic("c", {
+      from_msg: 56,
+      parent: "list",
+      asked: { msg: 57, thread: "a" },
+    }),
+  ];
+  const at = (id: number) => threadsAt(epics, id).map((e) => e.id);
+  expect(at(46)).toEqual(["a", "b", "c"]);
+  expect(at(54)).toEqual(["b"]);
+  // The request itself, now the first message of "b": never a card of its own thread.
+  expect(at(48)).toEqual([]);
+  // The message that started the parent does not take them.
+  expect(at(44)).toEqual(["list"]);
+  expect(Object.fromEntries(threadParents(epics))).toEqual({
+    a: "list",
+    b: "list",
+    c: "list",
+  });
 });

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Room } from "../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
-  import { messageCount, treeFiles } from "./model";
+  import { messageCount, threadParents, threadsAt, treeFiles } from "./model";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -14,17 +14,25 @@
   let {
     room,
     messageId,
+    inside,
     actions,
     vb,
-  }: { room: Room; messageId: number; actions: ChatActions; vb: ChatBridge } =
-    $props();
+  }: {
+    room: Room;
+    messageId: number;
+    /** On a thread's origin: only the threads born in this thread, never the thread itself. */
+    inside?: string;
+    actions: ChatActions;
+    vb: ChatBridge;
+  } = $props();
   const epics = $derived(room.epics),
     messages = $derived(room.messages),
     counts = $derived(room.counts),
     countsAt = $derived(room.countsAt);
+  const parents = $derived(inside ? threadParents(epics) : null);
   const cards = $derived.by(() =>
-    epics
-      .filter((epic) => epic.from_msg === messageId)
+    threadsAt(epics, messageId)
+      .filter((epic) => !parents || parents.get(epic.id) === inside)
       .map((epic) => {
         const replies = messages.filter(
           (message) => message.thread === epic.id,
