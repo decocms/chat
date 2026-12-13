@@ -328,7 +328,7 @@ export function errorSource(file: unknown, pageUrl = "") {
   const path = file.split(/[?#]/)[0]!;
   if (pageUrl && path === pageUrl.split(/[?#]/)[0]) return "inline";
   const base = (path.slice(path.lastIndexOf("/") + 1) || "inline").replace(
-    /-[A-Za-z0-9_]{8}(?=\.m?js$)/,
+    /-[A-Za-z0-9_-]{8}(?=\.m?js$)/,
     "",
   );
   return /^[\w.-]{1,80}$/.test(base) &&
