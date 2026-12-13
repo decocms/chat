@@ -1368,17 +1368,33 @@ export class Book extends DurableObject<Env> {
     const rows = this.messageRows(
       this.sql
         .exec(
-          // Done epics are left out (the open one aside): in the product room 126 of 133 epics were done and
-          // their 5 messages each were most of a 655 KB room open (Nov 2026). Opening one fetches it (fillOf / older).
-          // answers_ask: a reply to your Claude's ⏸/❓ (Aprovar/Negar…), which the Fila leaves out even when the question
-          // itself isn't loaded.
+          // Read the newest visible ids from `messages_thread` before fetching the full rows.
+          // Done epics are left out unless they are the selected thread.
+          // answers_ask marks a reply even when its question is outside the window.
           // raw-text: the hook's opener prefix: a link never starts an ask; the rows are the stored wire
-          `SELECT * FROM (SELECT m.*, ROW_NUMBER() OVER (PARTITION BY m.thread ORDER BY m.id DESC) AS rn,
-           (SELECT 1 FROM messages q WHERE q.id = m.reply_to AND q.kind = 'agent' AND q.choices IS NOT NULL AND (q.text LIKE '⏸%' OR q.text LIKE '❓%')) AS answers_ask FROM messages m
-           WHERE (m.thread = ? OR m.thread = 'main' OR m.thread = '${CALL_THREAD}' OR m.thread IN (SELECT id FROM epics WHERE COALESCE(done, 0) <= 0 AND killed IS NULL)) AND ${VISIBLE_SQL("m")})
-         WHERE rn <= (CASE WHEN thread = ? THEN 60 ELSE 5 END)
-         ORDER BY id`,
+          `WITH threads(thread) AS (
+             SELECT 'main' UNION SELECT '${CALL_THREAD}'
+             UNION SELECT id FROM epics WHERE COALESCE(done, 0) <= 0 AND killed IS NULL
+           ), ids(id) AS (
+             SELECT id FROM (
+               SELECT id FROM messages WHERE thread = ? AND ${VISIBLE_SQL()}
+               ORDER BY id DESC LIMIT 60
+             )
+             UNION ALL
+             SELECT m.id FROM threads
+             CROSS JOIN messages m ON m.id IN (
+               SELECT p.id FROM messages p
+               WHERE p.thread = threads.thread AND ${VISIBLE_SQL("p")}
+               ORDER BY p.id DESC LIMIT 5
+             )
+             WHERE threads.thread != ?
+           )
+           SELECT m.*, (SELECT 1 FROM messages q WHERE q.id = m.reply_to AND q.kind = 'agent'
+             AND q.choices IS NOT NULL AND (q.text LIKE '⏸%' OR q.text LIKE '❓%')) AS answers_ask
+           FROM ids CROSS JOIN messages m ON m.id = ids.id
+           ORDER BY m.id`,
           open,
+          me,
           me,
           open,
         )
