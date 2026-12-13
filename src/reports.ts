@@ -446,9 +446,14 @@ export async function aiSpend(env: Env, now = Date.now()): Promise<AiSpend> {
   )
     .bind(from, ...names, from)
     .all<{ d: number; name: string; cost: number }>();
-  const router = await env.DB.prepare(`SELECT arm, count(*) AS n, sum(coalesce(cost, 0)) AS cost FROM router_log GROUP BY arm`)
-    .all<{ arm: string; n: number; cost: number }>()
-    .catch((): { results: { arm: string; n: number; cost: number }[] } => ({ results: [] }));
+  const router = await env.DB.prepare(
+    `SELECT arm, CASE WHEN ts >= ?1 AND ts < ?2 THEN CAST((ts - ?1) / ${DAY} AS INTEGER) ELSE -1 END AS d,
+       count(*) AS n, sum(coalesce(cost, 0)) AS cost
+     FROM router_log GROUP BY arm, d ORDER BY arm, d`,
+  )
+    .bind(from, now)
+    .all<{ arm: string; d: number; n: number; cost: number }>()
+    .catch(() => ({ results: [] }));
   let key: { usage: number; limit: number | null; daily: number | null; weekly: number | null; monthly: number | null } | null = null;
   try {
     const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, signal: AbortSignal.timeout(5000) });
@@ -457,12 +462,22 @@ export async function aiSpend(env: Env, now = Date.now()): Promise<AiSpend> {
   const kind = (name: string) => COST_EVENTS[name] ?? "llm";
   const days = Array.from({ length: 30 }, (_, d) => ({ day: new Date(from + d * DAY).toISOString().slice(0, 10), jev: 0, llm: 0, router: 0 }));
   for (const r of daily.results) if (days[r.d]) days[r.d][kind(r.name)] += r.cost;
-  const routerTotal = router.results.reduce((s, r) => s + r.cost, 0);
+  const routerByArm = new Map<string, AiSpend["router"][number]>();
+  for (const r of router.results) {
+    const arm = routerByArm.get(r.arm) ?? { arm: r.arm, n: 0, cost: 0 };
+    arm.n += r.n;
+    arm.cost += r.cost;
+    routerByArm.set(r.arm, arm);
+    const day = days[r.d];
+    if (day) day.router += r.cost;
+  }
+  const routerArms = [...routerByArm.values()];
+  const routerTotal = routerArms.reduce((s, r) => s + r.cost, 0);
   const total = (k: "jev" | "llm") => byEvent.results.filter((r) => kind(r.name) === k).reduce((s, r) => s + r.cost, 0);
   return AiSpend.parse({
     recorded: { jev: total("jev"), llm: total("llm"), router: routerTotal, since: byEvent.results.length ? new Date(Math.min(...byEvent.results.map((r) => r.first))).toISOString() : null },
     by_event: byEvent.results.map((r) => ({ event: r.name, kind: kind(r.name), model: r.model || (kind(r.name) === "jev" ? "jev" : ""), calls: r.n, cost: r.cost })),
-    router: router.results,
+    router: routerArms,
     days,
     openrouter_key: key,
     note: "recorded = the calls that log their cost in deco.chat's events; openrouter_key = OpenRouter's own total for the key (everything billed on it, including calls that don't log a cost).",
