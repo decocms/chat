@@ -67,7 +67,29 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
     options.compose
       ? { ...options.context(), [APP_COMPOSE]: true }
       : options.context();
-  const bridge = new AppBridge(
+  class HostContextAppBridge extends AppBridge {
+    override sendHostContextChange(
+      params: Parameters<AppBridge["sendHostContextChange"]>[0],
+    ) {
+      const sent = super.sendHostContextChange(params);
+      // The SDK's setHostContext does not await the notification.
+      void sent?.catch((error: unknown) => {
+        if (
+          (!active || !options.frame.isConnected) &&
+          error instanceof Error &&
+          (error.message === "App is no longer active" ||
+            error.message === "App document authorization expired")
+        ) {
+          return;
+        }
+        if (typeof globalThis.reportError === "function")
+          globalThis.reportError(error);
+        else console.error(error);
+      });
+      return sent;
+    }
+  }
+  const bridge = new HostContextAppBridge(
     null,
     { name: "deco-chat", version: "1" },
     {
