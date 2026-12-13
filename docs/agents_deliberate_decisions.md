@@ -6483,3 +6483,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Consumers in the same turn share the result of one request.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-13 · perf/unread-room-seat-lookup · Probe each seat by agent ID
+
+- Agent: gpt-6.2-sol
+- Context: The unread room query can repeat the list of agents for the same connection for each seat.
+- Decision: Use an indexed agent ID probe in the single-room query. The probe checks the agent's connection and uses the existing live seat filter.
+- Other options: Build the list once per connection. That needs a separate guard when the connection row is absent.
+- Risk: medium. This query can wake an agent. Require human approval before merge. Tests cover active, muted, removed and orphaned seats.
+- Undo: Revert the commit.
+- Status: open

@@ -25,6 +25,7 @@ mock.module("cloudflare:workers", () => ({
   env: {},
 }));
 const { Book } = await import("../src/book");
+const { unreadRooms } = await import("../src/agent");
 
 const ME = "me@test.local",
   OTHER = "other@test.local",
@@ -165,6 +166,83 @@ function fixture() {
     (await book.addresses(ROOM, ME, rowsAfter(id - 1))).get(id);
   return { book, db, env, seat, post, ack, to };
 }
+
+test("unread rooms probe the agent ID for each live seat in one room", async () => {
+  const { db, env } = fixture();
+  const otherRoom = "room02";
+  db.exec(`
+    CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, last_msg_id INTEGER, updated_at INTEGER, roles TEXT);
+    CREATE TABLE agent_reads (agent TEXT, book_id TEXT, last_id INTEGER, PRIMARY KEY (agent, book_id));
+    ALTER TABLE members ADD COLUMN archived_at INTEGER;
+  `);
+  for (const id of [ROOM, otherRoom])
+    db.run(
+      `INSERT INTO books (id, title, last_msg_id, updated_at) VALUES (?, ?, 10, 100)`,
+      [id, id],
+    );
+  db.run(`INSERT INTO members (book_id, email) VALUES (?, ?)`, [otherRoom, ME]);
+  for (const connection of ["connected", "fallback"])
+    db.run(
+      `INSERT INTO agents (id, email, client) VALUES (?, ?, 'claude-code')`,
+      [connection, ME],
+    );
+  for (const [name, room, connection, on, removed] of [
+    ["first", ROOM, "connected", 1, null],
+    ["second", ROOM, "connected", 1, null],
+    ["off", ROOM, "connected", 0, null],
+    ["removed", ROOM, "connected", 0, 1],
+    ["orphan", ROOM, "missing", 1, null],
+    ["other", otherRoom, "connected", 1, null],
+  ] as const) {
+    db.run(
+      `INSERT INTO agents (id, email, client, conn_id, started_at) VALUES (?, ?, 'claude-code', ?, ?)`,
+      [name, ME, connection, name === "first" ? 10 : 0],
+    );
+    db.run(
+      `INSERT INTO room_agents (id, email, book_id, agent_id, name, kind, on_, removed_at) VALUES (?, ?, ?, ?, ?, 'claude', ?, ?)`,
+      [name, ME, room, name, name, on, removed],
+    );
+  }
+  db.run(`INSERT INTO agent_reads VALUES ('connected', ?, 7)`, [ROOM]);
+  const row = { id: ROOM, title: ROOM, n: 3, last_id: 7, roles: null };
+  let query = "";
+  const sql = {
+    prepare(text: string) {
+      query = text;
+      return env.DB.prepare(text);
+    },
+  } as D1Database;
+  expect((await unreadRooms(sql, ME, "connected", ROOM)).results).toEqual([
+    row,
+    row,
+  ]);
+  expect(query).toContain("e_d.id = ra_d.agent_id");
+  expect(
+    (await unreadRooms(env.DB, ME, "connected", ROOM, 0, true)).results,
+  ).toEqual([row]);
+  expect((await unreadRooms(env.DB, ME, "fallback", ROOM)).results).toEqual([
+    { ...row, n: 10, last_id: 0 },
+  ]);
+  expect((await unreadRooms(env.DB, ME, "missing", ROOM)).results).toEqual([]);
+  expect(
+    (await unreadRooms(env.DB, ME, "missing", ROOM, 0, true)).results,
+  ).toEqual([{ ...row, n: 10, last_id: 0 }]);
+  expect(
+    (await unreadRooms(sql, ME, "connected")).results
+      .map((room) => room.id)
+      .sort(),
+  ).toEqual([ROOM, ROOM, otherRoom]);
+  expect(query).toContain(
+    "ra_d.agent_id IN (SELECT e_d.id FROM agents e_d WHERE e_d.conn_id = ag.id)",
+  );
+  db.run(`UPDATE members SET archived_at = 1 WHERE book_id = ? AND email = ?`, [
+    ROOM,
+    ME,
+  ]);
+  expect((await unreadRooms(env.DB, ME, "connected", ROOM)).results).toEqual(
+    [],
+  );
+});
 
 test("seats: on and online from the agent's process; an agent listening only to another room is not online here", async () => {
   const f = fixture();

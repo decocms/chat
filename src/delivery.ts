@@ -20,8 +20,17 @@ const AG_KIND = `CASE WHEN ag.client LIKE '%codex%' THEN 'codex' ELSE 'claude' E
 
 /** The LEFT JOIN that seatOn reads: the seat (`ra_d`) in the room with id expression `book` (e.g. `b.id`, `?1`) of the
  *  agent that connection `ag` runs there now (src/agentEntity.ts: the agent's conn_id). */
-export const seatJoin = (book: string) =>
-  `LEFT JOIN room_agents ra_d ON ra_d.book_id = ${book} AND ${LIVE_SEAT("ra_d")} AND ra_d.agent_id IN (SELECT e_d.id FROM agents e_d WHERE e_d.conn_id = ag.id)`;
+export const seatJoin = (
+  book: string,
+  lookup: "connection" | "seat" = "connection",
+) => {
+  // For one room, probe the agent ID of each seat once.
+  const match =
+    lookup === "seat"
+      ? "EXISTS (SELECT 1 FROM agents e_d WHERE e_d.id = ra_d.agent_id AND e_d.conn_id = ag.id)"
+      : "ra_d.agent_id IN (SELECT e_d.id FROM agents e_d WHERE e_d.conn_id = ag.id)";
+  return `LEFT JOIN room_agents ra_d ON ra_d.book_id = ${book} AND ${LIVE_SEAT("ra_d")} AND ${match}`;
+};
 
 /** 1 = deliver, 0 = muted, for agent `ag` in room `book` (with seatJoin): see the top of this file. With no seat of
  *  its own, the newest seat that it follows decides (a seat with no agent first, on a machine: the sessions opened by
