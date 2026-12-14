@@ -26,26 +26,81 @@ export type SandboxCsp = {
   baseUriDomains: string[];
 };
 
+const K = Uint32Array.from(
+  Array.from({ length: 64 }, (_, i) => {
+    let n = 2,
+      found = -1;
+    for (; found < i; n++) {
+      let prime = true;
+      for (let d = 2; d * d <= n; d++) if (n % d === 0) prime = false;
+      if (prime) found++;
+    }
+    return ((Math.cbrt(n - 1) % 1) * 2 ** 32) >>> 0;
+  }),
+);
+/** SHA-256 in hex, synchronous (crypto.subtle is async and absent on plain http). */
+export function sha256Hex(text: string): string {
+  const bytes = new TextEncoder().encode(text),
+    length = ((bytes.length + 9 + 63) >> 6) << 6,
+    data = new Uint8Array(length);
+  data.set(bytes);
+  data[bytes.length] = 0x80;
+  const view = new DataView(data.buffer);
+  view.setUint32(length - 4, bytes.length * 8);
+  view.setUint32(length - 8, Math.floor(bytes.length / 2 ** 29));
+  const h = Uint32Array.from(
+    [2, 3, 5, 7, 11, 13, 17, 19].map(
+      (n) => ((Math.sqrt(n) % 1) * 2 ** 32) >>> 0,
+    ),
+  );
+  const w = new Uint32Array(64),
+    r = (x: number, n: number) => (x >>> n) | (x << (32 - n));
+  for (let o = 0; o < length; o += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(o + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const s0 = r(w[i - 15], 7) ^ r(w[i - 15], 18) ^ (w[i - 15] >>> 3),
+        s1 = r(w[i - 2], 17) ^ r(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    let [a, b, c, d, e, f, g, k] = h;
+    for (let i = 0; i < 64; i++) {
+      const t1 =
+          (k +
+            (r(e, 6) ^ r(e, 11) ^ r(e, 25)) +
+            ((e & f) ^ (~e & g)) +
+            K[i] +
+            w[i]) >>>
+          0,
+        t2 =
+          ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>>
+          0;
+      k = g;
+      g = f;
+      f = e;
+      e = (d + t1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (t1 + t2) >>> 0;
+    }
+    [a, b, c, d, e, f, g, k].forEach((v, i) => (h[i] = (h[i] + v) >>> 0));
+  }
+  return Array.from(h, (n) => n.toString(16).padStart(8, "0")).join("");
+}
+
 /** The app's own `_meta.ui.domain` when it is one label under the sandbox host; else a stable hash of connection and tool. */
-export async function sandboxOrigin(
+export function sandboxOrigin(
   connection: string,
   tool: string,
   domain?: string,
   host = APPS_SANDBOX_HOST,
-): Promise<string> {
+): string {
   const suffix = `.${host}`;
   if (domain?.endsWith(suffix)) {
     const label = domain.slice(0, -suffix.length);
     if (LABEL.test(label)) return `https://${label}${suffix}`;
   }
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(`${connection}\n${tool}`),
-  );
-  const hex = Array.from(new Uint8Array(digest).slice(0, 16), (n) =>
-    n.toString(16).padStart(2, "0"),
-  ).join("");
-  return `https://${hex}${suffix}`;
+  return `https://${sha256Hex(`${connection}\n${tool}`).slice(0, 32)}${suffix}`;
 }
 
 /** Accept a message only from the proxy window of this frame, from its origin. */

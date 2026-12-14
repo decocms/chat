@@ -22,6 +22,7 @@ import { appMessage, decodeAppEnvelope } from "../web/features/apps/transport";
 import {
   acceptsProxyMessage,
   sandboxOrigin,
+  sha256Hex,
 } from "../web/features/apps/sandboxProxy";
 import {
   createRoomAppTools,
@@ -740,16 +741,16 @@ test("agent opening consent is frame-owned, remote-only, retained for retry and 
   owner.dispose();
 });
 
-test("sandbox proxy origin: stable DNS-safe hash, or the app's own label under the sandbox host", async () => {
-  const a = await sandboxOrigin("c1", "editor");
+test("sandbox proxy origin: stable DNS-safe hash, or the app's own label under the sandbox host", () => {
+  const a = sandboxOrigin("c1", "editor");
   expect(a).toMatch(/^https:\/\/[a-f0-9]{32}\.apps\.decocms\.com$/);
-  expect(await sandboxOrigin("c1", "editor")).toBe(a);
-  expect(await sandboxOrigin("c2", "editor")).not.toBe(a);
-  expect(await sandboxOrigin("c1", "editor", "site.apps.decocms.com")).toBe(
+  expect(sandboxOrigin("c1", "editor")).toBe(a);
+  expect(sandboxOrigin("c2", "editor")).not.toBe(a);
+  expect(sandboxOrigin("c1", "editor", "site.apps.decocms.com")).toBe(
     "https://site.apps.decocms.com",
   );
-  expect(await sandboxOrigin("c1", "editor", "x.example.com")).toBe(a);
-  expect(await sandboxOrigin("c1", "editor", "a.b.apps.decocms.com")).toBe(a);
+  expect(sandboxOrigin("c1", "editor", "x.example.com")).toBe(a);
+  expect(sandboxOrigin("c1", "editor", "a.b.apps.decocms.com")).toBe(a);
 });
 
 test("sandbox proxy messages come only from the frame's window and the proxy origin", () => {
@@ -794,4 +795,16 @@ test("app messages keep old embeds and id-less requests working", () => {
     appMessage({ jsonrpc: "2.0", method: "tools/list" }, () => "legacy-1"),
   ).toMatchObject({ id: "legacy-1" });
   expect(appMessage({ nope: true }, () => "x")).toBeNull();
+});
+
+test("sha256Hex matches the standard vectors", () => {
+  expect(sha256Hex("abc")).toBe(
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  );
+  expect(sha256Hex("")).toBe(
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  );
+  expect(sha256Hex("a".repeat(1000))).toBe(
+    new Bun.CryptoHasher("sha256").update("a".repeat(1000)).digest("hex"),
+  );
 });

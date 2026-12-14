@@ -220,9 +220,8 @@
           );
       if (!current()) return;
       const origin = ui
-        ? await sandboxOrigin(selected.connection, selected.tool, ui.domain)
+        ? sandboxOrigin(selected.connection, selected.tool, ui.domain)
         : undefined;
-      if (!current()) return;
       const tool = protocol.appToolInfo(ui?.tool, {
         name: selected.tool,
         title: app?.title || selected.tool,
