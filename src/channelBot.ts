@@ -23,6 +23,7 @@ import * as z from "zod/mini";
 import type { Context } from "hono";
 import { ClientIdSchema } from "../shared/commands";
 import {
+  BotAckBody,
   BotPostBody,
   type Bot,
   type BotFail,
@@ -529,23 +530,13 @@ export function botOps(env: Env, email: string) {
  *  streak. It may @mention people like any line. It wakes no agent (Book.wakePlan: a final empty wake for every
  *  seat, whoever it names) and sends no event to a bot (src/channelOut.ts), so a mention of an agent or a bot is only
  *  text: a loop between a bot and an agent has no first step. */
-export async function botPostRoute(c: Context<Ctx>) {
-  const headers = {
-    "referrer-policy": "no-referrer",
-    "cache-control": "no-store",
-  };
-  const fail = (
-    error: string,
-    status: 400 | 404 | 409 | 410 | 413 | 422 | 429,
-    extra: Record<string, string> = {},
-  ) => c.json({ error }, status, { ...headers, ...extra });
-  const id = c.req.param("id") ?? "";
-  const room = c.req.param("room") ?? "";
+/** The bot behind the Bearer token and its live seat in `room`, or nulls. Unknown bot, wrong token, no live seat in this
+ *  room (never installed, uninstalled, a DM) and a rotated key: one answer, so nobody learns which. The seat is read from
+ *  D1, so an uninstall cuts at once, KV or not. */
+async function botSeat(c: Context<Ctx>, id: string, room: string) {
   const token =
     /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1] ?? "";
   const rec = await getBot(c.env, id);
-  // Unknown bot, wrong token, no live seat in this room (never installed, uninstalled, a DM) and a rotated key: one
-  // answer, so nobody learns which. The seat is read from D1, so an uninstall cuts at once, KV or not.
   const seat =
     rec &&
     token &&
@@ -558,6 +549,58 @@ export async function botPostRoute(c: Context<Ctx>) {
           .bind(room, channelBotEmail(id))
           .first<{ agent_id: string; name: string }>()
       : null;
+  return { rec, seat };
+}
+
+/** POST /bot/<id>/rooms/<room>/ack {message_id, status}: the agents' ack (agentAck) for a bot, by its token. */
+export async function botAckRoute(c: Context<Ctx>) {
+  const id = c.req.param("id") ?? "",
+    room = c.req.param("room") ?? "";
+  const { seat } = await botSeat(c, id, room);
+  const body = BotAckBody.safeParse(await c.req.json().catch(() => null));
+  if (!seat) return c.json({ error: "not found" }, 404);
+  if (!body.success)
+    return c.json(
+      { error: "body: {message_id, status: doing | done | idle}" },
+      400,
+    );
+  if (!(await c.env.AGENT_LIMIT.limit({ key: `bot:${id}` })).success)
+    return c.json({ error: "rate limited" }, 429);
+  const stub = bookStub(c.env, room);
+  if (!(await stub.publicLine(room, body.data.message_id)))
+    return c.json({ error: "message_id: not found" }, 404);
+  const r = (await stub.agentAck(
+    room,
+    seat.agent_id,
+    channelBotEmail(id),
+    seat.name,
+    body.data.message_id,
+    body.data.status,
+    "",
+    {
+      name: seat.name,
+      kind: CHANNEL_KIND,
+      id: seat.agent_id,
+    },
+  )) as { ok?: boolean; error?: string };
+  return r?.ok === false
+    ? c.json({ error: r.error }, 409)
+    : c.json({ ok: true });
+}
+
+export async function botPostRoute(c: Context<Ctx>) {
+  const headers = {
+    "referrer-policy": "no-referrer",
+    "cache-control": "no-store",
+  };
+  const fail = (
+    error: string,
+    status: 400 | 404 | 409 | 410 | 413 | 422 | 429,
+    extra: Record<string, string> = {},
+  ) => c.json({ error }, status, { ...headers, ...extra });
+  const id = c.req.param("id") ?? "";
+  const room = c.req.param("room") ?? "";
+  const { rec, seat } = await botSeat(c, id, room);
   if (!rec || !seat) return fail("not found", 404);
   if (!(await c.env.AGENT_LIMIT.limit({ key: `bot:${id}` })).success)
     return fail("rate limited", 429, { "retry-after": "60" });

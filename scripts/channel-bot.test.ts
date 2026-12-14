@@ -789,3 +789,35 @@ test("with 2 or more seats, rotations and the picture need the creator or the to
     signing_secret: expect.any(String),
   });
 });
+
+test("the bot marks a public line it works on as doing, then done, under its own seat; an unknown line or status is refused", async () => {
+  const { f, b, token } = await ready();
+  const ack = `/bot/${b.id}/rooms/${room}/ack`;
+  const pub = f.book.addMessage("main", person, "@slack me ajuda?", {}).id;
+  const doing = await f.post(ack, { message_id: pub, status: "doing" }, token);
+  expect(doing.status).toBe(200);
+  expect(f.acks()).toEqual([
+    {
+      msg_id: pub,
+      agent: b.agent_id,
+      email: channelBotEmail(b.id),
+      who: "slack",
+      status: "doing",
+      kind: CHANNEL_KIND,
+    },
+  ]);
+  expect(
+    (await f.post(ack, { message_id: pub, status: "done" }, token)).status,
+  ).toBe(200);
+  expect(f.acks()[0]).toMatchObject({ status: "done" });
+  expect(
+    (await f.post(ack, { message_id: 99999, status: "doing" }, token)).status,
+  ).toBe(404);
+  expect(
+    (await f.post(ack, { message_id: pub, status: "blocked" }, token)).status,
+  ).toBe(400);
+  expect(
+    (await f.post(ack, { message_id: pub, status: "doing" }, "x".repeat(43)))
+      .status,
+  ).toBe(404);
+});

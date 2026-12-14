@@ -17,7 +17,7 @@ mock.module("cloudflare:workers", () => ({
   env: {},
 }));
 const { Book } = await import("../src/book");
-const { botOps, botPostRoute } = await import("../src/channelBot");
+const { botAckRoute, botOps, botPostRoute } = await import("../src/channelBot");
 const { channelBotEmail } = await import("../shared/channelBot");
 const { CHANNEL_KIND } = await import("../shared/channelBot");
 const { ROOM_AGENTS_TABLE, ROOM_AGENTS_INDEXES, AGENT_NAMES_SCHEMA } =
@@ -158,6 +158,7 @@ export function fixture() {
   });
   const app = new Hono();
   app.post("/bot/:id/rooms/:room/post", botPostRoute as never);
+  app.post("/bot/:id/rooms/:room/ack", botAckRoute as never);
   const post = (
     path: string,
     body: unknown,
@@ -186,7 +187,14 @@ export function fixture() {
         `SELECT id, thread, author, kind, agent_name, agent_kind, agent_id, text, reply_to, quiet_line, private_to, for_who FROM messages ORDER BY id`,
       )
       .all() as Record<string, unknown>[];
+  const acks = () =>
+    store
+      .query(
+        `SELECT msg_id, agent, email, who, status, kind FROM acks ORDER BY msg_id`,
+      )
+      .all() as Record<string, unknown>[];
   return {
+    acks,
     d1,
     kv,
     files,
