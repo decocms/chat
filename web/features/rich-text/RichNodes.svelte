@@ -7,6 +7,8 @@
   import { agentMentionLabel, messageHint } from "./links";
   import AppLinkChip from "./AppLinkChip.svelte";
   import CardPopover from "../profile/CardPopover.svelte";
+  import { channelBotId } from "../../../shared/channelBot";
+  import { channelBotAvatarUrl } from "../../../shared/avatar";
   import CodeBlock from "./CodeBlock.svelte";
   import type { Room } from "../../../shared/room";
   let {
@@ -200,9 +202,11 @@
     {:else if node.kind === "agent-mention"}<!-- A person's @claude is their agent: "@claude" to them,
            "Gimenes's claude" to everyone else (the name messageAuthor signs its messages with). A click opens the
            agent's own card. -->
+      {@const bot = channelBotId(node.owner)}
       <CardPopover
         email={node.owner}
         agent={{ name: node.short ?? node.name }}
+        picture={bot && room ? channelBotAvatarUrl(room.id, bot) : undefined}
         ondm={actions.openPerson}
         ><span
           data-rich-agent-mention={node.name}

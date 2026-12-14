@@ -4,7 +4,9 @@
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import BotTag from "../hooks/BotTag.svelte";
-  import { CHANNEL_KIND } from "../../../shared/channelBot";
+  import HookAvatar from "../hooks/HookAvatar.svelte";
+  import { CHANNEL_KIND, channelBotId } from "../../../shared/channelBot";
+  import { channelBotAvatarUrl } from "../../../shared/avatar";
   import type { ChatBridge } from "../../app/chatTypes";
   import type { mentionPicks } from "./model";
   /**
@@ -16,6 +18,7 @@
     selected,
     idPrefix,
     vb,
+    room,
     onchoose,
   }: {
     items: NonNullable<ReturnType<typeof mentionPicks>>["items"];
@@ -23,6 +26,8 @@
     /** Each row's id is `${idPrefix}-${index}`, for the field's aria-activedescendant. */
     idPrefix: string;
     vb: Pick<ChatBridge, "t" | "avatarVersion">;
+    /** The room's id: a channel bot's row shows its own picture, as its messages do (Gimenes, thread 0865958b). */
+    room?: string;
     onchoose: (index: number) => void;
   } = $props();
 </script>
@@ -41,7 +46,13 @@
       onchoose(index);
     }}
     onclick={() => onchoose(index)}
-    >{#if item.agent}<AgentMark
+    >{#if item.kind === CHANNEL_KIND}<HookAvatar
+        data-avatar="bot"
+        size="xs"
+        src={room && channelBotId(item.email)
+          ? channelBotAvatarUrl(room, channelBotId(item.email)!)
+          : null}
+      />{:else if item.agent}<AgentMark
         size="xs"
         via={item.kind}
       />{:else if item.email}<PersonAvatar
