@@ -1798,6 +1798,12 @@ export const BotTestResult = z.object({
 });
 export type BotTestResult = z.infer<typeof BotTestResult>;
 /** The body of POST /bot/:id/rooms/:room/post. `thread` is `main` or an epic id; with none, a reply goes where the line it answers is. */
+/** POST /bot/<id>/rooms/<room>/ack: the bot works on a public line of the room ("doing") or stopped ("done", "idle"). */
+export const BotAckBody = z.object({
+  message_id: z.int().check(z.positive()),
+  status: z.enum(["doing", "done", "idle"]),
+});
+export type BotAckBody = z.infer<typeof BotAckBody>;
 export const BotPostBody = z.object({
   text: z.string(),
   thread: z.optional(z.string()),
