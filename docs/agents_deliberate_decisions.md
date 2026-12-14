@@ -6587,3 +6587,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: high by design, as in feat/approve-all. Every agent of a person who never touched the switch now runs each tool without a question. The "Aprovar sempre" room rules and the ❓ questions do not change.
 - Undo: revert the commit. Rows with 0 or 1 keep their values.
 - Status: open
+
+### 2026-12-14 · header-pencil-hover · The title's pencil keeps its space with opacity, and a tablet renames from ⋮
+
+- Agent: claude-opus-5-5
+- Context: Gimenes approved the header change (thread e9cbf675, #12194): the title navigates, a pencil after it renames, its space is always kept, and a device with no hover has no pencil. He did not say how a keyboard reaches the pencil in the room, where the title is not a link, or how a tablet with the desktop layout renames.
+- Decision:
+  - The pencil is hidden with opacity, not visibility. Its space stays, and Tab can reach it in the room too (an invisible element cannot take focus, and the room's title is plain text).
+  - The desktop ⋮ has "Renomear thread" only on a device with no hover. It opens the phone's rename dialog.
+- Other options: `visibility: hidden` and a focusable title (`tabindex="0"` on text that does nothing); no rename on a tablet.
+- Risk: low. A mouse shows the pencil on hover, as specified. The extra ⋮ item is hidden where a pointer can hover.
+- Undo: Revert the commit.
+- Status: open

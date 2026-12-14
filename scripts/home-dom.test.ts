@@ -942,7 +942,7 @@ test("the room's star, link and webhooks are always in the sidebar's top row aft
   );
   await flush();
 });
-test("a thread's title in the desktop top bar renames it in place: Enter or blur saves, Esc cancels, a refused rename rolls back", async () => {
+test("the pencil after a thread's title in the desktop top bar renames it in place: Enter or blur saves, Esc cancels, a refused rename rolls back; a click on the title does not rename", async () => {
   const h = await actualRoomShell();
   h.publish(h.canonical);
   await flush();
@@ -956,6 +956,32 @@ test("a thread's title in the desktop top bar renames it in place: Enter or blur
   await waitForView(h.target, "[data-room-bar] [data-thread-title-edit]");
   const shown = () =>
     bar().querySelector("[data-thread-title]")!.textContent!.trim();
+  // In the room the title is plain text, not a link: a click on it does nothing (Gimenes #12194).
+  const text = bar().querySelector<HTMLElement>(
+    "[data-thread-title-group] > span",
+  )!;
+  expect(text.textContent).toBe("Canonical epic");
+  expect(bar().querySelector("[data-thread-title-link]")).toBe(null);
+  text.click();
+  await flush();
+  expect(bar().querySelector("[data-thread-title-input]")).toBe(null);
+  // The pencil right after the title: a button with its label, hidden with opacity (its space is kept) until
+  // hover or keyboard focus, and not drawn at all on a device with no hover.
+  const pencil = bar().querySelector<HTMLButtonElement>(
+    "[data-thread-title-edit]",
+  )!;
+  expect(pencil.tagName).toBe("BUTTON");
+  expect(pencil.previousElementSibling).toBe(text);
+  expect(pencil.getAttribute("aria-label")).toBe(
+    h.services.t("Renomear thread"),
+  );
+  for (const name of [
+    "opacity-0",
+    "group-hover/title:opacity-100",
+    "group-focus-within/title:opacity-100",
+    "[@media(hover:none)]:hidden",
+  ])
+    expect(pencil.classList.contains(name)).toBe(true);
   const open = async () => {
     bar().querySelector<HTMLButtonElement>("[data-thread-title-edit]")!.click();
     await flush();
@@ -979,8 +1005,8 @@ test("a thread's title in the desktop top bar renames it in place: Enter or blur
   };
   // Prefilled and all selected.
   let field = await open();
-  // The field keeps the button's box: the pencil stays, only invisible, so the
-  // title, ↗ and the status pill do not move on x (Gimenes #12170).
+  // The field takes the title's place: the pencil's space stays, only invisible,
+  // so the title and the status pill do not move on x (Gimenes #12170).
   const box = field.closest("[data-thread-title-field]")!;
   expect(box !== null).toBe(true);
   expect(box.lastElementChild!.classList.contains("invisible")).toBe(true);
@@ -2349,7 +2375,7 @@ test("home sidebar (Inbox v3): the DM list at /, its Inbox row slides the same s
   expect(sidebar()?.getAttribute("data-home-sidebar")).toBe("dms");
 });
 
-test("home Inbox: a row opens the room itself beside the list, as a look that reads that thread; the list stays, with its header (room › thread ↗, status, ✕); ↗ leaves the list for the room", async () => {
+test("home Inbox: a row opens the room itself beside the list, as a look that reads that thread; the list stays, with its header (room › thread, status, ✕); the thread's title links to it in the room, without the list", async () => {
   const h = await inboxShell({
     inboxThreads: async () => ({
       threads: [
@@ -2378,19 +2404,29 @@ test("home Inbox: a row opens the room itself beside the list, as a look that re
     h.target.querySelector("[data-home-workspace]")?.getAttribute("data-item"),
   ).toBe("aaaaaa/e1");
   expect(h.target.querySelector("[data-room-sidebar-panel]")).toBe(null);
-  // The header: the room's name, then the thread's title and right after it the ↗ (an icon with its label), the
-  // status control, and ✕ at the end. The panes are in ⋮ (a narrow column): no Doc or Pessoas button, no call.
+  // The header: the room's name, then the thread's title (a link to the thread in its room), the status control,
+  // and ✕ at the end. No ↗ (Gimenes #12194). The panes are in ⋮ (a narrow column): no Doc or Pessoas button, no call.
   const bar = h.target.querySelector("[data-room-bar]")!;
   expect(bar.querySelector("[data-inbox-crumb-room]")?.textContent).toBe(
     "Room",
   );
-  const toRoom = bar.querySelector<HTMLButtonElement>(
-    "[data-inbox-open-room]",
+  expect(bar.querySelector("[data-inbox-open-room]")).toBe(null);
+  expect(
+    [...bar.querySelectorAll("use")].some((use) =>
+      use.getAttribute("href")?.endsWith("#link-external-01"),
+    ),
+  ).toBe(false);
+  const titleLink = bar.querySelector<HTMLAnchorElement>(
+    "[data-thread-title-link]",
   )!;
-  expect(toRoom.getAttribute("aria-label")).toBe(
-    h.services.t("Ver a conversa inteira na sala"),
-  );
-  expect(toRoom.previousElementSibling?.textContent).toContain("Pagamentos");
+  expect(titleLink.tagName).toBe("A");
+  expect(titleLink.textContent).toBe("Pagamentos");
+  expect(titleLink.getAttribute("href")).toBe("/b/aaaaaa?t=e1");
+  expect(titleLink.hasAttribute("data-nav")).toBe(true);
+  // A click on the title opens the thread, it does not rename: the pencil after it does.
+  expect(
+    titleLink.nextElementSibling?.hasAttribute("data-thread-title-edit"),
+  ).toBe(true);
   expect(!!bar.querySelector("[data-epic-status]")).toBe(true);
   expect(!!bar.querySelector("[data-inbox-close]")).toBe(true);
   expect(bar.querySelectorAll("[data-room-pane-button]").length).toBe(0);
@@ -2402,7 +2438,7 @@ test("home Inbox: a row opens the room itself beside the list, as a look that re
   await flush();
   expect(h.href()).toBe("https://deco-chat.test/b/aaaaaa?t=e2&inbox=1");
   expect(h.target.querySelector("[data-inbox-nav]")).toBe(list);
-  // ↗: the whole conversation in the room, without the list; the room opens again as the room (not a look).
+  // The title: the thread in the room, without the list; the room opens again as the room (not a look).
   h.publish(
     inboxRoom([
       { id: "e1", title: "Pagamentos" },
@@ -2410,8 +2446,35 @@ test("home Inbox: a row opens the room itself beside the list, as a look that re
     ]),
   );
   await flush();
-  await waitForView(h.target, "[data-inbox-open-room]");
-  h.target.querySelector<HTMLButtonElement>("[data-inbox-open-room]")!.click();
+  await waitForView(
+    h.target,
+    '[data-thread-title-link][href="/b/aaaaaa?t=e2"]',
+  );
+  const toThread = h.target.querySelector<HTMLAnchorElement>(
+    "[data-room-bar] [data-thread-title-link]",
+  )!;
+  // ⌘-click stays with the browser (a new tab), so the page does not move.
+  const meta = new MouseEvent("click", {
+    button: 0,
+    metaKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  toThread.dispatchEvent(meta);
+  expect(meta.defaultPrevented).toBe(false);
+  h.navigate(meta, toThread);
+  await flush();
+  expect(h.href()).toBe("https://deco-chat.test/b/aaaaaa?t=e2&inbox=1");
+  // A plain click: the link leaves the list on purpose (its href is the open thread's, which the shell's link
+  // handling would keep in the list), and the shell then skips the handled click.
+  const plain = new MouseEvent("click", {
+    button: 0,
+    bubbles: true,
+    cancelable: true,
+  });
+  toThread.dispatchEvent(plain);
+  expect(plain.defaultPrevented).toBe(true);
+  h.navigate(plain, toThread);
   await flush();
   expect(h.href()).toBe("https://deco-chat.test/b/aaaaaa?t=e2");
   expect(h.target.querySelector("[data-home-sidebar]")).toBe(null);

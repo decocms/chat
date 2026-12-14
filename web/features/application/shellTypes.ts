@@ -4,12 +4,12 @@ export type ApplicationTheme = "auto" | "light" | "dark";
 /** A room has no Inbox of its own: the Inbox is global (`/?inbox`). */
 export type ApplicationRoomPresentation = {
   services: BrowserApplicationServices;
-  /** A room drawn beside the Home's list (`?inbox=1` on a computer): its header gets ↗ and ✕, and marking its
-   *  thread done here moves the list on (HomeDesk). */
+  /** A room drawn beside the Home's list (`?inbox=1` on a computer): its header gets the room's name and ✕, its
+   *  title links to the thread in the room, and marking its thread done here moves the list on (HomeDesk). */
   list?: ApplicationRoomList;
 };
 export type ApplicationRoomList = {
-  /** ↗: the whole conversation in the room, without the list. */
+  /** A click on the thread's title: the thread in the room, without the list. */
   onroom(): void;
   /** ✕: back to the list with nothing open. */
   onclose(): void;
