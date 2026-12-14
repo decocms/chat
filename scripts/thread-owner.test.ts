@@ -259,12 +259,13 @@ test("an owner can't be passed at creation: agentEpic takes none, and the databa
   });
   expect(f.owner(id)).toBe(pedro);
   // Any write that gives a thread another person than its origin's author fails in the database itself.
+  const other = f.book.addMessage("main", pedro, "e o favicon");
   expect(() =>
     f.db
       .query(
         `INSERT INTO epics (id, title, ts, from_msg, owner) VALUES ('x1', 'X', 1, ?, ?)`,
       )
-      .run(ask.id, gimenes),
+      .run(other.id, gimenes),
   ).toThrow(/owned by the person who wrote/);
   expect(() =>
     f.db.query(`UPDATE epics SET owner = ? WHERE id = ?`).run(gimenes, id),
