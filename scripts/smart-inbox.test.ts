@@ -8,6 +8,9 @@ import type { Env } from "../src/index";
 import { ORG_DOMAINS_SCHEMA } from "../src/orgDomains";
 import type { Wait } from "../web/features/home/model";
 import { waitsByAction } from "../web/features/smart-inbox/groups";
+import { paceTone, usageLines } from "../web/features/smart-inbox/usage";
+import { usagePace, WEEK_MS } from "../shared/usagePace";
+import { conversaRooms } from "../web/features/application/threadInbox";
 mock.module("cloudflare:workers", () => ({
   DurableObject: class {},
   WorkerEntrypoint: class {},
@@ -303,4 +306,68 @@ test("Seus agents: each state, and Ligar agent picks this computer's agent that 
   expect(
     ligarOptions({ ...data, machines: [] }, () => false, "pt").picked,
   ).toBeNull();
+});
+
+test("Uso e ritmo: the week, the mark of the pace, what is left, when it runs out, and no reading is 'sem dado'", () => {
+  const now = Date.UTC(2026, 11, 15, 12);
+  // 46% of the week gone: 10% used is on pace, 78% left at the week's end.
+  const resets = Math.round((now + 0.54 * WEEK_MS) / 1000);
+  const ok = usagePace(
+    { at: now, seven_day: { pct: 10, resets_at: resets } },
+    now,
+  );
+  expect(ok).toMatchObject({ week: 10, expected: 46, left: 78, outAt: null });
+  // 70% used at 46%: it runs out before the reset.
+  const tight = usagePace(
+    { at: now, seven_day: { pct: 70, resets_at: resets } },
+    now,
+  )!;
+  expect(tight.left).toBe(0);
+  expect(tight.outAt! < resets * 1000).toBe(true);
+  expect(paceTone(tight)).toBe("tight");
+  // A week that already reset, and an agent with no reading: no pace.
+  expect(
+    usagePace({ at: now, seven_day: { pct: 50, resets_at: 1 } }, now),
+  ).toBeNull();
+  // One line per client on a computer (the usage is the account's), the first agent's name.
+  const lines = usageLines(
+    [
+      {
+        name: "claude",
+        kind: "claude",
+        machine: "m1",
+        usage: { at: now, seven_day: { pct: 10, resets_at: resets } },
+      },
+      { name: "claude-2", kind: "claude", machine: "m1", usage: undefined },
+      { name: "codex", kind: "codex", machine: "m1", usage: undefined },
+    ],
+    now,
+  );
+  expect(
+    lines.map((l) => [l.name, l.client, l.pace?.week ?? "sem dado"]),
+  ).toEqual([
+    ["claude", "Claude Code", 10],
+    ["codex", "Codex", "sem dado"],
+  ]);
+  expect(paceTone(lines[1]!.pace)).toBe("none");
+});
+
+test("Conversas: rooms among the threads, no DM or group, a room once when its main thread is already a row", () => {
+  const room = (id: string, ts: number, conversation = false) => ({
+    id,
+    title: id,
+    icon: null,
+    ts,
+    line: "Téo: oi",
+    unread: null,
+    conversation,
+    busy: false,
+  });
+  const rows = conversaRooms(null, new Set(["loja/main"]), [
+    room("cafe", 1),
+    room("site", 3),
+    room("loja", 5),
+    room("grupo", 9, true),
+  ]);
+  expect(rows.map((r) => r.id)).toEqual(["site", "cafe"]);
 });

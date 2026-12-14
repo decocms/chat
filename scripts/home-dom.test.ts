@@ -608,7 +608,7 @@ test("Home waits use one avatar language: people circles, agents and @vibe squar
   await flush();
   expect(shapes(home)).toEqual(expected);
 });
-test("the smart Inbox's button shows only with the flag, goes to its room, and says when it did not open", async () => {
+test("with the smart Inbox flag the sidebar is Conversas | DMs and the cube opens the smart Inbox; without it nothing changes", async () => {
   let fails = true;
   const id = "si" + "0".repeat(20);
   const h = shellFixture({
@@ -633,20 +633,27 @@ test("the smart Inbox's button shows only with the flag, goes to its room, and s
   await flush();
   h.services.actions.navigate({ roomId: "dm000000000000000000aa" });
   await waitForView(target, "[data-dm-nav]");
-  expect(target.querySelector("[data-smart-inbox]")).toBeNull();
+  // No flag: main's sidebar (the DM list with its Inbox row), no tabs.
+  expect(target.querySelector("[data-home-tabs]")).toBeNull();
+  expect(target.querySelector("[data-home-inbox-desk]")).not.toBeNull();
   h.canonical(me({ flags: { smart_inbox: true } }));
   await h.services.personal.refresh();
-  await waitForView(target, "[data-smart-inbox]");
-  const button = () =>
-    target.querySelector<HTMLButtonElement>("[data-smart-inbox]")!;
-  button().click();
-  await flush();
+  await waitForView(target, "[data-home-tabs]");
+  // The flag: Conversas | DMs, and no Inbox row (the cube is the Inbox).
   expect(
-    target.querySelector("[data-home-smart-inbox] [role=alert]"),
-  ).not.toBeNull();
-  expect(new URL(h.href()).pathname).toBe("/b/dm000000000000000000aa");
+    [...target.querySelectorAll("[data-home-tab]")].map((tab) =>
+      tab.getAttribute("data-home-tab"),
+    ),
+  ).toEqual(["chats", "dms"]);
+  expect(target.querySelector("[data-home-inbox-desk]")).toBeNull();
+  const cube = () =>
+    target.querySelector<HTMLButtonElement>("[data-tour=inbox] button")!;
+  // The first open makes the room: when it fails, the Home opens.
+  cube().click();
+  await flush();
+  expect(new URL(h.href()).pathname).toBe("/");
   fails = false;
-  button().click();
+  cube().click();
   await flush();
   expect(new URL(h.href()).pathname).toBe(`/b/${id}`);
 });
@@ -717,10 +724,12 @@ test("what waits for you: not read yet, empty, failed and listed are four differ
   const listed = await draw();
   expect(listed.seen).toEqual({ ...none, rows: 1 });
   const row = listed.target.querySelector("[data-wait]")!;
-  // One line (who, where, how long ago) and one button that opens it; the ask itself is the row's tooltip.
-  for (const part of ["Bia", "now", "Produto", "Preço", "Reply"])
+  // One line (the room's icon, the thread, what you do) that opens it; the ask and its age are the line's tooltip.
+  for (const part of ["Preço", "Reply"])
     expect(row.textContent).toContain(part);
-  expect(row.getAttribute("title")).toContain("confirma o preço?");
+  expect(row.querySelector("a")!.getAttribute("title")).toContain(
+    "confirma o preço?",
+  );
   expect(row.querySelectorAll("a, button")).toHaveLength(1);
   expect(row.querySelector("a")!.getAttribute("href")).toContain("/b/aaaaaa");
 });
@@ -2517,10 +2526,9 @@ test("home Inbox: one list of your threads, open first, with the room's name and
   // The red number is the room's: the thread's u wait.
   expect(!!rows()[0]!.querySelector("[data-state-badge]")).toBe(true);
   expect(!!rows()[1]!.querySelector("[data-state-badge]")).toBe(false);
-  // The Threads tab carries the threads unread for you (the rail's number).
   expect(
-    h.target.querySelector("[data-home-tab-count]")?.textContent?.trim(),
-  ).toBe("1");
+    h.target.querySelector("[data-inbox-nav-count]")?.textContent?.trim(),
+  ).toBe(h.services.t("1 não lida"));
   // No action on a row (no ✓, no dismiss), and nothing opens by itself: Pamela's notice is beside the list.
   expect(h.target.querySelectorAll("[data-inbox-resolve]").length).toBe(0);
   expect(
@@ -2533,9 +2541,7 @@ test("home Inbox: one list of your threads, open first, with the room's name and
   ).toBe("Pagamentos");
 });
 
-test("home sidebar (uma navegação): Threads | Salas | DMs at its top; Threads is the Inbox's list at /?inbox, Salas your rooms and groups, DMs the DM list; Esc and j/k; one row component for all", async () => {
-  localStorage.removeItem("vb:home-sidebar");
-  cleanups.push(() => localStorage.removeItem("vb:home-sidebar"));
+test("home sidebar (Inbox v3): the DM list at /, its Inbox row slides the same sidebar to the Inbox's list at /?inbox; ←, Esc and j/k; one row component for both", async () => {
   const h = await inboxShell({
     inboxThreads: async () => ({
       threads: [
@@ -2546,9 +2552,7 @@ test("home sidebar (uma navegação): Threads | Salas | DMs at its top; Threads 
   });
   const sidebar = () => h.target.querySelector("[data-home-sidebar]");
   const pane = (name: string) =>
-    h.target.querySelector<HTMLElement>(`[data-home-pane="${name}"]`);
-  const tab = (name: string) =>
-    h.target.querySelector<HTMLButtonElement>(`[data-home-tab="${name}"]`)!;
+    h.target.querySelector<HTMLElement>(`[data-home-pane="${name}"]`)!;
   const key = (value: string) => {
     window.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -2559,21 +2563,14 @@ test("home sidebar (uma navegação): Threads | Salas | DMs at its top; Threads 
     );
     return flush();
   };
-  // `/?inbox`: the Threads tab, the Inbox's list; the other lists are not drawn.
+  // `/?inbox`: the Inbox's list; the DM list is out of view and inert.
   const same = sidebar();
-  expect(same?.getAttribute("data-home-sidebar")).toBe("threads");
-  expect(tab("threads").getAttribute("data-state")).toBe("on");
-  expect(pane("dms")).toBe(null);
-  expect(pane("rooms")).toBe(null);
-  expect(pane("threads")).not.toBe(null);
-  // No needs-me, approvals or invites blocks, and no ← (the selector replaced the slide): only the threads.
-  expect(pane("threads")!.querySelector("[data-home-invites]")).toBe(null);
-  expect(pane("threads")!.querySelector("[data-inbox-verb]")).toBe(null);
-  expect(h.target.querySelector("[data-inbox-back]")).toBe(null);
-  expect(h.target.querySelector("[data-home-inbox-desk]")).toBe(null);
-  const threadClass = pane("threads")!.querySelector<HTMLElement>(
-    "[data-thread-inbox-row]",
-  )?.className;
+  expect(same?.getAttribute("data-home-sidebar")).toBe("inbox");
+  expect(pane("dms").hasAttribute("inert")).toBe(true);
+  expect(pane("inbox").hasAttribute("inert")).toBe(false);
+  // No needs-me, approvals or invites blocks: only the threads.
+  expect(pane("inbox").querySelector("[data-home-invites]")).toBe(null);
+  expect(pane("inbox").querySelector("[data-inbox-verb]")).toBe(null);
   // j/k walk the list in view.
   await key("j");
   expect(document.activeElement?.getAttribute("data-thread-inbox-row")).toBe(
@@ -2587,42 +2584,33 @@ test("home sidebar (uma navegação): Threads | Salas | DMs at its top; Threads 
   expect(document.activeElement?.getAttribute("data-thread-inbox-row")).toBe(
     "aaaaaa/e1",
   );
-  // DMs: the home with the DM list, the same sidebar, and Pamela's notice beside it.
-  tab("dms").click();
+  // ←: back to the DMs, the same sidebar (it slides; nothing is drawn again), and Pamela's notice beside it.
+  h.target.querySelector<HTMLButtonElement>("[data-inbox-back]")!.click();
   await flush();
   expect(h.href()).toBe("https://deco-chat.test/");
   expect(sidebar()).toBe(same);
   expect(sidebar()?.getAttribute("data-home-sidebar")).toBe("dms");
-  expect(pane("threads")).toBe(null);
-  const dmIds = [
-    ...pane("dms")!.querySelectorAll<HTMLElement>("[data-dm]"),
-  ].map((row) => row.dataset.dm);
+  expect(pane("inbox").hasAttribute("inert")).toBe(true);
   expect(!!h.target.querySelector("[data-home-notice]")).toBe(true);
-  // Salas: your rooms and groups, no DM, with the same row as the DMs and the threads (InboxRow: the same classes,
-  // so the same height, padding and type).
-  tab("rooms").click();
-  await flush();
-  expect(h.href()).toBe("https://deco-chat.test/");
-  expect(sidebar()?.getAttribute("data-home-sidebar")).toBe("rooms");
-  const rooms = [
-    ...pane("rooms")!.querySelectorAll<HTMLElement>("[data-sala]"),
-  ].map((row) => row.dataset.sala);
-  expect(rooms.length).toBeGreaterThan(0);
-  for (const id of rooms) expect(dmIds.filter((dm) => dm === id)).toEqual([]);
-  const salaRow = pane("rooms")!.querySelector<HTMLElement>("[data-sala] > a");
-  expect(salaRow?.className).toBeTruthy();
-  expect(salaRow?.className).toBe(threadClass);
-  // The pick stays across a reload (this browser).
-  expect(localStorage.getItem("vb:home-sidebar")).toBe("rooms");
-  // Threads: back to the Inbox's list.
-  tab("threads").click();
+  // The DM rows and the Inbox's rows are the same component (InboxRow): the same classes, so the same height,
+  // padding and type.
+  const dmRow = pane("dms").querySelector<HTMLElement>("[data-dm] > a");
+  const threadRow = pane("inbox").querySelector<HTMLElement>(
+    "[data-thread-inbox-row]",
+  );
+  expect(dmRow?.className).toBeTruthy();
+  expect(dmRow?.className).toBe(threadRow?.className);
+  // The Inbox row: back to the Inbox's list.
+  h.target
+    .querySelector<HTMLAnchorElement>("[data-home-inbox-desk] a")!
+    .click();
   await flush();
   expect(h.href()).toBe("https://deco-chat.test/?inbox");
-  expect(sidebar()?.getAttribute("data-home-sidebar")).toBe("threads");
-  // Esc with nothing open: back to the last of Salas and DMs.
+  expect(sidebar()?.getAttribute("data-home-sidebar")).toBe("inbox");
+  // Esc with nothing open: back to the DMs.
   await key("Escape");
   expect(h.href()).toBe("https://deco-chat.test/");
-  expect(sidebar()?.getAttribute("data-home-sidebar")).toBe("rooms");
+  expect(sidebar()?.getAttribute("data-home-sidebar")).toBe("dms");
 });
 
 test("home Inbox: a row opens the room itself beside the list, as a look that reads that thread; the list stays, with its header (room › thread, status, ✕); the thread's title links to it in the room, without the list", async () => {
@@ -2883,7 +2871,7 @@ test("home Inbox: a link to another thread in the open thread leaves the list fo
     h.target
       .querySelector("[data-home-sidebar]")
       ?.getAttribute("data-home-sidebar"),
-  ).toBe("threads");
+  ).toBe("inbox");
   await h.open("aaaaaa/main", room);
   // `[texto](#e<id>)` is the thread's purple chip: a click leaves the Home for that thread in its room.
   await waitForView(h.target, '[data-home-workspace] a[data-rich-link="app"]');
@@ -3650,12 +3638,10 @@ test("a phone's list of conversations puts a new version first, as the desktop s
       .querySelector("[data-home-bar] [data-account-row]")!
       .getAttribute("aria-label"),
   ).toContain("1 notice for you");
-  // The phone's user center: the Inbox tab's (the first one), over Pamela's notice; that tab has no search field.
-  expect(list()?.getAttribute("data-home-tab")).toBe("inbox");
-  expect(list()!.querySelector("[data-home-search]")).toBeNull();
-  const notice = list()!.querySelector("[data-home-notice]")!;
+  // The phone's user center: under the search field.
+  const search = list()!.querySelector("[data-home-search]")!;
   expect(
-    center()!.compareDocumentPosition(notice) &
+    search.compareDocumentPosition(center()!) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   personal.updateAvailable(false);
@@ -4131,9 +4117,6 @@ test("a closed folder shows the green speaker when a call is on in any of its ro
 });
 
 test("a phone's chat row in a call: the green speaker on its avatar and who is in it as its line; a row without one has neither", async () => {
-  // The Salas tab of the phone's foot bar: the list.
-  localStorage.setItem("vb:home-tab", "rooms");
-  cleanups.push(() => localStorage.removeItem("vb:home-tab"));
   environment.happyDOM.setViewport({ width: 400, height: 800 });
   cleanups.push(() =>
     environment.happyDOM.setViewport({ width: 1024, height: 768 }),
@@ -4190,96 +4173,4 @@ test("a phone's chat row in a call: the green speaker on its avatar and who is i
   expect(row("aaaaaa").textContent).toContain("Na call: Ana");
   expect(row("bbbbbb").querySelector('[data-room-badge="call"]')).toBeNull();
   expect(row("bbbbbb").textContent).not.toContain("Na call");
-});
-
-test("the phone's home (uma navegação): one bar at the foot, Inbox · Threads · Salas, and no chips on top; the tab stays across a reload", async () => {
-  localStorage.removeItem("vb:home-tab");
-  cleanups.push(() => localStorage.removeItem("vb:home-tab"));
-  environment.happyDOM.setViewport({ width: 400, height: 800 });
-  cleanups.push(() =>
-    environment.happyDOM.setViewport({ width: 1024, height: 768 }),
-  );
-  const { personal, rooms, pwa, profile, creator } = await setup({
-    me: async () => me({ books: [room("aaaaaa"), room("bbbbbb")] }),
-  });
-  const draw = () => {
-    const target = document.createElement("div");
-    document.body.append(target);
-    const component = flushSync(() =>
-      mount(Home, {
-        target,
-        props: {
-          pwa,
-          personal,
-          rooms,
-          profile,
-          creator,
-          lang: "pt",
-          ago: () => "agora",
-          onnavigate: () => {},
-          onhome: () => {},
-          onarchived: () => {},
-          onnew: () => {},
-          onsettings: () => {},
-          onroommenu: () => {},
-          onsearch: () => {},
-        },
-      }),
-    );
-    const remove = () =>
-      flushSync(() => {
-        void unmount(component);
-        target.remove();
-      });
-    cleanups.push(remove);
-    return { target, remove };
-  };
-  const first = draw();
-  await flush();
-  const page = () =>
-    first.target.querySelector<HTMLElement>('[data-home-layout="chats"]')!;
-  const tabs = () =>
-    [
-      ...first.target.querySelectorAll<HTMLElement>(
-        "[data-phone-tabs] [data-phone-tab]",
-      ),
-    ].map((tab) => tab.dataset.phoneTab);
-  expect(tabs()).toEqual(["inbox", "threads", "rooms"]);
-  expect(first.target.querySelector("[data-home-chips]")).toBeNull();
-  // Inbox first: Pamela's notice, no search and no list.
-  expect(page().getAttribute("data-home-tab")).toBe("inbox");
-  expect(page().querySelector("[data-home-notice]")).not.toBeNull();
-  expect(page().querySelector("[data-home-chats]")).toBeNull();
-  expect(
-    first.target
-      .querySelector('[data-phone-tab="inbox"]')
-      ?.getAttribute("aria-current"),
-  ).toBe("page");
-  // Salas: the search and every room, group and DM.
-  first.target
-    .querySelector<HTMLButtonElement>('[data-phone-tab="rooms"]')!
-    .click();
-  await flush();
-  expect(page().getAttribute("data-home-tab")).toBe("rooms");
-  expect(page().querySelector("[data-home-search]")).not.toBeNull();
-  expect(page().querySelector("[data-home-chats]")).not.toBeNull();
-  expect(page().querySelector("[data-home-notice]")).toBeNull();
-  // Threads: the old "Pra você" list.
-  first.target
-    .querySelector<HTMLButtonElement>('[data-phone-tab="threads"]')!
-    .click();
-  await flush();
-  expect(page().getAttribute("data-home-tab")).toBe("threads");
-  expect(page().querySelector('[data-home-inbox-list="threads"]')).not.toBe(
-    null,
-  );
-  // A reload keeps the tab.
-  first.remove();
-  const again = draw();
-  await flush();
-  expect(
-    again.target
-      .querySelector('[data-home-layout="chats"]')
-      ?.getAttribute("data-home-tab"),
-  ).toBe("threads");
 });

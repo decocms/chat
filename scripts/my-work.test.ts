@@ -26,6 +26,19 @@ function world() {
        about TEXT, via TEXT, PRIMARY KEY (book_id, ref, email))`,
     `CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER,
        PRIMARY KEY (email, book_id, msg_id))`,
+    `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, usage TEXT)`,
+    // Ana's Mac: Claude Code at 10% with 46% of the week gone (sobra 78%), its account's email never in the answer.
+    `INSERT INTO machines VALUES ('m1', '${ANA}', 'MacBook', '${JSON.stringify({
+      claude: {
+        at: Date.now(),
+        seven_day: {
+          pct: 10,
+          resets_at: Math.round((Date.now() + 0.54 * 7 * 864e5) / 1000),
+        },
+        five_hour: { pct: 22, resets_at: Math.round(Date.now() / 1000) + 3600 },
+        account: { email: "conta@example.test", plan: "Max" },
+      },
+    })}'), ('m2', '${BIA}', 'Bia Mac', '${JSON.stringify({ codex: { at: 1, seven_day: { pct: 90, resets_at: 0 } } })}')`,
     `INSERT INTO users VALUES ('${BIA}', 'Bia Souza')`,
     // Ana is in "Produto" only. "Segredo" is Bia's room; Ana left "Antiga" (her rows there stayed behind).
     `INSERT INTO books VALUES ('prod', 'Produto', '${ANA}', 1), ('seg', 'Segredo', '${BIA}', 1), ('old', 'Antiga', '${BIA}', 1)`,
@@ -151,4 +164,22 @@ test("my_work: nothing for a person without the smart Inbox; no argument names a
   expect(w.asked).toEqual([]);
   const tool = TOOLS.find((t) => t.name === "my_work");
   expect(Object.keys(tool?.inputSchema.properties ?? {})).toEqual(["model"]);
+});
+
+test("my_work: the pace of the human's plans this week, only theirs, with no account", async () => {
+  const w = world();
+  const out = await myWork(w.env, ANA, ORIGIN);
+  expect(out?.pace).toMatchObject([
+    {
+      computer: "MacBook",
+      client: "claude",
+      week_used_pct: 10,
+      expected_by_now_pct: 46,
+      left_at_week_end_pct: 78,
+      five_hour_used_pct: 22,
+    },
+  ]);
+  const text = JSON.stringify(out);
+  expect(text).not.toContain("conta@example.test");
+  expect(text).not.toContain("Bia Mac");
 });

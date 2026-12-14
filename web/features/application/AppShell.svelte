@@ -16,13 +16,17 @@
   import { createApplicationInbox } from "./inbox";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
-  import HomeSidebar, { type HomeSidebarTab } from "./HomeSidebar.svelte";
+  import HomeSidebar from "./HomeSidebar.svelte";
   import InboxNav from "./InboxNav.svelte";
-  import ChatList from "../home/ChatList.svelte";
+  import SmartSidebar, {
+    type SmartSidebarTab,
+  } from "../smart-inbox/SmartSidebar.svelte";
   import NewMessage from "../app-navigation/NewMessage.svelte";
   import { inboxNeedsYou } from "../waits/model";
-  import { shortAgo } from "../room-sidebar/inbox";
-  import { isConversationRoom } from "../home/model";
+  import { isConversationRoom, unreadDms } from "../home/model";
+  import { isSmartInboxId } from "../../../shared/dm";
+  import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
+  import { waitsByAction } from "../smart-inbox/groups";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
   import SettingsNav from "../app-navigation/SettingsNav.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
@@ -139,8 +143,20 @@
   // (HomeDesk), as a DM is drawn beside the DM list. A phone shows the room alone, as before.
   const listRoute = $derived(listRoom($application.route) && !phone.current);
   // The Inbox's binding stays open across its own pages: the Home and the rooms it opened (inbox.ts `page`).
+  // The smart Inbox (flag smart_inbox, approved mock v5): on a computer its room is drawn in the home's frame, beside
+  // the sidebar's Conversas | DMs, as a DM is; the rail's cube opens it.
+  const smart = $derived(!!$personal.me?.flags?.smart_inbox);
+  const smartFramed = (route: ApplicationRoute) =>
+    !!get(personal).me?.flags?.smart_inbox &&
+    !phone.current &&
+    route.kind === "room" &&
+    (isSmartInboxId(route.target.roomId) ||
+      isConversationRoom(get(personal).me, route.target.roomId));
   const inboxPage = (route: ApplicationRoute) =>
-    route.kind === "home" || (listRoom(route) && !phone.current);
+    route.kind === "home" ||
+    (listRoom(route) && !phone.current) ||
+    // Conversas lists the Inbox's threads beside the smart Inbox and the DMs.
+    smartFramed(route);
   // The rooms that are drawn as rooms (the room's own frame and sidebar), not inside the Home.
   const roomPage = $derived($application.route.kind === "room" && !listRoute);
   const homeInbox = $derived(
@@ -154,7 +170,9 @@
   const phoneHome = $derived(
     $application.route.kind === "home" && phone.current && !homeInbox,
   );
-  const pageInbox = $derived(homeInbox || phoneHome);
+  const pageInbox = $derived(
+    homeInbox || phoneHome || smartFramed($application.route),
+  );
   const accountView = untrack(() => services.account.state);
   // The page owns the Inbox while it's open: a route change closes it (inbox.ts), this opens it again.
   $effect(() => {
@@ -195,44 +213,89 @@
   const dmRoute = $derived(
     roomPage &&
       $application.route.kind === "room" &&
-      isConversationRoom($personal.me, $application.route.target.roomId),
+      (isConversationRoom($personal.me, $application.route.target.roomId) ||
+        (smart && isSmartInboxId($application.route.target.roomId))),
   );
   const framed = $derived(paged || dmRoute);
-  // A computer's home sidebar has three lists under one selector (HomeSidebar: Threads | Salas | DMs, Pamela's
-  // "uma navegação", 2026-12-14). Threads is the Inbox's list: `/?inbox`, and while a thread it opened is beside it
-  // (`?inbox=1`), so a reload keeps it. Everywhere else the sidebar shows the last of Salas and DMs that you picked,
-  // kept in this browser (DMs at first, as Inbox v3 had it).
-  const SIDEBAR_KEY = "vb:home-sidebar";
-  let sidebarRest = $state<"rooms" | "dms">(
+  // The smart Inbox's sidebar: Conversas, or the DMs, the last one you picked (this browser). A thread that Conversas
+  // opened (`?inbox=1`) and `/?inbox` keep Conversas.
+  const SMART_SIDEBAR_KEY = "vb:smart-sidebar";
+  let smartPick = $state<SmartSidebarTab>(
     untrack(() => {
       try {
-        return localStorage.getItem(SIDEBAR_KEY) === "rooms" ? "rooms" : "dms";
+        return localStorage.getItem(SMART_SIDEBAR_KEY) === "dms"
+          ? "dms"
+          : "chats";
       } catch {
-        return "dms";
+        return "chats";
       }
     }),
   );
-  const sidebarMode = $derived<HomeSidebarTab>(
+  const smartMode = $derived<SmartSidebarTab>(
     listRoute ||
       ($application.route.kind === "home" && !!$application.route.inbox)
-      ? "threads"
-      : sidebarRest,
+      ? "chats"
+      : smartPick,
   );
-  function pickSidebar(tab: HomeSidebarTab) {
+  function pickSmart(tab: SmartSidebarTab) {
     if (!current()) return;
-    if (tab === "threads") {
-      services.actions.navigate("/?inbox");
-      return;
-    }
-    sidebarRest = tab;
+    smartPick = tab;
     try {
-      localStorage.setItem(SIDEBAR_KEY, tab);
+      localStorage.setItem(SMART_SIDEBAR_KEY, tab);
     } catch {
       /* No storage: the tab resets on the next load. */
     }
-    // Out of the Inbox (its list, or a thread it opened) to the home with the list you picked. A DM or group open
-    // beside the sidebar stays.
-    if (sidebarMode === "threads") services.actions.home();
+    // Out of a thread that Conversas opened: the home, with the DMs.
+    if (tab === "dms" && smartMode === "chats" && listRoute)
+      services.actions.home();
+  }
+  // A computer's home sidebar shows the DM list or the Inbox's list (HomeSidebar, Gimenes's Inbox v3): the Inbox at
+  // `/?inbox` and while a thread it opened is beside it (`?inbox=1`), so a reload keeps it; the DMs everywhere else.
+  const sidebarMode = $derived<"dms" | "inbox">(
+    listRoute ||
+      ($application.route.kind === "home" && !!$application.route.inbox)
+      ? "inbox"
+      : "dms",
+  );
+  // The smart Inbox on a phone (approved mock v5, from Pamela's "uma navegação", #1225): one bar at the foot of the home
+  // and of the smart Inbox, Inbox · Threads · Salas. Inbox is the smart Inbox's room; Threads and Salas are the home's
+  // lists (HomePanel `smartTab`), the last one picked kept in this browser. The DMs are in Salas.
+  const SMART_TAB_KEY = "vb:smart-tab";
+  let smartTab = $state<"threads" | "rooms">(
+    untrack(() => {
+      try {
+        return localStorage.getItem(SMART_TAB_KEY) === "rooms"
+          ? "rooms"
+          : "threads";
+      } catch {
+        return "threads";
+      }
+    }),
+  );
+  const smartPhoneRoom = $derived(
+    $application.route.kind === "room" &&
+      isSmartInboxId($application.route.target.roomId),
+  );
+  const phoneTabs = $derived(
+    smart &&
+      phone.current &&
+      !$application.sessionDenied &&
+      ($application.route.kind === "home" || smartPhoneRoom),
+  );
+  function pickPhone(tab: PhoneTab) {
+    if (!current()) return;
+    if (tab === "inbox") {
+      void services.navigation.callbacks.smartInbox?.().catch(() => {});
+      return;
+    }
+    smartTab = tab;
+    try {
+      localStorage.setItem(SMART_TAB_KEY, tab);
+    } catch {
+      /* No storage: the tab resets on the next load. */
+    }
+    if ($application.route.kind !== "home") services.actions.home();
+    else scrollTo({ top: 0 });
   }
   // Phones: Settings has only a back in its bar (Gimenes #4068). It returns to the page you came
   // from in this app; a Settings page that was the first page loaded goes to Home instead.
@@ -319,6 +382,7 @@
       if (current()) services.navigation.openMenu(id, trigger, point);
     },
     inbox,
+    smartTab: phoneTabs ? smartTab : undefined,
     onsearch: () => {
       if (current()) services.navigation.openSearch();
     },
@@ -441,43 +505,43 @@
             onhome={() => {
               if (current()) services.actions.home();
             }}
-          />{:else if !phone.current}<HomeSidebar
-            mode={sidebarMode}
-            count={inboxNeedsYou($personal.me).count}
+          />{:else if !phone.current && smart}<SmartSidebar
+            mode={smartMode}
+            chatsCount={inboxNeedsYou($personal.me).count}
+            dmsCount={unreadDms(
+              $personal.me,
+              $personal.seen,
+              $application.route.kind === "room"
+                ? $application.route.target.roomId
+                : null,
+            ).length}
             t={services.t}
-            onpick={pickSidebar}
+            onpick={pickSmart}
             >{#snippet action()}{#if $personal.me}<NewMessage
                   me={$personal.me}
                   lang={services.language}
                   onconnect={services.navigation.callbacks.connect}
                   ondismiss={services.navigation.callbacks.dismiss}
                   ongroup={services.navigation.callbacks.group}
-                />{/if}{/snippet}{#snippet threads()}<InboxNav
+                />{/if}{/snippet}{#snippet chats()}<InboxNav
                 owner={inbox}
                 {services}
-              />{/snippet}{#snippet rooms()}{#if $personal.me}<ChatList
-                  me={$personal.me}
-                  seen={$personal.seen}
-                  now={$personal.now}
-                  lang={services.language}
-                  ago={(ts) =>
-                    shortAgo(ts, $personal.now, services.language === "en")}
-                  onnavigate={(target) => {
-                    if (current()) services.actions.navigate(target);
-                  }}
-                  onmenu={(id, trigger, point) => {
-                    if (current())
-                      services.navigation.openMenu(id, trigger, point);
-                  }}
-                  rooms
-                  sidebar
-                  current={$application.route.kind === "room"
-                    ? $application.route.target.roomId
-                    : null}
-                />{/if}{/snippet}{#snippet dms()}<DmNav
+                rooms
+              />{/snippet}{#snippet dms()}<DmNav
                 controller={services.navigation}
                 lang={services.language}
                 header={false}
+              />{/snippet}</SmartSidebar
+          >{:else if !phone.current}<HomeSidebar mode={sidebarMode}
+            >{#snippet dms()}<DmNav
+                controller={services.navigation}
+                lang={services.language}
+              />{/snippet}{#snippet threads()}<InboxNav
+                owner={inbox}
+                {services}
+                onback={() => {
+                  if (current()) services.actions.home();
+                }}
               />{/snippet}</HomeSidebar
           >{:else}<DmNav
             controller={services.navigation}
@@ -540,6 +604,8 @@
         ? [
             "col-start-1 row-start-1 h-full min-h-0 min-w-0 overflow-hidden",
             dmRoute ? "md:col-start-3" : "md:col-start-2",
+            // The smart Inbox's foot bar (PhoneTabs) under the room.
+            phoneTabs && "pb-[calc(3.5rem+env(safe-area-inset-bottom))]",
           ]
         : homeInbox && !phone.current
           ? // The Inbox's list and what it opened, full height: each draws its part of the home's frame (HomeDesk).
@@ -555,7 +621,7 @@
       {#if homeInbox}{#if HomeInbox}<HomeInbox
             owner={inbox}
             {services}
-            inbox={sidebarMode === "threads"}
+            inbox={!smart && sidebarMode === "inbox"}
             room={listRoomView}
           />{:else}<DeferredRouteStatus
             phase={$homeInboxModuleView.phase}
@@ -630,6 +696,16 @@
         </div>{/if}
     </div>
   {/if}
+  {#if phoneTabs && $personal.me}<PhoneTabs
+      current={smartPhoneRoom ? "inbox" : smartTab}
+      inboxCount={waitsByAction($personal.me.waits ?? []).reduce(
+        (sum, group) => sum + group.waits.length,
+        0,
+      )}
+      threadsCount={inboxNeedsYou($personal.me).count}
+      t={services.t}
+      onpick={pickPhone}
+    />{/if}
   <IncomingCall
     current={$room.roomId ?? null}
     navigate={(path) => services.actions.navigate(path)}

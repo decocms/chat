@@ -6674,19 +6674,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: a new server route with the agents of all rooms of the person (more server code, for a name that is the same in nearly every case); keep Equipe with one person; `pending` with a flag (it changes a tool that every agent uses).
 - Risk: low
 - Undo: revert the commit; the flag keeps everybody else out.
+- Status: open
 
-### 2026-12-14 · feat/inbox-uma-navegacao · One navigation: Threads | Salas | DMs and the phone's foot bar
+### 2026-12-15 · feat/smart-inbox-v5 · Smart Inbox v5 and #1225's navigation under the flag
 
 - Agent: claude-opus-5-5
-- Context: Pamela decided step 1 of the Inbox mock "uma experiência só" (14/12): on a computer a selector Threads | Salas | DMs replaces the slide between the DMs and the Inbox; on a phone one bar at the foot, Inbox · Threads · Salas, and no chips. She did not say which tab the cube opens, where the phone starts, or where the user center's notices go on a phone.
+- Context: Pamela approved the mock smart-inbox-v5 ("vamos testar essa versão") for the people with the flag `smart_inbox`, with the navigation of #1225 (Threads | Salas | DMs, the phone's foot bar). People without the flag must see main with no change. Some parts of the mock have no data or no backend.
 - Decision:
-  - Computer: Threads keeps its URL (`/?inbox`). Salas and DMs are both `/`; the last one that you picked is kept in `localStorage` (`vb:home-sidebar`), DMs at first, so Gimenes's v3 does not change until a person picks Salas. Esc on Threads goes back to it. The DM list loses its "Inbox" row (the Threads tab is the same thing) and its header (the selector and its `+` are the header of the three lists).
-  - Salas reuses the phone's `ChatList` (`rooms` + `sidebar`) with the DM list's 32px row, not a new component. Groups are in Salas and also stay in DMs' "Conversas", as v3 had them.
-  - Phone: the tab is local state in `localStorage` (`vb:home-tab`), not a URL, as the chips were. It starts on Inbox, the first place of the bar, as the mock does. The user center's box (invites, requests, asks, install, new version) is on the Inbox tab only, over Pamela's notice. The `+` and "Salas da empresa" are on Salas only, as in the mock. `/?inbox` on a phone stays the old Inbox page (no link goes there now).
-  - `PhoneTabs` comes back from git (deleted in #1185) with a third tab. The Inbox tab's icon is the cube, Threads `message-circle-01`, Salas `hash-02`.
-  - The rail's cube keeps its name "Início". The mock renames it "Inbox", but the request for this change did not ask for it.
-  - No `track()` event: the browser app has no event path (see the entries above), and a tab switch makes no server call.
-- Other options: the phone tab in the URL (`/?tab=`); start the phone on Salas (today's list); Salas as a new component; the cube renamed "Inbox" now.
-- Risk: low. Only the home changes. A person who used the phone's "Pra você" chip now opens on Inbox once, then the app keeps the tab.
-- Undo: Revert the commit.
+  - #1225's commits are on the branch, then adapted: its changes to shared components are put back as main has them, and its selector and foot bar live only under the flag (`SmartSidebar` from its `HomeSidebar`, `PhoneTabs`). Its own decisions entry is not copied: this entry replaces it.
+  - Computer: two tabs, Conversas | DMs. Conversas is the Inbox's threads (`InboxNav`, `ThreadInbox`) plus your rooms with only their icon (`conversaRooms`). DMs and group conversations stay in DMs. A room whose main thread is already a thread row shows once. The smart Inbox's own threads are not rows of the Inbox for anyone (only people with the flag have that room).
+  - The smart Inbox's room is drawn in the home's frame on a computer, as a DM, so the sidebar and the "Seu agent" box show beside it. The rail's cube opens it; the "Inbox inteligente" row (`SmartInboxRow`) is deleted. The header says "Inbox" (the room keeps its stored title).
+  - Phone: the foot bar shows on `/` and in the smart Inbox. Inbox opens the room; `/` starts on Threads (the last of Threads and Salas picked, kept in this browser), so that `/` does not make the room by itself. Inbox's red number is the count of "Precisa de você".
+  - "Seus agents" is one dialog (`SmartAgents`), opened from the "Seu agent" box (`AgentFoot onsummary`), the phone bar's button or the usage card. The agents' role ("gerente", "revisor") has no data: it is not shown. The autonomy levels have no backend and no trivial per-person store: they show read-only with "em breve", Proativo marked (how the agent works now). "Hoje, por onde foi o uso" (usage per room) has no data: not shown.
+  - Usage: one line per client on each computer (the usage is the account's), from the `usage` that the agents list already sends; the pace is the part of the week passed (`shared/usagePace.ts`). Before 3% of the week, it says "cedo pra saber o ritmo". The card is only on a computer (the mock's phone Inbox starts with the review).
+  - `my_work` adds `pace` (D1 `machines.usage`, percents and times only) so the review can name the week's pace.
+- Other options: ship #1225 for everyone (Pamela asked for the flag); three tabs on the computer as #1225 (the mock has two); a new list component for Conversas (ThreadInbox already draws the rows); store the autonomy level in localStorage (it would look like a setting that changes nothing).
+- Risk: low. Without the flag the screens are main's (screens `smart-v5-no-flag-*`); the flag is for three people.
+- Undo: revert the commit.
 - Status: open

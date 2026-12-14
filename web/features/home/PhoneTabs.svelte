@@ -1,13 +1,14 @@
 <script lang="ts" module>
-  /** The phone home's three places (Pamela's "uma navegação", 2026-12-14; Gui: one menu, at the foot). */
+  /** The smart Inbox's three places on a phone (flag smart_inbox, approved mock v5; from Pamela's "uma navegação",
+   *  #1225; Gui: one menu, at the foot). */
   export type PhoneTab = "inbox" | "threads" | "rooms";
 </script>
 
 <script lang="ts">
-  // The phone's one bar at the foot of the home (Gui, nav mobile, c59b2cf1; the PhoneTabs of Inbox v2, deleted in
-  // #1185, back with three places): Inbox (Pamela's notice, your invites and what waits on you), Threads (the
-  // threads for you in all your rooms, the old "Pra você" chip) and Salas (every room, group and DM, the old
-  // "Todas" chip). Nothing on top: the chips are gone. Every notification number is red (Gimenes).
+  // The phone's one bar at the foot of the home and of the smart Inbox, with the flag smart_inbox (Gui, nav mobile,
+  // c59b2cf1; the PhoneTabs of Inbox v2, deleted in #1185, back with three places in #1225): Inbox (the smart Inbox's
+  // room: your agent's review), Threads (the threads for you in all your rooms, the "Pra você" chip) and Salas (every
+  // room, group and DM, the "Todas" chip). The shell draws it (AppShell). Every notification number is red (Gimenes).
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
   import VibeCube from "./VibeCube.svelte";
@@ -19,7 +20,7 @@
     onpick,
   }: {
     current: PhoneTab;
-    /** What waits for you in the Inbox: invites and message requests. */
+    /** What needs you (the smart Inbox's "Precisa de você"). */
     inboxCount?: number;
     /** The threads unread for you (the desktop rail's number). */
     threadsCount?: number;

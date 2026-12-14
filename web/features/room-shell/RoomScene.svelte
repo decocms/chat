@@ -49,6 +49,7 @@
   import { isSmartInboxId } from "../../../shared/dm";
   import WaitsForYou from "../smart-inbox/WaitsForYou.svelte";
   import SmartAgents from "../smart-inbox/SmartAgents.svelte";
+  import SmartUsage from "../smart-inbox/SmartUsage.svelte";
   import { homeText } from "../home/copy";
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
@@ -64,6 +65,7 @@
   import DialogTitle from "../../lib/studio/DialogTitle.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
+  import IconButton from "../../lib/studio/IconButton.svelte";
   import Collapsible from "../../lib/studio/Collapsible.svelte";
   import CollapsibleContent from "../../lib/studio/CollapsibleContent.svelte";
   import CollapsibleTrigger from "../../lib/studio/CollapsibleTrigger.svelte";
@@ -103,6 +105,17 @@
   const conversation = $derived(
     isConversationRoom($personal.me, captured.roomId),
   );
+  // The smart Inbox (flag smart_inbox, approved mock v5): on a computer, drawn in the home's frame as a DM is (the
+  // shell's sidebar, Conversas | DMs, and your agents' box over your name), with its doc "Hoje" open beside the chat.
+  // Only its owner, who has the flag, gets in (src/smartInbox.ts): the room's id says it, also before /api/me answers.
+  const smartRoom = isSmartInboxId(captured.roomId);
+  // "Seus agents" (SmartAgents): opened from the agents' box, the phone bar's button, or the doc's usage card.
+  let agentsOpen = $state(false),
+    agentsTab = $state<"agents" | "usage">("agents");
+  function openAgents(tab: "agents" | "usage") {
+    agentsTab = tab;
+    agentsOpen = true;
+  }
   const application = untrack(() => services.state);
   // Opened from the Home's list (`?inbox=1`) on a computer: drawn beside the list as a DM is (no room sidebar, the
   // pane closed at first), with the list's header (the room, the thread as a link to it in the room, ✕) and its Done moving the list on.
@@ -182,8 +195,6 @@
   // (the voices keep playing) and the sidebar's call panel or the top bar's green phone open it again.
   let stageOpen = $state(false);
   /** The top bar's "Convidar pessoas": the invite modal, also while People is closed. */
-  // The smart Inbox's doc ("Hoje") starts closed under what waits for you (approved mock, item 3).
-  let smartDocOpen = $state(false);
   let inviteOpen = $state(false),
     inviteTrigger = $state<HTMLElement | null>(null);
   const staged = $derived(inCall && stageOpen);
@@ -540,7 +551,7 @@
     if (conversation || beside) untrack(() => layout.concealDocument());
   });
   $effect(() => {
-    if (!conversation) return;
+    if (!conversation && !smartRoom) return;
     dmFoot.set(dmAgents);
     return () => {
       if (get(dmFoot) === dmAgents) dmFoot.set(null);
@@ -649,6 +660,7 @@
         queue={$view.trigger.queue}
         ago={$view.sidebar.vb.ago}
         phone={$geometry.mobile}
+        onsummary={smartRoom ? () => openAgents("agents") : undefined}
       />
     </div>{:else if $view}<div class="px-1.5 empty:hidden">
       <AgentPresenceRows
@@ -680,7 +692,7 @@
   stage={staged ? callBeside : undefined}
   stageOnly={chatHidden}
   {labels}
-  noSidebar={conversation || beside}
+  noSidebar={conversation || beside || smartRoom}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
 >
@@ -766,9 +778,7 @@
             owner.actions.setPane(pane, { open: true, toggle: true });
         }}
         solo={isSmartInboxId(captured.roomId)}
-        agents={isSmartInboxId(captured.roomId) && $view.trigger
-          ? smartAgents
-          : undefined}
+        agents={smartRoom && $view.trigger ? smartAgentsButton : undefined}
         oninvite={!conversation &&
         !isSmartInboxId(captured.roomId) &&
         $view.sidebar.room.members.includes($view.sidebar.room.me)
@@ -789,11 +799,6 @@
         <!-- Desktop, on the stage: it is at the left of the chat (RoomLayout's `stage`), not here. Closed: only its
              toasts and the camera's dialog. -->
         {#if $geometry.mobile || !staged}{@render callStage(false)}{/if}
-        {#if $geometry.mobile && isSmartInboxId(captured.roomId)}<div
-            class="px-4 pt-2"
-          >
-            {@render smartAgents()}
-          </div>{/if}
         <div>
           {#if $view.banners}<AgentBanners
               {...$view.banners}
@@ -845,36 +850,26 @@
           : "hidden"}
         hidden={$geometry.pane !== "doc"}
       >
-        {#if isSmartInboxId(captured.roomId) && $view.header.thread === "main"}<WaitsForYou
-            personal={services.personal}
-            lang={services.language}
-            ago={$view.sidebar.vb.ago}
-            onnavigate={(target) => {
-              if (current()) services.actions.navigate(target);
-            }}
-          /><Button
-            variant="ghost"
-            data-smart-doc-toggle
-            aria-expanded={smartDocOpen}
-            class="h-11 shrink-0 justify-start rounded-none border-t border-border px-4"
-            onclick={() => (smartDocOpen = !smartDocOpen)}
-            ><Icon
-              icon={smartDocOpen ? "chevron-down" : "chevron-right"}
-            />{homeText(services.language, "smartDoc")}<span
-              class="ml-auto text-xs font-normal text-muted-foreground"
-              >{homeText(services.language, "smartDocHint")}</span
-            ></Button
-          >{/if}
-        {#if isSmartInboxId(captured.roomId)}<div
-            class={$view.header.thread === "main" && !smartDocOpen
-              ? "hidden"
-              : "flex min-h-0 flex-1 flex-col"}
+        {#if smartRoom && $view.header.thread === "main"}<!-- The doc "Hoje" (approved mock v5): the week's usage (desktop), what needs you, then the
+             doc the agent keeps ("Andando sem você", "O que ele leu"). -->
+          <div
+            data-smart-today
+            class="flex max-h-[55%] shrink-0 flex-col gap-4 overflow-y-auto border-b border-border p-4"
           >
-            <DocumentPanel {...$view.document} decisions={decisionLog} />
-          </div>{:else}<DocumentPanel
-            {...$view.document}
-            decisions={decisionLog}
-          />{/if}
+            {#if !$geometry.mobile && $view.trigger}<SmartUsage
+                owner={$view.trigger.owner}
+                lang={services.language === "en" ? "en" : "pt"}
+                onopen={() => openAgents("usage")}
+              />{/if}<WaitsForYou
+              personal={services.personal}
+              lang={services.language}
+              ago={$view.sidebar.vb.ago}
+              onnavigate={(target) => {
+                if (current()) services.actions.navigate(target);
+              }}
+            />
+          </div>{/if}
+        <DocumentPanel {...$view.document} decisions={decisionLog} />
       </div>
       <div
         class={$geometry.pane === "view"
@@ -1078,10 +1073,22 @@
     </aside>{/if}
 {/if}
 
-<!-- The smart Inbox's "Seus agents" (desktop: the top bar; phone: over the chat). -->
-{#snippet smartAgents()}{#if $view?.trigger}<SmartAgents
-      owner={$view.trigger.owner}
-      origin={$view.trigger.origin ?? ""}
-      lang={services.language === "en" ? "en" : "pt"}
-      phone={$geometry.mobile}
-    />{/if}{/snippet}
+<!-- The smart Inbox's "Seus agents": one dialog, opened from the agents' box, the phone bar or the usage card. -->
+{#if smartRoom && $view?.trigger}<SmartAgents
+    bind:open={agentsOpen}
+    bind:tab={agentsTab}
+    owner={$view.trigger.owner}
+    origin={$view.trigger.origin ?? ""}
+    lang={services.language === "en" ? "en" : "pt"}
+    phone={$geometry.mobile}
+  />{/if}
+<!-- Phone: the bar's button for "Seus agents" (a computer has the box over your name). -->
+{#snippet smartAgentsButton()}<IconButton
+    label={homeText(services.language, "smartAgentButton")}
+    tooltipSide="bottom"
+    data-smart-agents-button
+    size="icon"
+    class="size-10 shrink-0 rounded-full md:hidden"
+    onclick={() => openAgents("agents")}
+    ><Icon icon="cpu-chip-01" size={20} /></IconButton
+  >{/snippet}

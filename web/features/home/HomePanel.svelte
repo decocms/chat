@@ -54,8 +54,6 @@
   import { createApplicationCopy } from "../application/copy";
   import ThreadInbox from "../application/ThreadInbox.svelte";
   import { mentionedRooms, threadInboxRows } from "../application/threadInbox";
-  import HomeNotice from "../application/HomeNotice.svelte";
-  import PhoneTabs, { type PhoneTab } from "./PhoneTabs.svelte";
   let {
     pwa,
     personal,
@@ -79,6 +77,7 @@
     oncompanyopen,
     oncompanyclose,
     inbox,
+    smartTab,
   }: HomeBridge = $props();
   const account = $derived(personal.state);
   const pwaView = $derived(pwa.state);
@@ -95,49 +94,43 @@
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
   ) => homeText(lang, key, vars);
-  // A phone's home has one bar at its foot (PhoneTabs, Pamela's "uma navegação", 2026-12-14): Inbox (Pamela's
-  // notice, with your invites and what waits on you over it), Threads (the threads that are for you in all your
-  // rooms, the desktop's Threads tab, ThreadInbox) and Salas (the list itself: rooms, groups and DMs). The page holds
-  // the Inbox open for them (AppShell).
+  // A phone's list of conversations, with one chip for the Inbox ("Pra você": the threads that are for you in all your
+  // rooms, the desktop Home's list, ThreadInbox) beside "Todas" (the list itself). The page holds the Inbox open for
+  // it (AppShell).
   const appText = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
   const inboxView = untrack(() => inbox?.state);
-  // The tab you picked stays while you go into a room and back, and across a reload.
-  const TAB_KEY = "vb:home-tab";
-  let tab = $state<PhoneTab>(
+  // The chip you picked stays while you go into a room and back (this tab only).
+  const CHIP_KEY = "vb:home-chip";
+  let chip = $state<"all" | "foryou">(
     untrack(() => {
       try {
-        const saved = localStorage.getItem(TAB_KEY);
-        return saved === "threads" || saved === "rooms" ? saved : "inbox";
+        return sessionStorage.getItem(CHIP_KEY) === "foryou" ? "foryou" : "all";
       } catch {
-        return "inbox";
+        return "all";
       }
     }),
   );
-  function pickTab(next: PhoneTab) {
-    tab = next;
-    try {
-      localStorage.setItem(TAB_KEY, next);
-    } catch {
-      /* No storage: the tab resets when you come back. */
-    }
-    scrollTo({ top: 0 });
-  }
+  // The smart Inbox's foot bar (flag smart_inbox) picks the list: Threads is "Pra você", Salas is "Todas".
+  const listShown = $derived(
+    smartTab ? (smartTab === "threads" ? "foryou" : "all") : chip,
+  );
   const threadRows = $derived(
     $inboxView && $account.me
       ? threadInboxRows($inboxView.threads, $account.me, $account.activity)
       : [],
   );
-  const tabTitles = $derived({
-    inbox: appText("Inbox"),
-    threads: appText("Threads"),
-    rooms: appText("Salas"),
-  });
-  // The notice's clock: its date line follows the day.
-  let noticeNow = $state(Date.now());
-  onMount(() => {
-    const timer = setInterval(() => (noticeNow = Date.now()), 60_000);
-    return () => clearInterval(timer);
-  });
+  const chips = $derived([
+    { id: "all" as const, label: appText("Todas"), count: 0 },
+    ...(inbox
+      ? [
+          {
+            id: "foryou" as const,
+            label: appText("Pra você"),
+            count: inboxNeedsYou($account.me).count,
+          },
+        ]
+      : []),
+  ]);
   // The rooms where a thread unread for you mentions you: their rows get the "@" badge in Todas.
   const mentionRooms = $derived(mentionedRooms(threadRows));
   // The desk home: what waits on you as a hand of cards, most important in the middle.
@@ -376,14 +369,19 @@
 {:else if mobile.current && $account.me && chatList($account.me).length}
   <!-- A phone: the home is the list of conversations, like a chat app (Gimenes #3800).
        Someone with no conversation yet gets the desk below, with its way in.
-       Its own bar (the tab's name and you; Gimenes #4144), then the tab's page, and one bar at the foot (PhoneTabs:
-       Inbox · Threads · Salas). Salas is WhatsApp's chats screen: a search field and the list; its bar's + makes a
-       room or a message. The shell hides the app's phone bar and the DM list under this layout. -->
+       Like WhatsApp's chats screen: its own bar ("Conversas" / "Chats" and you; no inbox, Gimenes #4144),
+       a search field, the Inbox tabs as filter chips and the list. The bar's + makes a room or a message.
+       The shell hides the app's phone bar and the DM list under this layout. -->
   <main
     data-view="home"
     data-home-layout="chats"
-    data-home-tab={tab}
-    class="min-h-full bg-background px-2 pb-[calc(4.5rem+env(safe-area-inset-bottom))] font-sans text-base leading-6 text-foreground"
+    data-home-tab={smartTab}
+    class={[
+      "min-h-full bg-background px-2 font-sans text-base leading-6 text-foreground",
+      smartTab
+        ? "pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
+        : "pb-[calc(1rem+env(safe-area-inset-bottom))]",
+    ]}
   >
     <header
       data-home-bar
@@ -393,10 +391,12 @@
       <h1
         class="m-0 min-w-0 flex-1 truncate text-[1.75rem] leading-9 font-bold tracking-tight"
       >
-        {tabTitles[tab]}
+        {smartTab
+          ? appText(smartTab === "threads" ? "Threads" : "Salas")
+          : text("chatsTitle")}
       </h1>
       <!-- Rooms open to your company that you did not join (2×2 grid): never in the list, join one from here. -->
-      {#if tab === "rooms" && $account.me && corporateDomain($account.me.email)}<CompanyRooms
+      {#if $account.me && corporateDomain($account.me.email)}<CompanyRooms
           phone
           rooms={$company ?? []}
           {lang}
@@ -405,7 +405,7 @@
           onclose={oncompanyclose}
         />{/if}
       <!-- New: a DM (people from your rooms, or an email) or a room (Gui #4572), as WhatsApp's top-right action. -->
-      {#if tab === "rooms" && $account.me}<NewMessage
+      {#if $account.me}<NewMessage
           me={$account.me}
           {lang}
           sheet
@@ -437,96 +437,110 @@
         }}
       />
     </header>
-    {#if tab === "inbox"}<!-- The phone's user center (Gimenes, step 4): the desktop sidebar's rows, in its order, under the search. Each row
-      goes when it is done; inside a room only their count shows, on ← (RoomHeader). This list draws only on a phone. -->
-      {#if centerCount}<div class="mb-2 px-2">
-          <UserCenter phone
-            ><UpdateRow show={!!$account.updateAvailable} {lang} /><InstallCard
-              owner={pwa}
-              {lang}
-              row
-            /><NotifyOffer owner={pwa} {lang} row /><Requests
-              center
-              invites={$account.me.invites ?? []}
-              requests={$account.me.requests}
-              {lang}
-              {onjoin}
-              {onanswer}
-            /><AskRow
-              waits={$account.me.waits}
-              {lang}
-              onopen={onnavigate}
-              onanswered={() => {
-                personal.invalidate();
-                void personal.refresh();
-              }}
-            /></UserCenter
-          >
-        </div>{/if}
-      <HomeNotice
-        phone
-        rows={threadRows}
-        loading={!!inbox &&
-          $inboxView?.phase !== "ready" &&
-          $inboxView?.phase !== "error"}
-        t={appText}
-        locale={lang === "en" ? "en-US" : "pt-BR"}
-        now={noticeNow}
-        onopen={(row) =>
-          onnavigate({ roomId: row.item.book_id, thread: row.item.thread })}
-      />{:else}<div class="px-2 pb-2">
-        <button
-          type="button"
-          data-home-search
-          class="flex h-11 w-full cursor-pointer items-center gap-3 rounded-full border-0 bg-muted px-4 text-left font-sans text-lg text-muted-foreground outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-          onclick={() => onsearch()}
-          ><Icon icon="search-md" class="size-5 shrink-0" /><span
-            class="min-w-0 truncate">{text("searchPlaceholder")}</span
-          ></button
-        >
-      </div>
-      {#if tab === "rooms"}<ChatList
-          me={$account.me}
-          seen={$account.seen}
-          now={$account.now}
-          {lang}
-          {ago}
-          {onnavigate}
-          onmenu={onroommenu}
-          mentioned={mentionRooms}
-        />{:else}<nav
-          data-home-inbox-list="threads"
-          aria-label={appText("Threads")}
-          class="w-full px-2"
-        >
-          <ThreadInbox
-            rows={threadRows}
-            me={$account.me.email}
-            loading={$inboxView?.phase !== "ready" &&
-              $inboxView?.phase !== "error"}
-            t={appText}
-            {ago}
-            name={(email) => email.split("@")[0] ?? email}
-            avatarVersion={(email) => personVersion($account.me ?? null, email)}
-            onopen={(row) =>
-              onnavigate({ roomId: row.item.book_id, thread: row.item.thread })}
-            more={!!$inboxView?.next}
-            onmore={() => {
-              const binding = $inboxView?.binding;
-              if (inbox && binding && inbox.owns(binding))
-                void inbox.loadMore(binding);
+    <div class="px-2 pb-2">
+      <button
+        type="button"
+        data-home-search
+        class="flex h-11 w-full cursor-pointer items-center gap-3 rounded-full border-0 bg-muted px-4 text-left font-sans text-lg text-muted-foreground outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+        onclick={() => onsearch()}
+        ><Icon icon="search-md" class="size-5 shrink-0" /><span
+          class="min-w-0 truncate">{text("searchPlaceholder")}</span
+        ></button
+      >
+    </div>
+    <!-- The Inbox's tabs as WhatsApp's filter chips ("Todas · Não lidas 16 · …"): one row that scrolls
+         sideways, the count after the label, the chosen one filled. -->
+    {#if chips.length > 1 && !smartTab}<div
+        role="group"
+        aria-label={appText("Caixa de entrada")}
+        data-home-chips
+        class="-mx-2 flex gap-2 overflow-x-auto overscroll-x-contain px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {#each chips as option (option.id)}<button
+            type="button"
+            data-home-chip={option.id}
+            aria-pressed={chip === option.id}
+            class={[
+              "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3.5 font-sans text-[15px] leading-5 font-medium whitespace-nowrap outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+              chip === option.id
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted text-muted-foreground",
+            ]}
+            onclick={() => {
+              chip = option.id;
+              try {
+                sessionStorage.setItem(CHIP_KEY, option.id);
+              } catch {
+                /* No storage: the chip resets when you come back. */
+              }
+              scrollTo({ top: 0 });
             }}
-            empty={appText("Nada pra você agora.")}
-          />
-        </nav>{/if}{/if}
-    <PhoneTabs
-      current={tab}
-      inboxCount={($account.me.invites?.length ?? 0) +
-        ($account.me.requests?.length ?? 0)}
-      threadsCount={inboxNeedsYou($account.me).count}
-      t={appText}
-      onpick={pickTab}
-    />
+            >{option.label}{#if option.count}<span
+                data-home-chip-count
+                class="tabular-nums">{option.count}</span
+              >{/if}</button
+          >{/each}
+      </div>{/if}
+    <!-- The phone's user center (Gimenes, step 4): the desktop sidebar's rows, in its order, under the search. Each row
+      goes when it is done; inside a room only their count shows, on ← (RoomHeader). This list draws only on a phone. -->
+    {#if centerCount}<div class="mb-2 px-2">
+        <UserCenter phone
+          ><UpdateRow show={!!$account.updateAvailable} {lang} /><InstallCard
+            owner={pwa}
+            {lang}
+            row
+          /><NotifyOffer owner={pwa} {lang} row /><Requests
+            center
+            invites={$account.me.invites ?? []}
+            requests={$account.me.requests}
+            {lang}
+            {onjoin}
+            {onanswer}
+          /><AskRow
+            waits={$account.me.waits}
+            {lang}
+            onopen={onnavigate}
+            onanswered={() => {
+              personal.invalidate();
+              void personal.refresh();
+            }}
+          /></UserCenter
+        >
+      </div>{/if}
+    {#if listShown === "all"}<ChatList
+        me={$account.me}
+        seen={$account.seen}
+        now={$account.now}
+        {lang}
+        {ago}
+        {onnavigate}
+        onmenu={onroommenu}
+        mentioned={mentionRooms}
+      />{:else}<nav
+        data-home-inbox-list={listShown}
+        aria-label={appText("Pra você")}
+        class="w-full px-2"
+      >
+        <ThreadInbox
+          rows={threadRows}
+          me={$account.me.email}
+          loading={$inboxView?.phase !== "ready" &&
+            $inboxView?.phase !== "error"}
+          t={appText}
+          {ago}
+          name={(email) => email.split("@")[0] ?? email}
+          avatarVersion={(email) => personVersion($account.me ?? null, email)}
+          onopen={(row) =>
+            onnavigate({ roomId: row.item.book_id, thread: row.item.thread })}
+          more={!!$inboxView?.next}
+          onmore={() => {
+            const binding = $inboxView?.binding;
+            if (inbox && binding && inbox.owns(binding))
+              void inbox.loadMore(binding);
+          }}
+          empty={appText("Nada pra você agora.")}
+        />
+      </nav>{/if}
   </main>
 {:else}
   <!-- The desk home: the agent's cube, one sentence on what waits on you, the

@@ -8,12 +8,12 @@
   import HomeNotice from "./HomeNotice.svelte";
   import { threadInboxRows, type ThreadInboxRow } from "./threadInbox";
   /**
-   * The desktop Home's page (Gimenes, Inbox v3), right of the app's sidebar (HomeSidebar: Threads, Salas or DMs).
-   * Nothing open: Pamela's notice (HomeNotice). A thread the Inbox's list opened: the room itself (RoomScene, as a
-   * DM beside the DM list), opened as a look that reads that thread (`/b/:id?t=…&inbox=1`, services: peek + reads),
-   * so its red number goes here and in the room. The open thread is the route: Back steps through what you opened.
-   * Nothing opens by itself (that would read a thread you did not pick).
-   * Keys: j/k move in the sidebar's list, Enter / o open, Esc closes the thread, then leaves Threads for Salas or DMs.
+   * The desktop Home's page (Gimenes, Inbox v3), right of the app's sidebar (HomeSidebar: the DM list, or the
+   * Inbox's list). Nothing open: Pamela's notice (HomeNotice). A thread the Inbox's list opened: the room itself
+   * (RoomScene, as a DM beside the DM list), opened as a look that reads that thread (`/b/:id?t=…&inbox=1`,
+   * services: peek + reads), so its red number goes here and in the room. The open thread is the route: Back steps
+   * through what you opened. Nothing opens by itself (that would read a thread you did not pick).
+   * Keys: j/k move in the sidebar's list, Enter / o open, Esc closes the thread, then leaves the Inbox for the DMs.
    */
   let {
     owner,
@@ -110,10 +110,10 @@
         !!target.closest('[role="dialog"], [role="menu"]'))
     );
   }
-  /** The rows of the sidebar's list in view (HomeSidebar's active tab): the Inbox's rows, the rooms' or the DMs'. */
+  /** The rows of the sidebar's list in view (HomeSidebar's active pane): the DMs' links or the Inbox's rows. */
   const visibleRows = () => [
     ...document.querySelectorAll<HTMLElement>(
-      "[data-home-pane][data-active] :is([data-dm] > a, [data-sala] > a, [data-thread-inbox-row])",
+      "[data-home-pane][data-active] :is([data-dm] > a, [data-thread-inbox-row])",
     ),
   ];
   function keys(event: KeyboardEvent) {
