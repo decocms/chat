@@ -231,6 +231,7 @@ export function createRoomAgentSession(
     timers.set("clock", clock.schedule(tick, 10_000));
   }
   function settleDismiss() {
+    if (!dismissing.busy()) return;
     const { room, dismissId } = get(state);
     if (
       room &&
