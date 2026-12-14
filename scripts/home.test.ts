@@ -20,7 +20,10 @@ import {
   fanSlot,
   inFan,
 } from "../web/features/home/deskHand";
-import { createPersonalSession } from "../web/features/home/personal";
+import {
+  ACTIVITY_MS,
+  createPersonalSession,
+} from "../web/features/home/personal";
 import { isGroupBook } from "../web/features/room-scope/groupBook";
 import {
   createNewRoomSession,
@@ -199,6 +202,55 @@ test("an unread alert draws the red number at once; the read after the next poke
   await settle();
   expect(reads).toBe(4);
   expect(get(personal.state).me?.counts).toEqual({});
+  personal.dispose();
+  expect(timer.jobs.size).toBe(0);
+});
+test("an alert moves its conversation to the top in the same tick as its red number; /api/me keeps it there", async () => {
+  const timer = manualClock();
+  const dm = (id: string, updated_at: number) =>
+    room(id, { dm: 1, updated_at, members: `me@test.com,${id}@test.com` });
+  let books = [dm("dmaaaa", 300), dm("dmbbbb", 200), dm("dmcccc", 100)];
+  let counts: Record<string, Record<string, number>> = {};
+  const personal = createPersonalSession(
+    homeApi({ me: async () => me({ books, counts }) }),
+    { clock: timer.clock, waits: createOptimisticWaits(timer.clock) },
+  );
+  await personal.refresh();
+  const order = () =>
+    dmEntries(get(personal.state).me)?.talked.map((entry) => entry.room.id);
+  expect(order()).toEqual(["dmaaaa", "dmbbbb", "dmcccc"]);
+  // The chime's tick: the number and the place change together, before any poke or /api/me.
+  personal.alerted("dmcccc", "main");
+  expect(get(personal.state).me?.counts).toEqual({ dmcccc: { main: 1 } });
+  expect(order()).toEqual(["dmcccc", "dmaaaa", "dmbbbb"]);
+  const at = get(personal.state).activity["dmcccc/main"]!;
+  expect(at).toBeGreaterThan(300);
+  // A /api/me read that began before the room wrote it (the old updated_at): no jump back down.
+  personal.observe({ kind: "account" });
+  timer.advance(600);
+  await settle();
+  expect(order()).toEqual(["dmcccc", "dmaaaa", "dmbbbb"]);
+  // The read that has it (the server's own, older, time): still first.
+  books = [dm("dmaaaa", 300), dm("dmbbbb", 200), dm("dmcccc", 350)];
+  counts = { dmcccc: { main: 1 } };
+  personal.observe({ kind: "account" });
+  timer.advance(600);
+  await settle();
+  expect(order()).toEqual(["dmcccc", "dmaaaa", "dmbbbb"]);
+  // ACTIVITY_MS later the guess is gone; the server's order is the same one.
+  timer.advance(ACTIVITY_MS);
+  expect(get(personal.state).activity).toEqual({});
+  personal.observe({ kind: "account" });
+  timer.advance(600);
+  await settle();
+  expect(order()).toEqual(["dmcccc", "dmaaaa", "dmbbbb"]);
+  expect(
+    get(personal.state).me?.books.find((value) => value.id === "dmcccc")
+      ?.updated_at,
+  ).toBe(350);
+  // The next alert takes the top from it.
+  personal.alerted("dmbbbb", "main");
+  expect(order()).toEqual(["dmbbbb", "dmcccc", "dmaaaa"]);
   personal.dispose();
   expect(timer.jobs.size).toBe(0);
 });

@@ -265,6 +265,93 @@ test("Inbox → a DM → another DM → Inbox keeps the one DM list: the same no
   );
   expect(remounted).toBe(0);
 });
+test("an alert moves its DM to the top of the list at once, sliding, with the same nodes", async () => {
+  const dm = (letter: string, updated_at: number) =>
+    room(`dm${letter.repeat(20)}`, {
+      dm: 1,
+      updated_at,
+      members: `me@test.com,${letter}@test.com`,
+    });
+  const h = shellFixture({
+      me: async () => me({ books: [dm("a", 300), dm("b", 200), dm("c", 100)] }),
+    }),
+    target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() =>
+    mount(ApplicationShellHarness, {
+      target,
+      props: { services: h.services, effects: h.effects },
+    }),
+  );
+  cleanups.push(() =>
+    flushSync(() => {
+      void unmount(component);
+    }),
+  );
+  await flush();
+  h.services.actions.home();
+  await flush();
+  await waitForView(target, `[data-dm-nav] li[data-dm="dm${"c".repeat(20)}"]`);
+  const rows = () => [
+    ...target.querySelectorAll<HTMLElement>("[data-dm-nav] li[data-dm]"),
+  ];
+  const talked = () =>
+    rows()
+      .map((row) => row.dataset.dm!)
+      .filter((id) => id !== "dm000000000000000000aa");
+  expect(talked()).toEqual([
+    `dm${"a".repeat(20)}`,
+    `dm${"b".repeat(20)}`,
+    `dm${"c".repeat(20)}`,
+  ]);
+  const before = rows();
+  // Happy DOM lays nothing out: each row is 40px under the one before it, and the slides are recorded.
+  const proto = HTMLElement.prototype;
+  const rect = proto.getBoundingClientRect,
+    animate = proto.animate;
+  const slides: { id: string; from: unknown }[] = [];
+  proto.getBoundingClientRect = function (this: HTMLElement) {
+    const index = this.matches("li[data-dm]")
+      ? [...(this.parentElement?.children ?? [])].indexOf(this)
+      : 0;
+    return { top: index * 40, height: 40 } as DOMRect;
+  };
+  proto.animate = function (
+    this: HTMLElement,
+    keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
+  ) {
+    if (!Array.isArray(keyframes)) throw new Error("keyframes");
+    slides.push({ id: this.dataset.dm ?? "", from: keyframes[0]?.transform });
+    return { id: "" } as Animation;
+  } as HTMLElement["animate"];
+  try {
+    h.services.personal.alerted(`dm${"c".repeat(20)}`, "main");
+    await flush();
+  } finally {
+    proto.getBoundingClientRect = rect;
+    proto.animate = animate;
+  }
+  expect(talked()).toEqual([
+    `dm${"c".repeat(20)}`,
+    `dm${"a".repeat(20)}`,
+    `dm${"b".repeat(20)}`,
+  ]);
+  // Its red number is there in the same update.
+  expect(
+    target.querySelector(
+      `li[data-dm="dm${"c".repeat(20)}"] [data-state-badge]`,
+    ),
+  ).not.toBeNull();
+  // The rows moved; none was drawn again.
+  expect(before.every((row) => row.isConnected)).toBe(true);
+  expect(new Set(rows())).toEqual(new Set(before));
+  // The row that went up slides from where it was (two rows down); the ones it passed slide down one.
+  expect(slides).toEqual([
+    { id: `dm${"c".repeat(20)}`, from: "translateY(80px)" },
+    { id: `dm${"a".repeat(20)}`, from: "translateY(-40px)" },
+    { id: `dm${"b".repeat(20)}`, from: "translateY(-40px)" },
+  ]);
+});
 test("direct Account composition preserves profile confirmation and supplies real notification/agent snippets", async () => {
   const h = shellFixture(),
     target = document.createElement("div");

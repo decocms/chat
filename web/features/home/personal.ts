@@ -13,6 +13,11 @@ import {
 } from "../../../shared/needsYou";
 import { CONFIRM_MS } from "../../../shared/sendMetrics";
 const ENSURE_MAX_AGE = 60_000;
+/** How long an alert's "new activity" stays drawn over the server's order (alerted). By then /api/me and the Inbox's
+ *  threads have read it (a poke + 600 ms, the Inbox's THREADS_AGAIN_MS, or the CONFIRM_MS backstop). */
+export const ACTIVITY_MS = 30_000;
+/** `${room}/${thread}`: the key of `state.activity`, as the Inbox's rows (threadInbox.ts threadKey). */
+const activityKey = (room: string, thread: string) => `${room}/${thread}`;
 export type PersonalInvalidation =
   { kind: "account" } | { kind: "agents"; book?: string };
 /** Account cache survives page changes. Page activation owns drafts' async effects, never the canonical cache. */
@@ -54,6 +59,9 @@ export function createPersonalSession(
     seen: {} as Record<string, number>,
     /** Your DM contacts who have the app open, by email (the person socket's {t:"presence"}). */
     online: {} as Record<string, boolean>,
+    /** New activity an alert told of a moment ago, by `${room}/${thread}`: when it happened (ms). The DM list and the
+     *  Inbox sort by it at once, with the red number, before /api/me and the Inbox's threads read it (alerted). */
+    activity: {} as Record<string, number>,
   });
   const draft = writable({
     create: "",
@@ -74,6 +82,60 @@ export function createPersonalSession(
     // When the last /api/me answer came. A socket can look open after sleep or a network change and deliver
     // nothing until it closes, so ensure() still fetches when the answer is older than ENSURE_MAX_AGE.
     loadedAt = 0;
+  /** Each alert's activity, until ACTIVITY_MS later: when it happened, and its timer. */
+  const activity = new Map<string, { at: number; timer: unknown }>();
+  /** The rooms as drawn: a room an alert told of a moment ago is at least as new as that alert. Max, never min: a
+   *  /api/me read that does not have it yet cannot move the room back down. */
+  const withActivity = (books: MeResult["books"]) => {
+    if (!activity.size) return books;
+    const newest = new Map<string, number>();
+    for (const [key, { at }] of activity) {
+      const room = key.slice(0, key.indexOf("/"));
+      newest.set(room, Math.max(newest.get(room) ?? 0, at));
+    }
+    let changed = false;
+    const next = books.map((room) => {
+      const at = newest.get(room.id);
+      if (at === undefined || (room.updated_at ?? 0) >= at) return room;
+      changed = true;
+      return { ...room, updated_at: at };
+    });
+    return changed ? next : books;
+  };
+  const activityState = () =>
+    Object.fromEntries([...activity].map(([key, { at }]) => [key, at]));
+  /** An alert: (room, thread) has new activity now. Newer than every room drawn, so it goes to the top even when
+   *  this device's clock is behind the server's; /api/me's own time for it, read later, keeps it there. */
+  function bump(room: string, thread: string) {
+    const key = activityKey(room, thread);
+    const books = get(state).me?.books ?? [];
+    const at = Math.max(
+      Date.now(),
+      ...books.map((value) => (value.updated_at ?? 0) + 1),
+      ...[...activity.values()].map((value) => value.at + 1),
+    );
+    const old = activity.get(key);
+    if (old) clear(old.timer);
+    const timer = clock.schedule(() => {
+      if (activity.get(key)?.timer !== timer) return;
+      activity.delete(key);
+      publishActivity();
+    }, ACTIVITY_MS);
+    activity.set(key, { at, timer });
+    publishActivity();
+  }
+  function publishActivity() {
+    if (!active) return;
+    state.update((s) => ({
+      ...s,
+      activity: activityState(),
+      me: s.me ? { ...s.me, books: withActivity(s.me.books) } : s.me,
+    }));
+  }
+  function clearActivity() {
+    for (const { timer } of activity.values()) clear(timer);
+    activity.clear();
+  }
   overlay.source(() => serverWaits);
   const stopOverlay = overlay.subscribe(() => {
     if (active && get(state).me)
@@ -120,12 +182,14 @@ export function createPersonalSession(
       serverWaits = [];
       serverCounts = {};
       overlay.clear();
+      clearActivity();
       state.update((s) => ({
         ...s,
         me: null,
         identityRevision: s.identityRevision + 1,
         seen: {},
         online: {},
+        activity: {},
         agents: null,
         loading: false,
         error: "",
@@ -192,7 +256,7 @@ export function createPersonalSession(
         overlay.sync(mark);
         state.update((s) => ({
           ...s,
-          me: { ...me, ...drawn() },
+          me: { ...me, ...drawn(), books: withActivity(me.books) },
           loading: false,
           error: "",
         }));
@@ -270,6 +334,7 @@ export function createPersonalSession(
     clear(clockTimer);
     clear(agentsTimer);
     clear(arrivedTimer);
+    clearActivity();
     agentsRequest++;
     agentsPromise = undefined;
     agentsOwner.dispose();
@@ -301,7 +366,11 @@ export function createPersonalSession(
      *  shows at once, with the chime, not after the "me" poke, the debounce and /api/me. The next /api/me after a
      *  "me" poke replaces it; without a poke, a read after CONFIRM_MS does. */
     alerted(room: string, thread: string) {
-      if (!active || threadNeedsYou(serverCounts, room, thread)) return;
+      if (!active) return;
+      // The same tick moves the conversation to the top: the DM list (rooms by updated_at) and the Inbox (threads by
+      // ts) sort it as the newest now, not when /api/me and the Inbox's threads read it seconds later.
+      bump(room, thread);
+      if (threadNeedsYou(serverCounts, room, thread)) return;
       overlay.arrive(room, thread);
       if (arrivedTimer === null)
         arrivedTimer = clock.schedule(() => {
@@ -429,6 +498,7 @@ export function createPersonalSession(
         agents: null,
         seen: {},
         online: {},
+        activity: {},
         loading: false,
         error: "unauthorized",
         identityRevision: value.identityRevision + 1,

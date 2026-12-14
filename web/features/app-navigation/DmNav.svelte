@@ -61,6 +61,8 @@
   import { inboxNeedsYou, needsYouHere, NOTHING_HERE } from "../waits/model";
   import { createApplicationCopy } from "../application/copy";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
+  import { createFlipList } from "../../lib/components/flipList";
+  import { untrack } from "svelte";
   /**
    * Your home's own sidebar, built like a room's: "Mensagens diretas" names
    * it in the header row, with a `+` to start a conversation. Then small rows
@@ -96,6 +98,22 @@
         ((a.dm ?? a.group)?.room.updated_at ?? 0),
     ),
   );
+  // A conversation with a new message goes to the top, and the rows slide there (flipList.ts).
+  let list = $state<HTMLElement | null>(null);
+  const order = $derived(
+    conversations.map((row) => (row.dm ?? row.group)?.room.id).join(),
+  );
+  const flip = createFlipList(() =>
+    list ? list.querySelectorAll<HTMLElement>(":scope > li[data-dm]") : [],
+  );
+  $effect.pre(() => {
+    void order;
+    untrack(flip.measure);
+  });
+  $effect(() => {
+    void order;
+    untrack(flip.play);
+  });
   const current = $derived($nav.roomId ?? null);
   const archivedDms = $derived($personal.me?.archived_dms ?? 0);
 </script>
@@ -228,6 +246,7 @@
   <!-- The DM rows go edge to edge (their own padding inside): the list reaches the sidebar's
        edges and the other rows keep their inset. -->
   <ul
+    bind:this={list}
     class={[
       "m-0 flex min-h-0 list-none flex-col overflow-y-auto",
       "-mx-2 px-2 max-md:-mx-4 max-md:px-4 md:flex-1 md:overscroll-contain",

@@ -22,15 +22,21 @@ export type ThreadInboxRow = {
 export const threadKey = (item: Pick<InboxThread, "book_id" | "thread">) =>
   `${item.book_id}/${item.thread}`;
 
-/** The rows, in the room's order (room-sidebar/inbox.ts inboxOrder): open first, then done; the latest first. */
+/** The rows, in the room's order (room-sidebar/inbox.ts inboxOrder): open first, then done; the latest first.
+ *  `activity`: what an alert told of a moment ago, by thread key (personal.ts `state.activity`): that thread sorts as
+ *  at least that new, with its red number, before the Inbox's next read has it. */
 export function threadInboxRows(
   threads: readonly InboxThread[],
   me: Pick<MeResult, "waits" | "counts"> | null | undefined,
+  activity: Readonly<Record<string, number>> = {},
 ): ThreadInboxRow[] {
   const seen = new Set<string>();
   const rows: ThreadInboxRow[] = [];
-  for (const item of threads) {
-    const key = threadKey(item);
+  for (const read of threads) {
+    const key = threadKey(read);
+    // Its time too ("agora"), not only its place. Max: a read without it yet cannot move it back down.
+    const at = activity[key];
+    const item = at !== undefined && at > read.ts ? { ...read, ts: at } : read;
     if (seen.has(key)) continue;
     seen.add(key);
     const status = epicStatus({

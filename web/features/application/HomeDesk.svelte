@@ -38,7 +38,7 @@
     t = untrack(() => services.t);
   // The Inbox's rows, in the sidebar's order: Done opens the next one.
   const rows = $derived(
-    threadInboxRows($inbox.threads, $personal.me).filter(
+    threadInboxRows($inbox.threads, $personal.me, $personal.activity).filter(
       (row) => !$done.has(row.key),
     ),
   );

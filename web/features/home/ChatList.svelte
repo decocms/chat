@@ -2,6 +2,8 @@
   import Avatar from "../../lib/components/Avatar.svelte";
   import type { MeResult, OrgRoom } from "../../../shared/schemas";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
+  import { createFlipList } from "../../lib/components/flipList";
+  import { untrack } from "svelte";
   import { createApplicationCopy } from "../application/copy";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import {
@@ -76,10 +78,24 @@
         : dm.name
       : (room.title ?? "deco.chat");
   const href = (id: string) => targetHref({ roomId: id });
+  // A chat with a new message goes to the top, and the rows slide there (flipList.ts).
+  let list = $state<HTMLElement | null>(null);
+  const order = $derived(rows.map(({ room }) => room.id).join());
+  const flip = createFlipList(() =>
+    list ? list.querySelectorAll<HTMLElement>(":scope > li") : [],
+  );
+  $effect.pre(() => {
+    void order;
+    untrack(flip.measure);
+  });
+  $effect(() => {
+    void order;
+    untrack(flip.play);
+  });
 </script>
 
 <nav data-home-chats aria-label={homeText(lang, "chats")} class="w-full px-2">
-  <ul class="m-0 list-none p-0">
+  <ul bind:this={list} class="m-0 list-none p-0">
     {#each rows as { room, dm } (room.id)}{@const here = needsYouHere(
         me,
         room.id,

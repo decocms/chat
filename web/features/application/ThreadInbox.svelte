@@ -9,6 +9,7 @@
   import { cn } from "../../lib/studio/utils";
   import { untrack } from "svelte";
   import { inboxDiff } from "../room-sidebar/inbox";
+  import { createFlipList } from "../../lib/components/flipList";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { BadgeCopy } from "../waits/badge";
@@ -66,8 +67,8 @@
   };
   const open = $derived(rows.filter((row) => !row.done));
   // A row that leaves (its thread marked done) goes out as the room sidebar's rows do (InboxList): the grid row to 0
-  // and a fade, 200 ms, in its place; then it is gone. The style policy bans runtime transition styles
-  // (animate:flip), so the rows under it close up with the collapse. prefers-reduced-motion: it goes at once.
+  // and a fade, 200 ms, in its place; then it is gone. The rows under it close up with the collapse; a row that
+  // moves (a new message took it to the top) slides there (flipList.ts). prefers-reduced-motion: it goes at once.
   const LEAVE_MS = 200;
   const reduced = () =>
     typeof matchMedia === "function" &&
@@ -122,6 +123,21 @@
     ))
       out.splice(Math.min(index, out.length), 0, row);
     return out;
+  });
+  let list = $state<HTMLElement | null>(null);
+  const order = $derived(shown.map((row) => row.key).join());
+  const flip = createFlipList(() =>
+    list
+      ? list.querySelectorAll<HTMLElement>(":scope > [data-thread-inbox-wrap]")
+      : [],
+  );
+  $effect.pre(() => {
+    void order;
+    untrack(flip.measure);
+  });
+  $effect(() => {
+    void order;
+    untrack(flip.play);
   });
   /** Calls onmore when the node scrolls into view (or near it), and again each time it comes back. */
   function nearEnd(node: HTMLElement, ask: (() => void) | undefined) {
@@ -203,7 +219,11 @@
     class="m-0 px-4 py-10 text-center text-sm text-muted-foreground"
   >
     {empty}
-  </p>{:else}<div data-thread-inbox class="flex min-w-0 flex-col">
+  </p>{:else}<div
+    data-thread-inbox
+    bind:this={list}
+    class="flex min-w-0 flex-col"
+  >
     {#each shown as row (row.key)}{@const out =
         leaving.get(row.key)?.closing ?? false}
       <div
