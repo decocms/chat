@@ -491,7 +491,7 @@ test("a channel bot line's picture URL carries the roster's version of its seat"
         kind: "agent",
         agent_name: "slack",
         agent_kind: "channel",
-        author: "bot-0123456789abcdef@channel.invalid",
+        author: "bot-fedcba9876543210@channel.invalid",
         agent_id: "a_chan",
       },
     ]),
@@ -500,7 +500,7 @@ test("a channel bot line's picture URL carries the roster's version of its seat"
       agentsById: {
         a_chan: {
           name: "slack",
-          email: "bot-0123456789abcdef@channel.invalid",
+          email: "bot-fedcba9876543210@channel.invalid",
           full: "slack",
           avatar: 5,
         },
@@ -512,7 +512,7 @@ test("a channel bot line's picture URL carries the roster's version of its seat"
     row(h.target, 1)
       .querySelector("[data-webhook-picture]")!
       .getAttribute("src"),
-  ).toBe("/api/books/r/bot-avatar/0123456789abcdef?v=5");
+  ).toBe("/api/books/r/bot-avatar/fedcba9876543210?v=5");
 });
 
 test("avatarProblem: type, empty and size", () => {
