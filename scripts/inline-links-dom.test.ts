@@ -103,6 +103,8 @@ globalThis.fetch = (async () =>
       stats: { tokens: 0, messages: 0, deploys: 0, limitsHit: 0 },
       days: [],
       badges: [],
+      // The room's bots (GET /api/books/:room/bots), for a bot's card.
+      bots: [],
     }),
     { headers: { "content-type": "application/json" } },
   )) as unknown as typeof fetch;
@@ -289,6 +291,62 @@ test("hovering an avatar, a name or a mention opens nothing, ever; the wrapper h
   expect(
     h.target.querySelector("[data-rich-agent-mention]")!.getAttribute("class"),
   ).toContain("hover:underline");
+});
+
+test("a click on a bot's avatar or name opens the bot's own card (Gimenes #12343)", async () => {
+  const bot = "bot-0123456789abcdef@channel.invalid";
+  const h = render(
+    room([
+      {
+        ...message(1, "deploy feito"),
+        author: bot,
+        kind: "agent",
+        agent_name: "dex",
+        agent_kind: "channel",
+      },
+      {
+        ...message(2, "pagamento conciliado"),
+        author: "hook-wh_1@webhook.invalid",
+        kind: "agent",
+        agent_name: "Financeiro",
+        agent_kind: "webhook",
+        agent_id: "a_hook",
+      },
+    ]),
+    vb("claude"),
+  );
+  await settle();
+  for (const [id, name] of [
+    [1, "dex"],
+    [2, "Financeiro"],
+  ] as const) {
+    const row = h.target.querySelector(`[data-chat-message='${id}']`)!;
+    const wraps = [
+      row.querySelector("[data-message-avatar] [data-card-trigger]"),
+      row
+        .querySelector("[data-message-author]")
+        ?.closest("[data-card-trigger]"),
+    ];
+    for (const w of wraps) {
+      expect(w).toBeTruthy();
+      expect(w!.querySelector('[data-avatar="person"]')).toBeNull();
+      click(w!);
+      await settle();
+      await settle();
+      expect(card()?.querySelector("[data-agent-card-bot]")).not.toBeNull();
+      expect(card()?.querySelector("[data-agent-full]")?.textContent).toContain(
+        name,
+      );
+      expect(card()?.textContent).not.toContain(".invalid");
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+      await settle();
+      await Bun.sleep(50);
+      await settle();
+      expect(card()).toBeNull();
+    }
+  }
 });
 
 test("a click or a tap on an avatar, a name or a mention opens the card, never the DM; Escape closes it", async () => {
