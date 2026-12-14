@@ -155,28 +155,32 @@
           email={face}
           version={face ? vb.avatarVersion(face) : undefined}
           class="size-6"
-        />{/if}{#if editing}<input
-          bind:this={field}
-          bind:value={draft}
-          data-thread-title-input
-          aria-label={t("Nome da thread")}
-          maxlength={200}
-          autocomplete="off"
-          class="-mx-1 h-6 min-w-32 max-w-full rounded-md border-0 bg-transparent px-1 py-0 font-sans text-sm font-medium text-foreground [field-sizing:content] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          onkeydown={(event) => {
-            if (event.isComposing) return;
-            if (event.key === "Enter") {
-              event.preventDefault();
-              stopEdit(true);
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              stopEdit(false);
-              void tick().then(() => trigger?.focus());
-            }
-          }}
-          onblur={() => stopEdit(true)}
-        />{:else if renamable}<button
+        />{/if}{#if editing}<!-- The field takes the button's box: same padding and gap, the pencil kept but invisible, so nothing moves on x (Gimenes #12170). --><span
+          data-thread-title-field
+          class="-mx-1 flex h-6 min-w-0 items-center gap-1 rounded-md px-1 focus-within:ring-2 focus-within:ring-ring"
+          ><input
+            bind:this={field}
+            bind:value={draft}
+            data-thread-title-input
+            aria-label={t("Nome da thread")}
+            maxlength={200}
+            autocomplete="off"
+            class="m-0 h-6 min-w-2 max-w-full rounded-none border-0 bg-transparent p-0 font-sans text-sm font-medium text-foreground [field-sizing:content] outline-none"
+            onkeydown={(event) => {
+              if (event.isComposing) return;
+              if (event.key === "Enter") {
+                event.preventDefault();
+                stopEdit(true);
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                stopEdit(false);
+                void tick().then(() => trigger?.focus());
+              }
+            }}
+            onblur={() => stopEdit(true)}
+          /><Icon icon="pencil-01" size={14} class="invisible shrink-0" /></span
+        >{:else if renamable}<button
           bind:this={trigger}
           type="button"
           data-thread-title-edit
