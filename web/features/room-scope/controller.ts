@@ -604,12 +604,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       return;
     }
     if (thread !== selected()) pickThread(thread);
-    if (target.kind === "document" && current()) openLinkedDoc();
+    if (target.kind === "document" && current()) openLinkedDoc(!target.id);
   }
-  /** A `#doc[:<thread>]` link opens that thread's own doc, whatever the Doc pane showed: not the room's (⋯ → Doc da
-   *  sala) nor Decisões left on from before. Only `setPane("doc")` left either one up, so the click did nothing. */
-  function openLinkedDoc() {
-    document.chooseRoom(false);
+  /** A doc link opens the doc it names, whatever the Doc pane showed (Decisões, or the other of room/thread doc): only
+   *  `setPane("doc")` left them up, so the click did nothing. `#doc:<thread>` is that thread's doc; a bare `#doc` in a
+   *  message or card is the room's (shared/card.ts LinkButton), its URL route `?t=<thread>#doc` the thread's. */
+  function openLinkedDoc(roomDoc = false) {
+    document.chooseRoom(roomDoc);
     docDecisionsOpen.set(false);
     setPane("doc", { open: true });
   }

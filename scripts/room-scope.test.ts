@@ -534,6 +534,11 @@ test("a #doc link shows the thread's own doc, even over Decisões or the room's 
       expect(get(doc.state).roomDocument).toBe(false);
       expect(get(h.app.services.state).pane).toBe("doc");
     }
+    // a bare `#doc` (a card's LinkButton) is the room's doc, also over Decisões and from the thread's doc
+    docDecisionsOpen.set(true);
+    view.document.props.actions.navigateRich!({ kind: "document" });
+    expect(get(docDecisionsOpen)).toBe(false);
+    expect(get(doc.state).roomDocument).toBe(true);
   } finally {
     h.dispose();
   }
