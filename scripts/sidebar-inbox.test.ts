@@ -10,6 +10,7 @@ import {
   inboxLoading,
   markParts,
   keepForYou,
+  needsAttention,
   nextTask,
   waitKinds,
   withLeaving,
@@ -48,6 +49,48 @@ const task = (status: "todo" | "done") => ({
 
 test("the inbox is everyone's sidebar: no flag left", () => {
   expect("sidebarInbox" in flagsFor({}, ME)).toBe(false);
+});
+
+test("a read thread you own re-surfaces as pending only for an urgent e<thread> wait, not a quiet one (thread 668e7c0c)", () => {
+  // The sidebar's `need` is computed from the thread's waits (InboxList: needsAttention(vb.waitsIn(id))). Every open
+  // thread you own carries an e<thread> wait (src/book.ts threadWaitStatements): its text is `status|done/total`, its
+  // author is "ai" once @vibe nudged it. It is attention only when urgent — ready to close (text `review|…`) or stale
+  // (author "ai") — mirroring the server's QUIET_THREAD_SQL and the home Inbox (homeInboxLists.ts).
+  const e = (over: { text?: string; author?: string } = {}) => ({
+    ref: "ee1",
+    text: over.text ?? "doing|1/3",
+    author: over.author ?? "",
+  });
+  // A quiet open thread of yours is not attention (the regression this fix is about: it kept a read room pending).
+  expect(needsAttention([e()])).toBe(false); // todo/doing, no nudge
+  expect(needsAttention([{ ref: "ee1", text: "", author: "" }])).toBe(false); // a bare e wait
+  expect(needsAttention([])).toBe(false);
+  // But the two e sub-states that are genuinely for you still count:
+  expect(needsAttention([e({ text: "review|2/2" })])).toBe(true); // ready to close
+  expect(needsAttention([e({ author: "ai" })])).toBe(true); // @vibe nudged it (new activity)
+  // A non-e wait is always attention: unread (u), message/mention (m), answer (r), review (t), agent (a, b).
+  for (const ref of ["ue1", "m3", "r4", "t5", "a6", "b7"])
+    expect(needsAttention([{ ref, text: "", author: "" }])).toBe(true);
+  expect(needsAttention([e(), { ref: "t5", text: "", author: "" }])).toBe(true); // among others, the real one wins
+
+  // Composed as InboxList does: a thread you own but did not write in, that you have read (not in `unread`), with only
+  // a quiet e wait, is not "for you"; the same thread whose e wait is ready/stale is.
+  const room = {
+    me: ME,
+    epics: [epic("own", { owner: ME })],
+    messages: [msg("own", "ana@deco.cx", "oi")],
+    unread: [],
+  };
+  const quiet = inboxRows(room, (id) =>
+    needsAttention([{ ref: `e${id}`, text: "doing|1/3", author: "" }]),
+  );
+  expect(quiet[0]!.need).toBe(false);
+  expect(quiet[0]!.forYou).toBe(false);
+  const ready = inboxRows(room, (id) =>
+    needsAttention([{ ref: `e${id}`, text: "review|2/2", author: "" }]),
+  );
+  expect(ready[0]!.need).toBe(true);
+  expect(ready[0]!.forYou).toBe(true);
 });
 
 test("for-you rule", () => {

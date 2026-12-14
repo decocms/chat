@@ -34,6 +34,8 @@
     inboxLoading,
     markParts,
     keepForYou,
+    attentionWait,
+    needsAttention,
     nextTask,
     waitKinds,
     withLeaving,
@@ -91,7 +93,7 @@
       cache = inboxCache();
     }
     return keepForYou(
-      inboxRows(room, (id) => vb.waitsIn(id).length > 0, sending, cache),
+      inboxRows(room, (id) => needsAttention(vb.waitsIn(id)), sending, cache),
       kept,
     );
   });
@@ -300,7 +302,11 @@
           .filter(Boolean)
           .join(" · "),
       );
-    const waits = row.need ? waitKinds(vb.waitsIn(row.epic.id)) : [];
+    // Only the attention waits name "Espera você": a quiet e<thread> own-open-thread wait is left out, but a ready or
+    // @vibe-nudged one still counts (attentionWait), so "Pronta pra fechar" / "@vibe te chamou" can show.
+    const waits = row.need
+      ? waitKinds(vb.waitsIn(row.epic.id).filter(attentionWait))
+      : [];
     if (waits.length)
       lines.push(
         `${vb.t("Espera você:")} ${waits.map((k) => vb.t(WAIT[k])).join(", ")}`,

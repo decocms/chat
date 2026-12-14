@@ -11,6 +11,7 @@ import {
   myAgents,
   threadReasons,
 } from "../../../shared/threadForYou";
+import { isThreadWait, urgentThreadWait } from "../../../shared/threadWait";
 import type { BadgeWait, StateBadgeInput } from "../waits/badge";
 
 export type InboxFilter = "you" | "all" | "done";
@@ -382,6 +383,21 @@ export function waitKinds(waits: readonly { ref: string }[]): WaitKind[] {
     ...new Set(waits.map((w) => kind[w.ref[0] ?? ""]).filter((k) => !!k)),
   ] as WaitKind[];
 }
+/** A wait on you is for the sidebar's "needs you" (the `need` of inboxRows, which feeds the For-you rule and the
+ *  "Espera você" tooltip): a message or mention (m), an answer (r), a task in review (t), your agent (a, b) or unread
+ *  (u). An e<thread> own-open-thread wait is attention only when it is urgent — ready to close or @vibe called you
+ *  about it (shared/threadWait.ts urgentThreadWait, mirroring the server's QUIET_THREAD_SQL and the home Inbox). A
+ *  quiet open thread of yours (todo/doing, no nudge) is only your thread, not news, so a thread you have read does not
+ *  keep sitting in "Pra você" (thread 668e7c0c: a read room re-surfaced as pending with no new activity). */
+export const attentionWait = (wait: {
+  ref: string;
+  text: string;
+  author: string;
+}) => !isThreadWait(wait) || urgentThreadWait(wait);
+/** Whether any of a thread's waits (the room scope's `waitsIn`) make it "needs you". */
+export const needsAttention = (
+  waits: readonly { ref: string; text: string; author: string }[],
+) => waits.some(attentionWait);
 /** The thread's next open task: the first not done, in its order. */
 export const nextTask = (epic: Pick<Epic, "tasks">) =>
   epic.tasks.find((task) => !task.done && task.status !== "done") ?? null;
