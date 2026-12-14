@@ -979,6 +979,11 @@ test("a thread's title in the desktop top bar renames it in place: Enter or blur
   };
   // Prefilled and all selected.
   let field = await open();
+  // The field keeps the button's box: the pencil stays, only invisible, so the
+  // title, ↗ and the status pill do not move on x (Gimenes #12170).
+  const box = field.closest("[data-thread-title-field]")!;
+  expect(box !== null).toBe(true);
+  expect(box.lastElementChild!.classList.contains("invisible")).toBe(true);
   expect(field.value).toBe("Canonical epic");
   expect(document.activeElement).toBe(field);
   expect([field.selectionStart, field.selectionEnd]).toEqual([
