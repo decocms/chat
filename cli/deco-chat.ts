@@ -89,6 +89,7 @@ import { placement, type AppSpace } from "./appSpace";
 import {
   checkFolder,
   claudeProjectDir,
+  claudeProjectKey,
   folderSuggestions,
   parseRoomLink,
   resolveRoomFolder,
@@ -1331,9 +1332,10 @@ function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
       const projects = (
         cfg.projects && typeof cfg.projects === "object" ? cfg.projects : {}
       ) as Record<string, Record<string, unknown>>;
-      if (projects[folder]?.hasTrustDialogAccepted === true) return false;
-      projects[folder] = {
-        ...(projects[folder] ?? {}),
+      const key = claudeProjectKey(folder);
+      if (projects[key]?.hasTrustDialogAccepted === true) return false;
+      projects[key] = {
+        ...(projects[key] ?? {}),
         hasTrustDialogAccepted: true,
       };
       cfg.projects = projects;
@@ -2922,24 +2924,25 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
     if (t.agent !== hcApp(d.kind)) {
       // A Codex at a menu before its hooks run ("Hooks need review", for one) is not known to herdr as Codex yet: the
       // terminal shows the program that started it (`env`) and no status. Its menu goes to the room like a blocked
-      // agent's, and the terminal is not ended while the menu is on the screen.
-      if (d.kind === "codex") {
-        const screen = String(
-          hc("read", t.address, "--lines", "30").text ?? "", // raw-text: a tool or terminal result, not a message
-        );
-        if (TRUST_QUESTION.test(screen)) {
-          if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind))
-            return;
-          hc("kill", t.address);
-          tended.delete(t.address);
-          log(
-            "warn",
-            "reconcile",
-            `${label}: it waited at "trust this folder?"; trusted the folder and ended its terminal to open it again`,
-            { room: d.room_id },
-          );
+      // agent's, and the terminal is not ended while the menu is on the screen. A Claude at "trust this folder?" is not
+      // known to herdr either (its hooks run after that question), so the trust question is read off the screen for both.
+      const screen = String(
+        hc("read", t.address, "--lines", "30").text ?? "", // raw-text: a tool or terminal result, not a message
+      );
+      if (TRUST_QUESTION.test(screen)) {
+        if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind))
           return;
-        }
+        hc("kill", t.address);
+        tended.delete(t.address);
+        log(
+          "warn",
+          "reconcile",
+          `${label}: it waited at "trust this folder?"; trusted the folder and ended its terminal to open it again`,
+          { room: d.room_id },
+        );
+        return;
+      }
+      if (d.kind === "codex") {
         const atMenu = !!menuOf(screen);
         if (atMenu) e.blocked_since ??= Date.now();
         else delete e.blocked_since;
