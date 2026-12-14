@@ -322,6 +322,20 @@
     toggle: (agent, on) =>
       void get(owner.state)?.trigger?.owner.delivery({ agent }, on),
     ago: (ts) => get(owner.state)?.sidebar.vb.ago(ts) ?? "",
+    // The People pane (its Bots section manages the room's bots), then that bot's row in view.
+    manageBot: (botId) => {
+      if (!current()) return;
+      layout.setPane("people", { open: true });
+      let tries = 0;
+      const reveal = () => {
+        const row = document.querySelector<HTMLElement>(
+          `[data-bot="${CSS.escape(botId)}"]`,
+        );
+        if (row) row.scrollIntoView({ block: "center", behavior: "smooth" });
+        else if (++tries < 20) setTimeout(reveal, 100);
+      };
+      setTimeout(reveal, 0);
+    },
   });
   function back(expectedThread: string) {
     const value = get(owner.state);
