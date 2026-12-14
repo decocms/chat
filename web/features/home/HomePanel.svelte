@@ -111,7 +111,7 @@
   );
   const threadRows = $derived(
     $inboxView && $account.me
-      ? threadInboxRows($inboxView.threads, $account.me)
+      ? threadInboxRows($inboxView.threads, $account.me, $account.activity)
       : [],
   );
   const chips = $derived([

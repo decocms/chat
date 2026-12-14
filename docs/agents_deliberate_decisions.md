@@ -6614,3 +6614,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Each call site passes the size its old component had as default, and svelte-check checks every subject.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-14 · sidebar-reorder · An alert moves its conversation to the top, and the rows slide there
+
+- Agent: claude-opus-5-5
+- Context: Gimenes saw the red number of a new message first, and the DM list and the Inbox re-sort a few seconds later. The alert (`{t:"alert", unread:1}`) drew the number at once (`waits/optimistic.ts`, `arrive`). The order came from `books.updated_at` (`/api/me`, after the poke and its 600 ms debounce) and from the Inbox's `ts` (its threads read again `THREADS_AGAIN_MS` after the waits change). He asked for both at the same moment, and for an animated reorder.
+- Decision:
+  - The same alert (`personal.alerted`) records the activity of (room, thread) in the personal session (`state.activity`, for `ACTIVITY_MS`). The rooms drawn take `max(updated_at, activity)`, and the Inbox's rows take `max(ts, activity)` (`threadInboxRows`). Max, never replace: a read that does not have the message yet cannot move the row back down. The value is newer than every room drawn, so the row goes to the top even when the device's clock is behind the server's. It is a few numbers in the session's store, not a cache: IndexedDB stays the only cache.
+  - A new helper, `web/lib/components/flipList.ts`, slides the rows of a keyed list to their new places (FLIP with the Web Animations API, as `HomePanel`'s cards). No existing component did a reorder motion, and the style policy bans `animate:flip`. The DM list, the Inbox, the phone's chat list and a room's "Pra você" use it. `prefers-reduced-motion`: no slide.
+- Other options: a time in the alert from the server (a change to the person socket's protocol and to the native clients); read `/api/me` at once on the alert (still a round trip after the number).
+- Risk: low. The guess only raises a row's time, for 30 s, and the server's next read has the same order.
+- Undo: revert the commit.
+- Status: open

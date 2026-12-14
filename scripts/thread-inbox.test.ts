@@ -167,3 +167,39 @@ test("Pamela's notice: the day, how many threads are unread for you, and their t
     "Quando alguém falar com você numa thread, ela aparece no Inbox.",
   );
 });
+
+test("an alert's activity sorts its thread first at once, with its time; a read without it cannot move it down", () => {
+  const threads = [
+    thread({ thread: "e1", ts: 300 }),
+    thread({ thread: "e2", ts: 200 }),
+    thread({ thread: "e3", ts: 100 }),
+  ];
+  const rows = threadInboxRows(threads, { waits: [] }, { "aaaaaa/e3": 400 });
+  expect(rows.map((r) => r.key)).toEqual([
+    "aaaaaa/e3",
+    "aaaaaa/e1",
+    "aaaaaa/e2",
+  ]);
+  expect(rows[0]!.item.ts).toBe(400);
+  // The rows that the alert did not touch keep their objects (the list redraws only the moved row).
+  expect(rows[1]!.item).toBe(threads[0]!);
+  // The Inbox's next read has the line (its own, slightly older time): the order stays.
+  const read = threadInboxRows(
+    [thread({ thread: "e3", ts: 390 }), ...threads.slice(0, 2)],
+    { waits: [] },
+    { "aaaaaa/e3": 400 },
+  );
+  expect(read.map((r) => r.key)).toEqual([
+    "aaaaaa/e3",
+    "aaaaaa/e1",
+    "aaaaaa/e2",
+  ]);
+  // A newer line elsewhere is newer than the guess: the server wins.
+  expect(
+    threadInboxRows(
+      [thread({ thread: "e1", ts: 500 }), ...threads.slice(1)],
+      { waits: [] },
+      { "aaaaaa/e3": 400 },
+    ).map((r) => r.key),
+  ).toEqual(["aaaaaa/e1", "aaaaaa/e3", "aaaaaa/e2"]);
+});

@@ -12,6 +12,7 @@
   import InboxSkeleton from "./InboxSkeleton.svelte";
   import { tick, untrack, type Snippet } from "svelte";
   import { windowStyle } from "./windowStyle";
+  import { createFlipList } from "../../lib/components/flipList";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { RoomSearchResult } from "../../../shared/schemas";
   import {
@@ -323,8 +324,9 @@
     return lines.slice(0, 5);
   }
   // Rows coming in and going out of the filter move as the agents list's rows (AgentRows.svelte): in with
-  // animate-row-arrive, out with the grid rows to 0 and a fade (200 ms). A reorder is not animated: the agents list has no move motion, and the style policy bans runtime transition styles (animate:flip). A new filter
-  // or the first draw does not animate; prefers-reduced-motion turns all of it off.
+  // animate-row-arrive, out with the grid rows to 0 and a fade (200 ms). A row that moves (a new message took it to
+  // the top) slides to its new place, as in the DM list and the Inbox (flipList.ts). A new filter, another room or the
+  // first draw does not animate; prefers-reduced-motion turns all of it off.
   const LEAVE_MS = 200;
   const reduced = () =>
     typeof matchMedia === "function" &&
@@ -371,6 +373,12 @@
     });
   });
   const shown = $derived(withLeaving(view.rows, leaving));
+  const flip = createFlipList(() =>
+    list
+      ? list.querySelectorAll<HTMLElement>(":scope > [data-inbox-wrap]")
+      : [],
+  );
+  let flipScope = "";
 
   // The window: only the rows on screen, and INBOX_OVERSCAN more on each side, are drawn; the others are the list's
   // padding (windowStyle). Every thread row has one height (InboxRow's lines are fixed), measured on a drawn row.
@@ -452,6 +460,21 @@
     }),
   );
   const drawnRows = $derived(shown.slice(range.first, range.last));
+  // The rows' order, per room and chip: a reorder in the same list slides, a new list does not.
+  const order = $derived(drawnRows.map((row) => row.epic.id).join());
+  $effect.pre(() => {
+    void order;
+    const scope = `${room.id}/${active}`;
+    untrack(() => {
+      if (scope === flipScope) flip.measure();
+      else flip.forget();
+      flipScope = scope;
+    });
+  });
+  $effect(() => {
+    void order;
+    untrack(flip.play);
+  });
   // The open thread scrolls into view when it changes, when the list first shows (also the phone's drawer that
   // opens) and when the search closes: never when its row moves because of a new message. A thread that is not in
   // the chip does nothing.

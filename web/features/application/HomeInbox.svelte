@@ -57,7 +57,9 @@
   $effect(() => {
     if ($inbox.phase === "ready" && $inbox.binding) loaded = $inbox.binding;
   });
-  const rows = $derived(threadInboxRows($inbox.threads, $personal.me));
+  const rows = $derived(
+    threadInboxRows($inbox.threads, $personal.me, $personal.activity),
+  );
   const invites = $derived($personal.me?.invites ?? []),
     requests = $derived($personal.me?.requests ?? []);
   const left = $derived(rows.length + invites.length + requests.length);

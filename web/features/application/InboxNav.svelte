@@ -32,7 +32,7 @@
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const rows = $derived(
-    threadInboxRows($inbox.threads, $personal.me).filter(
+    threadInboxRows($inbox.threads, $personal.me, $personal.activity).filter(
       (row) => !$done.has(row.key),
     ),
   );
