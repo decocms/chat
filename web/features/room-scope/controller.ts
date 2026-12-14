@@ -64,6 +64,7 @@ import { suggestionIdentity, suggestionAt } from "../room-sidebar/model";
 import { createDocumentSession } from "../documents/session";
 import { docVersionEvent } from "../documents/versions";
 import { appendDocumentApp, documentEmbedsApp } from "../documents/appMarkers";
+import { docDecisionsOpen } from "../documents/decisionsInDoc";
 import { createAppsSession } from "../apps/session";
 import {
   createAppsApi,
@@ -603,7 +604,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       return;
     }
     if (thread !== selected()) pickThread(thread);
-    if (target.kind === "document" && current()) setPane("doc", { open: true });
+    if (target.kind === "document" && current()) openLinkedDoc(!target.id);
+  }
+  /** A doc link opens the doc it names, whatever the Doc pane showed (Decisões, or the other of room/thread doc): only
+   *  `setPane("doc")` left them up, so the click did nothing. `#doc:<thread>` is that thread's doc; a bare `#doc` in a
+   *  message or card is the room's (shared/card.ts LinkButton), its URL route `?t=<thread>#doc` the thread's. */
+  function openLinkedDoc(roomDoc = false) {
+    document.chooseRoom(roomDoc);
+    docDecisionsOpen.set(false);
+    setPane("doc", { open: true });
   }
   /** A link to this app in a message (rich-text/AppLinkChip): this room's own places open like its links do; another
    *  room is a navigation in this tab. */
@@ -1734,7 +1743,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         navigation: intent.scope.navigationGeneration,
       };
     else if (intent.target.fileId) openFile(intent.target.fileId);
-    else if (intent.target.document) setPane("doc", { open: true });
+    else if (intent.target.document) openLinkedDoc();
     else if (intent.target.app) openAppRoute(intent.target.app);
     project("stay");
   }
