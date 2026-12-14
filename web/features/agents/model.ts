@@ -7,6 +7,7 @@ import type {
 import type { Room } from "../../../shared/room";
 import { messageById, permissionAsk } from "../chat/privacy";
 import type { Wait } from "../home/model";
+import { planPace, USAGE_STALE, type PlanPace } from "./planPace";
 export type AgentPhase = "idle" | "pending" | "error" | "unconfirmed";
 export const CONNECT_POLL = 4000,
   CONNECT_POLL_LIMIT = 150,
@@ -231,14 +232,14 @@ export function agentMark(
   return { state, count, on: on || state === "blocked" };
 }
 
-/** One meter of an agent's plan usage (shared/subscriptionUsage.ts): its window, % used and its reset time as text. */
+/** One meter of an agent's plan usage (shared/subscriptionUsage.ts): its window, % used, its reset time as text, and
+ *  its pace and projection when the reading allows one. */
 export type UsageMeter = {
   key: "five_hour" | "seven_day";
   pct: number;
   resets: string;
+  pace: PlanPace | null;
 };
-/** Usage older than this reads as stale (the agent's card dims it). */
-export const USAGE_STALE = 3600_000;
 /** The meters of an agent's usage: 5 hours then the week, each only while its window has not reset (a reset window's
  *  percent is old). `age` is how old the reading is, short ("5 min", "2 h", "3 d"). Null when none is left. */
 export function usageMeters(
@@ -247,6 +248,11 @@ export function usageMeters(
   now = Date.now(),
 ): { meters: UsageMeter[]; age: string; stale: boolean } | null {
   if (!usage) return null;
+  // A session that stands still sends its last percents again with a new `at`. A window that had already reset at
+  // `at` shows it: those numbers are older than they say, so no window of the reading gets a projection.
+  const old = [usage.five_hour, usage.seven_day].some(
+    (w) => w?.resets_at && w.resets_at * 1000 <= usage.at,
+  );
   const meters = (["five_hour", "seven_day"] as const).flatMap((key) => {
     const w = usage[key];
     if (!w || (w.resets_at && w.resets_at * 1000 < now)) return [];
@@ -260,7 +266,9 @@ export function usageMeters(
       : key === "five_hour"
         ? time!
         : `${at.toLocaleDateString(locale, { weekday: "short" }).replace(".", "")} ${time}`;
-    return [{ key, pct: Math.max(0, Math.min(100, w.pct)), resets }];
+    const pct = Math.max(0, Math.min(100, w.pct));
+    const pace = old ? null : planPace(key, { ...w, pct }, usage.at, now);
+    return [{ key, pct, resets, pace }];
   });
   if (!meters.length) return null;
   const ms = Math.max(0, now - usage.at),
