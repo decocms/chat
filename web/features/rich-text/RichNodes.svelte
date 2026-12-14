@@ -207,6 +207,13 @@
         email={node.owner}
         agent={{ name: node.short ?? node.name }}
         picture={bot && room ? channelBotAvatarUrl(room.id, bot) : undefined}
+        botInfo={bot && room
+          ? async () => {
+              const { createBotsApi } = await import("../hooks/botsApi");
+              const { botInfoOf } = await import("../profile/botInfo");
+              return botInfoOf(await createBotsApi(room.id).list(), bot);
+            }
+          : null}
         ondm={actions.openPerson}
         ><span
           data-rich-agent-mention={node.name}

@@ -34,13 +34,7 @@ import { removeAgent, type AdminDb } from "./agentAdmin";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
 import { safeEqual } from "./auth";
 import { LIVE_SEAT } from "./liveSeat";
-import {
-  newToken,
-  randomHex,
-  RESERVED,
-  sha,
-  slug,
-} from "./hooks";
+import { newToken, randomHex, RESERVED, sha, slug } from "./hooks";
 import { bookStub } from "./rooms";
 import { RequestBytesError, requestBytes } from "./requestBytes";
 import { findSecret } from "./secrets";
@@ -166,7 +160,24 @@ export function botOps(env: Env, email: string) {
         const r = id ? await getBot(env, id) : null;
         if (id && r) bots.push(out(room, s, r, id));
       }
-      return { bots };
+      // Who made each one, by display name (the bot's card, Gimenes msg 12290): users.name, else their @handle.
+      const by = [...new Set(bots.map((b) => b.created_by))];
+      const names = new Map<string, string | null>();
+      if (by.length) {
+        const { results: users } = await env.DB.prepare(
+          `SELECT email, name, handle FROM users WHERE email IN (${by.map(() => "?").join(",")})`,
+        )
+          .bind(...by)
+          .all<{ email: string; name: string | null; handle: string | null }>();
+        for (const u of users)
+          names.set(u.email, u.name?.trim() || u.handle || null);
+      }
+      return {
+        bots: bots.map((b) => ({
+          ...b,
+          created_by_name: names.get(b.created_by) ?? null,
+        })),
+      };
     },
     /** The bots you can add to another room: live seats in rooms where you are a member (not archived by you, never a
      *  DM), grouped by bot. Only what the seat shows (name, picture, per-room title and state): the url, the secret and

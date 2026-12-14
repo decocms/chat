@@ -7,6 +7,8 @@
   import { profileText, type ProfileLang } from "./copy";
   import ProfileCard from "./ProfileCard.svelte";
   import AgentCard from "./AgentCard.svelte";
+  import type { BotInfo } from "./botInfo";
+  import { channelBotId } from "../../../shared/channelBot";
   import { agentRoom } from "./agentLive";
   import Self from "./CardPopover.svelte";
 
@@ -20,6 +22,7 @@
     email,
     agent,
     picture,
+    botInfo,
     lang,
     ondm,
     label,
@@ -32,6 +35,8 @@
     agent?: { name: string; kind?: string | null };
     /** A bot's own picture (its messages' face): its card shows it, not an agent's mark. */
     picture?: string | null;
+    /** A bot's card: who made it and when (AgentCard). */
+    botInfo?: (() => Promise<BotInfo | null>) | null;
     lang?: ProfileLang;
     /** Your DM with the person (only a person's card has the button). */
     ondm?: (email: string) => void;
@@ -49,6 +54,8 @@
         : "pt"),
   );
   const room = agentRoom();
+  // A channel bot's card has "Gerenciar" where a person's has "Mandar mensagem": any member may manage a bot.
+  const botId = $derived(agent ? channelBotId(email) : null);
   let open = $state(false);
   let anchor = $state<HTMLElement | null>(null);
   const key = $derived(agent ? `${email}/${agent.name}` : email);
@@ -91,6 +98,7 @@
           owner={email}
           name={agent.name}
           {picture}
+          {botInfo}
           kind={agent.kind}
           {live}
           lang={language}
@@ -111,7 +119,15 @@
               class="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-ring"
               >{@render face()}</Self
             >{/snippet}</AgentCard
-        >{:else}{#await fetchProfile(email)}<div
+        >{#if botId && room?.manageBot}<Button
+            data-card-manage={botId}
+            size="sm"
+            class="mt-2 w-full"
+            onclick={() => {
+              open = false;
+              room.manageBot?.(botId);
+            }}>{profileText(language, "manageBot")}</Button
+          >{/if}{:else}{#await fetchProfile(email)}<div
             data-card-skeleton
             class="aspect-[5/7] w-full animate-pulse rounded-3xl bg-popover motion-reduce:animate-none"
           ></div>{:then p}{#if p}<ProfileCard

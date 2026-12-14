@@ -18,6 +18,7 @@ const { botOps } = await import("../src/channelBot");
 const botOpsFor = (f: ReturnType<typeof fixture>) =>
   botOps(f.env as never, person);
 const { channelBotId } = await import("../shared/channelBot");
+const CREATOR_NAME = "Maria";
 
 test("install: a bot seat with a synthetic email, kind channel, no machine, on; the token is shown once and only its hash is kept", async () => {
   const f = fixture();
@@ -67,6 +68,7 @@ test("list shows the room's bots with no secret; another room sees none", async 
       name: "slack",
       url: "https://hooks.example.com/deco",
       created_by: person,
+      created_by_name: CREATOR_NAME,
       created_at: expect.any(Number),
       status: "active",
       avatar_url: null,
@@ -74,6 +76,19 @@ test("list shows the room's bots with no secret; another room sees none", async 
   ]);
   expect(JSON.stringify(l)).not.toContain(b.token!);
   expect((await f.ops.list(other)).bots).toEqual([]);
+});
+
+// Gimenes (msg 12290): the bot's card says who made it by display name, never by email.
+test("list names each bot's creator by users.name, else their @handle, else nothing", async () => {
+  const f = fixture();
+  await install(f);
+  const name = async () => (await f.ops.list(room)).bots[0]!.created_by_name;
+  f.d1
+    .query(`UPDATE users SET name = '  ', handle = 'maria' WHERE email = ?`)
+    .run(person);
+  expect(await name()).toBe("maria");
+  f.d1.query(`DELETE FROM users WHERE email = ?`).run(person);
+  expect(await name()).toBeNull();
 });
 
 test("the same bot in a second room needs its token; the email is the same and a wrong token is refused", async () => {

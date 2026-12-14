@@ -536,9 +536,18 @@ test("a channel bot's card and @ list row show its own picture, its @name and th
       picture,
       lang: "en",
       loadProfile: async () => (asked++, null),
+      // Gimenes (msg 12290): who made it, by display name, and when.
+      botInfo: async () => ({ by: "Maria", at: Date.UTC(2026, 11, 14, 12) }),
     },
   });
   await settle();
+  await settle();
+  expect(
+    target.querySelector("[data-bot-created-by]")?.textContent?.trim(),
+  ).toBe("Created by Maria");
+  expect(
+    target.querySelector("[data-bot-created-at]")?.textContent?.trim(),
+  ).toBe("Created on Dec 14, 2026");
   expect(target.querySelector("[data-agent-full]")?.textContent?.trim()).toBe(
     "@dex",
   );
@@ -579,6 +588,44 @@ test("a channel bot's card and @ list row show its own picture, its @name and th
   ).toBe(picture);
   expect(row.querySelector("[data-avatar='agent']")).toBeNull();
   unmount(list);
+  target.remove();
+});
+
+// Gimenes (msg 12297): a bot's card has "Manage" where a person's has "Send a message"; it opens where the room
+// manages its bots (RoomScene's manageBot: the People pane's Bots section).
+test("a channel bot's card has a Manage button that asks the room to manage that bot", async () => {
+  const { mount, unmount, createRawSnippet } = await import("svelte");
+  const CardPopover = (
+    await import("../web/features/profile/CardPopover.svelte")
+  ).default;
+  const { KEY } = await import("../web/features/profile/agentLive");
+  const managed: string[] = [];
+  const target = document.createElement("div");
+  document.body.append(target);
+  const view = mount(CardPopover, {
+    target,
+    props: {
+      email: "bot-0123456789abcdef@channel.invalid",
+      agent: { name: "dex" },
+      lang: "en",
+      ondm: () => {},
+      children: createRawSnippet(() => ({ render: () => "<span>@dex</span>" })),
+    },
+    context: new Map([
+      [KEY, { live: () => null, manageBot: (id: string) => managed.push(id) }],
+    ]),
+  });
+  click(target.querySelector("[data-card-trigger]")!);
+  await settle();
+  const manage = document.querySelector<HTMLElement>(
+    "[data-card-manage='0123456789abcdef']",
+  );
+  expect(manage?.textContent?.trim()).toBe("Manage");
+  expect(document.querySelector("[data-card-dm]")).toBeNull();
+  manage!.click();
+  await settle();
+  expect(managed).toEqual(["0123456789abcdef"]);
+  unmount(view);
   target.remove();
 });
 

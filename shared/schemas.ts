@@ -1738,6 +1738,9 @@ export const Bot = z.object({
   name: z.string(),
   url: z.string(),
   created_by: z.string(),
+  /** Its creator's display name (users.name, else their @handle), for the bot's card: never their email. Only the room's
+   *  list has it; absent in older servers and other answers. */
+  created_by_name: z.optional(z.nullable(z.string())),
   created_at: z.number(),
   /** `paused`: its URL failed too many times in a row (or it is switched off); no events go out until a resume or a test that works. */
   status: z.enum(["active", "paused"]),
