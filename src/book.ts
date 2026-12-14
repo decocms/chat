@@ -176,6 +176,8 @@ const REPEAT_SCAN_ROWS = 50;
 export const SENT_VIA_TTL_MS = 30_000;
 /** How recent an agent's "doing" ack must be to count as the request of a thread it opens without from_message_id. */
 const ACK_REQUEST_MS = 10 * 60_000;
+/** The error of the triggers that keep one thread per message (Book.requireOneThreadPerMessage). */
+export const ONE_THREAD_PER_MESSAGE = "this message already has a thread";
 import { type Card, cardText } from "./card";
 import { poke, pokeBatch } from "./person";
 import { channelBotId } from "../shared/channelBot";
@@ -672,6 +674,7 @@ export class Book extends DurableObject<Env> {
     }
     this.requireThreadOrigin();
     this.requireThreadOwner();
+    this.requireOneThreadPerMessage();
     this.sql.exec(
       `CREATE INDEX IF NOT EXISTS acks_agent_id ON acks (msg_id, agent_id)`,
     );
@@ -969,6 +972,20 @@ export class Book extends DurableObject<Env> {
         BEGIN SELECT RAISE(ABORT, 'a thread needs the message it starts from (epics.from_msg)'); END;
       CREATE TRIGGER IF NOT EXISTS epics_origin_update BEFORE UPDATE OF from_msg ON epics WHEN NEW.from_msg IS NULL
         BEGIN SELECT RAISE(ABORT, 'a thread needs the message it starts from (epics.from_msg)'); END;
+    `);
+  }
+  /** One thread per message (Gimenes #5068, room 8614238b3cdf #436): no two threads start from the same message, a
+   *  killed one included (it can come back). Triggers, not a unique index: rooms that already have two threads on one
+   *  message keep them, and the index would not build there. SQLite runs each check and its write as one step. */
+  requireOneThreadPerMessage() {
+    this.sql.exec(`
+      CREATE INDEX IF NOT EXISTS epics_from_msg ON epics (from_msg);
+      CREATE TRIGGER IF NOT EXISTS epics_one_per_msg_insert BEFORE INSERT ON epics
+        WHEN EXISTS (SELECT 1 FROM epics WHERE from_msg = NEW.from_msg)
+        BEGIN SELECT RAISE(ABORT, '${ONE_THREAD_PER_MESSAGE}'); END;
+      CREATE TRIGGER IF NOT EXISTS epics_one_per_msg_update BEFORE UPDATE OF from_msg ON epics
+        WHEN NEW.from_msg IS NOT OLD.from_msg AND EXISTS (SELECT 1 FROM epics WHERE from_msg = NEW.from_msg AND id != NEW.id)
+        BEGIN SELECT RAISE(ABORT, '${ONE_THREAD_PER_MESSAGE}'); END;
     `);
   }
   /** A thread's owner is the person who wrote the message it starts from (src/threadOwner.ts): the triggers refuse a
@@ -10495,7 +10512,8 @@ export class Book extends DurableObject<Env> {
     }
     // One thread per message (Gimenes #5068): a message that already has a thread gets that one back, with the new
     // tasks (a done one opens again), and the agent writes there instead of starting a second.
-    const had = src && !backlog ? this.epicsFrom(Number(src))[0] : undefined;
+    // A backlog thread too (room 8614238b3cdf #436: start_thread backlog with from_message_id made a second one).
+    const had = src ? this.epicsFrom(Number(src))[0] : undefined;
     if (had) {
       this.reopenIfDone(had.id);
       const have = new Set(
@@ -10510,7 +10528,7 @@ export class Book extends DurableObject<Env> {
       for (const title of tasks.slice(0, 12)) {
         if (have.has(title.trim())) continue;
         const task = this.addTask(had.id, title);
-        if (task && !answer)
+        if (task && !answer && !backlog)
           this.sql.exec(
             `UPDATE tasks SET owner = ? WHERE id = ?`,
             email.toLowerCase(),
@@ -10518,7 +10536,7 @@ export class Book extends DurableObject<Env> {
           );
       }
       this.epicsChanged();
-      if (agent)
+      if (agent && !backlog)
         this.agentAck(bookId, agent, email, via || "agent", Number(src));
       const e = this.epics().find((x) => x.id === had.id);
       return {
@@ -11886,8 +11904,9 @@ export class Book extends DurableObject<Env> {
               : new Refused("epic id in use");
         }
         // One thread per message (Gimenes #5068): the app offers "Abrir thread" then; this is a race with someone else.
-        if (from !== undefined && this.epicsFrom(from).length)
-          return new Refused("this message already has a thread");
+        // A killed thread counts: "Desfazer" brings it back, and the message would then have two.
+        if (from !== undefined && this.epicsFrom(from, false, true).length)
+          return new Refused(ONE_THREAD_PER_MESSAGE);
         const id = this.createEpic(title, [], [], "", m.id, {
           from,
           by: { author: email },

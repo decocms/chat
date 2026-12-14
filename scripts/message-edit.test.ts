@@ -671,11 +671,12 @@ test("another member never receives a Claude's hook ask; its human sees it and a
 // Epics delta on resume (Gimenes #6066): an app that sends ed=1 gets only the threads that changed since its eh.
 test("a resume with ed=1 sends only the changed threads and their order; without ed=1 all of them", async () => {
   const { book, db, frames } = fixture();
-  const first = book.addMessage("main", email, "oi").id;
+  // One thread per message: each starts from its own line, all before the resume point.
   for (const id of ["e1", "e2", "e3"])
     db.query(
       `INSERT INTO epics (id, title, ts, from_msg) VALUES (?, ?, ?, ?)`,
-    ).run(id, id, Date.now(), first);
+    ).run(id, id, Date.now(), book.addMessage("main", email, id).id);
+  const first = book.addMessage("main", email, "oi").id;
   const before = JSON.parse(
     JSON.stringify(
       await book.roomState("abcdef", email, { t: "main", ed: "1" }),
