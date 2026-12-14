@@ -10,6 +10,7 @@ import {
   codexSessionMeta,
   codexRootOf,
   codexWakePermanent,
+  codexWakeRejection,
   listenerPresencePid,
 } from "../cli/codexWake";
 import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -209,4 +210,18 @@ test("permanent codex-queue failures are told from transient ones", () => {
   // The generic queue-RPC prefix on its own (a daemon restart, lock contention): transient, keep retrying.
   expect(codexWakePermanent("thread/queue/add failed: timeout")).toBe(false);
   expect(codexWakePermanent("Command failed: codex queue --thread x --resume")).toBe(false);
+});
+
+test("the wake-listener logs which rejection made it exit, with the server's detail", () => {
+  const at = new Date("2026-12-14T17:00:00.000Z");
+  expect(codexWakeRejection({ evicted: true, name: "@engineer" }, at)).toBe(
+    "2026-12-14T17:00:00.000Z server rejected this wake-listener: evicted (name=@engineer); exiting\n",
+  );
+  expect(codexWakeRejection({ removed: true, error: "launch token\nis stale" }, at)).toBe(
+    "2026-12-14T17:00:00.000Z server rejected this wake-listener: removed (error=launch token is stale); exiting\n",
+  );
+  expect(codexWakeRejection({ unlinked: true }, at)).toBe(
+    "2026-12-14T17:00:00.000Z server rejected this wake-listener: unlinked; exiting\n",
+  );
+  expect(codexWakeRejection({ error: "boom" }, at)).toBeUndefined();
 });
