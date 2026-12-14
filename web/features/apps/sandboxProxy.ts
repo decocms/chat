@@ -6,13 +6,27 @@ import { appMessage } from "./transport";
  * MCP Apps sandbox proxy (spec "Rendering the MCP App", repo decocms/sandbox).
  * The app document lives on https://<label>.apps.decocms.com, a real origin, so sites
  * that allow only `frame-ancestors https://*.decocms.com` load inside the app.
- * Local development uses the same host: the sandbox accepts http://localhost:*.
  * Override with VITE_APPS_SANDBOX_HOST (for example a staging sandbox).
  */
 export const APPS_SANDBOX_HOST: string =
   (typeof import.meta.env?.VITE_APPS_SANDBOX_HOST === "string" &&
     import.meta.env.VITE_APPS_SANDBOX_HOST) ||
   "apps.decocms.com";
+/** Local development and the browser tests (http://localhost:PORT or 127.0.0.1): a copy of the proxy
+ * (`public/sandbox.html`) on http://<label>.localhost:PORT, the same server on another origin. */
+export function sandboxBase(
+  loc: Pick<Location, "protocol" | "hostname" | "port"> = location,
+): { scheme: "https" | "http"; host: string } {
+  if (
+    loc.protocol === "http:" &&
+    (loc.hostname === "localhost" || loc.hostname === "127.0.0.1")
+  )
+    return {
+      scheme: "http",
+      host: `localhost${loc.port ? `:${loc.port}` : ""}`,
+    };
+  return { scheme: "https", host: APPS_SANDBOX_HOST };
+}
 export const SANDBOX_PROXY_ATTRS =
   "allow-scripts allow-same-origin allow-forms";
 const PROXY_READY = "ui/notifications/sandbox-proxy-ready";
@@ -93,14 +107,17 @@ export function sandboxOrigin(
   connection: string,
   tool: string,
   domain?: string,
-  host = APPS_SANDBOX_HOST,
+  base: { scheme: "https" | "http"; host: string } = {
+    scheme: "https",
+    host: APPS_SANDBOX_HOST,
+  },
 ): string {
-  const suffix = `.${host}`;
+  const suffix = `.${base.host}`;
   if (domain?.endsWith(suffix)) {
     const label = domain.slice(0, -suffix.length);
-    if (LABEL.test(label)) return `https://${label}${suffix}`;
+    if (LABEL.test(label)) return `${base.scheme}://${label}${suffix}`;
   }
-  return `https://${sha256Hex(`${connection}\n${tool}`).slice(0, 32)}${suffix}`;
+  return `${base.scheme}://${sha256Hex(`${connection}\n${tool}`).slice(0, 32)}${suffix}`;
 }
 
 /** Accept a message only from the proxy window of this frame, from its origin. */

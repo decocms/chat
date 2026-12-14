@@ -164,7 +164,9 @@ export async function auditDirectMcp(
       await fixture.step("direct-reader-granted-call", async () => {
         result.readerGrant = true;
         await allow.click();
-        const frame = page.frameLocator("[data-app-frame] iframe");
+        const frame = page
+          .frameLocator("[data-app-frame] iframe")
+          .frameLocator("iframe");
         await expect(frame.locator("#direct-result")).toHaveAttribute(
           "data-initial",
           "received",
