@@ -1289,17 +1289,20 @@ const listenWords = (kind: "claude" | "codex") =>
 function editJson(
   file: string,
   edit: (cfg: Record<string, unknown>) => boolean,
-) {
+): boolean {
   try {
     const cfg = existsSync(file)
       ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>)
       : {};
-    if (!edit(cfg)) return;
+    if (!edit(cfg)) return false;
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.deco-chat-${process.pid}`;
     writeFileSync(tmp, JSON.stringify(cfg, null, 2));
     renameSync(tmp, file);
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 /** Accept the bypass mode of Claude Code once (`skipDangerousModePermissionPrompt` in ~/.claude/settings.json), so the
  *  first Claude the runner opens does not stop at that question. */
@@ -1328,7 +1331,8 @@ function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
   }
   if (kind === "claude") {
     acceptBypass();
-    editJson(join(homedir(), ".claude.json"), (cfg) => {
+    // true only when the key was written now: an already trusted folder that still asks is not reopened in a loop
+    return editJson(join(homedir(), ".claude.json"), (cfg) => {
       const projects = (
         cfg.projects && typeof cfg.projects === "object" ? cfg.projects : {}
       ) as Record<string, Record<string, unknown>>;
@@ -1341,7 +1345,6 @@ function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
       cfg.projects = projects;
       return true;
     });
-    return true;
   }
   try {
     const file = join(
@@ -2929,18 +2932,22 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       const screen = String(
         hc("read", t.address, "--lines", "30").text ?? "", // raw-text: a tool or terminal result, not a message
       );
-      if (TRUST_QUESTION.test(screen)) {
-        if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind))
+      const trustAsked = TRUST_QUESTION.test(screen);
+      if (trustAsked) {
+        if (trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind)) {
+          hc("kill", t.address);
+          tended.delete(t.address);
+          log(
+            "warn",
+            "reconcile",
+            `${label}: it waited at "trust this folder?"; trusted the folder and ended its terminal to open it again`,
+            { room: d.room_id },
+          );
           return;
-        hc("kill", t.address);
-        tended.delete(t.address);
-        log(
-          "warn",
-          "reconcile",
-          `${label}: it waited at "trust this folder?"; trusted the folder and ended its terminal to open it again`,
-          { room: d.room_id },
-        );
-        return;
+        }
+        // Not trusted now: Codex keeps an existing decision for the user; Claude (its folder already trusted, and it
+        // still asks) goes to the 2-minute end below, with the reason in the log.
+        if (d.kind === "codex") return;
       }
       if (d.kind === "codex") {
         const atMenu = !!menuOf(screen);
@@ -2955,7 +2962,12 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       // Still a shell after 2 minutes (it did not start, or it exited and a shell stayed): end it, the next pass opens it.
       if (Date.now() - (e.opened_at ?? 0) > 2 * 60_000) {
         // Read a Codex terminal's exit reason off its screen before killing it, so its death cause is in the log.
-        const why = d.kind === "codex" ? codexExitReason(t) : "";
+        const why =
+          d.kind === "codex"
+            ? codexExitReason(t)
+            : trustAsked
+              ? `: it still asks "trust this folder?" with ${claudeProjectKey(t.cwd ?? folderFor(d.room_id, d.title))} trusted in ~/.claude.json`
+              : "";
         hc("kill", t.address);
         tended.delete(t.address);
         log(
