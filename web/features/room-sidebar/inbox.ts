@@ -3,6 +3,7 @@
 // unread ids) and the waits on you (with the optimistic overlay), nothing from the server of its own.
 import type { Epic, EpicStatus, Message, Room } from "../../../shared/room";
 import { epicStatus } from "./model";
+import { isBot } from "../chat/model";
 import {
   forYou,
   mentionedIn,
@@ -31,6 +32,8 @@ export type InboxRow = {
   creator: {
     author: string | null;
     agent: Pick<Message, "agent_kind" | "via"> | null;
+    /** A webhook or a channel bot made it: the row draws its picture (botAvatarUrl), not a person or an agent tile. */
+    bot: Pick<Message, "agent_kind" | "agent_id" | "author"> | null;
   };
   /** Last interaction: the newest of its last loaded message, its `last` (the server's), your send that the room has not
    *  echoed yet, and when it was made. */
@@ -217,7 +220,8 @@ export function inboxRows(
     const first = origin ?? messages[0];
     const creator = {
       author: epic.owner ?? first?.author ?? null,
-      agent: first && isAgent(first) ? first : null,
+      agent: first && isAgent(first) && !isBot(first) ? first : null,
+      bot: first && isBot(first) ? first : null,
     };
     return {
       epic,

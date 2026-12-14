@@ -272,6 +272,9 @@ test("a channel bot with a live seat is in the @ list by its own @name, and a pi
     kind: "channel",
     agent_id: "a_bot",
   });
+  expect(
+    mentionPicks("@sup", 4, r, {}, [{ ...bot, avatar: 7 }])!.items[0].avatar,
+  ).toBe(7);
   // The link carries the seat id: the server's channel delivery reads it (`linked`), not the handle.
   expect(mentionInsert(picks[0], r)).toContain("a_bot");
   expect(

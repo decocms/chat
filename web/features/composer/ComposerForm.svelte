@@ -538,6 +538,7 @@
             ></button
           >{/each}{:else}<MentionOptions
           items={mentions?.items || []}
+          roomId={room.id}
           {selected}
           idPrefix={`${uid}-mention`}
           {vb}

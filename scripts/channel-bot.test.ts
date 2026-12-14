@@ -335,6 +335,17 @@ test("the picture: one object for the bot, version in its KV record, shown in ev
   expect((await getBot(f.env as never, b.id))!.avatar).toEqual(
     expect.any(Number),
   );
+  // The roster's version follows it, in every seat, so the chat and the @ list version the URL.
+  const seats = () =>
+    f.d1
+      .query(`SELECT avatar FROM room_agents WHERE email = ?`)
+      .all(channelBotEmail(b.id)) as { avatar: number | null }[];
+  expect(seats()).toHaveLength(2);
+  expect(
+    seats().every(
+      (s) => s.avatar === (bot.avatar_url.match(/v=(\d+)/) ?? [])[1] * 1,
+    ),
+  ).toBe(true);
   // The same picture in the other room; a member of that room may serve it and change it.
   expect((await f.ops.list(room)).bots[0]!.avatar_url).toBe(bot.avatar_url);
   expect((await f.ops.list(other)).bots[0]!.avatar_url).toMatch(

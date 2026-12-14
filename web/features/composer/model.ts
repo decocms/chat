@@ -188,6 +188,7 @@ export function mentionPicks(
       invite: false,
       agent_id: undefined as string | undefined,
       name: undefined as string | undefined,
+      avatar: undefined as number | null | undefined,
     }));
   // Every agent by its full form, `@<handle>-<agent>`, yours too (Gimenes: no short aliases). Another person's one
   // (it needs its id) notifies them and never wakes it. Found by the person's handle and name and by the agent's name.
@@ -222,6 +223,7 @@ export function mentionPicks(
       invite: false,
       agent_id: agent.agent_id,
       name: agent.name,
+      avatar: agent.avatar,
     });
   }
   // @room calls everyone in the room (the server reads @sala/@todos the same way).
@@ -234,6 +236,7 @@ export function mentionPicks(
     invite: false,
     agent_id: undefined,
     name: undefined,
+    avatar: undefined,
   });
   const here = ranked(people, query, room.me);
   // As you type, people of your company who are not here yet come after the room's, marked "Convidar": the send
@@ -262,6 +265,7 @@ export function mentionPicks(
                 invite: true,
                 agent_id: undefined,
                 name: undefined,
+                avatar: undefined,
               };
             }),
           query,

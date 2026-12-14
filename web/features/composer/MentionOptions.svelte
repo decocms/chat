@@ -4,6 +4,8 @@
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import BotTag from "../hooks/BotTag.svelte";
+  import HookAvatar from "../hooks/HookAvatar.svelte";
+  import { botAvatarUrl } from "../../../shared/avatar";
   import { CHANNEL_KIND } from "../../../shared/channelBot";
   import type { ChatBridge } from "../../app/chatTypes";
   import type { mentionPicks } from "./model";
@@ -13,12 +15,15 @@
    */
   let {
     items,
+    roomId,
     selected,
     idPrefix,
     vb,
     onchoose,
   }: {
     items: NonNullable<ReturnType<typeof mentionPicks>>["items"];
+    /** The room the @ list is for: a channel bot's picture is asked under it. */
+    roomId: string;
     selected: number;
     /** Each row's id is `${idPrefix}-${index}`, for the field's aria-activedescendant. */
     idPrefix: string;
@@ -41,7 +46,14 @@
       onchoose(index);
     }}
     onclick={() => onchoose(index)}
-    >{#if item.agent}<AgentMark
+    >{#if item.agent && item.kind === CHANNEL_KIND}<HookAvatar
+        src={botAvatarUrl(
+          roomId,
+          { agent_kind: item.kind, author: item.email },
+          item.avatar,
+        )}
+        class="size-5 rounded"
+      />{:else if item.agent}<AgentMark
         size="xs"
         via={item.kind}
       />{:else if item.email}<PersonAvatar

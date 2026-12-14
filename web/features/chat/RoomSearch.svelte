@@ -228,7 +228,11 @@
               size="sm"
               class="text-sm"
             />{:else if isBot(hit)}<HookAvatar
-              src={botAvatarUrl(roomId, hit)}
+              src={botAvatarUrl(
+                roomId,
+                hit,
+                hit.agent_id ? agentsById?.[hit.agent_id]?.avatar : undefined,
+              )}
               class="size-8 rounded-lg"
             />{:else if hit.kind === "agent"}<span
               class="relative size-8 shrink-0"

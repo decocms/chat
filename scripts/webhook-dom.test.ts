@@ -483,6 +483,38 @@ test("a channel bot message draws the bot's one picture from the bot id in its a
   ).not.toBeNull();
 });
 
+test("a channel bot line's picture URL carries the roster's version of its seat", async () => {
+  const h = render(
+    room([
+      {
+        ...message(1, "oi"),
+        kind: "agent",
+        agent_name: "slack",
+        agent_kind: "channel",
+        author: "bot-0123456789abcdef@channel.invalid",
+        agent_id: "a_chan",
+      },
+    ]),
+    {
+      ...vb("claude"),
+      agentsById: {
+        a_chan: {
+          name: "slack",
+          email: "bot-0123456789abcdef@channel.invalid",
+          full: "slack",
+          avatar: 5,
+        },
+      },
+    },
+  );
+  await settle();
+  expect(
+    row(h.target, 1)
+      .querySelector("[data-webhook-picture]")!
+      .getAttribute("src"),
+  ).toBe("/api/books/r/bot-avatar/0123456789abcdef?v=5");
+});
+
 test("avatarProblem: type, empty and size", () => {
   expect(avatarProblem({ type: "image/png", size: 10 })).toBeNull();
   expect(avatarProblem({ type: "image/png", size: 0 })).toBe("empty");
