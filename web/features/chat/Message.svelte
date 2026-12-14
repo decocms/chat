@@ -343,6 +343,9 @@
       ? { name: m.agent_name, kind: agentVia(m) }
       : undefined,
   );
+  /** A channel bot's picture version, from its seat in the roster (its lines carry the seat's agent id). */
+  const botVersion = (message: ChatMessage) =>
+    message.agent_id ? vb.agentsById?.[message.agent_id]?.avatar : undefined;
   /** An agent's own picture, when the room's roster says it has one. */
   const agentPicture = (message: ChatMessage) => {
     const v = message.agent_id
@@ -476,7 +479,7 @@
           )}{:else if quote.author === "ai"}<VibeCube
             size="2xs"
           />{:else if isBot(quote)}<HookAvatar
-            src={botAvatarUrl(room.id, quote)}
+            src={botAvatarUrl(room.id, quote, botVersion(quote))}
             class="size-4 rounded"
           />{:else if quote.kind === "agent" && agentPicture(quote)}<AgentMark
             via={agentVia(quote)}
@@ -525,7 +528,7 @@
           />{:else if isBot(m)}<!-- A webhook or a channel bot is a system, not a person's agent: a plain tile, no person in the corner. -->
           <HookAvatar
             data-avatar="webhook"
-            src={botAvatarUrl(room.id, m)}
+            src={botAvatarUrl(room.id, m, botVersion(m))}
           />{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->
           <CardPopover
             email={m.author}

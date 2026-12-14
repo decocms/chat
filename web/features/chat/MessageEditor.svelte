@@ -180,6 +180,7 @@
     >
       <MentionOptions
         {items}
+        roomId={room.id}
         {selected}
         idPrefix={`${uid}-mention`}
         {vb}

@@ -328,8 +328,16 @@ test("avatar: the thread's creator, stable while others reply", () => {
     },
     () => false,
   );
-  expect(rows[0]!.creator).toEqual({ author: "zip@deco.cx", agent: origin });
-  expect(rows[1]!.creator).toEqual({ author: "gui@deco.cx", agent: null });
+  expect(rows[0]!.creator).toEqual({
+    author: "zip@deco.cx",
+    agent: origin,
+    bot: null,
+  });
+  expect(rows[1]!.creator).toEqual({
+    author: "gui@deco.cx",
+    agent: null,
+    bot: null,
+  });
 });
 
 test("loading ends: no threads before the first state; a thread whose messages never load (done, not sent) is not pending", () => {
@@ -718,4 +726,22 @@ test("incremental rows: the same result as a full rebuild", () => {
   expect(inboxRows(more, (id) => id === "f4", undefined, cache)).toEqual(
     inboxRows(more, (id) => id === "f4"),
   );
+});
+
+test("avatar: a thread a channel bot started is the bot's, not an agent tile or a person", () => {
+  const origin = msg("main", "bot-0123456789abcdef@channel.invalid", "oi", {
+    kind: "agent",
+    agent_kind: "channel",
+    agent_id: "a_chan",
+  });
+  const [row] = inboxRows(
+    {
+      me: ME,
+      epics: [epic("c", { from_msg: origin.id })],
+      messages: [origin, msg("c", ME, "ok")],
+    },
+    () => false,
+  );
+  expect(row!.creator.agent).toBeNull();
+  expect(row!.creator.bot).toBe(origin);
 });

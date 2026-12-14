@@ -473,6 +473,12 @@ export function botOps(env: Env, email: string) {
         delete next.avatar;
       }
       await env.OAUTH_KV.put(botKey(id), JSON.stringify(next));
+      // The roster's `avatar` (what the chat and the @ list version the URL with) follows the bot's one picture.
+      await env.DB.prepare(
+        `UPDATE room_agents SET avatar = ? WHERE email = ? AND kind = '${CHANNEL_KIND}'`,
+      )
+        .bind(next.avatar ?? null, channelBotEmail(id))
+        .run();
       await track(env, "channel_bot_avatar", {
         user: email,
         dims: { book: room, set: !!img },

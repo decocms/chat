@@ -9,6 +9,8 @@
   import { epicStatusLook } from "./model";
   import { isBot } from "../chat/model";
   import InboxRow from "./InboxRow.svelte";
+  import HookAvatar from "../hooks/HookAvatar.svelte";
+  import { botAvatarUrl } from "../../../shared/avatar";
   import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
   import InboxSkeleton from "./InboxSkeleton.svelte";
   import { tick, untrack, type Snippet } from "svelte";
@@ -796,7 +798,10 @@
                       ? digitKeys(digits.get(row.epic.id)!)
                       : null}
                   >
-                    {#snippet avatar()}{#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
+                    {#snippet avatar()}{#if row.creator.bot}<HookAvatar
+                          src={botAvatarUrl(room.id, row.creator.bot)}
+                          class="size-8 rounded-lg max-md:size-10"
+                        />{:else if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
                         <span class="relative block size-8 max-md:size-10"
                           ><AgentMark
                             via={agentVia(row.creator.agent)}
