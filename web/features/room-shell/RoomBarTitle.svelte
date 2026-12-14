@@ -155,9 +155,9 @@
           email={face}
           version={face ? vb.avatarVersion(face) : undefined}
           class="size-6"
-        />{/if}{#if editing}<!-- The field takes the button's box: same padding and gap, the pencil kept but invisible, so nothing moves on x (Gimenes #12170). --><span
+        />{/if}{#if editing}<!-- The field takes the button's box: same padding and gap, the pencil kept but invisible, so nothing moves on x (Gimenes #12170). No ring, border or background: plain text with a caret (Gimenes #12175). --><span
           data-thread-title-field
-          class="-mx-1 flex h-6 min-w-0 items-center gap-1 rounded-md px-1 focus-within:ring-2 focus-within:ring-ring"
+          class="-mx-1 flex h-6 min-w-0 items-center gap-1 px-1"
           ><input
             bind:this={field}
             bind:value={draft}

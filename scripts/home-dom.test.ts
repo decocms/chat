@@ -984,6 +984,11 @@ test("a thread's title in the desktop top bar renames it in place: Enter or blur
   const box = field.closest("[data-thread-title-field]")!;
   expect(box !== null).toBe(true);
   expect(box.lastElementChild!.classList.contains("invisible")).toBe(true);
+  // Plain text with a caret: no ring, border or fill on the field (Gimenes #12175).
+  for (const el of [box, field])
+    expect(
+      [...el.classList].filter((name) => /(^|:)(ring|border|bg)-/.test(name)),
+    ).toEqual(el === field ? ["border-0", "bg-transparent"] : []);
   expect(field.value).toBe("Canonical epic");
   expect(document.activeElement).toBe(field);
   expect([field.selectionStart, field.selectionEnd]).toEqual([
