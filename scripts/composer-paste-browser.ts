@@ -222,7 +222,10 @@ try {
   await run("b-paste-image-focus-on-dm-row", async () => {
     await open(page, dm);
     const row = page
-      .locator(`[data-home-dms] a[href*="${dm}"], [data-home-dms] a`)
+      // A DM row (the DM list has no Inbox row since the sidebar's Threads | Salas | DMs; the phone's rows are hidden).
+      .locator(
+        `[data-home-dms] a[href*="${dm}"], [data-home-dms] [data-dm] > a`,
+      )
       .first();
     await row.focus();
     assert(
