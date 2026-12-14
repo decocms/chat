@@ -64,7 +64,7 @@ import {
 } from "./mcpconn";
 import { agentMessageFromWire } from "./bookMessages";
 import { signedInTo } from "./mcpauth";
-import { ASK_OPENER, isPermissionAsk, sendAsk } from "./privateAsk";
+import { ASK_OPENER, autoApproveOn, isPermissionAsk, sendAsk } from "./privateAsk";
 import { permissionTarget } from "../shared/approveRules";
 import { cardOf } from "./card";
 import { LISTEN_FRESH, markListening, poke } from "./person";
@@ -2883,7 +2883,7 @@ async function call(
           .first<{ last_id: number }>()
       )?.last_id;
       const self = await selfOf(db, me, id);
-      // "Aprovar tudo" on (users.auto_approve): a permission ask from the plugin's hook is approved here and stored as
+      // "Aprovar tudo" on (users.auto_approve, on unless 0: autoApproveOn): a permission ask from the plugin's hook is approved here and stored as
       // no message, so no wait, push, chime or line in the chat (Gimenes, thread 5295eb60; Dex: a closed record per
       // tool call still filled the chat). Any failure deciding it: the usual ask.
       const choices = choicesOf(a);
@@ -2923,7 +2923,7 @@ async function call(
             .prepare(`SELECT auto_approve FROM users WHERE email = ?`)
             .bind(me.email)
             .first<{ auto_approve: number | null }>()
-            .then((r) => r?.auto_approve === 1),
+            .then((r) => autoApproveOn(r?.auto_approve)),
         send,
       );
       // The only trace of an approved ask: this event (no message, so nothing to catch up on or answer).
@@ -3309,14 +3309,14 @@ async function call(
     }
     case "permission_wait": {
       const id = await room();
-      // "Aprovar tudo" on for this person (users.auto_approve, Settings → Account): approved here, with no app open,
+      // "Aprovar tudo" on for this person (users.auto_approve, on unless 0: autoApproveOn; Settings → Account): approved here, with no app open,
       // and the question is marked approved in the room. On the server, so it works with every plugin version. An ask
       // that `post` approved has no message (AUTO_APPROVED_ID): an older hook waits on it, closeAsk finds nothing.
       const auto = await db
         .prepare(`SELECT auto_approve FROM users WHERE email = ?`)
         .bind(me.email)
         .first<{ auto_approve: number | null }>();
-      if (auto?.auto_approve === 1) {
+      if (autoApproveOn(auto?.auto_approve)) {
         await bookStub(env, id).closeAsk(
           id,
           Number(a.message_id),

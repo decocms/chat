@@ -174,6 +174,26 @@ test("post tool: setting off, a ❓ question, or the setting unreadable: the usu
   }
 });
 
+// On by default (Gimenes, Dec 2026): users.auto_approve is NULL until the person touches the switch, and turning it
+// off stores 0 (src/services.ts setAutoApprove). The `post` tool, permission_wait and /api/me all read it with
+// autoApproveOn, over the same SELECT as src/agent.ts.
+const { autoApproveOn } = await import("../src/privateAsk");
+test("Aprovar tudo by default: NULL (never touched) and no row are on, 1 is on, an explicit 0 is off", async () => {
+  const db = new Database(":memory:");
+  db.exec(`CREATE TABLE users (email TEXT PRIMARY KEY, auto_approve INTEGER)`);
+  db.query(`INSERT INTO users (email, auto_approve) VALUES (?, ?), (?, ?), (?, ?)`).run("new@x.test", null, "on@x.test", 1, "off@x.test", 0);
+  const read = (e: string) => autoApproveOn((db.query(`SELECT auto_approve FROM users WHERE email = ?`).get(e) as { auto_approve: number | null } | null)?.auto_approve);
+  expect(read("new@x.test")).toBe(true);
+  expect(read("on@x.test")).toBe(true);
+  expect(read("off@x.test")).toBe(false);
+  expect(read("missing@x.test")).toBe(true);
+  for (const [e, silent] of [["new@x.test", true], ["off@x.test", false]] as const) {
+    const s = sender(async () => ({ ok: true, auto_approved: true }));
+    await sendAsk(true, async () => read(e), s.send);
+    expect(s.calls).toEqual([silent]);
+  }
+});
+
 test("post tool: the silent post failing falls back to the usual ask, which notifies", async () => {
   for (const fail of [async () => Promise.reject(Error("rpc")), async () => ({ ok: false })]) {
     const s = sender(fail);
