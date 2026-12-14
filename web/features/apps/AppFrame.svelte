@@ -21,7 +21,11 @@
   import EmptyState from "../../lib/studio/EmptyState.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Snapshot from "../../lib/components/Snapshot.svelte";
-  import { SANDBOX_PROXY_ATTRS, sandboxOrigin } from "./sandboxProxy";
+  import {
+    SANDBOX_PROXY_ATTRS,
+    sandboxBase,
+    sandboxOrigin,
+  } from "./sandboxProxy";
   import { appDocumentFrameName } from "../../../shared/appDocumentProtocol";
   const frameName = appDocumentFrameName();
   let {
@@ -220,7 +224,12 @@
           );
       if (!current()) return;
       const origin = ui
-        ? sandboxOrigin(selected.connection, selected.tool, ui.domain)
+        ? sandboxOrigin(
+            selected.connection,
+            selected.tool,
+            ui.domain,
+            sandboxBase(),
+          )
         : undefined;
       const tool = protocol.appToolInfo(ui?.tool, {
         name: selected.tool,

@@ -21,6 +21,7 @@ import {
 import { appMessage, decodeAppEnvelope } from "../web/features/apps/transport";
 import {
   acceptsProxyMessage,
+  sandboxBase,
   sandboxOrigin,
   sha256Hex,
 } from "../web/features/apps/sandboxProxy";
@@ -807,4 +808,19 @@ test("sha256Hex matches the standard vectors", () => {
   expect(sha256Hex("a".repeat(1000))).toBe(
     new Bun.CryptoHasher("sha256").update("a".repeat(1000)).digest("hex"),
   );
+});
+
+test("sandbox proxy base: production host, or the local copy on <label>.localhost", () => {
+  expect(
+    sandboxBase({ protocol: "https:", hostname: "chat.decocms.com", port: "" }),
+  ).toEqual({ scheme: "https", host: "apps.decocms.com" });
+  expect(
+    sandboxBase({ protocol: "http:", hostname: "127.0.0.1", port: "8797" }),
+  ).toEqual({ scheme: "http", host: "localhost:8797" });
+  expect(
+    sandboxOrigin("c1", "editor", undefined, {
+      scheme: "http",
+      host: "localhost:8797",
+    }),
+  ).toMatch(/^http:\/\/[a-f0-9]{32}\.localhost:8797$/);
 });
