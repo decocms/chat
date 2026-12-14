@@ -21,6 +21,10 @@ export const isPermissionAsk = (text: string) => PERMISSION_OPENERS.some((o) => 
  *  answers "allow" while the setting is on, and closeAsk finds no message. Never the id of a real message. */
 export const AUTO_APPROVED_ID = -1;
 
+/** "Aprovar tudo" from `users.auto_approve` (Gimenes, Dec 2026: on by default): NULL (never touched) or no row is on,
+ *  1 is on, and only 0 (turned off in Settings → Account) is off. Every reader of the column uses this. */
+export const autoApproveOn = (v: number | null | undefined) => v !== 0;
+
 /** How the `post` tool sends a hook's question when "Aprovar tudo" may apply (src/agent.ts, Gimenes thread 5295eb60):
  *  a permission ask (`eligible`) of a person with it on is approved with no message (send(true)); with it off, or if
  *  reading the setting or that call fails, it goes out as the usual ask (send(false)), which notifies. */

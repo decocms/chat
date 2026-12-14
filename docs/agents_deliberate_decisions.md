@@ -4018,7 +4018,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Agent: claude-opus-5-5
 - Context: Gimenes asked to replace "Detalhes" in the user center's permission row with "Aprovar tudo". It approves this request and, for the whole account, every later permission of any of the person's agents, until they turn it off in Settings. Where to apply it was not specified.
 - Decision:
-  - The flag is `users.auto_approve` (off by default), in `/api/me` as `auto_approve`, set by `POST /api/me/auto-approve`.
+  - The flag is `users.auto_approve` (off by default; on by default since auto-approve-default-on, below), in `/api/me` as `auto_approve`, set by `POST /api/me/auto-approve`.
   - The server applies it in `permission_wait` (`src/agent.ts`): the plugin hook posts the question as before, and its first wait returns `allow` at once. The question is closed as `closed: "auto"`, which the app shows as approved. It works with no app open and with every plugin version, because the hook is not changed.
   - The user center's button turns it on, then answers the question with "Aprovar".
   - It is turned off in Settings → Account (`AutoApproveSetting`). It is a new component with the same row and `Switch` as `ReadReceiptsSetting`, because that one is bound to the read-receipts text and route.
@@ -6572,4 +6572,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Cache the result for each room object. Most room events replace that object.
 - Risk: low. The task order, acknowledgment order, and elapsed-time checks stay the same.
 - Undo: Revert the commit.
+- Status: open
+
+### 2026-12-14 · auto-approve-default-on · "Aprovar tudo" is on by default, with an opt-out in Settings → Account
+
+- Agent: claude-opus-5-5
+- Context: Gimenes (PO, Dec 2026): "vamos fazer o contrario, o default é approve all". Until now `users.auto_approve` was off unless it was 1.
+- Decision:
+  - The column has no default (also in production, checked on 2026-12-14: 132 NULL, 6 with 1, none with 0), so a person who never touched the switch has NULL. The switch stores 1 for on and 0 for off (`setAutoApprove`). Thus NULL means "never touched" and 0 means "turned off on purpose", and no migration is necessary.
+  - One helper, `autoApproveOn` (`src/privateAsk.ts`), reads the column: NULL, 1 and no row are on, and only 0 is off. The `post` tool and `permission_wait` (`src/agent.ts`) and `/api/me` (`src/services.ts`) use it. The production data does not change.
+  - `/api/me` sends the effective value. The Settings switch (`AccountPanel` → `AutoApproveSetting`) shows on unless `auto_approve` is `false`, also for a cached `me` from before the field.
+  - Persons who turned it off before this change stay off.
+- Other options: a migration that sets every row to 1 (it would turn on again the persons who turned it off); a column default of 1 (SQLite cannot change the default of a column that exists, and NULL rows would stay as they are).
+- Risk: high by design, as in feat/approve-all. Every agent of a person who never touched the switch now runs each tool without a question. The "Aprovar sempre" room rules and the ❓ questions do not change.
+- Undo: revert the commit. Rows with 0 or 1 keep their values.
 - Status: open

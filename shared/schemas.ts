@@ -1023,7 +1023,8 @@ export const MeData = z.object({
   folders: z.optional(z.array(MeFolder)),
   /** Read receipts in DMs (Settings → Account), on unless turned off; rooms always show them. Absent from older caches. */
   read_receipts: z.optional(z.boolean()),
-  /** "Aprovar tudo" (Settings → Account): every permission of your agents is approved by the server. Off unless turned on. */
+  /** "Aprovar tudo" (Settings → Account): every permission of your agents is approved by the server. On unless turned
+   *  off (users.auto_approve = 0; Gimenes, Dec 2026). Absent from older caches (= on). */
   auto_approve: z.optional(z.boolean()),
   /** "Mostrar de onde envio minhas mensagens" (Settings → Account): your new messages, and your agents', store the app
    *  they were sent from (messages.sent_via). On unless turned off. Absent from older caches (= on). */

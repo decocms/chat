@@ -5,7 +5,8 @@
   import Switch from "../../lib/studio/Switch.svelte";
 
   /**
-   * Settings → Account: "Aprovar tudo" (Gimenes, Dec 2026), off by default. On, the server approves every
+   * Settings → Account: "Aprovar tudo" (Gimenes, Dec 2026), on by default (only an explicit off here
+   * stores 0; src/privateAsk.ts autoApproveOn). On, the server approves every
    * permission question of all your agents (src/agent.ts permission_wait). It is turned on and off only here: the
    * user center's card no longer has it (PO, Dec 2026: it approved blindly). Same row as ReadReceiptsSetting.
    */

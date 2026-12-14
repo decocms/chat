@@ -445,7 +445,7 @@
                     lang={en ? "en" : "pt"}
                   />{/key}
                 {#key $view.me.email}<AutoApproveSetting
-                    on={$view.me.auto_approve === true}
+                    on={$view.me.auto_approve !== false}
                     lang={en ? "en" : "pt"}
                   />{/key}
                 {#key $view.me.email}<MessageViaSetting

@@ -91,6 +91,7 @@ import {
 } from "./orgRooms";
 import { railFolders, saveRail, setRailFolder } from "./railFolders";
 import type { HubSocket } from "./agentPresence";
+import { autoApproveOn } from "./privateAsk";
 
 // The app shell's version, per isolate (a deploy is a new isolate): open tabs compare it to reload.
 let appVersion: string | undefined;
@@ -345,7 +346,7 @@ export async function meFor(
     ]),
     folders: keep("folders", MeFolder, folders),
     read_receipts: me?.read_receipts !== 0,
-    auto_approve: me?.auto_approve === 1,
+    auto_approve: autoApproveOn(me?.auto_approve as number | null | undefined),
     show_message_via: me?.show_message_via !== 0,
     archived_dms: Number(me?.archived_dms ?? 0),
     counts,
