@@ -97,7 +97,14 @@ export function createChatViewport(options: {
     windowEnd: number | null = null,
     // The window ends before the newest message because of a jump: at its bottom, the next rows draw, not the newest.
     jumped = false;
-  const reads = new Map<string, { fill: boolean; timer: unknown | null }>(),
+  type HistoryRead = {
+    before: number;
+    initialObserver: boolean;
+    fill: boolean;
+    timer: unknown | null;
+  };
+  let startedHistory = false;
+  const reads = new Map<string, HistoryRead>(),
     done = new Set<string>(),
     filled = new Set<string>(),
     failedReads = new Set<string>(),
@@ -250,25 +257,29 @@ export function createChatViewport(options: {
     for (const value of deferred) cancel(value);
     deferred.clear();
   }
-  function clearReads() {
+  function clearReads(keep?: HistoryRead) {
     for (const [key, value] of reads) {
+      if (value === keep) continue;
       if (value.timer !== null) cancel(value.timer);
       if (value.fill) filled.delete(key);
+      reads.delete(key);
     }
-    reads.clear();
   }
   function bottom() {
     if (current() && surface?.connected() && pinned)
       surface.top(surface.metrics().height);
   }
-  function pull(fill = false) {
+  function pull(fill = false, observer = false) {
     if (!current() || thread.startsWith("pre:") || reads.has(thread)) return;
-    const ticket = scope,
-      selected = thread,
-      operation: { fill: boolean; timer: unknown | null } = {
+    const selected = thread,
+      operation: HistoryRead = {
+        before: messages()[0]?.id ?? 0,
+        initialObserver: !startedHistory && observer && !live,
         fill,
         timer: null,
       };
+    startedHistory = true;
+    const ownsRead = () => current() && reads.get(selected) === operation;
     failedReads.delete(selected);
     reads.set(selected, operation);
     let sent = false;
@@ -276,7 +287,7 @@ export function createChatViewport(options: {
       sent = options.send({
         t: "older",
         thread: selected,
-        before: messages()[0]?.id ?? 0,
+        before: operation.before,
       });
     } catch {
       /* A failed queued read owns no pending response. */
@@ -285,7 +296,8 @@ export function createChatViewport(options: {
     // retry. Keep its attempt marker; explicit loadOlder/go or a fresh snapshot
     // may initiate another owned read.
     const failed = () => {
-      if (!owns(ticket) || reads.get(selected) !== operation) return;
+      if (!ownsRead()) return;
+      const ticket = scope;
       reads.delete(selected);
       failedReads.add(selected);
       pending = null;
@@ -294,8 +306,7 @@ export function createChatViewport(options: {
       if (owns(ticket)) later(() => options.render("stay"), 0);
     };
     if (!sent) failed();
-    else if (owns(ticket) && reads.get(selected) === operation)
-      operation.timer = schedule(failed, 10_000);
+    else if (ownsRead()) operation.timer = schedule(failed, 10_000);
   }
   function reveal(id: number) {
     if (!current() || !surface?.connected()) return false;
@@ -392,6 +403,15 @@ export function createChatViewport(options: {
     options.notice("searching");
     if (owns(ticket)) pull();
   }
+  function loadOlder(observer = false) {
+    if (!current() || thread.startsWith("pre:") || reads.has(thread)) return;
+    if (room && range(visibleMessages()).start > 0) {
+      options.render(extendOlder(size()) ? "anchor" : true);
+      return;
+    }
+    if (!complete() && (messages().length || failedReads.has(thread)))
+      pull(false, observer);
+  }
   return {
     sync(
       next: Room,
@@ -430,6 +450,24 @@ export function createChatViewport(options: {
         selected === thread
           ? pending.id
           : null;
+      // A first observer GET can finish across the cache-to-live promotion.
+      // Responses name only their thread, so do not retain a read if an earlier
+      // request in this connection might still be able to deliver a page.
+      const openingRead = reads.get(thread);
+      const keepRead =
+        fresh &&
+        !changed &&
+        !live &&
+        authoritative &&
+        !pending &&
+        !next.complete &&
+        !next.full?.includes(selected) &&
+        openingRead?.initialObserver &&
+        openingRead.before ===
+          (next.messages.find((message) => message.thread === selected)?.id ??
+            0)
+          ? openingRead
+          : undefined;
       if (changed || fresh) {
         scope++;
         detach();
@@ -440,7 +478,8 @@ export function createChatViewport(options: {
           jumped = false;
         }
       }
-      if (changed || fresh) clearReads();
+      if (changed || fresh) clearReads(keepRead);
+      if (newConnection) startedHistory = false;
       if (newConnection || fresh) {
         done.clear();
         filled.clear();
@@ -449,6 +488,14 @@ export function createChatViewport(options: {
       room = next;
       thread = selected;
       projection = null;
+      if (keepRead) {
+        // Only adopt a GET the new snapshot would ask for. Its response then
+        // follows the same viewport policy as the live initial history fill.
+        if (visibleMessages().length < CHAT_WINDOW) {
+          keepRead.fill = true;
+          filled.add(selected);
+        } else clearReads();
+      }
       if (
         windowEnd !== null &&
         changedMessages &&
@@ -495,14 +542,7 @@ export function createChatViewport(options: {
         pull(true);
       }
     },
-    loadOlder() {
-      if (!current() || thread.startsWith("pre:") || reads.has(thread)) return;
-      if (room && range(visibleMessages()).start > 0) {
-        options.render(extendOlder(size()) ? "anchor" : true);
-        return;
-      }
-      if (!complete() && (messages().length || failedReads.has(thread))) pull();
-    },
+    loadOlder: () => loadOlder(),
     older(event: Extract<RoomEvent, { t: "older" }>) {
       if (!current()) return;
       const read = reads.get(event.thread);
@@ -581,7 +621,7 @@ export function createChatViewport(options: {
         // The older line is in view (Gimenes #6078): load the next step. A jump owns the position until it ends.
         () => {
           if (owns(ticket) && surface === next && next.connected() && !jump)
-            this.loadOlder();
+            loadOlder(true);
         },
       );
     },
