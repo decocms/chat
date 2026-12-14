@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { NOTHING_HERE, type NeedsYouHere } from "../waits/model";
   import type { Snippet } from "svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
@@ -17,7 +18,6 @@
     type RoomTarget,
   } from "../home/model";
   import RoomRow from "./RoomRow.svelte";
-  import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
   /**
    * A room as a row: its avatar with the rail's badges (unread, ✻, waits),
    * its name and, with `status`, its most pressing state as a line under it.
@@ -46,7 +46,7 @@
   }: {
     room: RoomSummary;
     dm?: DmEntry;
-    /** A group conversation (MeBook.group): two of its people's faces stand for it (GroupAvatar). */
+    /** A group conversation (MeBook.group): two of its people's faces stand for it (a group's Avatar). */
     group?: GroupEntry;
     selfLabel?: string;
     seen: number;
@@ -111,11 +111,14 @@
   {trailing}
   onopen={() => onnavigate({ roomId: room.id })}
 >
-  {#snippet leading()}{#if group}<GroupAvatar
-        people={group.others}
-        label={homeText(lang, "groupWith", {
-          names: group.others.map((person) => person.name).join(", "),
-        })}
+  {#snippet leading()}{#if group}<Avatar
+        subject={{
+          kind: "group",
+          people: group.others,
+          label: homeText(lang, "groupWith", {
+            names: group.others.map((person) => person.name).join(", "),
+          }),
+        }}
         size={variant === "chats" ? "chat" : "sm"}
         surface={variant === "sidebar" ? "sidebar" : "background"}
       />{:else}<RoomAvatar

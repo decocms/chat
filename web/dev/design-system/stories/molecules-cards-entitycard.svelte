@@ -3,7 +3,7 @@
 </script>
 
 <script lang="ts">
-  import Avatar from "../../../lib/studio/Avatar.svelte";
+  import Avatar from "../../../lib/studio/AvatarTile.svelte";
   import Badge from "../../../lib/studio/Badge.svelte";
   import BadgeDot from "../../../lib/studio/BadgeDot.svelte";
   import EntityCard from "../../../lib/studio/EntityCard.svelte";

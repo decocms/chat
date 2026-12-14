@@ -1,8 +1,8 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import type { CallPeer } from "../../../shared/room";
   import { isRecorder } from "../../../shared/call";
   import type { CallSession } from "./session";
@@ -54,9 +54,12 @@
         >{t("Na call · {n}", { n: people.length })}</span
       >
       <span class="flex min-w-0 flex-1 -space-x-1.5 overflow-hidden"
-        >{#each people.slice(0, 4) as peer (peer.email)}<PersonAvatar
-            email={peer.email}
-            version={avatar(peer.email)}
+        >{#each people.slice(0, 4) as peer (peer.email)}<Avatar
+            subject={{
+              kind: "person",
+              email: peer.email,
+              version: avatar(peer.email),
+            }}
             size="xs"
             class="size-5 ring-2 ring-sidebar-accent"
           />{/each}</span

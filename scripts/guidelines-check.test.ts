@@ -41,6 +41,26 @@ test("colors: only theme tokens", () => {
   ).toEqual([]);
 });
 
+test("avatars: only lib/components/Avatar.svelte draws the tile", () => {
+  const tile = 'import Avatar from "../../lib/studio/AvatarTile.svelte";';
+  expect(svelte(tile)).toEqual(["avatar"]);
+  expect(
+    svelte('import AvatarImage from "../studio/AvatarImage.svelte";'),
+  ).toEqual(["avatar"]);
+  expect(
+    svelte(
+      'import AvatarTile from "../studio/AvatarTile.svelte";',
+      "web/lib/components/Avatar.svelte",
+    ),
+  ).toEqual([]);
+  expect(
+    svelte(tile, "web/dev/design-system/stories/atoms-avatar.svelte"),
+  ).toEqual([]);
+  expect(
+    svelte('import Avatar from "../../lib/components/Avatar.svelte";'),
+  ).toEqual([]);
+});
+
 test("breakpoints: only the md token (md = desktop, max-md = mobile)", () => {
   expect(
     svelte('<div class="max-md:hidden md:flex md:hover:flex"></div>'),

@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import type { MeResult, OrgRoom } from "../../../shared/schemas";
-  import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import { createApplicationCopy } from "../application/copy";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
@@ -60,7 +60,7 @@
     !!mentioned?.has(roomId) ||
     (byRoom.get(roomId) ?? []).some((wait) => asksYou(wait));
   const rows = $derived(chatList(me));
-  // A group conversation's row shows two of its people's faces (GroupAvatar), not the room's.
+  // A group conversation's row shows two of its people's faces (a group's Avatar), not the room's.
   const groups = $derived(
     new Map(groupEntries(me).map((entry) => [entry.room.id, entry])),
   );
@@ -116,11 +116,14 @@
           labels={{ you: t("Você") }}
           onopen={() => onnavigate({ roomId: room.id })}
         >
-          {#snippet avatar()}{#if group}<GroupAvatar
-                people={group.others}
-                label={homeText(lang, "groupWith", {
-                  names: group.others.map((person) => person.name).join(", "),
-                })}
+          {#snippet avatar()}{#if group}<Avatar
+                subject={{
+                  kind: "group",
+                  people: group.others,
+                  label: homeText(lang, "groupWith", {
+                    names: group.others.map((person) => person.name).join(", "),
+                  }),
+                }}
                 size="base"
                 surface="background"
               />{:else}<RoomAvatar

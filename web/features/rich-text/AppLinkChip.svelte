@@ -1,11 +1,11 @@
 <script lang="ts">
+  import { roomIconUrl } from "../../../shared/avatar";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import type { Snippet } from "svelte";
   import type { Room } from "../../../shared/room";
   import { CALL_THREAD } from "../../../shared/call";
   import type { LinkResolution } from "../../../shared/schemas";
   import Icon from "../../lib/studio/Icon.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
-  import RoomMark from "../room-sidebar/RoomMark.svelte";
   import type { AppLink } from "../../../shared/inline/urls";
   import { linkResolver } from "./linkResolver";
   /**
@@ -48,9 +48,8 @@
 </script>
 
 {#snippet label(value: Exclude<LinkResolution, { kind: "private" }>)}
-  {#if value.kind === "message"}<PersonAvatar
-      email={value.author}
-      version={value.avatar}
+  {#if value.kind === "message"}<Avatar
+      subject={{ kind: "person", email: value.author, version: value.avatar }}
       size="2xs"
       class="shrink-0"
     /><span class="shrink-0 font-medium">{value.name}</span><span
@@ -65,16 +64,16 @@
     >{#if value.ownerName}<span class="shrink-0 text-muted-foreground"
         >· {firstName(value.ownerName)}</span
       >{/if}
-  {:else if value.kind === "room"}<RoomMark
-      title={value.title}
-      src={value.icon
-        ? `/api/books/${encodeURIComponent(value.room)}/icon?v=${value.icon}`
-        : undefined}
+  {:else if value.kind === "room"}<Avatar
+      subject={{
+        kind: "room",
+        title: value.title,
+        picture: roomIconUrl(value.room, value.icon),
+      }}
       size="2xs"
     /><span class="min-w-0 truncate">{value.title}</span>
-  {:else if value.kind === "dm"}<PersonAvatar
-      email={value.email}
-      version={value.avatar}
+  {:else if value.kind === "dm"}<Avatar
+      subject={{ kind: "person", email: value.email, version: value.avatar }}
       size="2xs"
       class="shrink-0"
     /><span class="min-w-0 truncate">{value.name || t("Você")}</span>

@@ -1,8 +1,8 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import type { Room } from "../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import { messageCount, treeFiles } from "./model";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import ThreadMenu from "./ThreadMenu.svelte";
@@ -66,9 +66,12 @@
           actions.navigateRich?.({ kind: "thread", id: epic.id });
       }}
     >
-      <PersonAvatar
-        email={epic.owner}
-        version={epic.owner ? vb.avatarVersion(epic.owner) : undefined}
+      <Avatar
+        subject={{
+          kind: "person",
+          email: epic.owner,
+          version: epic.owner ? vb.avatarVersion(epic.owner) : undefined,
+        }}
         size="sm"
       />
       <span class="min-w-0 flex-1"

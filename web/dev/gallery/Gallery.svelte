@@ -1,6 +1,5 @@
 <script lang="ts">
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import Heading from "../../lib/ui/Heading.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -334,12 +333,20 @@
       <Card>
         <CardHeader><CardTitle>Identity and feedback</CardTitle></CardHeader>
         <div class="flex items-center gap-3">
-          <PersonAvatar size="sm" email="ana@example.com" /><PersonAvatar
+          <Avatar
+            subject={{ kind: "person", email: "ana@example.com" }}
             size="sm"
-            email="bruno@example.com"
-          /><PersonAvatar size="sm" email="sample@example.com" /><AgentMark
-            via="claude-opus-5-5"
-          /><AgentMark via="codex" /><span class="text-muted-foreground"
+          /><Avatar
+            subject={{ kind: "person", email: "bruno@example.com" }}
+            size="sm"
+          /><Avatar
+            subject={{ kind: "person", email: "sample@example.com" }}
+            size="sm"
+          /><Avatar
+            subject={{ kind: "agent", via: "claude-opus-5-5" }}
+            size="sm"
+          /><Avatar subject={{ kind: "agent", via: "codex" }} size="sm" /><span
+            class="text-muted-foreground"
             >People are round faces; agents are square marks.</span
           >
         </div>

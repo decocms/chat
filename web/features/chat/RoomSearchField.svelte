@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Popover from "../../lib/studio/Popover.svelte";
@@ -10,7 +11,6 @@
   import CommandInput from "../../lib/studio/CommandInput.svelte";
   import CommandItem from "../../lib/studio/CommandItem.svelte";
   import CommandList from "../../lib/studio/CommandList.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { NO_SEARCH, personMatch, type SearchFilter } from "./roomSearch";
   /**
    * The room's search field: the words, and a person picked from the room's members ("Filtrar por pessoa"). The
@@ -73,9 +73,12 @@
   <Icon icon="search-md" size={14} class="shrink-0" />{#if value.person}<span
       data-search-person={value.person}
       class="inline-flex h-6 max-w-32 shrink-0 items-center gap-1 rounded-full bg-background pr-0.5 pl-1 text-xs text-foreground shadow-edge"
-      ><PersonAvatar
-        email={value.person}
-        version={vb.avatarVersion(value.person)}
+      ><Avatar
+        subject={{
+          kind: "person",
+          email: value.person,
+          version: vb.avatarVersion(value.person),
+        }}
         size="2xs"
         class="size-4"
       /><span class="truncate">{personName}</span><IconButton
@@ -150,9 +153,12 @@
                 value={`${person.name} ${person.email}`}
                 data-search-person-option={person.email}
                 onSelect={() => pick(person.email)}
-                ><PersonAvatar
-                  email={person.email}
-                  version={vb.avatarVersion(person.email)}
+                ><Avatar
+                  subject={{
+                    kind: "person",
+                    email: person.email,
+                    version: vb.avatarVersion(person.email),
+                  }}
                   size="xs"
                   class="size-6"
                 /><span class="min-w-0 flex-1 truncate"

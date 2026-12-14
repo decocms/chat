@@ -9,6 +9,7 @@ import { createApplicationCopy } from "../application/copy";
 import { homeText, type HomeLanguage } from "./copy";
 import { stripLeadingMention } from "../../../shared/refs";
 import { isDmId } from "../../../shared/dm";
+import { roomIconUrl } from "../../../shared/avatar";
 import { isGroupBook } from "../room-scope/groupBook";
 export type RoomSummary = MeResult["books"][number];
 export type Wait = MeResult["waits"][number];
@@ -60,7 +61,7 @@ export type DmEntry = {
   email: string;
   /** Their name (or email); for "Você" the view writes its own label. */
   name: string;
-  /** Their picture's version (PersonAvatar); yours is `me.avatar`. */
+  /** Their picture's version (a person's Avatar); yours is `me.avatar`. */
   version?: number | null;
   room: RoomSummary;
   self: boolean;
@@ -344,7 +345,7 @@ export const newestVersion = (
     (best, v) => (v && (!best || v > best) ? v : best),
     undefined,
   );
-/** The version of someone's picture your home knows (PersonAvatar draws it): yours is always `me.avatar`, anyone
+/** The version of someone's picture your home knows (a person's Avatar draws it): yours is always `me.avatar`, anyone
  *  else's the newest any home list carries. The home half of `roomAvatarVersion`, so both agree on the same data. */
 export const personVersion = (me: MeResult | null, email: string) =>
   me?.email === email
@@ -357,10 +358,7 @@ export const personName = (me: MeResult | null, email: string) =>
     : known(me, email).find((who) => who.name)?.name) || email;
 export const roomMembers = (room: RoomSummary) =>
   (room.members ?? "").split(",").filter(Boolean);
-export const roomIcon = (room: RoomSummary) =>
-  room.icon
-    ? `/api/books/${encodeURIComponent(room.id)}/icon?v=${room.icon}`
-    : undefined;
+export const roomIcon = (room: RoomSummary) => roomIconUrl(room.id, room.icon);
 export const fold = (value: string) =>
   value
     .normalize("NFD")

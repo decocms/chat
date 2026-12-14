@@ -653,24 +653,50 @@ describe("room panels", () => {
     }
   });
   test("one avatar language: people are round beam faces, agents square marks, rooms marble tiles", async () => {
-    const { default: PersonAvatar } =
-      await import("../web/lib/components/PersonAvatar.svelte");
-    const { default: AgentMark } =
-      await import("../web/lib/components/AgentMark.svelte");
+    const { default: Avatar } =
+      await import("../web/lib/components/Avatar.svelte");
     const { default: RoomTile } =
       await import("../web/features/home/RoomTile.svelte");
     const { beam, marble } = await import("../web/lib/components/boring");
     const classes = (el: Element | null | undefined) =>
       (el?.getAttribute("class") ?? "").split(/\s+/);
     const cases: [Component<any>, Record<string, unknown>][] = [
-      [PersonAvatar, { email: "ana@test.com", "data-avatar": "person" }],
       [
-        PersonAvatar,
-        { email: "ana@test.com", size: "2xs", "data-avatar": "person" },
+        Avatar,
+        {
+          subject: { kind: "person", email: "ana@test.com" },
+          size: "xs",
+          "data-avatar": "person",
+        },
       ],
-      [AgentMark, { mark: "✻", tint: false }],
-      [AgentMark, { via: "codex", size: "2xs", class: "text-success" }],
-      [AgentMark, { via: "gemini-3-pro", size: "xs", tint: true }],
+      [
+        Avatar,
+        {
+          subject: { kind: "person", email: "ana@test.com" },
+          size: "2xs",
+          "data-avatar": "person",
+        },
+      ],
+      [
+        Avatar,
+        { subject: { kind: "agent", mark: "✻" }, size: "sm", tint: false },
+      ],
+      [
+        Avatar,
+        {
+          subject: { kind: "agent", via: "codex" },
+          size: "2xs",
+          class: "text-success",
+        },
+      ],
+      [
+        Avatar,
+        {
+          subject: { kind: "agent", via: "gemini-3-pro" },
+          size: "xs",
+          tint: true,
+        },
+      ],
       [
         RoomTile,
         {

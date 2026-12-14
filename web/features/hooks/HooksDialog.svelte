@@ -26,7 +26,7 @@
     type Hook,
     type HookNotify,
   } from "./api";
-  import HookAvatar, { forgetPicture } from "./HookAvatar.svelte";
+  import Avatar, { forgetPicture } from "../../lib/components/Avatar.svelte";
 
   /**
    * The webhooks of one thread (Discord-style): a URL that another system posts to, with no account. "Novo webhook"
@@ -318,7 +318,10 @@
               class="flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent p-0 text-left font-sans text-foreground"
               onclick={() => toggle(hook)}
             >
-              <HookAvatar src={hook.avatar_url} />
+              <Avatar
+                subject={{ kind: "bot", picture: hook.avatar_url }}
+                size="base"
+              />
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-sm font-medium"
                   >{hook.name}</span
@@ -340,7 +343,10 @@
                     class="cursor-pointer rounded-xl border-0 bg-transparent p-0"
                     aria-label={t("Trocar imagem")}
                     onclick={() => pickImage(hook.id)}
-                    ><HookAvatar src={hook.avatar_url} size="lg" /></button
+                    ><Avatar
+                      subject={{ kind: "bot", picture: hook.avatar_url }}
+                      size="chat"
+                    /></button
                   >
                   <div class="grid min-w-0 flex-1 gap-1">
                     <div class="flex flex-wrap gap-2">

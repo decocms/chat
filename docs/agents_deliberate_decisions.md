@@ -6600,3 +6600,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A mouse shows the pencil on hover, as specified. The extra ⋮ item is hidden where a pointer can hover.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-14 · unify-avatars · One Avatar component with one resolver
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked to "unify under a single component for avatars". Jesus found avatar pictures chosen in many places. The web had `PersonAvatar`, `AgentMark`, `OrgAvatar`, `GroupAvatar`, `RoomMark`, `HookAvatar`, the unused `AgentAvatar`, raw `<img>` tiles and copies of the URL rules (the room icon URL in five files, the agent picture in two).
+- Decision:
+  - One component, `web/lib/components/Avatar.svelte`, with a `subject` (`person`, `agent`, `bot`, `room`, `group`) and a required `size`. One pure function, `avatarOf` (`web/lib/components/avatar.ts`), picks the picture and the fallback. The six old components and `AgentAvatar` are deleted. The design system's tile is renamed `AvatarTile.svelte`, so that the name `Avatar` means the one component. A new guideline rule (`avatar`) fails on another import of the tile.
+  - The pixels stay the same. A bot keeps its own scale (xs 20 px, base 40 px, chat 56 px) and its own radii, as `HookAvatar` had. `RoomAvatar` stays: it is the room's tile with its signals, and it draws its cover with `Avatar`. `AgentLogo` stays: its cloud and computer tiles are machines, not avatars.
+  - Two intentional changes: a room icon that fails to load shows the room's marble (before: the title's initials), and the room icon on a Home desk card is the same tile as everywhere (8 px radius and the hairline, before: a raw `<img>` with 6 px).
+  - The tweet card's author picture (`TweetCard`) stays a raw `<img>`: it is third-party content with `referrerpolicy="no-referrer"`, not a deco.chat identity.
+- Other options: keep the kind components and add a resolver under them (the call sites would still choose the kind's component); put the subject on the design system's `Avatar` (the design system would import app URLs).
+- Risk: low. Each call site passes the size its old component had as default, and svelte-check checks every subject.
+- Undo: revert the commit.
+- Status: open

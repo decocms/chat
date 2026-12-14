@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ProfileResult } from "../../../shared/schemas";
   import { compact, titleFor, type Axis } from "../../../shared/titles";
-  import Avatar from "../../lib/studio/Avatar.svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import Progress from "../../lib/studio/Progress.svelte";
   import { profileText, type ProfileLang } from "./copy";
   import { holo } from "./holo";
@@ -47,10 +47,12 @@
 
     <div class="relative flex flex-col items-center gap-1 pt-2 text-center">
       <Avatar
-        shape="circle"
+        subject={{
+          kind: "person",
+          name: profile.name,
+          picture: profile.avatar,
+        }}
         size="2xl"
-        url={profile.avatar ?? undefined}
-        fallback={profile.name}
         class="ring-2 ring-holo-muted"
       />
       <span class="mt-2 truncate text-[0.6875rem] text-holo-muted"

@@ -1,9 +1,9 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import Notice from "../user-center/Notice.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import type { NavRowVariant } from "../../lib/components/navRow";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
@@ -82,9 +82,8 @@
         title={of.title}
         {lang}
         surface={small ? "sidebar" : "background"}
-      /><PersonAvatar
-        email={of.by.email}
-        version={of.by.version}
+      /><Avatar
+        subject={{ kind: "person", email: of.by.email, version: of.by.version }}
         size={small ? "3xs" : "2xs"}
         aria-hidden="true"
         class={[
@@ -92,9 +91,8 @@
           small ? "ring-sidebar" : "ring-background",
         ].join(" ")}
       /></span
-    >{:else}<PersonAvatar
-      email={of.email}
-      version={of.version}
+    >{:else}<Avatar
+      subject={{ kind: "person", email: of.email, version: of.version }}
       size={small ? "xs" : "md"}
       aria-hidden="true"
     />{/if}

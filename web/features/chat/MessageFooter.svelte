@@ -5,7 +5,7 @@
 </script>
 
 <script lang="ts">
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import type { ChatBridge } from "../../app/chatTypes";
   import type { MessageFooter } from "./model";
   import {
@@ -16,7 +16,6 @@
     prettyModel,
   } from "./model";
   import { agentMark } from "../../lib/components/agent";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
   import AvatarStack from "../../lib/components/AvatarStack.svelte";
   import ReaderFace from "./ReaderFace.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -136,23 +135,21 @@
 
 <!-- A row's face in the popover, 20px: a person's own avatar, or an agent's ✻ tile with its person in the corner, as
      the messages draw them. -->
-{#snippet rowAvatar(email: string, agent?: AgentRow)}{#if !agent}<PersonAvatar
-      data-avatar="person"
+{#snippet rowAvatar(email: string, agent?: AgentRow)}{#if !agent}<Avatar
+      subject={{ kind: "person", email, version: vb.avatarVersion(email) }}
       size="xs"
+      data-avatar="person"
       class="size-5 shrink-0"
-      {email}
-      version={vb.avatarVersion(email)}
     />{:else}<span class="relative size-5 shrink-0"
-      ><AgentMark
-        via={agent.kind || agent.who}
-        tint
+      ><Avatar
+        subject={{ kind: "agent", via: agent.kind || agent.who }}
         size="xs"
+        tint
         class="size-5 text-[10px]"
-      /><PersonAvatar
-        data-avatar="person"
+      /><Avatar
+        subject={{ kind: "person", email, version: vb.avatarVersion(email) }}
         size="3xs"
-        {email}
-        version={vb.avatarVersion(email)}
+        data-avatar="person"
         class="absolute -right-1 -bottom-1 size-3 ring-[1.5px] ring-popover"
       /></span
     >{/if}{/snippet}

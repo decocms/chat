@@ -1,8 +1,8 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { untrack } from "svelte";
   import Heading from "../../lib/ui/Heading.svelte";
   import Button from "../../lib/studio/Button.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
   import Checkbox from "../../lib/studio/Checkbox.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -101,9 +101,9 @@
     </p>{/if}
   <div class="space-y-2 rounded-surface border border-border p-3">
     <div class="flex flex-wrap items-center gap-3">
-      <AgentMark
+      <Avatar
+        subject={{ kind: "agent", mark: "✻" }}
         size="xs"
-        mark="✻"
         tint={false}
         class={presence.live
           ? "text-sm font-normal text-foreground"

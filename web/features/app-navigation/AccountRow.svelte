@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import type { MeResult } from "../../../shared/schemas";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
@@ -43,9 +43,9 @@
       : "relative flex size-10 shrink-0 items-center justify-center rounded-full transition-colors duration-150 hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent motion-reduce:transition-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"}
   >
     {#if row}<span class="relative flex shrink-0"
-        ><PersonAvatar
-          email={me.email}
-          version={me.avatar}
+        ><Avatar
+          subject={{ kind: "person", email: me.email, version: me.avatar }}
+          size="xs"
           class="size-7"
         /><span
           data-status-dot="online"
@@ -57,9 +57,8 @@
         ></span
       >{:else}
       <!-- 32px in a 40px target: 16px read as a dot beside the bar's 20px glyphs (Gimenes #3716). -->
-      <PersonAvatar
-        email={me.email}
-        version={me.avatar}
+      <Avatar
+        subject={{ kind: "person", email: me.email, version: me.avatar }}
         size="sm"
       />{#if badge?.count}<Count
           value={badge.count}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy } from "svelte";
   import type { Room } from "../../../shared/room";
   import type { SendRoomCommand } from "../../../shared/commands";
@@ -22,7 +23,6 @@
   import DropdownMenuRadioItem from "../../lib/studio/DropdownMenuRadioItem.svelte";
   import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
   import { SYSTEM_DEVICE } from "./devices";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { meetLink, meetMessage } from "./meet";
   import CameraDialog, { mirrored } from "./CameraDialog.svelte";
   import { isRecorder } from "../../../shared/call";
@@ -356,9 +356,12 @@
           size === "big" ? "object-contain" : "object-cover",
           peer.email === room.me && $mirrored && "-scale-x-100",
         ]}
-      ></video>{:else}<PersonAvatar
-        email={peer.email}
-        version={avatar(peer.email)}
+      ></video>{:else}<Avatar
+        subject={{
+          kind: "person",
+          email: peer.email,
+          version: avatar(peer.email),
+        }}
         size={size === "small" || (size === "grid" && !fill && grid.rows > 1)
           ? "base"
           : !fill || grid.rows > 2
@@ -824,9 +827,12 @@
       ><span class="shrink-0 font-medium text-foreground"
         >{t("Na call · {n}", { n: peers.length })}</span
       ><span class="flex min-w-0 flex-1 -space-x-1.5"
-        >{#each peers.slice(0, 5) as peer (peer.email)}<PersonAvatar
-            email={peer.email}
-            version={avatar(peer.email)}
+        >{#each peers.slice(0, 5) as peer (peer.email)}<Avatar
+            subject={{
+              kind: "person",
+              email: peer.email,
+              version: avatar(peer.email),
+            }}
             size="xs"
             class="ring-2 ring-background"
           />{/each}</span

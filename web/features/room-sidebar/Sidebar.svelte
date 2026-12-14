@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { isGroupBook } from "../room-scope/groupBook";
   import { onDestroy, tick, untrack } from "svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
@@ -7,8 +8,6 @@
   import { navRow } from "../../lib/components/navRow";
   import InboxList from "./InboxList.svelte";
   import PinnedItems from "../pins/PinnedItems.svelte";
-  import RoomMark from "./RoomMark.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { studioType } from "../../lib/components/type";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -214,17 +213,29 @@
         onclick={(event) => {
           if (event.currentTarget.isConnected) open(epic.id);
         }}
-        >{#if epic.id === "main" && peer}<PersonAvatar
-            email={peer}
-            version={vb.avatarVersion(peer)}
+        >{#if epic.id === "main" && peer}<Avatar
+            subject={{
+              kind: "person",
+              email: peer,
+              version: vb.avatarVersion(peer),
+            }}
+            size="xs"
             class="size-7"
-          />{:else if epic.id === "main"}<RoomMark
-            title={room.book.title}
-            src={roomIcon}
+          />{:else if epic.id === "main"}<Avatar
+            subject={{
+              kind: "room",
+              title: room.book.title,
+              picture: roomIcon,
+            }}
+            size="xs"
             class="size-7"
-          />{:else}<PersonAvatar
-            email={epic.owner}
-            version={epic.owner ? vb.avatarVersion(epic.owner) : undefined}
+          />{:else}<Avatar
+            subject={{
+              kind: "person",
+              email: epic.owner,
+              version: epic.owner ? vb.avatarVersion(epic.owner) : undefined,
+            }}
+            size="xs"
             class="size-7"
           />{/if}{#if epic.tasks.length}<Progress
             value={(done / epic.tasks.length) * 100}
@@ -254,9 +265,9 @@
         class={room.online.includes(email)
           ? "relative flex rounded-full ring-2 ring-brand"
           : "relative flex rounded-full"}
-        ><PersonAvatar
-          {email}
-          version={vb.avatarVersion(email)}
+        ><Avatar
+          subject={{ kind: "person", email, version: vb.avatarVersion(email) }}
+          size="xs"
           class="size-7"
         /></span
       >{/each}
@@ -294,7 +305,14 @@
             if (event.currentTarget.isConnected) openMain();
           }}
         >
-          <RoomMark title={room.book.title} src={roomIcon} />
+          <Avatar
+            subject={{
+              kind: "room",
+              title: room.book.title,
+              picture: roomIcon,
+            }}
+            size="xs"
+          />
           <h2
             data-main-unread={mainUnread ? "" : undefined}
             class={cn(
@@ -381,7 +399,14 @@
               size={16}
               class="shrink-0 text-muted-foreground"
             /><span class="min-w-0 truncate">{vb.t("Conversa")}</span
-            >{:else}<RoomMark title={room.book.title} src={roomIcon} />
+            >{:else}<Avatar
+              subject={{
+                kind: "room",
+                title: room.book.title,
+                picture: roomIcon,
+              }}
+              size="xs"
+            />
             <span
               data-main-unread={mainUnread ? "" : undefined}
               class={cn("min-w-0 truncate", mainUnread && "font-bold")}

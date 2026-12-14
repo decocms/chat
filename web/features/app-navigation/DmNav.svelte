@@ -35,6 +35,7 @@
 </script>
 
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import { homeText, type HomeLanguage } from "../home/copy";
   import {
@@ -46,7 +47,6 @@
     type GroupEntry,
   } from "../home/model";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
-  import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
   import InboxItem from "../room-sidebar/InboxRow.svelte";
   import { dmInbox, shortAgo } from "../room-sidebar/inbox";
   import type { AppNavigationSession } from "./controller";
@@ -152,7 +152,7 @@
 
 {#snippet group(entry: GroupEntry)}
   <!-- A group conversation (src/rooms.ts openGroup): an ordinary room, listed here with the DMs. Its title is the
-       room's (the members' first names until someone renames it), its face two of the members (GroupAvatar). No presence
+       room's (the members' first names until someone renames it), its face two of the members (a group's Avatar). No presence
        dot: presence is a DM's (src/presence.ts). -->
   {@const names = entry.others.map((person) => person.name).join(", ")}
   {@const title = entry.room.title || names}
@@ -187,9 +187,13 @@
       labels={{ you: homeText(lang, "you") }}
       onopen={() => controller.callbacks.navigate({ roomId: entry.room.id })}
     >
-      {#snippet avatar()}<GroupAvatar
-          people={entry.others}
-          label={homeText(lang, "groupWith", { names })}
+      {#snippet avatar()}<Avatar
+          subject={{
+            kind: "group",
+            people: entry.others,
+            label: homeText(lang, "groupWith", { names }),
+          }}
+          size="sm"
         />{/snippet}
     </InboxItem>
   </li>{/snippet}

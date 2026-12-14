@@ -232,6 +232,20 @@ While a person is in the room's call, the call takes the view (`CallStage`, the 
    - A delivered thread that is still open does not ask in the composer to be marked done. Its status in the thread's bar marks it done.
 5. The close button of a view stays in the view.
 
+## Avatars
+
+Every avatar is one component, `Avatar` (`web/lib/components/Avatar.svelte`), with a `subject`: a person, an agent, a bot (a webhook or a channel bot), a room or a group (Gimenes, Dec 2026: "unify under a single component for avatars").
+
+1. One rule picks what it shows: `avatarOf` (`web/lib/components/avatar.ts`). First the subject's own picture, then the fallback of its kind:
+   - A person: the uploaded picture (`/api/avatar/<email>?v=`), else the face their email draws. A person known only by name (a public profile): the picture, else the initials. Nobody: the person icon.
+   - An agent: its own picture, else its kind's tile (Claude's orange ✻, Codex's ◎, Gemini's ✦…).
+   - A bot: its own picture, else the zap tile.
+   - A room: its icon, else the marble its title draws.
+   - A group: the first two people on a diagonal.
+2. A call site gives the subject and a `size`. It does not choose a picture, a glyph or a fallback, and it does not draw an `<img>` for an avatar. The URLs are built in `shared/avatar.ts` only.
+3. A badge (an agent's person in the corner) is a second `Avatar` in the caller's `relative` box. A presence dot is `PresenceDot`. A room's signals are `RoomAvatar`, which draws its cover with `Avatar`.
+4. Only `Avatar.svelte` draws the design system's tile (`web/lib/studio/AvatarTile.svelte`). `bun run check:guidelines` fails on another import of it.
+
 ## Lists
 
 A list of items to act on follows these rules. The Inbox is not one of them: it is a list of threads, as a room's sidebar (see the Inbox rules above).

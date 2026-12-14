@@ -1,8 +1,6 @@
 <script lang="ts">
-  import OrgAvatar from "../../lib/components/OrgAvatar.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import PresenceDot from "../../lib/components/PresenceDot.svelte";
-  import Avatar from "../../lib/studio/Avatar.svelte";
   import type { AvatarSize } from "../../lib/studio/avatar";
   import { cn } from "../../lib/studio/utils";
   import StateBadge from "../waits/StateBadge.svelte";
@@ -50,7 +48,7 @@
     busy?: boolean;
     /** What waits on you here (waits/model.ts needsYouHere): its StateBadge. */
     waiting?: NeedsYouHere;
-    /** A DM: the other person (you in "Você") drawn as PersonAvatar, not a room's tile. */
+    /** A DM: the other person (you in "Você") drawn as a person's Avatar, not a room's tile. */
     person?: { email: string; version?: number | null } | null;
     /** A DM's person: their online dot, and what it says ("Name · Online"). */
     presence?: { online: boolean; label: string } | null;
@@ -75,21 +73,16 @@
   data-room-avatar={size}
   class={cn("relative inline-flex shrink-0", className)}
 >
-  {#if person}<PersonAvatar
-      email={person.email}
-      version={person.version}
+  {#if person}<Avatar
+      subject={{ kind: "person", email: person.email, version: person.version }}
       {size}
       aria-hidden="true"
       data-room-cover="person"
-    />{:else if icon}<Avatar
+    />{:else}<Avatar
+      subject={{ kind: "room", title, picture: icon }}
       {size}
-      url={icon}
-      fallback={title}
-      aria-hidden="true"
-      data-room-cover="icon"
-    />{:else}<span data-room-cover="marble" class="contents"
-      ><OrgAvatar name={title} {size} /></span
-    >{/if}
+      data-room-cover={icon ? "icon" : "marble"}
+    />{/if}
   <!-- New messages: a dot without a number on the left edge, where the rail draws its RailPill. -->
   {#if unread}<span
       role="img"

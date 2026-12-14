@@ -27,7 +27,8 @@
   import Icon from "./Icon.svelte";
   import { cn } from "./utils";
 
-  /** The image, or the name's initials on its colour; circle for people, square otherwise. */
+  /** The design system's avatar tile: the image, or the name's initials on its colour; circle for people, square
+   *  otherwise. The app draws it only through `lib/components/Avatar.svelte`, which picks the picture and the fallback. */
   let {
     shape = "square",
     size = "base",

@@ -3106,13 +3106,16 @@ test("a DM still loading is named after the other person, never the main-thread 
 });
 
 test("the same person draws the same face whatever case their email is written in", async () => {
-  const { default: PersonAvatar } =
-    await import("../web/lib/components/PersonAvatar.svelte");
+  const { default: Avatar } =
+    await import("../web/lib/components/Avatar.svelte");
   const draw = async (email: string) => {
     const target = document.createElement("div");
     document.body.append(target);
     const component = flushSync(() =>
-      mount(PersonAvatar, { target, props: { email } }),
+      mount(Avatar, {
+        target,
+        props: { subject: { kind: "person", email }, size: "xs" },
+      }),
     );
     cleanups.push(() => {
       flushSync(() => {

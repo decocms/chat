@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-  import Avatar from "../../../lib/studio/Avatar.svelte";
+  import Avatar from "../../../lib/studio/AvatarTile.svelte";
   import Icon from "../../../lib/studio/Icon.svelte";
   import IconButton from "../../../lib/studio/IconButton.svelte";
   import type { IconName } from "../../../lib/studio/icons";
