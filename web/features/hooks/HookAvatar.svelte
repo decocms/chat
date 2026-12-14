@@ -24,12 +24,17 @@
     ...rest
   }: {
     src?: string | null;
-    size?: "md" | "lg";
+    /** xs: a row of the @ list (the size of AgentMark's xs). */
+    size?: "xs" | "md" | "lg";
     class?: string;
     [key: string]: unknown;
   } = $props();
   const box = $derived(
-    size === "lg" ? "size-14 rounded-xl" : "size-10 rounded-lg",
+    size === "lg"
+      ? "size-14 rounded-xl"
+      : size === "xs"
+        ? "size-5 rounded-md"
+        : "size-10 rounded-lg",
   );
 </script>
 
@@ -48,5 +53,8 @@
       data-webhook-picture
       class="size-full object-cover"
       onerror={() => failed.add(src.split("?")[0])}
-    />{:else}<Icon icon="zap" size={size === "lg" ? 28 : 20} />{/if}</span
+    />{:else}<Icon
+      icon="zap"
+      size={size === "lg" ? 28 : size === "xs" ? 12 : 20}
+    />{/if}</span
 >

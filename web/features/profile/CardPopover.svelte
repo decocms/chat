@@ -19,6 +19,7 @@
   let {
     email,
     agent,
+    picture,
     lang,
     ondm,
     label,
@@ -29,6 +30,8 @@
     email: string;
     /** The agent, when it is one: its @name here and kind. */
     agent?: { name: string; kind?: string | null };
+    /** A bot's own picture (its messages' face): its card shows it, not an agent's mark. */
+    picture?: string | null;
     lang?: ProfileLang;
     /** Your DM with the person (only a person's card has the button). */
     ondm?: (email: string) => void;
@@ -87,6 +90,7 @@
       {#if agent}<AgentCard
           owner={email}
           name={agent.name}
+          {picture}
           kind={agent.kind}
           {live}
           lang={language}

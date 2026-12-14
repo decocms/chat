@@ -183,6 +183,7 @@
         {selected}
         idPrefix={`${uid}-mention`}
         {vb}
+        room={room.id}
         onchoose={(index) => void choose(index)}
       />
     </div>{/if}

@@ -513,6 +513,75 @@ test("your agent's card shows its account under the kind, and a Usage section wi
   }
 });
 
+// Gimenes (thread 0865958b): a bot's card and its row in the @ list show its own picture (the face its messages show),
+// never an agent's mark or an internal owner.
+test("a channel bot's card and @ list row show its own picture, its @name and the BOT tag, no owner", async () => {
+  const { mount, unmount } = await import("svelte");
+  const AgentCard = (await import("../web/features/profile/AgentCard.svelte"))
+    .default;
+  const MentionOptions = (
+    await import("../web/features/composer/MentionOptions.svelte")
+  ).default;
+  const BOT = "bot-0123456789abcdef@channel.invalid";
+  const picture = "/api/books/r1/bot-avatar/0123456789abcdef";
+  let asked = 0;
+  const target = document.createElement("div");
+  document.body.append(target);
+  const card = mount(AgentCard, {
+    target,
+    props: {
+      owner: BOT,
+      name: "dex",
+      kind: "channel",
+      picture,
+      lang: "en",
+      loadProfile: async () => (asked++, null),
+    },
+  });
+  await settle();
+  expect(target.querySelector("[data-agent-full]")?.textContent?.trim()).toBe(
+    "@dex",
+  );
+  expect(
+    target.querySelector("[data-agent-card-bot] img")?.getAttribute("src"),
+  ).toBe(picture);
+  expect(target.querySelector("[data-webhook-mark]")).not.toBeNull();
+  expect(target.querySelector("[data-agent-card-owner]")).toBeNull();
+  expect(target.textContent).not.toContain("bot-0123456789abcdef");
+  expect(asked).toBe(0);
+  unmount(card);
+  const list = mount(MentionOptions, {
+    target,
+    props: {
+      items: [
+        {
+          email: BOT,
+          handle: "dex",
+          label: "Bot",
+          agent: true,
+          kind: "channel",
+          invite: false,
+          agent_id: "a_dex",
+          name: "dex",
+        },
+      ],
+      selected: 0,
+      idPrefix: "m",
+      vb: { t: (s: string) => s, avatarVersion: () => undefined },
+      room: "r1",
+      onchoose: () => {},
+    },
+  });
+  await settle();
+  const row = target.querySelector("[data-mention-agent='a_dex']")!;
+  expect(
+    row.querySelector("[data-avatar='bot'] img")?.getAttribute("src"),
+  ).toBe(picture);
+  expect(row.querySelector("[data-avatar='agent']")).toBeNull();
+  unmount(list);
+  target.remove();
+});
+
 // Gimenes (thread c9941b41): a rename changes every author line at once, in every member's client, with no reload. The
 // app reads the room through rosterRoom (shared/callable.ts): each message's name by its agent id.
 test("a rename shows the new name on every message of that agent, in each member's client, without a reload", async () => {

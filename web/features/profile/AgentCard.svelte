@@ -7,7 +7,9 @@
   import Avatar from "../../lib/studio/Avatar.svelte";
   import Progress from "../../lib/studio/Progress.svelte";
   import Switch from "../../lib/studio/Switch.svelte";
-  import { prettyModel } from "../chat/model";
+  import { isBotOwner, prettyModel } from "../chat/model";
+  import HookAvatar from "../hooks/HookAvatar.svelte";
+  import BotTag from "../hooks/BotTag.svelte";
   import { contextPercent } from "../room-sidebar/model";
   import { usageMeters } from "../agents/model";
   import { fetchProfile } from "./api";
@@ -22,6 +24,7 @@
   let {
     owner,
     name,
+    picture = null,
     kind = null,
     full,
     live = null,
@@ -37,6 +40,8 @@
     owner: string;
     /** Its @name in the room (claude, claude-2). */
     name: string;
+    /** A bot's picture (shared/avatar.ts botAvatarUrl), the face its messages show. */
+    picture?: string | null;
     kind?: string | null;
     /** `@<handle>-<agent>` when the server said it (/a/:id); else made from its person's handle. */
     full?: string;
@@ -53,6 +58,9 @@
     ownerTrigger?: Snippet<[Snippet, string]>;
     loadProfile?: (who: string) => Promise<ProfileResult | null>;
   } = $props();
+  // A bot (a channel bot, a webhook) has no person: its own face and @name, the BOT tag, no "by <owner>" (Gimenes,
+  // thread 0865958b: the card and the @ list show the same picture as its messages).
+  const bot = $derived(isBotOwner(owner));
   const via = $derived(live?.kind ?? kind ?? name);
   const kindLabel = $derived(
     live?.sandbox
@@ -108,7 +116,7 @@
     </div>
   </div>{/snippet}
 
-{#await loadProfile(owner)}{#snippet skeleton()}<div
+{#await bot ? Promise.resolve(null) : loadProfile(owner)}{#snippet skeleton()}<div
       data-agent-card-skeleton
       class="relative flex flex-1 animate-pulse flex-col items-center gap-2 pt-2 motion-reduce:animate-none"
     >
@@ -119,16 +127,21 @@
       <span class="h-4 w-28 rounded bg-holo-line"></span>
     </div>{/snippet}{@render shell(skeleton)}{:then person}
   {@const handle = person?.handle ?? ownerHandle(owner, null)}
-  {@const fullName = full ?? agentFullName(name, handle)}
+  {@const fullName = bot ? name : (full ?? agentFullName(name, handle))}
   {#snippet card()}
     <div class="relative flex flex-col items-center gap-1 pt-2 text-center">
-      <AgentMark
-        {via}
-        tint
-        size="xl"
-        spin={live?.working}
-        class={large ? "size-20 text-4xl" : "size-16 text-3xl"}
-      />
+      {#if bot}<HookAvatar
+          data-agent-card-bot
+          src={picture}
+          size="lg"
+          class={large ? "size-20 rounded-2xl" : "size-16 rounded-2xl"}
+        />{:else}<AgentMark
+          {via}
+          tint
+          size="xl"
+          spin={live?.working}
+          class={large ? "size-20 text-4xl" : "size-16 text-3xl"}
+        />{/if}
       <span
         data-agent-full
         class={[
@@ -136,9 +149,11 @@
           large ? "text-xl" : "text-lg",
         ]}>@{fullName}</span
       >
-      <span data-agent-kind class={line}
-        >{kindLabel}{live?.model ? ` · ${prettyModel(live.model)}` : ""}</span
-      >
+      {#if bot}<BotTag label={profileText(lang, "agentBot")} />{:else}<span
+          data-agent-kind
+          class={line}
+          >{kindLabel}{live?.model ? ` · ${prettyModel(live.model)}` : ""}</span
+        >{/if}
       {#if account}<span
           data-agent-usage-account
           title={[
@@ -291,7 +306,7 @@
         />{profileText(lang, "agentBy", { owner: handle })}</span
       >{/snippet}
     <div class="relative z-20 mt-auto flex justify-center pt-3">
-      {#if ownerTrigger}{@render ownerTrigger(
+      {#if bot}{:else if ownerTrigger}{@render ownerTrigger(
           ownerFace,
           handle,
         )}{:else}{@render ownerFace()}{/if}
