@@ -124,16 +124,14 @@
       data-nav
       data-inbox-crumb-link
       href={targetHref({ roomId: room.id })}
-      class="group flex min-w-0 max-w-56 shrink items-center rounded-md text-muted-foreground no-underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      class="flex min-w-0 max-w-56 shrink cursor-pointer items-center rounded-md text-muted-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
       ><RoomAvatar
         title={room.book.title}
         icon={roomIcon}
         {lang}
         size="xs"
         surface="background"
-      /><span
-        data-inbox-crumb-room
-        class="min-w-0 truncate pl-1 group-hover:underline"
+      /><span data-inbox-crumb-room class="min-w-0 truncate pl-1"
         >{room.book.title}</span
       ></a
     ><span aria-hidden="true" class="shrink-0 text-subtle-foreground">›</span
