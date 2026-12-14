@@ -8,13 +8,12 @@
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
-  import { cn } from "../../lib/studio/utils";
   /**
    * The home's sidebar on a computer (Pamela, Inbox "uma navegação", 2026-12-14): a selector at its top, Threads |
    * Salas | DMs, in place of Inbox v3's slide between the DMs and the Inbox. Threads is the Inbox's list (`/?inbox`,
-   * InboxNav), Salas your rooms and groups (RoomsNav), DMs the DM list (DmNav). Same width as a room's sidebar, one
-   * scroll each, the user center pinned under them (AppShell). Only the chosen list shows; the others stay mounted
-   * (they keep their scroll) but hidden and inert: no focus, no j/k, no screen reader.
+   * InboxNav), Salas your rooms and groups (ChatList), DMs the DM list (DmNav). Same width as a room's sidebar, one
+   * scroll each, the user center pinned under them (AppShell). Only the chosen list is drawn: the others have no
+   * row in the page (no focus, no j/k, no screen reader, and no hidden link that a test or a key finds first).
    */
   let {
     mode,
@@ -79,15 +78,11 @@
         >{/each}</ToggleGroup
     >{@render action?.()}</SidebarHeader
   >
-  {#each tabs as tab (tab.id)}<div
-      data-home-pane={tab.id}
-      data-active={mode === tab.id || undefined}
-      inert={mode !== tab.id}
-      class={cn(
-        "min-h-0 flex-1 flex-col pt-3",
-        mode === tab.id ? "flex" : "hidden",
-      )}
-    >
-      {@render tab.list()}
-    </div>{/each}
+  {#each tabs as tab (tab.id)}{#if mode === tab.id}<div
+        data-home-pane={tab.id}
+        data-active
+        class="flex min-h-0 flex-1 flex-col pt-3"
+      >
+        {@render tab.list()}
+      </div>{/if}{/each}
 </div>

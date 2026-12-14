@@ -2546,7 +2546,7 @@ test("home sidebar (uma navegação): Threads | Salas | DMs at its top; Threads 
   });
   const sidebar = () => h.target.querySelector("[data-home-sidebar]");
   const pane = (name: string) =>
-    h.target.querySelector<HTMLElement>(`[data-home-pane="${name}"]`)!;
+    h.target.querySelector<HTMLElement>(`[data-home-pane="${name}"]`);
   const tab = (name: string) =>
     h.target.querySelector<HTMLButtonElement>(`[data-home-tab="${name}"]`)!;
   const key = (value: string) => {
@@ -2559,18 +2559,21 @@ test("home sidebar (uma navegação): Threads | Salas | DMs at its top; Threads 
     );
     return flush();
   };
-  // `/?inbox`: the Threads tab, the Inbox's list; the other lists are hidden and inert.
+  // `/?inbox`: the Threads tab, the Inbox's list; the other lists are not drawn.
   const same = sidebar();
   expect(same?.getAttribute("data-home-sidebar")).toBe("threads");
   expect(tab("threads").getAttribute("data-state")).toBe("on");
-  expect(pane("dms").hasAttribute("inert")).toBe(true);
-  expect(pane("rooms").hasAttribute("inert")).toBe(true);
-  expect(pane("threads").hasAttribute("inert")).toBe(false);
+  expect(pane("dms")).toBe(null);
+  expect(pane("rooms")).toBe(null);
+  expect(pane("threads")).not.toBe(null);
   // No needs-me, approvals or invites blocks, and no ← (the selector replaced the slide): only the threads.
-  expect(pane("threads").querySelector("[data-home-invites]")).toBe(null);
-  expect(pane("threads").querySelector("[data-inbox-verb]")).toBe(null);
+  expect(pane("threads")!.querySelector("[data-home-invites]")).toBe(null);
+  expect(pane("threads")!.querySelector("[data-inbox-verb]")).toBe(null);
   expect(h.target.querySelector("[data-inbox-back]")).toBe(null);
   expect(h.target.querySelector("[data-home-inbox-desk]")).toBe(null);
+  const threadClass = pane("threads")!.querySelector<HTMLElement>(
+    "[data-thread-inbox-row]",
+  )?.className;
   // j/k walk the list in view.
   await key("j");
   expect(document.activeElement?.getAttribute("data-thread-inbox-row")).toBe(
@@ -2584,13 +2587,16 @@ test("home sidebar (uma navegação): Threads | Salas | DMs at its top; Threads 
   expect(document.activeElement?.getAttribute("data-thread-inbox-row")).toBe(
     "aaaaaa/e1",
   );
-  // DMs: the home with the DM list, the same sidebar (nothing is drawn again), and Pamela's notice beside it.
+  // DMs: the home with the DM list, the same sidebar, and Pamela's notice beside it.
   tab("dms").click();
   await flush();
   expect(h.href()).toBe("https://deco-chat.test/");
   expect(sidebar()).toBe(same);
   expect(sidebar()?.getAttribute("data-home-sidebar")).toBe("dms");
-  expect(pane("threads").hasAttribute("inert")).toBe(true);
+  expect(pane("threads")).toBe(null);
+  const dmIds = [
+    ...pane("dms")!.querySelectorAll<HTMLElement>("[data-dm]"),
+  ].map((row) => row.dataset.dm);
   expect(!!h.target.querySelector("[data-home-notice]")).toBe(true);
   // Salas: your rooms and groups, no DM, with the same row as the DMs and the threads (InboxRow: the same classes,
   // so the same height, padding and type).
@@ -2599,19 +2605,13 @@ test("home sidebar (uma navegação): Threads | Salas | DMs at its top; Threads 
   expect(h.href()).toBe("https://deco-chat.test/");
   expect(sidebar()?.getAttribute("data-home-sidebar")).toBe("rooms");
   const rooms = [
-    ...pane("rooms").querySelectorAll<HTMLElement>("[data-sala]"),
+    ...pane("rooms")!.querySelectorAll<HTMLElement>("[data-sala]"),
   ].map((row) => row.dataset.sala);
   expect(rooms.length).toBeGreaterThan(0);
-  const dmIds = [...pane("dms").querySelectorAll<HTMLElement>("[data-dm]")].map(
-    (row) => row.dataset.dm,
-  );
   for (const id of rooms) expect(dmIds.filter((dm) => dm === id)).toEqual([]);
-  const salaRow = pane("rooms").querySelector<HTMLElement>("[data-sala] > a");
-  const threadRow = pane("threads").querySelector<HTMLElement>(
-    "[data-thread-inbox-row]",
-  );
+  const salaRow = pane("rooms")!.querySelector<HTMLElement>("[data-sala] > a");
   expect(salaRow?.className).toBeTruthy();
-  expect(salaRow?.className).toBe(threadRow?.className);
+  expect(salaRow?.className).toBe(threadClass);
   // The pick stays across a reload (this browser).
   expect(localStorage.getItem("vb:home-sidebar")).toBe("rooms");
   // Threads: back to the Inbox's list.
