@@ -1,29 +1,23 @@
 <script lang="ts">
-  // The Inbox in the app's sidebar on a computer (Gimenes, Inbox v3): the DM list's "Inbox" row slides the sidebar
-  // over to this list (HomeSidebar), and ← (or Esc, or the rail's cube) slides it back. The same threads as a room
+  // The Inbox in the app's sidebar on a computer: its Threads tab (HomeSidebar: Threads | Salas | DMs, Pamela's
+  // "uma navegação", after Gimenes's Inbox v3), at `/?inbox`. The tab's header is the sidebar's. The same threads as a room
   // sidebar's "Pra você" (src/forYou.ts: someone talked to you, your agent talked, or you did), across your rooms,
   // in the DM list's row (ThreadInbox, InboxRow). Ten at a time, the next ones as you scroll (inbox.ts). A row opens
   // its thread beside the list (`/b/:id?t=…&inbox=1`, HomeDesk).
   import { onMount, untrack } from "svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
-  import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import IconButton from "../../lib/studio/IconButton.svelte";
   import { homeText } from "../home/copy";
   import { personVersion, roomIcon } from "../home/model";
   import ThreadInbox from "./ThreadInbox.svelte";
   import type { BrowserApplicationServices } from "./browser";
   import type { ApplicationInbox } from "./inbox";
-  import { threadInboxRows, threadInboxUnread } from "./threadInbox";
+  import { threadInboxRows } from "./threadInbox";
   let {
     owner,
     services,
-    onback,
   }: {
     owner: ApplicationInbox;
     services: BrowserApplicationServices;
-    /** ←: back to the DM list. */
-    onback: () => void;
   } = $props();
   const inbox = untrack(() => owner.state),
     done = untrack(() => owner.done),
@@ -36,7 +30,6 @@
       (row) => !$done.has(row.key),
     ),
   );
-  const unread = $derived(threadInboxUnread(rows));
   const loading = $derived(
     !rows.length && ($inbox.phase === "loading" || $inbox.phase === "idle"),
   );
@@ -81,29 +74,6 @@
   data-inbox-nav
   class="flex min-h-0 flex-1 flex-col gap-3 font-sans text-sm leading-5"
 >
-  <SidebarHeader class="md:pr-2 md:pl-2"
-    ><IconButton
-      size="icon-xs"
-      tooltipSide="bottom"
-      label={t("Voltar")}
-      data-inbox-back
-      onclick={onback}><Icon icon="chevron-left" /></IconButton
-    >
-    <h2 class="m-0 min-w-0 flex-1 truncate text-sm font-semibold">
-      {homeText(lang, "inbox")}<span
-        data-inbox-nav-count
-        class="ml-1.5 text-xs font-normal text-muted-foreground tabular-nums"
-        ><!-- What is unread, else how many threads: it fits beside "Caixa de entrada" in the sidebar's width. -->{#if unread}{unread ===
-          1
-            ? t("1 não lida")
-            : t("{n} não lidas", {
-                n: unread,
-              })}{:else if rows.length}{rows.length === 1
-            ? t("1 thread")
-            : t("{n} threads", { n: rows.length })}{/if}</span
-      >
-    </h2></SidebarHeader
-  >
   <!-- One list per binding: a new account's Inbox draws new rows, and an old row's click does nothing. -->
   {#key $inbox.binding}<div
       data-inbox-scroll

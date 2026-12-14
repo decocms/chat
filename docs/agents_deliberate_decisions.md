@@ -6674,4 +6674,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: a new server route with the agents of all rooms of the person (more server code, for a name that is the same in nearly every case); keep Equipe with one person; `pending` with a flag (it changes a tool that every agent uses).
 - Risk: low
 - Undo: revert the commit; the flag keeps everybody else out.
+
+### 2026-12-14 · feat/inbox-uma-navegacao · One navigation: Threads | Salas | DMs and the phone's foot bar
+
+- Agent: claude-opus-5-5
+- Context: Pamela decided step 1 of the Inbox mock "uma experiência só" (14/12): on a computer a selector Threads | Salas | DMs replaces the slide between the DMs and the Inbox; on a phone one bar at the foot, Inbox · Threads · Salas, and no chips. She did not say which tab the cube opens, where the phone starts, or where the user center's notices go on a phone.
+- Decision:
+  - Computer: Threads keeps its URL (`/?inbox`). Salas and DMs are both `/`; the last one that you picked is kept in `localStorage` (`vb:home-sidebar`), DMs at first, so Gimenes's v3 does not change until a person picks Salas. Esc on Threads goes back to it. The DM list loses its "Inbox" row (the Threads tab is the same thing) and its header (the selector and its `+` are the header of the three lists).
+  - Salas reuses the phone's `ChatList` (`rooms` + `sidebar`) with the DM list's 32px row, not a new component. Groups are in Salas and also stay in DMs' "Conversas", as v3 had them.
+  - Phone: the tab is local state in `localStorage` (`vb:home-tab`), not a URL, as the chips were. It starts on Inbox, the first place of the bar, as the mock does. The user center's box (invites, requests, asks, install, new version) is on the Inbox tab only, over Pamela's notice. The `+` and "Salas da empresa" are on Salas only, as in the mock. `/?inbox` on a phone stays the old Inbox page (no link goes there now).
+  - `PhoneTabs` comes back from git (deleted in #1185) with a third tab. The Inbox tab's icon is the cube, Threads `message-circle-01`, Salas `hash-02`.
+  - The rail's cube keeps its name "Início". The mock renames it "Inbox", but the request for this change did not ask for it.
+  - No `track()` event: the browser app has no event path (see the entries above), and a tab switch makes no server call.
+- Other options: the phone tab in the URL (`/?tab=`); start the phone on Salas (today's list); Salas as a new component; the cube renamed "Inbox" now.
+- Risk: low. Only the home changes. A person who used the phone's "Pra você" chip now opens on Inbox once, then the app keeps the tab.
+- Undo: Revert the commit.
 - Status: open

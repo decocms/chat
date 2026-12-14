@@ -520,7 +520,7 @@ async function keyboardOverlays(
   if (!phone) {
     await expect(page.locator("[data-home-sidebar]")).toHaveAttribute(
       "data-home-sidebar",
-      byRail ? "dms" : "inbox",
+      byRail ? "dms" : "threads",
     );
     await expect(homeInbox.locator("[data-home-notice]")).toBeVisible();
   }

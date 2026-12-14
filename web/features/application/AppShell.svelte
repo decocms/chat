@@ -16,8 +16,12 @@
   import { createApplicationInbox } from "./inbox";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
-  import HomeSidebar from "./HomeSidebar.svelte";
+  import HomeSidebar, { type HomeSidebarTab } from "./HomeSidebar.svelte";
   import InboxNav from "./InboxNav.svelte";
+  import ChatList from "../home/ChatList.svelte";
+  import NewMessage from "../app-navigation/NewMessage.svelte";
+  import { inboxNeedsYou } from "../waits/model";
+  import { shortAgo } from "../room-sidebar/inbox";
   import { isConversationRoom } from "../home/model";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
   import SettingsNav from "../app-navigation/SettingsNav.svelte";
@@ -194,14 +198,42 @@
       isConversationRoom($personal.me, $application.route.target.roomId),
   );
   const framed = $derived(paged || dmRoute);
-  // A computer's home sidebar shows the DM list or the Inbox's list (HomeSidebar, Gimenes's Inbox v3): the Inbox at
-  // `/?inbox` and while a thread it opened is beside it (`?inbox=1`), so a reload keeps it; the DMs everywhere else.
-  const sidebarMode = $derived<"dms" | "inbox">(
+  // A computer's home sidebar has three lists under one selector (HomeSidebar: Threads | Salas | DMs, Pamela's
+  // "uma navegação", 2026-12-14). Threads is the Inbox's list: `/?inbox`, and while a thread it opened is beside it
+  // (`?inbox=1`), so a reload keeps it. Everywhere else the sidebar shows the last of Salas and DMs that you picked,
+  // kept in this browser (DMs at first, as Inbox v3 had it).
+  const SIDEBAR_KEY = "vb:home-sidebar";
+  let sidebarRest = $state<"rooms" | "dms">(
+    untrack(() => {
+      try {
+        return localStorage.getItem(SIDEBAR_KEY) === "rooms" ? "rooms" : "dms";
+      } catch {
+        return "dms";
+      }
+    }),
+  );
+  const sidebarMode = $derived<HomeSidebarTab>(
     listRoute ||
       ($application.route.kind === "home" && !!$application.route.inbox)
-      ? "inbox"
-      : "dms",
+      ? "threads"
+      : sidebarRest,
   );
+  function pickSidebar(tab: HomeSidebarTab) {
+    if (!current()) return;
+    if (tab === "threads") {
+      services.actions.navigate("/?inbox");
+      return;
+    }
+    sidebarRest = tab;
+    try {
+      localStorage.setItem(SIDEBAR_KEY, tab);
+    } catch {
+      /* No storage: the tab resets on the next load. */
+    }
+    // Out of the Inbox (its list, or a thread it opened) to the home with the list you picked. A DM or group open
+    // beside the sidebar stays.
+    if (sidebarMode === "threads") services.actions.home();
+  }
   // Phones: Settings has only a back in its bar (Gimenes #4068). It returns to the page you came
   // from in this app; a Settings page that was the first page loaded goes to Home instead.
   let landing: string | undefined,
@@ -409,16 +441,43 @@
             onhome={() => {
               if (current()) services.actions.home();
             }}
-          />{:else if !phone.current}<HomeSidebar mode={sidebarMode}
-            >{#snippet dms()}<DmNav
-                controller={services.navigation}
-                lang={services.language}
-              />{/snippet}{#snippet threads()}<InboxNav
+          />{:else if !phone.current}<HomeSidebar
+            mode={sidebarMode}
+            count={inboxNeedsYou($personal.me).count}
+            t={services.t}
+            onpick={pickSidebar}
+            >{#snippet action()}{#if $personal.me}<NewMessage
+                  me={$personal.me}
+                  lang={services.language}
+                  onconnect={services.navigation.callbacks.connect}
+                  ondismiss={services.navigation.callbacks.dismiss}
+                  ongroup={services.navigation.callbacks.group}
+                />{/if}{/snippet}{#snippet threads()}<InboxNav
                 owner={inbox}
                 {services}
-                onback={() => {
-                  if (current()) services.actions.home();
-                }}
+              />{/snippet}{#snippet rooms()}{#if $personal.me}<ChatList
+                  me={$personal.me}
+                  seen={$personal.seen}
+                  now={$personal.now}
+                  lang={services.language}
+                  ago={(ts) =>
+                    shortAgo(ts, $personal.now, services.language === "en")}
+                  onnavigate={(target) => {
+                    if (current()) services.actions.navigate(target);
+                  }}
+                  onmenu={(id, trigger, point) => {
+                    if (current())
+                      services.navigation.openMenu(id, trigger, point);
+                  }}
+                  rooms
+                  sidebar
+                  current={$application.route.kind === "room"
+                    ? $application.route.target.roomId
+                    : null}
+                />{/if}{/snippet}{#snippet dms()}<DmNav
+                controller={services.navigation}
+                lang={services.language}
+                header={false}
               />{/snippet}</HomeSidebar
           >{:else}<DmNav
             controller={services.navigation}
@@ -496,7 +555,7 @@
       {#if homeInbox}{#if HomeInbox}<HomeInbox
             owner={inbox}
             {services}
-            inbox={sidebarMode === "inbox"}
+            inbox={sidebarMode === "threads"}
             room={listRoomView}
           />{:else}<DeferredRouteStatus
             phase={$homeInboxModuleView.phase}
