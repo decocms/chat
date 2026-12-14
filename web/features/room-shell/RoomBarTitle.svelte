@@ -13,7 +13,6 @@
   import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { localTimes } from "../chat/time";
-  import IconButton from "../../lib/studio/IconButton.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { ApplicationRoomList } from "../application/shellTypes";
   import { targetHref } from "../home/model";
@@ -28,8 +27,12 @@
    * (a DM: the other person), the open epic or suggestion, or a full view
    * (the board). An epic's status follows its title (EpicActions;
    * Gimenes #3975), and its menu pins the epic (the epic list has no menu).
-   * A member clicks the epic's title to rename it in place: Enter or a click
-   * away saves, Esc puts the old title back (the phone renames from ⋮).
+   * A click on the title does not rename it: beside the Home's list it opens
+   * the thread in its room, in the room it does nothing. A member renames the
+   * epic with the pencil right after the title (on hover or keyboard focus;
+   * its space is always kept, so nothing moves): Enter or a click away saves,
+   * Esc puts the old title back. A device with no hover has no pencil; it
+   * renames from ⋮ (RoomHeader).
    */
   let {
     room,
@@ -47,8 +50,8 @@
     vb: SidebarBridge;
     /** Show "Sala principal" in a room's main thread; the header leaves it out where the room's actions stand. */
     quietLabel?: boolean;
-    /** Beside the Home's list (no room sidebar names the room): the room's name (a link to the room) before the title and, right after
-     *  the title, ↗ to the whole conversation in the room (Gimenes, #1175). Its Done moves the list on. */
+    /** Beside the Home's list (no room sidebar names the room): the room's name (a link to the room) before the title,
+     *  and the title is a link to the thread in its room, without the list (Gimenes #12194). Its Done moves the list on. */
     list?: ApplicationRoomList;
     roomIcon?: string | null;
     lang?: "pt" | "en";
@@ -110,7 +113,7 @@
       void renameThread(owner, epic, next, (text) => vb.notice?.(text), t);
   }
   const quiet = $derived(!epic && !suggestion && !person && !group);
-  // A DM or a group conversation is the room already: no room name before it and no ↗.
+  // A DM or a group conversation is the room already: no room name before it, and its title is no link.
   const crumb = $derived(!!list && !person && !group);
   // The face beside the title: the epic's owner, or the DM's person.
   const face = $derived((epic ? epic.owner : person) ?? undefined);
@@ -155,9 +158,9 @@
           email={face}
           version={face ? vb.avatarVersion(face) : undefined}
           class="size-6"
-        />{/if}{#if editing}<!-- The field takes the button's box: same padding and gap, the pencil kept but invisible, so nothing moves on x (Gimenes #12170). No ring, border or background: plain text with a caret (Gimenes #12175). --><span
+        />{/if}{#if editing}<!-- The field takes the title's place: the same gap, the pencil kept but invisible, so nothing moves on x (Gimenes #12170). No ring, border or background: plain text with a caret (Gimenes #12175). --><span
           data-thread-title-field
-          class="-mx-1 flex h-6 min-w-0 items-center gap-1 px-1"
+          class="flex h-6 min-w-0 items-center gap-1"
           ><input
             bind:this={field}
             bind:value={draft}
@@ -179,30 +182,47 @@
               }
             }}
             onblur={() => stopEdit(true)}
-          /><Icon icon="pencil-01" size={14} class="invisible shrink-0" /></span
-        >{:else if renamable}<button
-          bind:this={trigger}
-          type="button"
-          data-thread-title-edit
-          title={t("{title} · clique para renomear", { title: title ?? "" })}
-          class="group -mx-1 flex h-6 min-w-0 cursor-text items-center gap-1 rounded-md border-0 bg-transparent px-1 font-sans text-sm font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-          onclick={() => void startEdit()}
-          ><span class="truncate">{title}</span><Icon
-            icon="pencil-01"
-            size={14}
-            class="shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
-          /></button
-        >{:else}<span class="truncate">{title}</span>{/if}
+          /><span
+            aria-hidden="true"
+            class="invisible size-5 shrink-0 [@media(hover:none)]:hidden"
+          ></span></span
+        >{:else}<span
+          data-thread-title-group
+          class="group/title flex h-6 min-w-0 items-center gap-1"
+          >{#if crumb}<!-- The thread in its room, without the list: a real link, so ⌘-click opens a tab (Gimenes #12194). --><a
+              data-nav
+              data-thread-title-link
+              href={targetHref({ roomId: room.id, thread })}
+              onclick={(event) => {
+                // Same href as the open thread, so the shell's link handling would keep the list:
+                // a plain click leaves it on purpose. ⌘-click and the like stay with the browser.
+                if (
+                  !list ||
+                  event.button !== 0 ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey
+                )
+                  return;
+                event.preventDefault();
+                list.onroom();
+              }}
+              class="min-w-0 cursor-pointer truncate rounded-sm text-inherit no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >{title}</a
+            >{:else}<span class="min-w-0 truncate">{title}</span
+            >{/if}{#if renamable}<!-- Opacity, not display: its space is kept and Tab still reaches it. No pencil without hover (phone, tablet): ⋮ renames. --><button
+              bind:this={trigger}
+              type="button"
+              data-thread-title-edit
+              aria-label={t("Renomear thread")}
+              title={t("Renomear thread")}
+              class="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent p-0 text-muted-foreground opacity-0 outline-none group-hover/title:opacity-100 group-focus-within/title:opacity-100 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [@media(hover:none)]:hidden"
+              onclick={() => void startEdit()}
+              ><Icon icon="pencil-01" size={14} /></button
+            >{/if}</span
+        >{/if}
     </h2>{/if}
-  {#if crumb && list}<!-- Right after the thread's title, outside its truncation: it never shrinks or hides. --><IconButton
-      data-inbox-open-room
-      label={t("Ver a conversa inteira na sala")}
-      size="icon-xs"
-      tooltipSide="bottom"
-      class="-ml-0.5 shrink-0 text-muted-foreground"
-      onclick={() => list.onroom()}
-      ><Icon icon="link-external-01" size={13} /></IconButton
-    >{/if}
   {#if suggestion}<span
       class="min-w-0 shrink-[2] truncate text-xs text-muted-foreground"
       >✦ {t("sugestão do @vibe")}</span

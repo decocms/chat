@@ -950,7 +950,6 @@ const EN: Readonly<Record<string, string>> = {
   Concluir: "Complete",
   "Tarefa concluída": "Task completed",
   "Thread concluída": "Thread completed",
-  "Ver a conversa inteira na sala": "See the whole conversation in the room",
   "{n} mensagens antes": "{n} earlier messages",
   "{n} mensagens depois": "{n} later messages",
   "Versões do doc": "Doc versions",
@@ -1238,7 +1237,6 @@ const EN: Readonly<Record<string, string>> = {
   "Nome da thread:": "Thread name:",
   "Nome da thread": "Thread name",
   "Renomear thread": "Rename thread",
-  "{title} · clique para renomear": "{title} · click to rename",
   "Não deu pra renomear a thread. Tente de novo.":
     "Couldn't rename the thread. Try again.",
   "Nome da sala:": "Room name:",

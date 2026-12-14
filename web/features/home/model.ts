@@ -21,7 +21,7 @@ export type RoomTarget = {
   document?: boolean;
   app?: AppRouteTarget;
   /** Opened from the Home's list (`?inbox=1`): on a computer the room is drawn beside the list, as a DM is
-   *  (AppShell `listRoute`). `false`: a move that leaves the list on purpose (↗ to the room). */
+   *  (AppShell `listRoute`). `false`: a move that leaves the list on purpose (the title of the open thread, to its room). */
   inbox?: boolean;
 };
 export const copyRoomTarget = (target: RoomTarget): RoomTarget => ({

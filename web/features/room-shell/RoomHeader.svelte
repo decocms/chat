@@ -99,7 +99,7 @@
     onstartcallplain?: () => void;
     /** Desktop, a room you are in: "Convidar pessoas" right after Pessoas opens the invite modal. */
     oninvite?: (trigger: HTMLElement) => void;
-    /** Desktop, drawn beside the Home's list: the room's name before the thread, ↗ after it, ✕ at the end; the panes
+    /** Desktop, drawn beside the Home's list: the room's name before the thread (a link to it in the room), ✕ at the end; the panes
      *  in ⋮ and no call or invite (a narrow column); Done moves the list on. */
     list?: ApplicationRoomList;
   } = $props();
@@ -185,7 +185,8 @@
   const phoneEpic = $derived(
     header.room.epics.find((epic) => epic.id === header.thread),
   );
-  // Phone: the open thread is renamed from ⋮ (desktop: a click on the title, RoomBarTitle). A member, in an epic.
+  // Phone, and a computer with no hover (a tablet): the open thread is renamed from ⋮ (with hover: the pencil
+  // after the title, RoomBarTitle). A member, in an epic.
   const phoneRenamable = $derived(
     !!phoneEpic && canRenameThread(header.room, header.thread),
   );
@@ -652,7 +653,16 @@
               // Like ThreadMenu: no focus back on ⋮, so its tooltip does not open over the pane's bar or the chip.
               event.preventDefault();
             }}
-            >{#each desktopMore as item (item.pane)}<DropdownMenuItem
+            >{#if phoneRenamable}<!-- No hover (a tablet), so no pencil after the title: rename here, as on the phone. --><DropdownMenuItem
+                data-desktop-more-item="rename"
+                class="[@media(hover:hover)]:hidden"
+                onSelect={openRename}
+                ><Icon icon="pencil-01" />{t(
+                  "Renomear thread",
+                )}</DropdownMenuItem
+              ><DropdownMenuSeparator
+                class="[@media(hover:hover)]:hidden"
+              />{/if}{#each desktopMore as item (item.pane)}<DropdownMenuItem
                 data-desktop-more-item={item.pane}
                 onSelect={() => pickPane(item.pane)}
                 ><Icon icon={item.icon} /><span class="min-w-0 flex-1 truncate"

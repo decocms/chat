@@ -101,7 +101,7 @@
   );
   const application = untrack(() => services.state);
   // Opened from the Home's list (`?inbox=1`) on a computer: drawn beside the list as a DM is (no room sidebar, the
-  // pane closed at first), with the list's header (↗ to the room, ✕) and its Done moving the list on.
+  // pane closed at first), with the list's header (the room, the thread as a link to it in the room, ✕) and its Done moving the list on.
   const opened = (route: ApplicationRoute) =>
     route.kind === "room" && route.target.inbox === true;
   let active = true,
