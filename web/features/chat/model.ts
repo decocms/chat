@@ -9,7 +9,7 @@ import {
   type RefAgents,
 } from "../../../shared/refs";
 import { mentionLinks } from "../../../shared/inline/mention";
-import { CHANNEL_KIND } from "../../../shared/channelBot";
+import { CHANNEL_KIND, channelBotId } from "../../../shared/channelBot";
 import { foldHandle } from "../../../shared/mention";
 import {
   flatText,
@@ -43,6 +43,20 @@ export const isWebhook = (m: { agent_kind?: string | null }) =>
 /** A bot's message (a webhook or a channel seat): it gets the generic "BOT" tag. */
 export const isBot = (m: { agent_kind?: string | null }) =>
   isWebhook(m) || m.agent_kind === CHANNEL_KIND;
+/** A bot's synthetic owner (a channel bot's `bot-<id>@channel.invalid`, a webhook's `hook-<id>@webhook.invalid`): no
+ *  person, and never shown to anyone. */
+export const isBotOwner = (email: string) =>
+  !!channelBotId(email) || email.endsWith("@webhook.invalid");
+/** An agent with its person, as its rows sign ("claude-3 de Ana", "Ana's claude-3"); a bot by its own name alone
+ *  ("dex"): its owner is internal (Gimenes, thread 0865958b). */
+export const agentOfPerson = (
+  vb: Pick<ChatBridge, "t" | "name">,
+  via: string,
+  email: string,
+) =>
+  isBotOwner(email)
+    ? via
+    : vb.t("{via} de {who}", { via, who: vb.name(email) });
 /** An agent message's name in its row (messageAuthor): its @name, else the model of an older message. */
 const agentLabel = (m: ChatMessage) =>
   m.kind === "agent" ? m.agent_name || m.via || null : null;
@@ -869,7 +883,7 @@ export function messageAuthor(
       isCallNote(message)
       ? vb.t("Call")
       : "@vibe"
-    : isBot(message)
+    : isBot(message) || isBotOwner(message.author)
       ? // Its own name, not its creator's: a webhook is not a person's agent.
         message.agent_name || vb.t("Webhook")
       : message.kind === "agent"

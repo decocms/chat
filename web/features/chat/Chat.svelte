@@ -39,6 +39,7 @@
     threadWorkers,
     prettyModel,
     messageAuthor,
+    agentOfPerson,
   } from "./model";
   import { selectedMessages, transcriptText } from "./clipboard";
   import Button from "../../lib/studio/Button.svelte";
@@ -510,10 +511,7 @@
         <p class="m-0 min-w-0 flex-1 break-words font-medium">
           {workers
             .map((w) =>
-              vb.t("{via} de {who}", {
-                via: w.name || prettyModel(w.who),
-                who: vb.name(w.email),
-              }),
+              agentOfPerson(vb, w.name || prettyModel(w.who), w.email),
             )
             .join(", ")}
           {#if moved}{vb.t(

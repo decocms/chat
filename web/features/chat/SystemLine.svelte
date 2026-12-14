@@ -9,6 +9,7 @@
   import { askView, type AskDone } from "../composer/asks";
   import {
     agentOf,
+    agentOfPerson,
     footerFaces,
     prettyModel,
     deployParts,
@@ -119,11 +120,7 @@
     name?: string | null;
     who: string;
     email: string;
-  }) =>
-    vb.t("{via} de {who}", {
-      via: row.name || prettyModel(row.who),
-      who: vb.name(row.email),
-    });
+  }) => agentOfPerson(vb, row.name || prettyModel(row.who), row.email);
   const seenBy = $derived.by(() => {
     const names = (footer?.readers ?? []).map((r) =>
       r.receipt.person ? vb.name(r.receipt.email) : agentName(r.receipt),
