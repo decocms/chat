@@ -1,4 +1,4 @@
-import { dataflowOn, flagsFor } from "./flags";
+import { dataflowOn, meFlags } from "./flags";
 import { botOps } from "./channelBot";
 import { hookOps } from "./hooks";
 import { CONTENT_READS, type ContentPorts } from "./contentRpc";
@@ -29,8 +29,9 @@ import {
 import { startRoom } from "./start-room";
 import { ARCHIVED_DMS_SQL } from "./archived";
 import { canDm, dmIds, openDm, openDmWith } from "./dm";
+import { openSmartInbox } from "./smartInbox";
 import { findSecret } from "./secrets";
-import { groupPeople, isDmId, MUTUAL } from "../shared/dm";
+import { closedRoom, groupPeople, MUTUAL } from "../shared/dm";
 import { orgDomain, orgDomainsOf } from "./orgDomains";
 import {
   answerInvite,
@@ -160,7 +161,7 @@ export async function meFor(
         ...hit.data,
         v: await currentVersion(env, req.url),
         cached: true,
-        flags: flagsFor(env, email),
+        flags: await meFlags(env, email),
       };
   }
   // Colleagues for "Nova mensagem": everyone with an account and your company email domain (shared/dm.ts), after the
@@ -201,7 +202,8 @@ export async function meFor(
          (SELECT u.avatar FROM members p JOIN users u ON u.email = p.email WHERE b.dm IS NOT NULL AND p.book_id = b.id AND p.email != m.email) AS peer_avatar
        FROM books b JOIN members m ON m.book_id = b.id
        LEFT JOIN human_reads r ON r.email = m.email AND r.book_id = b.id
-       WHERE m.email = ? AND m.archived_at IS NULL AND (b.dm IS NULL OR b.last_msg_id IS NOT NULL) ORDER BY b.updated_at DESC`,
+       -- A smart Inbox (src/smartInbox.ts) opens from its own button: it is in no list of rooms.
+       WHERE m.email = ? AND m.archived_at IS NULL AND b.id NOT GLOB 'si*' AND (b.dm IS NULL OR b.last_msg_id IS NOT NULL) ORDER BY b.updated_at DESC`,
       )
       .bind(email)
       .all(),
@@ -387,7 +389,7 @@ export async function meFor(
   return MeResult.parse({
     ...out,
     v: await currentVersion(env, req.url),
-    flags: flagsFor(env, email),
+    flags: await meFlags(env, email),
   });
 }
 
@@ -865,7 +867,7 @@ export function services(
     orgRooms: () => orgRooms(env.DB, email),
     seeOrgRooms: (until) => seeOrgRooms(env.DB, email, until),
     decideRequest: async (roomId, who, approve) => {
-      if (isDmId(roomId)) return false;
+      if (closedRoom(roomId)) return false;
       const req = await env.DB.prepare(
         `SELECT email FROM access_requests WHERE book_id = ? AND email = ? AND denied = 0`,
       )
@@ -902,6 +904,7 @@ export function services(
       return true;
     },
     createRoom: (title) => createBook(env, email, title),
+    openSmartInbox: () => openSmartInbox(env, email, en),
     openGroup: async (emails) => {
       const out = await openGroup(
         env,

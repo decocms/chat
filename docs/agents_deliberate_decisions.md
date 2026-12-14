@@ -6640,3 +6640,22 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. If apps.decocms.com is down, connection apps do not open. The proxy origin is unique per app and the proxy refuses other apps as hosts.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-14 · feat/smart-inbox · The smart Inbox is a room with one person
+
+- Agent: claude-opus-5-5
+- Context: The product owner asked for a button under the Inbox that opens a private room with chat, a living doc and your agent. It is behind a flag for three people. The repository is public.
+- Decision:
+  - The flag is a set of SHA-256 hashes of emails in `src/flags.ts`, not a Worker var. On local development, `DEV_EMAIL` has the flag, so that the screens run with test data. A hash hides an email from a reader. It is not a secret: a person who guesses the email can compare it.
+  - The room is an ordinary room with a special ID (`si` and 20 hex), not a DM and not a new column. A DM has no threads. One function, `closedRoom`, refuses each way into a DM or a smart Inbox. `isMember` also checks the owner.
+  - The owner cannot delete it: the ID is always the same, and a deleted room cannot come back.
+  - It is not in the rooms of `/api/me`. Thus the rail, the search dialog and the native apps do not show it.
+  - "O que espera você" is a view of the waits that the app already has, above the doc. The server does not write it into the doc. It links to each thread, and you answer there. The component `WaitList` is used again and now shows the room. The new component `WaitsForYou` groups it by action, because no component did that.
+  - The button icon is `stars-01`, the icon of "Agents" in the settings. It is not the mark of a provider.
+  - @vibe does not grade the doc of this room and does not give the room a title. It makes no model call for them.
+  - The phone's home has no button in this version: another open pull request writes that list again.
+  - A person who loses the flag loses the button, and keeps the room by its URL. It is their content.
+- Other options: a Worker var with emails (a configuration change); your own DM "Você" (no threads); a generated text in the doc (it becomes old, and needs a run).
+- Risk: medium. A new way into a room must call `closedRoom`. `isMember` is the second check for each read of the room.
+- Undo: revert the commit. The rooms stay in D1 and nobody sees a button.
+- Status: open

@@ -245,6 +245,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     seeOrgRooms: async () => {},
     decideRequest: async () => true,
     createRoom: async () => "room",
+    openSmartInbox: async () => null,
     openGroup: async (emails) =>
       emails.length >= 2 ? { id: "group", invited: [] } : null,
     startRoom: async () => ({ id: "room" }),
@@ -3052,6 +3053,47 @@ test("leave: a member takes themself out; the owner and a DM can't; tracked as b
   });
   expect((await outsider.json("/api/books/room/leave", {})).status).toBe(403);
   expect(removed).toHaveLength(1);
+});
+
+test("smart Inbox: the flag is checked on the server, the open is tracked with no content, and nobody is added or removed", async () => {
+  const id = "si" + "0".repeat(20);
+  const tracked: { name: string; dims?: Record<string, unknown> }[] = [];
+  const track = (name: string, dims?: Record<string, unknown>) =>
+    void tracked.push({ name, dims });
+  const off = await fixture({ track }).json("/api/smart-inbox", {});
+  expect(off.status).toBe(403);
+  expect(tracked).toEqual([]);
+  const touched: string[] = [];
+  const f = fixture({
+    track,
+    openSmartInbox: async () => id,
+    invite: async (_room, who) => void touched.push(who),
+    removeMember: async (_room, who) => (touched.push(who), null),
+  });
+  const on = await f.json("/api/smart-inbox", {});
+  expect([on.status, await on.json()]).toEqual([200, { id }]);
+  expect(tracked).toEqual([{ name: "smart_inbox_opened", dims: undefined }]);
+  expect(
+    (
+      await fixture({
+        sameOrigin: false,
+        openSmartInbox: async () => id,
+      }).json("/api/smart-inbox", {})
+    ).status,
+  ).toBe(403);
+  expect(
+    (await f.json(`/api/books/${id}/members`, { email: "b@example.com" }))
+      .status,
+  ).toBe(400);
+  expect(
+    (
+      await f.app.request(`/api/books/${id}/members/b@example.com`, {
+        method: "DELETE",
+      })
+    ).status,
+  ).toBe(400);
+  expect((await f.json(`/api/books/${id}/leave`, {})).status).toBe(400);
+  expect(touched).toEqual([]);
 });
 
 test("delete a room: DELETE /api/books/:id answers the service's verdict, tracked as book_deleted; a cross-site call is refused", async () => {

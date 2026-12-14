@@ -16,7 +16,7 @@
   import Spinner from "../../lib/studio/Spinner.svelte";
   import { cn } from "../../lib/studio/utils";
   import { studioType } from "../../lib/components/type";
-  import { corporateDomain, isDmId } from "../../../shared/dm";
+  import { closedRoom, corporateDomain } from "../../../shared/dm";
   import OpenToCompany from "./OpenToCompany.svelte";
   import { createPeopleRequest, type PeopleRequest } from "./api";
   import {
@@ -78,7 +78,7 @@
   const label = (email: string) => room.names?.[email] || vb.name(email);
   const named = (email: string) => label(email) !== email;
   const domain = $derived(
-    isDmId(room.id) || !room.members.includes(room.me)
+    closedRoom(room.id) || !room.members.includes(room.me)
       ? null
       : corporateDomain(room.me),
   );

@@ -1,0 +1,257 @@
+// The smart Inbox (src/smartInbox.ts): one private room per person behind the flag smart_inbox. Who has the flag, one
+// room for two opens at once, every way into the room refused for everyone but its owner, and the list at the top of
+// its doc (web/features/smart-inbox/groups.ts). D1 is a bun:sqlite stand-in, as in scripts/room-delete.test.ts.
+import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
+import { expect, mock, test } from "bun:test";
+import type { Env } from "../src/index";
+import { ORG_DOMAINS_SCHEMA } from "../src/orgDomains";
+import type { Wait } from "../web/features/home/model";
+import { waitsByAction } from "../web/features/smart-inbox/groups";
+mock.module("cloudflare:workers", () => ({
+  DurableObject: class {},
+  WorkerEntrypoint: class {},
+  env: {},
+}));
+const { openSmartInbox } = await import("../src/smartInbox");
+const { smartInboxOn, meFlags } = await import("../src/flags");
+const { deleteRoom, inviteMember, isMember, joinRoom, transferOwner } =
+  await import("../src/rooms");
+const { openToMe, requestAccess, setRoomOrg } = await import("../src/orgRooms");
+const { roomAccess } = await import("../src/access");
+const { mentionInvites } = await import("../src/mentionInvite");
+const { hookOps } = await import("../src/hooks");
+const { botOps } = await import("../src/channelBot");
+const { closedRoom, isDmId, isSmartInboxId } = await import("../shared/dm");
+const { recorderEmail } = await import("../shared/call");
+
+// DEV_EMAIL has the flag on local development (src/flags.ts): the people of production are only hashes.
+const OWNER = "ana@deco.cx",
+  OTHER = "bia@deco.cx";
+
+function world() {
+  const sqlite = new Database(":memory:");
+  for (const q of [
+    ORG_DOMAINS_SCHEMA,
+    `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, folder TEXT, summary TEXT, owner TEXT, created_at INTEGER, updated_at INTEGER,
+       icon INTEGER, dm TEXT, grp INTEGER, org TEXT, org_by TEXT, org_at INTEGER, deleted_at INTEGER)`,
+    `CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER, PRIMARY KEY (book_id, email))`,
+    `CREATE TABLE invites (book_id TEXT, email TEXT, inviter TEXT, created_at INTEGER, declined_at INTEGER, PRIMARY KEY (book_id, email))`,
+    `CREATE TABLE access_requests (book_id TEXT, email TEXT, ts INTEGER, denied INTEGER DEFAULT 0, PRIMARY KEY (book_id, email))`,
+  ])
+    sqlite.run(q);
+  sqlite.run(`INSERT INTO users (email, name) VALUES (?, 'Ana'), (?, 'Bia')`, [
+    OWNER,
+    OTHER,
+  ]);
+  const prepare = (sql: string) => {
+    let args: unknown[] = [];
+    const st = {
+      bind: (...v: unknown[]) => ((args = v), st),
+      first: async () => sqlite.query(sql).get(...(args as never[])) ?? null,
+      all: async () => ({
+        results: sqlite.query(sql).all(...(args as never[])),
+      }),
+      run: async () => ({
+        meta: { changes: sqlite.query(sql).run(...(args as never[])).changes },
+      }),
+    };
+    return st;
+  };
+  const db = {
+    prepare,
+    batch: async (sts: { run(): Promise<unknown> }[]) => {
+      const out = [];
+      for (const st of sts) out.push(await st.run());
+      return out;
+    },
+  } as unknown as D1Database;
+  const seeded: string[] = [],
+    calls: string[] = [];
+  const env = {
+    DB: db,
+    SESSION_SECRET: "test",
+    DEV_EMAIL: OWNER,
+    BOOK: {
+      idFromName: (id: string) => id,
+      get: (id: string) => ({
+        seedDoc: async (_: string, text: string) => void seeded.push(text),
+        fetch: async (url: string) => (
+          calls.push(`${id} ${url}`),
+          new Response("ok")
+        ),
+      }),
+    },
+  } as unknown as Env;
+  const rows = (table: string) =>
+    sqlite.query(`SELECT * FROM ${table}`).all() as Record<string, unknown>[];
+  return { sqlite, db, env, seeded, calls, rows };
+}
+async function opened() {
+  const w = world();
+  const id = await openSmartInbox(w.env, OWNER, false);
+  if (!id) throw new Error("no room");
+  return { ...w, id };
+}
+
+test("the flag: off for everyone but the listed hashes; /api/me carries it only when it is on", async () => {
+  const people = new Set([createHash("sha256").update(OTHER).digest("hex")]);
+  expect(await smartInboxOn({}, OTHER, people)).toBe(true);
+  expect(await smartInboxOn({}, ` ${OTHER.toUpperCase()} `, people)).toBe(true);
+  expect(await smartInboxOn({}, OWNER, people)).toBe(false);
+  expect(await smartInboxOn({}, OTHER)).toBe(false);
+  expect(await smartInboxOn({}, "")).toBe(false);
+  expect("smart_inbox" in (await meFlags({}, OTHER))).toBe(false);
+  expect((await meFlags({ DEV_EMAIL: OWNER }, OWNER)).smart_inbox).toBe(true);
+});
+
+test("without the flag, opening makes nothing", async () => {
+  const w = world();
+  expect(await openSmartInbox(w.env, OTHER, false)).toBeNull();
+  expect(w.rows("books")).toEqual([]);
+  expect(w.rows("members")).toEqual([]);
+  expect(w.seeded).toEqual([]);
+});
+
+test("two opens at once make one room with one member; a later open, and a new secret, find the same room", async () => {
+  const w = world();
+  const [a, b] = await Promise.all([
+    openSmartInbox(w.env, OWNER, false),
+    openSmartInbox(w.env, OWNER, false),
+  ]);
+  expect(a).toBe(b!);
+  expect(isSmartInboxId(a!)).toBe(true);
+  expect(isDmId(a!)).toBe(false);
+  expect(w.rows("books")).toMatchObject([
+    { id: a, owner: OWNER, title: "Inbox inteligente", org: null },
+  ]);
+  expect(w.rows("members")).toMatchObject([{ book_id: a, email: OWNER }]);
+  expect(w.seeded[0]).toBe("# Hoje\n");
+  expect(
+    await openSmartInbox({ ...w.env, SESSION_SECRET: "new" }, OWNER, false),
+  ).toBe(a);
+  expect(w.rows("books")).toHaveLength(1);
+});
+
+test("nobody else gets in: invite, join, access request, company link, @mention, owner change, bot, webhook, delete", async () => {
+  const w = await opened();
+  const ctx = { waitUntil: () => {} };
+  const alone = () => {
+    expect(w.rows("members").map((m) => m.email)).toEqual([OWNER]);
+    expect(w.rows("invites")).toEqual([]);
+    expect(w.rows("access_requests")).toEqual([]);
+  };
+  // Each route and tool refuses with the reason (src/api.ts, src/agent.ts); the functions under them do nothing.
+  expect(closedRoom(w.id)).toBeString();
+  await inviteMember(w.env, ctx, "https://x.test", OWNER, w.id, OTHER);
+  await inviteMember(w.env, ctx, "https://x.test", OWNER, w.id, OTHER, "pt", {
+    joined: true,
+  });
+  await joinRoom(w.env, w.id, OTHER);
+  alone();
+  expect(await setRoomOrg(w.db, w.id, OWNER, true)).toBe("dm");
+  // Even a row that some other code opened to the company does not let a colleague in.
+  w.sqlite.run(`UPDATE books SET org = 'deco.cx'`);
+  expect(await openToMe(w.db, w.id, OTHER)).toBe(false);
+  const asked = await requestAccess(
+    {
+      db: w.db,
+      isMember: (id) => isMember(w.db, id, OTHER),
+      join: (id) => joinRoom(w.env, id, OTHER),
+      allowAsk: async () => true,
+      told: async () => {},
+      track: () => {},
+    },
+    w.id,
+    OTHER,
+  );
+  expect(asked).toBe("not_found");
+  const mention = await mentionInvites(
+    {
+      db: w.db,
+      join: (who) => joinRoom(w.env, w.id, who),
+      invite: async () => {
+        throw new Error("invited");
+      },
+      track: () => {},
+    },
+    {
+      roomId: w.id,
+      author: OWNER,
+      text: "@Bia",
+      members: [OWNER],
+      names: { [OTHER]: "Bia" },
+      handles: {},
+      asked: [OTHER],
+    },
+  );
+  expect(mention).toEqual({ joined: [], invited: [] });
+  expect(await transferOwner(w.env, w.id, OWNER, OTHER)).toBe(false);
+  expect(
+    await botOps(w.env, OWNER).install(w.id, {
+      name: "slack",
+      url: "https://hooks.example.com/x",
+    }),
+  ).toMatchObject({ status: 400 });
+  expect(
+    await hookOps(w.env, OWNER, "https://x.test").create(w.id, "main", "ci"),
+  ).toMatchObject({ status: 400 });
+  expect(await deleteRoom(w.env, w.id, OWNER)).toMatchObject({ status: 400 });
+  alone();
+  expect(w.calls).toEqual([]);
+});
+
+test("a member row of someone else gives nothing, nor does a call's recorder; the link says the room does not exist", async () => {
+  const w = await opened();
+  w.sqlite.run(`INSERT INTO members (book_id, email) VALUES (?, ?)`, [
+    w.id,
+    OTHER,
+  ]);
+  expect(await isMember(w.db, w.id, OWNER)).toBe(true);
+  expect(await isMember(w.db, w.id, OTHER)).toBe(false);
+  expect(await isMember(w.db, w.id, recorderEmail(w.id))).toBe(false);
+  for (const who of [OTHER, null])
+    expect(await roomAccess(w.db, w.id, who)).toEqual({
+      state: "missing",
+      title: null,
+      email: who,
+    });
+  expect((await roomAccess(w.db, w.id, OWNER)).state).toBe("member");
+});
+
+test("the list: grouped by what you do, newest first, an unread thread once, only urgent threads, never the smart Inbox's own", async () => {
+  const wait = (ref: string, ts: number, extra: Partial<Wait> = {}): Wait => ({
+    book_id: "aaaaaaaaaaaa",
+    room: "Produto",
+    ref,
+    thread: `t-${ref}`,
+    topic: null,
+    author: OTHER,
+    author_name: "Bia",
+    text: "texto",
+    ts,
+    ...extra,
+  });
+  const groups = waitsByAction([
+    wait("m1", 1),
+    wait("m2", 2),
+    wait("a3", 3),
+    wait("t4", 4),
+    wait("e5", 5, { text: "review|2/2", author: "" }),
+    wait("e6", 6, { text: "doing|0/2", author: "" }),
+    wait("r7", 7),
+    wait("u8", 8),
+    wait("u9", 9, { thread: "t-m1" }),
+    wait("m10", 10, { book_id: "si" + "0".repeat(20) }),
+  ]);
+  expect(groups.map((g) => [g.label, g.waits.map((w) => w.ref)])).toEqual([
+    ["waitsAgent", ["a3"]],
+    ["waitsPeople", ["m2", "m1"]],
+    ["waitsReview", ["t4"]],
+    ["waitsClose", ["e5"]],
+    ["waitsAnswers", ["r7"]],
+    ["waitsUnread", ["u8"]],
+  ]);
+  expect(waitsByAction([])).toEqual([]);
+});

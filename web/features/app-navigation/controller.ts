@@ -35,6 +35,8 @@ export type AppNavigationCallbacks = {
   archived: () => void;
   /** Opens your Inbox for all rooms: the home's page at `/?inbox`. */
   inbox?: () => void;
+  /** Opens your smart Inbox (flag smart_inbox), made the first time (rejects on failure). */
+  smartInbox?: () => Promise<void>;
   rename?: (id: string, title: string) => Promise<CommandOutcome>;
   /** Answers a message request: accept opens the DM with their first message, decline closes it (rejects on failure). */
   answerRequest?: (email: string, accept: boolean) => Promise<void>;

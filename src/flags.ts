@@ -5,7 +5,7 @@
  *  - not set or empty: everyone;
  *  - `off`: nobody (the kill switch: the app goes back to the room socket /ws/:id);
  *  - emails, comma-separated: only these people (anything else, as `on`, is nobody). */
-export type FlagEnv = { DATAFLOW_WSME?: string; NATIVE_CALLS?: string };
+export type FlagEnv = { DATAFLOW_WSME?: string; NATIVE_CALLS?: string; DEV_EMAIL?: string };
 
 /** Who has the data flow. `on` is false only when nobody has it: callers then skip all the work. */
 export type Dataflow = { on: boolean; has(email: string): boolean };
@@ -61,7 +61,37 @@ export function callsPeople(env: FlagEnv): (email: string) => boolean {
   calls = { raw: env.NATIVE_CALLS, has };
   return has;
 }
+/** The smart Inbox (src/smartInbox.ts), off by default: the SHA-256 (hex) of the lower-case email of each person who
+ *  has it. This repository is public, so an email is not written here. */
+const SMART_INBOX_PEOPLE: ReadonlySet<string> = new Set([
+  "e20837e48fc810e9f6267c9a7e385033c347961310a17fe82038017ab2a3c124",
+  "6869abbe0c8d44e0b359e1c68d23b0ebbfc9695fad725799cb769c4b286988fa",
+  "3e0b5307d484c06760647196f4b3aad552ac300aeac4f4c608604e9089e81491",
+]);
+/** Does this person have the smart Inbox? On local development the DEV_EMAIL person has it too (never in production). */
+export async function smartInboxOn(
+  env: FlagEnv,
+  email: string,
+  people: ReadonlySet<string> = SMART_INBOX_PEOPLE,
+) {
+  const who = email.trim().toLowerCase();
+  if (who && who === env.DEV_EMAIL?.trim().toLowerCase()) return true;
+  const sum = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(who)),
+  );
+  return people.has(
+    [...sum].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
+  );
+}
 /** The flags the app reads from /api/me. */
+export async function meFlags(env: FlagEnv, email: string) {
+  return {
+    ...flagsFor(env, email),
+    ...((await smartInboxOn(env, email))
+      ? { smart_inbox: true as const }
+      : {}),
+  };
+}
 export function flagsFor(env: FlagEnv, email: string) {
   return {
     ...(dataflowOn(env, email) ? { dataflow: "wsme" as const } : {}),

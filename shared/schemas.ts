@@ -989,6 +989,9 @@ export const ConnectResult = z.object({
   id: z.optional(z.string()),
 });
 export type ConnectResult = z.infer<typeof ConnectResult>;
+/** POST /api/smart-inbox: the id of your smart Inbox's room (src/smartInbox.ts). */
+export const SmartInboxResult = z.object({ id: z.string() });
+export type SmartInboxResult = z.infer<typeof SmartInboxResult>;
 export const InviteAnswerBody = z.object({ yes: z.boolean() });
 export type MeFriendRequest = z.infer<typeof MeFriendRequest>;
 export const MeWait = z.object({
@@ -1048,11 +1051,13 @@ export type MeData = z.infer<typeof MeData>;
 export const MeResult = z.extend(MeData, {
   v: z.string(),
   /** Your feature flags, decided by the server (src/flags.ts). dataflow "wsme": the ws-me data flow. calls true: the
-   *  native desktop app may join calls (phase 1, decocms/chat-desktop). */
+   *  native desktop app may join calls (phase 1, decocms/chat-desktop). smart_inbox true: you have the smart Inbox
+   *  (POST /api/smart-inbox). */
   flags: z.optional(
     z.object({
       dataflow: z.optional(z.literal("wsme")),
       calls: z.optional(z.literal(true)),
+      smart_inbox: z.optional(z.literal(true)),
     }),
   ),
   cached: z.optional(z.literal(true)),

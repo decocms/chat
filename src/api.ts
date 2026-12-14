@@ -48,7 +48,7 @@ import {
 } from "../shared/schemas";
 import { speechAudio } from "./speechToText";
 import { roomSandbox } from "./sandboxRows";
-import { isDmId } from "../shared/dm";
+import { closedRoom } from "../shared/dm";
 import { humanSentVia, type SentVia } from "../shared/sentVia";
 import { ARCHIVED_SQL } from "./archived";
 import { FAVORITE_SQL } from "./favorite";
@@ -180,6 +180,7 @@ import {
   FileSourceBody,
   RoomOrgBody,
   OrgRoomsSeenBody,
+  type SmartInboxResult,
   type RoomOrgResult,
   type OrgRoomsResult,
   type UploadFileResult,
@@ -444,6 +445,8 @@ export interface ApiServices {
   /** A member approves (invites) or denies a pending request; false = no such pending request. */
   decideRequest(roomId: string, email: string, ok: boolean): Promise<boolean>;
   createRoom(title?: string): Promise<string>;
+  /** Your smart Inbox's room, made the first time (src/smartInbox.ts); null = you do not have the flag. */
+  openSmartInbox(): Promise<string | null>;
   /** A private group conversation with these people (src/rooms.ts openGroup); null = fewer than two other people. */
   openGroup(emails: string[]): Promise<GroupResult | null>;
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
@@ -1124,6 +1127,16 @@ export const api = roomPosts
     await c.get("svc").seeOrgRooms(c.req.valid("json").until);
     return c.json(ok, 200);
   })
+  // The smart Inbox (src/smartInbox.ts): opens your own room, made the first time. Only with the flag.
+  .post("/api/smart-inbox", async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    const id = await svc.openSmartInbox();
+    if (!id) return c.json(forbidden, 403);
+    svc.track("smart_inbox_opened");
+    return c.json({ id } satisfies SmartInboxResult, 200);
+  })
   // Archive is per person; archived: false restores.
   .post("/api/books/:id/archive", body(ArchiveBody), async (c) => {
     const svc = c.get("svc"),
@@ -1147,11 +1160,8 @@ export const api = roomPosts
     const svc = c.get("svc"),
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    if (isDmId(id))
-      return c.json(
-        { error: "a DM is only for its two people" } satisfies ErrorBody,
-        400,
-      );
+    const closed = closedRoom(id);
+    if (closed) return c.json({ error: closed } satisfies ErrorBody, 400);
     const no = await svc.removeMember(id, c.get("email"));
     if (no?.status === 400)
       return c.json({ error: no.error } satisfies ErrorBody, 400);
@@ -1376,11 +1386,8 @@ export const accountApi = api
         id = c.req.param("id");
       if (!(await svc.isMember(id))) return c.json(forbidden, 403);
       // A DM is for its two people (src/dm.ts): start a room to bring a third.
-      if (isDmId(id))
-        return c.json(
-          { error: "a DM is only for its two people" } satisfies ErrorBody,
-          400,
-        );
+      const closed = closedRoom(id);
+      if (closed) return c.json({ error: closed } satisfies ErrorBody, 400);
       const who = c.req.valid("json").email.trim().toLowerCase();
       if (!svc.isEmail(who))
         return c.json({ error: "invalid email" } satisfies ErrorBody, 400);
@@ -1392,11 +1399,8 @@ export const accountApi = api
     const svc = c.get("svc"),
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    if (isDmId(id))
-      return c.json(
-        { error: "a DM is only for its two people" } satisfies ErrorBody,
-        400,
-      );
+    const closed = closedRoom(id);
+    if (closed) return c.json({ error: closed } satisfies ErrorBody, 400);
     const no = await svc.removeMember(
       id,
       decodeURIComponent(c.req.param("email")).toLowerCase(),

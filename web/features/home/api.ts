@@ -11,6 +11,7 @@ import {
   OkResult,
   RoomIconResult,
   SearchResult,
+  SmartInboxResult,
   RoomSearchResult,
   StartRoomResult,
   TINTS,
@@ -100,6 +101,11 @@ export function createHomeApi(fetcher?: FetchLike) {
           { init: { signal } },
         )
         .then((response) => read(response, RoomSearchResult)),
+    /** Your smart Inbox's room, made the first time (src/smartInbox.ts). */
+    smartInbox: (signal?: AbortSignal) =>
+      api["smart-inbox"]
+        .$post({}, { init: { signal } })
+        .then((response) => read(response, SmartInboxResult)),
     startRoom: (text: string, signal?: AbortSignal) =>
       api.books.start
         .$post({ json: { text } }, { init: { signal } })

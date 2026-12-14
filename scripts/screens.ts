@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--mention-search] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--mention-search] [--smart-inbox] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3223,6 +3223,7 @@ try {
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
+  if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
@@ -6414,6 +6415,170 @@ async function doneAvatarScreens(
     }
     await context.close();
   }
+}
+
+/**
+ * The smart Inbox (--smart-inbox), at 1440 px in light and dark: the button under the Inbox, the first open with
+ * nothing waiting, the list with each kind of wait, a failed read, and a thread of the room; the room at 390 px. Then
+ * a person without the flag: no button, and the server refuses (the run fails if not). The flag is on locally for
+ * DEV_EMAIL (src/flags.ts). The waits are rows of the local D1, test data only.
+ */
+async function smartInboxScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    return {
+      status: response.status,
+      json: (await response.json()) as { id?: string },
+    };
+  };
+  const sql = (query: string) =>
+    $`bunx wrangler d1 execute chat --local --command ${query}`.quiet();
+  const { email } = (await (await fetch(`${base}/api/me`)).json()) as {
+    email: string;
+  };
+  const bia = "bia@example.test";
+  await post("/api/me", { name: "Bia Souza" }, bia);
+  const { id: site } = (await post("/api/books", { title: "Site novo" })).json;
+  const { id: loja } = (await post("/api/books", { title: "Loja" })).json;
+  const waits = [
+    [
+      loja,
+      "a5",
+      "main",
+      "",
+      email,
+      "Posso rodar a migração no banco de teste?",
+      4,
+    ],
+    [
+      site,
+      "m3",
+      "f0000001",
+      "Página de preços",
+      bia,
+      "Ana, confirma o preço do plano anual?",
+      12,
+    ],
+    [
+      loja,
+      "m4",
+      "f0000002",
+      "Frete grátis",
+      bia,
+      "Qual é o valor mínimo pro frete grátis?",
+      90,
+    ],
+    [
+      site,
+      "t7",
+      "f0000003",
+      "Busca",
+      bia,
+      "Revisar o texto da busca vazia",
+      180,
+    ],
+    [site, "ef0000004", "f0000004", "Rodapé", "", "review|3/3", 1500],
+  ] as const;
+  const take = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const open = async (page: Page) => {
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await page.locator("[data-smart-inbox]:visible").click();
+    await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
+    await page.locator("[data-waits-for-you]:visible").waitFor();
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    await sql(`DELETE FROM waits WHERE email = '${email}'`);
+    await post("/api/me", { name: "Ana Lima" }); // also makes /api/me read D1 again
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const desk = await context.newPage();
+    await desk.goto(`${base}/`, { waitUntil: "networkidle" });
+    await desk.locator("[data-smart-inbox]:visible").waitFor();
+    await take(desk, `smart-inbox-button-${scheme}-1440.png`);
+    await open(desk);
+    await desk.locator("[data-waits-empty]").waitFor();
+    await take(desk, `smart-inbox-empty-${scheme}-1440.png`);
+    const now = Date.now();
+    await sql(
+      `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ${waits
+        .map(
+          ([book, ref, thread, topic, author, text, minutes]) =>
+            `('${book}', '${ref}', '${email}', '${thread}', '${topic}', '${author}', '${text}', ${now - minutes * 60_000})`,
+        )
+        .join(", ")}`,
+    );
+    await post("/api/me", { name: "Ana Lima" });
+    await open(desk);
+    assert.equal(await desk.locator("[data-wait]:visible").count(), 5);
+    await take(desk, `smart-inbox-list-${scheme}-1440.png`);
+    const room = new URL(desk.url()).pathname.split("/")[2]!;
+    const thread = scheme === "light" ? "f1000001" : "f1000002";
+    await commands(desk, room, [
+      { t: "epic", title: "Respostas de hoje", id: thread },
+    ]);
+    await send(desk, "Me ajuda a responder o que espera por mim hoje?");
+    await desk.goto(`${base}/b/${room}?t=${thread}`, {
+      waitUntil: "networkidle",
+    });
+    await send(desk, "Rascunho pra Bia: o plano anual fica em R$ 990.");
+    await take(desk, `smart-inbox-thread-${scheme}-1440.png`);
+    await context.close();
+  }
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const page = await context.newPage();
+  const { id: mine } = (await post("/api/smart-inbox", {})).json;
+  // A failed read never says that nothing waits.
+  await page.route(/\/api\/me(\?|$)/, (route) =>
+    route.fulfill({ status: 503, json: { error: "unavailable" } }),
+  );
+  await page.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
+  await page.locator("[data-waits-for-you] [role=alert]").waitFor();
+  assert.equal(await page.locator("[data-waits-empty]").count(), 0);
+  await take(page, "smart-inbox-failed-1440.png");
+  await page.unroute(/\/api\/me(\?|$)/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
+  await page.locator("[data-room-pane-button=doc]:visible").click();
+  await page.locator("[data-wait]:visible").first().waitFor();
+  await take(page, "smart-inbox-390.png");
+  await context.close();
+  // Without the flag: nothing new on screen, the route refuses, and the owner's room does not exist.
+  assert.equal((await post("/api/smart-inbox", {}, bia)).status, 403);
+  const other = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await other.addCookies([{ name: "dev_as", value: bia, url: base }]);
+  const off = await other.newPage();
+  await off.goto(`${base}/`, { waitUntil: "networkidle" });
+  assert.equal(await off.locator("[data-smart-inbox]").count(), 0);
+  await take(off, "smart-inbox-no-flag-1440.png");
+  await off.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
+  assert.equal(await off.locator("[data-waits-for-you]").count(), 0);
+  await take(off, "smart-inbox-outsider-1440.png");
+  await other.close();
 }
 
 /**

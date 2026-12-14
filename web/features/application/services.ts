@@ -358,6 +358,12 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       home: () => navigate("/"),
       archived: () => navigate("/archived"),
       inbox: () => navigate("/?inbox"),
+      smartInbox: async () => {
+        const { id } = await personal.api.smartInbox(
+          AbortSignal.timeout(15_000),
+        );
+        navigate({ roomId: id, document: true });
+      },
       rename: (id, title) =>
         root.read().room?.id === id && currentRoomId() === id
           ? root.request({ t: "title", title })
