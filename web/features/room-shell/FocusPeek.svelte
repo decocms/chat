@@ -1,6 +1,12 @@
 <script lang="ts">
   import type { ChatBridge, ChatProps } from "../../app/chatTypes";
-  import { threadWorkers, prettyModel, messageAuthor } from "../chat/model";
+  import {
+    threadWorkers,
+    prettyModel,
+    messageAuthor,
+    agentOfPerson,
+    isBotOwner,
+  } from "../chat/model";
   import type { OutboxItem } from "../composer/outbox";
   import type { Readable } from "svelte/store";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -72,10 +78,12 @@
               working: true,
               who: workers
                 .map((w) =>
-                  vb.t("{via} de {who}", {
-                    via: prettyModel(w.who),
-                    who: vb.name(w.email),
-                  }),
+                  agentOfPerson(
+                    vb,
+                    // A bot by its own name; an agent by its model, as before.
+                    (isBotOwner(w.email) && w.name) || prettyModel(w.who),
+                    w.email,
+                  ),
                 )
                 .join(", "),
               text: vb.t(

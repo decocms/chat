@@ -8,7 +8,13 @@
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import type { ChatBridge } from "../../app/chatTypes";
   import type { MessageFooter } from "./model";
-  import { agentOf, footerFaces, prettyModel } from "./model";
+  import {
+    agentOf,
+    agentOfPerson,
+    footerFaces,
+    isBotOwner,
+    prettyModel,
+  } from "./model";
   import { agentMark } from "../../lib/components/agent";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import AvatarStack from "../../lib/components/AvatarStack.svelte";
@@ -79,6 +85,9 @@
   /** An agent's name as its parts, in the language's order ("claude-3 de Ana", "Ana's claude-3"): the app's
    *  "{via} de {who}" with the agent cut out, so the person's part can be muted. */
   const agentName = (row: AgentRow) => {
+    // A bot has no person part (agentOfPerson).
+    if (isBotOwner(row.email))
+      return { before: "", agent: row.name || prettyModel(row.who), after: "" };
     const [before = "", after = ""] = vb
       .t("{via} de {who}", { via: "\u0000", who: vb.name(row.email) })
       .split("\u0000");
@@ -99,10 +108,7 @@
   );
   /** An agent with its person, as its messages sign: "claude-3 de Ana" (its @name here), or the model on older rows. */
   const who = (row: { name?: string | null; who: string; email: string }) =>
-    vb.t("{via} de {who}", {
-      via: row.name || prettyModel(row.who),
-      who: vb.name(row.email),
-    });
+    agentOfPerson(vb, row.name || prettyModel(row.who), row.email);
   /** A reader's name: a person's own ("Ana"), an agent's with its person ("claude-3 de Ana"). */
   const readerName = (reader: MessageFooter["readers"][number]) =>
     reader.receipt.person ? vb.name(reader.receipt.email) : who(reader.receipt);

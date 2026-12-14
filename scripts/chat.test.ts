@@ -26,7 +26,10 @@ import {
   messageKind,
   mentionAuthor,
   threadFrom,
+  agentOfPerson,
+  isBotOwner,
 } from "../web/features/chat/model";
+import { createApplicationCopy } from "../web/features/application/copy";
 import { lineById } from "../shared/replica/privacy";
 import { askLines } from "../web/features/composer/asks";
 import { agentMark } from "../web/lib/components/agent";
@@ -1018,6 +1021,58 @@ test("an agent that is not in the room's roster shows nowhere: no 'working' line
     true,
   );
   expect(inRoster(roster, { email: "x@test", name: "bugmac" })).toBe(false);
+});
+// Gimenes (thread 0865958b): "bot-b139a2252ca7c314's dex is working on this" showed a bot's internal owner.
+test("a bot at work is named by its own name; a person's agent keeps its person", () => {
+  const BOT = "bot-b139a2252ca7c314@channel.invalid";
+  const r = room([message(1, "@dex responde aqui")]);
+  r.acks = [
+    {
+      msg_id: 1,
+      email: BOT,
+      who: "channel",
+      name: "dex",
+      status: "doing",
+      ts: 5,
+    },
+    {
+      msg_id: 1,
+      email: "ana@test",
+      who: "claude",
+      name: "claude-3",
+      status: "doing",
+      ts: 6,
+    },
+  ];
+  const workers = threadWorkers(r, "main", 10).sort((a) =>
+    a.email === BOT ? -1 : 1,
+  );
+  expect(workers.map((w) => w.email)).toEqual([BOT, "ana@test"]);
+  for (const [language, ana, notice] of [
+    ["en", "Ana's claude-3", "is working on this"],
+    ["pt", "claude-3 de Ana", "está trabalhando nisso"],
+  ] as const) {
+    const t = createApplicationCopy(language);
+    const vb = {
+      t,
+      name: (email: string) =>
+        email === "ana@test" ? "Ana" : email.split("@")[0]!,
+    };
+    const names = workers.map((w) =>
+      agentOfPerson(vb, w.name || w.who, w.email),
+    );
+    expect(names).toEqual(["dex", ana]);
+    // The bar's line for the bot alone (Chat.svelte, FocusPeek.svelte).
+    expect(`${names[0]} ${t("está trabalhando nisso")}`).toBe(
+      language === "en" ? "dex is working on this" : `dex ${notice}`,
+    );
+    expect(`${names[0]} ${t("está trabalhando nisso")}`).not.toContain("bot-");
+  }
+  // Every synthetic bot owner is hidden; a person's email is not.
+  expect(isBotOwner(BOT)).toBe(true);
+  expect(isBotOwner("hook-0123456789abcdef@webhook.invalid")).toBe(true);
+  expect(isBotOwner("bot-dex@deco.cx")).toBe(false);
+  expect(isBotOwner("ana@test")).toBe(false);
 });
 // A webhook (src/hooks.ts) posts as a bot with a synthetic address: its line is a delivery, not an agent at work.
 test("a webhook's line never makes its thread read as working, and keeps the name it was posted with", () => {

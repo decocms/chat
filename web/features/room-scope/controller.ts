@@ -86,7 +86,12 @@ import {
   permissionAsk,
 } from "../chat/privacy";
 import { canAnswer, choicesOf } from "../chat-interactive/eligibility";
-import { threadWorkers, workerMemo } from "../chat/model";
+import {
+  agentOfPerson,
+  isBotOwner,
+  threadWorkers,
+  workerMemo,
+} from "../chat/model";
 import { rosterAll, rosterRoom } from "../../../shared/callable";
 import { forwardDestinations, searchThreads } from "../forward/destinations";
 import { forwardPackage, withDraft } from "../forward/model";
@@ -1383,10 +1388,11 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               workers,
             )[0];
             return worker
-              ? t("{via} de {who}", {
-                  via: worker.who,
-                  who: name(worker.email),
-                })
+              ? agentOfPerson(
+                  { t, name },
+                  (isBotOwner(worker.email) && worker.name) || worker.who,
+                  worker.email,
+                )
               : null;
           },
           waitsIn: (target: string) =>
