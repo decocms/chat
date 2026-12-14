@@ -6553,3 +6553,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Each mutation still checks scroll position. A size change and a new child still have a resize observation.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-13 · perf/room-window-index · Read room windows with bounded index searches
+
+- Agent: gpt-6.2-sol
+- Context: Gimenes asked for faster room changes. The message window read ranked all visible messages in eligible threads before applying the limits.
+- Decision: Read the newest visible message ids per thread with the existing `messages_thread` index. Fetch full rows after the limits and return them in ascending id order.
+- Other options: Rank the whole history. This reads more rows in rooms with long histories.
+- Risk: low. Both queries returned the same selected messages and ask flags in the local SQLite comparison. Counts and origins use their existing queries.
+- Undo: Revert the commit.
+- Status: open
