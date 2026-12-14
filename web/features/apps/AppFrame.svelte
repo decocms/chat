@@ -2,6 +2,7 @@
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { onMount, onDestroy, untrack } from "svelte";
   import { get } from "svelte/store";
+  import { appInput } from "../../../shared/appArgs";
   import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps/app-bridge";
   import type { AppsProps, AppBridgeModule } from "./types";
   import { AppsFailure } from "./api";
@@ -236,11 +237,13 @@
         title: app?.title || selected.tool,
         inputSchema: { type: "object" },
       });
+      // Default args: only the keys the tool's inputSchema declares (all when it declares none).
+      const input = appInput(selected.args, tool.inputSchema);
       const first = isRoom
         ? Promise.resolve(
             toolOutput(roomRead(room() || props.room, {}, props.name)),
           )
-        : callRemote(selected.connection, selected.tool, {}, false).catch(
+        : callRemote(selected.connection, selected.tool, input, false).catch(
             (error) =>
               toolError(error instanceof Error ? error.message : "Tool failed"),
           );
@@ -276,6 +279,7 @@
           if (current()) props.openLink(url);
         },
         first,
+        input,
         contextText: isRoom
           ? undefined
           : async (text) => {

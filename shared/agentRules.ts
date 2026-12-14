@@ -120,7 +120,7 @@ export const AGENT_RULES = {
   ),
 
   "doc-apps": lines(
-    "- A line `[[app:room/<name>]]` (a room app `apps/<name>.html`) or `[[app:<connection id>/<tool>]]` (an MCP app from `connections`) in a room document or a thread document (`update_doc`) shows that app live at that position.",
+    "- A line `[[app:room/<name>]]` (a room app `apps/<name>.html`) or `[[app:<connection id>/<tool>]]` (an MCP app from `connections`) in a room document or a thread document (`update_doc`) shows that app live at that position. An MCP app can get default args as a URL query, `[[app:<connection id>/<tool>?org=acme&site=shop]]` (URL-encoded `key=value`, optional size `|p`, `|m` or `|g` after it): they are the input of the app's opening tool call. The same query works in an app pin ref and in `app_open` `args`.",
     "- Under its title, the room document (no `epic_id`) has one or two lines about what the product is, then its live operational dashboards: room apps (`apps/<name>.html`) embedded with `[[app:room/<name>]]` lines, for example costs, usage or errors. If the room has no dashboard, propose the 1-3 dashboards that are most useful to your human. Make them only after they agree. An app shows only data that it can get without a token or a server call into the tools of a person.",
     "- Add `|p`, `|m` or `|g` for its height. People can change it with P M G on the card.",
     "- The app fills a box with a fixed height. Read `hostContext.containerDimensions.height` (in `ui/initialize`; the document sizes are approximately 240, 420 and 680 px). Make the content fit that height, with the useful part first. Do not use inner scrolling for the main view. Hide scrollbars: `*{scrollbar-width:none}*::-webkit-scrollbar{display:none}`.",

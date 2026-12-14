@@ -25,6 +25,8 @@ export type RoomAppBridgeOptions = {
   ask: AppAsk;
   open(url: string): void;
   first?: Promise<CallToolResult>;
+  /** The arguments of the first call (the default args of a marker, pin or app_open), sent as ui/notifications/tool-input. */
+  input?: Record<string, unknown>;
   contextText?: (text: string) => Promise<void>;
   resize?: (height: number) => void;
   embed?: boolean;
@@ -210,7 +212,7 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
     const first = options.first;
     if (!first) return;
     void (async () => {
-      await bridge.sendToolInput({ arguments: {} });
+      await bridge.sendToolInput({ arguments: options.input ?? {} });
       const result = await first;
       if (current()) await bridge.sendToolResult(result);
     })().catch(() => {});

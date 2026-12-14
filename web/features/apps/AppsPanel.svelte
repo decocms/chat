@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { get, readable } from "svelte/store";
+  import { formatAppArgs } from "../../../shared/appArgs";
   import type { ConnectionMode } from "./directTypes";
   import Badge from "../../lib/studio/Badge.svelte";
   import type { Connection } from "../../../shared/schemas";
@@ -68,7 +69,7 @@
     target
       ? target.connection === "room"
         ? target.tool
-        : `${target.connection}/${target.tool}`
+        : `${target.connection}/${target.tool}${formatAppArgs(target.args) ? "?" + formatAppArgs(target.args) : ""}`
       : null,
   );
   const pin = $derived(

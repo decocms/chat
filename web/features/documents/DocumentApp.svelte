@@ -52,6 +52,7 @@
   const target = untrack(() => ({
     connection: marker.connection,
     tool: marker.tool,
+    ...(marker.args ? { args: marker.args } : {}),
   }));
   owner.sync(untrack(() => props.room));
   owner.open(target);

@@ -336,6 +336,7 @@ import {
 import { decideMessage, type Routed } from "./router";
 import { recentLine } from "./router-jev";
 import { untrusted, withQuote } from "./replyQuote";
+import { formatAppArgs, splitAppRef } from "../shared/appArgs";
 import {
   type VibePost,
   VIBE_POSTS,
@@ -9911,9 +9912,21 @@ export class Book extends DurableObject<Env> {
           error: "a live pin must be https (e.g. a cloudflared tunnel URL)",
         };
       ref = u.href;
-    } else if (kind === "app" && /^[a-f0-9]{12}\/[\w.-]{1,100}$/.test(ref)) {
-      // an MCP connection's app: <connection id>/<tool>
-      const [cid, tool] = ref.split("/");
+    } else if (
+      kind === "app" &&
+      /^[a-f0-9]{12}\/[\w.-]{1,100}$/.test(splitAppRef(ref).target)
+    ) {
+      // an MCP connection's app: <connection id>/<tool>, optional default args ?k=v&… (the opening call's input)
+      const { target, args } = splitAppRef(ref);
+      if (!args)
+        return {
+          ok: false,
+          error:
+            "app args must be a URL query: <connection>/<tool>?key=value&… (URL-encoded, up to 1000 chars)",
+        };
+      const query = formatAppArgs(args);
+      ref = query ? `${target}?${query}` : target;
+      const [cid, tool] = target.split("/");
       const c = await this.env.DB.prepare(
         `SELECT tools FROM mcp_connections WHERE id = ? AND book_id = ?`,
       )
