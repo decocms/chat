@@ -418,6 +418,36 @@ test("the Inbox's open thread reads: it clears its u wait, reads what arrives, a
   expect(f.news()).toEqual([`voce:u${t}`]);
 });
 
+test("the Inbox reads its open thread when another tab has the room open", async () => {
+  const f = fixture();
+  const inbox = await f.thread("No Inbox");
+  const untouched = await f.thread("Outra conversa");
+  f.book.roomHere("room01", voce, "main", true);
+  await f.settle();
+  for (const thread of [inbox, untouched]) {
+    await f.say(thread, voce, "Escrevi");
+    await f.say(thread, ana, "Respondi");
+  }
+  expect(f.news().sort()).toEqual(
+    [`voce:u${inbox}`, `voce:u${untouched}`].sort(),
+  );
+
+  f.book.roomHere("room01", voce, inbox, true, true);
+  await f.settle();
+  expect(f.news().sort()).toEqual(
+    [`voce:u${inbox}`, `voce:u${untouched}`].sort(),
+  );
+
+  const read = f.book.roomHere("room01", voce, inbox, true, true, true);
+  await f.settle();
+  expect(f.news()).toEqual([`voce:u${untouched}`]);
+  expect(read.opened).toBe(false);
+  expect(f.book.threadViewers("main")).toContain(voce);
+
+  f.book.roomHere("room01", voce, inbox, false, true, true);
+  expect(f.book.threadViewers("main")).toContain(voce);
+});
+
 test("a person who leaves the room leaves the mirror, so a rejoin is written again", async () => {
   const f = fixture();
   const t = await f.thread("Saída");

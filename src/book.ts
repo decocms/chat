@@ -6559,17 +6559,18 @@ export class Book extends DurableObject<Env> {
     const before = this.online().join(",");
     const all = this.httpHere();
     if (peek) {
+      const open = here && this.knownThread(thread);
+      // Reading from the Inbox still advances this thread when another tab owns the room's presence.
+      if (open && reads) this.readThread(email, thread);
       const was = all[email];
       if (was && !was.peek) return { online: this.online(), opened: false };
-      if (here && this.knownThread(thread)) {
+      if (open) {
         all[email] = {
           thread,
           until: Date.now() + HTTP_HERE_MS,
           peek: true,
           ...(reads ? { reads: true as const } : {}),
         };
-        // The Inbox's open thread (reads): it is read now, and threadViewers reads what arrives while it is open.
-        if (reads) this.readThread(email, thread);
       } else delete all[email];
       this.set("http_here", JSON.stringify(all));
       this.hereCache = all;
