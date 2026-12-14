@@ -6626,3 +6626,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The guess only raises a row's time, for 30 s, and the server's next read has the same order.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-14 · apps-sandbox-proxy · Connection apps load through the sandbox proxy on \*.apps.decocms.com
+
+- Agent: claude-opus-5-5
+- Context: Gimenes approved "Faz e sobe" (room c2af50376859, thread dc9986df). An app in a `srcdoc` iframe has an opaque origin, so a site that sends `frame-ancestors https://*.decocms.com` (the deco site editor's preview) does not load inside it. The MCP Apps spec ("Rendering the MCP App") uses a sandbox proxy on another origin. The proxy is live at `https://<label>.apps.decocms.com/sandbox.html` (repo decocms/sandbox).
+- Decision:
+  - An app of a connection loads in `https://<label>.apps.decocms.com/sandbox.html` (`web/features/apps/sandboxProxy.ts`). The label is the app's `_meta.ui.domain` when it is one label under `apps.decocms.com`, else the first 128 bits (32 hex) of SHA-256 of the connection id and the tool name. The host waits for `sandbox-proxy-ready`, sends `sandbox-resource-ready` with the HTML and `_meta.ui.csp` (after the server's filter), then relays JSON-RPC with the proxy origin as target. It accepts a message only from the frame's window with the proxy origin.
+  - The HTML keeps the CSP meta of the server (`cspFor`). The proxy adds its own; the browser applies both.
+  - A room app (a file of the room) keeps the opaque document host (`web/app-document/`): its nonce and port protocol does not pass through the proxy, and it does not need a real origin.
+  - The proxy host is `VITE_APPS_SANDBOX_HOST` or `apps.decocms.com`. Local development uses the same host: the proxy accepts `http://localhost:*`.
+- Other options: a hash of the server URL (two connections to one server would share an origin and storage); move room apps to the proxy too (more change, no need now).
+- Risk: medium. If apps.decocms.com is down, connection apps do not open. The proxy origin is unique per app and the proxy refuses other apps as hosts.
+- Undo: revert the commit.
+- Status: open

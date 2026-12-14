@@ -18,7 +18,11 @@ import {
   APP_COMPOSE,
   APP_REFERENCE,
 } from "../web/features/apps/model";
-import { decodeAppEnvelope } from "../web/features/apps/transport";
+import { appMessage, decodeAppEnvelope } from "../web/features/apps/transport";
+import {
+  acceptsProxyMessage,
+  sandboxOrigin,
+} from "../web/features/apps/sandboxProxy";
 import {
   createRoomAppTools,
   roomTools,
@@ -734,4 +738,60 @@ test("agent opening consent is frame-owned, remote-only, retained for retry and 
   owner.back();
   expect(get(owner.state).target).toBeNull();
   owner.dispose();
+});
+
+test("sandbox proxy origin: stable DNS-safe hash, or the app's own label under the sandbox host", async () => {
+  const a = await sandboxOrigin("c1", "editor");
+  expect(a).toMatch(/^https:\/\/[a-f0-9]{32}\.apps\.decocms\.com$/);
+  expect(await sandboxOrigin("c1", "editor")).toBe(a);
+  expect(await sandboxOrigin("c2", "editor")).not.toBe(a);
+  expect(await sandboxOrigin("c1", "editor", "site.apps.decocms.com")).toBe(
+    "https://site.apps.decocms.com",
+  );
+  expect(await sandboxOrigin("c1", "editor", "x.example.com")).toBe(a);
+  expect(await sandboxOrigin("c1", "editor", "a.b.apps.decocms.com")).toBe(a);
+});
+
+test("sandbox proxy messages come only from the frame's window and the proxy origin", () => {
+  const win = {},
+    origin = "https://abc.apps.decocms.com",
+    frame = { window: win, connected: true };
+  expect(
+    acceptsProxyMessage(frame, origin, { origin, source: win }, true),
+  ).toBe(true);
+  expect(
+    acceptsProxyMessage(frame, origin, { origin: "null", source: win }, true),
+  ).toBe(false);
+  expect(
+    acceptsProxyMessage(
+      frame,
+      origin,
+      { origin: "https://def.apps.decocms.com", source: win },
+      true,
+    ),
+  ).toBe(false);
+  expect(acceptsProxyMessage(frame, origin, { origin, source: {} }, true)).toBe(
+    false,
+  );
+  expect(
+    acceptsProxyMessage(frame, origin, { origin, source: win }, false),
+  ).toBe(false);
+  expect(
+    acceptsProxyMessage(
+      { window: win, connected: false },
+      origin,
+      { origin, source: win },
+      true,
+    ),
+  ).toBe(false);
+});
+
+test("app messages keep old embeds and id-less requests working", () => {
+  expect(appMessage({ vbEmbed: 1, h: 120 }, () => "x")).toEqual({
+    legacy: { height: 120 },
+  });
+  expect(
+    appMessage({ jsonrpc: "2.0", method: "tools/list" }, () => "legacy-1"),
+  ).toMatchObject({ id: "legacy-1" });
+  expect(appMessage({ nope: true }, () => "x")).toBeNull();
 });
