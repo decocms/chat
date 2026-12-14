@@ -8,7 +8,7 @@ The room screen has five areas, from left to right.
 
 | Area      | Component                      | Contents                                                                                                                                                                                                                               |
 | --------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rail      | `AppNavigation`                | The cube (Início: the home's DM list, with the Inbox's red number), your rooms, search, new room.                                                                                                                                      |
+| Rail      | `AppNavigation`                | The cube (Início: the home, with the Inbox's red number), your rooms, search, new room.                                                                                                                                                |
 | Sidebar   | `Sidebar` (room-sidebar)       | The room's name (`SidebarHeader`), which is also the main thread, then the room's inbox (`InboxList`): chips Pra você · Todas · Done, search (`/`), the pin button, one row per thread. At the bottom: the user center (`UserCenter`). |
 | Top bar   | `RoomHeader` (room-shell)      | ← in a thread, the name of the view, the controls of the view, the search, the Doc and Equipe buttons, the call, ⋮ with the other panes.                                                                                               |
 | Main view | `RoomScene`                    | The chat of a thread.                                                                                                                                                                                                                  |
@@ -46,7 +46,7 @@ A person can star a room (Pedro, thread f5ca5b72). Only that person sees the sta
 6. The server keeps the star in `members.favorite_at` (`POST /api/books/:id/favorite`). `/api/me` sends it as `favorite_at`.
 7. Phones do not show the star or the section.
 
-A room has no Inbox of its own. The Inbox is global, at `/?inbox`. On a computer the DM list's "Inbox" row opens it in the home's sidebar; on a phone it is the home's page (`HomeInbox`). Do not add an Inbox entry to a room.
+A room has no Inbox of its own. The Inbox is global, at `/?inbox`. On a computer it is the Threads tab of the home's sidebar; on a phone it is the Threads tab of the home's foot bar. Do not add an Inbox entry to a room.
 
 The Inbox is the room sidebar's "Pra você" for all your rooms (Gimenes, Inbox v3, 2026-12-12):
 
@@ -56,20 +56,25 @@ The Inbox is the room sidebar's "Pra você" for all your rooms (Gimenes, Inbox v
 4. The red number of a row is the room's (`needsYouHere`: the thread's `u` wait). The header, the sidebar's Inbox row and the rail's home show the same number (`inboxNeedsYou`): the threads unread for you, each one a row of the list. A room's main thread and a DM are not in it: their number is on the room's tile and the DM's row.
 5. A row has no action: no ✓, no dismiss. To open it is to read it, as in the room. On a desktop the thread opens beside the list: the room itself (`RoomScene`, drawn as a DM is beside the DM list: no room sidebar, the pane closed at first), at `/b/:id?t=<thread>&inbox=1`. The room's connection is a look that reads that thread only (`peek` + `reads`: you are not online there and the room's other threads stay unread, PO #5569). The open thread is the route, so Back steps through what you opened. Nothing opens by itself. On a phone a tap opens the thread in its room, and a phone ignores `inbox=1`. The room's header beside the list has the room's name, the thread's title with, right after it, an icon button to the whole conversation in the room (its label in a tooltip; it opens the room without the list), the status control (`EpicActions`), ⋮ with every pane, and ×. When you mark the open thread done there (its status control or ⌘⇧E), its row leaves the list (its height and opacity go to 0 in 200 ms, at once with `prefers-reduced-motion`) and the next thread opens in its place, or the one above when it was the last (Gimenes: "avança para a próxima thread"; opening it reads it). With no thread left, the right side shows Pamela's notice. A thread marked done by someone else leaves on the list's next read and does not move you. A link to another thread leaves the list for that thread in its room.
 6. On a phone your room invites and message requests stay on top of the list (`Requests`). On a computer they are in the user center.
-7. Keys: `j` and `k` move in the sidebar's list in view (the DMs or the Inbox), Enter or `o` opens, Esc closes the open thread, then goes back from the Inbox to the DMs (an Esc that ends a pane's full view only ends it).
-8. A phone's Chats list has two chips: "Todas" (the chats) and "Pra você" (this list).
+7. Keys: `j` and `k` move in the sidebar's list in view (Threads, Salas or DMs), Enter or `o` opens, Esc closes the open thread, then goes back from Threads to the last of Salas and DMs (an Esc that ends a pane's full view only ends it).
+8. A phone has no chips on top of its home: this list is the Threads tab of the foot bar (see "A home").
 
 ## A home
 
 The desktop home has one top bar, as a room (Gimenes, mock topbar-ux "C", 2026-12-11):
 
 1. There is no bar over the columns. The header of each column is the top bar: 52px (`h-13`), as the room's top bar (`RoomLayoutFrame`), so the sidebar and the open thread line up.
-2. The sidebar (`HomeSidebar`) is one column with two lists on a track, of the same width as a room's sidebar (272px and its border). The rail's cube and `/` show the DM list (`DmNav`): "Mensagens diretas" with `+`, the "Inbox" row with its red number, "Você", then "Conversas". Its "Inbox" row slides the track to the Inbox's list (`InboxNav`, `/?inbox`): ←, "Inbox" and its count ("M não lidas", else "N threads"). ←, Esc and the cube slide it back. A thread that the Inbox opened (`?inbox=1`) keeps the Inbox's list, so a reload keeps it. Each list has one scroll; the user center stays at the foot. The list out of view is inert.
-3. The DM rows and the Inbox's rows are the same component (`InboxRow`).
+2. The sidebar (`HomeSidebar`) is one column of the same width as a room's sidebar (272px and its border), with three lists under one selector at its top (Pamela, "uma navegação", 2026-12-14): **Threads | Salas | DMs** (a segmented `ToggleGroup`), then the `+` of a new message. Threads has the red number of the threads unread for you (`inboxNeedsYou`).
+   - Threads is the Inbox's list (`InboxNav`, `/?inbox`). A thread that the Inbox opened (`?inbox=1`) keeps it, so a reload keeps it.
+   - Salas is all your rooms and groups, no DM, the latest activity first, each with its red number and its last message (`ChatList rooms sidebar`, Gui: no screen showed all my rooms together). A click opens the room.
+   - DMs is the DM list (`DmNav`): "Você", then "Conversas". It has no "Inbox" row: the Threads tab took its place.
+   - The rail's cube and `/` show the last of Salas and DMs that you picked (DMs at first), kept in this browser (`vb:home-sidebar`). Esc on Threads goes back to it.
+   - Each list has one scroll; the user center stays at the foot. The lists out of view are hidden and inert.
+3. The DM rows, the Salas rows and the Inbox's rows are the same component (`InboxRow`).
 4. The open thread's header (the room's `RoomHeader` beside the list) has the room, the thread, the status, ⋮ and ×. The room's name is a link to the room. The thread's title is a link to the thread in the room, without the list (Gimenes #12194). There is no ↗ button. Links show only the pointer cursor: no underline and no hover background. × and Esc close it and keep the Inbox's list.
 5. With nothing open, the right side has Pamela's notice (`HomeNotice`, `notice.ts`): the cube, the date line, a short title ("Sábado com 3 novidades"), one sentence that names the threads unread for you (at most three, each one opens its thread), a quiet line and the list's keys.
 6. The global search is only the rail's magnifier and ⌘K. Do not add a search field or button to the home's columns.
-7. The phone's home does not change.
+7. The phone's home has one bar at its foot (`PhoneTabs`, Gui, c59b2cf1): **Inbox · Threads · Salas**, and nothing on top (no chips). Inbox is the user center's box (invites, requests, what waits on you) over Pamela's notice (`HomeNotice phone`: no cube and no keys). Threads is the Inbox's list (the old "Pra você"). Salas is the search field and every room, group and DM (`ChatList`, the old "Todas"). The bar's `+` and "Salas da empresa" are only on Salas. Inbox shows the number of invites and requests, Threads the threads unread for you. The phone keeps the tab across a reload (`vb:home-tab`); it starts on Inbox.
 
 ## The user center
 
@@ -89,7 +94,7 @@ The user center (`web/features/user-center/`, `UserCenter`) is the box at the bo
 
 ### The user center on phones
 
-1. The Chats list (`HomePanel`) shows the same box under the search field (`UserCenter phone`). It has only the notices: the new version, "Instalar no celular" (`InstallCard row`), the notifications (`NotifyOffer row`), the invites and the message requests (`Requests center`), then "Seu agent precisa de você" (`AskRow`).
+1. The Inbox tab of the phone's home (`HomePanel`) shows the same box over Pamela's notice (`UserCenter phone`). It has only the notices: the new version, "Instalar no celular" (`InstallCard row`), the notifications (`NotifyOffer row`), the invites and the message requests (`Requests center`), then "Seu agent precisa de você" (`AskRow`).
 2. The box is not there when it has no row.
 3. Your face in the Chats bar shows the number of rows (`Count`).
 4. A room has no notice over its chat. In a room, ← shows the number, because ← goes back to the Chats list.

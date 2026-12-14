@@ -74,9 +74,13 @@
   let {
     controller,
     lang,
+    header = true,
   }: {
     controller: AppNavigationSession;
     lang: HomeLanguage;
+    /** Its own header ("Mensagens diretas" and +). A computer's home sidebar draws one header over its three lists
+     *  (HomeSidebar: Threads | Salas | DMs, and the +), so this list has none there. */
+    header?: boolean;
   } = $props();
   const personal = $derived(controller.personal.state),
     nav = $derived(controller.state),
@@ -206,19 +210,20 @@
     "md:flex-1",
   ]}
 >
-  <!-- The sidebar's name, like a room's, with a new message (+) at its end. -->
-  <SidebarHeader class="md:pr-2 md:pl-4"
-    ><h2 class="m-0 min-w-0 flex-1 truncate text-sm font-semibold">
-      {homeText(lang, "dms")}
-    </h2>
-    {#if $personal.me}<NewMessage
-        me={$personal.me}
-        {lang}
-        onconnect={controller.callbacks.connect}
-        ondismiss={controller.callbacks.dismiss}
-        ongroup={controller.callbacks.group}
-      />{/if}</SidebarHeader
-  >
+  {#if header}
+    <!-- The sidebar's name, like a room's, with a new message (+) at its end. -->
+    <SidebarHeader class="md:pr-2 md:pl-4"
+      ><h2 class="m-0 min-w-0 flex-1 truncate text-sm font-semibold">
+        {homeText(lang, "dms")}
+      </h2>
+      {#if $personal.me}<NewMessage
+          me={$personal.me}
+          {lang}
+          onconnect={controller.callbacks.connect}
+          ondismiss={controller.callbacks.dismiss}
+          ongroup={controller.callbacks.group}
+        />{/if}</SidebarHeader
+    >{/if}
   <!-- Favoritos only with the Inbox open (Pedro, #831): not in a room, a DM or Você. -->
   {#if !current}<FavoriteRooms {controller} {lang} />{/if}
   <!-- The DM rows go edge to edge (their own padding inside): the list reaches the sidebar's
@@ -229,18 +234,8 @@
       "-mx-2 px-2 max-md:-mx-4 max-md:px-4 md:flex-1 md:overscroll-contain",
     ]}
   >
-    <!-- Desktop: the Inbox row, with the threads unread for you; it slides the sidebar over to the Inbox's list
-         (`/?inbox`, HomeSidebar, Gimenes's Inbox v3). -->
-    <!-- As wide as a DM row's highlight (their li's -mx-2, less the row's before:inset-x-1): the hover reaches
-         the same x edges and the icon keeps the DM rows' inner padding. Height untouched. -->
-    <li data-home-inbox-desk class="-mx-1 max-md:hidden">
-      <InboxRow
-        selected={false}
-        waiting={inboxNeedsYou($personal.me)}
-        {lang}
-        oninbox={controller.callbacks.inbox ?? controller.callbacks.home}
-      />
-    </li>
+    <!-- A computer has no Inbox row here: the sidebar's Threads tab is the Inbox's list (HomeSidebar, Pamela's
+         "uma navegação"). -->
     <!-- Phone: Home, Inbox and You, where a room has its Main thread and Inbox. -->
     <li class="md:hidden">
       <!-- With an Inbox row under it, the count is on the Inbox (like a room's), not on Home. -->

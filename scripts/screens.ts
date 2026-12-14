@@ -2181,6 +2181,8 @@ try {
       hasTouch: true,
     });
     await home.goto(`${base}/`, { waitUntil: "networkidle" });
+    // The phone's + is on the Salas tab of its foot bar.
+    await home.locator('[data-phone-tab="rooms"]').click();
     await home.locator("[data-home-new]").first().click();
     await home.locator(`[data-contact="colega@${domain}"]`).waitFor();
     await home.waitForTimeout(300);
@@ -2297,6 +2299,8 @@ try {
       hasTouch: true,
     });
     await phone.goto(`${base}/`, { waitUntil: "networkidle" });
+    // The phone's + is on the Salas tab of its foot bar.
+    await phone.locator('[data-phone-tab="rooms"]').click();
     await phone.locator("[data-home-new]").first().click();
     await phone.locator("[data-new-message-sheet]").waitFor();
     await pickTwo(phone, "group-pick-390.png");
@@ -3238,7 +3242,9 @@ try {
     await phone.screenshot({ path: join(out, file) });
     shots.push(file);
     if (path === "/") {
-      // The home's + opens a sheet from the bottom, the screen's width (Gimenes #6146, #6161).
+      // The home's + (on the Salas tab of its foot bar) opens a sheet from the bottom, the screen's width (Gimenes
+      // #6146, #6161).
+      await phone.locator('[data-phone-tab="rooms"]').click();
       await phone.locator("[data-home-new]").click();
       await phone.locator("[data-new-message-sheet]").waitFor();
       await phone.waitForTimeout(400);
@@ -3393,9 +3399,10 @@ try {
   }
   if (flag("inbox-room")) {
     // The Inbox opens the room itself beside its list (`?inbox=1`, RoomScene): a room with three open threads of
-    // yours; at 1440 px light and dark the DM list with Pamela's notice (`/`), the Inbox's list in the sidebar
-    // (`/?inbox`), a thread open beside it, a send (dimmed while it goes, as in the
-    // room) and ⌘⇧E (Done: its row goes and the next thread opens); the phone at 390 px opens the room alone.
+    // yours; at 1440 px light and dark the sidebar's three tabs (Pamela's "uma navegação": DMs with Pamela's notice
+    // at `/`, Threads at `/?inbox`, Salas), a thread open beside Threads, a send (dimmed while it goes, as in the
+    // room) and ⌘⇧E (Done: its row goes and the next thread opens); at 390 px light and dark the phone's foot bar
+    // (Inbox, Threads, Salas), and a thread that opens the room alone.
     const seed = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
@@ -3461,25 +3468,37 @@ try {
         locale: "pt-BR",
       });
       const page = await context.newPage();
-      // Inbox v3: `/` is the DM list with Pamela's notice beside it; the Inbox row slides the sidebar to the
-      // Inbox's list (`/?inbox`).
+      // `/` is the DM list (the first pick of the sidebar) with Pamela's notice beside it; the Threads tab is the
+      // Inbox's list (`/?inbox`); Salas lists your rooms and groups.
+      const tab = (name: string) =>
+        page.locator(`[data-home-tab="${name}"]`).click();
+      const sidebarShot = async (name: string) => {
+        await page.mouse.move(900, 860);
+        await page.waitForTimeout(600);
+        await page.screenshot({
+          path: join(out, `home-${name}-1440-${scheme}.png`),
+        });
+        shots.push(`home-${name}-1440-${scheme}.png`);
+      };
       await page.goto(`${base}/`, { waitUntil: "networkidle" });
       await page.locator("[data-home-notice] [data-notice-title]").waitFor();
-      await page.mouse.move(900, 860);
-      await page.waitForTimeout(600);
-      await page.screenshot({
-        path: join(out, `inbox-v3-dms-1440-${scheme}.png`),
-      });
-      shots.push(`inbox-v3-dms-1440-${scheme}.png`);
-      await page.locator("[data-home-inbox-desk] a").click();
+      assert.equal(
+        await page
+          .locator("[data-home-sidebar]")
+          .getAttribute("data-home-sidebar"),
+        "dms",
+        "the home opens on the DMs",
+      );
+      await sidebarShot("dms");
+      await tab("rooms");
+      await page
+        .locator(`[data-home-pane="rooms"] [data-sala="${product}"]`)
+        .waitFor();
+      await sidebarShot("rooms");
+      await tab("threads");
       await page.waitForURL(/\?inbox/);
       await row(page, threads[0]!.id).waitFor();
-      await page.mouse.move(900, 860);
-      await page.waitForTimeout(600);
-      await page.screenshot({
-        path: join(out, `inbox-v3-inbox-1440-${scheme}.png`),
-      });
-      shots.push(`inbox-v3-inbox-1440-${scheme}.png`);
+      await sidebarShot("threads");
       await row(page, threads[scheme === "light" ? 1 : 0]!.id).click();
       await page
         .locator("[data-home-workspace] [data-composer] textarea")
@@ -3509,6 +3528,33 @@ try {
         await page.waitForTimeout(600);
         await page.screenshot({ path: join(out, "inbox-room-done-1440.png") });
         shots.push("inbox-room-done-1440.png");
+      }
+      await context.close();
+    }
+    for (const scheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        colorScheme: scheme,
+        locale: "pt-BR",
+      });
+      const phone = await context.newPage();
+      await phone.goto(`${base}/`, { waitUntil: "networkidle" });
+      for (const name of ["inbox", "threads", "rooms"] as const) {
+        await phone.locator(`[data-phone-tab="${name}"]`).tap();
+        await phone
+          .locator(`[data-home-layout="chats"][data-home-tab="${name}"]`)
+          .waitFor();
+        if (name === "inbox")
+          await phone
+            .locator("[data-home-notice] [data-notice-title]")
+            .waitFor();
+        await phone.waitForTimeout(600);
+        await phone.screenshot({
+          path: join(out, `home-${name}-390-${scheme}.png`),
+        });
+        shots.push(`home-${name}-390-${scheme}.png`);
       }
       await context.close();
     }
