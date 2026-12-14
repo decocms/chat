@@ -686,7 +686,11 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     )
       return;
     if (target.tool !== undefined) {
-      openApp({ connection: target.connection, tool: target.tool });
+      openApp({
+        connection: target.connection,
+        tool: target.tool,
+        ...(target.args ? { args: target.args } : {}),
+      });
       return;
     }
     // A CID-only OAuth continuation returns to the refreshed catalog. It must
@@ -1481,7 +1485,11 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               if (current()) openFile(file);
             },
             onopenpinapp: (app) =>
-              openApp({ connection: app.connectionId, tool: app.tool }),
+              openApp({
+                connection: app.connectionId,
+                tool: app.tool,
+                ...(app.args ? { args: app.args } : {}),
+              }),
             activePinApp,
           },
           header: {
@@ -1759,7 +1767,11 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     else if (event.t === "openApp" && !event.auto) {
       const target = appRouteTarget("#app:" + event.ref);
       if (target?.tool !== undefined) {
-        openAgentApp({ connection: target.connection, tool: target.tool });
+        openAgentApp({
+          connection: target.connection,
+          tool: target.tool,
+          ...(target.args ? { args: target.args } : {}),
+        });
       }
     } else if (event.t === "doc" && event.stale)
       document.invalidate(event.epic);

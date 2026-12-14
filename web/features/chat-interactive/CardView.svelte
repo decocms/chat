@@ -12,6 +12,7 @@
     type CardScope,
   } from "../../../shared/card";
   import type { Room, Message } from "../../../shared/room";
+  import { appRouteTarget } from "../apps/model";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import Button from "../../lib/studio/Button.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
@@ -224,8 +225,13 @@
       const id = Number(m[1]);
       if (Number.isSafeInteger(id)) actions.navigate(id);
     } else if (url.startsWith("#app:")) {
-      const [connection, tool] = url.slice(5).split("/");
-      actions.openApp?.({ connection, tool });
+      const target = appRouteTarget(url);
+      if (target?.tool !== undefined)
+        actions.openApp?.({
+          connection: target.connection,
+          tool: target.tool,
+          ...(target.args ? { args: target.args } : {}),
+        });
     } else if (url.startsWith("#e"))
       actions.navigateRich?.({ kind: "thread", id: url.slice(2) });
     else if (url.startsWith("#doc"))

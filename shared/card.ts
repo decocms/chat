@@ -689,7 +689,7 @@ const CATALOG: Record<
     props: (p) => ({
       label: short(p.label, "LinkButton.label") ?? "Abrir",
       style: p.style === "primary" ? "primary" : undefined,
-      url: /^#(m\d{1,9}|e[a-z0-9]{4,16}|doc(:[a-z0-9]{4,16})?|app:(room|[a-f0-9]{12})\/[\w.-]{1,100})$/.test(
+      url: /^#(m\d{1,9}|e[a-z0-9]{4,16}|doc(:[a-z0-9]{4,16})?|app:(room|[a-f0-9]{12})\/[\w.-]{1,100}(\?[^\s#|\]]{1,1000})?)$/.test(
         String(p.url ?? ""),
       )
         ? String(p.url)
