@@ -1,7 +1,7 @@
 // The write side of mentions as links (mentions-as-links plan, PR 2): what the server stores for a message's text.
 // One pure pass, before the insert and the broadcast, on add and on edit (an agent's edit too: the whole text again).
 import { mentionWho } from "../mention";
-import { agentTagOf, ownerHandle } from "../refs/format";
+import { agentShownTag, agentTagOf, ownerHandle } from "../refs/format";
 import { parseRefs } from "../refs/parse";
 import { link, mentionLinks } from "./mention";
 import type { Names } from "./flatten";
@@ -67,8 +67,9 @@ export function linkText(text: string, ctx: LinkCtx): string {
   };
   const personTag = (email: string) =>
     `@${ownerHandle(email, ctx.handles[email])}`;
+  // The label people read: a channel bot by its own @name (agentShownTag); the lookup above stays by full form.
   const agentTag = (a: { name: string; owner: string }) =>
-    `@${agentTagOf(a.name, a.owner, ctx.handles)}`;
+    `@${agentShownTag(a.name, a.owner, ctx.handles)}`;
   type Edit = { start: number; end: number; with: string };
   const edits: Edit[] = [];
   const links = mentionLinks(text, ctx.origin);
@@ -128,7 +129,7 @@ export function namesOfCtx(ctx: LinkCtx): Names {
   return (kind, id) => {
     if (kind === "agent") {
       const a = agents.get(id);
-      return a ? agentTagOf(a.name, a.owner, ctx.handles) : undefined;
+      return a ? agentShownTag(a.name, a.owner, ctx.handles) : undefined;
     }
     const email = emailOf.get(id);
     return email ? ownerHandle(email, ctx.handles[email]) : undefined;

@@ -1,5 +1,6 @@
 import { mentionHandle, mentionWho } from "../../../shared/mention";
 import {
+  agentShownTag,
   agentTagOf,
   mentionTags,
   openMention,
@@ -760,7 +761,8 @@ export function mentionFieldLinks(
   for (const l of mentionLinks(text, page)) {
     const label =
       l.kind === "agent"
-        ? ((a) => a?.name && `@${agentTagOf(a.name, a.email, handles)}`)(
+        ? // A channel bot by its own @name (@dex), never its internal owner's id.
+          ((a) => a?.name && `@${agentShownTag(a.name, a.email, handles)}`)(
             agents.find((a) => a.agent_id === l.id),
           )
         : ((email) => email && `@${ownerHandle(email, handles[email])}`)(
