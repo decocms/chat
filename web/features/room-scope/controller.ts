@@ -1308,8 +1308,16 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 message.id === source && visibleMessage(value, message),
             )
           : null;
-        const selectedMessages = viewport.selection(),
-          visible = visibleChatMessages(value, thread);
+        const selectedMessages = viewport.selection();
+        let replyCount = 0;
+        if (origin) {
+          const visible = visibleChatMessages(value, thread);
+          replyCount = value.counts
+            ? (value.counts[thread] ?? 0) +
+              visible.filter((message) => message.id > (value.countsAt ?? 0))
+                .length
+            : visible.length;
+        }
         const metadata = agent ? get(agent.state) : null;
         const queue = agentQueue(value, Date.now()),
           data = metadata?.data;
@@ -1482,12 +1490,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 thread,
                 ...selectedMessages,
                 origin: origin ?? null,
-                replyCount: value.counts
-                  ? (value.counts[thread] ?? 0) +
-                    visible.filter(
-                      (message) => message.id > (value.countsAt ?? 0),
-                    ).length
-                  : visible.length,
+                replyCount,
                 vb: {
                   ...bridge,
                   // Once per roster, never per message (refs plan, item 10): by id, and by full form.
