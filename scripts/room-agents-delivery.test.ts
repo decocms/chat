@@ -750,10 +750,12 @@ test("wakePlan: router on holds with the mentions in now; router off: @name, rep
   expect(
     (await plan(f.post("main", OTHER, "valeu", { reply: said }))).get(ME),
   ).toEqual({ to: ["a_idclaude"] });
-  // A room with roles: wake all.
+  // A person who wrote a role here: wake all.
   f.book.set(
     "roles",
-    JSON.stringify([{ name: "planner", file: "agents/planner.md" }]),
+    JSON.stringify([
+      { name: "planner", file: "agents/planner.md", author: ME },
+    ]),
   );
   expect((await plan(f.post("main", ME, "@me-claude-2 outra"))).size).toBe(0);
 });
