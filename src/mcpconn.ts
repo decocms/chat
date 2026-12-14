@@ -208,9 +208,12 @@ export async function deleteConn(env: Env, book: string, cid: string, email: str
 // ---- The app's HTML with its CSP. ----
 const DOMAIN = /^(https?|wss?):\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/i;
 const domains = (v: unknown) => (Array.isArray(v) ? v.filter((d): d is string => typeof d === "string" && DOMAIN.test(d)).slice(0, 20) : []);
+// frame-src alone also takes `https:` (any https page): an app such as the deco site editor frames a site preview whose
+// host no fixed list can know. The other directives keep exact hosts only.
+const frameSources = (v: unknown) => [...(Array.isArray(v) && v.includes("https:") ? ["https:"] : []), ...domains(v)].slice(0, 20);
 export function cspFor(meta: unknown) {
   const csp = record(meta) && record(meta.ui) && record(meta.ui.csp) ? meta.ui.csp : {};
-  const res = domains(csp.resourceDomains).join(" "), conn = domains(csp.connectDomains), frames = domains(csp.frameDomains).join(" "), base = domains(csp.baseUriDomains).join(" ");
+  const res = domains(csp.resourceDomains).join(" "), conn = domains(csp.connectDomains), frames = frameSources(csp.frameDomains).join(" "), base = domains(csp.baseUriDomains).join(" ");
   const ws = conn.filter((d) => d.startsWith("https://")).map((d) => d.replace(/^https/, "wss"));
   return [
     "default-src 'none'",

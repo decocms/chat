@@ -77,6 +77,26 @@ test("CSP keeps valid provider resource/connection/frame/base domains and ignore
   expect(policy).not.toContain("bad.example.com");
 });
 
+test("cspFor accepts https: only as a frame source", () => {
+  const policy = cspFor({
+    ui: {
+      csp: {
+        frameDomains: ["https:", "https://*.decocms.com"],
+        connectDomains: ["https:"],
+        resourceDomains: ["https:"],
+        baseUriDomains: ["https:"],
+      },
+    },
+  });
+  expect(policy).toContain("frame-src https: https://*.decocms.com");
+  expect(policy).toContain("connect-src 'none'");
+  expect(policy).toContain("base-uri 'none'");
+  expect(policy).toContain("script-src 'unsafe-inline' 'unsafe-eval';");
+  expect(
+    cspFor({ ui: { csp: { frameDomains: ["http:", "*", "https:*"] } } }),
+  ).toContain("frame-src 'none'");
+});
+
 const shell = await Bun.file("web/index.html").text();
 const connection: Conn = {
   id: "abc123",
