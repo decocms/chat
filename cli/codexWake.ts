@@ -138,6 +138,23 @@ export function codexRootOf(
 /** True when a `codex queue` error is permanent (the thread is gone for good), not transient: the real error for an
  *  unloaded fork is `thread/queue/add failed: ... unloaded spawned sub-agents (code -32600)`. The generic
  *  `thread/queue/add failed` prefix is NOT matched: a daemon restart or lock contention produces it transiently. */
+/** The line the detached Codex wake-listener logs (stderr, ~/.deco-chat/codex-wake.log) when the server rejects its
+ * session (removed, evicted or unlinked) and it exits. It printed nothing, so the runner restarted it 166 times in a
+ * row (14/12/2026) with no hint why. Undefined when the answer is not a rejection. */
+export function codexWakeRejection(
+  out: { removed?: boolean; evicted?: boolean; unlinked?: boolean; error?: string; name?: string },
+  now: Date = new Date(),
+): string | undefined {
+  const reason = out.removed ? "removed" : out.evicted ? "evicted" : out.unlinked ? "unlinked" : undefined;
+  if (!reason) return undefined;
+  const clean = (s: string, n: number) => s.replace(/[\p{Cc}`]/gu, " ").slice(0, n);
+  const detail = [
+    out.name ? `name=${clean(out.name, 80)}` : "",
+    out.error ? `error=${clean(out.error, 400)}` : "",
+  ].filter(Boolean).join(" ");
+  return `${now.toISOString()} server rejected this wake-listener: ${reason}${detail ? ` (${detail})` : ""}; exiting\n`;
+}
+
 export const codexWakePermanent = (s: string) =>
   /-32600|unloaded spawned sub-agent|no such thread/i.test(s);
 
