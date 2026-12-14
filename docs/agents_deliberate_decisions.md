@@ -6543,3 +6543,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A doc of 12,000 nodes opened in the local test. Its longest frame at the start was 1 second with a CPU 4 times slower. Above the limit, the doc still shows as plain text with the notice.
 - Undo: Revert the PR.
 - Status: open
+
+### 2026-12-13 · perf/chat-scroll-observer · Keep chat resize targets across renders
+
+- Agent: GPT-6.2-sol
+- Context: A change inside the chat restarts resize observation of the scroller and every direct child, even when those elements stay in place.
+- Decision: Observe the scroller once and update only the changed direct child targets. Keep the post-mutation scroll check and restart observation of the older-message line.
+- Other options: Restart both observers on each change. This queues fresh resize observations for targets that already have an observation.
+- Risk: low. Each mutation still checks scroll position. A size change and a new child still have a resize observation.
+- Undo: Revert the commit.
+- Status: open
