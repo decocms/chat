@@ -8,6 +8,7 @@
 // twice: its sha256 (the lookup, compared in constant time) and sealed with the vault key (seal, src/sandbox.ts) so a
 // member can see the URL again. Rotate = a new token. Revoke = the bot leaves the room (removed_at) and the hook is marked.
 // The bot's picture is in R2 (FILES hook-avatars/<room>/<agent_id>), served by GET /api/books/:id/hook-avatar/:agent.
+import { isSmartInboxId } from "../shared/dm";
 import { THREAD_KILLED } from "../shared/threadKill";
 import * as z from "zod/mini";
 import type { Context } from "hono";
@@ -236,6 +237,8 @@ export function hookOps(env: Env, email: string, origin: string) {
       const checked = checkName(rawName);
       if ("status" in checked) return checked;
       const { name } = checked;
+      if (isSmartInboxId(room))
+        return { error: "a smart Inbox cannot have a webhook", status: 400 };
       const id = randomHex(8);
       if (!(await bookStub(env, room).threadExists(room, thread)))
         return { error: "thread not found", status: 404 };

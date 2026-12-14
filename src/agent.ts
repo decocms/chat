@@ -19,7 +19,7 @@ import { isUnreadWait } from "../shared/threadForYou";
 import { gate, routerOn, routerStats } from "./router";
 import { FEEDBACK_ACTIONS, FEEDBACK_READINGS } from "./routerActions";
 import { ownSession } from "./ownSession";
-import { isDmId } from "./dm";
+import { closedRoom } from "../shared/dm";
 import { ROLE_NAME } from "../shared/roles";
 import { agentSentVia } from "../shared/sentVia";
 import {
@@ -2406,10 +2406,8 @@ async function call(
       // Same rules as POST /api/books/:id/members (the People tab): a member invites, never in a DM, valid emails only;
       // the invite is an email with the link, and they join when they accept (Gui #3655).
       const id = await room();
-      if (isDmId(id))
-        throw new Error(
-          "a DM is only for its two people: start a room to bring others",
-        );
+      const closed = closedRoom(id);
+      if (closed) throw new Error(`${closed}: start a room to bring others`);
       if (!(await env.AGENT_LIMIT.limit({ key: me.email })).success)
         throw new Error("rate limited. Wait a bit.");
       const wanted = [
@@ -2461,7 +2459,8 @@ async function call(
     }
     case "remove_member": {
       const id = await room();
-      if (isDmId(id)) throw new Error("a DM is only for its two people");
+      const closed = closedRoom(id);
+      if (closed) throw new Error(closed);
       const who = str(a.email).toLowerCase();
       const no = await removeMember(env, id, who);
       if (no) throw new Error(no.error);

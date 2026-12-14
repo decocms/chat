@@ -46,6 +46,8 @@
   import CallSidebarRow from "../call/CallSidebarRow.svelte";
   import CallPanel from "../call/CallPanel.svelte";
   import { callHub } from "../call/hub";
+  import { isSmartInboxId } from "../../../shared/dm";
+  import WaitsForYou from "../smart-inbox/WaitsForYou.svelte";
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
@@ -760,6 +762,7 @@
             owner.actions.setPane(pane, { open: true, toggle: true });
         }}
         oninvite={!conversation &&
+        !isSmartInboxId(captured.roomId) &&
         $view.sidebar.room.members.includes($view.sidebar.room.me)
           ? (trigger) => {
               inviteTrigger = trigger;
@@ -829,6 +832,15 @@
           : "hidden"}
         hidden={$geometry.pane !== "doc"}
       >
+        {#if isSmartInboxId(captured.roomId) && $view.header.thread === "main"}<WaitsForYou
+            personal={services.personal}
+            rooms={services.rooms}
+            lang={services.language}
+            ago={$view.sidebar.vb.ago}
+            onnavigate={(target) => {
+              if (current()) services.actions.navigate(target);
+            }}
+          />{/if}
         <DocumentPanel {...$view.document} decisions={decisionLog} />
       </div>
       <div

@@ -3,7 +3,7 @@
 // lets them in at once, as their own click on "Entrar" would, so the mention reaches them like any member's. A room
 // that is not open invites them (the People tab's invite: it waits for their yes). Only D1 here, so the rules run
 // in bun tests; the Book gives the ports.
-import { isDmId } from "../shared/dm";
+import { closedRoom } from "../shared/dm";
 import { orgDomain } from "./orgDomains";
 import { DECLINE_HOLD_MS } from "./inviteHold";
 import { mentioned } from "./mentionmail";
@@ -39,7 +39,7 @@ export async function mentionInvites(
 ): Promise<{ joined: string[]; invited: string[] }> {
   const out = { joined: [] as string[], invited: [] as string[] };
   const domain = await orgDomain(p.db, o.author);
-  if (!o.asked?.length || !domain || isDmId(o.roomId)) return out;
+  if (!o.asked?.length || !domain || closedRoom(o.roomId)) return out;
   if (!o.members.includes(o.author)) return out;
   const named = [
     ...new Set(o.asked.map((email) => email.trim().toLowerCase())),

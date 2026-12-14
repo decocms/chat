@@ -189,6 +189,7 @@ import {
   type Retry,
 } from "./channelOut";
 import { dmTitle, isDmId, unarchiveDm } from "./dm";
+import { isSmartInboxId } from "../shared/dm";
 import type { LinkPeek } from "./linkTarget";
 import { dropBlock, parseBlock, reconcile, renderBlock } from "./taskblock";
 import { asLang, type Lang } from "./lang";
@@ -3272,6 +3273,10 @@ export class Book extends DurableObject<Env> {
   /** A direct-message room (src/dm.ts): its id says so, no D1 read. */
   get isDm() {
     return isDmId(this.get("book_id") ?? "");
+  }
+  /** A person's smart Inbox (src/smartInbox.ts): its id says so too. */
+  get isSmartInbox() {
+    return isSmartInboxId(this.get("book_id") ?? "");
   }
   online() {
     // The call's recorder has the room open, and is not a person.
@@ -8527,6 +8532,8 @@ export class Book extends DurableObject<Env> {
       // Rides on every read (Gui #2617: a Claude on an older skill answered a question in the chat): the rule reaches
       // every listener the moment the server changes, whatever plugin version it started with.
       how_to_answer: AGENT_RULES["answer-in-doc"],
+      // Only in a person's smart Inbox: what the agent does there. An instruction, not a lock.
+      room_rules: this.isSmartInbox ? AGENT_RULES["smart-inbox"] : undefined,
       // You are this role here (deco-chat listen --role): act only on messages with for_your_role; the rest is for others.
       role: myRole
         ? {
@@ -10961,6 +10968,11 @@ export class Book extends DurableObject<Env> {
     if (out.ok) bump();
     return out;
   }
+  /** A new smart Inbox's doc: its title, for the agent to fill. Only while the doc was never written. */
+  seedDoc(bookId: string, text: string) {
+    this.bind(bookId);
+    if (this.get("doc") === null) this.setDoc(text, "guide");
+  }
   /** Rename the room (a person in the app, or an agent's rename_room). Locks the title against classify. */
   /** The guide room (src/guide.ts): the room's doc is the guide's home, each chapter an epic with its text as the doc,
    *  in the guide's order; a chapter gone from the guide is closed. Only when this deploy's guide differs. */
@@ -12310,8 +12322,8 @@ export class Book extends DurableObject<Env> {
     // The room's doc is the scope everyone (and every Claude) works from: is it sharp? One call per change.
     const room = (this.get("doc") ?? "").trim();
     const docSig = hash(room.slice(0, 4000));
-    // A DM's doc is notes between two people, not a project's scope: no grade.
-    if (!this.isDm && seen.get(DOC_GRADE) !== docSig) {
+    // A DM's doc is notes between two people, and a smart Inbox's is a day's list, not a project's scope: no grade.
+    if (!this.isDm && !this.isSmartInbox && seen.get(DOC_GRADE) !== docSig) {
       let notes: string[] | null = null;
       if (room.length < 120)
         notes = [
@@ -12640,9 +12652,11 @@ export class Book extends DurableObject<Env> {
         since,
       )
       .one().n as number;
-    // A DM has no title, folder or epic ideas to guess: it's named after the people in it.
+    // A DM has no title, folder or epic ideas to guess: it's named after the people in it. Nor does a
+    // smart Inbox: its name is its purpose.
     if (
       this.isDm ||
+      this.isSmartInbox ||
       fresh < (since ? CLASSIFY_MIN_NEW_MSGS : CLASSIFY_FIRST_MSGS)
     )
       return;

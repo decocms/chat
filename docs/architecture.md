@@ -52,6 +52,13 @@ Rules:
   - A thread that waits on you (`u`, `t`, `a`, `b`, `e`) with no row is in that read too (`FOR_YOU_GAPS_SQL`, from the wait's data), and its room writes the row then (`Book.forYouNeed`, `need`). So every room where you have a wait is repaired on your next read, and every thread in the Inbox number has a row.
   - TEMPORARY: the first read of a person fills the rows from their 30 newest-opened rooms (`fillForYou`, `users.for_you_v`). A follow-up pull request removes it.
 - A group conversation ("Nova mensagem", `src/rooms.ts openGroup`) is an ordinary room with `books.grp = 1` in D1, because `/api/me` reads it for all your rooms. `/api/me` sends `group: 1` on its row (`MeBook.group`), and the app lists it in "Conversas" with the DMs, not with the rooms. The app also opens it with a DM's layout: the room's socket does not say that it is a group, so the browser sets `book.group` on the open room from `/api/me` (`markGroup`, `isConversationRoom` in `web/features/home/model.ts`). It is not a DM: it has no `books.dm`, no DM presence, no call ring and no recording consent of a DM.
+- A smart Inbox (`src/smartInbox.ts`) is one private room for each person, made on the first open (`POST /api/smart-inbox`). It is an ordinary `Book` with chat, threads and a doc.
+  - It is behind the flag `smart_inbox` (`/api/me` `flags`). `src/flags.ts` has the SHA-256 of the email of each person who has it. The route checks the flag. On local development, `DEV_EMAIL` has it.
+  - The ID is `si` and 20 hex, from the email and `SESSION_SECRET`, as the ID of a DM. Thus two opens at the same time make one room.
+  - Only the owner is in it. `closedRoom` (`shared/dm.ts`) refuses each way into the room: invite, join, access request, company link, @mention, bot and webhook. `isMember` (`src/rooms.ts`) also asks for `books.owner`. If you add a way into a room, use `closedRoom` there.
+  - It is not in the `books` of `/api/me`. The button of the app is the only way to it.
+  - The list at the top of its doc is a view of the `waits` of `/api/me` (`web/features/smart-inbox/`). It makes no request. `/api/me` has a maximum of 60 waits, and the list too.
+  - `read_room` gives its rules to an agent in `room_rules` (`shared/agentRules.ts`, `smart-inbox`). These rules are an instruction, not a technical lock.
 
 ## Real-time messages
 

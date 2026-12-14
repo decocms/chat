@@ -48,6 +48,7 @@ export function homeApi(overrides: Partial<HomeApi> = {}): HomeApi {
     archived: async () => ({ books: [] }),
     search: async () => ({ rooms: 1, epics: [], messages: [] }),
     roomSearch: async () => ({ messages: [], more: false }),
+    smartInbox: async () => ({ id: "si" + "0".repeat(20) }),
     startRoom: async () => ({
       id: "bbbbbb",
       unknown: [],

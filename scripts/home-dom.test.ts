@@ -12,6 +12,7 @@ import { createAccountSession } from "../web/features/account/session";
 import { createApplicationInbox } from "../web/features/application/inbox";
 import { createComposerDrafts } from "../web/features/composer/drafts";
 import type { HomeApi } from "../web/features/home/api";
+import type { MeResult } from "../shared/schemas";
 import type { AccountApi } from "../web/features/account/api";
 import type { RoomTarget } from "../web/features/home/model";
 import type { OnboardingApi } from "../web/features/onboarding/api";
@@ -108,6 +109,8 @@ const { default: Onboarding } =
 const { default: NoticeHarness } = await import("./notice-harness.svelte");
 const { default: WaitList } =
   await import("../web/features/home/WaitList.svelte");
+const { default: WaitsForYou } =
+  await import("../web/features/smart-inbox/WaitsForYou.svelte");
 const { default: AppNavigation } =
   await import("../web/features/app-navigation/AppNavigation.svelte");
 const { default: NavigationDialogs } =
@@ -604,6 +607,120 @@ test("Home waits use one avatar language: people circles, agents and @vibe squar
   );
   await flush();
   expect(shapes(home)).toEqual(expected);
+});
+test("the smart Inbox's button shows only with the flag, goes to its room, and says when it did not open", async () => {
+  let fails = true;
+  const id = "si" + "0".repeat(20);
+  const h = shellFixture({
+    smartInbox: async () => {
+      if (fails) throw new Error("down");
+      return { id };
+    },
+  });
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() =>
+    mount(ApplicationShellHarness, {
+      target,
+      props: { services: h.services, effects: h.effects },
+    }),
+  );
+  cleanups.push(() =>
+    flushSync(() => {
+      void unmount(component);
+    }),
+  );
+  await flush();
+  h.services.actions.navigate({ roomId: "dm000000000000000000aa" });
+  await waitForView(target, "[data-dm-nav]");
+  expect(target.querySelector("[data-smart-inbox]")).toBeNull();
+  h.canonical(me({ flags: { smart_inbox: true } }));
+  await h.services.personal.refresh();
+  await waitForView(target, "[data-smart-inbox]");
+  const button = () =>
+    target.querySelector<HTMLButtonElement>("[data-smart-inbox]")!;
+  button().click();
+  await flush();
+  expect(
+    target.querySelector("[data-home-smart-inbox] [role=alert]"),
+  ).not.toBeNull();
+  expect(new URL(h.href()).pathname).toBe("/b/dm000000000000000000aa");
+  fails = false;
+  button().click();
+  await flush();
+  expect(new URL(h.href()).pathname).toBe(`/b/${id}`);
+});
+test("what waits for you: not read yet, empty, failed and listed are four different things", async () => {
+  let answer: () => Promise<MeResult> = () => new Promise(() => {});
+  const draw = async () => {
+    const personal = createPersonalSession(homeApi({ me: () => answer() }), {
+      clock: manualClock().clock,
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    const view = flushSync(() =>
+      mount(WaitsForYou, {
+        target,
+        props: {
+          personal,
+          rooms: createRoomsSession(personal, manualClock().clock),
+          lang: "en",
+          ago: () => "now",
+          onnavigate: () => {},
+        },
+      }),
+    );
+    cleanups.push(() =>
+      flushSync(() => {
+        void unmount(view);
+        personal.dispose();
+        target.remove();
+      }),
+    );
+    void personal.refresh();
+    await flush();
+    const has = (what: string) => target.querySelector(what) !== null;
+    return {
+      target,
+      seen: {
+        busy: has("[aria-busy=true]"),
+        empty: has("[data-waits-empty]"),
+        failed: has("[role=alert]"),
+        rows: target.querySelectorAll("[data-wait]").length,
+      },
+      personal,
+    };
+  };
+  const none = { busy: false, empty: false, failed: false, rows: 0 };
+  expect((await draw()).seen).toEqual({ ...none, busy: true });
+  answer = async () => me();
+  expect((await draw()).seen).toEqual({ ...none, empty: true });
+  answer = async () => {
+    throw new Error("down");
+  };
+  expect((await draw()).seen).toEqual({ ...none, failed: true });
+  answer = async () =>
+    me({
+      waits: [
+        {
+          book_id: "aaaaaa",
+          room: "Produto",
+          ref: "m1",
+          thread: "e1",
+          topic: "Preço",
+          author: "bia@test.com",
+          author_name: "Bia Souza",
+          text: "confirma o preço?",
+          ts: 1,
+        },
+      ],
+    });
+  const listed = await draw();
+  expect(listed.seen).toEqual({ ...none, rows: 1 });
+  const row = listed.target.querySelector("[data-wait]")!;
+  for (const part of ["Bia", "now", "confirma o preço?", "Produto", "Preço"])
+    expect(row.textContent).toContain(part);
+  expect(row.querySelector("a")!.getAttribute("href")).toContain("/b/aaaaaa");
 });
 test("global Inbox (/?inbox) rejects old connected account controls and closes on identity replacement", async () => {
   const h = shellFixture({
