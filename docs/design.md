@@ -69,7 +69,7 @@ The desktop home has one top bar, as a room (Gimenes, mock topbar-ux "C", 2026-1
    - Salas is all your rooms and groups, no DM, the latest activity first, each with its red number and its last message (`ChatList rooms sidebar`, Gui: no screen showed all my rooms together). A click opens the room.
    - DMs is the DM list (`DmNav`): "Você", then "Conversas". It has no "Inbox" row: the Threads tab took its place.
    - The rail's cube and `/` show the last of Salas and DMs that you picked (DMs at first), kept in this browser (`vb:home-sidebar`). Esc on Threads goes back to it.
-   - Each list has one scroll; the user center stays at the foot. The lists out of view are hidden and inert.
+   - Each list has one scroll; the user center stays at the foot. The lists out of view are not drawn.
 3. The DM rows, the Salas rows and the Inbox's rows are the same component (`InboxRow`).
 4. The open thread's header (the room's `RoomHeader` beside the list) has the room, the thread, the status, ⋮ and ×. The room's name is a link to the room. The thread's title is a link to the thread in the room, without the list (Gimenes #12194). There is no ↗ button. Links show only the pointer cursor: no underline and no hover background. × and Esc close it and keep the Inbox's list.
 5. With nothing open, the right side has Pamela's notice (`HomeNotice`, `notice.ts`): the cube, the date line, a short title ("Sábado com 3 novidades"), one sentence that names the threads unread for you (at most three, each one opens its thread), a quiet line and the list's keys.
