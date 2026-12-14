@@ -417,19 +417,28 @@ const workerOf = (ack: NonNullable<Room["acks"]>[number]): Worker => ({
 });
 /** Each message's latest ack per agent (dismissed ones left out), with what it means now: blocked, doing (under 20
  *  minutes), done, waiting (on the open tasks of a thread it started) or idle. */
-export function ackStatuses(room: Room, now: number) {
+export function ackStatuses(room: Pick<Room, "acks" | "epics">, now: number) {
   const out = new Map<number, MessageStatus[]>(),
+    acks = room.acks ?? [],
+    epics = new Map<number, Room["epics"]>(),
     latest = new Set<string>();
-  for (const ack of [...(room.acks || [])].sort((a, b) => b.ts - a.ts)) {
+  if (!acks.length) return out;
+  for (const epic of room.epics) {
+    if (epic.from_msg == null || epic.done || !epic.tasks.length) continue;
+    const list = epics.get(epic.from_msg);
+    if (list) list.push(epic);
+    else epics.set(epic.from_msg, [epic]);
+  }
+  for (const ack of [...acks].sort((a, b) => b.ts - a.ts)) {
     const key = `${ack.msg_id}|${agentOf(ack)}|${ack.email}`;
     if (latest.has(key)) continue;
     latest.add(key);
     if (ack.status === "dismissed") continue;
     const owners = [
       ...new Set(
-        room.epics
-          .filter((e) => e.from_msg === ack.msg_id && !e.done)
-          .flatMap((e) =>
+        epics
+          .get(ack.msg_id)
+          ?.flatMap((e) =>
             e.tasks
               .filter((t) => t.status !== "done" && t.owner)
               .map((t) => t.owner!),
@@ -456,6 +465,10 @@ export function messageFooters(
   room: Room,
   thread: string,
   now: number,
+  statusesByMessage: ReadonlyMap<
+    number,
+    readonly MessageStatus[]
+  > = ackStatuses(room, now),
 ): Map<number, MessageFooter> {
   const footers = new Map<number, MessageFooter>(),
     seen = new Set<string>();
@@ -467,7 +480,7 @@ export function messageFooters(
     }
     return value;
   };
-  for (const [id, statuses] of ackStatuses(room, now))
+  for (const [id, statuses] of statusesByMessage)
     for (const status of statuses) {
       seen.add(`${id}|${agentOf(status.ack)}|${status.ack.email}`);
       // An agent that looked and did nothing (a router passing, or work that went quiet), or that finished (its reply
