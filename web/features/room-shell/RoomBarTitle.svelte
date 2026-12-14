@@ -27,12 +27,12 @@
    * (a DM: the other person), the open epic or suggestion, or a full view
    * (the board). An epic's status follows its title (EpicActions;
    * Gimenes #3975), and its menu pins the epic (the epic list has no menu).
-   * A click on the title does not rename it: beside the Home's list it opens
-   * the thread in its room, in the room it does nothing. A member renames the
-   * epic with the pencil right after the title (on hover or keyboard focus;
-   * its space is always kept, so nothing moves): Enter or a click away saves,
-   * Esc puts the old title back. A device with no hover has no pencil; it
-   * renames from ⋮ (RoomHeader).
+   * Beside the Home's list a click on the title opens the thread in its room,
+   * and only the pencil right after it renames. In the room a click on the
+   * title renames it, as the pencil does (Gimenes #12231). The pencil shows on
+   * hover or keyboard focus, and its space is always kept, so nothing moves.
+   * Enter or a click away saves, Esc puts the old title back. A device with no
+   * hover has no pencil; it renames from ⋮ (RoomHeader).
    */
   let {
     room,
@@ -210,6 +210,12 @@
               }}
               class="min-w-0 cursor-pointer truncate rounded-sm text-inherit no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >{title}</a
+            >{:else if renamable}<!-- In the room a click on the title renames it (Gimenes #12231); Tab reaches the pencil, so the title is not a second stop. --><button
+              type="button"
+              tabindex="-1"
+              data-thread-title-text
+              class="min-w-0 cursor-text truncate border-0 bg-transparent p-0 text-left font-sans text-sm font-medium text-inherit outline-none"
+              onclick={() => void startEdit()}>{title}</button
             >{:else}<span class="min-w-0 truncate">{title}</span
             >{/if}{#if renamable}<!-- Opacity, not display: its space is kept and Tab still reaches it. No pencil without hover (phone, tablet): ⋮ renames. --><button
               bind:this={trigger}

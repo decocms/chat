@@ -942,7 +942,7 @@ test("the room's star, link and webhooks are always in the sidebar's top row aft
   );
   await flush();
 });
-test("the pencil after a thread's title in the desktop top bar renames it in place: Enter or blur saves, Esc cancels, a refused rename rolls back; a click on the title does not rename", async () => {
+test("the pencil after a thread's title in the desktop top bar renames it in place: Enter or blur saves, Esc cancels, a refused rename rolls back; in the room a click on the title renames too", async () => {
   const h = await actualRoomShell();
   h.publish(h.canonical);
   await flush();
@@ -956,22 +956,45 @@ test("the pencil after a thread's title in the desktop top bar renames it in pla
   await waitForView(h.target, "[data-room-bar] [data-thread-title-edit]");
   const shown = () =>
     bar().querySelector("[data-thread-title]")!.textContent!.trim();
-  // In the room the title is plain text, not a link: a click on it does nothing (Gimenes #12194).
-  const text = bar().querySelector<HTMLElement>(
-    "[data-thread-title-group] > span",
+  // In the room the title is not a link: a click on it renames, as the pencil does (Gimenes #12231). It reads as
+  // text (the text cursor) and is not a second Tab stop: Tab reaches the pencil.
+  const text = bar().querySelector<HTMLButtonElement>(
+    "[data-thread-title-text]",
   )!;
+  expect(text.tagName).toBe("BUTTON");
   expect(text.textContent).toBe("Canonical epic");
+  expect(text.getAttribute("tabindex")).toBe("-1");
+  expect(text.classList.contains("cursor-text")).toBe(true);
   expect(bar().querySelector("[data-thread-title-link]")).toBe(null);
   text.click();
   await flush();
+  const fromTitle = bar().querySelector<HTMLInputElement>(
+    "[data-thread-title-input]",
+  )!;
+  expect(fromTitle !== null).toBe(true);
+  expect(fromTitle.value).toBe("Canonical epic");
+  expect(document.activeElement).toBe(fromTitle);
+  fromTitle.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await flush();
   expect(bar().querySelector("[data-thread-title-input]")).toBe(null);
+  expect(
+    h.roomCommands.filter((command) => command.t === "epic.rename"),
+  ).toEqual([]);
   // The pencil right after the title: a button with its label, hidden with opacity (its space is kept) until
   // hover or keyboard focus, and not drawn at all on a device with no hover.
   const pencil = bar().querySelector<HTMLButtonElement>(
     "[data-thread-title-edit]",
   )!;
   expect(pencil.tagName).toBe("BUTTON");
-  expect(pencil.previousElementSibling).toBe(text);
+  expect(pencil.previousElementSibling).toBe(
+    bar().querySelector("[data-thread-title-text]"),
+  );
   expect(pencil.getAttribute("aria-label")).toBe(
     h.services.t("Renomear thread"),
   );
@@ -2423,7 +2446,8 @@ test("home Inbox: a row opens the room itself beside the list, as a look that re
   expect(titleLink.textContent).toBe("Pagamentos");
   expect(titleLink.getAttribute("href")).toBe("/b/aaaaaa?t=e1");
   expect(titleLink.hasAttribute("data-nav")).toBe(true);
-  // A click on the title opens the thread, it does not rename: the pencil after it does.
+  // A click on the title opens the thread, it does not rename: only the pencil after it does (Gimenes #12231).
+  expect(bar.querySelector("[data-thread-title-text]")).toBe(null);
   expect(
     titleLink.nextElementSibling?.hasAttribute("data-thread-title-edit"),
   ).toBe(true);
