@@ -1303,7 +1303,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         };
         const source = value.epics.find((epic) => epic.id === thread)?.from_msg;
         const origin = source
-          ? roomMessages(value).find(
+          ? appProps.room.messages.find(
               (message) =>
                 message.id === source && visibleMessage(value, message),
             )
