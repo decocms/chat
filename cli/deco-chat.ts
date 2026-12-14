@@ -61,6 +61,7 @@ import {
   codexSessionMeta,
   codexRootOf,
   codexWakePermanent,
+  codexWakeRejection,
   listenerPresencePid,
 } from "./codexWake";
 import { claudeHasPluginCache, decoChatBin, ensureStatusLine } from "./statusline";
@@ -132,8 +133,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.136" */
-const VERSION = "1.10.136";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.137" */
+const VERSION = "1.10.137";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -4808,6 +4809,11 @@ async function main() {
           unlinked?: boolean;
           name?: string;
         };
+        // The Codex wake-listener prints nothing below: log which rejection it got, or a restart loop is blind.
+        if (wake) {
+          const rejected = codexWakeRejection(out);
+          if (rejected) process.stderr.write(rejected);
+        }
         // This agent was removed from the room (or its launch token is of an older launch): say why, and do not listen again.
         if (out.removed) {
           if (!wake)
