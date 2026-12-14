@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { get } from "svelte/store";
 import { roomScopeFixture } from "./room-scope-fixtures";
 import { settle } from "./home-fixtures";
+import { docDecisionsOpen } from "../web/features/documents/decisionsInDoc";
 
 test("reply waits for pending sheet navigation and then uses the intended thread draft", async () => {
   const h = await roomScopeFixture(),
@@ -510,6 +511,29 @@ test("a canonical send echo settles its outbox after switching threads", async (
     expect(
       h.app.roomCommands.filter((command) => command.t === "msg"),
     ).toHaveLength(1);
+  } finally {
+    h.dispose();
+  }
+});
+
+test("a #doc link shows the thread's own doc, even over Decisões or the room's doc", async () => {
+  const h = await roomScopeFixture();
+  try {
+    h.owner.actions.setThread("other");
+    const view = get(h.owner.state)!,
+      doc = view.document.owner;
+    for (const leftOn of ["decisions", "room doc"]) {
+      if (leftOn === "decisions") docDecisionsOpen.set(true);
+      else doc.chooseRoom(true);
+      // a message's or a card's `[doc do épico](#doc:other)`
+      view.document.props.actions.navigateRich!({
+        kind: "document",
+        id: "other",
+      });
+      expect(get(docDecisionsOpen)).toBe(false);
+      expect(get(doc.state).roomDocument).toBe(false);
+      expect(get(h.app.services.state).pane).toBe("doc");
+    }
   } finally {
     h.dispose();
   }

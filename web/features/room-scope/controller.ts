@@ -64,6 +64,7 @@ import { suggestionIdentity, suggestionAt } from "../room-sidebar/model";
 import { createDocumentSession } from "../documents/session";
 import { docVersionEvent } from "../documents/versions";
 import { appendDocumentApp, documentEmbedsApp } from "../documents/appMarkers";
+import { docDecisionsOpen } from "../documents/decisionsInDoc";
 import { createAppsSession } from "../apps/session";
 import {
   createAppsApi,
@@ -603,7 +604,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       return;
     }
     if (thread !== selected()) pickThread(thread);
-    if (target.kind === "document" && current()) setPane("doc", { open: true });
+    if (target.kind === "document" && current()) openLinkedDoc();
+  }
+  /** A `#doc[:<thread>]` link opens that thread's own doc, whatever the Doc pane showed: not the room's (⋯ → Doc da
+   *  sala) nor Decisões left on from before. Only `setPane("doc")` left either one up, so the click did nothing. */
+  function openLinkedDoc() {
+    document.chooseRoom(false);
+    docDecisionsOpen.set(false);
+    setPane("doc", { open: true });
   }
   /** A link to this app in a message (rich-text/AppLinkChip): this room's own places open like its links do; another
    *  room is a navigation in this tab. */
@@ -1734,7 +1742,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         navigation: intent.scope.navigationGeneration,
       };
     else if (intent.target.fileId) openFile(intent.target.fileId);
-    else if (intent.target.document) setPane("doc", { open: true });
+    else if (intent.target.document) openLinkedDoc();
     else if (intent.target.app) openAppRoute(intent.target.app);
     project("stay");
   }
