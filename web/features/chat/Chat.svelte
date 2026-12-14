@@ -193,8 +193,10 @@
     event.preventDefault();
     stopForward();
   }
-  const footers = $derived(messageFooters(room, thread, now));
-  const statuses = $derived(ackStatuses(room, now));
+  const acks = $derived(room.acks),
+    epics = $derived(room.epics);
+  const statuses = $derived(ackStatuses({ acks, epics }, now));
+  const footers = $derived(messageFooters(room, thread, now, statuses));
   const workers = $derived(threadWorkers(room, thread, now));
   const epic = $derived(room.epics.find((e) => e.id === thread));
   /** A sub-thread's origin is a message in its parent thread (Gui #6781): the link names that thread. */

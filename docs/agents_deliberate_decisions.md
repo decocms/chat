@@ -6563,3 +6563,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Both queries returned the same selected messages and ask flags in the local SQLite comparison. Counts and origins use their existing queries.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-13 · perf/chat-ack-status-index · Reuse chat message statuses
+
+- Agent: GPT-6.2-sol
+- Context: Each message status scans the room's threads for open tasks. A text update can repeat this work with the same acknowledgments and threads.
+- Decision: Index threads by their starting message before collecting task owners. Calculate statuses from acknowledgments, threads, and time. Share the result between message footers and reminder details.
+- Other options: Cache the result for each room object. Most room events replace that object.
+- Risk: low. The task order, acknowledgment order, and elapsed-time checks stay the same.
+- Undo: Revert the commit.
+- Status: open
