@@ -552,36 +552,23 @@ async function botSeat(c: Context<Ctx>, id: string, room: string) {
   return { rec, seat };
 }
 
-/** POST /bot/<id>/rooms/<room>/ack {message_id, status}: the bot says it is working on a line ("doing", the room shows
- *  it under the line like an agent's ack) or that it stopped ("done", "idle"). Same token, seat and limit as the post. */
+/** POST /bot/<id>/rooms/<room>/ack {message_id, status}: the agents' ack (agentAck) for a bot, by its token. */
 export async function botAckRoute(c: Context<Ctx>) {
-  const headers = {
-    "referrer-policy": "no-referrer",
-    "cache-control": "no-store",
-  };
-  const id = c.req.param("id") ?? "";
-  const room = c.req.param("room") ?? "";
-  const { rec, seat } = await botSeat(c, id, room);
-  if (!rec || !seat) return c.json({ error: "not found" }, 404, headers);
-  if (!(await c.env.AGENT_LIMIT.limit({ key: `bot:${id}` })).success)
-    return c.json({ error: "rate limited" }, 429, {
-      ...headers,
-      "retry-after": "60",
-    });
+  const id = c.req.param("id") ?? "",
+    room = c.req.param("room") ?? "";
+  const { seat } = await botSeat(c, id, room);
   const body = BotAckBody.safeParse(await c.req.json().catch(() => null));
+  if (!seat) return c.json({ error: "not found" }, 404);
   if (!body.success)
     return c.json(
-      {
-        error:
-          'body: {"message_id": number, "status": "doing" | "done" | "idle"}',
-      },
+      { error: "body: {message_id, status: doing | done | idle}" },
       400,
-      headers,
     );
+  if (!(await c.env.AGENT_LIMIT.limit({ key: `bot:${id}` })).success)
+    return c.json({ error: "rate limited" }, 429);
   const stub = bookStub(c.env, room);
-  // A public line of the room only, like reply_to.
   if (!(await stub.publicLine(room, body.data.message_id)))
-    return c.json({ error: "message_id: not found" }, 404, headers);
+    return c.json({ error: "message_id: not found" }, 404);
   const r = (await stub.agentAck(
     room,
     seat.agent_id,
@@ -590,11 +577,15 @@ export async function botAckRoute(c: Context<Ctx>) {
     body.data.message_id,
     body.data.status,
     "",
-    { name: seat.name, kind: CHANNEL_KIND, id: seat.agent_id },
+    {
+      name: seat.name,
+      kind: CHANNEL_KIND,
+      id: seat.agent_id,
+    },
   )) as { ok?: boolean; error?: string };
-  if (r?.ok === false)
-    return c.json({ error: r.error ?? "refused" }, 409, headers);
-  return c.json({ ok: true }, 200, headers);
+  return r?.ok === false
+    ? c.json({ error: r.error }, 409)
+    : c.json({ ok: true });
 }
 
 export async function botPostRoute(c: Context<Ctx>) {
