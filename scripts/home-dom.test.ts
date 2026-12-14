@@ -2409,6 +2409,31 @@ test("home Inbox: a row opens the room itself beside the list, as a look that re
   expect(typeof room === "function" ? room("") : room).not.toContain("peek=1");
 });
 
+test("home Inbox: the room's name in the header links to the room itself, its main view without the list", async () => {
+  const h = await inboxShell({
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "e1", title: "Pagamentos" })],
+    }),
+  });
+  await h.open("aaaaaa/e1", inboxRoom([{ id: "e1", title: "Pagamentos" }]));
+  await waitForView(h.target, "[data-inbox-crumb-link]");
+  const link = h.target.querySelector<HTMLAnchorElement>(
+    "[data-room-bar] [data-inbox-crumb-link]",
+  )!;
+  // A real link (⌘-click opens a new tab): the room's icon and name, to the room's main view.
+  expect(link.tagName).toBe("A");
+  expect(link.getAttribute("href")).toBe("/b/aaaaaa");
+  expect(link.querySelector("[data-inbox-crumb-room]")?.textContent).toBe(
+    "Room",
+  );
+  // A plain click: the shell follows the data-nav link in place.
+  expect(link.hasAttribute("data-nav")).toBe(true);
+  h.navigate(new MouseEvent("click", { button: 0, cancelable: true }), link);
+  await flush();
+  expect(h.href()).toBe("https://deco-chat.test/b/aaaaaa");
+  expect(h.target.querySelector("[data-home-sidebar]")).toBe(null);
+});
+
 test("home Inbox: a message sent in the open thread is in it at once, dimmed with enviando…, as in the room", async () => {
   const h = await inboxShell({
     inboxThreads: async () => ({

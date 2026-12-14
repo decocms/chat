@@ -16,6 +16,7 @@
   import IconButton from "../../lib/studio/IconButton.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { ApplicationRoomList } from "../application/shellTypes";
+  import { targetHref } from "../home/model";
   import {
     canRenameThread,
     renamedTitle,
@@ -46,7 +47,7 @@
     vb: SidebarBridge;
     /** Show "Sala principal" in a room's main thread; the header leaves it out where the room's actions stand. */
     quietLabel?: boolean;
-    /** Beside the Home's list (no room sidebar names the room): the room's name before the title and, right after
+    /** Beside the Home's list (no room sidebar names the room): the room's name (a link to the room) before the title and, right after
      *  the title, ↗ to the whole conversation in the room (Gimenes, #1175). Its Done moves the list on. */
     list?: ApplicationRoomList;
     roomIcon?: string | null;
@@ -119,16 +120,20 @@
   data-room-bar-title
   class="@container flex min-w-0 flex-1 items-center gap-1 font-sans text-sm text-foreground"
 >
-  {#if crumb}<RoomAvatar
-      title={room.book.title}
-      icon={roomIcon}
-      {lang}
-      size="xs"
-      surface="background"
-    /><span
-      data-inbox-crumb-room
-      class="max-w-48 shrink truncate pl-1 text-muted-foreground"
-      >{room.book.title}</span
+  {#if crumb}<!-- The room's icon and name link to the room itself, its main view without the list (Gimenes). --><a
+      data-nav
+      data-inbox-crumb-link
+      href={targetHref({ roomId: room.id })}
+      class="flex min-w-0 max-w-56 shrink cursor-pointer items-center rounded-md text-muted-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      ><RoomAvatar
+        title={room.book.title}
+        icon={roomIcon}
+        {lang}
+        size="xs"
+        surface="background"
+      /><span data-inbox-crumb-room class="min-w-0 truncate pl-1"
+        >{room.book.title}</span
+      ></a
     ><span aria-hidden="true" class="shrink-0 text-subtle-foreground">›</span
     >{/if}
   {#if !quiet || quietLabel || crumb}<h2
