@@ -1,7 +1,7 @@
 import type { Message, Room } from "../../../shared/room";
 import { messageById } from "../chat/privacy";
 import type { AskLineKind } from "../chat/model";
-import { proposedRule } from "../../../shared/approveRules";
+import { proposedRule, ruleServer } from "../../../shared/approveRules";
 
 /** A rule's key: its tool and, optionally, its host. */
 export type ApproveRuleKey = { tool: string; host?: string };
@@ -113,7 +113,7 @@ export const askChoices = (message: Message): Choices =>
   choicesOf(message.choices) ?? { options: [], multi: false, closed: false };
 
 /** The rule that "Aprovar sempre" makes for a permission of your Claude (shared/approveRules.ts): its tool, and the
- *  host of its URLs. Null for a plan or a question, an ask from an older hook (no target), Bash, or URLs on two hosts. */
+ *  host of its URLs; with no URL, an MCP tool's whole server. Null for a plan or a question, an ask from an older hook (no target), Bash, or URLs on two hosts. */
 export function askRule(message: Message): ApproveRuleKey | null {
   if (askView(message).kind !== "permission") return null;
   const target = askChoices(message).target;
@@ -121,11 +121,14 @@ export function askRule(message: Message): ApproveRuleKey | null {
 }
 
 /** The option that makes the rule, right after Aprovar in a permission's options: "Aprovar sempre para
- *  studio.decocms.com", or the tool's name when the rule has no host. */
+ *  studio.decocms.com", "Aprovar sempre para todo o claude-in-chrome" for an MCP server's rule, or the tool's name
+ *  when the rule has no host. */
 export function alwaysLabel(
   rule: ApproveRuleKey,
   t: (key: string, vars?: Record<string, string>) => string,
 ) {
+  const server = rule.host ? "" : ruleServer(rule);
+  if (server) return t("Aprovar sempre para todo o {server}", { server });
   return t("Aprovar sempre para {target}", { target: rule.host ?? rule.tool });
 }
 

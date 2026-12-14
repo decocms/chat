@@ -233,6 +233,18 @@ test("an ask the rules do not match goes out as usual, with its target for Aprov
   expect(rulesOf(f)[0]!.hits).toBe(0);
 });
 
+test("a rule for a whole MCP server approves its asks with no URL, silently", async () => {
+  // "Aprovar sempre para todo o claude-in-chrome": the rule that an ask of find (no URL in its input) proposes.
+  const f = fixture();
+  expect(f.book.approveRuleSet(email, { tool: "mcp__claude-in-chrome__*" }, true)).toBeUndefined();
+  for (const tool of ["mcp__claude-in-chrome__find", "mcp__claude-in-chrome__computer"])
+    expect(await askWith(f, { tool, hosts: [] })).toEqual({ ok: true, id: AUTO_APPROVED_ID, auto_approved: true, by_rule: true });
+  expect(await askWith(f, { tool: "mcp__other__find", hosts: [] })).not.toHaveProperty("auto_approved");
+  await f.settle();
+  expect(f.stored()).toHaveLength(1);
+  expect(rulesOf(f)).toEqual([{ tool: "mcp__claude-in-chrome__*", hits: 2, last_at: expect.any(Number) }]);
+});
+
 test("a rule of another member never approves someone else's agent", async () => {
   const f = fixture();
   f.book.approveRuleSet("other@example.test", { tool: NAVIGATE }, true);

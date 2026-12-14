@@ -392,6 +392,8 @@ const EN: Readonly<Record<string, string>> = {
   // "Aprovar sempre para <host>", an option of your Claude's permission (composer/ComposerAsk.svelte,
   // chat-interactive/PermissionAsk.svelte), and the rule list (agents/AgentsPane.svelte): shared/approveRules.ts.
   "Aprovar sempre para {target}": "Always approve for {target}",
+  // The rule of a whole MCP server (mcp__<server>__*), offered for an MCP tool with no URL in its input.
+  "Aprovar sempre para todo o {server}": "Always approve all of {server}",
   "{tool} em {host}": "{tool} on {host}",
   "{tool}, qualquer entrada": "{tool}, any input",
   "Não deu pra criar a regra. Tente de novo.":

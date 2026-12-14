@@ -1125,11 +1125,45 @@ describe("Aprovar sempre", () => {
     expect(view.texts().filter((t) => t.length)).toEqual([[1, "Aprovar"]]);
   });
 
-  test("with no host it names the tool", async () => {
+  test("with no host, an MCP tool offers its whole server", async () => {
     const view = renderComposer(roomWith([navigate(1, [])]));
     await settle();
+    const options = [
+      ...view.target.querySelectorAll<HTMLButtonElement>(
+        "[data-ask] [data-ask-option]",
+      ),
+    ];
+    expect(options.map((o) => o.textContent?.trim())).toEqual([
+      "1Aprovar",
+      "2Aprovar sempre para todo o claude-in-chrome",
+      "3Negar",
+      "4Outra coisa…",
+    ]);
+    view.q<HTMLButtonElement>("[data-ask-always]")!.click();
+    await settle();
+    expect(view.sent[0]).toEqual({
+      t: "approveRule.add",
+      tool: "mcp__claude-in-chrome__*",
+      host: null,
+    });
+    expect(view.texts().filter((t) => t.length)).toEqual([[1, "Aprovar"]]);
+  });
+
+  test("with no host, a tool that is not MCP names the tool", async () => {
+    const view = renderComposer(
+      roomWith([
+        {
+          ...ask(1, PERMISSION, ["Aprovar", "Negar"]),
+          choices: JSON.stringify({
+            options: ["Aprovar", "Negar"],
+            target: { tool: "Write", hosts: [] },
+          }),
+        },
+      ]),
+    );
+    await settle();
     expect(view.q("[data-ask-always]")?.textContent).toContain(
-      `Aprovar sempre para ${NAVIGATE}`,
+      "Aprovar sempre para Write",
     );
   });
 

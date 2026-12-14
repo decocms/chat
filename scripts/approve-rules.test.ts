@@ -9,6 +9,7 @@ import {
   proposedRule,
   ruleMatches,
   ruleProblem,
+  ruleServer,
 } from "../shared/approveRules";
 
 const hookTarget = createRequire(import.meta.url)(
@@ -210,12 +211,38 @@ test("Aprovar sempre proposes the tool and its one host, else nothing", () => {
     tool: `${CHROME}navigate`,
     host: "studio.example.com",
   });
-  expect(proposedRule(ask(`${CHROME}computer`))).toEqual({
-    tool: `${CHROME}computer`,
-  });
+  // With no URL, a tool that is not MCP gets its own name.
+  expect(proposedRule(ask("Write"))).toEqual({ tool: "Write" });
   expect(proposedRule(ask("WebFetch", "a.test", "b.test"))).toBeNull();
   expect(proposedRule(ask("Bash"))).toBeNull();
   expect(proposedRule(ask("WebFetch", "(none)"))).toBeNull();
+});
+
+test("an MCP tool with no URL proposes its whole server, and that rule approves the server's next tools", () => {
+  // claude-in-chrome's find and computer act on the open tab: their input has no URL.
+  const find = hookTarget(`${CHROME}find`, { tabId: 7, query: "search box" });
+  expect(find).toEqual({ tool: `${CHROME}find`, hosts: [] });
+  const rule = proposedRule(find!);
+  expect(rule).toEqual({ tool: `${CHROME}*` });
+  expect(ruleServer(rule!)).toBe("claude-in-chrome");
+  for (const next of [
+    hookTarget(`${CHROME}computer`, { action: "screenshot", tabId: 7 }),
+    hookTarget(`${CHROME}navigate`, { url: "studio.example.com", tabId: 7 }),
+  ])
+    expect(ruleMatches(rule!, next!)).toBe(true);
+  expect(ruleMatches(rule!, ask("mcp__other__find"))).toBe(false);
+  // A server whose name has single underscores; a tool whose name has __.
+  expect(proposedRule(ask("mcp__claude_ai_Gmail__search"))).toEqual({
+    tool: "mcp__claude_ai_Gmail__*",
+  });
+  expect(proposedRule(ask("mcp__s__a__b"))).toEqual({ tool: "mcp__s__*" });
+  // With a URL the rule stays the tool on its host.
+  expect(proposedRule(ask(`${CHROME}navigate`, "studio.example.com"))).toEqual({
+    tool: `${CHROME}navigate`,
+    host: "studio.example.com",
+  });
+  // An exact rule has no server.
+  expect(ruleServer({ tool: `${CHROME}find` })).toBe("");
 });
 
 test("the hook reads the host of every URL in the input, at any depth", () => {

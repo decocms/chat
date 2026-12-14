@@ -6573,3 +6573,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The task order, acknowledgment order, and elapsed-time checks stay the same.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-14 · approve-always-hostless-tools · "Aprovar sempre" for an MCP tool with no URL approves its server
+
+- Agent: Claude Opus 5.5
+- Context: Viktor got a permission ask for claude-in-chrome's `find` (its input has a tab and a query, no URL) on each call. He asked for an "Aprovar sempre" for an ask with no host, and said that a rule for `find` alone is as bad, because `computer` asks next. He did not say if the option replaces the rule of the tool or comes next to it.
+- Decision:
+  - An MCP tool (`mcp__<server>__<tool>`) with no URL in its input proposes the rule of its whole server, `mcp__<server>__*` with no host. The option reads "Aprovar sempre para todo o <server>" ("Always approve all of <server>"). It is the only "Aprovar sempre" option of that ask.
+  - An ask with one host is unchanged: the rule is the tool on that host. A tool that is not MCP with no URL is unchanged: the rule is its name.
+  - The server and the hook are unchanged: `mcp__<server>__*` rules already existed, and `Book.agentPost` already approves an ask that such a rule matches.
+- Other options: Two options, the tool and the server (one more row in each request); only the tool (Viktor said that it asks again on the next tool); a new rule kind that approves only asks with no URL (a new field in the rule, the command and the event, for a limit that a tool on the open tab does not keep).
+- Risk: medium. The rule approves every tool of the server, also a tool with a URL on any host (claude-in-chrome's `navigate`, `javascript_tool`) and a write tool of another server (a database `execute_sql`). The person sees "todo o <server>" before the click and can remove the rule in Equipe › your agents.
+- Undo: Revert `proposedRule` and `alwaysLabel` and their tests.
+- Status: open

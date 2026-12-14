@@ -124,15 +124,26 @@ export const matchingRule = <R extends { tool: string; host?: string }>(
 ) => rules.find((rule) => ruleMatches(rule, target));
 
 /** The rule that "Aprovar sempre" makes for this ask: its tool, and its host when every URL of the input has the same
- *  one. Null when no rule may approve it (Bash, URLs on two hosts, an invalid name). */
+ *  one. An MCP tool with no URL in its input (claude-in-chrome's find or computer act on the open tab) gets its whole
+ *  server, `mcp__<server>__*`: a rule per tool asked again on the next tool of the same server (Viktor, Dec 2026).
+ *  Null when no rule may approve it (Bash, URLs on two hosts, an invalid name). */
 export function proposedRule(
   target: PermissionTarget,
 ): { tool: string; host?: string } | null {
   const hosts = [...new Set(target.hosts.map(hostname))];
   if (hosts.length > 1) return null;
-  const made = normalizeRule({ tool: target.tool, host: hosts[0] });
+  const server = hosts.length ? "" : (MCP_PREFIX.exec(target.tool)?.[0] ?? "");
+  const tool =
+    server && target.tool.length > server.length ? `${server}*` : target.tool;
+  const made = normalizeRule({ tool, host: hosts[0] });
   return made.ok ? made.rule : null;
 }
+
+/** The MCP server of a prefix rule (`mcp__claude-in-chrome__*` → `claude-in-chrome`), or "" for any other rule. */
+export const ruleServer = (rule: { tool: string }) =>
+  rule.tool.endsWith("*")
+    ? (/^mcp__(.+?)__\*$/.exec(rule.tool)?.[1] ?? "")
+    : "";
 
 /** Two rules are the same rule (the key of the Book's table). */
 export const sameRule = (
