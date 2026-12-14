@@ -7,6 +7,7 @@
   import { profileText, type ProfileLang } from "./copy";
   import ProfileCard from "./ProfileCard.svelte";
   import AgentCard from "./AgentCard.svelte";
+  import type { BotInfo } from "./botInfo";
   import { agentRoom } from "./agentLive";
   import Self from "./CardPopover.svelte";
 
@@ -20,6 +21,7 @@
     email,
     agent,
     picture,
+    botInfo,
     lang,
     ondm,
     label,
@@ -32,6 +34,8 @@
     agent?: { name: string; kind?: string | null };
     /** A bot's own picture (its messages' face): its card shows it, not an agent's mark. */
     picture?: string | null;
+    /** A bot's card: who made it and when (AgentCard). */
+    botInfo?: (() => Promise<BotInfo | null>) | null;
     lang?: ProfileLang;
     /** Your DM with the person (only a person's card has the button). */
     ondm?: (email: string) => void;
@@ -91,6 +95,7 @@
           owner={email}
           name={agent.name}
           {picture}
+          {botInfo}
           kind={agent.kind}
           {live}
           lang={language}

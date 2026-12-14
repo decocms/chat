@@ -10,6 +10,7 @@
   import { isBotOwner, prettyModel } from "../chat/model";
   import HookAvatar from "../hooks/HookAvatar.svelte";
   import BotTag from "../hooks/BotTag.svelte";
+  import type { BotInfo } from "./botInfo";
   import { contextPercent } from "../room-sidebar/model";
   import { usageMeters } from "../agents/model";
   import { fetchProfile } from "./api";
@@ -25,6 +26,7 @@
     owner,
     name,
     picture = null,
+    botInfo = null,
     kind = null,
     full,
     live = null,
@@ -42,6 +44,8 @@
     name: string;
     /** A bot's picture (shared/avatar.ts botAvatarUrl), the face its messages show. */
     picture?: string | null;
+    /** A bot's card only: who made it (a display name, never an email) and when (the room's bots list). */
+    botInfo?: (() => Promise<BotInfo | null>) | null;
     kind?: string | null;
     /** `@<handle>-<agent>` when the server said it (/a/:id); else made from its person's handle. */
     full?: string;
@@ -61,6 +65,10 @@
   // A bot (a channel bot, a webhook) has no person: its own face and @name, the BOT tag, no "by <owner>" (Gimenes,
   // thread 0865958b: the card and the @ list show the same picture as its messages).
   const bot = $derived(isBotOwner(owner));
+  const createdAt = (ts: number) =>
+    new Intl.DateTimeFormat(lang === "pt" ? "pt-BR" : "en-US", {
+      dateStyle: "medium",
+    }).format(ts);
   const via = $derived(live?.kind ?? kind ?? name);
   const kindLabel = $derived(
     live?.sandbox
@@ -149,9 +157,28 @@
           large ? "text-xl" : "text-lg",
         ]}>@{fullName}</span
       >
-      {#if bot}<BotTag label={profileText(lang, "agentBot")} />{:else}<span
-          data-agent-kind
-          class={line}
+      {#if bot}<BotTag
+          label={profileText(lang, "agentBot")}
+        />{#if botInfo}{#await botInfo() then info}{#if info}<div
+                data-bot-info
+                class="mt-3 flex w-full flex-col gap-1.5 text-left text-xs"
+              >
+                {#if info.by}<div
+                    data-bot-created-by
+                    class="flex min-w-0 items-center gap-1.5 rounded-lg bg-holo-line px-2 py-1.5 ring-1 ring-holo-line"
+                  >
+                    <span class="min-w-0 truncate"
+                      >{profileText(lang, "botCreatedBy", {
+                        who: info.by,
+                      })}</span
+                    >
+                  </div>{/if}
+                <span data-bot-created-at class={line}
+                  >{profileText(lang, "botCreatedAt", {
+                    date: createdAt(info.at),
+                  })}</span
+                >
+              </div>{/if}{/await}{/if}{:else}<span data-agent-kind class={line}
           >{kindLabel}{live?.model ? ` · ${prettyModel(live.model)}` : ""}</span
         >{/if}
       {#if account}<span

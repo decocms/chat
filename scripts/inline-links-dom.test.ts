@@ -536,9 +536,18 @@ test("a channel bot's card and @ list row show its own picture, its @name and th
       picture,
       lang: "en",
       loadProfile: async () => (asked++, null),
+      // Gimenes (msg 12290): who made it, by display name, and when.
+      botInfo: async () => ({ by: "Maria", at: Date.UTC(2026, 11, 14, 12) }),
     },
   });
   await settle();
+  await settle();
+  expect(
+    target.querySelector("[data-bot-created-by]")?.textContent?.trim(),
+  ).toBe("Created by Maria");
+  expect(
+    target.querySelector("[data-bot-created-at]")?.textContent?.trim(),
+  ).toBe("Created on Dec 14, 2026");
   expect(target.querySelector("[data-agent-full]")?.textContent?.trim()).toBe(
     "@dex",
   );
