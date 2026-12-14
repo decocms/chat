@@ -6595,6 +6595,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Decision:
   - The pencil is hidden with opacity, not visibility. Its space stays, and Tab can reach it in the room too (an invisible element cannot take focus, and the room's title is plain text).
   - The desktop ⋮ has "Renomear thread" only on a device with no hover. It opens the phone's rename dialog.
+  - Later (Gimenes #12231): in the room a click on the title renames too. The title is a button with `tabindex="-1"` and the text cursor, so Tab still has one stop (the pencil). A tablet's tap on it renames too; its ⋮ item stays.
 - Other options: `visibility: hidden` and a focusable title (`tabindex="0"` on text that does nothing); no rename on a tablet.
 - Risk: low. A mouse shows the pencil on hover, as specified. The extra ⋮ item is hidden where a pointer can hover.
 - Undo: Revert the commit.
