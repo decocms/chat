@@ -1,10 +1,10 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
   import { FOOT_FACE } from "./footShape";
   import type { AgentKind } from "../../../shared/agentKinds";
-  /** An agent's tile by its kind (the shared AgentMark, so it matches the chat and the @ list), or a cloud or
+  /** An agent's tile by its kind (the shared Avatar, so it matches the chat and the @ list), or a cloud or
    *  computer icon. */
   let {
     kind,
@@ -32,9 +32,8 @@
       icon={kind === "cloud" ? "cloud-01" : "app-laptop"}
       class={size === "md" ? "size-4" : "size-3.5"}
     /></span
-  >{:else}<AgentMark
-    via={kind}
-    {url}
+  >{:else}<Avatar
+    subject={{ kind: "agent", via: kind, picture: url }}
     size={size === "md" ? "sm" : "xs"}
     class={cn(
       size === "md" ? cn(FOOT_FACE, "text-sm") : "rounded-md text-xs",

@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import ImagePicker from "../../lib/components/ImagePicker.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import type { Snippet } from "svelte";
   import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
@@ -187,10 +187,13 @@
                         if (live(event, rendered) && !busy)
                           owner.photo((current) => avatarImage(file, current));
                       }}
-                      ><PersonAvatar
+                      ><Avatar
+                        subject={{
+                          kind: "person",
+                          email: $view.me.email,
+                          version: $view.me.avatar,
+                        }}
                         size="lg"
-                        email={$view.me.email}
-                        version={$view.me.avatar}
                       /></ImagePicker
                     >
                     <div class="min-w-0 break-words">

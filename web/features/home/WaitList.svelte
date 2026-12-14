@@ -1,6 +1,5 @@
 <script lang="ts">
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import VibeCube from "./VibeCube.svelte";
   import type { MeResult } from "../../../shared/schemas";
   import Badge from "../../lib/studio/Badge.svelte";
@@ -65,15 +64,20 @@
         ></span>{/if}
       <!-- Same shapes as the Inbox: an agent waiting on you (a/b refs) and an
            @vibe ask are agent squares; people asking are circles. -->
-      {#if urgent}<AgentMark
+      {#if urgent}<Avatar
+          subject={{ kind: "agent" }}
+          size="sm"
           class="mt-0.5 text-sm font-normal"
         />{:else if wait.author === "ai"}<VibeCube
           class="mt-0.5 text-sm font-normal text-primary"
-        />{:else}<PersonAvatar
+        />{:else}<Avatar
+          subject={{
+            kind: "person",
+            email: wait.author,
+            version: personVersion(people, wait.author),
+          }}
           size="sm"
           class="mt-0.5"
-          email={wait.author}
-          version={personVersion(people, wait.author)}
         />{/if}
       <a
         class="min-w-0 flex-1 rounded-control text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring"

@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import Count from "../../lib/components/Count.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
@@ -67,7 +67,14 @@
             onnavigate({ roomId: entry.room.id });
           }}
         >
-          <PersonAvatar size="md" email={entry.email} version={entry.version} />
+          <Avatar
+            subject={{
+              kind: "person",
+              email: entry.email,
+              version: entry.version,
+            }}
+            size="md"
+          />
           <span data-rail-dm-count class={cn(RAIL_COUNT_AT, "flex")}
             ><Count
               value={count}

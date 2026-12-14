@@ -15,7 +15,8 @@ export type Rule =
   | "markdown-file"
   | "markdown-link"
   | "folder-map"
-  | "native-icon";
+  | "native-icon"
+  | "avatar";
 export type Violation = {
   rule: Rule;
   file: string;
@@ -96,6 +97,12 @@ const isSvelteSource = (path: string) =>
   !/(?:^|\/)vite\.config\.ts$/.test(path) &&
   !path.endsWith(".d.ts");
 
+/** The files that may draw an avatar tile: the one Avatar component and the design system's own parts. */
+const AVATAR_DRAWERS = new Set([
+  "web/lib/components/Avatar.svelte",
+  "web/lib/studio/AvatarTile.svelte",
+]);
+
 /** The app proper: features, lib, app and the root files of web/. */
 const isAppSource = (path: string) =>
   isSvelteSource(path) &&
@@ -130,6 +137,15 @@ export function auditSvelte(path: string, text: string): Violation[] {
     // Icons come only from the design system (AGENTS.md): type="search" makes the browser draw its own ✕.
     if (path.endsWith(".svelte") && /\btype=["']search["']/.test(line))
       add("native-icon", i);
+    // One avatar component (Gimenes): only lib/components/Avatar.svelte draws the tile, after avatarOf picked the picture.
+    if (
+      isAppSource(path) &&
+      !AVATAR_DRAWERS.has(path) &&
+      /["'][^"']*\/studio\/Avatar(?:Tile|Root|Image|Fallback)\.svelte["']/.test(
+        line,
+      )
+    )
+      add("avatar", i);
     if (
       path !== "web/styles.ts" &&
       /(?:import\s*\(?\s*|from\s+)["'][^"']+\.css(?:\?[^"']*)?["']/.test(line)

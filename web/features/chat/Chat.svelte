@@ -1,5 +1,5 @@
 <script lang="ts">
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { CALL_THREAD } from "../../../shared/call";
   import { onMount } from "svelte";
   import { chatData, chatGone, chatRendered, markBoot } from "../rum/browser";
@@ -487,7 +487,7 @@
         ]}
       >
         <!-- One squircle per kind of agent (two Claudes are still one ✻), with the people they work for stacked on its corner.
-             Not AgentMark: tone on tone, a wash of the bar's own color (AgentMark's tile sets its own colors over Avatar's muted fill). -->
+             Not an agent's Avatar: tone on tone, a wash of the bar's own color (an agent's tile sets its own colors over the muted fill). -->
         <div class="flex shrink-0 items-end">
           <span class="flex -space-x-1.5">
             {#each [...new Set(workers.map( (w) => agentProvider(w.kind || w.who) ))].slice(0, 3) as provider (provider)}<span
@@ -499,11 +499,14 @@
               >{/each}
           </span>
           <span class="-mb-1 -ml-2.5 flex -space-x-1.5"
-            >{#each [...new Set(workers.map((w) => w.email))].slice(0, 4) as email (email)}<PersonAvatar
-                data-avatar="person"
+            >{#each [...new Set(workers.map((w) => w.email))].slice(0, 4) as email (email)}<Avatar
+                subject={{
+                  kind: "person",
+                  email,
+                  version: vb.avatarVersion(email),
+                }}
                 size="2xs"
-                {email}
-                version={vb.avatarVersion(email)}
+                data-avatar="person"
                 class="shadow-[0_0_0_2px_currentColor]"
               />{/each}</span
           >

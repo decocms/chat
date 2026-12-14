@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { roomIconUrl } from "../../../shared/avatar";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { flatText } from "../../../shared/inline/flatten";
   import { mentionLinks } from "../../../shared/inline/mention";
   import type { Snippet } from "svelte";
@@ -30,8 +32,6 @@
     touchOnly,
   } from "./model";
   import EmojiPicker from "./EmojiPicker.svelte";
-  import RoomMark from "../room-sidebar/RoomMark.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import {
     fieldView,
     fromView,
@@ -713,15 +713,22 @@
                   )}
                   ><span
                     class="absolute top-1/2 left-0.5 flex size-4 -translate-y-1/2 items-center justify-center"
-                    >{#if part.token.mark.kind === "room"}<RoomMark
-                        title={part.token.mark.title}
-                        src={part.token.mark.icon
-                          ? `/api/books/${encodeURIComponent(part.token.mark.id)}/icon?v=${part.token.mark.icon}`
-                          : undefined}
+                    >{#if part.token.mark.kind === "room"}<Avatar
+                        subject={{
+                          kind: "room",
+                          title: part.token.mark.title,
+                          picture: roomIconUrl(
+                            part.token.mark.id,
+                            part.token.mark.icon,
+                          ),
+                        }}
                         size="2xs"
-                      />{:else if part.token.mark.kind === "person"}<PersonAvatar
-                        email={part.token.mark.email}
-                        version={part.token.mark.avatar}
+                      />{:else if part.token.mark.kind === "person"}<Avatar
+                        subject={{
+                          kind: "person",
+                          email: part.token.mark.email,
+                          version: part.token.mark.avatar,
+                        }}
                         size="2xs"
                       />{:else if part.token.mark.kind === "lock"}<Icon
                         icon="lock-01"

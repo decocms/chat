@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import Dialog from "../../lib/studio/Dialog.svelte";
@@ -14,7 +15,6 @@
   import Separator from "../../lib/studio/Separator.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import { cn } from "../../lib/studio/utils";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { studioType } from "../../lib/components/type";
   import { corporateDomain, isDmId } from "../../../shared/dm";
   import OpenToCompany from "./OpenToCompany.svelte";
@@ -395,9 +395,12 @@
                   "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-muted pr-1 pl-0.5 text-[0.8125rem]",
                   issue && "bg-destructive/10 text-destructive",
                 )}
-                ><PersonAvatar
-                  {email}
-                  version={vb.avatarVersion(email)}
+                ><Avatar
+                  subject={{
+                    kind: "person",
+                    email,
+                    version: vb.avatarVersion(email),
+                  }}
                   size="xs"
                   class="size-5.5"
                 /><span class="truncate"
@@ -469,9 +472,12 @@
                       >{t("Convidar {email} por email", {
                         email: option.email,
                       })}</span
-                    >{:else}<PersonAvatar
-                      email={option.email}
-                      version={vb.avatarVersion(option.email)}
+                    >{:else}<Avatar
+                      subject={{
+                        kind: "person",
+                        email: option.email,
+                        version: vb.avatarVersion(option.email),
+                      }}
                       size="xs"
                     /><span class="min-w-0 flex-1"
                       ><span class="block truncate">{label(option.email)}</span
@@ -562,7 +568,14 @@
             data-invite-row={email}
             class="group/invite flex min-h-10 items-center gap-2.5 rounded-lg pr-1 pl-0.5 hover:bg-accent focus-within:bg-accent"
           >
-            <PersonAvatar {email} version={vb.avatarVersion(email)} size="xs" />
+            <Avatar
+              subject={{
+                kind: "person",
+                email,
+                version: vb.avatarVersion(email),
+              }}
+              size="xs"
+            />
             <span class="min-w-0 flex-1">
               <span class="block truncate">{label(email)}</span>
               {#if named(email)}<span

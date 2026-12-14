@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import type { Snippet } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Tooltip from "../../lib/studio/Tooltip.svelte";
@@ -11,7 +12,6 @@
   import type { MeResult } from "../../../shared/schemas";
   import { countsOf, needsYouHere, NOTHING_HERE } from "../waits/model";
   import StateBadge from "../waits/StateBadge.svelte";
-  import RoomMark from "../room-sidebar/RoomMark.svelte";
   import CallBadge from "../rooms/CallBadge.svelte";
   import { RAIL_COUNT_AT } from "../rooms/railBadges";
   import RailPill from "./RailPill.svelte";
@@ -129,9 +129,12 @@
               />{:else}<span
                 data-rail-folder-icons
                 class="grid grid-cols-2 grid-rows-2 gap-1 p-1"
-                >{#each rooms.slice(0, 4) as room (room.id)}<RoomMark
-                    title={room.title ?? "deco.chat"}
-                    src={roomIcon(room)}
+                >{#each rooms.slice(0, 4) as room (room.id)}<Avatar
+                    subject={{
+                      kind: "room",
+                      title: room.title ?? "deco.chat",
+                      picture: roomIcon(room),
+                    }}
                     size="3xs"
                   />{/each}</span
               >{/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -10,7 +11,6 @@
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { navRow } from "../../lib/components/navRow";
   import { homeText, type HomeLanguage } from "../home/copy";
   import { isEmail } from "../people/model";
@@ -218,10 +218,13 @@
               size="lg"
               class="gap-1 pr-1"
               data-picked={person.email}
-              ><PersonAvatar
+              ><Avatar
+                subject={{
+                  kind: "person",
+                  email: person.email,
+                  version: person.avatar,
+                }}
                 size="2xs"
-                email={person.email}
-                version={person.avatar}
               /><span class="max-w-40 truncate"
                 >{person.name || person.email}</span
               ><button
@@ -290,10 +293,13 @@
             class={row}
             disabled={busy}
             onclick={() => go(person.email)}
-            ><PersonAvatar
+            ><Avatar
+              subject={{
+                kind: "person",
+                email: person.email,
+                version: person.avatar,
+              }}
               size={avatar}
-              email={person.email}
-              version={person.avatar}
             /><span class="min-w-0 flex-1">
               <span class="block truncate">{person.name || person.email}</span
               >{#if person.rooms.length}<span
@@ -325,8 +331,10 @@
             class={row}
             disabled={busy}
             onclick={() => (target = typed)}
-            ><PersonAvatar size={avatar} email={typed} /><span
-              class="min-w-0 flex-1 truncate"
+            ><Avatar
+              subject={{ kind: "person", email: typed }}
+              size={avatar}
+            /><span class="min-w-0 flex-1 truncate"
               >{text("writeTo", { email: typed })}</span
             ></button
           >
@@ -345,8 +353,10 @@
               data-sent-request={request.email}
               class="flex items-center gap-2 px-2 py-1"
             >
-              <PersonAvatar size="sm" email={request.email} /><span
-                class="min-w-0 flex-1"
+              <Avatar
+                subject={{ kind: "person", email: request.email }}
+                size="sm"
+              /><span class="min-w-0 flex-1"
                 ><span class="block truncate text-sm">{request.email}</span
                 ><span class="block truncate text-xs text-muted-foreground"
                   >{text("waitingAnswer")}</span

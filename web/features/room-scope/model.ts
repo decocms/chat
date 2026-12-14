@@ -21,7 +21,7 @@ export function roomName(room: Room, me: MeResult | null, email: string) {
           : me?.friends.find((friend) => friend.email === email)?.name) ||
         email.split("@")[0]!;
 }
-/** The version of someone's picture in a room (PersonAvatar draws it): yours is always `me.avatar`, so your face
+/** The version of someone's picture in a room (a person's Avatar draws it): yours is always `me.avatar`, so your face
  *  matches the home's; anyone else's is the newest the room or your home knows (versions are timestamps). */
 export function roomAvatarVersion(
   room: Room | null | undefined,

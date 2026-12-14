@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { onMount, onDestroy } from "svelte";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
@@ -11,7 +12,6 @@
   import { homeText, homeIssue, type HomeLanguage } from "../home/copy";
   import { dmEntry, roomIcon, type RoomSummary } from "../home/model";
   import { roomIconPng } from "../rooms/images";
-  import RoomMark from "../room-sidebar/RoomMark.svelte";
   import SearchPalette from "./SearchPalette.svelte";
   import TintPicker from "./TintPicker.svelte";
   import { knownTint } from "./tints";
@@ -173,9 +173,12 @@
         accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon,.ico"
         busy={imageBusy || pending}
         onfile={(file, event) => upload(file, event, intent)}
-        ><RoomMark
-          title={room.title ?? ""}
-          src={roomIcon(room)}
+        ><Avatar
+          subject={{
+            kind: "room",
+            title: room.title ?? "",
+            picture: roomIcon(room),
+          }}
           size="lg"
         /></ImagePicker
       >{#if room.icon}<Button

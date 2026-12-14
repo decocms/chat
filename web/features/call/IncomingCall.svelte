@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy } from "svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { incomingRing, RING_REPEAT_MS } from "./ring";
@@ -80,9 +80,8 @@
     aria-label={t("{name} está ligando", { name: ring.name })}
     class="fixed top-4 right-4 z-[70] flex w-[min(20rem,calc(100vw-2rem))] items-center gap-3 rounded-xl bg-foreground py-3 pr-3 pl-3.5 font-sans text-sm text-background shadow-lg"
   >
-    <PersonAvatar
-      email={ring.from}
-      version={ring.avatar}
+    <Avatar
+      subject={{ kind: "person", email: ring.from, version: ring.avatar }}
       size="md"
       class="shrink-0 animate-pulse motion-reduce:animate-none"
     />

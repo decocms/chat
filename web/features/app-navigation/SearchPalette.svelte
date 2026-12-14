@@ -1,7 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { Dialog as DialogPrimitive } from "bits-ui";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Dialog from "../../lib/studio/Dialog.svelte";
   import DialogContent from "../../lib/studio/DialogContent.svelte";

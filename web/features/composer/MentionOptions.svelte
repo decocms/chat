@@ -1,10 +1,7 @@
 <script lang="ts">
-  import Avatar from "../../lib/studio/Avatar.svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import BotTag from "../hooks/BotTag.svelte";
-  import HookAvatar from "../hooks/HookAvatar.svelte";
   import { CHANNEL_KIND, channelBotId } from "../../../shared/channelBot";
   import { channelBotAvatarUrl } from "../../../shared/avatar";
   import type { ChatBridge } from "../../app/chatTypes";
@@ -46,25 +43,30 @@
       onchoose(index);
     }}
     onclick={() => onchoose(index)}
-    >{#if item.kind === CHANNEL_KIND}<HookAvatar
+    >{#if item.kind === CHANNEL_KIND}<Avatar
+        subject={{
+          kind: "bot",
+          picture:
+            room && channelBotId(item.email)
+              ? channelBotAvatarUrl(room, channelBotId(item.email)!)
+              : null,
+        }}
+        size="xs"
         data-avatar="bot"
+      />{:else if item.agent}<Avatar
+        subject={{ kind: "agent", via: item.kind }}
         size="xs"
-        src={room && channelBotId(item.email)
-          ? channelBotAvatarUrl(room, channelBotId(item.email)!)
-          : null}
-      />{:else if item.agent}<AgentMark
+      />{:else if item.email}<Avatar
+        subject={{
+          kind: "person",
+          email: item.email,
+          version: vb.avatarVersion(item.email),
+        }}
         size="xs"
-        via={item.kind}
-      />{:else if item.email}<PersonAvatar
         data-avatar="person"
-        size="xs"
-        email={item.email}
-        version={vb.avatarVersion(item.email)}
       />{:else}<Avatar
-        shape="circle"
+        subject={{ kind: "person", name: "@" }}
         size="xs"
-        aria-hidden="true"
-        fallback="@"
       />{/if}{#if item.email && !item.agent}<b class="font-medium"
         >{item.label}</b
       ><small class="text-muted-foreground">@{item.handle}</small

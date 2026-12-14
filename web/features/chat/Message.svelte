@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { MESSAGE_AVATAR, MESSAGE_ROW } from "../room-shell/shape";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { onDestroy, tick } from "svelte";
   import DeferredInteractiveBody from "../chat-interactive/DeferredInteractiveBody.svelte";
   import RichContent from "../rich-text/RichContent.svelte";
@@ -35,7 +35,6 @@
   import { isCallNote } from "../../../shared/call";
   import { channelBotId } from "../../../shared/channelBot";
   import { sentViaText } from "../../../shared/sentVia";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
   import VibeCube from "../home/VibeCube.svelte";
   import {
     AGENT_NAMES,
@@ -43,8 +42,8 @@
     agentVia,
   } from "../../lib/components/agent";
   import Badge from "../../lib/studio/Badge.svelte";
-  import HookAvatar from "../hooks/HookAvatar.svelte";
-  import { agentAvatarUrl, botAvatarUrl } from "../../../shared/avatar";
+  import { botAvatarUrl } from "../../../shared/avatar";
+  import { agentPictureOf } from "../../lib/components/avatar";
   import BotTag from "../hooks/BotTag.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -359,14 +358,8 @@
       : null;
   };
   /** An agent's own picture, when the room's roster says it has one. */
-  const agentPicture = (message: ChatMessage) => {
-    const v = message.agent_id
-      ? vb.agentsById?.[message.agent_id]?.avatar
-      : undefined;
-    return v && message.agent_id
-      ? agentAvatarUrl(room.id, message.agent_id, v)
-      : undefined;
-  };
+  const agentPicture = (message: ChatMessage) =>
+    agentPictureOf(room.id, message.agent_id, vb.agentsById);
   // A person's message: their `@claude` is their own agent, a chip that names it as messageAuthor does.
   const speaker = $derived(mentionAuthor(m, vb));
   const day = (ts: number) =>
@@ -490,17 +483,24 @@
             10,
           )}{:else if quote.author === "ai"}<VibeCube
             size="2xs"
-          />{:else if isBot(quote)}<HookAvatar
-            src={botAvatarUrl(room.id, quote)}
+          />{:else if isBot(quote)}<Avatar
+            subject={{ kind: "bot", picture: botAvatarUrl(room.id, quote) }}
+            size="base"
             class="size-4 rounded"
-          />{:else if quote.kind === "agent" && agentPicture(quote)}<AgentMark
-            via={agentVia(quote)}
-            url={agentPicture(quote)}
+          />{:else if quote.kind === "agent" && agentPicture(quote)}<Avatar
+            subject={{
+              kind: "agent",
+              via: agentVia(quote),
+              picture: agentPicture(quote),
+            }}
             size="2xs"
-          />{:else}<PersonAvatar
+          />{:else}<Avatar
+            subject={{
+              kind: "person",
+              email: quote.author,
+              version: vb.avatarVersion(quote.author),
+            }}
             size="2xs"
-            email={quote.author}
-            version={vb.avatarVersion(quote.author)}
             class="shrink-0"
           />{/if}<span
           class={[
@@ -547,9 +547,10 @@
             lang={vb.locale?.startsWith("en") ? "en" : "pt"}
             label={author(m)}
             class="inline-flex rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
-            ><HookAvatar
+            ><Avatar
+              subject={{ kind: "bot", picture: botAvatarUrl(room.id, m) }}
+              size="base"
               data-avatar="webhook"
-              src={botAvatarUrl(room.id, m)}
             /></CardPopover
           >{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->
           <CardPopover
@@ -560,17 +561,23 @@
             label={author(m)}
             class="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-ring"
             ><div class="relative size-10" title={author(m)}>
-              <AgentMark
-                via={agentVia(m)}
-                url={agentPicture(m)}
-                tint
+              <Avatar
+                subject={{
+                  kind: "agent",
+                  via: agentVia(m),
+                  picture: agentPicture(m),
+                }}
                 size="base"
+                tint
                 class="text-lg"
-              /><PersonAvatar
+              /><Avatar
+                subject={{
+                  kind: "person",
+                  email: m.author,
+                  version: vb.avatarVersion(m.author),
+                }}
                 size="xs"
                 data-avatar="person"
-                email={m.author}
-                version={vb.avatarVersion(m.author)}
                 class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
               />
             </div></CardPopover
@@ -580,11 +587,14 @@
             ondm={actions.openPerson}
             label={author(m)}
             class="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-ring"
-            ><PersonAvatar
+            ><Avatar
+              subject={{
+                kind: "person",
+                email: m.author,
+                version: vb.avatarVersion(m.author),
+              }}
               size="base"
               data-avatar="person"
-              email={m.author}
-              version={vb.avatarVersion(m.author)}
             /></CardPopover
           >{/if}{:else}<!-- No room for the app in this column: it goes in the time's tooltip. --><time
           title={sentVia ? `${timestamp} · ${sentVia}` : timestamp}

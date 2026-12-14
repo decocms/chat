@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy, untrack } from "svelte";
   import type { Decision, PanelProps } from "../../app/panels";
   import type { IconName } from "../../lib/studio/icons";
@@ -10,9 +11,7 @@
     type DecisionKind,
   } from "./model";
   import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
   import { agentVia } from "../../lib/components/agent";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import PaneEmpty from "../../lib/components/PaneEmpty.svelte";
@@ -114,16 +113,19 @@
     {#if decision.email}<span
         data-decision-avatar
         class="relative mr-0.5 inline-flex shrink-0"
-        ><PersonAvatar
-          data-avatar="person"
+        ><Avatar
+          subject={{
+            kind: "person",
+            email: decision.email,
+            version: vb.avatarVersion(decision.email),
+          }}
           size="2xs"
+          data-avatar="person"
           class="size-4 shadow-[0_0_0_1.5px_var(--vb-background)]"
-          email={decision.email}
-          version={vb.avatarVersion(decision.email)}
-        />{#if decision.via}<AgentMark
+        />{#if decision.via}<Avatar
+            subject={{ kind: "agent", via: agentVia(decision) }}
             size="3xs"
             tint
-            via={agentVia(decision)}
             class="absolute -right-1 -bottom-1 rounded-full text-[7px] shadow-[0_0_0_1.5px_var(--vb-background)]"
           />{/if}</span
       ><span class="break-words"

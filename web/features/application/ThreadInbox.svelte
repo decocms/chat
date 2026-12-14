@@ -1,11 +1,10 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   // The Inbox's list (Gimenes, Inbox v3): one row per thread that is for you, across your rooms, in the DM list's row
   // (InboxRow, the same height, avatar and type): who spoke last with the room's tile in the corner, the title and
   // the time, then "room · Name: preview" and the red number. Open threads only, newest first (Gimenes: no done
   // section). The next page loads when the list's foot comes into view (`onmore`). No
   // actions on a row: opening it is reading it, as in the room (threadInbox.ts).
-  import AgentMark from "../../lib/components/AgentMark.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { untrack } from "svelte";
@@ -255,16 +254,20 @@
         it. The DM list's avatar size (32px). --><span
         data-inbox-speaker={speaker.kind}
         class="relative block size-8 max-md:size-10"
-        >{#if speaker.kind === "agent"}<AgentMark
-            via={speaker.via}
-            tint
+        >{#if speaker.kind === "agent"}<Avatar
+            subject={{ kind: "agent", via: speaker.via }}
             size="base"
+            tint
             class="size-8 text-base max-md:size-10 max-md:text-lg"
-          />{:else}<PersonAvatar
-            email={speaker.email}
-            version={speaker.email
-              ? (avatarVersion(speaker.email) ?? undefined)
-              : undefined}
+          />{:else}<Avatar
+            subject={{
+              kind: "person",
+              email: speaker.email,
+              version: speaker.email
+                ? (avatarVersion(speaker.email) ?? undefined)
+                : undefined,
+            }}
+            size="xs"
             class="size-8 max-md:size-10"
           />{/if}<RoomAvatar
           title={item.room}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { onMount, onDestroy, untrack } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Card from "../../lib/studio/Card.svelte";
@@ -9,7 +10,6 @@
   import { createArchivedSession } from "./session";
   import { homeText, homeIssue } from "./copy";
   import { targetHref, type ArchivedRoom } from "./model";
-  import OrgAvatar from "../../lib/components/OrgAvatar.svelte";
   let { personal, lang, ago, onnavigate, onhome }: HomeBridge = $props();
   const session = untrack(() => createArchivedSession(personal)),
     view = session.state;
@@ -36,8 +36,9 @@
 </script>
 
 {#snippet card(room: ArchivedRoom)}<Card class="block space-y-3"
-    ><OrgAvatar
-      name={room.title ?? "deco.chat"}
+    ><Avatar
+      subject={{ kind: "room", title: room.title ?? "deco.chat" }}
+      size="md"
       class="h-24 w-full rounded-control grayscale-60"
     />
     <Heading

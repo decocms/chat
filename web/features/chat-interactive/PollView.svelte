@@ -1,5 +1,5 @@
 <script lang="ts">
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy, untrack } from "svelte";
   import type { Room, Message, Poll } from "../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
@@ -157,11 +157,14 @@
                     })}
                     class="relative z-10 flex cursor-default items-center rounded-full border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-ring"
                     ><span class="flex -space-x-1"
-                      >{#each row.voters.slice(0, 3) as email (email)}<PersonAvatar
-                          data-avatar="person"
+                      >{#each row.voters.slice(0, 3) as email (email)}<Avatar
+                          subject={{
+                            kind: "person",
+                            email,
+                            version: vb.avatarVersion(email),
+                          }}
                           size="xs"
-                          {email}
-                          version={vb.avatarVersion(email)}
+                          data-avatar="person"
                           class="size-[18px] shadow-[0_0_0_1.5px_var(--vb-card)]"
                         />{/each}{#if row.voters.length > 3}<span
                           data-vote-more
@@ -175,11 +178,14 @@
                     data-vote-voter
                     class="flex items-center gap-2"
                   >
-                    <PersonAvatar
-                      data-avatar="person"
+                    <Avatar
+                      subject={{
+                        kind: "person",
+                        email,
+                        version: vb.avatarVersion(email),
+                      }}
                       size="xs"
-                      {email}
-                      version={vb.avatarVersion(email)}
+                      data-avatar="person"
                     /><span class="min-w-0 flex-1 break-words"
                       >{vb.name(email)}</span
                     >

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { onMount, onDestroy, untrack, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
@@ -9,7 +10,6 @@
   import NotifyOffer from "../notifications/NotifyOffer.svelte";
   import Heading from "../../lib/ui/Heading.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
-  import OrgAvatar from "../../lib/components/OrgAvatar.svelte";
   import type { HomeBridge } from "./types";
   import { homeText, homeIssue } from "./copy";
   import {
@@ -47,9 +47,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import HomeSkeleton from "./HomeSkeleton.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
   import VibeCube from "./VibeCube.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { mountCube } from "./cube";
   import { byImportance, fanClasses, inFan } from "./deskHand";
   import NewMessage from "../app-navigation/NewMessage.svelte";
@@ -322,10 +320,10 @@
   >
     <div class="flex items-center gap-2.5">
       <span class="flex shrink-0 items-center -space-x-1.5"
-        >{#each ["claude", "codex", "gemini"] as via (via)}<AgentMark
-            {via}
-            tint
+        >{#each ["claude", "codex", "gemini"] as via (via)}<Avatar
+            subject={{ kind: "agent", via }}
             size="xs"
+            tint
             class="rounded-full ring-2 ring-card"
           />{/each}</span
       >
@@ -748,17 +746,20 @@
                   ]}
                   ><span
                     class="flex min-w-0 items-center gap-2 text-xs leading-5 text-muted-foreground"
-                    >{#if dm}<PersonAvatar
-                        email={dm.email}
-                        version={dm.version}
+                    >{#if dm}<Avatar
+                        subject={{
+                          kind: "person",
+                          email: dm.email,
+                          version: dm.version,
+                        }}
+                        size="xs"
                         class="size-6"
-                      />{:else if room && roomIcon(room)}<img
-                        src={roomIcon(room)}
-                        alt=""
-                        loading="lazy"
-                        class="size-6 shrink-0 rounded-md object-cover"
-                      />{:else}<OrgAvatar
-                        name={wait.room}
+                      />{:else}<Avatar
+                        subject={{
+                          kind: "room",
+                          title: wait.room,
+                          picture: room && roomIcon(room),
+                        }}
                         size="xs"
                       />{/if}<span class="min-w-0 truncate"
                       >{roomLabel(me, wait.book_id, wait.room, lang)}{wait.topic
@@ -769,7 +770,8 @@
                     class="flex min-w-0 items-center gap-2 text-xs leading-5 text-muted-foreground"
                     >{#if task}<Icon icon="check" size={14} /><span
                         class="min-w-0 flex-1 truncate">{text("deskTask")}</span
-                      >{:else if claudeWait(wait)}<AgentMark
+                      >{:else if claudeWait(wait)}<Avatar
+                        subject={{ kind: "agent" }}
                         size="2xs"
                         class="text-[10px]"
                       /><span
@@ -779,10 +781,13 @@
                         size="2xs"
                         class="text-[10px]"
                       /><span class="min-w-0 flex-1 truncate">{who(wait)}</span
-                      >{:else}<PersonAvatar
+                      >{:else}<Avatar
+                        subject={{
+                          kind: "person",
+                          email: wait.author,
+                          version: personVersion(me, wait.author),
+                        }}
                         size="2xs"
-                        email={wait.author}
-                        version={personVersion(me, wait.author)}
                       /><span class="min-w-0 flex-1 truncate">{who(wait)}</span
                       >{/if}<span class="shrink-0 tabular-nums"
                       >{ago(wait.ts)}</span

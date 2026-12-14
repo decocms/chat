@@ -16,7 +16,7 @@
 //  f  the same is purple inside the composer while typing, before the send (ChatField's mention tint): the full form
 //     is purple, a bare `@revisor` is not, for Ana and for Bia
 //  g  one avatar per kind (Gimenes): the same Claude agent shows the same tile (data-agent-kind="claude", the shared
-//     AgentMark) in another person's @ list (by its full form), as a message's author and in the room's agent list; a
+//     agent Avatar) in another person's @ list (by its full form), as a message's author and in the room's agent list; a
 //     Codex agent shows "codex" in all three
 //  k  a pick from the @ list is a chip in the field, goes out as the link to its id, is a chip in the chat, and an edit of
 //     that message shows the @name and keeps the chip

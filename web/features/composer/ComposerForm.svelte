@@ -4,6 +4,8 @@
 </script>
 
 <script lang="ts">
+  import { roomIconUrl } from "../../../shared/avatar";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { visibleMessage } from "../chat/privacy";
   import { isBot, lastEditable } from "../chat/model";
   import { startEditing } from "../chat/editing";
@@ -38,7 +40,6 @@
   import Spinner from "../../lib/studio/Spinner.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Chip from "../../lib/studio/Chip.svelte";
-  import RoomMark from "../room-sidebar/RoomMark.svelte";
   import OrphanDrafts from "./OrphanDrafts.svelte";
   import ChatField from "./ChatField.svelte";
   import { linkResolver } from "../rich-text/linkResolver";
@@ -515,11 +516,12 @@
             ><span
               aria-hidden="true"
               class="flex size-4 shrink-0 items-center justify-center"
-              >{#if item.kind === "room"}<RoomMark
-                  title={item.title}
-                  src={item.icon
-                    ? `/api/books/${encodeURIComponent(item.id)}/icon?v=${item.icon}`
-                    : undefined}
+              >{#if item.kind === "room"}<Avatar
+                  subject={{
+                    kind: "room",
+                    title: item.title,
+                    picture: roomIconUrl(item.id, item.icon),
+                  }}
                   size="2xs"
                 />{:else}<Icon
                   icon="message-circle-01"

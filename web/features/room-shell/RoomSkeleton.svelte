@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import InboxSkeleton from "../room-sidebar/InboxSkeleton.svelte";
   import { untrack } from "svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
@@ -11,10 +12,8 @@
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { paneIcons, paneLabel } from "../documents/paneIcons";
-  import RoomMark from "../room-sidebar/RoomMark.svelte";
   import { isConversationRoom } from "../home/model";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { roomIcon, switcherDms } from "../home/model";
   import { homeText } from "../home/copy";
   import { roomDocumentOpen, roomDocumentWidth } from "../room-layout/preview";
@@ -79,13 +78,13 @@
 </script>
 
 {#snippet mark(size: string, square = "")}
-  {#if peer}<PersonAvatar
-      email={peer.email}
-      version={peer.version}
+  {#if peer}<Avatar
+      subject={{ kind: "person", email: peer.email, version: peer.version }}
+      size="xs"
       class={size}
-    />{:else if title}<RoomMark
-      {title}
-      src={icon}
+    />{:else if title}<Avatar
+      subject={{ kind: "room", title, picture: icon }}
+      size="xs"
       class={[size, square].join(" ")}
     />{:else}<Skeleton
       class={["shrink-0 rounded-md", size, square].join(" ")}
@@ -154,9 +153,13 @@
           <div class="flex h-11 items-center gap-2.5 px-2.5">
             <!-- You are online while the room loads: AccountRow as it will land. -->
             {#if me}<span class="relative flex shrink-0"
-                ><PersonAvatar
-                  email={me.email}
-                  version={me.avatar}
+                ><Avatar
+                  subject={{
+                    kind: "person",
+                    email: me.email,
+                    version: me.avatar,
+                  }}
+                  size="xs"
                   class="size-7"
                 /><span
                   data-status-dot="online"

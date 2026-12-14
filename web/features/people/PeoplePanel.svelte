@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
   import {
     canRemove,
@@ -14,7 +15,6 @@
   import InviteDialog from "./InviteDialog.svelte";
   import OpenToCompany from "./OpenToCompany.svelte";
   import PresenceDot from "../../lib/components/PresenceDot.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import TapTooltip from "../../lib/components/TapTooltip.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -212,9 +212,9 @@
     data-person={email}
   >
     {#if pending}<span class="flex shrink-0"
-        ><PersonAvatar
-          {email}
-          version={vb.avatarVersion(email)}
+        ><Avatar
+          subject={{ kind: "person", email, version: vb.avatarVersion(email) }}
+          size="xs"
           class={members ? "size-8" : "size-5"}
         /></span
       >{:else}
@@ -224,9 +224,13 @@
           aria-label={`${label(email)} · ${here ? vb.t("Online") : vb.t("Offline")}`}
           data-presence={here ? "online" : "offline"}
           class="relative flex shrink-0 cursor-default rounded-full border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          ><PersonAvatar
-            {email}
-            version={vb.avatarVersion(email)}
+          ><Avatar
+            subject={{
+              kind: "person",
+              email,
+              version: vb.avatarVersion(email),
+            }}
+            size="xs"
             class={members ? "size-8" : "size-5"}
           /><PresenceDot
             online={here}
@@ -319,9 +323,13 @@
           data-access-request={access.email}
           title={`${access.email} · ${vb.t("pediu {ago}", { ago: vb.ago(access.ts) })}`}
         >
-          <PersonAvatar
-            email={access.email}
-            version={vb.avatarVersion(access.email)}
+          <Avatar
+            subject={{
+              kind: "person",
+              email: access.email,
+              version: vb.avatarVersion(access.email),
+            }}
+            size="xs"
             class="size-5"
           />
           <span class="min-w-0 flex-1">

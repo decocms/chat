@@ -22,7 +22,7 @@
     type InstalledBot,
   } from "./botsApi";
   import BotTag from "./BotTag.svelte";
-  import HookAvatar, { forgetPicture } from "./HookAvatar.svelte";
+  import Avatar, { forgetPicture } from "../../lib/components/Avatar.svelte";
 
   /**
    * The channel bots of one room (never a DM), in the people panel: each bot with its picture (click to change it,
@@ -318,7 +318,11 @@
           aria-label={t("Trocar imagem de {name}", { name: bot.name })}
           data-bot-image={bot.id}
           onclick={() => pickImage(bot.id)}
-          ><HookAvatar src={bot.avatar_url} class="size-7 rounded-md" /></button
+          ><Avatar
+            subject={{ kind: "bot", picture: bot.avatar_url }}
+            size="base"
+            class="size-7 rounded-md"
+          /></button
         >
         {#if bot.avatar_url}<IconButton
             size="icon-xs"

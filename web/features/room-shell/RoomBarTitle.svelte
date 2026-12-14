@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { tick, untrack } from "svelte";
   import { isGroupBook } from "../room-scope/groupBook";
   import { CALL_THREAD } from "../../../shared/call";
@@ -9,8 +10,6 @@
   import EpicActions from "../room-sidebar/EpicActions.svelte";
   import MutationStatus from "../room-sidebar/MutationStatus.svelte";
   import { dmPeer } from "../room-scope/model";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
-  import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { localTimes } from "../chat/time";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
@@ -147,16 +146,23 @@
         quiet && "text-muted-foreground",
       ]}
     >
-      {#if group}<GroupAvatar
-          people={room.members
-            .filter((email) => email !== room.me)
-            .map((email) => ({ email, version: vb.avatarVersion(email) }))}
-          label={room.book.title ?? ""}
+      {#if group}<Avatar
+          subject={{
+            kind: "group",
+            people: room.members
+              .filter((email) => email !== room.me)
+              .map((email) => ({ email, version: vb.avatarVersion(email) })),
+            label: room.book.title ?? "",
+          }}
           size="xs"
           surface="background"
-        />{:else if epic || person}<PersonAvatar
-          email={face}
-          version={face ? vb.avatarVersion(face) : undefined}
+        />{:else if epic || person}<Avatar
+          subject={{
+            kind: "person",
+            email: face,
+            version: face ? vb.avatarVersion(face) : undefined,
+          }}
+          size="xs"
           class="size-6"
         />{/if}{#if editing}<!-- The field takes the title's place: the same gap, the pencil kept but invisible, so nothing moves on x (Gimenes #12170). No ring, border or background: plain text with a caret (Gimenes #12175). --><span
           data-thread-title-field

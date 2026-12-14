@@ -1,8 +1,7 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   // The room's threads as an inbox: chips, then one row per thread (inbox.ts).
   import type { Room } from "../../../shared/room";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
   import { agentVia } from "../../lib/components/agent";
   import { cn } from "../../lib/studio/utils";
   import type { SidebarBridge } from "../../app/sidebar";
@@ -798,22 +797,32 @@
                   >
                     {#snippet avatar()}{#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
                         <span class="relative block size-8 max-md:size-10"
-                          ><AgentMark
-                            via={agentVia(row.creator.agent)}
-                            tint
+                          ><Avatar
+                            subject={{
+                              kind: "agent",
+                              via: agentVia(row.creator.agent),
+                            }}
                             size="base"
+                            tint
                             class="size-8 text-base max-md:size-10 max-md:text-lg"
-                          /><PersonAvatar
+                          /><Avatar
+                            subject={{
+                              kind: "person",
+                              email: row.creator.author,
+                              version: vb.avatarVersion(row.creator.author),
+                            }}
                             size="xs"
-                            email={row.creator.author}
-                            version={vb.avatarVersion(row.creator.author)}
                             class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
                           /></span
-                        >{:else}<PersonAvatar
-                          email={row.creator.author ?? undefined}
-                          version={row.creator.author
-                            ? vb.avatarVersion(row.creator.author)
-                            : undefined}
+                        >{:else}<Avatar
+                          subject={{
+                            kind: "person",
+                            email: row.creator.author ?? undefined,
+                            version: row.creator.author
+                              ? vb.avatarVersion(row.creator.author)
+                              : undefined,
+                          }}
+                          size="xs"
                           class="size-8 max-md:size-10"
                         />{/if}{/snippet}
                   </InboxRow>

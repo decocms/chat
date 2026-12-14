@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy } from "svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -78,9 +78,12 @@
     data-call-ringing
     class="mx-3 mt-3 flex items-center gap-3 rounded-xl bg-muted p-3 font-sans text-sm"
   >
-    <PersonAvatar
-      email={ring.from}
-      version={vb.avatarVersion(ring.from)}
+    <Avatar
+      subject={{
+        kind: "person",
+        email: ring.from,
+        version: vb.avatarVersion(ring.from),
+      }}
       size="md"
       class="shrink-0 animate-pulse motion-reduce:animate-none"
     />

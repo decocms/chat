@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { isGroupBook } from "../room-scope/groupBook";
   import { onDestroy, untrack } from "svelte";
   import { get } from "svelte/store";
@@ -20,7 +21,6 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
-  import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
   import {
     epicStatus,
     isThreadDoneKey,
@@ -506,9 +506,13 @@
     onclick={(event) => {
       if (live(event)) header.onopenside();
     }}
-    >{#if group}<!-- A group conversation: two of its people's faces. --><GroupAvatar
-        people={others}
-        label={header.room.book.title ?? ""}
+    >{#if group}<!-- A group conversation: two of its people's faces. --><Avatar
+        subject={{
+          kind: "group",
+          people: others,
+          label: header.room.book.title ?? "",
+        }}
+        size="sm"
         surface="background"
       />{:else if peer}<!-- A DM: the person's face beside their name. --><RoomAvatar
         title={header.room.book.title}

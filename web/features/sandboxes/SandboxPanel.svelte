@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { untrack, onDestroy } from "svelte";
   import Heading from "../../lib/ui/Heading.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -7,7 +8,6 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import Label from "../../lib/studio/Label.svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
-  import OrgAvatar from "../../lib/components/OrgAvatar.svelte";
   import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
   import { sandboxIdentity, type SandboxSession } from "./session";
   import type { SandboxCredentials } from "./credentials";
@@ -307,8 +307,8 @@
                 emptyMessage={text("studioOrgNone")}
                 filter={nameMatch}
               >
-                {#snippet renderItem(option, selected)}<OrgAvatar
-                    name={option.label}
+                {#snippet renderItem(option, selected)}<Avatar
+                    subject={{ kind: "room", title: option.label }}
                     size="2xs"
                   /><span class="min-w-0 flex-1 truncate">{option.label}</span
                   ><Icon

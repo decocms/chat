@@ -1,7 +1,6 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy } from "svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
   import VibeCube from "../home/VibeCube.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -21,10 +20,10 @@
     type SearchFilter,
   } from "./roomSearch";
   import RoomSearchField from "./RoomSearchField.svelte";
-  import HookAvatar from "../hooks/HookAvatar.svelte";
   import BotTag from "../hooks/BotTag.svelte";
   import { isBot } from "./model";
-  import { agentAvatarUrl, botAvatarUrl } from "../../../shared/avatar";
+  import { botAvatarUrl } from "../../../shared/avatar";
+  import { agentPictureOf } from "../../lib/components/avatar";
   /**
    * The room's message search, in the pane beside the chat (like Discord's): by words, by a person, or both. It lists
    * the matches this room has loaded and the server's pages of the room's history, newest first, with "Mostrar mais"
@@ -81,12 +80,8 @@
     ) => Promise<RoomSearchResult>;
     onjump: (id: number, thread: string) => void;
   } = $props();
-  const agentPicture = (hit: Hit) => {
-    const v = hit.agent_id ? agentsById?.[hit.agent_id]?.avatar : undefined;
-    return v && hit.agent_id
-      ? agentAvatarUrl(roomId, hit.agent_id, v)
-      : undefined;
-  };
+  const agentPicture = (hit: Hit) =>
+    agentPictureOf(roomId, hit.agent_id, agentsById);
   const filter = $derived(searchOf($roomSearch, roomId));
   const active = $derived(searchActive(filter));
   let remote = $state<Hit[]>([]),
@@ -227,26 +222,36 @@
           {#if hit.author === "ai"}<VibeCube
               size="sm"
               class="text-sm"
-            />{:else if isBot(hit)}<HookAvatar
-              src={botAvatarUrl(roomId, hit)}
+            />{:else if isBot(hit)}<Avatar
+              subject={{ kind: "bot", picture: botAvatarUrl(roomId, hit) }}
+              size="base"
               class="size-8 rounded-lg"
             />{:else if hit.kind === "agent"}<span
               class="relative size-8 shrink-0"
-              ><AgentMark
-                via={agentVia(hit)}
-                url={agentPicture(hit)}
-                tint
+              ><Avatar
+                subject={{
+                  kind: "agent",
+                  via: agentVia(hit),
+                  picture: agentPicture(hit),
+                }}
                 size="sm"
+                tint
                 class="text-base"
-              /><PersonAvatar
+              /><Avatar
+                subject={{
+                  kind: "person",
+                  email: hit.author,
+                  version: vb.avatarVersion(hit.author),
+                }}
                 size="2xs"
-                email={hit.author}
-                version={vb.avatarVersion(hit.author)}
                 class="absolute -right-1 -bottom-1 size-4 ring-2 ring-background"
               /></span
-            >{:else}<PersonAvatar
-              email={hit.author}
-              version={vb.avatarVersion(hit.author)}
+            >{:else}<Avatar
+              subject={{
+                kind: "person",
+                email: hit.author,
+                version: vb.avatarVersion(hit.author),
+              }}
               size="sm"
             />{/if}<span class="flex min-w-0 flex-1 flex-col gap-0.5"
             ><span class="flex min-w-0 items-center gap-2 text-xs"

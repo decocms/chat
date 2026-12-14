@@ -633,7 +633,7 @@ test("scrolling moves the window; the open thread scrolls into view when it chan
 
 test("a picture shown before paints in the first frame of a remount (no blank, no fallback)", async () => {
   const { default: Avatar, markAvatarShown } =
-    (await import("../web/lib/studio/Avatar.svelte")) as unknown as {
+    (await import("../web/lib/studio/AvatarTile.svelte")) as unknown as {
       default: typeof import("svelte").SvelteComponent;
       markAvatarShown: (url: string) => void;
     };

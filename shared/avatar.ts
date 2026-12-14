@@ -29,6 +29,10 @@ export const channelBotAvatarUrl = (
     `/api/books/${encodeURIComponent(room)}/bot-avatar/${encodeURIComponent(bot)}`,
     v,
   );
+/** A room's icon (src/index.ts `/api/books/:room/icon`) at its version; undefined without one: the marble its title
+ *  draws is shown instead. The one place this URL is built. */
+export const roomIconUrl = (room: string, v: number | null | undefined) =>
+  v ? `/api/books/${encodeURIComponent(room)}/icon?v=${v}` : undefined;
 /** An agent's picture (src/index.ts `/api/books/:room/agent-avatar/:agent`), by its `a_…` id; the version it has in the
  *  room's roster keeps a changed one from being cached. */
 export const agentAvatarUrl = (

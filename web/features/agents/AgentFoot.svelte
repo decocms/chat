@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import AgentFootSkeleton from "./AgentFootSkeleton.svelte";
   import {
     FOOT_FACE,
@@ -29,7 +30,6 @@
   import AgentAddWizard from "./AgentAddWizard.svelte";
   import { openingClient } from "./wizard";
   import { agentMark as AGENT_MARK_OF } from "../../lib/components/agent";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import type { AgentsResult } from "../../../shared/schemas";
   /**
@@ -277,8 +277,9 @@
         "flex items-center justify-center border-[1.5px] border-dashed border-muted-foreground text-sm text-muted-foreground",
       )}>{mark2}</span
     >{:else}<span class="relative shrink-0"
-      ><AgentMark
-        via={lead?.kind}
+      ><Avatar
+        subject={{ kind: "agent", via: lead?.kind }}
+        size="sm"
         spin={foot === "working"}
         class={cn(FOOT_FACE, "text-sm")}
       /><span

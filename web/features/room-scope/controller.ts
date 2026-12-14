@@ -4,6 +4,7 @@ import { agentTagOf } from "../../../shared/refs";
 import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
 import { WEBHOOK_KIND } from "../../../shared/webhookBot";
+import { roomIconUrl } from "../../../shared/avatar";
 import { classify } from "../optimistic";
 import { derived, get, readonly, writable } from "svelte/store";
 import type { Attachment, Room, RoomEvent } from "../../../shared/room";
@@ -1409,9 +1410,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           },
         };
         const book = me()?.books.find((book) => book.id === value.id),
-          icon = book?.icon
-            ? `/api/books/${value.id}/icon?v=${book.icon}`
-            : undefined;
+          icon = roomIconUrl(value.id, book?.icon);
         const pre = suggestionAt(value, thread);
         const openAgents = () => {
           if (current()) setPane("people", { open: true });

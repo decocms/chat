@@ -1,14 +1,12 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import type { Snippet } from "svelte";
   import type { ProfileResult } from "../../../shared/schemas";
   import { agentFullName, ownerHandle } from "../../../shared/refs/format";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
   import { agentProvider } from "../../lib/components/agent";
-  import Avatar from "../../lib/studio/Avatar.svelte";
   import Progress from "../../lib/studio/Progress.svelte";
   import Switch from "../../lib/studio/Switch.svelte";
   import { isBotOwner, prettyModel } from "../chat/model";
-  import HookAvatar from "../hooks/HookAvatar.svelte";
   import BotTag from "../hooks/BotTag.svelte";
   import type { BotInfo } from "./botInfo";
   import { contextPercent } from "../room-sidebar/model";
@@ -138,15 +136,15 @@
   {@const fullName = bot ? name : (full ?? agentFullName(name, handle))}
   {#snippet card()}
     <div class="relative flex flex-col items-center gap-1 pt-2 text-center">
-      {#if bot}<HookAvatar
+      {#if bot}<Avatar
+          subject={{ kind: "bot", picture }}
+          size="chat"
           data-agent-card-bot
-          src={picture}
-          size="lg"
           class={large ? "size-20 rounded-2xl" : "size-16 rounded-2xl"}
-        />{:else}<AgentMark
-          {via}
-          tint
+        />{:else}<Avatar
+          subject={{ kind: "agent", via }}
           size="xl"
+          tint
           spin={live?.working}
           class={large ? "size-20 text-4xl" : "size-16 text-3xl"}
         />{/if}
@@ -325,10 +323,12 @@
         data-agent-card-owner={owner}
         class="inline-flex items-center gap-1.5 text-xs text-holo-muted"
         ><Avatar
-          shape="circle"
+          subject={{
+            kind: "person",
+            name: person?.name ?? handle,
+            picture: person?.avatar,
+          }}
           size="xs"
-          url={person?.avatar ?? undefined}
-          fallback={person?.name ?? handle}
           class="size-5"
         />{profileText(lang, "agentBy", { owner: handle })}</span
       >{/snippet}

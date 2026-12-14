@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import Dialog from "../../lib/studio/Dialog.svelte";
   import DialogContent from "../../lib/studio/DialogContent.svelte";
   import DialogHeader from "../../lib/studio/DialogHeader.svelte";
@@ -18,7 +19,6 @@
   import { cn } from "../../lib/studio/utils";
   import LiveFrame from "./LiveFrame.svelte";
   import { readable, type Readable } from "svelte/store";
-  import OrgAvatar from "../../lib/components/OrgAvatar.svelte";
   import { resolvePin, samePinApp, type PinAppTarget } from "./model";
   import {
     closePinDraft,
@@ -673,8 +673,8 @@
                         class={kindClass}
                         data-pin-icon="tile"
                         aria-hidden="true"
-                        ><OrgAvatar
-                          name={target.label}
+                        ><Avatar
+                          subject={{ kind: "room", title: target.label }}
                           size="2xs"
                           class="size-full rounded-lg"
                         /></span

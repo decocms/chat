@@ -534,7 +534,7 @@ test("your agent's card shows its account under the kind, and a Usage section wi
     if (usage?.account) {
       expect(account?.textContent).toContain(usage.account.email);
       // The account is the header's line right after the kind, not in the Usage section.
-      // (AgentMark carries data-agent-kind too: the kind line is the one with the client's name.)
+      // (an agent's Avatar carries data-agent-kind too: the kind line is the one with the client's name.)
       const header = [...(account?.parentElement?.children ?? [])];
       const before = header[header.indexOf(account!) - 1];
       expect(before?.hasAttribute("data-agent-kind")).toBe(true);

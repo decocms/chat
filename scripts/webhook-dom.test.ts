@@ -87,8 +87,7 @@ plugin({
 });
 const { flushSync, tick, unmount } = await import("svelte");
 const { mountView } = await import("./ui-panel-mount");
-const { forgetPicture } =
-  await import("../web/features/hooks/HookAvatar.svelte");
+const { forgetPicture } = await import("../web/lib/components/Avatar.svelte");
 
 const UID = "0123456789abcdef0123456789";
 const AGENT = "a_00000000000000000000000000000001";

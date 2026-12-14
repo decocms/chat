@@ -25,7 +25,7 @@ const AGENT_MARKS: Record<AgentProvider, string> = {
   opencode: "▣",
 };
 /** The tinted tile behind an agent's glyph, by kind: text glyphs on the provider's color, not brand logos. Every agent
- *  avatar (AgentMark.svelte) reads it, so Claude is always the orange ✻ tile and Codex always the black/white ◎. */
+ *  avatar (lib/components/Avatar.svelte) reads it, so Claude is always the orange ✻ tile and Codex always the black/white ◎. */
 export const AGENT_TILES: Record<AgentProvider, string> = {
   claude: "bg-agent-claude text-agent-claude-foreground",
   codex: "bg-agent-codex text-agent-codex-foreground",
