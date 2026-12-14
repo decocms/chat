@@ -10,6 +10,7 @@ import {
   fileIssue,
   mentionPicks,
   mentionInsert,
+  mentionFieldLinks,
   roomPicks,
   roomReference,
   knownMention,
@@ -279,6 +280,37 @@ test("a channel bot with a live seat is in the @ list by its own @name, and a pi
       (i) => i.agent_id === "a_bot",
     ),
   ).toBe(true);
+});
+// Gimenes (thread 0865958b): the composer showed the raw `@bot-<id>-dex` while editing; the chip reads `@dex`.
+test("a picked channel bot reads as its own @name in the field, and the draft keeps its link", () => {
+  const r = room();
+  const bot = {
+    email: "bot-b139a2252ca7c314@channel.invalid",
+    name: "dex",
+    agent_id: "a_dex",
+    kind: "channel",
+  };
+  const pick = mentionPicks("@de", 3, r, {}, [bot])!.items[0];
+  const draft = `olha ${mentionInsert(pick, r, "https://chat.decocms.com")} `;
+  expect(draft).toBe("olha [@dex](https://chat.decocms.com/a/a_dex) ");
+  const links = mentionFieldLinks(draft, r, [bot], "https://chat.decocms.com/");
+  expect(links).toHaveLength(1);
+  expect(links[0]).toMatchObject({ kind: "agent", label: "@dex" });
+  // An old draft with the internal label is drawn under the bot's name too.
+  const old = "[@bot-b139a2252ca7c314-dex](https://chat.decocms.com/a/a_dex)";
+  expect(
+    mentionFieldLinks(old, r, [bot], "https://chat.decocms.com/")[0].label,
+  ).toBe("@dex");
+  // A person's agent keeps its full form.
+  const ana = { email: "you@test", name: "claude", agent_id: "a_1" };
+  expect(
+    mentionFieldLinks(
+      "[@you-claude](https://chat.decocms.com/a/a_1)",
+      r,
+      [ana],
+      "https://chat.decocms.com/",
+    )[0].label,
+  ).toBe("@you-claude");
 });
 test("the @ list finds a partial anywhere in a handle, name or email, accents and case ignored, best match first", () => {
   // A handle whose name gives only the first name: a piece of the surname finds them only in the handle.

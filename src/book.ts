@@ -198,6 +198,7 @@ import type { Env } from "./index";
 import { foldHandle, mentionWho } from "../shared/mention";
 import {
   addressTags,
+  agentShownTag,
   agentTagOf,
   agentLabel,
   ownerHandle,
@@ -2504,7 +2505,7 @@ export class Book extends DurableObject<Env> {
         return email ? handles[email] : undefined;
       }
       const s = seats.find((x) => x.agent_id === id);
-      return s ? agentTagOf(s.name, s.email, handles) : undefined;
+      return s ? agentShownTag(s.name, s.email, handles) : undefined;
     };
   }
   async handles(): Promise<Record<string, string>> {

@@ -1,6 +1,7 @@
 // Ids and names to what people and agents read. PR 1 of the refs plan: the labels that call sites built by hand,
 // moved here with the same bytes, and the agent full form (`<handle>-<agent>`, refs plan PR 3): the only way an agent
 // is mentioned, by everyone.
+import { channelBotId } from "../channelBot";
 import { foldHandle } from "../mention";
 
 /** An agent's handle as it is written in a message and in tool results: `@<name>`. */
@@ -48,6 +49,16 @@ export const agentTagOf = (
   email: string,
   handles: Readonly<Record<string, string | null | undefined>>,
 ) => agentFullName(name, ownerHandle(email, handles[email]));
+
+/** An agent as people read it (a mention's label, a chip, a quote): its full form, but a channel bot by its own @name.
+ *  A bot has no person: its owner is a synthetic `bot-<id>@channel.invalid` that is never shown (Gimenes: "@dex", not
+ *  "@bot-<id>-dex"). Only the label: what a typed full form names is still agentTagOf's. */
+export const agentShownTag = (
+  name: string,
+  email: string,
+  handles: Readonly<Record<string, string | null | undefined>>,
+) =>
+  channelBotId(email) ? foldHandle(name) : agentTagOf(name, email, handles);
 
 /** The room's agents by the full form a text names them with (a message with no refs: a live one before its refs
  *  are written, or an old cached one). Keyed by folded tag, valued by agent id. */

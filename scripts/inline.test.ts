@@ -166,6 +166,26 @@ describe("linkText (PR 2: the stored text)", () => {
       `oi [@ana-claude](${A}) e [@ana](${P}) e @ninguem`,
     );
   });
+  // Gimenes (thread 0865958b): a channel bot reads as its own @name, never its internal owner's id.
+  test("a channel bot's link is labeled with its own @name", async () => {
+    const { namesOfCtx } = await import("../shared/inline/link");
+    const bot = "bot-b139a2252ca7c314@channel.invalid";
+    const D = "https://chat.decocms.com/a/a_dex";
+    const withBot = {
+      ...ctx,
+      agents: [...ctx.agents, { agent_id: "a_dex", owner: bot, name: "dex" }],
+    };
+    // A stored link with the old internal label is relabeled; a typed internal full form still links by id.
+    expect(linkText(`oi [@bot-b139a2252ca7c314-dex](${D})`, withBot)).toBe(
+      `oi [@dex](${D})`,
+    );
+    expect(linkText("oi @bot-b139a2252ca7c314-dex", withBot)).toBe(
+      `oi [@dex](${D})`,
+    );
+    expect(namesOfCtx(withBot)("agent", "a_dex")).toBe("dex");
+    // A person's agent keeps its full form.
+    expect(namesOfCtx(withBot)("agent", "a_1")).toBe("ana-claude");
+  });
   // Gimenes (thread c9941b41): linking never misses an agent of the room.
   test("an old full form, the author's own short tag, and a removed agent's full form link by id", () => {
     const B = "https://chat.decocms.com/a/a_2";
