@@ -1371,7 +1371,6 @@ export class Book extends DurableObject<Env> {
           // Read the newest visible ids from `messages_thread` before fetching the full rows.
           // Done epics are left out unless they are the selected thread.
           // answers_ask marks a reply even when its question is outside the window.
-          // raw-text: the hook's opener prefix: a link never starts an ask; the rows are the stored wire
           `WITH threads(thread) AS (
              SELECT 'main' UNION SELECT '${CALL_THREAD}'
              UNION SELECT id FROM epics WHERE COALESCE(done, 0) <= 0 AND killed IS NULL
@@ -1390,6 +1389,7 @@ export class Book extends DurableObject<Env> {
              WHERE threads.thread != ?
            )
            SELECT m.*, (SELECT 1 FROM messages q WHERE q.id = m.reply_to AND q.kind = 'agent'
+             -- raw-text: the hook's opener prefix: a link never starts an ask; the rows are the stored wire
              AND q.choices IS NOT NULL AND (q.text LIKE '⏸%' OR q.text LIKE '❓%')) AS answers_ask
            FROM ids CROSS JOIN messages m ON m.id = ids.id
            ORDER BY m.id`,
