@@ -53,6 +53,41 @@ const legacyRequests = new Set([
   "ui/request-display-mode",
   "ping",
 ]);
+/** One raw message from an app view: an old embed message (vbEmbed), or JSON-RPC (old apps may leave out the id). */
+export function appMessage(
+  value: unknown,
+  nextId: () => string,
+): JSONRPCMessage | { legacy: { height: number } | { text: string } } | null {
+  if (record(value) && value.vbEmbed === 1) {
+    if (typeof value.h === "number" && Number.isFinite(value.h))
+      return { legacy: { height: value.h } };
+    if (typeof value.send === "string")
+      return { legacy: { text: value.send.slice(0, 4000) } };
+    return null;
+  }
+  let compatible: unknown = value;
+  if (
+    record(value) &&
+    value.jsonrpc === "2.0" &&
+    typeof value.method === "string"
+  ) {
+    let params = value.params;
+    if (
+      value.method === "ui/message" &&
+      record(params) &&
+      params.role === undefined
+    )
+      params = { ...params, role: "user" };
+    compatible = {
+      ...value,
+      ...(params === undefined ? {} : { params }),
+      ...(value.id === undefined && legacyRequests.has(value.method)
+        ? { id: nextId() }
+        : {}),
+    };
+  }
+  return decodeAppEnvelope(compatible);
+}
 export class OpaqueAppTransport implements Transport {
   onmessage?: Transport["onmessage"];
   onclose?: () => void;
@@ -78,45 +113,9 @@ export class OpaqueAppTransport implements Transport {
   }
   private receive = (value: unknown) => {
     if (this.closed || !this.current() || !this.documentHost.active()) return;
-    if (
-      value &&
-      typeof value === "object" &&
-      "vbEmbed" in value &&
-      value.vbEmbed === 1
-    ) {
-      if (
-        "h" in value &&
-        typeof value.h === "number" &&
-        Number.isFinite(value.h)
-      )
-        this.legacy?.({ height: value.h });
-      else if ("send" in value && typeof value.send === "string")
-        this.legacy?.({ text: value.send.slice(0, 4000) });
-      return;
-    }
-    let compatible: unknown = value;
-    if (
-      record(value) &&
-      value.jsonrpc === "2.0" &&
-      typeof value.method === "string"
-    ) {
-      let params = value.params;
-      if (
-        value.method === "ui/message" &&
-        record(params) &&
-        params.role === undefined
-      )
-        params = { ...params, role: "user" };
-      compatible = {
-        ...value,
-        ...(params === undefined ? {} : { params }),
-        ...(value.id === undefined && legacyRequests.has(value.method)
-          ? { id: `legacy-${++this.legacyId}` }
-          : {}),
-      };
-    }
-    const parsed = decodeAppEnvelope(compatible);
-    if (parsed) this.onmessage?.(parsed);
+    const next = appMessage(value, () => `legacy-${++this.legacyId}`);
+    if (next && "legacy" in next) this.legacy?.(next.legacy);
+    else if (next) this.onmessage?.(next);
   };
   async start() {
     if (this.closed) throw Error("App transport disposed");
@@ -135,7 +134,7 @@ export class OpaqueAppTransport implements Transport {
   active() {
     return !this.closed && this.documentHost.active();
   }
-  loadHtml(html: string) {
+  loadHtml(html: string, _csp?: unknown) {
     this.documentHost.loadHtml(html);
   }
   loadFile(url: string) {

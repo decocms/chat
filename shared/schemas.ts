@@ -833,6 +833,17 @@ export type ConnectionIdentityResult = z.infer<typeof ConnectionIdentityResult>;
 export const ConnectionUiQuery = z.object({ tool: z.optional(z.string()) });
 export const ConnectionUiResult = z.object({
   html: z.string(),
+  /** _meta.ui.csp after the server's filter, for the sandbox proxy. */
+  csp: z.optional(
+    z.object({
+      resourceDomains: z.array(z.string()),
+      connectDomains: z.array(z.string()),
+      frameDomains: z.array(z.string()),
+      baseUriDomains: z.array(z.string()),
+    }),
+  ),
+  /** _meta.ui.domain when it is a host under apps.decocms.com. */
+  domain: z.optional(z.string()),
   tool: z.object({
     name: z.string(),
     title: z.optional(z.string()),

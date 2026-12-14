@@ -10,6 +10,7 @@ import {
   type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js";
 import { OpaqueAppTransport } from "./transport";
+import { SandboxProxyTransport, type SandboxCsp } from "./sandboxProxy";
 import { APP_COMPOSE, appDraft, safeOpenLink, type AppDraft } from "./model";
 import { toolError, type AppAsk } from "./tools";
 export type RoomAppBridgeOptions = {
@@ -29,6 +30,8 @@ export type RoomAppBridgeOptions = {
   embed?: boolean;
   t(text: string, vars?: Record<string, string | number>): string;
   revoked?(): void;
+  /** Origin of the sandbox proxy (https://<label>.apps.decocms.com). Without it the app loads in the opaque document host (room apps). */
+  sandboxOrigin?: string;
 };
 /** The installed SDK owns negotiation, request schemas and protocol lifecycle. Host policy owns capabilities and scope. */
 export function createRoomAppBridge(options: RoomAppBridgeOptions) {
@@ -101,16 +104,24 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
     },
     { hostContext: context() },
   );
-  const transport = new OpaqueAppTransport(
-    options.frame,
-    ownerCurrent,
-    (value) => {
-      if ("height" in value) {
-        if (Number.isFinite(value.height)) options.resize?.(value.height);
-      } else void message(value.text).catch(() => {});
-    },
-    options.revoked,
-  );
+  const legacy = (value: { height: number } | { text: string }) => {
+    if ("height" in value) {
+      if (Number.isFinite(value.height)) options.resize?.(value.height);
+    } else void message(value.text).catch(() => {});
+  };
+  const transport = options.sandboxOrigin
+    ? new SandboxProxyTransport(
+        options.frame,
+        options.sandboxOrigin,
+        ownerCurrent,
+        legacy,
+      )
+    : new OpaqueAppTransport(
+        options.frame,
+        ownerCurrent,
+        legacy,
+        options.revoked,
+      );
   bridge.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: current() ? options.tools : [],
   }));
@@ -211,7 +222,7 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
     ready,
     attest,
     active: current,
-    loadHtml: (html: string) => transport.loadHtml(html),
+    loadHtml: (html: string, csp?: SandboxCsp) => transport.loadHtml(html, csp),
     loadFile: (url: string) => transport.loadFile(url),
     update() {
       if (current()) bridge.setHostContext(context());

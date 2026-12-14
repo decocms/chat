@@ -9,7 +9,8 @@ import { Connection, ConnectionsResult } from "../shared/schemas";
 //   owner and their Claudes. No pasted tokens: every call carries the caller's identity seal (and, when the server asks,
 //   their own OAuth sign-in).
 // - The app's HTML (`ui://` resource) is served with a CSP built from the resource's own `_meta.ui.csp` and runs in an
-//   opaque-origin iframe (srcdoc, sandbox allow-scripts); its tools/call go through the host page to /call here.
+//   iframe of the sandbox proxy (https://<hash>.apps.decocms.com/sandbox.html, repo decocms/sandbox); its tools/call go
+//   through the host page to /call here.
 // - Agents: MCP tools `connections`, `app_open` (src/agent.ts). No app_call: deco.chat is not an MCP proxy (Gui #2608).
 import * as z from "zod/mini";
 import { toolList, cachedTools, type Tool } from "./mcpTools";
@@ -222,6 +223,17 @@ export function cspFor(meta: unknown) {
     `connect-src ${[...conn, ...ws].join(" ") || "'none'"}`, `frame-src ${frames || "'none'"}`, `base-uri ${base || "'none'"}`, "form-action 'none'",
   ].map((s) => s.trim()).join("; ");
 }
+/** The same policy as cspFor, as the _meta.ui.csp object that the sandbox proxy (apps.decocms.com) takes. */
+export function cspMetaFor(meta: unknown) {
+  const csp = record(meta) && record(meta.ui) && record(meta.ui.csp) ? meta.ui.csp : {};
+  return { resourceDomains: domains(csp.resourceDomains), connectDomains: domains(csp.connectDomains), frameDomains: frameSources(csp.frameDomains), baseUriDomains: domains(csp.baseUriDomains) };
+}
+/** _meta.ui.domain, only as one DNS label under apps.decocms.com (the page keeps it only for that sandbox host). */
+export function appDomainFor(meta: unknown) {
+  const raw = record(meta) && record(meta.ui) && typeof meta.ui.domain === "string" ? meta.ui.domain.trim().toLowerCase() : "";
+  const host = raw.replace(/^https:\/\//, "").replace(/\/$/, "");
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.apps\.decocms\.com$/.test(host) ? host : undefined;
+}
 export async function appHtml(env: Env, c: Conn, tool: string, who: Who) {
   const t = toolsOf(c).find((x) => x.name === tool);
   const uri = t && uiOf(t);
@@ -235,7 +247,7 @@ export async function appHtml(env: Env, c: Conn, tool: string, who: Who) {
   // Right after the doctype (or first): nothing in the page runs before the policy. Before the doctype = quirks mode.
   const meta = `<meta http-equiv="Content-Security-Policy" content="${csp}">`;
   const dt = html.match(/^\s*<!doctype[^>]*>/i)?.[0] ?? "";
-  return { html: `${dt}${meta}\n${html.slice(dt.length)}`, tool: t, uri, csp };
+  return { html: `${dt}${meta}\n${html.slice(dt.length)}`, tool: t, uri, csp, cspMeta: cspMetaFor(item._meta), domain: appDomainFor(item._meta) ?? appDomainFor(t._meta) };
 }
 
 // ---- Routes ----
@@ -323,13 +335,13 @@ export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void },
         return { ok: true as const, connection: publicConn({ ...x, tools: JSON.stringify(tools) }, email) };
       } catch (e) { return fail(e); }
     },
-    /** The app's HTML for an opaque-origin iframe (the page puts it in srcdoc). */
+    /** The app's HTML and its CSP. The page sends both to the sandbox proxy on apps.decocms.com. */
     async ui(room: string, cid: string, tool: string) {
       const x = await getConn(env, room, cid, email); if (!x) return missing;
       try {
         const a = await appHtml(env, x, tool, who(room));
         ctx.waitUntil(track(env, "app_open", { user: email, dims: { book: x.book_id, host: new URL(x.url).host, tool: a.tool.name, via: "app" } }));
-        return { html: a.html, tool: { name: a.tool.name, title: a.tool.title, description: a.tool.description, inputSchema: a.tool.inputSchema, annotations: a.tool.annotations, _meta: a.tool._meta } };
+        return { html: a.html, csp: a.cspMeta, ...(a.domain ? { domain: a.domain } : {}), tool: { name: a.tool.name, title: a.tool.title, description: a.tool.description, inputSchema: a.tool.inputSchema, annotations: a.tool.annotations, _meta: a.tool._meta } };
       } catch (e) { return fail(e); }
     },
     /** tools/call from the open app (a person's click), or the host's first call when opening it. */

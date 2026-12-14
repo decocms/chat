@@ -9,7 +9,7 @@ mock.module("cloudflare:workers", () => ({
   WorkerEntrypoint: class {},
   env: {},
 }));
-const { readMcpAnswer, cspFor, mountConnections } =
+const { readMcpAnswer, cspFor, cspMetaFor, appDomainFor, mountConnections } =
   await import("../src/mcpconn");
 const { identify } = await import("../src/auth");
 const { connectionSignedOutPage } = await import("../src/auth-page");
@@ -775,4 +775,35 @@ test("actual RPC and public projection never read historical pasted credentials"
   } finally {
     fetching.mockRestore();
   }
+});
+
+test("sandbox proxy CSP object and app domain keep only safe values", () => {
+  expect(
+    cspMetaFor({
+      ui: {
+        csp: {
+          frameDomains: ["https:", "https://*.vtex.app", "javascript:x"],
+          connectDomains: ["https://api.example.com", 3],
+        },
+      },
+    }),
+  ).toEqual({
+    resourceDomains: [],
+    connectDomains: ["https://api.example.com"],
+    frameDomains: ["https:", "https://*.vtex.app"],
+    baseUriDomains: [],
+  });
+  expect(
+    appDomainFor({ ui: { domain: "https://editor.apps.decocms.com" } }),
+  ).toBe("editor.apps.decocms.com");
+  expect(
+    appDomainFor({ ui: { domain: "abc.claudemcpcontent.com" } }),
+  ).toBeUndefined();
+  expect(
+    appDomainFor({ ui: { domain: "a.b.apps.decocms.com" } }),
+  ).toBeUndefined();
+  expect(
+    appDomainFor({ ui: { domain: "evil.com/.apps.decocms.com" } }),
+  ).toBeUndefined();
+  expect(appDomainFor(undefined)).toBeUndefined();
 });

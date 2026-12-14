@@ -21,6 +21,7 @@
   import EmptyState from "../../lib/studio/EmptyState.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Snapshot from "../../lib/components/Snapshot.svelte";
+  import { SANDBOX_PROXY_ATTRS, sandboxOrigin } from "./sandboxProxy";
   import { appDocumentFrameName } from "../../../shared/appDocumentProtocol";
   const frameName = appDocumentFrameName();
   let {
@@ -52,7 +53,9 @@
           )
         : null,
     ),
-    revision = untrack(() => get(props.owner.state).frameRevision);
+    revision = untrack(() => get(props.owner.state).frameRevision),
+    // Connection apps load through the sandbox proxy on *.apps.decocms.com; room apps (files) keep the opaque document host.
+    proxied = !!selected && selected.connection !== "room";
   const room = () => get(props.owner.state).room;
   const current = () =>
     active &&
@@ -216,6 +219,9 @@
             props.api.ui(selected.connection, selected.tool, signal),
           );
       if (!current()) return;
+      const origin = ui
+        ? sandboxOrigin(selected.connection, selected.tool, ui.domain)
+        : undefined;
       const tool = protocol.appToolInfo(ui?.tool, {
         name: selected.tool,
         title: app?.title || selected.tool,
@@ -232,6 +238,7 @@
       bridge = protocol.createRoomAppBridge({
         frame,
         current,
+        sandboxOrigin: origin,
         revoked: () => {
           if (!current()) return;
           requests.dispose();
@@ -287,7 +294,7 @@
         bridge.loadFile(
           `/api/books/${encodeURIComponent(props.room.id)}/files/${encodeURIComponent(app.file.id)}`,
         );
-      else if (ui) bridge.loadHtml(ui.html);
+      else if (ui) bridge.loadHtml(ui.html, ui.csp);
       loading = false;
     } catch (failure) {
       if (failure instanceof AppsFailure && failure.accessDenied)
@@ -401,7 +408,7 @@
   <iframe
     bind:this={frame}
     name={frameName}
-    sandbox="allow-scripts allow-forms"
+    sandbox={proxied ? SANDBOX_PROXY_ATTRS : "allow-scripts allow-forms"}
     title={selected?.tool || "App"}
     class={inline
       ? "min-h-0 w-full flex-1 border-0 bg-background"
