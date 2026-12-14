@@ -9,6 +9,7 @@
   import AgentCard from "./AgentCard.svelte";
   import type { BotInfo } from "./botInfo";
   import { channelBotId } from "../../../shared/channelBot";
+  import { isBotOwner } from "../chat/model";
   import { agentRoom } from "./agentLive";
   import Self from "./CardPopover.svelte";
 
@@ -58,7 +59,14 @@
   const botId = $derived(agent ? channelBotId(email) : null);
   let open = $state(false);
   let anchor = $state<HTMLElement | null>(null);
-  const key = $derived(agent ? `${email}/${agent.name}` : email);
+  // A bot's synthetic owner (bot-…@channel.invalid) is internal: it never goes in the page, not even an attribute.
+  const key = $derived(
+    agent
+      ? isBotOwner(email)
+        ? `bot/${agent.name}`
+        : `${email}/${agent.name}`
+      : email,
+  );
   const live = $derived(
     open && agent ? (room?.live(email, agent.name) ?? null) : null,
   );

@@ -5280,6 +5280,18 @@ async function webhookMessageScreens(
       const close = `webhook-message-row-${scheme}-${width}.png`;
       await row.screenshot({ path: join(out, close) });
       shots.push(close);
+      if (!flag("before") && scheme === "light") {
+        // A click on the bot's avatar opens the bot's own card (Gimenes #12343).
+        await row.locator("[data-message-avatar] [data-card-trigger]").click();
+        await page
+          .locator("[data-card-content] [data-agent-card-bot]")
+          .waitFor();
+        await page.waitForTimeout(400);
+        const card = `webhook-message-card-${width}.png`;
+        await page.screenshot({ path: join(out, card) });
+        shots.push(card);
+        await page.keyboard.press("Escape");
+      }
       if (phone && scheme === "light") {
         // The search pane (RoomSearch) is the phone's, from the top bar of main; a computer searches in the inbox.
         await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });

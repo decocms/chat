@@ -33,6 +33,7 @@
   } from "./model";
   import { messageById } from "../../../shared/replica/privacy";
   import { isCallNote } from "../../../shared/call";
+  import { channelBotId } from "../../../shared/channelBot";
   import { sentViaText } from "../../../shared/sentVia";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import VibeCube from "../home/VibeCube.svelte";
@@ -343,6 +344,20 @@
       ? { name: m.agent_name, kind: agentVia(m) }
       : undefined,
   );
+  /** A bot's message opens the bot's own card: its name, its picture and, for a channel bot, who made it. */
+  const botCard = $derived(
+    isBot(m) ? { name: author(m), kind: agentVia(m) } : undefined,
+  );
+  const botInfo = () => {
+    const bot = channelBotId(m.author);
+    return bot
+      ? async () => {
+          const { createBotsApi } = await import("../hooks/botsApi");
+          const { botInfoOf } = await import("../profile/botInfo");
+          return botInfoOf(await createBotsApi(room.id).list(), bot);
+        }
+      : null;
+  };
   /** An agent's own picture, when the room's roster says it has one. */
   const agentPicture = (message: ChatMessage) => {
     const v = message.agent_id
@@ -522,11 +537,21 @@
           )}{:else if m.author === "ai"}<VibeCube
             size="base"
             class="text-base"
-          />{:else if isBot(m)}<!-- A webhook or a channel bot is a system, not a person's agent: a plain tile, no person in the corner. -->
-          <HookAvatar
-            data-avatar="webhook"
-            src={botAvatarUrl(room.id, m)}
-          />{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->
+          />{:else if isBot(m)}<!-- A webhook or a channel bot is a system, not a person's agent: a plain tile, no person in the
+               corner. A click opens the bot's own card, as one on its @mention does (Gimenes #12343). -->
+          <CardPopover
+            email={m.author}
+            agent={botCard}
+            picture={botAvatarUrl(room.id, m)}
+            botInfo={botInfo()}
+            lang={vb.locale?.startsWith("en") ? "en" : "pt"}
+            label={author(m)}
+            class="inline-flex rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
+            ><HookAvatar
+              data-avatar="webhook"
+              src={botAvatarUrl(room.id, m)}
+            /></CardPopover
+          >{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->
           <CardPopover
             email={m.author}
             agent={agentCard}
@@ -592,7 +617,14 @@
                   ? AGENT_NAMES[agentProvider(agentVia(m))]
                   : "text-foreground",
               ]}>{author(m)}</span
-            >{/snippet}{#if m.author === "ai" || isBot(m)}{@render name()}{:else}<!-- A click on the name opens the same card as one on the avatar (Gimenes). --><CardPopover
+            >{/snippet}{#if m.author === "ai"}{@render name()}{:else if isBot(m)}<CardPopover
+              email={m.author}
+              agent={botCard}
+              picture={botAvatarUrl(room.id, m)}
+              botInfo={botInfo()}
+              lang={vb.locale?.startsWith("en") ? "en" : "pt"}
+              >{@render name()}</CardPopover
+            >{:else}<!-- A click on the name opens the same card as one on the avatar (Gimenes). --><CardPopover
               email={m.author}
               agent={agentCard}
               lang={vb.locale?.startsWith("en") ? "en" : "pt"}
