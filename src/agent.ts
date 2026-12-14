@@ -1929,7 +1929,13 @@ async function call(
                   b.last_id,
                   me.email,
                   me.role ?? null,
-                  self ? { name: self.name, id: self.agent } : undefined,
+                  self
+                    ? {
+                        name: self.name,
+                        id: self.agent,
+                        alone: !self.others.length,
+                      }
+                    : undefined,
                 ))
               )
                 keep.push(b);

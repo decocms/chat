@@ -1,5 +1,6 @@
 // Agent roles (epic "Roles for agents", Nov 2026): a room file `agents/<role>.md` whose frontmatter names a role
-// (persona-style, like Buzz's .persona.md) and whose body is that role's context. A Claude started with
+// (persona-style, like Buzz's .persona.md) and whose body is that role's context. It belongs to the person who uploaded
+// the file (src/book.ts roles): only their agents can be it, and two people can have the same name. A Claude started with
 // `deco-chat listen --role <name>` is that role in the room; one without a role gets what its address gives it
 // (src/router-rule.ts address).
 import { addressHandles } from "./refs";
@@ -93,7 +94,7 @@ export function forRole(stored: string, role: Role): boolean {
  *  not stop the agent's own messages from waking it (Gimenes #9182). There is no Primary: an agent wakes when it is in
  *  `to`.
  *  A role agent also wakes for its side's messages that are for its role. Without `self` (a sandbox, or an agent
- *  alone in the room): every message, except its side's messages that @address one of the room's roles. */
+ *  alone in the room): every message, except its side's messages that @address one of its human's roles (`roles`). */
 export function wakes(
   msg: { mine: boolean; ownAgent?: boolean; text: string },
   myRole: Role | null,

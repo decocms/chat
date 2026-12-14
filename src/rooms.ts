@@ -471,8 +471,8 @@ export async function storeFile(
         meta.id,
       ),
     };
-  // agents/<role>.md with a role frontmatter defines a role in the room (shared/roles.ts); a sandbox's CLAUDE.md doesn't.
-  if (agentMd) await bookStub(env, bookId).roleFile(bookId, name, text);
+  // agents/<role>.md with a role frontmatter defines a role of this person (shared/roles.ts); a sandbox's CLAUDE.md doesn't.
+  if (agentMd) await bookStub(env, bookId).roleFile(bookId, name, text, email);
   return meta;
 }
 

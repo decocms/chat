@@ -548,6 +548,8 @@ export function coalesce(box: PersonEvent[], event: PersonEvent) {
   }
   box.push(event);
 }
+/** A role as the room keeps it: its file and who wrote it (undefined = stored before roles had an author). */
+type StoredRole = Role & { file: string; author?: string | null };
 export class Book extends DurableObject<Env> {
   sql: SqlStorage;
   receiptsT: ReturnType<typeof setTimeout> | 0 = 0; // a coalesced receipts push is pending (receipt())
@@ -709,6 +711,7 @@ export class Book extends DurableObject<Env> {
       )
       .one().t;
     if (due) void ctx.blockConcurrencyWhile(() => this.wakeAt(due));
+    this.claimRoles();
   }
 
   // ---- storage helpers ----
@@ -2945,7 +2948,7 @@ export class Book extends DurableObject<Env> {
       })().catch(() => {}),
     );
   }
-  /** Each member's wake for message `m`. Missing: wake all (a room with roles, a person with a role agent or no seats).
+  /** Each member's wake for message `m`. Missing: wake all (a person who wrote a role here, has a role agent or no seats).
    *  `to`: final (the router does not run: off for the person, none of their agents is live, the message is their own
    *  agent's, or too many decisions here this minute). `hold`: the router decides (routeOnce); `now`: the mentioned
    *  agents, `agent`: the live connection it acts as, `live`: the seat ids it wakes for "wake" with no address. */
@@ -2962,7 +2965,8 @@ export class Book extends DurableObject<Env> {
       for (const e of members) if (seated.has(e)) out.set(e, { to: [] });
       return out;
     }
-    if (this.roles().length) return out;
+    // A person who wrote a role here: wake all of theirs. Another member's role changes nothing for them.
+    const writers = new Set(this.storedRoles().map((r) => r.author));
     const seats = await roomSeats(this.env.DB, bookId);
     if (!seats.length) return out;
     // The members' users rows also give the names and handles its refs resolve with (refs plan, item 7): a message
@@ -3024,7 +3028,8 @@ export class Book extends DurableObject<Env> {
     }
     for (const email of members) {
       const mine = seats.filter((s) => s.email === email);
-      if (!mine.length || mine.some((s) => s.role)) continue;
+      if (!mine.length || writers.has(email) || mine.some((s) => s.role))
+        continue;
       const handles = sbx.results
         .filter((x) => x.email === email)
         .map((x) => x.name);
@@ -7627,23 +7632,53 @@ export class Book extends DurableObject<Env> {
   /** What the hub's router (src/router.ts) needs to decide on this person's new messages: each one after `since` with
    *  its thread's last lines, and the room's memory (doc start, open epics, the thread's epic doc start). */
   // ---- agent roles (shared/roles.ts) ----
-  /** The room's roles: every agents/<role>.md with a role frontmatter, kept here when the file is stored. */
-  roles(): (Role & { file: string })[] {
+  /** The room's roles, of everyone: every agents/<role>.md with a role frontmatter, kept here when the file is stored.
+   *  Only to store them: what acts on a role reads the person's own (roles). */
+  private storedRoles(): StoredRole[] {
     try {
       return JSON.parse(this.get("roles") ?? "[]");
     } catch {
       return [];
     }
   }
-  /** A file agents/<x>.md was stored (src/rooms.ts storeFile): keep its role, or drop the role it held if it isn't one
-   *  anymore. books.roles (D1) mirrors the names, so a listener knows without asking this DO whether the room has any. */
-  async roleFile(bookId: string, file: string, body: string) {
-    this.bind(bookId);
-    const r = parseRole(body);
-    const list = this.roles().filter(
-      (x) => x.file !== file && x.name !== r?.name,
+  /** The roles person `email` wrote here. A role is an instruction to its writer's agents, so it belongs to who wrote
+   *  the file: another member's role is never theirs, with the same file or role name too. */
+  roles(email: string): StoredRole[] {
+    return this.storedRoles().filter((r) => !!email && r.author === email);
+  }
+  /** Roles stored before they had an author go to who wrote the newest file of that name, whose text was kept (a
+   *  deleted file counts too). No such file: null, nobody's. Runs as the object starts, so before any new upload. */
+  private claimRoles() {
+    const list = this.storedRoles();
+    if (!list.some((r) => r.author === undefined)) return;
+    const author = (file: string) =>
+      this.sql
+        .exec<{ author: string | null }>(
+          `SELECT author FROM files WHERE name = ? ORDER BY ts DESC, rowid DESC LIMIT 1`,
+          file,
+        )
+        .toArray()[0]?.author ?? null;
+    this.set(
+      "roles",
+      JSON.stringify(
+        list.map((r) =>
+          r.author === undefined ? { ...r, author: author(r.file) } : r,
+        ),
+      ),
     );
-    if (r) list.push({ ...r, file });
+  }
+  /** `author` stored a file agents/<x>.md (src/rooms.ts storeFile): keep its role, or drop the role it held if it isn't
+   *  one anymore. Only among the author's own roles. books.roles (D1) mirrors the names of all, so a listener knows
+   *  without asking this DO whether the room has any. */
+  async roleFile(bookId: string, file: string, body: string, author: string) {
+    this.bind(bookId);
+    // A Worker from before roles had an author, for the seconds of a deploy: no author, no role.
+    if (!author) return null;
+    const r = parseRole(body);
+    const list = this.storedRoles().filter(
+      (x) => x.author !== author || (x.file !== file && x.name !== r?.name),
+    );
+    if (r) list.push({ ...r, file, author });
     this.set("roles", JSON.stringify(list));
     await this.env.DB.prepare(`UPDATE books SET roles = ? WHERE id = ?`)
       .bind(
@@ -7749,7 +7784,7 @@ export class Book extends DurableObject<Env> {
       owner: ownerTag,
     };
   }
-  /** The person's agents that are not seats but have @names here: their sandboxes and the room's roles. */
+  /** The person's agents that are not seats but have @names here: their sandboxes and the roles they wrote. */
   /** The threads each agent of person `email` worked in lately (msg 7268, PR 5: what the router tells Jev when it
    *  picks the agent of an ambiguous message): by @name, the titles of the threads it acked or posted in during the
    *  last 7 days, newest first (not main or the call chat: they say nothing about the work). */
@@ -7794,7 +7829,7 @@ export class Book extends DurableObject<Env> {
         .bind(email, bookId)
         .all<{ name: string }>()
     ).results.map((r) => r.name);
-    return [...sbx, ...this.roles().map((r) => r.name)];
+    return [...sbx, ...this.roles(email).map((r) => r.name)];
   }
   /** The address of each of these messages for person `email` (msg 7268, PR 3): the one the router stored when it
    *  decided the message (router_log, once per message and person), else computed now. `decided`: the router's
@@ -7867,18 +7902,21 @@ export class Book extends DurableObject<Env> {
    *  the message, said "wake". A role (`role`) also wakes for its human's messages, or another agent of the same
    *  human's (planner → executor, Gui #3672), that are for it. Agent → agent deliveries are capped at ROLE_AGENT_CAP
    *  per hour per owner here, so two of one person's agents can't ping-pong forever (the room's anti-loop pause only
-   *  counts 2+ people's agents). A role whose file is gone acts like before (wakes). */
+   *  counts 2+ people's agents). A role its human did not write here acts like before (wakes). `alone`: its
+   *  human has no other agent here. */
   async roleWake(
     bookId: string,
     since: number,
     email: string,
     role: string | null,
-    self?: { name: string; id?: string },
+    self?: { name: string; id?: string; alone?: boolean },
   ): Promise<boolean> {
     this.bind(bookId);
-    const roles = this.roles();
+    const roles = this.roles(email);
     const mine = role ? (roles.find((r) => r.name === role) ?? null) : null;
     if (role && !mine) return true;
+    // Asked only because another member wrote a role (books.roles): the same answer as in a room without roles.
+    if (!role && !roles.length && (!self || self.alone)) return true;
     // An agent's own post moves its own cursor past it, so "same human's agent" here is another one of theirs.
     // ponytail: no agent id on messages; a role whose own post is followed by another message could see it again.
     const rows = this.sql
@@ -8105,7 +8143,8 @@ export class Book extends DurableObject<Env> {
     this.bind(bookId);
     // Roles are @handles like sandboxes: your human's message that names one is for that role. A role agent reads
     // its human's (and their other agents') messages for its role as instructions, everything else as not for it.
-    const roles = this.roles();
+    // Only the roles that human wrote (roles): another member's never reaches this agent.
+    const roles = this.roles(email);
     const myRole = to.role
       ? (roles.find((r) => r.name === to.role) ?? null)
       : null;
@@ -8516,6 +8555,10 @@ export class Book extends DurableObject<Env> {
             context: myRole.context,
           }
         : undefined,
+      role_note:
+        to.role && !myRole
+          ? `You were started as the role "${to.role}", but your human wrote no role with that name in this room, so you have no role here: work as an agent without one, and nothing is marked for_your_role. A role file counts only for the person who uploaded it. Tell your human once: to give you this role, they (or you, when they ask) upload agents/${to.role}.md here.`
+          : undefined,
       roles: roles.length
         ? roles.map((r) => ({ name: r.name, display_name: r.display_name }))
         : undefined,

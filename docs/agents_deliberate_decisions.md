@@ -6573,3 +6573,23 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The task order, acknowledgment order, and elapsed-time checks stay the same.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-14 · fix/role-owner · A role belongs to its author
+
+- Agent: Claude Opus 5.5
+- Context: The room kept one list of roles for all its members. The owner asked for roles that belong to the person who wrote the file. The roles stored before have no author.
+- Decision: Keep the list, and keep the author in each role. When the room starts, a role without an author goes to the author of the newest file with that name. If there is no such file, the role belongs to nobody. An agent whose human wrote no such role gets `role_note` in `read_room` and works without a role.
+- Other options: Read all the old role files from R2 again and make one role for each author. This needs reads at the start of each room. Or drop the old roles: then each person must upload their file again.
+- Risk: medium. A team that shared one role file must now upload one copy for each person. A role that another member's file replaced before this change does not come back: its author uploads it again.
+- Undo: Revert the commit. The old code reads the new list.
+- Status: open
+
+### 2026-12-14 · fix/role-owner · Deleting a role file keeps the role
+
+- Agent: Claude Opus 5.5
+- Context: A deleted message removes its files from the room. The role of a deleted file stayed active before this change.
+- Decision: Keep this behavior. The author removes a role when they upload the file again without its frontmatter.
+- Other options: Remove the role with the file. The room owner can delete any message, so the owner could then remove the role of another person.
+- Risk: low.
+- Undo: Add the removal to `Book.changeMessage`.
+- Status: open
