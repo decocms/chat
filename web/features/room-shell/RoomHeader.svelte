@@ -77,6 +77,8 @@
     onstartcallplain,
     oninvite,
     list,
+    solo = false,
+    agents,
   }: {
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
@@ -102,6 +104,10 @@
     /** Desktop, drawn beside the Home's list: the room's name before the thread (a link to it in the room), ✕ at the end; the panes
      *  in ⋮ and no call or invite (a narrow column); Done moves the list on. */
     list?: ApplicationRoomList;
+    /** A room of one person (the smart Inbox, src/smartInbox.ts): no Pessoas pane (approved mock, item 5). */
+    solo?: boolean;
+    /** Desktop: drawn before the panes, in place of Pessoas (the smart Inbox's "Seus agents"). */
+    agents?: Snippet;
   } = $props();
   const personal = untrack(() => presentation.services.personal.state),
     geometry = untrack(() => layout.state);
@@ -276,11 +282,13 @@
   // Never hide the room's main actions in ⋮ (Gui #6295): Doc and Pessoas are always buttons in the bar.
   const BAR_PANES: readonly DocumentPane[] = ["doc", "people"];
   const phonePanes = $derived(
-    phoneMenuPanes(conversation).map((pane) => ({
-      pane,
-      label: paneLabel(pane, en),
-      icon: paneIcons[pane],
-    })),
+    phoneMenuPanes(conversation)
+      .filter((pane) => !(solo && pane === "people"))
+      .map((pane) => ({
+        pane,
+        label: paneLabel(pane, en),
+        icon: paneIcons[pane],
+      })),
   );
   const phoneBar = $derived(
     phonePanes.filter((item) => BAR_PANES.includes(item.pane)),
@@ -346,7 +354,9 @@
       "reminders",
       "people",
     ].filter(
-      (pane) => !conversation || (pane !== "doc" && pane !== "people"),
+      (pane) =>
+        (!conversation || (pane !== "doc" && pane !== "people")) &&
+        !(solo && pane === "people"),
     ) as DocumentPane[];
     if (tabs.sideFileName) panes.push("view");
     const done = phoneEpic?.tasks.filter((task) => task.done).length ?? 0;
@@ -577,6 +587,11 @@
           searching.person ? "w-64" : "w-44 focus-within:w-60",
         ].join(" "),
       )}{/if}
+    {#if agents && !list}<div
+        class="hidden min-w-0 shrink items-center md:flex"
+      >
+        {@render agents()}
+      </div>{/if}
     {#if tabs}<!-- Desktop (Gimenes #6099): the panes and the call sit in ⋮, like the phone's; the bar keeps the search and ⋮. -->
       <div data-header-more class="hidden shrink-0 items-center gap-1 md:flex">
         {#each desktopBar as item (item.pane)}<Button

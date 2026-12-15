@@ -48,6 +48,8 @@
   import { callHub } from "../call/hub";
   import { isSmartInboxId } from "../../../shared/dm";
   import WaitsForYou from "../smart-inbox/WaitsForYou.svelte";
+  import SmartAgents from "../smart-inbox/SmartAgents.svelte";
+  import { homeText } from "../home/copy";
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
@@ -180,6 +182,8 @@
   // (the voices keep playing) and the sidebar's call panel or the top bar's green phone open it again.
   let stageOpen = $state(false);
   /** The top bar's "Convidar pessoas": the invite modal, also while People is closed. */
+  // The smart Inbox's doc ("Hoje") starts closed under what waits for you (approved mock, item 3).
+  let smartDocOpen = $state(false);
   let inviteOpen = $state(false),
     inviteTrigger = $state<HTMLElement | null>(null);
   const staged = $derived(inCall && stageOpen);
@@ -761,6 +765,10 @@
           if (current())
             owner.actions.setPane(pane, { open: true, toggle: true });
         }}
+        solo={isSmartInboxId(captured.roomId)}
+        agents={isSmartInboxId(captured.roomId) && $view.trigger
+          ? smartAgents
+          : undefined}
         oninvite={!conversation &&
         !isSmartInboxId(captured.roomId) &&
         $view.sidebar.room.members.includes($view.sidebar.room.me)
@@ -781,6 +789,11 @@
         <!-- Desktop, on the stage: it is at the left of the chat (RoomLayout's `stage`), not here. Closed: only its
              toasts and the camera's dialog. -->
         {#if $geometry.mobile || !staged}{@render callStage(false)}{/if}
+        {#if $geometry.mobile && isSmartInboxId(captured.roomId)}<div
+            class="px-4 pt-2"
+          >
+            {@render smartAgents()}
+          </div>{/if}
         <div>
           {#if $view.banners}<AgentBanners
               {...$view.banners}
@@ -834,14 +847,34 @@
       >
         {#if isSmartInboxId(captured.roomId) && $view.header.thread === "main"}<WaitsForYou
             personal={services.personal}
-            rooms={services.rooms}
             lang={services.language}
             ago={$view.sidebar.vb.ago}
             onnavigate={(target) => {
               if (current()) services.actions.navigate(target);
             }}
+          /><Button
+            variant="ghost"
+            data-smart-doc-toggle
+            aria-expanded={smartDocOpen}
+            class="h-11 shrink-0 justify-start rounded-none border-t border-border px-4"
+            onclick={() => (smartDocOpen = !smartDocOpen)}
+            ><Icon
+              icon={smartDocOpen ? "chevron-down" : "chevron-right"}
+            />{homeText(services.language, "smartDoc")}<span
+              class="ml-auto text-xs font-normal text-muted-foreground"
+              >{homeText(services.language, "smartDocHint")}</span
+            ></Button
+          >{/if}
+        {#if isSmartInboxId(captured.roomId)}<div
+            class={$view.header.thread === "main" && !smartDocOpen
+              ? "hidden"
+              : "flex min-h-0 flex-1 flex-col"}
+          >
+            <DocumentPanel {...$view.document} decisions={decisionLog} />
+          </div>{:else}<DocumentPanel
+            {...$view.document}
+            decisions={decisionLog}
           />{/if}
-        <DocumentPanel {...$view.document} decisions={decisionLog} />
       </div>
       <div
         class={$geometry.pane === "view"
@@ -1044,3 +1077,11 @@
         >{/if}
     </aside>{/if}
 {/if}
+
+<!-- The smart Inbox's "Seus agents" (desktop: the top bar; phone: over the chat). -->
+{#snippet smartAgents()}{#if $view?.trigger}<SmartAgents
+      owner={$view.trigger.owner}
+      origin={$view.trigger.origin ?? ""}
+      lang={services.language === "en" ? "en" : "pt"}
+      phone={$geometry.mobile}
+    />{/if}{/snippet}

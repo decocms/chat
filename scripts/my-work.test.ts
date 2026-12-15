@@ -1,0 +1,154 @@
+// The `my_work` agent tool (src/myWork.ts): only for the smart Inbox's people, read-only, and never a room that the
+// person is not a member of (a wait or a mention left from a room they left, a room of somebody else). D1 is a
+// bun:sqlite stand-in, as in scripts/smart-inbox.test.ts.
+import { Database } from "bun:sqlite";
+import { expect, mock, test } from "bun:test";
+import type { Env } from "../src/index";
+mock.module("cloudflare:workers", () => ({
+  DurableObject: class {},
+  WorkerEntrypoint: class {},
+  env: {},
+}));
+const { myWork } = await import("../src/myWork");
+const { TOOLS } = await import("../src/agent");
+
+const ANA = "ana@deco.cx",
+  BIA = "bia@deco.cx";
+const ORIGIN = "https://chat.example";
+
+function world() {
+  const sqlite = new Database(":memory:");
+  for (const q of [
+    `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, owner TEXT, updated_at INTEGER)`,
+    `CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER, opened_at INTEGER, PRIMARY KEY (book_id, email))`,
+    `CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER,
+       about TEXT, via TEXT, PRIMARY KEY (book_id, ref, email))`,
+    `CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER,
+       PRIMARY KEY (email, book_id, msg_id))`,
+    `INSERT INTO users VALUES ('${BIA}', 'Bia Souza')`,
+    // Ana is in "Produto" only. "Segredo" is Bia's room; Ana left "Antiga" (her rows there stayed behind).
+    `INSERT INTO books VALUES ('prod', 'Produto', '${ANA}', 1), ('seg', 'Segredo', '${BIA}', 1), ('old', 'Antiga', '${BIA}', 1)`,
+    `INSERT INTO members (book_id, email) VALUES ('prod', '${ANA}'), ('prod', '${BIA}'), ('seg', '${BIA}'), ('old', '${BIA}')`,
+    `INSERT INTO waits VALUES
+       ('prod', 'm10', '${ANA}', 'e1', 'Pagamentos com Pix', '${BIA}', 'Pix parcelado entra?', 1000, NULL, NULL),
+       ('prod', 'u-e1', '${ANA}', 'e1', 'Pagamentos com Pix', '${BIA}', 'news', 900, NULL, NULL),
+       ('old', 'm11', '${ANA}', 'main', NULL, '${BIA}', 'left behind', 2000, NULL, NULL),
+       ('seg', 'm12', '${BIA}', 'main', NULL, '${ANA}', 'not hers', 3000, NULL, NULL)`,
+    `INSERT INTO digest_items VALUES
+       ('${ANA}', 'prod', 20, 'main', '${BIA}', '@ana você viu?', 1500),
+       ('${ANA}', 'old', 21, 'main', '${BIA}', 'old mention', 2500),
+       ('${BIA}', 'seg', 22, 'main', '${ANA}', 'Bia only', 3500)`,
+  ])
+    sqlite.run(q);
+  const prepare = (sql: string) => {
+    let args: unknown[] = [];
+    const st = {
+      bind: (...v: unknown[]) => ((args = v), st),
+      first: async () => sqlite.query(sql).get(...(args as never[])) ?? null,
+      all: async () => ({
+        results: sqlite.query(sql).all(...(args as never[])),
+      }),
+      run: async () => ({
+        meta: { changes: sqlite.query(sql).run(...(args as never[])).changes },
+      }),
+    };
+    return st;
+  };
+  const asked: string[] = [];
+  const env = {
+    DB: { prepare } as unknown as D1Database,
+    DEV_EMAIL: ANA,
+    BOOK: {
+      idFromName: (id: string) => id,
+      get: (id: string) => ({
+        inboxTasks: async (room: string, email: string) => {
+          asked.push(`${room} ${email}`);
+          return [
+            {
+              epic_id: "e2",
+              epic: "Página de preços",
+              task_id: "t1",
+              title: `Revisar tabela (${room})`,
+              status: "review",
+              due: null,
+            },
+          ];
+        },
+      }),
+    },
+  } as unknown as Env;
+  const before = JSON.stringify(
+    ["waits", "digest_items", "members", "books"].map((t) =>
+      sqlite.query(`SELECT * FROM ${t}`).all(),
+    ),
+  );
+  const unchanged = () =>
+    JSON.stringify(
+      ["waits", "digest_items", "members", "books"].map((t) =>
+        sqlite.query(`SELECT * FROM ${t}`).all(),
+      ),
+    ) === before;
+  return { env, asked, unchanged };
+}
+
+test("my_work: waits, mentions and tasks of the agent's human, each with room, thread, who, since and link", async () => {
+  const w = world();
+  const out = await myWork(w.env, ANA, ORIGIN);
+  expect(out?.you_act_for).toBe(ANA);
+  expect(out?.waits).toEqual([
+    {
+      kind: "asked",
+      ref: "m10",
+      room_id: "prod",
+      room: "Produto",
+      thread_id: "e1",
+      thread: "Pagamentos com Pix",
+      from: `Bia Souza <${BIA}>`,
+      text: "Pix parcelado entra?",
+      since: new Date(1000).toISOString(),
+      url: `${ORIGIN}/b/prod?t=e1`,
+    },
+  ]);
+  expect(out?.mentions).toEqual([
+    {
+      room_id: "prod",
+      room: "Produto",
+      thread_id: "main",
+      message_id: 20,
+      from: `Bia Souza <${BIA}>`,
+      text: "@ana você viu?",
+      since: new Date(1500).toISOString(),
+      url: `${ORIGIN}/b/prod#m20`,
+    },
+  ]);
+  expect(out?.tasks).toMatchObject([
+    {
+      status: "review",
+      room_id: "prod",
+      thread_id: "e2",
+      owner: ANA,
+      url: `${ORIGIN}/b/prod?t=e2`,
+    },
+  ]);
+});
+
+test("my_work never returns a room that the human is not a member of, and writes nothing", async () => {
+  const w = world();
+  const out = JSON.stringify(await myWork(w.env, ANA, ORIGIN));
+  for (const room of ["seg", "old", "Segredo", "Antiga"])
+    expect(out).not.toContain(room);
+  expect(out).not.toContain("not hers");
+  expect(out).not.toContain("Bia only");
+  // The task fan-out asks only Ana's rooms, and only for Ana.
+  expect(w.asked).toEqual([`prod ${ANA}`]);
+  expect(w.unchanged()).toBe(true);
+});
+
+test("my_work: nothing for a person without the smart Inbox; no argument names another person", async () => {
+  const w = world();
+  expect(await myWork(w.env, BIA, ORIGIN)).toBeNull();
+  expect(w.asked).toEqual([]);
+  const tool = TOOLS.find((t) => t.name === "my_work");
+  expect(Object.keys(tool?.inputSchema.properties ?? {})).toEqual(["model"]);
+});
