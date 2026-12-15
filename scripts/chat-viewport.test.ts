@@ -1223,3 +1223,77 @@ for (const boundary of ["day", "thread"]) {
     h.view.dispose();
   });
 }
+for (const anchorId of [300, 301]) {
+  test(`a late row keeps the tall last message visible with the reader on message ${anchorId}`, () => {
+    const h = harness(0, () => 300);
+    const next = room(301);
+    h.sync({ ...next, messages: next.messages.filter((m) => m.id !== 70) });
+    const offset = (id: number) => {
+      const list = h.view.selection().list;
+      const index = list.findIndex((m) => m.id === id);
+      if (index < 0) return;
+      return (
+        list
+          .slice(0, index)
+          .reduce((height, m) => height + (m.id === 70 ? 30 : 10), 0) -
+        h.metrics.top
+      );
+    };
+    h.metrics.height = 3990;
+    h.metrics.top = 3890;
+    h.scroll();
+    h.metrics.top = anchorId === 300 ? 2985 : 3190;
+    h.scroll();
+    h.surface.anchor = (edge) => {
+      const id = edge === "last" ? 301 : anchorId;
+      return { id, offset: offset(id)! };
+    };
+    h.surface.offset = offset;
+    const first = h.view.historyStart({
+      thread: "main",
+      before: 100,
+      dataOnly: true,
+    });
+    expect(first).toBe(1);
+    const before = h.view.capture(true);
+    expect(before?.anchor?.offset).toBe(anchorId === 300 ? -5 : -200);
+    h.view.sync(next, "main", 1, true, false, first);
+    h.metrics.height = 4010;
+    h.view.afterRender("anchor", before);
+    const list = h.view.selection().list;
+    expect(list.at(-1)?.id).toBe(301);
+    expect(list[0]?.id).toBe(2);
+    expect(list).toHaveLength(300);
+    expect(offset(301)).toBe(anchorId === 300 ? 5 : -200);
+    expect(offset(anchorId)).toBe(before?.anchor?.offset);
+    expect(h.view.pinned()).toBe(false);
+    h.view.loadOlder();
+    expect(h.view.selection().list[0]?.id).toBe(1);
+    expect(h.commands).toHaveLength(0);
+    h.view.dispose();
+  });
+}
+test("a late row keeps the first message when the reader is at the top of a full window", () => {
+  const h = harness(0, () => 300);
+  const next = room(301);
+  h.sync({ ...next, messages: next.messages.filter((m) => m.id !== 70) });
+  h.metrics.top = 0;
+  h.scroll();
+  h.surface.anchor = (edge) =>
+    edge === "last" ? { id: 10, offset: 90 } : { id: 1, offset: 0 };
+  h.surface.offset = (id) => (id === 1 ? 0 : undefined);
+  const before = h.view.capture(true);
+  const first = h.view.historyStart({
+    thread: "main",
+    before: 100,
+    dataOnly: true,
+  });
+  h.view.sync(next, "main", 1, true, false, first);
+  h.view.afterRender("anchor", before);
+  const list = h.view.selection().list;
+  expect(list[0].id).toBe(1);
+  expect(list.at(-1)?.id).toBe(300);
+  expect(list).toHaveLength(300);
+  expect(h.metrics.top).toBe(0);
+  h.view.dispose();
+});

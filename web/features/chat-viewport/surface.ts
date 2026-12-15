@@ -42,12 +42,12 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
     top(value) {
       if (visible()) element.scrollTop = value;
     },
-    anchor() {
+    anchor(edge = "first") {
       if (!visible()) return undefined;
       const frame = element.getBoundingClientRect();
-      for (const row of element.querySelectorAll<HTMLElement>(
-        "[data-chat-message]",
-      )) {
+      const rows = element.querySelectorAll<HTMLElement>("[data-chat-message]");
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[edge === "last" ? rows.length - 1 - i : i];
         const box = row.getBoundingClientRect();
         if (box.bottom <= frame.top || box.top >= frame.bottom) continue;
         const id = Number(row.dataset.chatMessage);

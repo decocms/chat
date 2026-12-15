@@ -63,7 +63,7 @@ export type ChatSurface = {
   connected(): boolean;
   metrics(): ScrollMetrics;
   top(value: number): void;
-  anchor?(): ScrollAnchor | undefined;
+  anchor?(edge?: "first" | "last"): ScrollAnchor | undefined;
   offset?(id: number): number | undefined;
   message(id: number): {
     /** Scrolls the message to the middle of the chat: smoothly, or at once (instant, or reduced motion). */
@@ -228,7 +228,7 @@ export function createChatViewport(options: {
     return true;
   }
   /** Prepend cached/server rows, dropping rows at the opposite end once the window is full. */
-  function extendOlder(amount: number) {
+  function extendOlder(amount: number, keepId?: number) {
     if (count + amount <= MAX_DRAWN) {
       count += amount;
       return false;
@@ -246,6 +246,10 @@ export function createChatViewport(options: {
     if (!drop) return false;
     const nextEnd = windowStart(all, end, drop, joins);
     if (!nextEnd) return false;
+    // Keep the last visible row, even when the first visible row anchors the scroll. Drop rows from the start instead.
+    if (keepId !== undefined)
+      for (let at = nextEnd; at < end; at++)
+        if (all[at].id === keepId) return false;
     windowEnd = all[nextEnd - 1].id;
     jumped = nextEnd < all.length;
     pinned = false;
@@ -541,7 +545,11 @@ export function createChatViewport(options: {
           let added = 0;
           for (let at = index; at < start; at++)
             if (at === index || !joins(all[at - 1], all[at])) added++;
-          extendOlder(added);
+          const keepId =
+            count + added > MAX_DRAWN
+              ? surface?.anchor?.("last")?.id
+              : undefined;
+          extendOlder(added, keepId);
         }
       }
       if (keepRead) {
