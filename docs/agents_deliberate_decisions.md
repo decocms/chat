@@ -6692,3 +6692,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Without the flag the screens are main's (screens `smart-v5-no-flag-*`); the flag is for three people.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-15 · fix/cli-race-addresses · Node CLI connects to every address of a name
+
+- Agent: claude-opus-5-5
+- Context: On Hugo's Windows machine the runner opened no agent: "deco.chat unreachable: fetch failed" on each start. The machine's hub was the npm CLI on Node. Node's `dns.lookup({ all: true })` got one address from the system resolver (.NET and Bun got all three of chat.decocms.com), the same one for each process until the TTL ends. When it was 172.67.75.39, which his ISP drops (decocms/chat-desktop#13 fixed this for the app window), Node's happy eyeballs had no other address, and every fetch failed for minutes.
+- Decision:
+  - `cli/dnsAll.ts` wraps `dns.lookup` at the start of the CLI. When a lookup with `all: true` (the one that `net.connect` makes for happy eyeballs) gets one address, it adds the other DNS records of the same family (`dns.promises.resolve4`/`resolve6`) after it. Node then tries the next address after 250 ms (`autoSelectFamilyAttemptTimeout`).
+  - It adds addresses only when DNS also returns the system's address. An answer from a hosts file or a local override stays alone. If the DNS query fails, the system's answer stays.
+  - It applies to all names, not only the deco.chat origin: the rule above keeps local overrides, and an origin set with `--origin` gets the same fix.
+  - Bun (the app's compiled CLI) does not change: its fetch does not use `node:dns`, and its lookup already returns every address.
+- Other options: an undici `Agent` with a `connect.lookup` (a new dependency, and only the fetches that get the agent use it); a hosts file entry on the machine (local only, and it breaks when Cloudflare changes the addresses); retry the fetch (the same dead address each time until the TTL ends).
+- Risk: low. One more DNS query for each connection whose lookup returns one address.
+- Undo: revert the commit.
+- Status: open

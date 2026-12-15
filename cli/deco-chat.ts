@@ -126,6 +126,7 @@ import {
   type SubscriptionUsage,
 } from "../shared/subscriptionUsage";
 import { localAccounts } from "./usageAccount";
+import { lookupAllAddresses } from "./dnsAll";
 import {
   HC_ERROR_MAX,
   hcErrorText,
@@ -134,8 +135,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.141" */
-const VERSION = "1.10.141";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.142" */
+const VERSION = "1.10.142";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -148,6 +149,8 @@ const COMPILED = /^(\/\$bunfs\/|[A-Za-z]:[\\/]~BUN[\\/])/.test(
   process.argv[1] ?? "",
 );
 const SELF: string[] = COMPILED ? [] : process.argv.slice(1, 2);
+// Before any fetch: Node on Windows can see one address per name, and a dead one failed every call (cli/dnsAll.ts).
+lookupAllAddresses();
 /** The file of this CLI (to see it change under a running listen): the binary itself when compiled. */
 const SELF_FILE = COMPILED ? process.execPath : (process.argv[1] ?? "");
 /** macOS: the deco.chat app whose binary this is (also through ~/.local/bin/deco-chat). It owns the CLI: the CLI's
