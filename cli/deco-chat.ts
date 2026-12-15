@@ -93,6 +93,7 @@ import {
   folderSuggestions,
   parseRoomLink,
   resolveRoomFolder,
+  roomLead,
   type RoomFolder,
 } from "./roomFolder";
 import {
@@ -136,8 +137,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.146" */
-const VERSION = "1.10.146";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.148" */
+const VERSION = "1.10.148";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1373,12 +1374,17 @@ function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
 const TRUST_QUESTION =
   /Yes, I trust this folder|Is this a project you created or one you trust|Do you trust the (files|contents) (in|of) this/;
 /** The first prompt of an agent the runner opens: the slash command when the Claude Code plugin is installed, else the same in words. */
-const listenTask = (kind: "claude" | "codex", room: string) =>
-  kind === "codex"
-    ? `${CODEX_LISTEN_PROMPT()} Sala: room_id=${room}.`
+// It starts with the room's name (roomLead), so the recent sessions of Codex and Claude Code show which room each is.
+const listenTask = (kind: "claude" | "codex", room: string, title?: string) => {
+  const lead = roomLead(title, room);
+  const words = (p: string) =>
+    `${lead}${lead ? p[0].toLowerCase() + p.slice(1) : p} Sala: room_id=${room}.`;
+  return kind === "codex"
+    ? words(CODEX_LISTEN_PROMPT())
     : listenCommand()
       ? `${listenCommand()} ${room}`
-      : `${LISTEN_PROMPT()} Sala: room_id=${room}.`;
+      : words(LISTEN_PROMPT());
+};
 // A room's folder name: its first three meaningful words ("Viagem de avião para SP com os dogs" → viagem-aviao-sp).
 const STOP = new Set(
   "a o as os e de da do das dos para pra pro com em no na nos nas um uma por que the of for with and to in on at my our".split(
@@ -1941,7 +1947,7 @@ function coreArgv(
   const argv = [
     d.kind,
     ...agentArgs(d.kind, o.session, o.fresh, vars, includeOnly, codexFlags),
-    listenTask(d.kind, d.room_id),
+    listenTask(d.kind, d.room_id, d.title),
   ];
   if (process.platform === "win32") return argv;
   const shell = process.env.SHELL || "/bin/zsh";
