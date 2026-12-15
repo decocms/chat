@@ -3703,16 +3703,23 @@ try {
         await context.close();
         continue;
       }
-      // j walks the list: the focus ring is on the first row.
+      // j walks the list down to the colleague's ask: the focus ring is on its row.
       await page.locator("body").click({ position: { x: 900, y: 860 } });
-      await page.keyboard.press("j");
-      await page.keyboard.press("j");
+      for (let i = 0; i < 12; i++) {
+        await page.keyboard.press("j");
+        if (
+          await row(page, contract!.id).evaluate(
+            (node) => node === document.activeElement,
+          )
+        )
+          break;
+      }
       await page.waitForTimeout(300);
       await page.screenshot({ path: join(out, "inbox-waits-focus-1440.png") });
       shots.push("inbox-waits-focus-1440.png");
       // Enter opens it at the message that asks you, lit for a moment.
       await page.keyboard.press("Enter");
-      await page.waitForURL(new RegExp(`#m${askId}$`));
+      await page.waitForURL(new RegExp(`#m${askId}$`), { waitUntil: "commit" });
       await page
         .locator(`[data-home-workspace] [data-chat-message="${askId}"]`)
         .waitFor();
@@ -3723,6 +3730,7 @@ try {
       await page.keyboard.press("Alt+ArrowDown");
       await page.waitForURL(
         (url) => url.searchParams.get("t") !== contract!.id,
+        { waitUntil: "commit" },
       );
       await page.waitForTimeout(700);
       await page.screenshot({ path: join(out, "inbox-waits-next-1440.png") });
