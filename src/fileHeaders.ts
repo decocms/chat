@@ -2,12 +2,12 @@ import "server-only";
 import { DOWNLOAD_TYPES, FILE_TYPES } from "../shared/composition";
 
 // Uploaded HTML runs in an opaque origin: scripts may run (reports draw charts) but can't reach the site's
-// cookies or storage, can't fetch anything, submit forms, open popups or navigate the top page. Images only from
-// here or data: (no tracking pixels); fonts from Google Fonts. It may frame https pages (a room app that shows a
+// cookies or storage, can't fetch anything, submit forms, open popups or navigate the top page. Scripts, styles,
+// fonts and images may also load from any https source (a CDN like Tailwind's); connect-src stays 'none'. It may frame https pages (a room app that shows a
 // live preview, e.g. a tunnel to someone's dev server); nested frames inherit the sandbox, so no forms or popups.
 const HTML_CSP =
-  "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; " +
-  "font-src https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'none'; frame-src https:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
+  "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; " +
+  "font-src https: data:; img-src 'self' data: blob: https:; connect-src 'none'; frame-src https:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 const FILE_CSP =
   "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'";
 
