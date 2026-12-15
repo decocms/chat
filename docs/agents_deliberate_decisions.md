@@ -6715,5 +6715,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Decision: the composer's drafts tell `onsent(scope)` in the tick the message goes into the thread's outbox (`submit`, a retry, a poll), before the room answers. `RoomShell` (where every composer lives) hands it to `personal.sent(room, thread)`, which is the alert's `bump` without the red number. The thread's key moves the Inbox's row (`threadInboxRows`) and its room moves in the DM list (`withActivity`), the order the server's `updated_at` and the thread's `ts` give a moment later. A send that fails is not undone: the guess ends after `ACTIVITY_MS`, as an alert's.
 - Other options: bump on the room's ack (a round trip late, the thing he asked to avoid); undo the bump on a failed send (it would also undo an alert's bump on the same key that came in between).
 - Risk: low. The same 30 s guess as an alert's, on a conversation you just wrote in.
+
+### 2026-12-15 · fix/agents-stay-in-thread · Inside a thread, an agent stays in it unless its human asks for another
+
+- Agent: claude-opus-5-5
+- Context: Gimenes: agents kept opening a new thread while he talked to them inside a thread. He wants two rules: in main, a request of his that is work gets its own thread (the ack → thread flow); inside any other thread, the agent answers and works in that thread unless he explicitly asks for another. The texts nudged agents the other way: the `acks` rule said "only a different subject is `placement: "sibling"`", `request-loop` said "When your human asks for work, it almost always becomes a thread" and started with `start_thread`, `answer-in-doc` told the agent to `start_thread` with `answer: true` for each question (which defaulted to a child thread inside a thread), `listen.md` said "If it is work, run `start_thread`", and `ack` on a message in a thread said nothing.
+- Decision:
+  - The guard is in the server (`Book.agentEpic`), not only in the texts: `start_thread` on a message inside a thread without `explicit: true` always continues that thread (`placement: "same"`), whatever `placement` or `answer` it sends. The result has `stayed_in_thread: true` and a note that names `explicit: true`. No error: the call still gives the agent the thread to work in, and its tasks join it.
+  - The same with no `from_message_id`: when the agent's last `doing` ack (10 minutes, as `takenRequest`) is on a message in a live thread, the call is about that message.
+  - `explicit: true` is the flag for a thread that the human asked for. With it, `placement` keeps its meaning, but its default inside a thread is `sibling` (a new thread was asked for, so `same` would ignore the ask); an explicit `answer: true` still defaults to `child`.
+  - `ack` on a message in a live thread returns `in_thread` (that thread) and a `how` that says to stay there. It does not return `thread`: the rules read `thread` in an ack as "main opened a thread for this request, take it".
+  - The rule texts (`shared/agentRules.ts`: `acks`, `request-loop`, `answer-in-doc`, `board`), the MCP tool descriptions (`ack`, `start_thread`, `post`, `open_doc`), `listen.md`, the skill's and `llms.txt`'s heading and the Studio wake text say the two rules the same way.
+  - A question inside a thread is answered in that thread; a long answer goes into that thread's doc as a section (the doc stays the thread's living summary).
+  - Threads a person makes by hand, backlog threads (`backlog: true`) and a message that already has its own thread (one thread per message, #1234) do not change.
+- Other options: refuse `sibling`/`child` with an error (an old plugin's agent would then get no thread to work in); a new `placement` value instead of a flag (old clients send `sibling` for "a different subject", which is exactly the case to stop); only change the texts (old plugin texts stay installed until an update, and the server answer reaches every client now).
+- Risk: low. An old client whose human did ask for a separate thread gets the same thread once; the note tells it to call again with `explicit: true`.
 - Undo: revert the commit.
 - Status: open
