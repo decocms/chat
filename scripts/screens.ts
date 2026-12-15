@@ -3569,6 +3569,7 @@ try {
         },
       ]),
     );
+    await seed.close();
     const mine = (
       (await (await fetch(`${base}/api/me`)).json()) as { email: string }
     ).email;
@@ -3597,12 +3598,12 @@ try {
         client_id: crypto.randomUUID(),
       },
     ]);
-    /** A message's id, as the room draws it. */
+    /** A message's id, as the room draws it to the colleague (opening it as you would read it, and clear the ask). */
     const messageId = async (thread: string, text: string) => {
-      await seed.goto(`${base}/b/${product}?t=${thread}`, {
+      await bia.goto(`${base}/b/${product}?t=${thread}`, {
         waitUntil: "networkidle",
       });
-      const node = seed
+      const node = bia
         .locator("[data-chat-message]", { hasText: text })
         .first();
       await node.waitFor();
@@ -3610,7 +3611,6 @@ try {
     };
     const askId = await messageId(contract!.id, ask);
     const deployId = await messageId(deploy!.id, "Pode rodar a migração");
-    await seed.close();
     // The waits as the room writes them: Jev's ask for you (m) and your agent's question (a, under 15 minutes old).
     const now = Date.now();
     await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('${product}', 'm${askId}', '${mine}', '${contract!.id}', '${contract!.title}', '${colleague}', '${ask}', ${now - 3_600_000})`}`.quiet();
