@@ -45,6 +45,7 @@
   } from "../home/model";
   import type { AppNavigationSession } from "./controller";
   import NewMessage from "./NewMessage.svelte";
+  import { anchorOf, holdOpen, type OpenAnchor } from "../application/holdOpen";
   import ConversationRow, { conversationRow } from "./ConversationRow.svelte";
   import Requests from "./Requests.svelte";
   import HomeRow from "./HomeRow.svelte";
@@ -99,7 +100,7 @@
         ((a.dm ?? a.group)?.room.updated_at ?? 0),
     ),
   );
-  const conversations = $derived.by(() => {
+  const sortedConversations = $derived.by(() => {
     if (!unreadFirst) return byTime;
     const unreadOf = (row: (typeof byTime)[number]) => {
       const room = (row.dm ?? row.group)!.room;
@@ -114,6 +115,32 @@
     return [...byTime].sort(
       (a, b) => Number(unreadOf(b)) - Number(unreadOf(a)),
     );
+  });
+  // The conversation open keeps its place while it is open (Gimenes #12846, application/holdOpen.ts).
+  const idOf = (row: (typeof byTime)[number]) =>
+    (row.dm ?? row.group)?.room.id ?? "";
+  let anchor = $state<OpenAnchor>(null);
+  let drawnConversations: typeof byTime = [];
+  $effect.pre(() => {
+    const key = $nav.roomId ?? null;
+    untrack(() => {
+      if (anchor?.key === key) return;
+      anchor = anchorOf(
+        drawnConversations.length ? drawnConversations : sortedConversations,
+        idOf,
+        key,
+      );
+    });
+  });
+  const conversations = $derived(
+    holdOpen(
+      sortedConversations,
+      idOf,
+      anchor && anchor.key === ($nav.roomId ?? null) ? anchor : null,
+    ),
+  );
+  $effect(() => {
+    drawnConversations = conversations;
   });
   // A conversation with a new message goes to the top, and the rows slide there (flipList.ts).
   let list = $state<HTMLElement | null>(null);

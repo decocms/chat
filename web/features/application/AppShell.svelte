@@ -225,7 +225,7 @@
     untrack(() => {
       try {
         const kept = localStorage.getItem(SMART_SIDEBAR_KEY);
-        return kept === "dms" || kept === "unread" ? kept : "all";
+        return kept === "dms" ? "dms" : "all";
       } catch {
         return "all";
       }
@@ -537,7 +537,7 @@
             }}
           />{:else if !phone.current}<SmartSidebar
             mode={smartMode}
-            unreadCount={inboxNeedsYou($personal.me).count + smartDmsUnread}
+            allCount={inboxNeedsYou($personal.me).count + smartDmsUnread}
             dmsCount={smartDmsUnread}
             t={services.t}
             onpick={pickSmart}
@@ -549,11 +549,10 @@
                   onconnect={services.navigation.callbacks.connect}
                   ondismiss={services.navigation.callbacks.dismiss}
                   ongroup={services.navigation.callbacks.group}
-                />{/if}{/snippet}{#snippet chats(view)}<InboxNav
+                />{/if}{/snippet}{#snippet chats()}<InboxNav
                 owner={inbox}
                 {services}
                 {drafts}
-                {view}
                 {unreadFirst}
               />{/snippet}{#snippet dms()}<DmNav
                 controller={services.navigation}

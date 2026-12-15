@@ -40,13 +40,10 @@
     owner,
     services,
     drafts,
-    view = "all",
     unreadFirst = false,
   }: {
     owner: ApplicationInbox;
     services: BrowserApplicationServices;
-    /** All: the threads you follow and your DMs, by time; Unread: only what is unread of both (Gimenes #12814). */
-    view?: "all" | "unread";
     /** Unread first, then by time (Gimenes #12837). */
     unreadFirst?: boolean;
     /** The rooms' composer drafts: a row with an unsent draft shows it, as the room's list does (Gimenes #12809). */
@@ -63,17 +60,14 @@
       (row) => !$done.has(row.key),
     ),
   );
-  // The conversation open beside the list (a DM is drawn in the home's frame): its row stays in Unread while you read.
+  // The conversation open beside the list (a DM is drawn in the home's frame): no number on its row while you read.
   const openRoom = $derived(
     $application.route.kind === "room" && !$application.route.target.inbox
       ? $application.route.target.roomId
       : null,
   );
-  const rows = $derived(
-    view === "unread"
-      ? followed.filter((row) => row.strong || row.key === selected)
-      : followed,
-  );
+  // Todas (Gimenes #12814): the threads you follow and your DMs, by time.
+  const rows = $derived(followed);
   // Your DMs and group conversations (the DM list's, home/model.ts), each with its row (ConversationRow).
   const conversationItems = $derived.by(() => {
     const me = $personal.me ?? null;
@@ -82,26 +76,24 @@
       ...(dms?.talked ?? []).map((dm) => ({ dm })),
       ...groupEntries(me).map((group) => ({ group })),
     ];
-    return all
-      .map((conversation) => {
-        const room =
-          "dm" in conversation ? conversation.dm.room : conversation.group.room;
-        const open = openRoom === room.id;
-        return {
-          key: `dm:${room.id}`,
-          ts: room.updated_at ?? 0,
+    return all.map((conversation) => {
+      const room =
+        "dm" in conversation ? conversation.dm.room : conversation.group.room;
+      const open = openRoom === room.id;
+      return {
+        key: `dm:${room.id}`,
+        ts: room.updated_at ?? 0,
+        conversation,
+        open,
+        strong: conversationRow(
+          me,
+          $personal.seen,
           conversation,
           open,
-          strong: conversationRow(
-            me,
-            $personal.seen,
-            conversation,
-            open,
-            room.title ?? "",
-          ).strong,
-        };
-      })
-      .filter((item) => view !== "unread" || item.strong || item.open);
+          room.title ?? "",
+        ).strong,
+      };
+    });
   });
   const conversationByKey = $derived(
     new Map(conversationItems.map((item) => [item.key, item])),

@@ -12,6 +12,7 @@
   import { cn } from "../../lib/studio/utils";
   import { untrack, type Snippet } from "svelte";
   import { inboxDiff } from "../room-sidebar/inbox";
+  import { anchorOf, holdOpen, type OpenAnchor } from "./holdOpen";
   import { createFlipList } from "../../lib/components/flipList";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
@@ -66,7 +67,12 @@
     menuKey?: string | null;
     /** The DMs and group conversations among the threads, by time (the Inbox's All and Unread, Gimenes #12814):
      *  each drawn by `conversation` (ConversationRow, the DM list's row). */
-    conversations?: readonly { key: string; ts: number; strong: boolean }[];
+    conversations?: readonly {
+      key: string;
+      ts: number;
+      strong: boolean;
+      open?: boolean;
+    }[];
     /** Unread first, then by time (Gimenes #12837). */
     unreadFirst?: boolean;
     conversation?: Snippet<[string]>;
@@ -159,7 +165,7 @@
         strong: boolean;
       }
     | { kind: "conversation"; key: string; ts: number; strong: boolean };
-  const lines = $derived.by(() => {
+  const sortedLines = $derived.by(() => {
     const threads = shown.map((row): Line => ({
       kind: "thread",
       key: row.key,
@@ -182,6 +188,33 @@
     return unreadFirst
       ? [...all].sort((a, b) => Number(b.strong) - Number(a.strong))
       : all;
+  });
+  // The row open beside the list keeps its place while it is open (Gimenes #12846, holdOpen.ts).
+  const openKey = $derived(
+    selected ?? conversations.find((item) => item.open)?.key ?? null,
+  );
+  let anchor = $state<OpenAnchor>(null);
+  let drawnLines: Line[] = [];
+  $effect.pre(() => {
+    const key = openKey;
+    untrack(() => {
+      if (anchor?.key === key) return;
+      anchor = anchorOf(
+        drawnLines.length ? drawnLines : sortedLines,
+        (line) => line.key,
+        key,
+      );
+    });
+  });
+  const lines = $derived(
+    holdOpen(
+      sortedLines,
+      (line) => line.key,
+      anchor && anchor.key === openKey ? anchor : null,
+    ),
+  );
+  $effect(() => {
+    drawnLines = lines;
   });
   let list = $state<HTMLElement | null>(null);
   const order = $derived(lines.map((line) => line.key).join());
