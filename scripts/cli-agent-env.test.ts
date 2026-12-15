@@ -49,8 +49,8 @@ test("room calls wait rather than use the runner identity when no agent session 
 });
 
 test("the agent's Claude gets its launch token and room in its settings env (Windows has no other way)", () => {
-  const s = JSON.parse(claudeSettings({ DECO_CHAT_ROOM: "3b397ec35510", DECO_CHAT_AGENT_ID: token }));
+  const s = claudeSettings({ DECO_CHAT_ROOM: "3b397ec35510", DECO_CHAT_AGENT_ID: token });
   expect(s.env).toEqual({ DECO_CHAT_ROOM: "3b397ec35510", DECO_CHAT_AGENT_ID: token });
   expect(s.permissions).toEqual({ disableAutoMode: "disable" });
-  expect(JSON.parse(claudeSettings({}))).toEqual({ permissions: { disableAutoMode: "disable" } });
+  expect(claudeSettings({})).toEqual({ permissions: { disableAutoMode: "disable" } });
 });

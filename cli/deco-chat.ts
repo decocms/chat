@@ -1267,9 +1267,18 @@ const agentArgs = (
     : [
         BYPASS.claude,
         "--settings",
-        claudeSettings(vars),
+        agentSettings(vars),
         ...(session ? [fresh ? "--session-id" : "--resume", session] : []),
       ];
+/** Claude's `--settings` for an agent: with a launch token, a private file (0600) per agent id, so the token is never on
+ *  a command line (`ps` and /proc/<pid>/cmdline are readable by others; EDR logs command lines); else the inline JSON. */
+function agentSettings(vars: Record<string, string>): string {
+  const id = vars.DECO_CHAT_AGENT_ID?.split(":")[0];
+  if (!id) return JSON.stringify(claudeSettings(vars));
+  const f = join(HOME, "agent-settings", `${id}.json`);
+  writePrivate(f, claudeSettings(vars));
+  return f;
+}
 /** What a running agent gets typed in to listen again. */
 const listenWords = (kind: "claude" | "codex") =>
   kind === "codex" ? CODEX_LISTEN_PROMPT() : LISTEN_PROMPT();
