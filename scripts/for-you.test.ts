@@ -233,7 +233,7 @@ const inbox = (f: ReturnType<typeof fixture>, email: string) => {
   }).threads;
 };
 
-test("a thread is for who wrote there, was mentioned, or whose agent wrote or reacted; nobody else", async () => {
+test("a thread is for who wrote there, was mentioned, or whose agent wrote; an agent's reaction is not taking part (Gimenes #12773); nobody else", async () => {
   const f = fixture();
   const t = await f.thread("Pagamentos");
   await f.say(t, ana, "Começando.");
@@ -243,13 +243,12 @@ test("a thread is for who wrote there, was mentioned, or whose agent wrote or re
     ana,
     `Alguém viu o erro? ${link("person", uidOf(bia), "Bia")}`,
   );
-  f.book.react(m.id, `${dani}#agent`, "👍"); // Dani's agent reacted
+  f.book.react(m.id, `${dani}#agent`, "👀"); // Dani's agent only reacted: not for Dani
   await f.settle();
   expect(who(f, t)).toEqual({
     ana: ["wrote"],
     bia: ["mentioned"],
     carla: ["agent"],
-    dani: ["agent"],
   });
   expect(who(f, t).voce).toBeUndefined(); // never took part
 });

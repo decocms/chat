@@ -6134,8 +6134,6 @@ export class Book extends DurableObject<Env> {
       id,
     );
     this.broadcastAbout(id, { t: "reactions", id, reactions: all });
-    // Your agent's reaction makes the thread yours (shared/threadForYou.ts myAgentReacted).
-    if (who.endsWith("#agent")) this.forYouTouch(id);
     return { ok: true, reactions: all };
   }
   agentReact(bookId: string, email: string, id: number, emoji: string) {

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Conversas, the smart Inbox's sidebar tab on a computer (SmartSidebar, approved mock v5; Gimenes's Inbox v3 before
   // it): the same threads as a room sidebar's "Pra você" (src/forYou.ts: someone talked to you, your agent talked, or
-  // you did), across your rooms, and your rooms among them, in the DM list's row (ThreadInbox, InboxRow). Ten at a
+  // you did), across your rooms, one list (Gimenes #12773; no rooms among them), in the DM list's row (ThreadInbox, InboxRow). Ten at a
   // time, the next ones as you scroll (inbox.ts). A row opens its thread beside the list (`/b/:id?t=…&inbox=1`,
   // HomeDesk). No header of its own (SmartSidebar's). A right-click,
   // a long press or Shift+F10 on a row opens the room's thread menu (ThreadMenu, as in a room's sidebar; Gimenes
@@ -10,14 +10,7 @@
   import { onMount, untrack } from "svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { homeText } from "../home/copy";
-  import {
-    isConversationRoom,
-    lastLine,
-    personVersion,
-    roomIcon,
-    unreadCount,
-  } from "../home/model";
-  import { isSmartInboxId } from "../../../shared/dm";
+  import { personVersion, roomIcon } from "../home/model";
   import {
     altShortcut as ALT_KEY,
     KBD_CLASS as KBD,
@@ -29,7 +22,6 @@
   import type { BrowserApplicationServices } from "./browser";
   import type { ApplicationInbox } from "./inbox";
   import {
-    conversaRooms,
     inboxTarget,
     threadInboxRows,
     type ThreadInboxRow,
@@ -78,26 +70,6 @@
       ($personal.me?.books ?? []).map((room) => [room.id, roomIcon(room)]),
     ),
   );
-  const roomRows = $derived.by(() => {
-    const me = $personal.me;
-    if (!me) return [];
-    return conversaRooms(
-      me,
-      new Set(rows.map((row) => row.key)),
-      me.books
-        .filter((room) => !room.dm && !isSmartInboxId(room.id))
-        .map((room) => ({
-          id: room.id,
-          title: room.title ?? "deco.chat",
-          icon: roomIcon(room) ?? null,
-          ts: room.updated_at ?? 0,
-          line: lastLine(room, me, lang),
-          unread: unreadCount(room, $personal.seen[room.id] ?? 0),
-          conversation: isConversationRoom(me, room.id),
-          busy: (room.busy_until ?? 0) > $personal.now,
-        })),
-    );
-  });
   // The row open beside the list: the route's (`?inbox=1`).
   const selected = $derived.by(() => {
     const route = $application.route;
@@ -182,7 +154,6 @@
             if (binding) void owner.loadMore(binding);
           }}
           empty={t("Nada pra você agora.")}
-          rooms={roomRows}
           menuKey={menu?.row.key ?? null}
           onmenu={(row) => (trigger, point) => {
             if (!owns()) return;
@@ -193,9 +164,6 @@
               point: point ?? { x: box.left + 12, y: box.bottom },
               keyboard: !point,
             };
-          }}
-          onroom={(room) => {
-            if (owns()) services.actions.navigate({ roomId: room.id });
           }}
         />{/if}
     </div>{/key}

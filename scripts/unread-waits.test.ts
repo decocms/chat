@@ -227,7 +227,7 @@ test("a new message in a thread you wrote in is one u wait for you, not for its 
   expect(f.news()).toEqual([`ana:u${t}`]);
 });
 
-test("for you: mentioned, or your agent wrote or reacted; a wait in the thread or never taking part is not", async () => {
+test("for you: mentioned, or your agent wrote; a wait in the thread or never taking part is not", async () => {
   const f = fixture();
   const t = await f.thread("Pagamentos");
   await f.say(t, ana, "Começando.");
@@ -245,10 +245,10 @@ test("for you: mentioned, or your agent wrote or reacted; a wait in the thread o
     `bia:u${t}`, // mentioned in it
     `carla:u${t}`, // her agent wrote there
   ]); // Dani's task in review counted once, when it arrived: not on every message
-  // A reaction of your agent makes the thread yours too.
-  f.book.react(m.id, `${voce}#agent`, "👍");
+  // A reaction of your agent is not taking part (Gimenes #12773).
+  f.book.react(m.id, `${voce}#agent`, "👀");
   await f.say(t, ana, "Corrigi.");
-  expect(f.news()).toContain(`voce:u${t}`);
+  expect(f.news()).not.toContain(`voce:u${t}`);
 });
 
 test("main: a mention or your agent's message counts; other lines are bold only", async () => {
@@ -635,7 +635,6 @@ test("the room open's forYou reads every message of an open thread, not only the
     [mention]: ["mentioned"],
     [wrote]: ["wrote"],
     [agent]: ["agent"],
-    [reacted]: ["agent"],
     [old]: ["mentioned"],
   });
   expect(f.book.forYouThreads(bia, "bia", uidOf(bia))).toEqual({

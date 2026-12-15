@@ -2735,12 +2735,12 @@ test("home Inbox: what waits on you is on top, with its priority, reason, reques
   await flush();
   const row = (key: string) =>
     h.target.querySelector<HTMLElement>(`[data-thread-inbox-row="${key}"]`)!;
-  // The ask is on top, under "Esperam por você", though the report is newer.
-  expect(h.rows()).toEqual(["aaaaaa/e2", "aaaaaa/e1"]);
+  // One list, newest first (Gimenes #12773): the report, then the ask, marked on its own row.
+  expect(h.rows()).toEqual(["aaaaaa/e1", "aaaaaa/e2"]);
   const sections = [...h.target.querySelectorAll("[data-inbox-section]")].map(
     (head) => head.getAttribute("data-inbox-section"),
   );
-  expect(sections).toEqual(["waiting", "following"]);
+  expect(sections).toEqual([]);
   // In the row, not in a tooltip: the priority, who asks, the request's words and what to do.
   const waiting = row("aaaaaa/e2");
   expect(waiting.getAttribute("data-inbox-waiting")).toBe("ask");
@@ -2771,12 +2771,12 @@ test("home Inbox: what waits on you is on top, with its priority, reason, reques
   expect(h.target.querySelector("[data-inbox-keys]")?.textContent).toContain(
     h.services.t("anda na lista"),
   );
-  // j reaches the ask first; opening it goes to the message that asks you (#m2), beside the list.
+  // j reaches the first row; opening the ask goes to the message that asks you (#m2), beside the list.
   window.dispatchEvent(
     new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }),
   );
   await flush();
-  expect(document.activeElement).toBe(waiting);
+  expect(document.activeElement).toBe(report);
   await h.open(
     "aaaaaa/e2",
     inboxRoom([
@@ -2785,18 +2785,18 @@ test("home Inbox: what waits on you is on top, with its priority, reason, reques
     ]),
   );
   expect(h.href()).toBe("https://deco-chat.test/b/aaaaaa?t=e2&inbox=1#m2");
-  // Alt+↓ from anywhere: the next row of the list opens (the first one you only follow: here the room, among them).
+  // Alt+↑ from anywhere: the row above opens.
   const order = [
     ...h.target.querySelectorAll(
       "[data-home-pane][data-active] [data-thread-inbox-row]",
     ),
   ].map((line) => line.getAttribute("data-thread-inbox-row")!);
-  const next = order[order.indexOf("aaaaaa/e2") + 1]!;
+  const next = order[order.indexOf("aaaaaa/e2") - 1]!;
   const opened: string[] = [];
   row(next).addEventListener("click", () => opened.push(next));
   window.dispatchEvent(
     new KeyboardEvent("keydown", {
-      key: "ArrowDown",
+      key: "ArrowUp",
       altKey: true,
       bubbles: true,
       cancelable: true,
@@ -4505,4 +4505,48 @@ test("a phone's chat row in a call: the green speaker on its avatar and who is i
   expect(row("aaaaaa").textContent).toContain("Na call: Ana");
   expect(row("bbbbbb").querySelector('[data-room-badge="call"]')).toBeNull();
   expect(row("bbbbbb").textContent).not.toContain("Na call");
+});
+test("Conversas' red number is a centered pill, the count up to 99 and 99+ above; a room row opens beside the list (Gimenes #12763)", async () => {
+  const h = shellFixture({
+    inboxThreads: async () => ({ threads: [] }),
+  });
+  h.canonical(me({ books: [room("aaaaaa")], counts: { aaaaaa: { e1: 7 } } }));
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() =>
+    mount(ApplicationShellHarness, {
+      target,
+      props: { services: h.services, effects: h.effects },
+    }),
+  );
+  cleanups.push(() =>
+    flushSync(() => {
+      void unmount(component);
+    }),
+  );
+  await flush();
+  h.services.actions.navigate({ roomId: "dm000000000000000000aa" });
+  await waitForView(target, "[data-home-tabs]");
+  await waitForView(target, "[data-home-tab=chats] [data-home-tab-count]");
+  const badge = () =>
+    target.querySelector("[data-home-tab=chats] [data-home-tab-count]")!;
+  expect(badge().textContent).toBe("7");
+  for (const name of ["inline-flex", "items-center", "justify-center", "h-4"])
+    expect(badge().classList.contains(name)).toBe(true);
+  for (const [n, text] of [
+    [99, "99"],
+    [100, "99+"],
+    [1500, "99+"],
+  ] as const) {
+    h.canonical(me({ books: [room("aaaaaa")], counts: { aaaaaa: { e1: n } } }));
+    await h.services.personal.refresh();
+    await flush();
+    expect(badge().textContent).toBe(text);
+  }
+  target.querySelector<HTMLButtonElement>("[data-home-tab=chats]")!.click();
+  await flush();
+  // One list of the threads you follow (Gimenes #12773): no rooms among them, no "Esperam por você" /
+  // "Só acompanhando" parts.
+  expect(target.querySelector("[data-conversa-room]")).toBeNull();
+  expect(target.querySelector("[data-inbox-section]")).toBeNull();
 });
