@@ -4872,6 +4872,13 @@ async function webhookScreens(
   await page.locator("[data-hook-name]").blur();
   await page.locator("[data-hook-toggle]").getByText("Deploys").waitFor();
   await shot("webhooks-main-created-1440.png");
+  // A room webhook ("Novo webhook de threads", main only): its card has the curl with title and key, and
+  // "Acordar os agents da sala" on.
+  await page.locator("[data-hook-new-room]").click();
+  await page.locator("[data-hook-wake]").waitFor();
+  await page.locator("[data-hook-wake]").click();
+  await page.locator('[data-hook-wake][aria-checked="true"]').waitFor();
+  await shot("webhooks-main-room-1440.png");
   await page.keyboard.press("Escape");
   await page.locator("[data-hooks]").waitFor({ state: "detached" });
   // The same dialog from the room's menu in the rail: it lists the main thread's webhook made above.
