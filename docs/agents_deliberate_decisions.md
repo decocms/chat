@@ -6832,3 +6832,22 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only the role text changes. If every reviewer is at 90% or more, no agent reviews the PR, and the thread waits for a person.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-14 · feat/plan-pace · The plan's pace and projection on the agent's card
+
+- Agent: claude-opus-5-5
+- Context: The owner approved the first step of "Limites do plano": the agent's card shows the pace of each plan window and what it leads to. He did not say how exact the numbers must be, or where the sentence goes.
+- Decision:
+  - The calculation is `web/features/agents/planPace.ts`, next to `usageMeters`, because only the web uses it. The pace and the mark are of the time of the reading, not of now. After 1 hour, the 5-hour window moves 20 points, and the percent does not move with it.
+  - "On pace" is a projection from 95% to 105%. The rounded percent can move a projection by 3.5 points at most, so it cannot change "will be left" into "will run out".
+  - What is left has steps of 5 before half of the window, and steps of 1 after it. The end time has steps of 1 hour in the week and 10 minutes in the 5 hours.
+  - Each bar has its own sentence, because the two windows can have different results.
+  - A plan at 100% has no projection. It is already used up.
+  - If the 5-hour window had already reset at the time of the reading, the week has no projection. An idle Claude Code session sends its last percents again with a new time.
+  - A clock that is more than 1 hour ahead counts as an old reading.
+  - The mark is an SVG `rect`, because `Progress` hides what is outside its bar and inline styles are not allowed. Its words are in the label of the bar and in a tooltip.
+  - The card uses `overflow-clip`, not `overflow-hidden`. With `overflow-hidden` the 5:7 shape cut the owner's line. Now a card with more content is taller.
+- Other options: one sentence for the two windows (it must name the window, and it hides the other result); the pace of now (it makes an old percent look better than it is); a warning color (the sentence already says it).
+- Risk: low
+- Undo: revert the commit.
+- Status: open

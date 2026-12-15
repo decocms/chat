@@ -10,7 +10,8 @@
   import BotTag from "../hooks/BotTag.svelte";
   import type { BotInfo } from "./botInfo";
   import { contextPercent } from "../room-sidebar/model";
-  import { usageMeters } from "../agents/model";
+  import { usageMeters, type UsageMeter } from "../agents/model";
+  import { outWhen } from "../agents/planPace";
   import { fetchProfile } from "./api";
   import type { AgentLive } from "./agentLive";
   import { profileText, type ProfileLang } from "./copy";
@@ -84,6 +85,18 @@
   const usage = $derived(
     usageMeters(live?.usage ?? undefined, lang === "pt" ? "pt-BR" : "en"),
   );
+  /** The conclusion of a meter's projection, in one sentence. */
+  const paceText = (
+    key: UsageMeter["key"],
+    pace: NonNullable<UsageMeter["pace"]>,
+  ) =>
+    pace.state === "left"
+      ? profileText(lang, "agentPaceLeft", { left: String(pace.left) })
+      : pace.state === "out"
+        ? profileText(lang, "agentPaceOut", {
+            when: outWhen(key, pace.out, lang),
+          })
+        : profileText(lang, "agentPaceOn");
   // The account that usage belongs to (email, plan): every viewer of the card sees it (the owner's decision,
   // docs/agents_deliberate_decisions.md). The plan from the account, else Codex's plan_type from its usage.
   const account = $derived.by(() => {
@@ -106,7 +119,7 @@
       data-agent-owner={owner}
       use:holo
       class={[
-        "relative isolate flex aspect-[5/7] flex-col overflow-hidden rounded-3xl bg-[linear-gradient(160deg,var(--color-holo-from),var(--color-holo-to))] p-4 text-holo-foreground shadow-[0_30px_60px_-24px_var(--color-holo-shadow)] ring-1 ring-holo-line [--active:0] [--mx:50%] [--my:50%] [--posx:50%] [--posy:50%] [--rx:0deg] [--ry:0deg] [transform-style:preserve-3d] [transform:rotateX(var(--rx))_rotateY(var(--ry))] motion-reduce:[transform:none]",
+        "relative isolate flex aspect-[5/7] flex-col overflow-clip rounded-3xl bg-[linear-gradient(160deg,var(--color-holo-from),var(--color-holo-to))] p-4 text-holo-foreground shadow-[0_30px_60px_-24px_var(--color-holo-shadow)] ring-1 ring-holo-line [--active:0] [--mx:50%] [--my:50%] [--posx:50%] [--posy:50%] [--rx:0deg] [--ry:0deg] [transform-style:preserve-3d] [transform:rotateX(var(--rx))_rotateY(var(--ry))] motion-reduce:[transform:none]",
         large && "p-6",
       ]}
     >
@@ -262,6 +275,11 @@
                   lang,
                   m.key === "five_hour" ? "agentUsage5h" : "agentUsageWeek",
                 )}
+                {@const pace = m.pace
+                  ? profileText(lang, "agentPace", {
+                      pace: String(Math.round(m.pace.pace)),
+                    })
+                  : undefined}
                 <div data-agent-usage-meter={m.key} class="flex flex-col">
                   <span class="flex justify-between gap-2 {line}"
                     ><span class="truncate"
@@ -272,12 +290,28 @@
                       >{m.pct}%</span
                     ></span
                   >
-                  <Progress
-                    value={m.pct}
-                    tone="brand"
-                    aria-label={`${label} ${m.pct}%`}
-                    class="mt-1 h-0.5 bg-holo-line"
-                  />
+                  <div class="relative mt-1" title={pace}>
+                    <Progress
+                      value={m.pct}
+                      tone="brand"
+                      aria-label={[`${label} ${m.pct}%`, pace]
+                        .filter(Boolean)
+                        .join(". ")}
+                      class="h-0.5 bg-holo-line"
+                    />
+                    {#if m.pace}<svg
+                        data-agent-usage-pace
+                        aria-hidden="true"
+                        class="absolute inset-x-0 -top-0.5 h-1.5 w-full overflow-visible fill-holo-foreground"
+                        ><rect x={`${m.pace.pace}%`} width="2" height="6" rx="1"
+                        ></rect></svg
+                      >{/if}
+                  </div>
+                  {#if m.pace}<span
+                      data-agent-usage-projection={m.pace.state}
+                      class="mt-1 text-[0.6875rem] text-holo-foreground"
+                      >{paceText(m.key, m.pace)}</span
+                    >{/if}
                 </div>
               {/each}
             </div>

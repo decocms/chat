@@ -571,6 +571,101 @@ test("your agent's card shows its account under the kind, and a Usage section wi
   }
 });
 
+// The pace of the plan on each meter (web/features/agents/planPace.ts): a mark on the bar, its words for a screen
+// reader, and the conclusion as text. With no projection the meter has none of them.
+test("your agent's card says the pace of each plan window and what it leads to, only when it can tell", async () => {
+  const { mount, unmount } = await import("svelte");
+  const AgentCard = (await import("../web/features/profile/AgentCard.svelte"))
+    .default;
+  const week = (pct: number, left: number, age = 0) => ({
+    seven_day: {
+      pct,
+      resets_at: Math.round((Date.now() + left * 7 * 864e5) / 1000),
+    },
+    at: Date.now() - age,
+  });
+  for (const [usage, lang, state, text, pace] of [
+    [
+      week(21, 0.05),
+      "pt",
+      "left",
+      /^No ritmo atual, sobra cerca de 78%$/,
+      "Semana 21%. Ritmo: 95% do tempo já passou",
+    ],
+    [
+      week(21, 0.05),
+      "en",
+      "left",
+      /^At this pace, about 78% will be left$/,
+      "Week 21%. Pace: 95% of the time has passed",
+    ],
+    [week(60, 0.4), "pt", "on", /^No ritmo$/, "Semana 60%. Ritmo: 60%"],
+    [week(60, 0.4), "en", "on", /^On pace$/, "Week 60%. Pace: 60%"],
+    [
+      week(80, 0.4),
+      "pt",
+      "out",
+      /^No ritmo atual, acaba [a-zç]+ às? \d+h$/,
+      "Semana 80%. Ritmo: 60%",
+    ],
+    [
+      week(80, 0.4),
+      "en",
+      "out",
+      /^At this pace, it runs out [A-Z][a-z]+ at \d+ [AP]M$/,
+      "Week 80%. Pace: 60%",
+    ],
+    [week(2, 0.95), "pt", null, null, "Semana 2%"],
+    [week(21, 0.05, 2 * 3600e3), "en", null, null, "Week 21%"],
+  ] as const) {
+    const target = document.createElement("div");
+    document.body.append(target);
+    const view = mount(AgentCard, {
+      target,
+      props: {
+        owner: "you@test",
+        name: "claude",
+        live: {
+          kind: "claude",
+          model: null,
+          sandbox: false,
+          on: true,
+          listening: true,
+          working: false,
+          context: null,
+          machine: "Mac",
+          seen_at: null,
+          task: null,
+          id: "a_1",
+          usage,
+        },
+        lang,
+        loadProfile: async () => null,
+      },
+    });
+    await settle();
+    const meter = target.querySelector("[data-agent-usage-meter]")!;
+    const says = meter.querySelector("[data-agent-usage-projection]");
+    const label = meter
+      .querySelector("[data-slot='progress']")!
+      .getAttribute("aria-label")!;
+    if (state) {
+      expect(says?.getAttribute("data-agent-usage-projection")).toBe(state);
+      expect(says?.textContent?.trim()).toMatch(text);
+      expect(label).toStartWith(pace);
+      expect(
+        meter.querySelector("[data-agent-usage-pace] rect"),
+      ).not.toBeNull();
+    } else {
+      expect(says).toBeNull();
+      expect(label).toBe(pace);
+      expect(meter.querySelector("[data-agent-usage-pace]")).toBeNull();
+    }
+    unmount(view);
+    target.remove();
+  }
+});
+
 // Gimenes (thread 0865958b): a bot's card and its row in the @ list show its own picture (the face its messages show),
 // never an agent's mark or an internal owner.
 test("a channel bot's card and @ list row show its own picture, its @name and the BOT tag, no owner", async () => {

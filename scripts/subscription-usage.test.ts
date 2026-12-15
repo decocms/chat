@@ -20,7 +20,8 @@ import { accountFiles, localAccounts } from "../cli/usageAccount";
 import { parseReport } from "../src/desiredState";
 import { AgentUsage, RoomAgentRow } from "../shared/schemas";
 import * as z from "zod/mini";
-import { USAGE_STALE, usageMeters } from "../web/features/agents/model";
+import { usageMeters } from "../web/features/agents/model";
+import { outWhen, planPace, USAGE_STALE } from "../web/features/agents/planPace";
 
 test("Claude Code's statusLine input: both windows, rounded; nothing without rate_limits", () => {
   const input = {
@@ -113,6 +114,75 @@ test("the agent's meters: 5h then week, a reset window leaves, the age and stale
   expect(old.stale).toBe(true);
   expect(usageMeters({ five_hour: { pct: 1, resets_at: 1 }, at: now }, "en", now)).toBeNull();
   expect(usageMeters(undefined, "en", now)).toBeNull();
+});
+
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
+/** A window read now, after `passed` of it. */
+const at = (key: "five_hour" | "seven_day", pct: number, passed: number, age = 0) => {
+  const now = Date.UTC(2026, 11, 14, 12); // a Monday
+  const length = key === "five_hour" ? 5 * HOUR : 7 * DAY;
+  return planPace(key, { pct, resets_at: (now - age - passed + length) / 1000 }, now - age, now);
+};
+
+test("the plan's pace: 21% used at 95% of the week ends near 22%, so about 78% is left", () => {
+  const p = at("seven_day", 21, 0.95 * 7 * DAY)!;
+  expect(p.pace).toBeCloseTo(95);
+  expect(p.end).toBeCloseTo(22.1, 1);
+  expect(p).toMatchObject({ state: "left", left: 78 });
+  // Before half of the window, steps of 5: 10% at 30% ends at 33%, so 65% and not 67%.
+  expect(at("seven_day", 10, 0.3 * 7 * DAY)).toMatchObject({ state: "left", left: 65 });
+  // Nothing used is all left, with no division by zero.
+  expect(at("five_hour", 0, 3 * HOUR)).toMatchObject({ end: 0, state: "left", left: 100 });
+});
+
+test("the plan's pace: 95 to 105 is on pace; above it, the time it runs out", () => {
+  expect(at("five_hour", 57, 3 * HOUR)!.state).toBe("on"); // ends at 95
+  expect(at("five_hour", 63, 3 * HOUR)!.state).toBe("on"); // ends at 105
+  expect(at("five_hour", 56, 3 * HOUR)!.state).toBe("left");
+  expect(at("five_hour", 64, 3 * HOUR)!.state).toBe("out");
+  // 80% in 3 h from 09:00 is out 3 h 45 after the start: 12:45, so 12:50 in steps of 10 minutes.
+  expect(at("five_hour", 80, 3 * HOUR)).toMatchObject({ state: "out", out: Date.UTC(2026, 11, 14, 12, 50) });
+  // The nearest step (12:00) is not after now: the next one. An end before now says nothing.
+  expect(at("five_hour", 99, 3 * HOUR)).toMatchObject({ state: "out", out: Date.UTC(2026, 11, 14, 12, 10) });
+  expect(at("five_hour", 99, 3 * HOUR, 30 * 60_000)).toBeNull();
+  // 60% in 3 days is out 5 days after the start: Wednesday at noon.
+  const out = at("seven_day", 60, 3 * DAY)!;
+  expect(out).toMatchObject({ state: "out", out: Date.UTC(2026, 11, 16, 12) });
+});
+
+test("no projection: a window that just started, an old reading, a reset after it, missing data, a used-up plan", () => {
+  expect(at("seven_day", 5, DAY - 1000)).toBeNull();
+  expect(at("seven_day", 5, DAY)).not.toBeNull();
+  expect(at("five_hour", 5, HOUR - 1000)).toBeNull();
+  expect(at("five_hour", 5, HOUR)).not.toBeNull();
+  expect(at("seven_day", 5, 2 * DAY, USAGE_STALE)).not.toBeNull();
+  expect(at("seven_day", 5, 2 * DAY, USAGE_STALE + 1000)).toBeNull();
+  expect(at("seven_day", 5, 2 * DAY, -USAGE_STALE - 1000)).toBeNull(); // the computer's clock is ahead
+  expect(at("five_hour", 5, 5 * HOUR)).toBeNull(); // the reset is now
+  expect(at("five_hour", 5, 5 * HOUR - 60_000, 2 * 60_000)).toBeNull(); // it reset after the reading
+  expect(at("five_hour", 5, -60_000)).toBeNull(); // the reset is more than a window away
+  expect(planPace("five_hour", { pct: 5, resets_at: 0 }, 1, 1)).toBeNull();
+  expect(at("five_hour", 100, 3 * HOUR)).toBeNull();
+});
+
+test("a reading whose 5 hours had already reset when it was sent is old: no projection for the week either", () => {
+  const now = 1_800_000_000_000;
+  const seven_day = { pct: 21, resets_at: now / 1000 + 8 * 3600 };
+  const week = (five: number, read: number) =>
+    usageMeters({ five_hour: { pct: 99, resets_at: five / 1000 }, seven_day, at: read }, "en", now)!.meters.find((m) => m.key === "seven_day")!.pace;
+  expect(week(now - 2 * 60_000, now - 60_000)).toBeNull();
+  // It reset after the reading: the week's number is good.
+  expect(week(now - 60_000, now - 2 * 60_000)?.state).toBe("left");
+});
+
+test("when the plan runs out, in Portuguese and English", () => {
+  const t = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m).getTime();
+  expect(outWhen("seven_day", t(17, 15), "pt")).toBe("quinta às 15h");
+  expect(outWhen("seven_day", t(19, 1), "pt")).toBe("sábado à 1h");
+  expect(outWhen("five_hour", t(17, 15, 10), "pt")).toBe("às 15h10");
+  expect(outWhen("seven_day", t(17, 15), "en")).toBe("Thursday at 3 PM");
+  expect(outWhen("five_hour", t(17, 15, 10), "en")).toBe("at 3:10 PM");
 });
 
 test("the agent's card gets its usage from your own agents' rows (mine), never another person's agent", async () => {
