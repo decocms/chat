@@ -205,6 +205,78 @@ test("an unread alert draws the red number at once; the read after the next poke
   personal.dispose();
   expect(timer.jobs.size).toBe(0);
 });
+for (const scenario of [
+  "confirmed",
+  "another room poked and the right poke was lost",
+  "no poke",
+  "failed read",
+  "cached response",
+  "missing counts",
+  "missing baseline",
+  "cached baseline",
+  "another alert already counted",
+  "later alert during the read",
+  "same thread alerted twice",
+]) {
+  test(`unread alert confirmation: ${scenario}`, async () => {
+    const timer = manualClock();
+    const answer = deferred<ReturnType<typeof me>>();
+    const counts = { bbbbbb: { e1: 1 } };
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: async () => {
+          reads++;
+          if (reads === 1) {
+            if (scenario === "missing baseline") return me();
+            if (scenario === "cached baseline")
+              return me({ cached: true, counts: {} });
+            if (scenario === "another alert already counted")
+              return me({ counts: { cccccc: { main: 1 } } });
+            return me({ counts: {} });
+          }
+          if (reads === 2) return answer.promise;
+          return me({ counts });
+        },
+      }),
+      { clock: timer.clock, waits: createOptimisticWaits(timer.clock) },
+    );
+    await personal.refresh();
+    personal.alerted("bbbbbb", "e1");
+    if (scenario === "no poke") void personal.refresh();
+    else personal.observe({ kind: "account" });
+    timer.advance(600);
+    if (
+      scenario === "later alert during the read" ||
+      scenario === "another alert already counted"
+    )
+      personal.alerted("cccccc", "main");
+    if (scenario === "same thread alerted twice")
+      personal.alerted("bbbbbb", "e1");
+    if (scenario === "failed read") answer.reject(new Error("offline"));
+    else if (scenario === "another room poked and the right poke was lost")
+      answer.resolve(me({ counts: {} }));
+    else if (scenario === "missing counts") answer.resolve(me());
+    else if (scenario === "cached response")
+      answer.resolve(me({ counts, cached: true }));
+    else answer.resolve(me({ counts }));
+    await settle();
+    expect(reads).toBe(2);
+    timer.advance(CONFIRM_MS);
+    await settle();
+    expect(reads).toBe(scenario === "confirmed" ? 2 : 3);
+    expect(personal.peek()?.counts).toEqual(counts);
+    if (scenario === "confirmed") {
+      personal.alerted("cccccc", "main");
+      timer.advance(CONFIRM_MS + 600);
+      await settle();
+      expect(reads).toBe(3);
+      expect(personal.peek()?.counts).toEqual(counts);
+    }
+    personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
 test("an alert moves its conversation to the top in the same tick as its red number; /api/me keeps it there", async () => {
   const timer = manualClock();
   const dm = (id: string, updated_at: number) =>

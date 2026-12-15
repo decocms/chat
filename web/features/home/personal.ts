@@ -38,6 +38,7 @@ export function createPersonalSession(
   let serverWaits: MeResult["waits"] = [];
   /** /api/me's own counts (shared/needsYou.ts); a cache from before them: counted from its waits. */
   let serverCounts: NeedsYouCounts = {};
+  let completeCounts = false;
   /** The waits and the counts as drawn: without what you resolved a moment ago. */
   const drawn = () => {
     const waits = overlay.apply(serverWaits);
@@ -150,6 +151,10 @@ export function createPersonalSession(
   let agentsTimer: unknown | null = null;
   /** The backstop of the conversations an alert drew (alerted): a read of /api/me without waiting for a poke. */
   let arrivedTimer: unknown | null = null;
+  // Only a single alert followed by an account poke can retire this timer early.
+  // settleArrived also drops guesses on unrelated pokes, even when their counts are missing.
+  let singleAlert: { room: string; thread: string; poked: boolean } | null =
+    null;
   const clear = (handle: unknown | null) => {
     if (handle !== null) clock.cancel(handle);
   };
@@ -178,9 +183,11 @@ export function createPersonalSession(
       deadline = refreshTimer = null;
     }
     if (changed) {
+      singleAlert = null;
       draft.set({ create: "", unknown: null });
       serverWaits = [];
       serverCounts = {};
+      completeCounts = false;
       overlay.clear();
       clearActivity();
       state.update((s) => ({
@@ -250,7 +257,17 @@ export function createPersonalSession(
       if (started === epoch) {
         loadedAt = Date.now();
         acceptIdentity(me.email, false);
+        if (
+          singleAlert?.poked &&
+          !me.cached &&
+          me.counts?.[singleAlert.room]?.[singleAlert.thread] === 1
+        ) {
+          clear(arrivedTimer);
+          arrivedTimer = null;
+        }
+        singleAlert = null;
         serverWaits = me.waits;
+        completeCounts = !!me.counts && !me.cached;
         serverCounts = me.counts ?? needsYouCounts(me.waits);
         overlay.settleArrived(serverCounts);
         overlay.sync(mark);
@@ -370,18 +387,23 @@ export function createPersonalSession(
       // The same tick moves the conversation to the top: the DM list (rooms by updated_at) and the Inbox (threads by
       // ts) sort it as the newest now, not when /api/me and the Inbox's threads read it seconds later.
       bump(room, thread);
+      singleAlert = null;
       if (threadNeedsYou(serverCounts, room, thread)) return;
       overlay.arrive(room, thread);
-      if (arrivedTimer === null)
+      if (arrivedTimer === null) {
+        if (completeCounts) singleAlert = { room, thread, poked: false };
         arrivedTimer = clock.schedule(() => {
           arrivedTimer = null;
+          singleAlert = null;
           overlay.armArrived();
           invalidated();
         }, CONFIRM_MS);
+      }
     },
     observe(event: PersonalInvalidation) {
       if (!active) return;
       if (event.kind === "account") {
+        if (singleAlert) singleAlert.poked = true;
         // The u row is written before the poke: the read it brings counts what arrived before it.
         overlay.armArrived();
         invalidated();
