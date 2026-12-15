@@ -37,7 +37,7 @@ import {
   runnerRestart,
 } from "./runnerExit";
 import { menuOf, screenTail } from "./menu";
-import { agentCallEnv, agentCallSession } from "./agentEnv";
+import { agentCallEnv, agentCallSession, claudeSettings } from "./agentEnv";
 import {
   codexDaemonArgs,
   codexResumeHelp,
@@ -1241,9 +1241,6 @@ const BYPASS = {
 /** Claude Code asks once "Make auto mode your default permission mode?" in a bypass session, and the runner's Claude
  *  waited there for an answer nobody could give (Gimenes #6125). With auto mode off for that session, the question does
  *  not come. Only these sessions: the person's own settings do not change. */
-const NO_AUTO_MODE = JSON.stringify({
-  permissions: { disableAutoMode: "disable" },
-});
 /** The agent's arguments before the first prompt: the bypass flag, Claude's session settings, and the conversation to
  *  resume (`claude --resume <id>`, `codex resume <id>`; Codex takes its flags after the subcommand). `fresh`: a new
  *  Claude conversation with that id (`--session-id`), so the runner knows its session without looking for its pid.
@@ -1270,7 +1267,7 @@ const agentArgs = (
     : [
         BYPASS.claude,
         "--settings",
-        NO_AUTO_MODE,
+        claudeSettings(vars),
         ...(session ? [fresh ? "--session-id" : "--resume", session] : []),
       ];
 /** What a running agent gets typed in to listen again. */
