@@ -1,4 +1,5 @@
 import type { MeResult } from "../../../shared/schemas";
+import { isUnreadWait } from "../../../shared/threadForYou";
 import type { ClientClock } from "../../lib/client/clock";
 import { createOverlay, type Child } from "../optimistic";
 type Wait = MeResult["waits"][number];
@@ -66,7 +67,9 @@ export function createOptimisticWaits(clock?: ClientClock) {
     },
     /** Hides the waits that match now. Nothing matches: a child that does nothing. */
     hide(match: (wait: Wait) => boolean): Child {
-      const keys = new Set(source().filter(match).map(keyOf));
+      const hidden = source().filter(match);
+      if (hidden.some(isUnreadWait)) readRevision++;
+      const keys = new Set(hidden.map(keyOf));
       return keys.size ? overlay.add(keys) : { settle() {} };
     },
     /** The conversation (room, thread) is read now: its number goes at once, whether its u wait is in the capped

@@ -75,7 +75,10 @@ import {
   room,
   settle,
 } from "./home-fixtures";
-import { createOptimisticWaits } from "../web/features/waits/optimistic";
+import {
+  answeredBy,
+  createOptimisticWaits,
+} from "../web/features/waits/optimistic";
 import { CONFIRM_MS } from "../shared/sendMetrics";
 
 test("desktop placement and mobile recency remain distinct and unread respects seen highwater", () => {
@@ -304,7 +307,7 @@ test("opening the thread during the alert read keeps the fallback when the read 
   personal.dispose();
   expect(timer.jobs.size).toBe(0);
 });
-for (const action of ["read", "pending read", "new alert"]) {
+for (const action of ["read", "pending read", "new alert", "reply"]) {
   test(`the original fallback survives a later ${action} without a poke`, async () => {
     const timer = manualClock();
     const waits = createOptimisticWaits(timer.clock);
@@ -312,7 +315,24 @@ for (const action of ["read", "pending read", "new alert"]) {
     const personal = createPersonalSession(
       homeApi({
         me: async () =>
-          me({ counts: ++reads === 2 ? { bbbbbb: { e1: 1 } } : {} }),
+          ++reads === 2
+            ? me({
+                counts: { bbbbbb: { e1: 1 } },
+                waits: [
+                  {
+                    book_id: "bbbbbb",
+                    room: "Test",
+                    ref: "ue1",
+                    thread: "e1",
+                    topic: null,
+                    author: "other@example.test",
+                    author_name: null,
+                    text: "Test",
+                    ts: 1,
+                  },
+                ],
+              })
+            : me({ counts: {} }),
       }),
       { clock: timer.clock, waits },
     );
@@ -326,8 +346,13 @@ for (const action of ["read", "pending read", "new alert"]) {
     timer.advance(1300);
     if (action === "new alert") personal.alerted("cccccc", "main");
     const read =
-      action === "new alert" ? null : waits.hideUnread("bbbbbb", "e1");
-    if (action === "read") read?.settle("ok");
+      action === "new alert"
+        ? null
+        : action === "reply"
+          ? waits.hide(answeredBy("bbbbbb", "e1", undefined))
+          : waits.hideUnread("bbbbbb", "e1");
+    if (action === "read" || action === "reply") read?.settle("ok");
+    if (action === "reply") expect(personal.peek()?.counts).toEqual({});
     timer.advance(CONFIRM_MS + 600 - 2000);
     await settle();
     expect(reads).toBe(3);
