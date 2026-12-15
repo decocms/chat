@@ -6708,3 +6708,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only a person's own row changes. An older version of the Worker shows a row with 3 in neither part of the list.
 - Undo: revert the commit, then set `done` to 0 where it is 3 (a production data change: ask a human). If not, those threads stay out of the list until their next board change or message.
 - Status: open
+
+### 2026-12-15 · fix/cli-race-addresses · Node CLI connects to every address of a name
+
+- Agent: claude-opus-5-5
+- Context: On Hugo's Windows machine the runner opened no agent: "deco.chat unreachable: fetch failed" on each start. The machine's hub was the npm CLI on Node. Node's `dns.lookup({ all: true })` got one address from the system resolver (.NET and Bun got all three of chat.decocms.com), the same one for each process until the TTL ends. When it was 172.67.75.39, which his ISP drops (decocms/chat-desktop#13 fixed this for the app window), Node's happy eyeballs had no other address, and every fetch failed for minutes.
+- Decision:
+  - `cli/dnsAll.ts` wraps `dns.lookup` at the start of the CLI. When a lookup with `all: true` (the one that `net.connect` makes for happy eyeballs) gets one address, it adds the other DNS records of the same family (`dns.promises.resolve4`/`resolve6`) after it. Node then tries the next address after 250 ms (`autoSelectFamilyAttemptTimeout`).
+  - It adds addresses only when DNS also returns the system's address. An answer from a hosts file or a local override stays alone. If the DNS query fails, the system's answer stays.
+  - It applies to all names, not only the deco.chat origin: the rule above keeps local overrides, and an origin set with `--origin` gets the same fix.
+  - The DNS query has a limit (`Resolver({ timeout: 500, tries: 1 })`, about 1 s): the connect's 10 s timeout runs during it, and with the defaults a DNS server that does not answer took 22 s. After the limit, the system's answer stays.
+  - Bun (the app's compiled CLI): its fetch, the CLI's only outgoing calls, does not use `node:dns`. Its `net.connect` does, but its lookup already returns every address, so the wrapper passes it through.
+- Other options: an undici `Agent` with a `connect.lookup` (a new dependency, and only the fetches that get the agent use it); a hosts file entry on the machine (local only, and it breaks when Cloudflare changes the addresses); retry the fetch (the same dead address each time until the TTL ends).
+- Risk: low. One more DNS query for each connection whose lookup returns one address.
+- Undo: revert the commit.
+- Status: open
