@@ -6423,9 +6423,9 @@ async function doneAvatarScreens(
  * it in the home's frame, with the sidebar's Conversas (threads and rooms, newest first) and DMs, the agent's review in
  * the chat, and the doc "Hoje" with "Uso da semana" and "Precisa de você"; "Seus agents" from the box over your name
  * (Agents: today's list of agents) and from the usage card (Uso e ritmo). At 390 px in light and dark, the foot bar's
- * Inbox (the room, no usage), Threads and Salas, and "Seus agents" from the bar on both tabs. Then a failed read, and a person without the flag at
- * 1440 px and 390 px: main's Home, and the server refuses. The run fails if Equipe shows, if a tab or the usage card is
- * missing, or if the phone's Inbox starts with the usage. The flag is on locally for DEV_EMAIL (src/flags.ts). The
+ * Inbox (the room, no usage), Threads and Salas, and "Seus agents" from the bar on both tabs. Then a failed read, and a normal person with
+ * no agent (everyone has it since 2026-12-15) at 1440 px and 390 px in light and dark: their own Inbox with the review's hint. The run fails if Equipe shows, if a tab or the usage card is
+ * missing, or if the phone's Inbox starts with the usage. The
  * waits, threads, agents and usage are test data (the local D1, a test agent, faked answers).
  */
 async function smartInboxScreens(
@@ -6777,30 +6777,55 @@ async function smartInboxScreens(
     }
     await phone.close();
   }
-  // Without the flag: main's Home on a computer and a phone, the route refuses, and the owner's room does not exist.
-  assert.equal((await post("/api/smart-inbox", {}, bia)).status, 403);
-  for (const [width, height, tag] of [
-    [1440, 900, "1440"],
-    [390, 844, "390"],
-  ] as const) {
-    const other = await browser.newContext({
-      viewport: { width, height },
-      locale: "pt-BR",
-      ...(width < 900 ? { isMobile: true, hasTouch: true } : {}),
-    });
-    await other.addCookies([{ name: "dev_as", value: bia, url: base }]);
-    const off = await other.newPage();
-    await off.goto(`${base}/`, { waitUntil: "networkidle" });
-    assert.equal(await off.locator("[data-home-tabs]").count(), 0);
-    assert.equal(await off.locator("[data-phone-tabs]").count(), 0);
-    await take(off, `smart-v5-no-flag-${tag}.png`);
-    if (width > 900) {
-      await off.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
-      assert.equal(await off.locator("[data-waits-for-you]").count(), 0);
-      await take(off, "smart-v5-outsider-1440.png");
+  // A normal person (everyone has the smart Inbox, 2026-12-15): Bia, with no agent on. Her cube (computer) or the
+  // foot bar's Inbox (phone) makes her own room on the first open; with no agent on there, the doc shows the hint and
+  // nothing is posted. Ana's room stays closed to her.
+  for (const scheme of ["light", "dark"] as const)
+    for (const [width, height, tag] of [
+      [1440, 900, "1440"],
+      [390, 844, "390"],
+    ] as const) {
+      const other = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        ...(width < 900 ? { isMobile: true, hasTouch: true } : {}),
+      });
+      await other.addCookies([{ name: "dev_as", value: bia, url: base }]);
+      const page = await other.newPage();
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      if (width > 900) {
+        await page.locator("[data-home-tabs]").waitFor();
+        assert.equal(await page.locator("[data-home-inbox-desk]").count(), 0);
+        await page.locator("[data-tour=inbox] button:visible").click();
+      } else {
+        await page.locator("[data-phone-tabs]").waitFor();
+        await take(page, `smart-everyone-home-${scheme}-${tag}.png`);
+        await page.locator('[data-phone-tab="inbox"]').click();
+      }
+      await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
+      assert.notEqual(new URL(page.url()).pathname, `/b/${mine}`);
+      if (width < 900) {
+        // A phone's Inbox starts with the chat; its Doc shows "Hoje" with the hint.
+        await page.locator("[data-phone-tabs]").waitFor();
+        await take(page, `smart-everyone-inbox-${scheme}-${tag}.png`);
+        await page
+          .locator('[data-room-pane-button="doc"]:visible')
+          .first()
+          .click();
+      }
+      await page.locator("[data-smart-review-hint]:visible").waitFor();
+      await take(
+        page,
+        `smart-everyone-${width < 900 ? "hoje" : "inbox"}-${scheme}-${tag}.png`,
+      );
+      if (width > 900 && scheme === "light") {
+        await page.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
+        assert.equal(await page.locator("[data-waits-for-you]").count(), 0);
+        await take(page, "smart-v5-outsider-1440.png");
+      }
+      await other.close();
     }
-    await other.close();
-  }
 }
 
 /**

@@ -80,14 +80,13 @@
   }: {
     controller: AppNavigationSession;
     lang: HomeLanguage;
-    /** Its own header ("Mensagens diretas" and +). The smart Inbox's sidebar (flag smart_inbox) draws one header over
+    /** Its own header ("Mensagens diretas" and +). The smart Inbox's sidebar draws one header over
      *  its two lists (SmartSidebar: Conversas | DMs, and the +), so this list has none there. */
     header?: boolean;
   } = $props();
   const personal = $derived(controller.personal.state),
     nav = $derived(controller.state),
     company = $derived(controller.company);
-  const smart = $derived(!!$personal.me?.flags?.smart_inbox);
   const dms = $derived(dmEntries($personal.me));
   // "Conversas": the DMs you talked in and your group conversations (MeBook.group), newest first.
   const conversations = $derived(
@@ -258,20 +257,8 @@
       "-mx-2 px-2 max-md:-mx-4 max-md:px-4 md:flex-1 md:overscroll-contain",
     ]}
   >
-    <!-- Desktop: the Inbox row, with the threads unread for you; it slides the sidebar over to the Inbox's list
-         (`/?inbox`, HomeSidebar, Gimenes's Inbox v3). -->
-    <!-- As wide as a DM row's highlight (their li's -mx-2, less the row's before:inset-x-1): the hover reaches
-         the same x edges and the icon keeps the DM rows' inner padding. Height untouched. -->
-    <!-- The smart Inbox (flag smart_inbox) has no Inbox row: the rail's cube is the Inbox, and the sidebar's
-         Conversas tab lists the threads. -->
-    {#if !smart}<li data-home-inbox-desk class="-mx-1 max-md:hidden">
-        <InboxRow
-          selected={false}
-          waiting={inboxNeedsYou($personal.me)}
-          {lang}
-          oninbox={controller.callbacks.inbox ?? controller.callbacks.home}
-        />
-      </li>{/if}
+    <!-- A computer has no Inbox row: the rail's cube is the smart Inbox, and the sidebar's Conversas tab lists the
+         threads (SmartSidebar). -->
     <!-- Phone: Home, Inbox and You, where a room has its Main thread and Inbox. -->
     <li class="md:hidden">
       <!-- With an Inbox row under it, the count is on the Inbox (like a room's), not on Home. -->

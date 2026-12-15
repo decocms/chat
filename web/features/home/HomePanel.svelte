@@ -29,12 +29,7 @@
     type WaitKind,
   } from "./model";
   import RoomTile from "./RoomTile.svelte";
-  import {
-    countsOf,
-    inboxNeedsYou,
-    needsYouHere,
-    totalNeedsYou,
-  } from "../waits/model";
+  import { countsOf, needsYouHere, totalNeedsYou } from "../waits/model";
   import ChatList from "./ChatList.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
@@ -94,43 +89,17 @@
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
   ) => homeText(lang, key, vars);
-  // A phone's list of conversations, with one chip for the Inbox ("Pra você": the threads that are for you in all your
-  // rooms, the desktop Home's list, ThreadInbox) beside "Todas" (the list itself). The page holds the Inbox open for
-  // it (AppShell).
+  // A phone's list (the smart Inbox's foot bar, PhoneTabs, picks it): Threads is the threads that are for you in all
+  // your rooms (ThreadInbox, "Pra você"); Salas is every room, group and DM. The page holds the Inbox open for it
+  // (AppShell).
   const appText = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
   const inboxView = untrack(() => inbox?.state);
-  // The chip you picked stays while you go into a room and back (this tab only).
-  const CHIP_KEY = "vb:home-chip";
-  let chip = $state<"all" | "foryou">(
-    untrack(() => {
-      try {
-        return sessionStorage.getItem(CHIP_KEY) === "foryou" ? "foryou" : "all";
-      } catch {
-        return "all";
-      }
-    }),
-  );
-  // The smart Inbox's foot bar (flag smart_inbox) picks the list: Threads is "Pra você", Salas is "Todas".
-  const listShown = $derived(
-    smartTab ? (smartTab === "threads" ? "foryou" : "all") : chip,
-  );
+  const listShown = $derived(smartTab === "threads" ? "foryou" : "all");
   const threadRows = $derived(
     $inboxView && $account.me
       ? threadInboxRows($inboxView.threads, $account.me, $account.activity)
       : [],
   );
-  const chips = $derived([
-    { id: "all" as const, label: appText("Todas"), count: 0 },
-    ...(inbox
-      ? [
-          {
-            id: "foryou" as const,
-            label: appText("Pra você"),
-            count: inboxNeedsYou($account.me).count,
-          },
-        ]
-      : []),
-  ]);
   // The rooms where a thread unread for you mentions you: their rows get the "@" badge in Todas.
   const mentionRooms = $derived(mentionedRooms(threadRows));
   // The desk home: what waits on you as a hand of cards, most important in the middle.
@@ -370,7 +339,7 @@
   <!-- A phone: the home is the list of conversations, like a chat app (Gimenes #3800).
        Someone with no conversation yet gets the desk below, with its way in.
        Like WhatsApp's chats screen: its own bar ("Conversas" / "Chats" and you; no inbox, Gimenes #4144),
-       a search field, the Inbox tabs as filter chips and the list. The bar's + makes a room or a message.
+       a search field and the list the foot bar picks (PhoneTabs). The bar's + makes a room or a message.
        The shell hides the app's phone bar and the DM list under this layout. -->
   <main
     data-view="home"
@@ -448,39 +417,6 @@
         ></button
       >
     </div>
-    <!-- The Inbox's tabs as WhatsApp's filter chips ("Todas · Não lidas 16 · …"): one row that scrolls
-         sideways, the count after the label, the chosen one filled. -->
-    {#if chips.length > 1 && !smartTab}<div
-        role="group"
-        aria-label={appText("Caixa de entrada")}
-        data-home-chips
-        class="-mx-2 flex gap-2 overflow-x-auto overscroll-x-contain px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {#each chips as option (option.id)}<button
-            type="button"
-            data-home-chip={option.id}
-            aria-pressed={chip === option.id}
-            class={[
-              "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3.5 font-sans text-[15px] leading-5 font-medium whitespace-nowrap outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
-              chip === option.id
-                ? "bg-primary text-primary-foreground"
-                : "bg-muted text-muted-foreground",
-            ]}
-            onclick={() => {
-              chip = option.id;
-              try {
-                sessionStorage.setItem(CHIP_KEY, option.id);
-              } catch {
-                /* No storage: the chip resets when you come back. */
-              }
-              scrollTo({ top: 0 });
-            }}
-            >{option.label}{#if option.count}<span
-                data-home-chip-count
-                class="tabular-nums">{option.count}</span
-              >{/if}</button
-          >{/each}
-      </div>{/if}
     <!-- The phone's user center (Gimenes, step 4): the desktop sidebar's rows, in its order, under the search. Each row
       goes when it is done; inside a room only their count shows, on ← (RoomHeader). This list draws only on a phone. -->
     {#if centerCount}<div class="mb-2 px-2">

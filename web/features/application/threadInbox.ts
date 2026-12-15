@@ -77,7 +77,7 @@ export const mentionedRooms = (rows: readonly ThreadInboxRow[]) =>
       .map((row) => row.item.book_id),
   );
 
-/** A room's row in the smart Inbox's Conversas (flag smart_inbox, approved mock v5): a room among the threads, with
+/** A room's row in the smart Inbox's Conversas (approved mock v5): a room among the threads, with
  *  its own icon only, its last line, and its red number. A click opens the room. */
 export type ConversaRoom = {
   /** `${room id}/main`, the key its main thread would have. */

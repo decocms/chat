@@ -3,19 +3,18 @@
 // (src/rooms.ts) asks for the owner. It is in no list of rooms: the app opens it from its own button.
 import { isSmartInboxId } from "../shared/dm";
 import { dmId } from "./dm";
-import { smartInboxOn } from "./flags";
 import type { Env } from "./index";
 import { bookStub } from "./rooms";
 
-/** Opens your smart Inbox and returns its room; null without the flag. With `ctx`, each open also asks your agents for
- *  the day's review (Book.smartReview, at most once a day). */
+/** Opens your smart Inbox and returns its room, made on the first open (everyone has it since 2026-12-15: no room is
+ *  made for a person who never opens it). With `ctx`, each open also asks your agents for the day's review
+ *  (Book.smartReview, at most once a day, and only when an agent of yours is on in the room). */
 export async function openSmartInbox(
   env: Env,
   email: string,
   en: boolean,
   ctx?: { waitUntil(p: Promise<unknown>): void },
-): Promise<string | null> {
-  if (!(await smartInboxOn(env, email))) return null;
+): Promise<string> {
   const id = await smartInboxRoom(env, email.toLowerCase(), en);
   ctx?.waitUntil(
     bookStub(env, id)
@@ -58,7 +57,7 @@ async function smartInboxRoom(
 export const reviewDay = (now: number) =>
   new Date(now).toISOString().slice(0, 10);
 
-/** What opening the smart Inbox does about the day's review (flag smart_inbox; Book.smartReview):
+/** What opening the smart Inbox does about the day's review (Book.smartReview):
  *  - "done": the room already asked for today's review (the marker), or an agent already posted here today (UTC);
  *  - "no_agent": no agent of the owner is on here: nothing wakes, and the app says "Ligue um agent para receber a
  *    revisão do dia" (SmartReviewHint). The marker is not set, so a later open the same day, with an agent, wakes it;

@@ -1,4 +1,4 @@
-// The `my_work` agent tool (src/myWork.ts): only for the smart Inbox's people, read-only, and never a room that the
+// The `my_work` agent tool (src/myWork.ts): for everyone's smart Inbox, read-only, and never a room that the
 // person is not a member of (a wait or a mention left from a room they left, a room of somebody else). D1 is a
 // bun:sqlite stand-in, as in scripts/smart-inbox.test.ts.
 import { Database } from "bun:sqlite";
@@ -71,7 +71,6 @@ function world() {
   const asked: string[] = [];
   const env = {
     DB: { prepare } as unknown as D1Database,
-    DEV_EMAIL: ANA,
     BOOK: {
       idFromName: (id: string) => id,
       get: (id: string) => ({
@@ -158,10 +157,9 @@ test("my_work never returns a room that the human is not a member of, and writes
   expect(w.unchanged()).toBe(true);
 });
 
-test("my_work: nothing for a person without the smart Inbox; no argument names another person", async () => {
+test("my_work: everyone has it (Inbox for everyone, 2026-12-15); no argument names another person", async () => {
   const w = world();
-  expect(await myWork(w.env, BIA, ORIGIN)).toBeNull();
-  expect(w.asked).toEqual([]);
+  expect(await myWork(w.env, BIA, ORIGIN)).not.toBeNull();
   const tool = TOOLS.find((t) => t.name === "my_work");
   expect(Object.keys(tool?.inputSchema.properties ?? {})).toEqual(["model"]);
 });

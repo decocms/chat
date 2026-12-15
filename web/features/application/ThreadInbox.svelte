@@ -56,7 +56,7 @@
     /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. */
     roomIcon?: (bookId: string) => string | null;
     lang?: "pt" | "en";
-    /** The smart Inbox's Conversas (flag smart_inbox): rooms among the threads, by time. A click opens the room. */
+    /** The smart Inbox's Conversas: rooms among the threads, by time. A click opens the room. */
     rooms?: readonly ConversaRoom[];
     roomHref?: (id: string) => string;
     onroom?: (room: ConversaRoom, event: MouseEvent) => void;

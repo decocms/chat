@@ -9,7 +9,7 @@
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
   /**
-   * The home's sidebar on a computer with the smart Inbox (flag smart_inbox, approved mock v5): one selector at its
+   * The home's sidebar on a computer with the smart Inbox (approved mock v5): one selector at its
    * top, Conversas | DMs, then the + of a new message. The rail's cube is the Inbox (the smart Inbox's room), so the
    * sidebar has no Inbox row. Conversas is one flat list, newest first: the threads for you and your rooms
    * (InboxNav `rooms`). DMs is the DM list (DmNav). From the selector of Pamela's "uma navegação" (#1225), with two

@@ -1,5 +1,5 @@
-// The smart Inbox's daily review (flag smart_inbox): opening it asks the owner's agents for the day's review, at most
-// once a day (UTC) a room, and never without the flag or without an agent of the owner on there. The actual Book over
+// The smart Inbox's daily review (everyone since 2026-12-15): opening it asks the owner's agents for the day's review,
+// at most once a day (UTC) a room, and never without an agent of the owner on there. The actual Book over
 // an in-memory SQLite (as scripts/answer-epic.test.ts); D1 is a fake that answers the room's seats.
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
@@ -165,10 +165,24 @@ test("no wake when an agent already reviewed today, with no agent on here, or in
   expect(room.posted()).toEqual([]);
 });
 
-test("without the flag, opening asks no review", async () => {
+test("everyone has the Inbox: a person with no agent at all gets no post (the app's hint), and opening asks the room", async () => {
+  const fresh = fixture();
+  expect(await fresh.book.smartReview(ROOM, OWNER, false, DAY)).toBe("no_agent");
+  expect(fresh.posted()).toEqual([]);
+  // Another person's agent never counts: only the owner's.
+  fresh.seats.push({ name: "claude", on: true });
+  expect(
+    await fresh.book.smartReview(ROOM, "bia@example.test", false, DAY),
+  ).toBe("no_agent");
+  expect(fresh.posted()).toEqual([]);
+
   const asked: string[] = [];
   const env = {
-    DB: {},
+    DB: {
+      prepare: () => ({
+        bind: () => ({ first: async () => ({ id: ROOM }) }),
+      }),
+    },
     SESSION_SECRET: "test",
     BOOK: {
       idFromName: (id: string) => id,
@@ -182,7 +196,7 @@ test("without the flag, opening asks no review", async () => {
     await openSmartInbox(env, "bia@example.test", false, {
       waitUntil: (p) => void waits.push(p),
     }),
-  ).toBeNull();
+  ).toBe(ROOM);
   await Promise.all(waits);
-  expect(asked).toEqual([]);
+  expect(asked).toEqual([ROOM]);
 });

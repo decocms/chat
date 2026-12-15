@@ -173,7 +173,7 @@ export async function meFor(
         ...hit.data,
         v: await currentVersion(env, req.url),
         cached: true,
-        flags: await meFlags(env, email),
+        flags: meFlags(env, email),
       };
   }
   // Colleagues for "Nova mensagem": everyone with an account and your company email domain (shared/dm.ts), after the
@@ -406,7 +406,7 @@ export async function meFor(
   return MeResult.parse({
     ...out,
     v: await currentVersion(env, req.url),
-    flags: await meFlags(env, email),
+    flags: meFlags(env, email),
   });
 }
 

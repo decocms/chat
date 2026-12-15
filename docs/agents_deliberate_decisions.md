@@ -6767,3 +6767,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only people with the flag see these views.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-15 · feat/inbox-para-todos · Inbox novo para todos
+
+- Agent: claude-opus-5-5
+- Context: Pamela asked to ship the smart Inbox to everyone ("Vamos subir geral pra todo mundo"): no flag, the new Inbox is the default for each person, and the old paths that it replaces go. She did not say what to do with the flag in `/api/me`, with the `my_work` tool for agents of people who never open the Inbox, or which old code to delete.
+- Decision:
+  - The flag's list of hashes, `smartInboxOn` and the `DEV_EMAIL` exception are deleted. `POST /api/smart-inbox`, `my_work` and `tools/list` no longer check a flag.
+  - `/api/me` still sends `flags.smart_inbox: true` to each person. The native clients and the app versions still open in a tab read it; with no flag they would draw the old home until they reload. A later change can drop the field when no client reads it.
+  - The room is still made only on its owner's first open (the rail's cube, the phone's Inbox tab). No backfill and no migration: the open reads one row by the `members_email` index and, the first time, writes two rows and the doc.
+  - The daily review does not change: it posts only when an agent of the owner is on in the room (`Book.smartReview`, `roomSeats` with `on` and the owner's email). A person with no agent gets the hint (`SmartReviewHint`), not a post. A test covers a person with no agent and another person's agent.
+  - `my_work` is now in every agent's `tools/list` (one more tool description for each agent). Its description says that it is for the smart Inbox.
+  - Deleted: the desktop's two-list sidebar (`HomeSidebar`, `/` = DM list, the "Inbox" row that slid it to the Inbox's list), the DM list's desktop "Inbox" row, `InboxNav`'s own header and ← (it is only Conversas now), `HomeInbox`/`HomeDesk`'s `inbox` mode (Esc from the Inbox to the DMs), and the phone's "Todas · Pra você" chips (the foot bar's Threads and Salas replace them). The phone DM list's Home and Inbox rows stay: they are in the code paths that the phone still reaches.
+  - Tests that asserted the behaviour with no flag now assert the behaviour for everyone; the tests of the deleted sidebar and chips are deleted.
+- Other options: keep the flag with a "everyone" value (dead code); send no flag in `/api/me` (old clients would go back to the old home); make the room for everyone at once (a mass write for people who may never open it).
+- Risk: medium. Every person sees a new home at once. A person who opens the Inbox makes one room; the review wakes only agents that are on.
+- Undo: revert the commit (the rooms already made stay, hidden, as before).
+- Status: open

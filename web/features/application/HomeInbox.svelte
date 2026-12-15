@@ -30,14 +30,10 @@
   let {
     owner,
     services,
-    inbox: inboxMode = false,
     room,
   }: {
     owner: ApplicationInbox;
     services: BrowserApplicationServices;
-    /** On a computer, the sidebar shows the Inbox's list (`/?inbox`, or a thread it opened): Esc goes back to the
-     *  DMs. */
-    inbox?: boolean;
     /** On a computer, the room the list opened (AppShell's room view beside the list). */
     room?: Snippet<[ApplicationRoomList]>;
   } = $props();
@@ -107,7 +103,6 @@
               {owner}
               {binding}
               {services}
-              inbox={inboxMode}
               {room}
             />{/snippet}</Snapshot
         >{/key}

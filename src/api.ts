@@ -445,8 +445,8 @@ export interface ApiServices {
   /** A member approves (invites) or denies a pending request; false = no such pending request. */
   decideRequest(roomId: string, email: string, ok: boolean): Promise<boolean>;
   createRoom(title?: string): Promise<string>;
-  /** Your smart Inbox's room, made the first time (src/smartInbox.ts); null = you do not have the flag. */
-  openSmartInbox(): Promise<string | null>;
+  /** Your smart Inbox's room, made the first time (src/smartInbox.ts). */
+  openSmartInbox(): Promise<string>;
   /** A private group conversation with these people (src/rooms.ts openGroup); null = fewer than two other people. */
   openGroup(emails: string[]): Promise<GroupResult | null>;
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
@@ -1127,13 +1127,12 @@ export const api = roomPosts
     await c.get("svc").seeOrgRooms(c.req.valid("json").until);
     return c.json(ok, 200);
   })
-  // The smart Inbox (src/smartInbox.ts): opens your own room, made the first time. Only with the flag.
+  // The smart Inbox (src/smartInbox.ts): opens your own room, made the first time. Everyone has it.
   .post("/api/smart-inbox", async (c) => {
     const svc = c.get("svc");
     if (!svc.sameOrigin)
       return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     const id = await svc.openSmartInbox();
-    if (!id) return c.json(forbidden, 403);
     svc.track("smart_inbox_opened");
     return c.json({ id } satisfies SmartInboxResult, 200);
   })

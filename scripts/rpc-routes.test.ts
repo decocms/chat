@@ -245,7 +245,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     seeOrgRooms: async () => {},
     decideRequest: async () => true,
     createRoom: async () => "room",
-    openSmartInbox: async () => null,
+    openSmartInbox: async () => "si" + "f".repeat(20),
     openGroup: async (emails) =>
       emails.length >= 2 ? { id: "group", invited: [] } : null,
     startRoom: async () => ({ id: "room" }),
@@ -3055,14 +3055,11 @@ test("leave: a member takes themself out; the owner and a DM can't; tracked as b
   expect(removed).toHaveLength(1);
 });
 
-test("smart Inbox: the flag is checked on the server, the open is tracked with no content, and nobody is added or removed", async () => {
+test("smart Inbox: everyone opens theirs, the open is tracked with no content, and nobody is added or removed", async () => {
   const id = "si" + "0".repeat(20);
   const tracked: { name: string; dims?: Record<string, unknown> }[] = [];
   const track = (name: string, dims?: Record<string, unknown>) =>
     void tracked.push({ name, dims });
-  const off = await fixture({ track }).json("/api/smart-inbox", {});
-  expect(off.status).toBe(403);
-  expect(tracked).toEqual([]);
   const touched: string[] = [];
   const f = fixture({
     track,

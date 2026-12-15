@@ -106,9 +106,9 @@
   const conversation = $derived(
     isConversationRoom($personal.me, captured.roomId),
   );
-  // The smart Inbox (flag smart_inbox, approved mock v5): on a computer, drawn in the home's frame as a DM is (the
+  // The smart Inbox (approved mock v5): on a computer, drawn in the home's frame as a DM is (the
   // shell's sidebar, Conversas | DMs, and your agents' box over your name), with its doc "Hoje" open beside the chat.
-  // Only its owner, who has the flag, gets in (src/smartInbox.ts): the room's id says it, also before /api/me answers.
+  // Only its owner gets in (src/smartInbox.ts): the room's id says it, also before /api/me answers.
   const smartRoom = isSmartInboxId(captured.roomId);
   // "Seus agents" (SmartAgents): opened from the agents' box, the phone bar's button, or the doc's usage card.
   let agentsOpen = $state(false),

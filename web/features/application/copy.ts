@@ -1059,7 +1059,7 @@ const EN: Readonly<Record<string, string>> = {
   "Essa thread não existe mais nesta sala.":
     "That thread is no longer in this room.",
   Threads: "Threads",
-  // The smart Inbox's places (flag smart_inbox): the computer's sidebar tabs and the phone's foot bar.
+  // The smart Inbox's places: the computer's sidebar tabs and the phone's foot bar.
   Inbox: "Inbox",
   DMs: "DMs",
   "Lista da barra lateral": "Sidebar list",
