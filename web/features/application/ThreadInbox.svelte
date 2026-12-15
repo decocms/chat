@@ -3,8 +3,8 @@
   // The Inbox's list (Gimenes, Inbox v3): one row per thread that is for you, across your rooms, in the DM list's row
   // (InboxRow, the same height, avatar and type): who spoke last with the room's tile in the corner, the title and
   // the time, then "room · Name: preview" and the red number. Open threads only, newest first (Gimenes: no done
-  // section). The next page loads when the list's foot comes into view (`onmore`). No
-  // actions on a row: opening it is reading it, as in the room (threadInbox.ts).
+  // section). The next page loads when the list's foot comes into view (`onmore`). A click opens it (reading it, as
+  // in the room: threadInbox.ts); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { untrack } from "svelte";
@@ -14,6 +14,7 @@
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { BadgeCopy } from "../waits/badge";
   import type { ConversaRoom, ThreadInboxRow } from "./threadInbox";
+  import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
   let {
     rows,
     me,
@@ -32,6 +33,8 @@
     rooms = [],
     roomHref = (id) => `/b/${id}`,
     onroom,
+    onmenu,
+    menuKey = null,
   }: {
     rows: readonly ThreadInboxRow[];
     /** Your email: your own last line reads "✓✓ Você:". */
@@ -57,6 +60,10 @@
     rooms?: readonly ConversaRoom[];
     roomHref?: (id: string) => string;
     onroom?: (room: ConversaRoom, event: MouseEvent) => void;
+    /** A thread row's menu (ThreadMenu, drawn by the list's owner, as in a room's sidebar): the opener of one row. */
+    onmenu?: (row: ThreadInboxRow) => OpenRoomMenu;
+    /** The row whose menu is open (its key). */
+    menuKey?: string | null;
   } = $props();
   /** Who spoke last in the thread (its avatar): an agent, a person, else whoever opened it. */
   const lastSpeaker = (
@@ -298,6 +305,8 @@
     tip={tip(row)}
     labels={{ you: t("Você") }}
     onopen={(event) => onopen(row, event)}
+    menu={row.done ? undefined : onmenu?.(row)}
+    menuOpen={menuKey === row.key}
   >
     {#snippet avatar()}<!-- Who spoke last (an agent: its mark), with the room's tile in the corner, as the rail draws
         it. The DM list's avatar size (32px). --><span
