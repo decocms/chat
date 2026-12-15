@@ -76,6 +76,7 @@ test(
       DECO_CHAT_HOME: home,
       DECO_CHAT_NO_HUB: "1", // the hub carries calls but opens no socket: the listen long-polls through it
       DECO_CHAT_AGENT_ID: "",
+      CODEX_THREAD_ID: "", // Keep listen in the foreground. In Codex it registers a detached listener and exits 0.
     };
     const hubPid = () => {
       try {
