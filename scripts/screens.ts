@@ -6420,9 +6420,9 @@ async function doneAvatarScreens(
 /**
  * The smart Inbox v5 (--smart-inbox, approved mock smart-inbox-v5): at 1440 px in light and dark, the rail's cube opens
  * it in the home's frame, with the sidebar's Conversas (threads and rooms, newest first) and DMs, the agent's review in
- * the chat, and the doc "Hoje" with "Uso da semana" and "Precisa de você"; in light, "Seus agents" from the box over
- * your name (Agents) and from the usage card (Uso e ritmo). At 390 px in light and dark, the foot bar's Inbox (the room,
- * no usage), Threads and Salas, and "Seus agents" from the bar. Then a failed read, and a person without the flag at
+ * the chat, and the doc "Hoje" with "Uso da semana" and "Precisa de você"; "Seus agents" from the box over your name
+ * (Agents: today's list of agents) and from the usage card (Uso e ritmo). At 390 px in light and dark, the foot bar's
+ * Inbox (the room, no usage), Threads and Salas, and "Seus agents" from the bar on both tabs. Then a failed read, and a person without the flag at
  * 1440 px and 390 px: main's Home, and the server refuses. The run fails if Equipe shows, if a tab or the usage card is
  * missing, or if the phone's Inbox starts with the usage. The flag is on locally for DEV_EMAIL (src/flags.ts). The
  * waits, threads, agents and usage are test data (the local D1, a test agent, faked answers).
@@ -6547,6 +6547,22 @@ async function smartInboxScreens(
       working,
       ...(usage ? { usage } : {}),
     });
+    // Each agent is also its own @name row (shared/callable.ts), as the server lists it: the agents' list reads both.
+    const withCallable = (mine: ReturnType<typeof agent>[]) => ({
+      mine,
+      callable: mine.map((p) => ({
+        id: p.id,
+        name: p.name,
+        email,
+        source: "agent" as const,
+        kind: p.kind,
+        machine: p.machine,
+        process: p.on ? "a_" + "9".repeat(32) : null,
+        on: p.on,
+        listening: p.listening,
+        context: null,
+      })),
+    });
     await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
       const response = await route.fetch();
       const data = (await response.json()) as Record<string, unknown>;
@@ -6564,7 +6580,7 @@ async function smartInboxScreens(
               codex: "0.9.0",
             }),
           ],
-          mine: [
+          ...withCallable([
             agent(
               "a_" + "1".repeat(32),
               "claude",
@@ -6597,7 +6613,7 @@ async function smartInboxScreens(
               false,
               false,
             ),
-          ],
+          ]),
         },
       });
     });
@@ -6687,15 +6703,22 @@ async function smartInboxScreens(
     await desk.locator("[data-dm-nav]:visible").waitFor();
     await take(desk, `smart-v5-dms-${scheme}-1440.png`);
     await desk.locator("[data-home-tab=chats]").click();
-    if (scheme === "light") {
-      // "Seus agents" only from the box over your name: Agents, then Uso e ritmo from the usage card.
+    {
+      // "Seus agents" only from the box over your name: Agents (today's list, AgentRows), then Uso e ritmo from the
+      // usage card.
       await desk.locator("[data-agent-summary]:visible").click();
       await desk.locator("[data-smart-agents]").waitFor();
-      for (const state of ["free", "busy", "off", "never"])
+      for (const state of ["listening", "working", "off"])
         assert.ok(
-          await desk.locator(`[data-smart-agent=${state}]`).count(),
+          await desk
+            .locator(`[data-smart-agent-list] [data-agent-stage=${state}]`)
+            .count(),
           `Seus agents: no agent ${state}`,
         );
+      assert.ok(
+        await desk.locator("[data-smart-agent=never]").count(),
+        "Seus agents: no Ligar como",
+      );
       await take(desk, `smart-v5-agents-${scheme}-1440.png`);
       await desk.keyboard.press("Escape");
       await desk.locator("[data-smart-usage=card]").click();
@@ -6741,12 +6764,15 @@ async function smartInboxScreens(
     await page.locator("[data-phone-tab=rooms]").click();
     await page.locator("[data-home-tab=rooms]").waitFor();
     await take(page, `smart-v5-phone-salas-${scheme}-390.png`);
-    if (scheme === "light") {
+    {
       await page.locator("[data-phone-tab=inbox]").click();
       await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
       await page.locator("[data-smart-agents-button]").click();
       await page.locator("[data-smart-agents]").waitFor();
       await take(page, `smart-v5-phone-agents-${scheme}-390.png`);
+      await page.locator("[data-smart-tab=usage]").click();
+      await page.locator("[data-smart-usage=full]:visible").waitFor();
+      await take(page, `smart-v5-phone-usage-${scheme}-390.png`);
     }
     await phone.close();
   }
