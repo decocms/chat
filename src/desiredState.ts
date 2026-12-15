@@ -255,12 +255,13 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
     if (a.state === "gave_up") {
       // Its client did not start: the switch goes off now with the screen's last lines. The reason is the stage it
       // failed in: its terminal opened (started_at of this turn on) and its client did not take the agent, else the runner.
+      // Not while a live session runs it (bound): a client that herdr does not know but that took its agent is not stuck.
       writes.push(
         db
           .prepare(
             `UPDATE room_agents SET on_ = 0, off_at = ?1, off_detail = ?6,
              off_reason = CASE WHEN started_at >= coalesce(switched_at, 0) THEN 'bind' ELSE 'runner' END
-             WHERE ${mine}`,
+             WHERE ${mine} AND agent_id NOT IN (SELECT id FROM agents WHERE id = ?2 AND state = 'live' AND conn_id IS NOT NULL)`,
           )
           .bind(now, a.agent_id, email, a.epoch, machine, a.error ?? null),
       );

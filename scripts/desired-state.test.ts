@@ -371,6 +371,11 @@ test("the runner's report: gave_up turns the switch off now, with its screen and
   await seatSwitch.row(w.db as never, ME, a.id, ROOM, true);
   expect(row()).toEqual({ on_: 1, off_reason: null, off_detail: null });
   const [d2] = await desiredFor(w.db as never, ME, MAC);
+  // A live session that took the agent is not stuck: gave_up leaves its switch on.
+  w.sqlite.run(`UPDATE agents SET state = 'live', conn_id = 'c1' WHERE id = ?`, [a.id]);
+  await applyRunnerReport(w.db as never, ME, MAC, report("gave_up", d2.epoch), t0 + 300_000);
+  expect(row().on_).toBe(1);
+  w.sqlite.run(`UPDATE agents SET state = 'ended', conn_id = NULL WHERE id = ?`, [a.id]);
   await applyRunnerReport(w.db as never, ME, MAC, report("gave_up", d2.epoch), t0 + 300_000);
   expect(row().off_reason).toBe("runner");
 });
