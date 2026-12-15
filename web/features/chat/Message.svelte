@@ -24,6 +24,7 @@
     messageAuthor,
     isBot,
     mentionAuthor,
+    mentionsReader,
     quoteSnippet,
     newThreadId,
     reminderParts,
@@ -291,6 +292,11 @@
   // Reminders, issues, deploy banners and notices are one small line that opens on a click (Gui #6969): no avatar,
   // no name, smaller than what people say, and a run of them stacks tight.
   const compact = $derived(kind !== "regular");
+  // A message that @mentions you keeps a tinted row (Bahia, 10/12): the line that called you stands out in a busy thread.
+  // A wait on you has its own warning row, which wins.
+  const mentionsMe = $derived(
+    !origin && !outgoing && !compact && !waiting && mentionsReader(m, room),
+  );
   // One line, cut with an ellipsis; the whole line opens it. Its icon is the row's mark, at the avatar's place.
   const SUMMARY =
     "block cursor-pointer list-none truncate rounded-control leading-5 max-md:leading-6 [&::-webkit-details-marker]:hidden [&_b]:font-medium [&_b]:text-foreground pointer-fine:hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
@@ -401,6 +407,7 @@
   data-continuous={continuous || undefined}
   data-fire-hot={fireHot}
   data-waiting={waiting}
+  data-mentions-me={mentionsMe || undefined}
   data-editing={editing || undefined}
   use:highlight
   use:swipeMessage={{
@@ -440,6 +447,7 @@
       ? ""
       : "pointer-coarse:select-none [-webkit-touch-callout:none]",
     waiting ? "border-l-2 border-warning bg-warning/10" : "",
+    mentionsMe ? "border-l-2 border-brand-purple bg-brand-purple/10" : "",
     attention ? "animate-pulse motion-reduce:animate-none" : "",
     flash || sheet || picked ? "bg-accent" : "",
     // While its text is a box, the message looks selected exactly like on hover, even with the mouse elsewhere.

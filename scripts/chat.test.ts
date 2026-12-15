@@ -25,6 +25,7 @@ import {
   deployParts,
   messageKind,
   mentionAuthor,
+  mentionsReader,
   threadFrom,
   agentOfPerson,
   isBotOwner,
@@ -1422,4 +1423,51 @@ test("your Claude's answered questions fold with the system lines; an open one, 
   // One in another thread does not.
   const away = { ...extra, thread: "e1" };
   expect(askLines({ ...r, messages: [...list, away] })(list[0])).toBe("group");
+});
+
+test("a message that @mentions the reader stands out; their own lines and their agent's do not", () => {
+  const reader = {
+    me: "me@test",
+    handles: { "me@test": "eu" },
+    uids: { "me@test": "0123456789abcdef0123456789" },
+  };
+  const refsOf = (email: string) =>
+    ({
+      people: [{ email, start: 0, end: 3 }],
+      agents: [],
+      unresolved: [],
+    }) as unknown as Message["refs"];
+  const from = (text: string, more: Partial<Message> = {}): Message => ({
+    ...message(1, text),
+    author: "bia@test",
+    ...more,
+  });
+  // A person link to my uid, whatever its label (every message since mentions are links).
+  expect(
+    mentionsReader(
+      from(
+        "oi [@Eu](https://chat.decocms.com/u/0123456789abcdef0123456789), olha",
+      ),
+      reader,
+    ),
+  ).toBe(true);
+  // An older message: my @handle or my e-mail's local part.
+  expect(mentionsReader(from("@eu olha isso"), reader)).toBe(true);
+  expect(mentionsReader(from("@me olha isso"), reader)).toBe(true);
+  // Refs decide when the server stored them.
+  expect(
+    mentionsReader(from("@eu", { refs: refsOf("other@test") }), reader),
+  ).toBe(false);
+  expect(
+    mentionsReader(from("sem tag", { refs: refsOf("me@test") }), reader),
+  ).toBe(true);
+  // Someone else's mention, my own line, my agent's line, a deleted line.
+  expect(mentionsReader(from("@outra olha"), reader)).toBe(false);
+  expect(mentionsReader(from("@eu", { author: "me@test" }), reader)).toBe(
+    false,
+  );
+  expect(
+    mentionsReader(from("@eu", { author: "me@test", kind: "agent" }), reader),
+  ).toBe(false);
+  expect(mentionsReader(from("@eu", { deleted: 5 }), reader)).toBe(false);
 });

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--mention-search] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3223,6 +3223,7 @@ try {
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
+  if (flag("mention-me")) await mentionMeScreens(browser, shots, room);
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
@@ -11182,4 +11183,62 @@ async function systemLineScreens(
       await context.close();
     }
   gallery.server.stop(true);
+}
+
+/** --mention-me: a colleague's message that @mentions you keeps a tinted row (Bahia, 10/12); her other message and
+ *  yours stay plain. The room at 1440 px, light and dark. */
+async function mentionMeScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const { email } = (await me.clone().json()) as { email: string };
+  const bia = `bia@${email.split("@")[1]}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${bia}', 'Bia de Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${bia}')`}`.quiet();
+  const other = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  });
+  await other.addCookies([{ name: "dev_as", value: bia, url: base }]);
+  const writer = await other.newPage();
+  await writer.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await commands(
+    writer,
+    room,
+    [
+      "Gastos novos no cartão: Uber R$ 48,19.",
+      `@${email.split("@")[0]} esse gasto de R$ 40,00 é seu?`,
+      "Mais um gasto: VG Park R$ 12,00.",
+    ].map((text) => ({
+      t: "msg",
+      thread: "main",
+      text,
+      client_id: crypto.randomUUID(),
+    })),
+  );
+  await other.close();
+  for (const scheme of ["light", "dark"] as const) {
+    const desk = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: scheme,
+    });
+    await desk.addCookies([{ name: "dev_as", value: email, url: base }]);
+    const page = await desk.newPage();
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await page
+      .locator("[data-chat-message]", { hasText: "VG Park" })
+      .first()
+      .waitFor();
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    const marked = page.locator("[data-mentions-me]");
+    const count = await marked.count();
+    const text = count ? await marked.first().innerText() : "";
+    await page.screenshot({ path: join(out, `mention-me-1440-${scheme}.png`) });
+    shots.push(`mention-me-1440-${scheme}.png`);
+    await desk.close();
+    if (count !== 1 || !text.includes("é seu?"))
+      throw new Error(
+        `mention-me (${scheme}): expected one tinted row, the mention; found ${count}`,
+      );
+  }
 }

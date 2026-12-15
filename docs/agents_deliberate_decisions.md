@@ -6693,6 +6693,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-15 · feat/highlight-my-mentions · A message that mentions you stays tinted
+
+- Agent: claude-opus-5-5
+- Context: Bahia asked that the line that mentions her stays highlighted, so that she finds it in a busy thread (WhatsApp to Pelinsari, 10/12). She did not give a color, a shape, or which messages count.
+- Decision:
+  - A message that mentions the reader gets the row of a wait (`border-l-2` and a tint), in the purple of the mention chip (`border-brand-purple bg-brand-purple/10`). The warning row of a wait wins when both are true.
+  - The mention is read as the For-you rule reads it (`mentionedIn` in `shared/threadForYou.ts`): the refs, a person link to your uid, or an older `@tag`. The new function is `mentionsReader` in `web/features/chat/model.ts`.
+  - Your own messages and your own agent's messages do not count, as in `threadReasons`. A deleted message, a system line (`compact`), the thread origin and an unsent message do not count.
+  - The change is only in the browser. The server, the notification rule and the native clients do not change.
+- Other options: a yellow tint, like Slack (the app uses purple for mentions); only a stronger chip (the request is the whole line); also your agent's mentions of you (the room already treats them as not a mention).
+- Risk: low.
+
 ### 2026-12-15 · fix/cli-race-addresses · Node CLI connects to every address of a name
 
 - Agent: claude-opus-5-5
