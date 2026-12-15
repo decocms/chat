@@ -7,6 +7,19 @@ import { isAbsolute, join, sep } from "node:path";
 /** The file that links a folder to a room. */
 export const ROOM_LINK = ".deco-chat";
 
+/** The first words of an agent's listen prompt: the room's name, so a list of recent sessions (Codex, Claude Code)
+ *  shows which room each one is. Room members write the name, and it goes into a prompt: one line, no quotes, at most
+ *  40 characters. "" when the room has no name. */
+export function roomLead(title: string | undefined, room: string): string {
+  const name = (title ?? "")
+    .replace(/[\p{Cc}"`]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 40)
+    .trim();
+  return name ? `Sala ${name} (${room}): ` : "";
+}
+
 /** The room in the text of a `.deco-chat` file. */
 export const parseRoomLink = (text: string) => text.match(/^room_id=([a-z0-9]+)/m)?.[1];
 

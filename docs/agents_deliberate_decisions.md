@@ -6799,5 +6799,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - No version bump: only the web app changes, and the release gate bumps only for code that the CLI and plugins ship.
 - Other options: a new field on `/api/inbox/threads` (the ask, its message) would need the native clients and a chat-ux update (rule 11); a server-side `need` for each `m` wait would make an answered ask stay in the list; ranking by age would put an old ask over your agent that is stopped now.
 - Risk: low. The list order changes: asks go on top.
+
+### 2026-12-15 · feat/listen-prompt-room-name · The listen prompt starts with the room name
+
+- Agent: claude-opus-5-5
+- Context: Gui asked that the command that starts an agent's listen begins with the room's name, so that the list of recent sessions in Codex (and Claude Code) shows which room each session is. He did not say the format or what to do with the slash command.
+- Decision:
+  - The first prompt that the runner gives to a new agent starts with `Sala <name> (<room_id>): ` (`roomLead` in `cli/roomFolder.ts`), then the same words as before. The name is one line, with no quotes or backticks, and at most 40 characters, because room members write it and it goes into a prompt. A room with no name gets the old prompt.
+  - The prompt stays in Portuguese only, as before. A second language in the same prompt makes it longer, and the agent reads it, not a person.
+  - Claude Code with the plugin still gets `/deco-chat:listen <room_id>`: a slash command must be first, and words after it are arguments of the command.
+  - The words typed into an agent that already runs (`listenWords`) do not change: they are not the first prompt of the session.
+- Other options: `Room <name>` in English; put the name at the end (the lists cut it); give Claude Code the words in place of the slash command (it loses the plugin's command).
+- Risk: low. Only the first prompt of new agent sessions changes.
 - Undo: revert the commit.
 - Status: open

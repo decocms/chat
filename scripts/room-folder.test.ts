@@ -18,6 +18,7 @@ import {
   claudeProjectKey,
   folderSuggestions,
   linkedFolders,
+  roomLead,
   parseRoomLink,
   resolveRoomFolder,
 } from "../cli/roomFolder";
@@ -309,4 +310,12 @@ test("(d) a saved folder that no longer exists moves to the one linked folder, r
       saved: join(projects, "gone"),
     }),
   ).toEqual({ folder: notes, how: "linked" });
+});
+
+test("the listen prompt starts with the room's name, one clean line, or nothing without a name", () => {
+  expect(roomLead("Produto", "f94aedb83899")).toBe("Sala Produto (f94aedb83899): ");
+  expect(roomLead('a `b`\n"c"\tdrop', "r1")).toBe("Sala a b c drop (r1): ");
+  expect(roomLead("x".repeat(60), "r1")).toBe(`Sala ${"x".repeat(40)} (r1): `);
+  expect(roomLead("  \n ", "r1")).toBe("");
+  expect(roomLead(undefined, "r1")).toBe("");
 });
