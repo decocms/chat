@@ -663,7 +663,6 @@ test("what waits for you: not read yet, empty, failed and listed are four differ
         target,
         props: {
           personal,
-          rooms: createRoomsSession(personal, manualClock().clock),
           lang: "en",
           ago: () => "now",
           onnavigate: () => {},
@@ -718,8 +717,11 @@ test("what waits for you: not read yet, empty, failed and listed are four differ
   const listed = await draw();
   expect(listed.seen).toEqual({ ...none, rows: 1 });
   const row = listed.target.querySelector("[data-wait]")!;
-  for (const part of ["Bia", "now", "confirma o preço?", "Produto", "Preço"])
+  // One line (who, where, how long ago) and one button that opens it; the ask itself is the row's tooltip.
+  for (const part of ["Bia", "now", "Produto", "Preço", "Reply"])
     expect(row.textContent).toContain(part);
+  expect(row.getAttribute("title")).toContain("confirma o preço?");
+  expect(row.querySelectorAll("a, button")).toHaveLength(1);
   expect(row.querySelector("a")!.getAttribute("href")).toContain("/b/aaaaaa");
 });
 test("global Inbox (/?inbox) rejects old connected account controls and closes on identity replacement", async () => {

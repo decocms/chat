@@ -6659,3 +6659,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. A new way into a room must call `closedRoom`. `isMember` is the second check for each read of the room.
 - Undo: revert the commit. The rooms stay in D1 and nobody sees a button.
 - Status: open
+
+### 2026-12-15 · feat/smart-inbox-ajustes · Smart Inbox adjustments from the approved mock
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved a mock with five adjustments for the smart Inbox (flag `smart_inbox`): an agent that reviews all rooms first, DMs one click away, only "O que espera você" on the right, "Ligar agent" in one click, and "Seus agents" in place of Equipe. Some details were not in the mock.
+- Decision:
+  - The tool is `my_work` (snake case, as the other tools), not `meu_trabalho` of the mock. It reuses the Inbox's read (`src/rooms.ts` `inbox`), so it reads all rooms of the person, also where the agent is off (`pending` reads only the rooms where it is on). It leaves out the `u` waits (a thread's news, not work), as `pending` does, and the smart Inbox itself. Tasks have no time, so a task has no `since`. tools/list shows it only to people with the flag; a sandbox's grant cannot call it.
+  - The four groups: Responder = `m`, `r` and `u` waits; Aprovar = your agent's asks (`a`, `b`); Revisar = tasks in review (`t`); Decidir = your threads that are ready to close or stood still (`e`). An item older than one day is "atrasado" (red age). Its one button opens the item.
+  - "Ligar agent" lists one option per agent installed on a computer with the app open, this computer first, and picks the first one that is not in the room yet. Its name is the first free name of its kind in this room (`claude`, `codex`): an agent lives in one room (`src/agentEntity.ts`), and a new room has no other agent of the person, so this is the name the agent has in the other rooms unless the person renamed it there. "Novo agent" opens the usual wizard, which asks the name.
+  - The generic agent icon is `cpu-chip-01` (Untitled UI, copied from the package): the sprite had no robot and `app-agents` (✻) looks like a client's mark. The chip says the client (Claude Code, Codex) and the @name; the state is livre (listening), ocupado (working), ligando (opening) or desligado (off or failed, with Ligar).
+  - Equipe is gone only in the smart Inbox (rule 14 says Pessoas is always in the bar; the mock removes it for a room of one person). On a phone the chips are over the chat, without "Ligar agent" when you already have an agent there.
+  - No change to the CLI (no version bump): the CLI calls a tool by its name, so `deco-chat call my_work` works with the CLI of today. Its untrusted-content fence does not cover `my_work` yet.
+- Other options: a new server route with the agents of all rooms of the person (more server code, for a name that is the same in nearly every case); keep Equipe with one person; `pending` with a flag (it changes a tool that every agent uses).
+- Risk: low
+- Undo: revert the commit; the flag keeps everybody else out.
+- Status: open

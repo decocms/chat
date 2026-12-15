@@ -246,12 +246,61 @@ test("the list: grouped by what you do, newest first, an unread thread once, onl
     wait("m10", 10, { book_id: "si" + "0".repeat(20) }),
   ]);
   expect(groups.map((g) => [g.label, g.waits.map((w) => w.ref)])).toEqual([
-    ["waitsAgent", ["a3"]],
-    ["waitsPeople", ["m2", "m1"]],
+    ["waitsReply", ["u8", "r7", "m2", "m1"]],
+    ["waitsApprove", ["a3"]],
     ["waitsReview", ["t4"]],
-    ["waitsClose", ["e5"]],
-    ["waitsAnswers", ["r7"]],
-    ["waitsUnread", ["u8"]],
+    ["waitsDecide", ["e5"]],
   ]);
   expect(waitsByAction([])).toEqual([]);
+});
+
+test("Seus agents: each state, and Ligar agent picks this computer's agent that is not here yet, with its name", async () => {
+  const { chipState, ligarOptions } =
+    await import("../web/features/smart-inbox/agents");
+  const p = { online: true, managed: true };
+  expect(chipState({ ...p, on: true, listening: true }, 0)).toBe("free");
+  expect(
+    chipState({ ...p, on: true, listening: false, working: true }, 0),
+  ).toBe("busy");
+  expect(chipState({ ...p, on: false, listening: false }, 0)).toBe("off");
+  const machine = (id: string, kinds: Record<string, string>) => ({
+    id,
+    name: id === "m_mac" ? "MacBook" : "servidor",
+    kind: "herdr-app" as const,
+    online: true,
+    seen_at: 0,
+    on: true,
+    kinds,
+  });
+  const data = {
+    sandboxes: [],
+    agents: [],
+    machines: [
+      machine("m_srv", { codex: "1" }),
+      machine("m_mac", { claude: "1", codex: "1" }),
+    ],
+    mine: [
+      {
+        id: "a_1",
+        name: "codex",
+        kind: "codex" as const,
+        machine: "m_srv",
+        machine_name: "servidor",
+        managed: true,
+        online: true,
+        on: true,
+        listening: true,
+      },
+    ],
+  };
+  const { options, picked } = ligarOptions(data, (m) => m === "m_mac", "pt");
+  expect(options.map((o) => [o.label, o.local, o.here])).toEqual([
+    ["claude · MacBook", true, false],
+    ["codex-2 · MacBook", true, false],
+    ["codex · servidor", false, true],
+  ]);
+  expect(picked?.name).toBe("claude");
+  expect(
+    ligarOptions({ ...data, machines: [] }, () => false, "pt").picked,
+  ).toBeNull();
 });

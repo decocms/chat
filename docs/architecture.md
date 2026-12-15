@@ -57,8 +57,10 @@ Rules:
   - The ID is `si` and 20 hex, from the email and `SESSION_SECRET`, as the ID of a DM. Thus two opens at the same time make one room.
   - Only the owner is in it. `closedRoom` (`shared/dm.ts`) refuses each way into the room: invite, join, access request, company link, @mention, bot and webhook. `isMember` (`src/rooms.ts`) also asks for `books.owner`. If you add a way into a room, use `closedRoom` there.
   - It is not in the `books` of `/api/me`. The button of the app is the only way to it.
-  - The list at the top of its doc is a view of the `waits` of `/api/me` (`web/features/smart-inbox/`). It makes no request. `/api/me` has a maximum of 60 waits, and the list too.
-  - `read_room` gives its rules to an agent in `room_rules` (`shared/agentRules.ts`, `smart-inbox`). These rules are an instruction, not a technical lock.
+  - The right side ("O que espera você") is a view of the `waits` of `/api/me` (`web/features/smart-inbox/`), in four groups (Responder, Aprovar, Revisar, Decidir). It makes no request. `/api/me` has a maximum of 60 waits, and the list too. The doc "Hoje" is under it, closed.
+  - `read_room` gives its rules to an agent in `room_rules` (`shared/agentRules.ts`, `smart-inbox`). These rules are an instruction, not a technical lock. They tell the agent to run `my_work` first and to post one review with a suggested reply for each item. Nothing runs by itself: no cron and no model call.
+  - `my_work` (`src/myWork.ts`) is a read-only agent tool, only for people with the flag (tools/list shows it only to them, and a sandbox's grant cannot call it). It has no argument: it is always for the agent's own human. It reuses the Inbox's read (`inbox` in `src/rooms.ts`): the waits (no `u`), the mentions with no reply (`digest_items`) and the open tasks of the person, each with room, thread, who, since and a link. Each of these reads joins `members`, so a room of which the person is not a member is never in it.
+  - It has no Pessoas pane. The top bar shows "Seus agents" (`SmartAgents`) with the state of each agent and "Ligar agent", which picks the agent of this computer.
 
 ## Real-time messages
 

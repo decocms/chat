@@ -6419,7 +6419,9 @@ async function doneAvatarScreens(
 
 /**
  * The smart Inbox (--smart-inbox), at 1440 px in light and dark: the button under the Inbox, the first open with
- * nothing waiting, the list with each kind of wait, a failed read, and a thread of the room; the room at 390 px. Then
+ * nothing waiting, the list with each kind of wait (one line and one button each), "Seus agents" in place of Equipe,
+ * "Ligar agent" with an agent picked, the doc "Hoje" opened, a failed read, and a thread of the room; at 390 px in light
+ * and dark, the chat with "Seus agents" and what waits for you. Then
  * a person without the flag: no button, and the server refuses (the run fails if not). The flag is on locally for
  * DEV_EMAIL (src/flags.ts). The waits are rows of the local D1, test data only.
  */
@@ -6496,6 +6498,63 @@ async function smartInboxScreens(
     await page.screenshot({ path: join(out, file) });
     shots.push(file);
   };
+  /** Your agents in the smart Inbox: a Codex on a server that works, a Claude on this computer that is off, and the
+   *  Codex of this computer, which is not in the room yet. */
+  const fakeAgents = async (page: Page) => {
+    const now = Date.now();
+    const machine = (
+      id: string,
+      name: string,
+      kinds: Record<string, string>,
+    ) => ({
+      id,
+      name,
+      kind: "herdr-app",
+      online: true,
+      seen_at: now,
+      on: true,
+      kinds,
+    });
+    const agent = (
+      id: string,
+      name: string,
+      kind: string,
+      at: string,
+      on: boolean,
+    ) => ({
+      id,
+      name,
+      kind,
+      machine: at,
+      machine_name: at === "m_mac" ? "MacBook da Ana" : "servidor",
+      managed: true,
+      online: true,
+      on,
+      listening: false,
+      working: on,
+    });
+    await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const data = (await response.json()) as Record<string, unknown>;
+      await route.fulfill({
+        response,
+        json: {
+          ...data,
+          machines: [
+            machine("m_mac", "MacBook da Ana", {
+              claude: "2.1.0",
+              codex: "0.9.0",
+            }),
+            machine("m_srv", "servidor", { codex: "0.9.0" }),
+          ],
+          mine: [
+            agent("a_" + "1".repeat(32), "codex", "codex", "m_srv", true),
+            agent("a_" + "2".repeat(32), "claude", "claude", "m_mac", false),
+          ],
+        },
+      });
+    });
+  };
   const open = async (page: Page) => {
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.locator("[data-smart-inbox]:visible").click();
@@ -6530,6 +6589,40 @@ async function smartInboxScreens(
     await open(desk);
     assert.equal(await desk.locator("[data-wait]:visible").count(), 5);
     await take(desk, `smart-inbox-list-${scheme}-1440.png`);
+    // A room of one person: "Seus agents" with their state in place of Equipe, and "Ligar agent" with the first agent
+    // that is not here yet picked (one click). The agents are faked (test data only).
+    await fakeAgents(desk);
+    await desk.reload({ waitUntil: "networkidle" });
+    await desk.locator("[data-smart-agents]:visible").waitFor();
+    assert.equal(
+      await desk.locator("[data-room-pane-button=people]").count(),
+      0,
+    );
+    assert.equal(
+      await desk.locator("[data-smart-agent=busy]:visible").count(),
+      1,
+    );
+    assert.equal(
+      await desk.locator("[data-smart-agent=off]:visible").count(),
+      1,
+    );
+    await take(desk, `smart-inbox-agents-${scheme}-1440.png`);
+    await desk.locator("[data-smart-agent-add]:visible").click();
+    const picked = desk.locator("[data-smart-agent-option][aria-checked=true]");
+    await picked.waitFor();
+    assert.equal(
+      await picked.getAttribute("data-smart-agent-option"),
+      "codex-2",
+    );
+    assert.equal(
+      await desk.locator("[data-smart-agent-dialog] input").count(),
+      0,
+    );
+    await take(desk, `smart-inbox-ligar-${scheme}-1440.png`);
+    await desk.keyboard.press("Escape");
+    await desk.locator("[data-smart-doc-toggle]").click();
+    await take(desk, `smart-inbox-doc-open-${scheme}-1440.png`);
+    await desk.unroute(/\/api\/books\/[^/]+\/agents(\?|$)/);
     const room = new URL(desk.url()).pathname.split("/")[2]!;
     const thread = scheme === "light" ? "f1000001" : "f1000002";
     await commands(desk, room, [
@@ -6558,12 +6651,25 @@ async function smartInboxScreens(
   assert.equal(await page.locator("[data-waits-empty]").count(), 0);
   await take(page, "smart-inbox-failed-1440.png");
   await page.unroute(/\/api\/me(\?|$)/);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
-  await page.locator("[data-room-pane-button=doc]:visible").click();
-  await page.locator("[data-wait]:visible").first().waitFor();
-  await take(page, "smart-inbox-390.png");
   await context.close();
+  for (const scheme of ["light", "dark"] as const) {
+    const phone = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const page = await phone.newPage();
+    await fakeAgents(page);
+    await page.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
+    await page.locator("[data-smart-agents]:visible").waitFor();
+    await take(page, `smart-inbox-chat-${scheme}-390.png`);
+    await page.locator("[data-room-pane-button=doc]:visible").click();
+    await page.locator("[data-wait]:visible").first().waitFor();
+    await take(page, `smart-inbox-${scheme}-390.png`);
+    await phone.close();
+  }
   // Without the flag: nothing new on screen, the route refuses, and the owner's room does not exist.
   assert.equal((await post("/api/smart-inbox", {}, bia)).status, 403);
   const other = await browser.newContext({
