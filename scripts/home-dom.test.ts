@@ -4764,3 +4764,25 @@ test("the conversation open beside the list keeps its place when the list re-sor
   await flush();
   expect(order()).toEqual([C, B, "aaaaaa/e1"]);
 });
+
+test("switching Todas ↔ DMs slides the list in from the side of the tab you went to, with no motion on the first draw (Gimenes #12852)", async () => {
+  const h = await inboxShell({
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "e1", title: "Pagamentos", ts: 3 })],
+    }),
+  });
+  const pane = () =>
+    h.target.querySelector<HTMLElement>("[data-home-pane][data-active]")!;
+  expect(pane().getAttribute("data-home-pane")).toBe("all");
+  expect(pane().hasAttribute("data-enter")).toBe(false);
+  h.target.querySelector<HTMLButtonElement>("[data-home-tab=dms]")!.click();
+  await flush();
+  expect(pane().getAttribute("data-home-pane")).toBe("dms");
+  expect(pane().getAttribute("data-enter")).toBe("right");
+  expect(pane().className).toContain("motion-reduce:animate-none");
+  h.target.querySelector<HTMLButtonElement>("[data-home-tab=all]")!.click();
+  await flush();
+  expect(pane().getAttribute("data-enter")).toBe("left");
+  // One pane in the page at a time: no old list left behind while the new one comes in.
+  expect(h.target.querySelectorAll("[data-home-pane]").length).toBe(1);
+});

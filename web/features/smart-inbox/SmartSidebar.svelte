@@ -52,6 +52,17 @@
   // Todas | DMs (Gimenes #12842: the "unread first" toggle replaces a Não lidas tab), then that toggle and, on DMs, the +
   // (#12837). The unread number is on Todas, the DMs' on DMs. Each tab is as wide as its
   // label and pill (flex-auto, no wrap, never narrower than that), so the row fits a 273px sidebar with "99+" on both.
+  // Where the list comes in from when the tab changes: from the right going to a tab on the right, else the left.
+  let enter = $state<"left" | "right" | null>(null);
+  let shown: SmartSidebarTab | null = null;
+  $effect.pre(() => {
+    const next = mode;
+    if (shown && shown !== next) {
+      const order = ["all", "dms"];
+      enter = order.indexOf(next) > order.indexOf(shown) ? "right" : "left";
+    }
+    shown = next;
+  });
   const tabs = $derived([
     { id: "all" as const, label: t("Todas"), count: allCount },
     { id: "dms" as const, label: t("DMs"), count: dmsCount },
@@ -105,7 +116,16 @@
   {#each tabs as tab (tab.id)}{#if mode === tab.id}<div
         data-home-pane={tab.id}
         data-active
-        class="flex min-h-0 flex-1 flex-col pt-3"
+        data-enter={enter ?? undefined}
+        class={[
+          "flex min-h-0 flex-1 flex-col pt-3",
+          // The list comes in from the side of the tab you went to, fading in (Gimenes #12852); the tabs' pill slides
+          // (ToggleGroup). No motion with prefers-reduced-motion, nor on the first draw.
+          enter &&
+            "animate-in duration-200 ease-out [--tw-enter-opacity:0] motion-reduce:animate-none",
+          enter === "right" && "[--tw-enter-translate-x:0.75rem]",
+          enter === "left" && "[--tw-enter-translate-x:-0.75rem]",
+        ]}
       >
         {#if tab.id === "dms"}{@render dms()}{:else}{@render chats()}{/if}
       </div>{/if}{/each}
