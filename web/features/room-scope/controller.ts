@@ -1775,7 +1775,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       canonical = room()!;
     docVersionEvent(event);
     if (event.t === "older") {
-      if (viewport.older(event, value.historyBefore) === false) return;
+      // A second projection would replace the scroll anchor that the viewport just captured.
+      const revision = chatRevision;
+      if (
+        viewport.older(event, value.historyBefore) === false ||
+        revision !== chatRevision
+      )
+        return;
     } else if (event.t === "openSide") openSideFile(event.file);
     else if (event.t === "openDoc") openAgentDocument(event.epic);
     // auto = a room app the agent just uploaded: the doc that embeds it redraws by itself; never switch to Apps (#2720).

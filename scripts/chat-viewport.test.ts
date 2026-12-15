@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { Window } from "happy-dom";
+import { createChatSurface } from "../web/features/chat-viewport/surface";
 import type { Room, RoomEvent, Message } from "../shared/room";
 import { reduceRoom } from "../shared/replica/reduce";
 import { REPLICA_MAX_MESSAGES, savedRoom } from "../shared/replica/storage";
@@ -1296,4 +1298,41 @@ test("a late row keeps the first message when the reader is at the top of a full
   expect(list).toHaveLength(300);
   expect(h.metrics.top).toBe(0);
   h.view.dispose();
+});
+
+test("history anchors the text when a message loses its author header", () => {
+  const doc = new Window().document as unknown as Document;
+  const chat = doc.createElement("div");
+  doc.body.append(chat);
+  chat.innerHTML = `<div data-chat-message="42"><div data-message-body>
+    <div data-message-head>Author</div><p>Message</p>
+  </div></div>`;
+  const row = chat.firstElementChild!;
+  const text = row.querySelector("p")!;
+  function place(element: Element, top: number, height: number) {
+    const box = { top, height, bottom: top + height } as DOMRect;
+    element.getBoundingClientRect = () => box;
+    element.getClientRects = () => [box] as unknown as DOMRectList;
+  }
+  Object.defineProperty(chat, "clientHeight", { value: 400 });
+  place(chat, 10, 400);
+  place(row, 98, 46);
+  place(text, 120, 24);
+  const surface = createChatSurface(chat);
+  expect(surface.anchor?.()).toEqual({ id: 42, offset: 110 });
+  row.querySelector("[data-message-head]")!.remove();
+  place(row, 1064, 24);
+  place(text, 1064, 24);
+  expect(surface.offset?.(42)).toBe(1054);
+  place(text, 0, 0);
+  text.getClientRects = () => [] as unknown as DOMRectList;
+  expect(surface.offset?.(42)).toBe(1054);
+  place(row, 98, 46);
+  place(text, 120, 24);
+  const system = doc.createElement("div");
+  system.dataset.chatMessage = "43";
+  chat.append(system);
+  place(system, 150, 24);
+  expect(surface.anchor?.()).toEqual({ id: 42, offset: 110 });
+  expect(surface.anchor?.("last")).toEqual({ id: 43, offset: 140 });
 });

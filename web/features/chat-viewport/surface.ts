@@ -22,6 +22,15 @@ function hoverOnly(record: MutationRecord) {
 }
 /** How far from the chat's middle a revealed message may sit and still count as centered (px). */
 const CENTER_SLACK = 24;
+// The author header can disappear when the previous page ends with a message from the same author.
+function readingTop(row: HTMLElement) {
+  const content = row.querySelector<HTMLElement>(
+    "[data-message-body] > :not([data-message-head])",
+  );
+  return (
+    content?.getClientRects().length ? content : row
+  ).getBoundingClientRect().top;
+}
 /** Scroll/measurement interop only: no first-party style or DOM presentation builder. */
 export function createChatSurface(element: HTMLElement): ChatSurface {
   const reducedMotion = () =>
@@ -52,7 +61,7 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
         if (box.bottom <= frame.top || box.top >= frame.bottom) continue;
         const id = Number(row.dataset.chatMessage);
         if (Number.isSafeInteger(id) && id > 0)
-          return { id, offset: box.top - frame.top };
+          return { id, offset: readingTop(row) - frame.top };
       }
       return undefined;
     },
@@ -61,7 +70,7 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
         `[data-chat-message="${id}"]`,
       );
       return visible() && row
-        ? row.getBoundingClientRect().top - element.getBoundingClientRect().top
+        ? readingTop(row) - element.getBoundingClientRect().top
         : undefined;
     },
     message(id) {
