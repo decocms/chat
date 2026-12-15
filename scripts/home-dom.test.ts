@@ -4806,12 +4806,17 @@ test("room search shares only a recent first page across outer whitespace edits"
         phone: true,
         epicTitle: () => null,
         vb: {
-          name: (x) => x,
+          name: (x: string) => x,
           ago: () => "",
-          t: (x) => x,
+          t: (x: string) => x,
           avatarVersion: () => null,
         },
-        search: (filter, signal) => {
+        search: (
+          filter: import("../web/features/chat/roomSearch").SearchFilter & {
+            before?: number;
+          },
+          signal: AbortSignal,
+        ) => {
           const page = deferred<RoomSearchResult>();
           reads.push({ ...filter, signal, page });
           return page.promise;
