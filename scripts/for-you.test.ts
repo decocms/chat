@@ -22,7 +22,7 @@ const { Book } = await import("../src/book");
 const { FOR_YOU_SCHEMA, FOR_YOU_READ_SQL, inboxThread } =
   await import("../src/forYou");
 const { InboxThreadsResult } = await import("../shared/schemas");
-const { inboxThreads } = await import("../src/rooms");
+const { inboxThreads, waitsFor } = await import("../src/rooms");
 const voce = "voce@example.com",
   ana = "ana@example.com",
   bia = "bia@example.com",
@@ -559,3 +559,149 @@ test("pages: 10 open threads at a time with a cursor, every waiting thread on th
   expect(whole.threads.map((x) => x.thread)).toContain(done);
   expect(whole.threads).toHaveLength(14);
 }, 60_000);
+
+const at = (f: ReturnType<typeof fixture>, email: string, title: string) =>
+  inbox(f, email).find((x) => x.title === title);
+const waitRow = (
+  f: ReturnType<typeof fixture>,
+  ref: string,
+  email: string,
+  thread: string,
+  text = "oi",
+  ts = Date.now(),
+) =>
+  f.db
+    .query(
+      `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', ?, ?, ?, '', '', ?, ?)`,
+    )
+    .run(ref, email, thread, text, ts);
+
+test("a ✓ is for one person: the thread is done in their Inbox, with nothing left asking; the room and the others do not change", async () => {
+  const f = fixture();
+  const t = await f.thread("Fatura");
+  await f.say(t, voce, "Comecei");
+  await f.say(t, ana, `${link("person", uidOf(voce), "Você")} viu?`);
+  waitRow(f, "m77", voce, t);
+  waitRow(f, "m77", ana, t);
+  f.db
+    .query(
+      `INSERT INTO digest_items (email, book_id, msg_id, thread) VALUES (?, 'room01', 77, ?)`,
+    )
+    .run(voce, t);
+  expect(f.news()).toContain(`voce:u${t}`);
+  expect(await f.book.forYouMine("room01", voce, t, true)).toBe("ok");
+  await f.settle();
+  expect(at(f, voce, "Fatura")).toMatchObject({
+    done: true,
+    done_for_me: true,
+  });
+  expect(at(f, voce, "Fatura")!.status).not.toBe("done");
+  expect(at(f, ana, "Fatura")).toMatchObject({ done: false });
+  expect(at(f, ana, "Fatura")!.done_for_me).toBeUndefined();
+  expect(f.book.epics().find((e) => e.id === t)!.done).toBeFalsy();
+  expect(f.news()).not.toContain(`voce:u${t}`);
+  expect(f.db.query(`SELECT email FROM waits WHERE ref = 'm77'`).all()).toEqual(
+    [{ email: ana }],
+  );
+  expect(f.db.query(`SELECT * FROM digest_items`).all()).toEqual([]);
+  // again: nothing more. Taken back: open.
+  expect(await f.book.forYouMine("room01", voce, t, true)).toBe("ok");
+  expect(await f.book.forYouMine("room01", voce, t, false)).toBe("ok");
+  expect(at(f, voce, "Fatura")).toMatchObject({ done: false });
+});
+
+test("done for you: a line that is not for you keeps it, also with its new head; what waits on you brings it back", async () => {
+  const f = fixture();
+  const t = await f.thread("Obra");
+  await f.say(t, ana, "Vou ver.");
+  await f.book.actionUnread(voce, t, "Revisar"); // Você is in it by a wait only
+  await f.settle();
+  const done = async () => {
+    expect(await f.book.forYouMine("room01", voce, t, true)).toBe("ok");
+    expect(at(f, voce, "Obra")).toMatchObject({ done_for_me: true });
+  };
+  await done();
+  await f.say(t, ana, "Ainda vendo.");
+  f.book.renameEpic(t, "Obra nova");
+  await f.settle();
+  expect(at(f, voce, "Obra nova")).toMatchObject({
+    done_for_me: true,
+    last: { text: "Ainda vendo." },
+  });
+  f.book.renameEpic(t, "Obra");
+  await f.settle();
+  // a mention of you
+  await f.say(t, ana, "@voce e aí?");
+  expect(at(f, voce, "Obra")).toMatchObject({ done: false });
+  expect(f.news()).toContain(`voce:u${t}`);
+  // an action (your agent's question, your task in review), also while you look at the thread: no u wait then
+  await done();
+  f.book.threadViewers = () => [voce];
+  await f.book.actionUnread(voce, t, "Revisar de novo");
+  await f.settle();
+  expect(f.news()).not.toContain(`voce:u${t}`);
+  expect(at(f, voce, "Obra")).toMatchObject({ done: false });
+});
+
+test("a ✓ never hides an agent's question or a task in review; an old question is gone already", async () => {
+  const f = fixture();
+  const t = await f.thread("Deploy");
+  await f.say(t, voce, "Bora");
+  for (const ref of ["a5", "b6", "t7"]) {
+    waitRow(f, ref, voce, t);
+    expect(await f.book.forYouMine("room01", voce, t, true)).toBe("action");
+    expect(at(f, voce, "Deploy")).toMatchObject({ done: false });
+    f.db.query(`DELETE FROM waits WHERE ref = ?`).run(ref);
+  }
+  waitRow(f, "t8", ana, t); // another person's
+  waitRow(f, "a9", voce, t, "⏸", Date.now() - 16 * 60e3);
+  expect(await f.book.forYouMine("room01", voce, t, true)).toBe("ok");
+});
+
+test("done for you: the offer to close the thread is no longer asked, and the thread stays open", async () => {
+  const f = fixture();
+  f.db.exec(`ALTER TABLE books ADD COLUMN dm INTEGER`);
+  const t = await f.thread("Pronta");
+  await f.say(t, voce, "Tudo certo");
+  const asked = async () =>
+    (
+      await waitsFor(workerDb(f.db) as Parameters<typeof waitsFor>[0], voce)
+    ).filter((w) => w.ref === `e${t}`).length;
+  f.db.query(`DELETE FROM waits`).run();
+  waitRow(f, `e${t}`, voce, t, "review|2/2");
+  expect(await asked()).toBe(1);
+  expect(await f.book.forYouMine("room01", voce, t, true)).toBe("ok");
+  expect(await asked()).toBe(0);
+  await f.book.forYouMine("room01", voce, t, false);
+  expect(await asked()).toBe(1);
+});
+
+test("done for everyone replaces done for you; a done, killed or unknown thread takes no ✓", async () => {
+  const f = fixture();
+  const t = f.book.createEpic("Ciclo", [], [], "", undefined, {
+    by: { author: voce },
+  });
+  await f.settle();
+  await f.say(t, voce, "Oi");
+  await f.book.forYouMine("room01", voce, t, true);
+  f.book.setEpicStatus(t, "done");
+  await f.settle();
+  expect(at(f, voce, "Ciclo")!.done).toBe(true);
+  expect(at(f, voce, "Ciclo")!.done_for_me).toBeUndefined();
+  expect(await f.book.forYouMine("room01", voce, t, true)).toBe("unknown");
+  f.book.setEpicStatus(t, "todo");
+  f.book.killThread(t, voce);
+  await f.settle();
+  for (const id of [t, "main", "nope"])
+    expect(await f.book.forYouMine("room01", voce, id, true)).toBe("unknown");
+});
+
+test("a ✓ that D1 refuses fails, and the thread stays", async () => {
+  const f = fixture();
+  const t = await f.thread("Cai");
+  await f.say(t, voce, "Oi");
+  f.db.exec(`DROP TABLE digest_items`);
+  await expect(f.book.forYouMine("room01", voce, t, true)).rejects.toThrow();
+  await f.settle();
+  expect(at(f, voce, "Cai")).toMatchObject({ done: false });
+});
