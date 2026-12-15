@@ -631,12 +631,14 @@ const THREAD_TITLE_MAX = 200;
 
 /**
  * A channel bot opens a thread from one of its own lines in main: `POST /bot/<id>/rooms/<room>/thread` with the same
- * Authorization and checks as its post, and `{from_message_id, title, why?, text?, client_id?}`. Its own rate key
- * (`botthread:<id>`) and at most BOT_THREADS_PER_HOUR new threads an hour in the room (Book.botThread). The thread
- * starts under that line (Book.agentEpic, as an agent's start_thread), with no task owner. Once per line: calling again
- * returns the same thread (`created: false`, opened again if it was done) and posts nothing. `text` is the bot's first
- * line inside a new thread; when it can't be posted the answer says so (409/410) with the thread. Answers
- * `{ok, thread, url, link, created, id?}`.
+ * Authorization and checks as its post, and `{from_message_id, title, why?, text?, client_id?}`. Once per line: the
+ * thread it already opened from that line is returned as it is (`created: false`, `done` when a person closed it) and
+ * costs no rate; only making a new one goes through its own rate key (`botthread:<id>`) and BOT_THREADS_PER_HOUR new
+ * threads an hour in the room (Book.botThread). The thread starts under that line (Book.agentEpic, as an agent's
+ * start_thread), with no task owner. `text` is the bot's first line: posted while the bot has no line in the thread
+ * yet, so a retry posts it when the first call couldn't (and never twice). When it can't be posted the answer says so
+ * (409/410 `text_not_posted`) with the thread; a seat removed meanwhile is the same 404 as any. Answers
+ * `{ok, thread, url, link, created, done, id?}`.
  */
 export async function botThreadRoute(c: Context<Ctx>) {
   const headers = {
@@ -653,8 +655,6 @@ export async function botThreadRoute(c: Context<Ctx>) {
   const room = c.req.param("room") ?? "";
   const { rec, seat } = await botSeat(c, id, room);
   if (!rec || !seat) return fail("not found", 404);
-  if (!(await c.env.AGENT_LIMIT.limit({ key: `botthread:${id}` })).success)
-    return fail("rate limited", 429, { "retry-after": "60" });
   let raw: ArrayBuffer;
   try {
     raw = await requestBytes(c.req.raw, MAX_BODY);
@@ -691,20 +691,31 @@ export async function botThreadRoute(c: Context<Ctx>) {
       422,
     );
   const stub = bookStub(c.env, room);
-  const opened = await stub.botThread(
-    room,
-    channelBotEmail(id),
-    title.trim(),
-    why ?? "",
-    from_message_id,
-    seat.name,
-  );
+  const open = (create: boolean) =>
+    stub.botThread(
+      room,
+      channelBotEmail(id),
+      title.trim(),
+      why ?? "",
+      from_message_id,
+      seat.name,
+      create,
+    );
+  // The thread it already has costs nothing; only making one spends the bot's thread rate.
+  let opened = await open(false);
+  if (!opened.ok && opened.code === "absent") {
+    if (!(await c.env.AGENT_LIMIT.limit({ key: `botthread:${id}` })).success)
+      return fail("rate limited", 429, { "retry-after": "60" });
+    opened = await open(true);
+  }
   if (!opened.ok) {
     const status = {
       not_found: 404,
       not_own: 403,
       not_main: 422,
       killed: 410,
+      taken: 409,
+      absent: 409,
       limit: 429,
       failed: 409,
     } as const;
@@ -714,7 +725,10 @@ export async function botThreadRoute(c: Context<Ctx>) {
         : opened.error,
       status[opened.code],
       opened.code === "limit" ? { "retry-after": "600" } : {},
-      { code: opened.code },
+      {
+        code: opened.code,
+        ...(opened.thread ? { thread: opened.thread, link: `#e${opened.thread}` } : {}),
+      },
     );
   }
   const origin = publicOrigin(c.env);
@@ -723,10 +737,14 @@ export async function botThreadRoute(c: Context<Ctx>) {
     url: `${origin}/b/${room}?t=${encodeURIComponent(opened.thread)}`,
     link: `#e${opened.thread}`,
     created: opened.created,
+    done: opened.done,
   };
-  // The first line goes with a new thread only: a retry (created: false) posts nothing again.
+  // The first line goes while the bot has none in the thread: a retry after a first line that didn't go posts it, a
+  // retry after one that did posts nothing. The seat is read again: removed meanwhile, nothing more is written.
   let posted: number | undefined;
-  if (opened.created && text?.trim()) {
+  if (opened.bot_lines === 0 && text?.trim()) {
+    const still = await botSeat(c, id, room);
+    if (!still.rec || !still.seat) return fail("not found", 404);
     const line = await postAsBot(
       stub,
       room,

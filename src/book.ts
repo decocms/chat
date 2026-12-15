@@ -562,7 +562,7 @@ export function coalesce(box: PersonEvent[], event: PersonEvent) {
 }
 /** New threads a channel bot may open in one room in an hour (botThread): a leaked token can't flood a room. */
 export const BOT_THREADS_PER_HOUR = 60;
-export type BotThreadCode = "not_found" | "not_own" | "not_main" | "killed" | "limit" | "failed";
+export type BotThreadCode = "not_found" | "not_own" | "not_main" | "killed" | "taken" | "absent" | "limit" | "failed";
 
 export class Book extends DurableObject<Env> {
   sql: SqlStorage;
@@ -11070,9 +11070,11 @@ export class Book extends DurableObject<Env> {
   /**
    * A channel bot opening a thread from one of its own lines in main (src/channelBot.ts botThreadRoute). Checked in
    * this order: the line is the bot's own, public and in main; a thread a person killed from it refuses (killed); the
-   * thread it already has is returned, opened again when it was done (created: false); at most BOT_THREADS_PER_HOUR
-   * new threads an hour for the bot in this room; else a new thread, through agentEpic as an agent's start_thread,
-   * with no task owner. Errors carry a `code` for the route.
+   * thread the bot itself opened from it is returned as it is (created: false; a thread a person marked done stays
+   * done, and an answer or auto thread of someone else is never taken); with `create` false nothing more is done
+   * (code absent: the route checks its rate key only before making one); at most BOT_THREADS_PER_HOUR new threads an
+   * hour for the bot in this room; else a new thread, through agentEpic as an agent's start_thread, with no task
+   * owner. `bot_lines`: how many lines the bot has in it, so a first line that didn't go can go on a retry.
    */
   async botThread(
     bookId: string,
@@ -11081,12 +11083,14 @@ export class Book extends DurableObject<Env> {
     why: string,
     fromMsg: number,
     via: string,
+    create = true,
     now = Date.now(),
   ): Promise<
-    | { ok: true; thread: string; created: boolean }
-    | { ok: false; code: BotThreadCode; error: string }
+    | { ok: true; thread: string; created: boolean; done: boolean; bot_lines: number }
+    | { ok: false; code: BotThreadCode; error: string; thread?: string }
   > {
     this.bind(bookId);
+    const me = email.toLowerCase();
     const line = this.sql
       .exec<{ author: string; thread: string }>(
         `SELECT author, thread FROM messages WHERE id = ? AND deleted IS NULL AND private_to IS NULL AND for_who IS NULL`,
@@ -11094,26 +11098,46 @@ export class Book extends DurableObject<Env> {
       )
       .toArray()[0];
     if (!line) return { ok: false, code: "not_found", error: "from_message_id: not found" };
-    if (line.author.toLowerCase() !== email.toLowerCase())
+    if (line.author.toLowerCase() !== me)
       return { ok: false, code: "not_own", error: "from_message_id: a bot opens threads from its own lines only" };
     if (line.thread !== "main")
       return { ok: false, code: "not_main", error: "from_message_id: a line in main (a thread starts there)" };
     const killed = this.killedOfMessage(fromMsg);
     if (killed) return { ok: false, code: "killed", error: THREAD_KILLED };
+    const found = (id: string, created: boolean) => {
+      const row = this.sql
+        .exec<{ done: number | null; n: number }>(
+          `SELECT e.done AS done, (SELECT count(*) FROM messages m WHERE m.thread = e.id AND lower(m.author) = ? AND m.deleted IS NULL) AS n FROM epics e WHERE e.id = ?`,
+          me,
+          id,
+        )
+        .toArray()[0];
+      return {
+        ok: true as const,
+        thread: id,
+        created,
+        done: Number(row?.done ?? 0) > 0,
+        bot_lines: Number(row?.n ?? 0),
+      };
+    };
     const had = this.sql
-      .exec<{ id: string }>(`SELECT id FROM epics WHERE from_msg = ? ORDER BY ts LIMIT 1`, fromMsg)
+      .exec<{ id: string }>(
+        `SELECT id FROM epics WHERE from_msg = ? AND created_by = ? ORDER BY ts LIMIT 1`,
+        fromMsg,
+        me,
+      )
       .toArray()[0];
-    if (had) {
-      this.reopenIfDone(had.id);
-      return { ok: true, thread: had.id, created: false };
-    }
+    if (had) return found(had.id, false);
+    // Someone else's thread from this line (a person's, an answer or auto thread): never taken, never reopened.
+    const theirs = this.sql
+      .exec<{ id: string }>(`SELECT id FROM epics WHERE from_msg = ? AND killed IS NULL ORDER BY ts LIMIT 1`, fromMsg)
+      .toArray()[0];
+    if (theirs)
+      return { ok: false, code: "taken", error: "someone else opened a thread from this line", thread: theirs.id };
+    if (!create) return { ok: false, code: "absent", error: "no thread from this line yet" };
     const recent = Number(
       this.sql
-        .exec<{ n: number }>(
-          `SELECT count(*) AS n FROM epics WHERE created_by = ? AND ts > ?`,
-          email.toLowerCase(),
-          now - 3_600_000,
-        )
+        .exec<{ n: number }>(`SELECT count(*) AS n FROM epics WHERE created_by = ? AND ts > ?`, me, now - 3_600_000)
         .toArray()[0]?.n ?? 0,
     );
     if (recent >= BOT_THREADS_PER_HOUR)
@@ -11123,7 +11147,7 @@ export class Book extends DurableObject<Env> {
       const error = ("error" in out && out.error) || "thread not created";
       return { ok: false, code: error === THREAD_KILLED ? "killed" : "failed", error };
     }
-    return { ok: true, thread: out.epic_id, created: true };
+    return found(out.epic_id, true);
   }
   /** An agent organizing the room itself (same powers as @vibe's tools): add/update/delete tasks, rename/mark done
    * epics, rewrite a doc. Ids are checked, so a wrong one is an error instead of a silent no-op. */

@@ -908,18 +908,17 @@ test("once per line: calling again returns the same thread and posts no text aga
   expect(epicsOf(f)).toHaveLength(1);
 });
 
-test("a done thread opens again; a thread a person killed is 410 and gets nothing", async () => {
+test("a thread a person closed stays closed (done: true); a thread a person killed is 410 and gets nothing", async () => {
   const f = fixture();
   const b = await install(f);
   const request = await botLine(f, b.token!, b.id);
   const { thread } = (await (
-    await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido" }, b.token)
+    await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido", text: "primeira" }, b.token)
   ).json()) as { thread: string };
   f.book.setDone(thread, true);
+  const again = await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido", text: "primeira" }, b.token);
+  expect(await again.json()).toMatchObject({ thread, created: false, done: true });
   expect(epicsOf(f)[0]!.done).toBe(1);
-  const reopened = await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido" }, b.token);
-  expect(await reopened.json()).toMatchObject({ thread, created: false });
-  expect(epicsOf(f)[0]!.done).not.toBe(1);
 
   f.store
     .query(`UPDATE epics SET killed = ?, killed_by = ? WHERE id = ?`)
@@ -933,6 +932,101 @@ test("a done thread opens again; a thread a person killed is 410 and gets nothin
   expect(killed.status).toBe(410);
   expect(await killed.json()).toMatchObject({ code: "killed" });
   expect(f.lines()).toHaveLength(before);
+});
+
+test("a thread someone else opened from the bot's line (a person's, an answer or auto thread) is never taken: 409 taken, with it", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = await botLine(f, b.token!, b.id);
+  const theirs = f.book.createEpic("Resposta de alguém", ["x"], [person], "", undefined, {
+    from: request,
+    by: { author: person, kind: "person" },
+  });
+  const res = await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido", text: "rascunho" }, b.token);
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({ code: "taken", thread: theirs });
+  expect(f.lines().filter((l) => l.text === "rascunho")).toEqual([]);
+  expect(epicsOf(f)).toHaveLength(1);
+});
+
+test("a first line that couldn't be posted goes on the retry, once; 410 when the thread is gone, 409 otherwise", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = await botLine(f, b.token!, b.id);
+  const real = f.book.agentPost.bind(f.book);
+  let fail: string | null = "busy";
+  f.book.agentPost = (async (...a: Parameters<typeof real>) =>
+    fail ? { ok: false, error: fail } : real(...a)) as typeof real;
+  const first = await f.post(
+    threadPath(b.id),
+    { from_message_id: request, title: "Pedido", text: "rascunho", client_id: "draft-0002" },
+    b.token,
+  );
+  expect(first.status).toBe(409);
+  const body = (await first.json()) as { code: string; thread: string; created: boolean };
+  expect(body).toMatchObject({ code: "text_not_posted", created: true });
+  fail = "unknown thread";
+  const gone = await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido", text: "rascunho" }, b.token);
+  expect(gone.status).toBe(410);
+  expect(await gone.json()).toMatchObject({ code: "text_not_posted", created: false });
+  fail = null;
+  for (let n = 0; n < 2; n++) {
+    const retry = await f.post(
+      threadPath(b.id),
+      { from_message_id: request, title: "Pedido", text: "rascunho", client_id: "draft-0002" },
+      b.token,
+    );
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ thread: body.thread, created: false });
+  }
+  expect(linesIn(f, body.thread).filter((l) => l.text === "rascunho")).toHaveLength(1);
+  f.book.agentPost = real;
+});
+
+test("agentEpic refusing is 409 failed, nothing made", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = await botLine(f, b.token!, b.id);
+  const real = f.book.agentEpic.bind(f.book);
+  f.book.agentEpic = (async () => ({ ok: false, error: "title is required" })) as never;
+  const res = await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido" }, b.token);
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({ code: "failed" });
+  expect(epicsOf(f)).toEqual([]);
+  f.book.agentEpic = real;
+});
+
+test("a seat removed while the thread opens: nothing more is written, the same 404", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = await botLine(f, b.token!, b.id);
+  const real = f.book.botThread.bind(f.book);
+  f.book.botThread = (async (...a: Parameters<typeof real>) => {
+    const out = await real(...a);
+    if (a[6] !== false) await botOpsFor(f).uninstall(room, b.id);
+    return out;
+  }) as typeof real;
+  const res = await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido", text: "rascunho" }, b.token);
+  expect(res.status).toBe(404);
+  expect(f.lines().filter((l) => l.text === "rascunho")).toEqual([]);
+  f.book.botThread = real;
+});
+
+test("asking again for the thread it has spends no rate: only making one does", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = await botLine(f, b.token!, b.id);
+  const other = await botLine(f, b.token!, b.id, "outro pedido");
+  const { thread } = (await (
+    await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido" }, b.token)
+  ).json()) as { thread: string };
+  f.limit(false);
+  const again = await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido" }, b.token);
+  expect(again.status).toBe(200);
+  expect(await again.json()).toMatchObject({ thread, created: false });
+  expect((await f.post(threadPath(b.id), { from_message_id: other, title: "Outro" }, b.token)).status).toBe(429);
+  expect(epicsOf(f)).toHaveLength(1);
+  f.limit(true);
 });
 
 test("only from the bot's own public line in main: another's line 403, a line in a thread 422, private or missing 404", async () => {
