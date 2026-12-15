@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { AUTH_REQUEST_TIMEOUT } from "../auth/owner";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy } from "svelte";
   import VibeCube from "../home/VibeCube.svelte";
@@ -90,6 +91,8 @@
     paging = $state(false),
     timer: ReturnType<typeof setTimeout> | undefined,
     abort: AbortController | null = null;
+  let pending:
+    (SearchFilter & { roomId: string; me: string; until: number }) | undefined;
   const local = $derived(
     active ? messages.filter((m) => matchesSearch(m, filter)) : [],
   );
@@ -124,6 +127,20 @@
   }
   $effect(() => {
     const next = { text: filter.text.trim(), person: filter.person };
+    // Only share a first page already sent. Use global search's deadline so
+    // editing a stalled query can still retry it.
+    const room = roomId,
+      account = me;
+    if (
+      pending &&
+      pending.roomId === room &&
+      pending.me === account &&
+      pending.text === next.text &&
+      pending.person === next.person &&
+      performance.now() < pending.until
+    )
+      return;
+    pending = undefined;
     clearTimeout(timer);
     abort?.abort();
     remote = [];
@@ -135,7 +152,14 @@
     }
     loading = true;
     timer = setTimeout(() => {
+      pending = {
+        ...next,
+        roomId: room,
+        me: account,
+        until: performance.now() + AUTH_REQUEST_TIMEOUT,
+      };
       ask(next, undefined, (result) => {
+        pending = undefined;
         loading = false;
         if (!result) return;
         remote = result.messages.map(toHit);
