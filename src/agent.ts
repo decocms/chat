@@ -155,7 +155,7 @@ ${R.acks}
 ${R["brief-requests"]}
 ${R["router-feedback"]}
 
-A request is a thread:
+A request in main is a thread; inside a thread, stay in it:
 ${R["request-loop"]}
 
 Answers in the document beside the chat:
@@ -590,7 +590,7 @@ export const TOOLS = [
         thread: {
           type: "string",
           description:
-            '"main" or a thread id from read_room; default: the thread of the message in reply_to, else "main"',
+            '"main" or a thread id from read_room; default: the thread of the message in reply_to, else "main". When your human wrote inside a thread, answer in that thread (its epic_id), not in a new one',
         },
         reply_to: {
           type: "number",
@@ -798,7 +798,7 @@ export const TOOLS = [
   {
     name: "ack",
     description:
-      "Say you started working on a message: the room shows \"<your model> de <your human> está fazendo isso\" under it, and your next post with done: true turns it into \"fez\". Call it as soon as you pick up a request, before the work. On your human's request in main with no thread yet, it opens one and returns `thread`: work and post there (start_thread for that message returns it). Default message: your human's latest one. When the message went to several of your human's agents, the first doing claims it: you get claimed: true, or claimed: false with by (the agent that took it), and then you do not act on it and do not reply. If you stop without finishing (you only organized it, or it now waits on someone else), call it again with status idle so the room doesn't show you working; done closes it without a post. A doing with no post or task move from you for 20 min shows as stalled. status blocked + note: you stopped at a question in your own terminal (a permission prompt) and need your human there; the room shows \"⏸ espera você no terminal: <note>\" under the request you're on and adds it to what waits on them, until your next post or task move (the deco-chat plugin's Notification hook sends this for you).",
+      "Say you started working on a message: the room shows \"<your model> de <your human> está fazendo isso\" under it, and your next post with done: true turns it into \"fez\". Call it as soon as you pick up a request, before the work. On your human's request in main with no thread yet, it opens one and returns `thread`: work and post there (start_thread for that message returns it). On a message inside a thread (not main) it returns `in_thread` instead: answer and work in that same thread, and do not start a new one unless your human explicitly asked for a separate thread. Default message: your human's latest one. When the message went to several of your human's agents, the first doing claims it: you get claimed: true, or claimed: false with by (the agent that took it), and then you do not act on it and do not reply. If you stop without finishing (you only organized it, or it now waits on someone else), call it again with status idle so the room doesn't show you working; done closes it without a post. A doing with no post or task move from you for 20 min shows as stalled. status blocked + note: you stopped at a question in your own terminal (a permission prompt) and need your human there; the room shows \"⏸ espera você no terminal: <note>\" under the request you're on and adds it to what waits on them, until your next post or task move (the deco-chat plugin's Notification hook sends this for you).",
     inputSchema: {
       type: "object",
       properties: {
@@ -1079,7 +1079,7 @@ export const TOOLS = [
   {
     name: "open_doc",
     description:
-      "Open a doc beside the chat for your human, in the room tabs they have open: a thread's doc (epic_id) or the room's (no epic_id). The way to answer a question or an analysis: start_thread, open_doc, then write the answer into that doc with update_doc (a ```card block for a simple one, a [[app:room/<name>]] line of an apps/<name>.html for a complex one); it shows up live as you write.",
+      "Open a doc beside the chat for your human, in the room tabs they have open: a thread's doc (epic_id) or the room's (no epic_id). The way to answer a question or an analysis asked in main: start_thread, open_doc, then write the answer into that doc (asked inside a thread: no new thread, use that thread's doc) with update_doc (a ```card block for a simple one, a [[app:room/<name>]] line of an apps/<name>.html for a complex one); it shows up live as you write.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1260,7 +1260,7 @@ export const TOOLS = [
   {
     name: "start_thread",
     description:
-      "Returns url (the thread's link from anywhere) and link (#e<id>, for messages in this room): use them, never build a thread link yourself. Turn a request into its own thread: creates it (the request as its first task, or the tasks you pass, plus a doc that starts with the goal) and shows it as a thread under the request's message in the main thread (from_message_id, or the request you just acked as doing; with neither, the thread starts from its own title and why in main, never from someone's unrelated message). The thread's owner is the person who wrote that message (your human only when they or you wrote it), never chosen here: change it afterwards with update_thread owner. A request asked inside another thread (from_message_id in that thread) continues that thread by default (placement same: your tasks join it, no new thread; the result's thread is that one); placement sibling opens a new thread beside it for a different subject; placement child nests one under it only for a part it can't finish without (at most 2 levels: deeper becomes a sibling). Then talk, report progress and say it's done inside that thread (post with thread = epic_id) and move its tasks with set_task_status; when every task is done the thread moves to review, and it is done when your human says so. A DM has no threads: asked for one in a DM, pick the room it belongs to (inbox lists your human's rooms; ask if it's unclear), start_thread there with its room_id, and answer in the DM with the link.",
+      "Returns url (the thread's link from anywhere) and link (#e<id>, for messages in this room): use them, never build a thread link yourself. Turn a request into its own thread: creates it (the request as its first task, or the tasks you pass, plus a doc that starts with the goal) and shows it as a thread under the request's message in the main thread (from_message_id, or the request you just acked as doing; with neither, the thread starts from its own title and why in main, never from someone's unrelated message). The thread's owner is the person who wrote that message (your human only when they or you wrote it), never chosen here: change it afterwards with update_thread owner. Use it for your human's requests in main. Inside a thread (not main), answer and work in that thread instead: a message there (from_message_id in that thread, or the one you just acked) always continues that thread (your tasks join it, no new thread; the result's thread is that one), also for a new subject or a question. Only when your human explicitly asked for a separate thread, pass explicit: true: then placement sibling (the default) opens a new thread beside it, and placement child nests one under it for a part it can't finish without (at most 2 levels: deeper becomes a sibling). Then talk, report progress and say it's done inside that thread (post with thread = epic_id) and move its tasks with set_task_status; when every task is done the thread moves to review, and it is done when your human says so. A DM has no threads: asked for one in a DM, pick the room it belongs to (inbox lists your human's rooms; ask if it's unclear), start_thread there with its room_id, and answer in the DM with the link.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1292,13 +1292,18 @@ export const TOOLS = [
         answer: {
           type: "boolean",
           description:
-            'true = this thread answers a question or analysis your human asked: the thread and its doc open in their tabs right now (with "Claude is writing the answer…" until you write); the doc is only the answer (no task list in it, its task is unowned, so nothing waits on your human). Call it right after the ack, before researching.',
+            'true = this thread answers a question or analysis your human asked in main (inside a thread, answer in that thread instead): the thread and its doc open in their tabs right now (with "Claude is writing the answer…" until you write); the doc is only the answer (no task list in it, its task is unowned, so nothing waits on your human). Call it right after the ack, before researching.',
         },
         placement: {
           type: "string",
           enum: ["same", "sibling", "child"],
           description:
-            'only for a request asked inside a thread. "same" (default): it continues that thread, your tasks are added there and no thread opens (an approval, an answer, a fix, more of the same goal). "sibling": a different subject, a new thread beside that one. "child": a part that thread cannot finish without, nested under it (max 2 levels). An answer (answer: true) defaults to "child".',
+            'only for a request asked inside a thread, and only with explicit: true. Without explicit it is always "same": it continues that thread, your tasks are added there and no thread opens. With explicit: "sibling" (the default) a new thread beside that one, "child" a part that thread cannot finish without, nested under it (max 2 levels; an answer defaults to "child").',
+        },
+        explicit: {
+          type: "boolean",
+          description:
+            'true only when your human explicitly asked for a new, separate thread while talking inside a thread ("abre outra thread pra isso"). Without it, start_thread on a message inside a thread returns that same thread.',
         },
         backlog: {
           type: "boolean",
@@ -3537,6 +3542,7 @@ async function call(
           a.placement === "child"
           ? a.placement
           : undefined,
+        a.explicit === true,
       );
       // An owner is never chosen at creation (an old client may still send one): the thread is the request author's.
       const ownerNote = str(a.owner)

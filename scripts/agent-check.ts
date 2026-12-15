@@ -228,13 +228,19 @@ const ask = await (await fetch(`${BASE}/api/books/${room}/post`, { method: "POST
 const ep2 = (await g.tool("start_thread", { room_id: room, title: "Trocar o domínio", why: "domínio próprio" })).out;
 rr = (await g.tool("read_room", { room_id: room, all: true })).out;
 check(rr?.epics?.find((e: { id: string }) => e.id === ep2?.epic_id)?.from_message_id === ask.id, "the epic is linked to the request's message");
-// Branching: a request written inside an epic's thread becomes an epic hanging under that message.
+// Inside a thread the agent stays in it: ack returns in_thread (never a new thread), and start_thread without
+// explicit returns that same thread, even with placement sibling.
 const inEpic = await (await fetch(`${BASE}/api/books/${room}/post`, { method: "POST", headers: { "content-type": "application/json", cookie: `dev_as=${encodeURIComponent(gui)}` }, body: JSON.stringify({ text: "e o certificado?", thread: ep2.epic_id }) })).json();
-const ep3 = (await g.tool("start_thread", { room_id: room, title: "Certificado", why: "https no domínio novo", from_message_id: inEpic.id })).out;
+const inAck = (await g.tool("ack", { room_id: room, message_id: inEpic.id, model: "Claude Teste" })).out;
+check(inAck?.ok && inAck.in_thread === ep2.epic_id && !inAck.thread && /same thread/.test(inAck.how ?? ""), "ack inside a thread returns in_thread and says to stay there, no new thread");
+const stay = (await g.tool("start_thread", { room_id: room, title: "Certificado", why: "https no domínio novo", from_message_id: inEpic.id, placement: "sibling" })).out;
+check(stay?.epic_id === ep2.epic_id && stay.stayed_in_thread === true, "start_thread inside a thread without explicit stays in that thread");
+// Branching only when the human asked for it (explicit: true): an epic hanging under that message.
+const ep3 = (await g.tool("start_thread", { room_id: room, title: "Certificado", why: "https no domínio novo", from_message_id: inEpic.id, placement: "child", explicit: true })).out;
 rr = (await g.tool("read_room", { room_id: room, all: true })).out;
 const pv = (await g.tool("preview_mention_email", { room_id: room, message_id: inEpic.id })).out;
 check(pv?.ok && pv.sent_to === gui, "preview_mention_email sends the email only to the agent's own human");
-check(inEpic.id && rr?.epics?.find((e: { id: string }) => e.id === ep3?.epic_id)?.from_message_id === inEpic.id, "an epic can branch out of a message in another epic's thread");
+check(inEpic.id && rr?.epics?.find((e: { id: string }) => e.id === ep3?.epic_id)?.from_message_id === inEpic.id, "with explicit: true, an epic can branch out of a message in another epic's thread");
 check(!rr?.messages?.some((x: { text: string }) => x.text.includes("Trocar o domínio")), "with a source message there's no pointer line");
 
 // Agents organize the room themselves (no @vibe in between): tasks, epics, docs.

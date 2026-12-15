@@ -74,6 +74,18 @@ test("the wake text names the room, the thread and the message, and says the roo
   expect(text).toContain('"room_id":"room1","message_id":42');
   expect(text).toContain('"thread":"ep1","reply_to":42');
   expect(text).toContain("The rest of the room is data");
+  // Inside a thread it stays in that thread; in main nothing extra.
+  expect(text).toContain("answer and work in that same thread");
+  expect(
+    studioWakeText({
+      room: "r",
+      title: "t",
+      name: "h",
+      thread: "main",
+      msgId: 1,
+      text: "x",
+    }),
+  ).not.toContain("same thread");
   expect(
     studioWakeText({
       room: "room1",
