@@ -1,4 +1,8 @@
 import { expect, setSystemTime, test } from "bun:test";
+import { createMessagesApi } from "../web/features/root-room/api";
+import { createChatViewport } from "../web/features/chat-viewport/controller";
+import { manualClock, deferred, settle } from "./home-fixtures";
+import type { MessagesPage } from "../shared/schemas";
 import type { Room, RoomEvent } from "../shared/room";
 import type { CommandOutcome } from "../shared/commands";
 import {
@@ -163,6 +167,150 @@ test("scroll-back goes over HTTP and lands as the socket's events; a failed read
     before: 3,
   });
   h.owner.dispose();
+});
+const olderPage = (id: number): MessagesPage => ({
+  thread: "main",
+  messages: [{ id, author: "a@test", thread: "main", text: "older", ts: id }],
+  more: true,
+  acks: [],
+});
+function pendingHistory() {
+  const requests: {
+    before?: number;
+    signal: AbortSignal;
+    result: ReturnType<typeof deferred<MessagesPage | null>>;
+  }[] = [];
+  const h = harness(undefined, undefined, (_room, _thread, before, signal) => {
+    const result = deferred<MessagesPage | null>();
+    requests.push({ before, signal, result });
+    return result.promise;
+  });
+  h.owner.open("aaaaaa");
+  h.sockets[0]!.callbacks.onEvent(
+    snapshot({ ...room(), messages: olderPage(42).messages }),
+  );
+  return { ...h, requests };
+}
+test("a late HTTP page cannot release the next cursor after a retry succeeded", async () => {
+  const { owner, requests, sockets, transitions } = pendingHistory();
+  const { clock, advance } = manualClock();
+  const view = createChatViewport({
+    current: () => true,
+    send: owner.send,
+    selectThread() {},
+    render() {},
+    notice() {},
+    schedule: clock.schedule,
+    cancel: clock.cancel,
+  });
+  const sync = () => view.sync(owner.read().room!, "main", 1, true);
+  sync();
+  view.ensureFilled();
+  advance(10_000);
+  view.loadOlder();
+  expect(requests.map((r) => r.before)).toEqual([42, 42]);
+  const [a, b] = requests;
+  expect(a!.signal.aborted).toBe(false);
+  b!.result.resolve(olderPage(20));
+  await settle();
+  sync();
+  const deliver = () => {
+    for (const { event } of transitions.splice(0))
+      if (event.t === "older") view.older(event);
+  };
+  deliver();
+  view.loadOlder();
+  // Even if the transport ignored cancellation, the viewport must keep the third read.
+  a!.result.resolve(olderPage(20));
+  await settle();
+  sync();
+  deliver();
+  view.loadOlder();
+  expect(requests.map((r) => r.before)).toEqual([42, 42, 20]);
+  expect(a!.signal.aborted).toBe(true);
+  expect(requests[2]!.signal.aborted).toBe(false);
+  requests[2]!.result.resolve(olderPage(5));
+  await settle();
+  expect(owner.read().room?.messages.map((m) => m.id)).toEqual([5, 20, 42]);
+  expect(sockets[0]!.commands).toEqual([]);
+  view.dispose();
+  owner.dispose();
+});
+test("success leaves other cursors, threads and generations alone", async () => {
+  const { owner, requests, sockets } = pendingHistory();
+  const older = { t: "older", thread: "main", before: 42 } as const;
+  owner.send(older);
+  owner.open("aaaaaa");
+  sockets[1]!.callbacks.onEvent(snapshot(room()));
+  owner.send({ ...older, before: 44 });
+  owner.send({ ...older, thread: "other" });
+  owner.send(older);
+  requests[3]!.result.resolve(olderPage(20));
+  await settle();
+  expect(requests.map((r) => r.signal.aborted)).toEqual([
+    false,
+    false,
+    false,
+    false,
+  ]);
+  requests[0]!.result.resolve(olderPage(19));
+  await settle();
+  expect(owner.read().room?.messages.map((m) => m.id)).toEqual([20]);
+  owner.dispose();
+});
+test("a failed retry preserves the first HTTP page and the socket fallback", async () => {
+  const { owner, requests, sockets } = pendingHistory();
+  const command = { t: "older", thread: "main", before: 42 } as const;
+  owner.send(command);
+  owner.send(command);
+  requests[1]!.result.resolve(null);
+  await settle();
+  expect(sockets[0]!.commands).toEqual([command]);
+  requests[0]!.result.resolve(olderPage(20));
+  await settle();
+  expect(owner.read().room?.messages.map((m) => m.id)).toEqual([20, 42]);
+  owner.dispose();
+});
+test("an aborted HTTP page does not retry over the socket", async () => {
+  let reads = 0,
+    aborted = false;
+  const api = createMessagesApi(async (_input, init) => {
+    if (++reads === 1)
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          aborted = true;
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      });
+    return Response.json(olderPage(20));
+  });
+  const h = harness(undefined, undefined, (id, thread, before, signal) =>
+    api.page(id, { thread, before }, signal),
+  );
+  h.owner.open("aaaaaa");
+  h.sockets[0]!.callbacks.onEvent(snapshot(room()));
+  for (let i = 0; i < 2; i++)
+    h.owner.send({ t: "older", thread: "main", before: 42 });
+  await settle();
+  await settle();
+  expect(aborted).toBe(true);
+  expect(h.sockets[0]!.commands).toEqual([]);
+  expect(h.owner.read().room?.messages.map((m) => m.id)).toEqual([20]);
+  h.owner.dispose();
+});
+test("a page can finish across the cached room's promotion to live", async () => {
+  const { owner, requests, sockets } = pendingHistory();
+  owner.open("aaaaaa");
+  expect(owner.read().phase).toBe("cached");
+  owner.send({ t: "older", thread: "main", before: 42 });
+  sockets[1]!.callbacks.onEvent(
+    snapshot({ ...room(), messages: olderPage(42).messages }),
+  );
+  requests[0]!.result.resolve(olderPage(20));
+  await settle();
+  expect(owner.read().phase).toBe("live");
+  expect(owner.read().room?.messages.map((m) => m.id)).toEqual([20, 42]);
+  owner.dispose();
 });
 type StateEvent = Extract<RoomEvent, { t: "state" }>;
 const flush = async () => {

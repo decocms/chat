@@ -80,6 +80,7 @@ export function createRootRoomSession(options: {
     roomId: string,
     thread: string,
     before: number | undefined,
+    signal: AbortSignal,
   ) => Promise<MessagesPage | null>;
   /** The room's snapshot over HTTP (GET /room, compressed; a WebSocket frame is not). With it, the socket opens light
    *  (lite=1) and answers hello; null = reconnect without lite, so the socket sends the state as before. */
@@ -102,6 +103,12 @@ export function createRootRoomSession(options: {
   });
   const state = writable<RootRoomSnapshot>(blank(0));
   const cache = new Map<string, Room>();
+  // In request order, for this room generation. A timeout still permits a late answer.
+  const historyReads = new Set<{
+    thread: string;
+    before?: number;
+    controller: AbortController;
+  }>();
   let active = true,
     generation = 0,
     account: string | null = null;
@@ -166,6 +173,7 @@ export function createRootRoomSession(options: {
   function leave() {
     const connection = read().connection;
     creating.clear();
+    historyReads.clear();
     generation++;
     state.set(blank(generation));
     // After the blank state: nothing is drawn over a room that is gone.
@@ -183,6 +191,7 @@ export function createRootRoomSession(options: {
     if (current.roomId && phase === "removed")
       options.persist?.drop(current.roomId);
     // Revoke public state before notifying consumers or disposing pending requests.
+    historyReads.clear();
     generation++;
     const next = { ...blank(generation), roomId: current.roomId, phase };
     state.set(next);
@@ -542,10 +551,36 @@ export function createRootRoomSession(options: {
         return connection?.send(command) ?? false;
       // The page comes back as the socket's events would (ackRows, then older), so nothing above changes.
       const ticket = generation;
+      const operation = {
+        thread: command.thread,
+        before: command.before,
+        controller: new AbortController(),
+      };
+      historyReads.add(operation);
       void options
-        .older(roomId, command.thread, command.before)
+        .older(
+          roomId,
+          command.thread,
+          command.before,
+          operation.controller.signal,
+        )
         .then((page) => {
-          if (!owns(ticket, connection)) return;
+          if (!owns(ticket, connection) || !historyReads.has(operation)) return;
+          // The viewport gets only a thread in the response. A late duplicate would
+          // release the next page's timer. Retire older attempts only on success.
+          if (page && page.thread === operation.thread) {
+            for (const prior of historyReads) {
+              if (prior === operation) break;
+              if (
+                prior.thread === operation.thread &&
+                prior.before === operation.before
+              ) {
+                historyReads.delete(prior);
+                prior.controller.abort();
+              }
+            }
+          }
+          historyReads.delete(operation);
           if (!page) return void connection.send(command);
           if (page.acks.length)
             receive(
