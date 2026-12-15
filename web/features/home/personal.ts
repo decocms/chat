@@ -233,7 +233,10 @@ export function createPersonalSession(
         void refresh();
       }, 600);
   }
-  async function refresh() {
+  function refresh() {
+    return readMe(false);
+  }
+  async function readMe(recovering: boolean) {
     if (!active) return;
     if (inflight) return;
     clear(refreshTimer);
@@ -245,7 +248,11 @@ export function createPersonalSession(
       mark = overlay.mark();
     controller = new AbortController();
     const signal = controller.signal;
-    state.update((s) => ({ ...s, loading: true, error: "" }));
+    state.update((s) => ({
+      ...s,
+      loading: true,
+      error: recovering ? "unconfirmed" : "",
+    }));
     deadline = clock.schedule(() => {
       if (!active || ticket !== request) return;
       request++;
@@ -253,6 +260,11 @@ export function createPersonalSession(
       controller?.abort();
       controller = null;
       deadline = null;
+      // If the debounce expired during a refresh, recover the pending read. Keep manual retry on the first load.
+      if (dirty && refreshTimer === null && get(state).me) {
+        void readMe(true);
+        return;
+      }
       state.update((s) => ({ ...s, loading: false, error: "unconfirmed" }));
     }, 20_000);
     try {
@@ -300,7 +312,7 @@ export function createPersonalSession(
         deadline = null;
         controller = null;
         inflight = false;
-        if (dirty || started !== epoch) void refresh();
+        if (dirty || started !== epoch) void readMe(recovering);
       }
     }
   }
