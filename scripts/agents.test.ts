@@ -1319,3 +1319,57 @@ test("the Your agents row says working, not opening, while its agent's session w
   expect(footState(false, [], 0, false)).toBe("off");
   expect(footState(true, [], 0, false)).toBe("none");
 });
+
+test("a discarded room's delayed invalidation cannot abort a new read on return", async () => {
+  const { createAgentsService } =
+    await import("../web/features/agents/service");
+  const fixture = apiFixture(),
+    time = clock();
+  const pending = deferred<Awaited<ReturnType<AgentsApi["room"]>>>();
+  const signals: AbortSignal[] = [];
+  fixture.api.room = (id, signal) => {
+    if (id === "room" && signal) signals.push(signal);
+    return pending.promise;
+  };
+  const service = createAgentsService({
+    origin: "https://chat.decocms.com",
+    api: fixture.api,
+    clock: time.owner,
+  });
+  const visit = (id: string) =>
+    service.sync(
+      { ...fixtureRoom(), id },
+      "main",
+      [],
+      false,
+      true,
+      async () => ({ ok: true }),
+    )!;
+  try {
+    const first = visit("room");
+    await flush();
+    service.invalidate("room");
+    visit("other");
+    const beforeReturn = signals.length;
+    const next = visit("room");
+    expect(next).not.toBe(first);
+    await flush();
+    const count = signals.length;
+    expect(count).toBe(beforeReturn + 1);
+    const current = signals.at(-1)!;
+    expect(current.aborted).toBe(false);
+    time.advance(600);
+    await flush();
+    expect(current.aborted).toBe(false);
+    expect(signals.length).toBe(count);
+    service.invalidate("room");
+    time.advance(600);
+    await flush();
+    expect(current.aborted).toBe(true);
+    expect(signals.length).toBe(count + 1);
+  } finally {
+    service.dispose();
+    pending.resolve({ claude_on: false, agents: [], sandboxes: [] });
+    await flush();
+  }
+});

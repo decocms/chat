@@ -53,17 +53,19 @@ export function createAgentsService(options: {
   function invalidate(roomId?: string) {
     if (!active || !account) return;
     const id = roomId ?? attached?.roomId;
-    if (id && rooms.has(id)) {
+    const room = id && rooms.get(id);
+    if (id && room) {
       const previous = refreshTimers.get(id);
       if (previous !== undefined) clock.cancel(previous);
-      refreshTimers.set(
-        id,
-        clock.schedule(() => {
-          refreshTimers.delete(id);
-          const room = rooms.get(id);
-          if (active && room?.current()) void room.refresh(true);
-        }, 600),
-      );
+      const timer = clock.schedule(() => {
+        // A replacement session already reads on entry. The old timer must
+        // neither interrupt that read nor clear a newer invalidation.
+        if (refreshTimers.get(id) !== timer) return;
+        refreshTimers.delete(id);
+        if (active && rooms.get(id) === room && room.current())
+          void room.refresh(true);
+      }, 600);
+      refreshTimers.set(id, timer);
     }
     options.onChanged?.();
   }
