@@ -1380,3 +1380,54 @@ test("hookWakeAll logs a wake for every member before last_msg_id moves, then po
     ["bia@example.test", { t: "me", book: room, msg: 1 }],
   ]);
 });
+
+test("room webhooks are outside events: two of them post 8 lines in a row in main and the room does not pause", async () => {
+  const f = fixture();
+  const a = await roomHook(f);
+  const b = await f.ops.create(room, "main", "PR feed 2", "room");
+  if ("status" in b) throw Error(b.error);
+  const pathB = new URL(b.url).pathname;
+  for (let i = 0; i < 8; i++) {
+    const r = await f.post(i % 2 ? pathB : a.path, {
+      title: `pr ${i}`,
+      key: `k${i}`,
+    });
+    expect(r.status).toBe(200);
+  }
+  expect(f.messages().filter((m) => m.agent_kind === "webhook")).toHaveLength(
+    8,
+  );
+  expect(f.book.agentStreak("main")).toBe(0);
+});
+
+test("the agent loop guard still counts real agents, and a webhook line between them neither adds to the run nor ends it", () => {
+  const f = fixture();
+  const line = (author: string, agentKind: string | null) =>
+    f.store
+      .query(
+        `INSERT INTO messages (thread, author, text, ts, kind, agent_kind) VALUES ('main', ?, 'hi', ?, 'agent', ?)`,
+      )
+      .run(author, Date.now(), agentKind);
+  for (let i = 0; i < 3; i++) {
+    line("ana-agent@example.test", null);
+    line("hook-x@webhook.invalid", "webhook");
+    line("bia-agent@example.test", null);
+  }
+  // 6 agent lines of two people's agents, with 3 webhook lines among them: the run is 6, as with no webhook.
+  expect(f.book.agentStreak("main")).toBe(6);
+  // One agent alone with webhook lines never pauses.
+  const g = fixture();
+  for (let i = 0; i < 4; i++) {
+    g.store
+      .query(
+        `INSERT INTO messages (thread, author, text, ts, kind, agent_kind) VALUES ('main', 'ana-agent@example.test', 'hi', ?, 'agent', NULL)`,
+      )
+      .run(Date.now());
+    g.store
+      .query(
+        `INSERT INTO messages (thread, author, text, ts, kind, agent_kind) VALUES ('main', ?, 'hi', ?, 'agent', 'webhook')`,
+      )
+      .run(`hook-${i}@webhook.invalid`, Date.now());
+  }
+  expect(g.book.agentStreak("main")).toBe(0);
+});
