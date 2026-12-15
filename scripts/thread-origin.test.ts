@@ -651,3 +651,40 @@ test("the router's answer thread gets the model's title; the cut text stays when
     "quanto custa o plano anual?",
   );
 });
+
+test("a thread cannot start from another person's private line, and its text never reaches the title model", async () => {
+  const f = fixture();
+  const other = "other@example.test";
+  const add = (text: string, privateTo: string | null) =>
+    f.book.sql.exec(
+      `INSERT INTO messages (thread, author, kind, text, ts, private_to) VALUES ('main', ?, 'agent', ?, ?, ?)`,
+      other,
+      text,
+      Date.now(),
+      privateTo,
+    );
+  add("private line for the other person", other);
+  add("public line", null);
+  const [hidden, shown] = f.messages();
+  expect(
+    await f.run({
+      t: "epic",
+      title: "Private line",
+      from: hidden.id,
+      id: "aaaa0005",
+    }),
+  ).toEqual({ ok: false, error: "unknown message" });
+  expect(f.epic("aaaa0005")).toBeNull();
+  expect(
+    await f.run({ t: "epic", title: "Public", from: shown.id, id: "aaaa0006" }),
+  ).toEqual({ ok: true });
+
+  const named: string[] = [];
+  f.book.nameWorkThread = async (_id, _cut, text) => {
+    named.push(text);
+  };
+  f.book.nameThreadLater("aaaa0006", "Public", hidden.id);
+  f.book.nameThreadLater("aaaa0006", "Public", shown.id);
+  await Promise.resolve();
+  expect(named).toEqual(["public line"]);
+});
