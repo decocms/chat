@@ -18,6 +18,7 @@
   import DmNav from "../app-navigation/DmNav.svelte";
   import type { ComposerDrafts } from "../composer/drafts";
   import InboxNav from "./InboxNav.svelte";
+  import NewMessage from "../app-navigation/NewMessage.svelte";
   import SmartSidebar, {
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
@@ -246,6 +247,30 @@
         : null,
     ).length,
   );
+  // "Não lidas primeiro" (Gimenes #12837): per viewer, in this browser.
+  const unreadFirstKey = $derived(
+    `vb:inbox-unread-first:${$personal.me?.email ?? ""}`,
+  );
+  let unreadFirstSet = $state<Record<string, boolean>>({});
+  const unreadFirst = $derived.by(() => {
+    const key = unreadFirstKey;
+    if (key in unreadFirstSet) return unreadFirstSet[key]!;
+    try {
+      return localStorage.getItem(key) === "1";
+    } catch {
+      return false;
+    }
+  });
+  function setUnreadFirst(next: boolean) {
+    const key = unreadFirstKey;
+    unreadFirstSet = { ...unreadFirstSet, [key]: next };
+    try {
+      if (next) localStorage.setItem(key, "1");
+      else localStorage.removeItem(key);
+    } catch {
+      /* No storage: the choice lasts until the page reloads. */
+    }
+  }
   function pickSmart(tab: SmartSidebarTab) {
     if (!current()) return;
     smartPick = tab;
@@ -516,15 +541,25 @@
             dmsCount={smartDmsUnread}
             t={services.t}
             onpick={pickSmart}
-            >{#snippet chats(view)}<InboxNav
+            {unreadFirst}
+            onorder={setUnreadFirst}
+            >{#snippet action()}{#if $personal.me}<NewMessage
+                  me={$personal.me}
+                  lang={services.language}
+                  onconnect={services.navigation.callbacks.connect}
+                  ondismiss={services.navigation.callbacks.dismiss}
+                  ongroup={services.navigation.callbacks.group}
+                />{/if}{/snippet}{#snippet chats(view)}<InboxNav
                 owner={inbox}
                 {services}
                 {drafts}
                 {view}
+                {unreadFirst}
               />{/snippet}{#snippet dms()}<DmNav
                 controller={services.navigation}
                 lang={services.language}
                 header={false}
+                {unreadFirst}
               />{/snippet}</SmartSidebar
           >{:else}<DmNav
             controller={services.navigation}

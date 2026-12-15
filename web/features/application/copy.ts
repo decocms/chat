@@ -323,6 +323,8 @@ const EN: Readonly<Record<string, string>> = {
   "Nenhuma conversa ainda": "No conversations yet",
   Mensagens: "Messages",
   "Não lidas": "Unread",
+  "Não lidas primeiro": "Unread first",
+  "Não lidas primeiro (ligado)": "Unread first (on)",
   "Marcar como lida": "Mark as read",
   "Marcada como lida": "Marked as read",
   "você pediu:": "you asked:",

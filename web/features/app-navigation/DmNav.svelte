@@ -45,7 +45,7 @@
   } from "../home/model";
   import type { AppNavigationSession } from "./controller";
   import NewMessage from "./NewMessage.svelte";
-  import ConversationRow from "./ConversationRow.svelte";
+  import ConversationRow, { conversationRow } from "./ConversationRow.svelte";
   import Requests from "./Requests.svelte";
   import HomeRow from "./HomeRow.svelte";
   import InboxRow from "./InboxRow.svelte";
@@ -71,19 +71,22 @@
     controller,
     lang,
     header = true,
+    unreadFirst = false,
   }: {
     controller: AppNavigationSession;
     lang: HomeLanguage;
     /** Its own header ("Mensagens diretas" and +). The smart Inbox's sidebar draws one header over
      *  its two lists (SmartSidebar: Conversas | DMs, and the +), so this list has none there. */
     header?: boolean;
+    /** The Inbox's "unread first" (Gimenes #12837): the unread conversations on top, each part by time. */
+    unreadFirst?: boolean;
   } = $props();
   const personal = $derived(controller.personal.state),
     nav = $derived(controller.state),
     company = $derived(controller.company);
   const dms = $derived(dmEntries($personal.me));
   // "Conversas": the DMs you talked in and your group conversations (MeBook.group), newest first.
-  const conversations = $derived(
+  const byTime = $derived(
     [
       ...(dms?.talked ?? []).map((entry) => ({ dm: entry, group: null })),
       ...groupEntries($personal.me).map((entry) => ({
@@ -96,6 +99,22 @@
         ((a.dm ?? a.group)?.room.updated_at ?? 0),
     ),
   );
+  const conversations = $derived.by(() => {
+    if (!unreadFirst) return byTime;
+    const unreadOf = (row: (typeof byTime)[number]) => {
+      const room = (row.dm ?? row.group)!.room;
+      return conversationRow(
+        $personal.me,
+        $personal.seen,
+        row.dm ? { dm: row.dm } : { group: row.group! },
+        ($nav.roomId ?? null) === room.id,
+        room.title ?? "",
+      ).strong;
+    };
+    return [...byTime].sort(
+      (a, b) => Number(unreadOf(b)) - Number(unreadOf(a)),
+    );
+  });
   // A conversation with a new message goes to the top, and the rows slide there (flipList.ts).
   let list = $state<HTMLElement | null>(null);
   const order = $derived(

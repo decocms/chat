@@ -23,6 +23,7 @@
     drafts,
     conversations = [],
     conversation,
+    unreadFirst = false,
     me,
     loading = false,
     selected = null,
@@ -65,7 +66,9 @@
     menuKey?: string | null;
     /** The DMs and group conversations among the threads, by time (the Inbox's All and Unread, Gimenes #12814):
      *  each drawn by `conversation` (ConversationRow, the DM list's row). */
-    conversations?: readonly { key: string; ts: number }[];
+    conversations?: readonly { key: string; ts: number; strong: boolean }[];
+    /** Unread first, then by time (Gimenes #12837). */
+    unreadFirst?: boolean;
     conversation?: Snippet<[string]>;
     /** The rows with an unsent draft on this device, by row key (InboxNav, composer/drafts.ts `unsent`). */
     drafts?: ReadonlyMap<string, string>;
@@ -148,24 +151,37 @@
   // following its threads.
   // With All / Unread, the DMs go among them by time (Gimenes #12814).
   type Line =
-    | { kind: "thread"; key: string; row: ThreadInboxRow; ts: number }
-    | { kind: "conversation"; key: string; ts: number };
+    | {
+        kind: "thread";
+        key: string;
+        row: ThreadInboxRow;
+        ts: number;
+        strong: boolean;
+      }
+    | { kind: "conversation"; key: string; ts: number; strong: boolean };
   const lines = $derived.by(() => {
     const threads = shown.map((row): Line => ({
       kind: "thread",
       key: row.key,
       row,
       ts: row.item.ts,
+      strong: row.strong,
     }));
-    if (!conversations.length) return threads;
-    return [
-      ...threads,
-      ...conversations.map((item): Line => ({
-        kind: "conversation",
-        key: item.key,
-        ts: item.ts,
-      })),
-    ].sort((a, b) => b.ts - a.ts);
+    const all = conversations.length
+      ? [
+          ...threads,
+          ...conversations.map((item): Line => ({
+            kind: "conversation",
+            key: item.key,
+            ts: item.ts,
+            strong: item.strong,
+          })),
+        ].sort((a, b) => b.ts - a.ts)
+      : threads;
+    // Stable: the unread ones on top, each part in its time order (Gimenes #12837).
+    return unreadFirst
+      ? [...all].sort((a, b) => Number(b.strong) - Number(a.strong))
+      : all;
   });
   let list = $state<HTMLElement | null>(null);
   const order = $derived(lines.map((line) => line.key).join());

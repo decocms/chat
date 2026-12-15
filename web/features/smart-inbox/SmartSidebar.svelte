@@ -8,6 +8,8 @@
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
+  import IconButton from "../../lib/studio/IconButton.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
   /**
    * The home's sidebar on a computer with the smart Inbox (approved mock v5): one selector at its
    * top, Todas | DMs | Não lidas (Gimenes #12814; it was Conversas | DMs and a +). The rail's cube is the Inbox (the smart Inbox's room), so the
@@ -21,6 +23,9 @@
     dmsCount = 0,
     t,
     onpick,
+    unreadFirst = false,
+    onorder,
+    action,
     chats,
     dms,
   }: {
@@ -31,6 +36,11 @@
     dmsCount?: number;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     onpick: (tab: SmartSidebarTab) => void;
+    /** Unread first, then by time (Gimenes #12837): the toggle at the row's end. */
+    unreadFirst?: boolean;
+    onorder?: (next: boolean) => void;
+    /** The DMs tab's + (a new DM, NewMessage): drawn only on DMs, never squeezed. */
+    action?: Snippet;
     /** The threads you follow and your DMs (InboxNav): all of them, or only what is unread. */
     chats: Snippet<["all" | "unread"]>;
     /** The DM list (DmNav). */
@@ -41,7 +51,7 @@
   // shrinks.
   // All | DMs | Unread (Gimenes #12814), no +: each tab as wide as its label and pill (flex-auto, no wrap).
   const tabs = $derived([
-    { id: "all" as const, label: t("Todas"), count: 0 },
+    { id: "all" as const, label: t("Todas"), count: unreadCount },
     { id: "dms" as const, label: t("DMs"), count: dmsCount },
     { id: "unread" as const, label: t("Não lidas"), count: unreadCount },
   ]);
@@ -76,7 +86,24 @@
               >{tab.count > 99 ? "99+" : tab.count}</span
             >{/if}</ToggleGroupItem
         >{/each}</ToggleGroup
-    ></SidebarHeader
+    ><IconButton
+      size="icon-xs"
+      tooltipSide="bottom"
+      label={unreadFirst
+        ? t("Não lidas primeiro (ligado)")
+        : t("Não lidas primeiro")}
+      aria-pressed={unreadFirst}
+      data-home-unread-first={unreadFirst ? "on" : "off"}
+      class={unreadFirst
+        ? "shrink-0 bg-accent text-accent-foreground"
+        : "shrink-0"}
+      onclick={() => onorder?.(!unreadFirst)}
+      ><Icon icon="switch-vertical-01" /></IconButton
+    >{#if mode === "dms" && action}<span
+        data-home-tabs-action
+        class="flex shrink-0 items-center justify-center"
+        >{@render action()}</span
+      >{/if}</SidebarHeader
   >
   {#each tabs as tab (tab.id)}{#if mode === tab.id}<div
         data-home-pane={tab.id}

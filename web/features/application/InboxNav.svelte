@@ -41,11 +41,14 @@
     services,
     drafts,
     view = "all",
+    unreadFirst = false,
   }: {
     owner: ApplicationInbox;
     services: BrowserApplicationServices;
     /** All: the threads you follow and your DMs, by time; Unread: only what is unread of both (Gimenes #12814). */
     view?: "all" | "unread";
+    /** Unread first, then by time (Gimenes #12837). */
+    unreadFirst?: boolean;
     /** The rooms' composer drafts: a row with an unsent draft shows it, as the room's list does (Gimenes #12809). */
     drafts?: ComposerDrafts;
   } = $props();
@@ -214,6 +217,7 @@
         />{:else}<ThreadInbox
           {rows}
           conversations={conversationItems}
+          {unreadFirst}
           me={$personal.me?.email ?? ""}
           {loading}
           {selected}

@@ -4652,3 +4652,72 @@ test("the Inbox's sidebar is Todas | DMs | Não lidas with no +: Todas mixes the
       ?.getAttribute("data-home-sidebar"),
   ).toBe("unread");
 });
+
+test("Todas has the unread pill again; the row's toggle puts what is unread first and is kept per viewer; DMs has the + for a new DM (Gimenes #12837)", async () => {
+  localStorage.removeItem("vb:inbox-unread-first:me@test.com");
+  const dm = (letter: string, updated_at: number, last_human_id: number) =>
+    room(`dm${letter.repeat(20)}`, {
+      dm: 1,
+      updated_at,
+      last_human_id,
+      read_id: 1,
+      members: `me@test.com,${letter}@test.com`,
+    });
+  const h = await inboxShell({
+    me: async () =>
+      me({
+        books: [room("aaaaaa"), dm("b", 5, 5), dm("c", 25, 1)],
+        counts: { aaaaaa: { e2: 1 } },
+      }),
+    inboxThreads: async () => ({
+      threads: [
+        inboxThread({ thread: "e1", title: "Pagamentos", ts: 30 }),
+        inboxThread({ thread: "e2", title: "Deploy", ts: 10 }),
+      ],
+    }),
+  });
+  await h.services.personal.refresh();
+  await flush();
+  await waitForView(h.target, "[data-inbox-conversation]");
+  const pill = (tab: string) =>
+    h.target.querySelector(`[data-home-tab=${tab}] [data-home-tab-count]`)
+      ?.textContent;
+  expect(pill("all")).toBe("2");
+  expect(pill("unread")).toBe("2");
+  const order = () =>
+    [
+      ...h.target.querySelectorAll(
+        "[data-home-pane][data-active] :is([data-thread-inbox-row], [data-inbox-conversation], li[data-dm])",
+      ),
+    ].map(
+      (row) =>
+        row.getAttribute("data-thread-inbox-row") ??
+        row.getAttribute("data-inbox-conversation") ??
+        row.getAttribute("data-dm"),
+    );
+  const b = `dm${"b".repeat(20)}`,
+    c = `dm${"c".repeat(20)}`;
+  expect(order()).toEqual(["aaaaaa/e1", c, "aaaaaa/e2", b]);
+  // No + on Todas; the toggle is at the row's end.
+  expect(h.target.querySelector("[data-new-message]")).toBeNull();
+  const toggle = () =>
+    h.target.querySelector<HTMLButtonElement>("[data-home-unread-first]")!;
+  expect(toggle().getAttribute("data-home-unread-first")).toBe("off");
+  toggle().click();
+  await flush();
+  expect(toggle().getAttribute("data-home-unread-first")).toBe("on");
+  expect(order()).toEqual(["aaaaaa/e2", b, "aaaaaa/e1", c]);
+  expect(localStorage.getItem("vb:inbox-unread-first:me@test.com")).toBe("1");
+  // DMs: the + for a new DM, and the same order (the unread DM first).
+  h.target.querySelector<HTMLButtonElement>("[data-home-tab=dms]")!.click();
+  await flush();
+  expect(
+    h.target.querySelector("[data-home-tabs-action] [data-new-message]"),
+  ).not.toBeNull();
+  await waitForView(h.target, "[data-home-pane=dms] li[data-dm]");
+  const dms = order().filter((key) => key === b || key === c);
+  expect(dms).toEqual([b, c]);
+  toggle().click();
+  await flush();
+  expect(localStorage.getItem("vb:inbox-unread-first:me@test.com")).toBe(null);
+});
