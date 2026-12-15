@@ -1,6 +1,6 @@
 // The runner's room-question fallback (cli/menu.ts): the question and options of a Claude Code menu on the screen.
 import { expect, test } from "bun:test";
-import { menuOf } from "../cli/menu";
+import { menuOf, screenTail } from "../cli/menu";
 
 test("the Claude in Chrome site question: the text between the rules, then its options (Gimenes #6490)", () => {
   const screen = [
@@ -65,4 +65,12 @@ test("the Codex composer (› and text) is not a menu", () => {
 test("no menu, or a numbered list in the middle of a reply, is not a question", () => {
   expect(menuOf("⏺ Done.\n\n✻ Baked for 13s")).toBeNull();
   expect(menuOf("Steps:\n1. Build\n\n❯ ")).toBeNull();
+});
+
+test("screenTail: the last text lines of a screen, without box rules or blanks, at most 300 characters", () => {
+  const screen = "PS C:\\Users\\me> claude\n╭──────────╮\n│ Do you trust the files in this folder? │\n│                                        │\n│ ❯ 1. Yes, proceed                      │\n│   2. No, exit                          │\n╰──────────╯\n\n";
+  expect(screenTail(screen)).toBe("PS C:\\Users\\me> claude / Do you trust the files in this folder? / ❯ 1. Yes, proceed / 2. No, exit");
+  expect(screenTail("")).toBe("");
+  expect(screenTail(`${"x".repeat(400)}\nlast`).length).toBe(300);
+  expect(screenTail(`${"x".repeat(400)}\nlast`).endsWith("last")).toBe(true);
 });

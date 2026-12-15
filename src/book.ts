@@ -190,6 +190,7 @@ import {
 } from "./channelOut";
 import { dmTitle, isDmId, unarchiveDm } from "./dm";
 import { isSmartInboxId } from "../shared/dm";
+import { reviewDay, reviewDue } from "./smartInbox";
 import type { LinkPeek } from "./linkTarget";
 import { dropBlock, parseBlock, reconcile, renderBlock } from "./taskblock";
 import { asLang, type Lang } from "./lang";
@@ -201,6 +202,7 @@ import type { Env } from "./index";
 import { foldHandle, mentionWho } from "../shared/mention";
 import {
   addressTags,
+  agentFullName,
   agentShownTag,
   agentTagOf,
   agentLabel,
@@ -419,6 +421,8 @@ const FILES_PATCH_MAX = 200;
 const EPICS_KEPT = 20;
 
 const CLASSIFY_DELAY_MS = 30_000;
+/** The day (UTC) this smart Inbox last asked for the daily review (Book.smartReview). */
+const SMART_REVIEW_KEY = "smart_review_day";
 /** A poll's options as stored: trimmed, cut to their limit, the empty ones dropped, at most POLL_MAX_OPTIONS. */
 const pollOptions = (options: string[]) =>
   options
@@ -1881,7 +1885,8 @@ export class Book extends DurableObject<Env> {
     for (const e of epics) {
       live.add(e.id);
       const was = heads.get(e.id);
-      if (was !== undefined && was !== forYouEpicSig(e)) void this.forYouDirty(e.id);
+      if (was !== undefined && was !== forYouEpicSig(e))
+        void this.forYouDirty(e.id);
       if (
         !e.done &&
         e.owner &&
@@ -2978,7 +2983,9 @@ export class Book extends DurableObject<Env> {
     // A channel bot's line (src/channelBot.ts) wakes no agent of anyone: not by a reply to one of them, as the thread
     // owner's news, as "for nobody in particular", nor in a room with roles. It is still unread and push like any line.
     if (channelBotId(m.author)) {
-      const seated = new Set((await roomSeats(this.env.DB, bookId)).map((s) => s.email));
+      const seated = new Set(
+        (await roomSeats(this.env.DB, bookId)).map((s) => s.email),
+      );
       for (const e of members) if (seated.has(e)) out.set(e, { to: [] });
       return out;
     }
@@ -3278,6 +3285,60 @@ export class Book extends DurableObject<Env> {
   /** A person's smart Inbox (src/smartInbox.ts): its id says so too. */
   get isSmartInbox() {
     return isSmartInboxId(this.get("book_id") ?? "");
+  }
+  /** Opening a smart Inbox asks its owner's agents for the day's review (src/smartInbox.ts reviewDue): once a day (UTC)
+   *  a room, and not when an agent already posted here today. The owner's "Revisão do dia" @-names each agent of theirs
+   *  that is on here, so the router wakes them by a fixed rule (no model), as when the owner calls them by name. */
+  async smartReview(
+    bookId: string,
+    owner: string,
+    en: boolean,
+    now = Date.now(),
+  ): Promise<ReturnType<typeof reviewDue> | "skip"> {
+    this.bind(bookId);
+    if (!this.isSmartInbox || this.deleted) return "skip";
+    const day = reviewDay(now);
+    const reviewed =
+      this.sql
+        .exec(
+          `SELECT 1 FROM messages WHERE kind = 'agent' AND ts >= ? LIMIT 1`,
+          Date.parse(`${day}T00:00:00Z`),
+        )
+        .toArray().length > 0;
+    const quick = reviewDue({
+      day,
+      marker: this.get(SMART_REVIEW_KEY) ?? null,
+      reviewed,
+      linked: 1,
+    });
+    if (quick === "done") return quick;
+    const seats = (await roomSeats(this.env.DB, bookId)).filter(
+      (s) => s.email === owner && s.on && !s.role,
+    );
+    const due = reviewDue({
+      day,
+      marker: this.get(SMART_REVIEW_KEY) ?? null,
+      reviewed,
+      linked: seats.length,
+    });
+    if (due !== "wake") return due;
+    // Set before any other wait: a second tab's open the same moment finds it.
+    this.set(SMART_REVIEW_KEY, day);
+    const tag = await this.ownerTag(owner);
+    const names = seats.map((s) => `@${agentFullName(s.name, tag)}`).join(" ");
+    const text = await this.linkText(
+      `${en ? "Daily review" : "Revisão do dia"} ${names}`,
+      owner,
+    );
+    this.addMessage("main", owner, text, { tag: "reminder" });
+    this.ctx.waitUntil(
+      track(this.env, "smart_review_woke", {
+        user: owner,
+        dims: { book: bookId, agents: String(seats.length) },
+      }),
+    );
+    await this.wakeAt(now + CLASSIFY_DELAY_MS);
+    return due;
   }
   online() {
     // The call's recorder has the room open, and is not a person.
@@ -4448,18 +4509,18 @@ export class Book extends DurableObject<Env> {
       this.env,
       room,
       {
-      id: m.id,
-      thread: m.thread,
-      author: m.author,
-      kind: m.kind ?? null,
-      tag: m.tag ?? null,
-      text: flatText(m.text, this.namesNow()),
-      ts: m.ts,
-      reply_to: m.reply_to ?? null,
-      agent_id: agentId ?? null,
-      agent_name: m.agent_name ?? null,
-      linked: linkedAgents(m.text ?? "", publicOrigin(this.env)), // raw-text: stored: the links are read by id
-      reply_author: replyAuthor,
+        id: m.id,
+        thread: m.thread,
+        author: m.author,
+        kind: m.kind ?? null,
+        tag: m.tag ?? null,
+        text: flatText(m.text, this.namesNow()),
+        ts: m.ts,
+        reply_to: m.reply_to ?? null,
+        agent_id: agentId ?? null,
+        agent_name: m.agent_name ?? null,
+        linked: linkedAgents(m.text ?? "", publicOrigin(this.env)), // raw-text: stored: the links are read by id
+        reply_author: replyAuthor,
       },
       undefined,
       this.botRetry(),
@@ -6232,9 +6293,7 @@ export class Book extends DurableObject<Env> {
       ]),
     ].filter(
       (e) =>
-        !had.has(e) &&
-        members.includes(e) &&
-        !(e === row.author && !row.kind),
+        !had.has(e) && members.includes(e) && !(e === row.author && !row.kind),
     );
     if (!added.length) return;
     const delay = this.env.DEV_EMAIL ? 5_000 : MAIL_DELAY_MS;
@@ -7490,7 +7549,8 @@ export class Book extends DurableObject<Env> {
       msg: m.id,
     };
     // A reminder is for one person only (its for_who), as its bold is.
-    if (m.for_who) void this.forYouDirty(m.thread, { add: [[m.for_who, "need"]] });
+    if (m.for_who)
+      void this.forYouDirty(m.thread, { add: [[m.for_who, "need"]] });
     if (m.for_who)
       return this.pingUnread(
         allowed.filter((e) => e === m.for_who),
@@ -8930,7 +8990,10 @@ export class Book extends DurableObject<Env> {
       tag: done ? "done" : undefined,
       replyTo,
       // The ask keeps its tool and hosts, so "Aprovar sempre" can show and make its rule.
-      choices: choices && ask && permission ? { ...choices, target: permission } : choices,
+      choices:
+        choices && ask && permission
+          ? { ...choices, target: permission }
+          : choices,
       quiet: notify === "silent" || undefined,
       noWake: hook ? true : undefined,
       noPush: (notify && notify !== "push") || undefined,
@@ -9410,13 +9473,16 @@ export class Book extends DurableObject<Env> {
       );
     // An agent starts on a request in a thread: the thread is Fazendo (Gimenes #4368). The status is the one sign
     // of work in the thread list; there is no separate "agent working" mark. Only a thread still to do moves.
+    const thread =
+      status === "doing"
+        ? this.sql
+            .exec<{ thread: string }>(
+              `SELECT thread FROM messages WHERE id = ?`,
+              id,
+            )
+            .toArray()[0]?.thread
+        : undefined;
     if (status === "doing") {
-      const thread = this.sql
-        .exec<{ thread: string }>(
-          `SELECT thread FROM messages WHERE id = ?`,
-          id,
-        )
-        .toArray()[0]?.thread;
       if (
         thread &&
         thread !== "main" &&
@@ -9456,6 +9522,21 @@ export class Book extends DurableObject<Env> {
         ...claimed,
         thread: work,
         how: `This request now has its thread (${work}). Answer and work in that thread: start_thread with from_message_id=${id} returns it (pass the tasks, and a title "Objeto: problema", 3-7 words), and post with thread=${work}. Never in main. Do not move your human's message into another thread (move_message), not even one on the same subject: this thread is its place.`,
+      };
+    // A message inside a thread (not main): the agent answers and works right there (Gimenes, 2026-12-15: agents kept
+    // opening a new thread for each message in a thread). No `thread` here: `thread` in an ack means "main got a new
+    // thread for this request". start_thread on this message without explicit: true returns this same thread.
+    const here =
+      thread && thread !== "main" && this.liveThread(thread)
+        ? thread
+        : undefined;
+    if (here)
+      return {
+        ok: true,
+        message_id: id,
+        ...claimed,
+        in_thread: here,
+        how: `This message is inside thread ${here}. Answer and work in this same thread: post with thread=${here} (reply_to=${id} for a direct answer), add tasks with add_task epic_id=${here}, put a long answer into its doc as a section (update_doc epic_id=${here}, keep the rest of the doc). Do not start a new thread. Only if your human explicitly asked for a separate thread: start_thread with from_message_id=${id} and explicit: true.`,
       };
     return { ok: true, message_id: id, ...claimed };
   }
@@ -10406,6 +10487,26 @@ export class Book extends DurableObject<Env> {
       )
       .toArray();
   }
+  /** True when `id` is a thread of this room that nobody killed. */
+  liveThread(id: string) {
+    return !!this.sql
+      .exec(`SELECT 1 FROM epics WHERE id = ? AND killed IS NULL`, id)
+      .toArray().length;
+  }
+  /** The message inside a thread (not main) that `agent` acked as doing a moment ago, if any: start_thread with no
+   *  from_message_id right after that ack is about that message, so it stays in its thread (agentEpic). */
+  takenInThread(agent: string): number | undefined {
+    const m = this.sql
+      .exec<{ id: number; thread: string }>(
+        `SELECT m.id, m.thread FROM acks a JOIN messages m ON m.id = a.msg_id WHERE a.agent = ? AND a.status = 'doing' AND a.ts > ? ORDER BY a.ts DESC LIMIT 1`,
+        agent,
+        Date.now() - ACK_REQUEST_MS,
+      )
+      .toArray()[0];
+    return m && m.thread !== "main" && this.liveThread(m.thread)
+      ? m.id
+      : undefined;
+  }
   /** The request `agent` took a moment ago: its latest "doing" ack within ACK_REQUEST_MS, while that message has no
    *  thread but the one its ack opened (workThread). Anything older or already threaded is not this thread's request. */
   takenRequest(agent: string): number | undefined {
@@ -10439,6 +10540,7 @@ export class Book extends DurableObject<Env> {
     backlog = false,
     answer = false,
     placement?: "same" | "sibling" | "child",
+    explicit = false,
   ) {
     // addMessage links with the room as last read (linkNow): read it fresh for this write.
     await this.linkContext().catch(() => {});
@@ -10461,7 +10563,10 @@ export class Book extends DurableObject<Env> {
         this.sql
           .exec(`SELECT id FROM messages WHERE id = ?`, fromMsg)
           .toArray()[0]?.id) ??
-      (backlog || !agent ? undefined : this.takenRequest(agent));
+      (backlog || !agent
+        ? undefined
+        : (this.takenRequest(agent) ??
+          (explicit ? undefined : this.takenInThread(agent))));
     // A request in a killed thread, or the one that started it: no thread continues or replaces it (shared/threadKill.ts).
     const killedFrom = src ? this.killedOfMessage(Number(src)) : null;
     if (killedFrom) return this.killedRefusal(killedFrom, email)!;
@@ -10594,7 +10699,14 @@ export class Book extends DurableObject<Env> {
         : undefined;
     let siblingOf: string | undefined;
     if (inThread) {
-      const where = placement ?? (answer ? "child" : "same");
+      // Inside a thread the agent stays in it (Gimenes, 2026-12-15: agents kept opening a sibling for each message of
+      // a thread). A new thread from here (sibling or child, an answer thread too) needs explicit: true, which the
+      // agent passes only when its human asked for a separate thread. Without it, the call continues this thread.
+      const wanted = placement ?? (answer ? "child" : "same");
+      const where = explicit
+        ? (placement ?? (answer ? "child" : "sibling"))
+        : "same";
+      const kept = wanted !== "same" && where === "same";
       const parentOf = (id: string) =>
         this.sql
           .exec<{ p: string }>(
@@ -10638,7 +10750,8 @@ export class Book extends DurableObject<Env> {
               title: x.title,
               status: x.status,
             })) ?? [],
-          note: `asked inside the thread "${e?.title ?? ""}": it continues there (thread = ${inThread}), with your tasks added. A different subject is placement "sibling"; a part this thread can't finish without is "child".`,
+          ...(kept ? { stayed_in_thread: true } : {}),
+          note: `asked inside the thread "${e?.title ?? ""}": it continues there (thread = ${inThread}), with your tasks added. Answer and work in this thread (post with thread = ${inThread}). ${kept ? "No new thread opened: a" : "A"} new thread from inside a thread needs explicit: true, only when your human explicitly asked for a separate one (placement "sibling" beside it, "child" for a part this thread can't finish without).`,
         };
       }
       if (where === "sibling" || parentOf(inThread) !== "main")
@@ -12390,7 +12503,11 @@ export class Book extends DurableObject<Env> {
       const doc = goal(e.id);
       const q: Record<string, Question> = {};
       // Without a goal written down there is nothing to compare the tasks with.
-      if (doc.length > 80 && !doc.includes(SEED_GOAL) && !doc.includes(OLD_SEED_GOAL))
+      if (
+        doc.length > 80 &&
+        !doc.includes(SEED_GOAL) &&
+        !doc.includes(OLD_SEED_GOAL)
+      )
         q.cobre = {
           type: "noul",
           instructions:
@@ -12578,7 +12695,15 @@ export class Book extends DurableObject<Env> {
         // reads into it. An agent's message has no tags of its own.
         const tagged = person
           ? // raw-text: a mention link names its uid, not its label
-            mentioned(m.raw, w.members, w.names, m.author, false, w.handles, uids)
+            mentioned(
+              m.raw,
+              w.members,
+              w.names,
+              m.author,
+              false,
+              w.handles,
+              uids,
+            )
           : [];
         const asked = others.filter((e, i) =>
           tagged.length

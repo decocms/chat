@@ -50,6 +50,7 @@
   import WaitsForYou from "../smart-inbox/WaitsForYou.svelte";
   import SmartAgents from "../smart-inbox/SmartAgents.svelte";
   import SmartUsage from "../smart-inbox/SmartUsage.svelte";
+  import SmartReviewHint from "../smart-inbox/SmartReviewHint.svelte";
   import { homeText } from "../home/copy";
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
@@ -117,8 +118,8 @@
     agentsOpen = true;
   }
   const application = untrack(() => services.state);
-  // Opened from the Home's list (`?inbox=1`) on a computer: drawn beside the list as a DM is (no room sidebar, the
-  // pane closed at first), with the list's header (the room, the thread as a link to it in the room, ✕) and its Done moving the list on.
+  // Opened from the Home's list (`?inbox=1`) on a computer: drawn beside the list as a DM is (no room sidebar; its doc
+  // and bar as in the room, Gimenes #12622), with the list's header (the room, the thread as a link to it in the room, ✕) and its Done moving the list on.
   const opened = (route: ApplicationRoute) =>
     route.kind === "room" && route.target.inbox === true;
   let active = true,
@@ -548,7 +549,7 @@
   // A group that /api/me listed after the layout started (a first load): its room document column closes, as a DM's
   // is never open on its own (Thales, after #1098).
   $effect(() => {
-    if (conversation || beside) untrack(() => layout.concealDocument());
+    if (conversation) untrack(() => layout.concealDocument());
   });
   $effect(() => {
     if (!conversation && !smartRoom) return;
@@ -856,6 +857,11 @@
             data-smart-today
             class="flex max-h-[55%] shrink-0 flex-col gap-4 overflow-y-auto border-b border-border p-4"
           >
+            {#if $view.trigger}<SmartReviewHint
+                owner={$view.trigger.owner}
+                lang={services.language === "en" ? "en" : "pt"}
+                onopen={() => openAgents("agents")}
+              />{/if}
             {#if !$geometry.mobile && $view.trigger}<SmartUsage
                 owner={$view.trigger.owner}
                 lang={services.language === "en" ? "en" : "pt"}

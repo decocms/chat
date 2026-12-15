@@ -399,6 +399,12 @@ export function createPersonalSession(
     updateAvailable(value: boolean) {
       if (active) state.update((s) => ({ ...s, updateAvailable: value }));
     },
+    /** You sent a message in (room, thread) (composer/drafts.ts `onsent`, when it shows in the thread, before the room
+     *  answers): it goes to the top of the DM list and the Inbox at once, as an alert's does. No red number: it is
+     *  yours. A send that fails keeps the place until ACTIVITY_MS, as the server's next read has it. */
+    sent(room: string, thread: string) {
+      if (active) bump(room, thread);
+    },
     /** An alert said the conversation (room, thread) is unread for you now (src/book.ts pingUnread): its red number
      *  shows at once, with the chime, not after the "me" poke, the debounce and /api/me. The next /api/me after a
      *  "me" poke replaces it; without a poke, a read after CONFIRM_MS does. */

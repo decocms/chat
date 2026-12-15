@@ -10431,6 +10431,19 @@ test("Adicionar agent: usable computers first, disabled ones at the end, back an
     { machine: "mini", kind: "claude", name: "claude-2" },
   ]);
   expect(added).toEqual(["claude-2"]);
+  // Added: where it opened, and the command to take it in a session already open.
+  expect($('[data-agent-added="claude-2"]')).not.toBeNull();
+  expect($("[data-agent-added]")?.textContent).toContain(
+    "herdr-core terminal on Mac mini",
+  );
+  expect($("[data-agent-added-mac]")?.textContent).toContain("hc attach");
+  expect($("[data-agent-added-take] code")?.textContent).toBe(
+    "deco-chat listen --take @claude-2 --room room1",
+  );
+  expect($("[data-agent-added-take]")?.textContent).toContain(
+    "loses the agent",
+  );
+  expect($("[data-agent-added-done]")).not.toBeNull();
 }, 30_000);
 test("Editar agent: the name and the repo folder of this computer's agent, the runner's refusal, then Religar nessa pasta", async () => {
   const here = "m_" + "a".repeat(32);

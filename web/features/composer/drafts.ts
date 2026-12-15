@@ -230,6 +230,11 @@ export function createComposerDrafts(
   const sendingChanges = writable(0);
   const subscriptions = new Map<string, () => void>();
   const changed = () => changes.update((value) => value + 1);
+  // Who hears of each message you send, when it shows in its thread (onsent): the DM list and the Inbox move it up.
+  const sentListeners = new Set<(scope: ComposerScope) => void>();
+  const sent = (scope: ComposerScope) => {
+    for (const listener of sentListeners) listener(scope);
+  };
   const unsentChanged = () => unsentChanges.update((value) => value + 1);
   const sendingChanged = () => sendingChanges.update((value) => value + 1);
   // What `unsent` shows of each entry, as last told. A draft with a composer on screen tells only that it is there:
@@ -937,6 +942,7 @@ export function createComposerDrafts(
           attachments: draft.attachments.filter((one) => one.phase !== "error"),
         });
         outbox.update((list) => [...list, item]);
+        sent(scope);
         state.update((s) => ({
           ...s,
           text: "",
@@ -968,6 +974,7 @@ export function createComposerDrafts(
           );
         }
         metrics.click(clientId, id);
+        sent(scope);
         void deliver(id);
       },
       discard(clientId: string) {
@@ -1005,6 +1012,7 @@ export function createComposerDrafts(
         };
         pollOperation = op;
         state.update((s) => ({ ...s, pollCandidate: undefined, notice: "" }));
+        sent(scope);
         const send = request;
         const { outcome, own } = await polling.run(() =>
           send({
@@ -1054,6 +1062,12 @@ export function createComposerDrafts(
     return entry;
   }
   return {
+    /** Calls `listener` each time you send a message (submit, retry, a poll), in the same tick that it shows in its
+     *  thread, before the room answers. A send that then fails is not told again. Returns the unsubscribe. */
+    onsent(listener: (scope: ComposerScope) => void): () => void {
+      sentListeners.add(listener);
+      return () => sentListeners.delete(listener);
+    },
     changes: { subscribe: changes.subscribe },
     unsentChanges: { subscribe: unsentChanges.subscribe },
     sendingChanges: { subscribe: sendingChanges.subscribe },
@@ -1268,6 +1282,7 @@ export function createComposerDrafts(
     },
     dispose() {
       active = false;
+      sentListeners.clear();
       this.reset();
     },
   };

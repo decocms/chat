@@ -6704,5 +6704,54 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The change is only in the browser. The server, the notification rule and the native clients do not change.
 - Other options: a yellow tint, like Slack (the app uses purple for mentions); only a stronger chip (the request is the whole line); also your agent's mentions of you (the room already treats them as not a mention).
 - Risk: low.
+
+### 2026-12-15 · fix/cli-race-addresses · Node CLI connects to every address of a name
+
+- Agent: claude-opus-5-5
+- Context: On Hugo's Windows machine the runner opened no agent: "deco.chat unreachable: fetch failed" on each start. The machine's hub was the npm CLI on Node. Node's `dns.lookup({ all: true })` got one address from the system resolver (.NET and Bun got all three of chat.decocms.com), the same one for each process until the TTL ends. When it was 172.67.75.39, which his ISP drops (decocms/chat-desktop#13 fixed this for the app window), Node's happy eyeballs had no other address, and every fetch failed for minutes.
+- Decision:
+  - `cli/dnsAll.ts` wraps `dns.lookup` at the start of the CLI. When a lookup with `all: true` (the one that `net.connect` makes for happy eyeballs) gets one address, it adds the other DNS records of the same family (`dns.promises.resolve4`/`resolve6`) after it. Node then tries the next address after 250 ms (`autoSelectFamilyAttemptTimeout`).
+  - It adds addresses only when DNS also returns the system's address. An answer from a hosts file or a local override stays alone. If the DNS query fails, the system's answer stays.
+  - It applies to all names, not only the deco.chat origin: the rule above keeps local overrides, and an origin set with `--origin` gets the same fix.
+  - The DNS query has a limit (`Resolver({ timeout: 500, tries: 1 })`, about 1 s): the connect's 10 s timeout runs during it, and with the defaults a DNS server that does not answer took 22 s. After the limit, the system's answer stays.
+  - Bun (the app's compiled CLI): its fetch, the CLI's only outgoing calls, does not use `node:dns`. Its `net.connect` does, but its lookup already returns every address, so the wrapper passes it through.
+- Other options: an undici `Agent` with a `connect.lookup` (a new dependency, and only the fetches that get the agent use it); a hosts file entry on the machine (local only, and it breaks when Cloudflare changes the addresses); retry the fetch (the same dead address each time until the TTL ends).
+- Risk: low. One more DNS query for each connection whose lookup returns one address.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-15 · sendsort-bump · A message you send moves its conversation to the top at once, as an alert does
+
+- Agent: claude-opus-5-5
+- Context: after #1235 an alert moved its conversation to the top in the chime's tick. A message Gimenes sent himself still moved the DM list and the Inbox only after the room wrote it and `/api/me` and the Inbox's threads read it again. He asked for the same instant reorder, with the slide, on every composer (DM, room main, a thread, the Inbox's thread view).
+- Decision: the composer's drafts tell `onsent(scope)` in the tick the message goes into the thread's outbox (`submit`, a retry, a poll), before the room answers. `RoomShell` (where every composer lives) hands it to `personal.sent(room, thread)`, which is the alert's `bump` without the red number. The thread's key moves the Inbox's row (`threadInboxRows`) and its room moves in the DM list (`withActivity`), the order the server's `updated_at` and the thread's `ts` give a moment later. A send that fails is not undone: the guess ends after `ACTIVITY_MS`, as an alert's.
+- Other options: bump on the room's ack (a round trip late, the thing he asked to avoid); undo the bump on a failed send (it would also undo an alert's bump on the same key that came in between).
+- Risk: low. The same 30 s guess as an alert's, on a conversation you just wrote in.
+
+### 2026-12-15 · fix/agents-stay-in-thread · Inside a thread, an agent stays in it unless its human asks for another
+
+- Agent: claude-opus-5-5
+- Context: Gimenes: agents kept opening a new thread while he talked to them inside a thread. He wants two rules: in main, a request of his that is work gets its own thread (the ack → thread flow); inside any other thread, the agent answers and works in that thread unless he explicitly asks for another. The texts nudged agents the other way: the `acks` rule said "only a different subject is `placement: "sibling"`", `request-loop` said "When your human asks for work, it almost always becomes a thread" and started with `start_thread`, `answer-in-doc` told the agent to `start_thread` with `answer: true` for each question (which defaulted to a child thread inside a thread), `listen.md` said "If it is work, run `start_thread`", and `ack` on a message in a thread said nothing.
+- Decision:
+  - The guard is in the server (`Book.agentEpic`), not only in the texts: `start_thread` on a message inside a thread without `explicit: true` always continues that thread (`placement: "same"`), whatever `placement` or `answer` it sends. The result has `stayed_in_thread: true` and a note that names `explicit: true`. No error: the call still gives the agent the thread to work in, and its tasks join it.
+  - The same with no `from_message_id`: when the agent's last `doing` ack (10 minutes, as `takenRequest`) is on a message in a live thread, the call is about that message.
+  - `explicit: true` is the flag for a thread that the human asked for. With it, `placement` keeps its meaning, but its default inside a thread is `sibling` (a new thread was asked for, so `same` would ignore the ask); an explicit `answer: true` still defaults to `child`.
+  - `ack` on a message in a live thread returns `in_thread` (that thread) and a `how` that says to stay there. It does not return `thread`: the rules read `thread` in an ack as "main opened a thread for this request, take it".
+  - The rule texts (`shared/agentRules.ts`: `acks`, `request-loop`, `answer-in-doc`, `board`), the MCP tool descriptions (`ack`, `start_thread`, `post`, `open_doc`), `listen.md`, the skill's and `llms.txt`'s heading and the Studio wake text say the two rules the same way.
+  - A question inside a thread is answered in that thread; a long answer goes into that thread's doc as a section (the doc stays the thread's living summary).
+  - Threads a person makes by hand, backlog threads (`backlog: true`) and a message that already has its own thread (one thread per message, #1234) do not change.
+- Other options: refuse `sibling`/`child` with an error (an old plugin's agent would then get no thread to work in); a new `placement` value instead of a flag (old clients send `sibling` for "a different subject", which is exactly the case to stop); only change the texts (old plugin texts stay installed until an update, and the server answer reaches every client now).
+- Risk: low. An old client whose human did ask for a separate thread gets the same thread once; the note tells it to call again with `explicit: true`.
+
+### 2026-12-15 · fix/smart-inbox-agents-uso · Smart Inbox: today's agents list, bar colours, daily review
+
+- Agent: claude-opus-5-5
+- Context: Pamela asked, under the flag `smart_inbox`: the Agents tab of "Seus agents" with the app's list of agents of today (each agent's logo), usage bars with colour in light and dark, and a daily review when the owner opens the Inbox, with the existing wake path, no model call by the server and no cron. Gui's #1243 (`planPace.ts`) is open and also draws a pace.
+- Decision:
+  - The Agents tab draws `AgentFoot inline` (as Equipe: `AgentRows` with each agent's logo, its stage, its switch, edit, remove and "Conectar agent" with its wizard). "Ligar como @nome" and the autonomy levels stay below it. The tab's own list, its generic chip icon and `chipState` are deleted. "desligado nesta sala · não gasta plano" stays as the dialog's line under its title ("Desligado nesta sala não gasta plano."), not on each row, because `AgentRows` is shared with every room.
+  - Bars: the track is `bg-foreground/10`, the fill `text-primary` (Progress's "dark" tone), the mark of "esperado hoje" is `border-warning`, taller than the track and not clipped. The pill is solid `bg-success` with `text-success-foreground`, and `destructive` when the week runs out first: a tint with `text-success` is too dark on the dark theme, and the `dark:` variant applies only with the `.dark` class, not with the system's dark theme. The usage code stays in `web/features/smart-inbox/` and `shared/usagePace.ts`; it does not touch the files of #1243. It can read `planPace` when #1243 is in.
+  - Daily review: each open of the smart Inbox (`openSmartInbox`) asks the room (`Book.smartReview`). When no agent posted in the room today and the room did not ask today, it posts the owner's "Revisão do dia" with tag `reminder` that @-names each agent of the owner that is on there. The router wakes an agent that its human calls by name with a fixed rule (`src/router-rule.ts`), so no model runs. The day is by UTC (the server has no time zone of the person). The marker (`smart_review_day`) is in the room's storage and is set only when it wakes. With no agent on, nothing posts and the doc "Hoje" says "Ligue um agent para receber a revisão do dia", with a button that opens "Seus agents".
+- Other options: a @vibe line (author "ai", tag `reminder`) wakes with no mention, but @vibe's posts are off by the product owner's decision (`src/vibePosts.ts`); a message with no mention would go to the router's model; a time zone from the browser would need a new field in the open's request.
+- Risk: low. Only people with the flag open a smart Inbox; at most one message a day a room.
 - Undo: revert the commit.
 - Status: open

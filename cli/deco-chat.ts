@@ -36,7 +36,7 @@ import {
   RUNNER_UPDATED,
   runnerRestart,
 } from "./runnerExit";
-import { menuOf } from "./menu";
+import { menuOf, screenTail } from "./menu";
 import { agentCallEnv, agentCallSession } from "./agentEnv";
 import {
   codexDaemonArgs,
@@ -64,7 +64,7 @@ import {
   codexWakeRejection,
   listenerPresencePid,
 } from "./codexWake";
-import { claudeHasPluginCache, decoChatBin, ensureStatusLine } from "./statusline";
+import { claudeHasPluginCache, decoChatBin, ensureDecoChatAllowed, ensureStatusLine } from "./statusline";
 import { BOOT_HOLD } from "../shared/agentStage";
 import { uploadType } from "../shared/composition";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
@@ -126,6 +126,7 @@ import {
   type SubscriptionUsage,
 } from "../shared/subscriptionUsage";
 import { localAccounts } from "./usageAccount";
+import { lookupAllAddresses } from "./dnsAll";
 import {
   HC_ERROR_MAX,
   hcErrorText,
@@ -134,8 +135,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.140" */
-const VERSION = "1.10.140";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.145" */
+const VERSION = "1.10.145";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -148,6 +149,8 @@ const COMPILED = /^(\/\$bunfs\/|[A-Za-z]:[\\/]~BUN[\\/])/.test(
   process.argv[1] ?? "",
 );
 const SELF: string[] = COMPILED ? [] : process.argv.slice(1, 2);
+// Before any fetch: Node on Windows can see one address per name, and a dead one failed every call (cli/dnsAll.ts).
+lookupAllAddresses();
 /** The file of this CLI (to see it change under a running listen): the binary itself when compiled. */
 const SELF_FILE = COMPILED ? process.execPath : (process.argv[1] ?? "");
 /** macOS: the deco.chat app whose binary this is (also through ~/.local/bin/deco-chat). It owns the CLI: the CLI's
@@ -1320,6 +1323,17 @@ function ensureClaudeStatusLine(): boolean {
   const bin = decoChatBin(process.env.PATH, homedir(), COMPILED ? process.execPath : undefined);
   return !!bin && ensureStatusLine(join(homedir(), ".claude", "settings.json"), bin);
 }
+/** `Bash(deco-chat:*)` in Claude Code's `permissions.allow` (~/.claude/settings.json), so its agents run deco-chat
+ *  without a prompt each time. True when it changed the file. Never throws. */
+function ensureClaudeAllow(): boolean {
+  try {
+    return ensureDecoChatAllowed(join(homedir(), ".claude", "settings.json"));
+  } catch {
+    return false;
+  }
+}
+const ALLOW_NOTE =
+  "deco.chat: Bash(deco-chat:*) adicionado a permissions.allow em ~/.claude/settings.json / added Bash(deco-chat:*) to permissions.allow in ~/.claude/settings.json\n";
 /** Mark a room folder as trusted, so the agent that the runner opens there does not stop at "Do you trust the files
  *  in this folder?": Claude Code `projects[folder].hasTrustDialogAccepted` in ~/.claude.json, Codex `[projects."<folder>"]
  *  trust_level = "trusted"` in ~/.codex/config.toml. Only for room folders that the runner linked (.deco-chat). Never throws. */
@@ -2001,6 +2015,12 @@ const booting = (e: Tended | undefined) =>
   !e.listener_live &&
   !!e.codex_pid &&
   Date.now() - (e.opened_at ?? 0) < BOOT_HOLD;
+/** How many times a launch's client may sit in a bare shell for 2 minutes before the runner stops opening it (the first
+ *  start and one more): it reports the agent `gave_up` with the screen's last lines, and the server turns its switch off
+ *  with them, so the app says why instead of "opening…" forever (Hugo, Dec 2026: a silent loop leaves the user blind). */
+const START_TRIES = 2;
+/** The failed starts of each agent's current launch (epoch), and what its screen showed at the last one. */
+const startFails = new Map<string, { epoch: number; n: number; screen: string }>();
 /** Whether the agent of this terminal waits for an answer in the room (reported `asking`). */
 const asking = (e: Tended | undefined) =>
   !!e?.ask && Date.now() - (e.blocked_since ?? 0) < ASK_HOLD;
@@ -2487,6 +2507,8 @@ async function openAgent(
     } catch (e) {
       log("warn", "claude", `could not write ~/.claude/settings.json: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
     }
+    if (ensureClaudeAllow())
+      log("info", "claude", "Bash(deco-chat:*) added to permissions.allow (~/.claude/settings.json)");
   }
   const folder = folderFor(d.room_id, d.title);
   try {
@@ -2970,15 +2992,26 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
               : "";
         hc("kill", t.address);
         tended.delete(t.address);
+        const f = startFails.get(d.agent_id);
+        const n = f?.epoch === d.epoch ? f.n + 1 : 1;
+        startFails.set(d.agent_id, {
+          epoch: d.epoch,
+          n,
+          screen: screenTail(screen),
+        });
         log(
           "warn",
           "reconcile",
-          `${label}: its ${kindName(d.kind)} is not running in terminal ${t.address}, ended it to open it again${why}`,
+          n >= START_TRIES
+            ? `${label}: its ${kindName(d.kind)} did not start in terminal ${t.address} (${n} times), ended it and stopped opening it: the app shows why${why}`
+            : `${label}: its ${kindName(d.kind)} is not running in terminal ${t.address}, ended it to open it again${why}`,
           { room: d.room_id },
         );
       }
       return;
     }
+    // Its client runs: a later failed start counts from zero.
+    startFails.delete(d.agent_id);
     if (t.status === "blocked") {
       e.blocked_since ??= Date.now();
       const screen = String(hc("read", t.address, "--lines", "25").text ?? ""); // raw-text: a tool or terminal result, not a message
@@ -3127,6 +3160,7 @@ type RunnerReport = {
       | "booting"
       | "closing"
       | "failed"
+      | "gave_up"
       | "killed"
       | "kill_failed";
     error?: string;
@@ -3251,6 +3285,17 @@ async function runnerPass(agent: string, tools: Tool[]) {
         state: "closing",
       });
     } else if (a.do === "open") {
+      const f = startFails.get(a.agent.agent_id);
+      if (f?.epoch === a.agent.epoch && f.n >= START_TRIES) {
+        // Gave up on this launch: not opened again until its switch is turned on again (a new epoch).
+        pending.agents.push({
+          agent_id: a.agent.agent_id,
+          epoch: a.agent.epoch,
+          state: "gave_up",
+          error: f.screen,
+        });
+        continue;
+      }
       const ok = await openAgent(a.agent, a.why, spaces);
       pending.agents.push({
         agent_id: a.agent.agent_id,
@@ -4499,12 +4544,14 @@ async function main() {
       if (file) {
         const o = await loginFromFile(file);
         process.stdout.write(`Conectado a ${o}.\n`);
+        if (ensureClaudeAllow()) process.stderr.write(ALLOW_NOTE);
         return;
       }
       await login(origin, !!flags.paste);
       process.stdout.write(
         `Conectado a ${origin}. Toda sessão do Claude nesta máquina usa este login.\n`,
       );
+      if (ensureClaudeAllow()) process.stderr.write(ALLOW_NOTE);
       return;
     }
     case "logout":
@@ -5049,6 +5096,7 @@ async function main() {
         return hcMissing(`herdr-core (${hcBin}) não respondeu.`);
       }
       process.env.DECO_CHAT_RUNNER = "1"; // the runner child: not a person running `deco-chat herdr` by hand
+      if (ensureClaudeAllow()) process.stderr.write(ALLOW_NOTE);
       // Its log lines (log()) go to stderr under --app (stdout is the app's pipe: it reads nothing there, and its end
       // quits the app). --menu is the old name of --app (an app before 1.11.x ran `watch --menu` and drew the menu
       // this CLI wrote; the app builds its menu itself now).

@@ -207,8 +207,9 @@ export class Person extends DurableObject<Env> {
       const report = parseReport(msg.report);
       if (report && (await applyRunnerReport(this.env.DB, email, machine, report).catch((e) => (console.error("runner report", String(e)), false)))) {
         await this.pokeAgents();
-        // A removed agent reported killed leaves the kill list: the hub gets the list without it.
-        if (report.agents.some((a) => a.state === "killed")) await this.sendDesired(email, machine, [ws]);
+        // A removed agent reported killed leaves the kill list, and one it gave up on leaves the desired list (its switch
+        // went off): the hub gets the list without it.
+        if (report.agents.some((a) => a.state === "killed" || a.state === "gave_up")) await this.sendDesired(email, machine, [ws]);
       }
     }
   }

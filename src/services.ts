@@ -11,7 +11,13 @@ import { readRecords } from "./records";
 import type { ApiServices } from "./api";
 import type { Env } from "./index";
 import * as z from "zod/mini";
-import { LISTEN_FRESH, ME_CACHE_LANGUAGE, poke, pokeRoom, pokeRoommates } from "./person";
+import {
+  LISTEN_FRESH,
+  ME_CACHE_LANGUAGE,
+  poke,
+  pokeRoom,
+  pokeRoommates,
+} from "./person";
 import { EMAIL_RE } from "./auth";
 import { asLang, cookieLang, reqLang } from "./lang";
 import {
@@ -79,7 +85,12 @@ import { aiSpend, growthMetrics, infraMonitor, recordSends } from "./reports";
 import { recordRum } from "./rum";
 import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
-import { addAgent, removeAgent, renameAgent, setAgentAvatar } from "./agentAdmin";
+import {
+  addAgent,
+  removeAgent,
+  renameAgent,
+  setAgentAvatar,
+} from "./agentAdmin";
 import { putAvatar } from "./avatarStore";
 import { seatSwitch } from "./seatSwitch";
 import { settleSwitches } from "./switchSettle";
@@ -154,7 +165,8 @@ export async function meFor(
     // Recompute expired hook waits so the next row can fill a place in the capped list.
     if (
       hit.success &&
-      (!selectedLanguage || cached.headers.get(ME_CACHE_LANGUAGE) === selectedLanguage) &&
+      (!selectedLanguage ||
+        cached.headers.get(ME_CACHE_LANGUAGE) === selectedLanguage) &&
       !hit.data.waits.some((w) => /^[aA]/.test(w.ref) && w.ts < cutoff)
     )
       return {
@@ -278,19 +290,17 @@ export async function meFor(
     friends.results.map((f) => String(f.email)),
   );
   const lang = selectedLanguage ?? (me?.lang ? null : reqLang(req));
-  const rememberLanguage = me && lang && lang !== me.lang
-    ? db
-        .prepare(`UPDATE users SET lang = ? WHERE email = ?`)
-        .bind(lang, email)
-        .run()
-    : undefined;
+  const rememberLanguage =
+    me && lang && lang !== me.lang
+      ? db
+          .prepare(`UPDATE users SET lang = ? WHERE email = ?`)
+          .bind(lang, email)
+          .run()
+      : undefined;
   if (rememberLanguage) ctx.waitUntil(rememberLanguage);
   // A room whose last line was deleted (Book.relast): its tombstone in your language, as the chat shows it.
   const language = asLang(selectedLanguage ?? me?.lang ?? reqLang(req));
-  const tombstone =
-    language === "en"
-      ? "Message deleted"
-      : "Mensagem apagada";
+  const tombstone = language === "en" ? "Message deleted" : "Mensagem apagada";
   for (const b of books.results) if (b.last_deleted) b.last_text = tombstone; // raw-text: written, not read: the tombstone
   // `group` is sent only for a group conversation (1): every other room leaves the field out, as older clients expect.
   for (const b of books.results) if (b.group !== 1) delete b.group;
@@ -369,17 +379,24 @@ export async function meFor(
   const gen = cached?.headers.get("x-gen");
   if (gen) {
     // An explicit preference can use a tagged hit after the account row records that language.
-    const cacheLanguage = rememberLanguage?.then(
-      (result) => result.success && result.meta.changes > 0 ? language : null,
-      () => null,
-    ) ?? Promise.resolve(me?.lang === language ? language : null);
+    const cacheLanguage =
+      rememberLanguage?.then(
+        (result) =>
+          result.success && result.meta.changes > 0 ? language : null,
+        () => null,
+      ) ?? Promise.resolve(me?.lang === language ? language : null);
     ctx.waitUntil(
-      cacheLanguage.then((lang) =>
-        person.fetch("https://person/me", {
-          method: "PUT",
-          body: JSON.stringify(out),
-          headers: { "x-gen": gen, ...(lang ? { [ME_CACHE_LANGUAGE]: lang } : {}) },
-        }))
+      cacheLanguage
+        .then((lang) =>
+          person.fetch("https://person/me", {
+            method: "PUT",
+            body: JSON.stringify(out),
+            headers: {
+              "x-gen": gen,
+              ...(lang ? { [ME_CACHE_LANGUAGE]: lang } : {}),
+            },
+          }),
+        )
         .then(
           () => {},
           () => {},
@@ -613,7 +630,8 @@ export function services(
     roomAgents: {
       add: (book, input) => addAgent(env.DB, email, { ...input, book }),
       rename: (book, id, name) => renameAgent(env.DB, email, book, id, name),
-      setAvatar: (book, id, img) => setAgentAvatar(env.DB, env.FILES, email, book, id, img),
+      setAvatar: (book, id, img) =>
+        setAgentAvatar(env.DB, env.FILES, email, book, id, img),
       remove: (book, id) => removeAgent(env.DB, email, book, id),
     },
     seats: {
@@ -904,7 +922,7 @@ export function services(
       return true;
     },
     createRoom: (title) => createBook(env, email, title),
-    openSmartInbox: () => openSmartInbox(env, email, en),
+    openSmartInbox: () => openSmartInbox(env, email, en, ctx),
     openGroup: async (emails) => {
       const out = await openGroup(
         env,
