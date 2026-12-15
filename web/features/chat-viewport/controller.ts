@@ -12,6 +12,7 @@ import {
 import { replyIndex, type ReplyIndex } from "../chat-interactive/eligibility";
 import {
   askAgent,
+  foldMessages,
   standaloneLines,
   systemJoins,
   type AskLineKind,
@@ -181,6 +182,31 @@ export function createChatViewport(options: {
     if (!room || end <= count) return { start: Math.max(0, end - count), end };
     return { start: windowStart(all, end, count, joiner(room)), end };
   };
+  // A new first member changes the DOM id of a folded row. Find the row that still contains the anchor.
+  function anchorOffset(target: ChatSurface, id: number) {
+    const offset = target.offset?.(id);
+    if (offset !== undefined || !room || !target.offset) return offset;
+    const all = visibleMessages();
+    const { start, end } = range(all);
+    const list = all.slice(start, end);
+    if (!list.some((message) => message.id === id)) return;
+    // Use the same rows as Chat.svelte. An approval can stand alone or belong to a different day's group.
+    const shown = room;
+    const { replies, asks, standalone } = project(shown);
+    const rows = foldMessages(
+      list,
+      {
+        approved: (m) => approvedPermission(shown, m, replies),
+        held: (m) => heldByComposer(shown, m, replies),
+        line: asks,
+      },
+      standalone,
+    );
+    const row = rows.find((m) =>
+      (m.system ?? m.approvals ?? m.group)?.some((member) => member.id === id),
+    );
+    if (row && row.id !== id) return target.offset(row.id);
+  }
   /** At the bottom of a window that a jump ended before the newest message: draw the next step of rows below it, and
    *  keep the rows above, so the reader does not skip to the newest message. False when nothing is below. */
   function newer() {
@@ -412,13 +438,30 @@ export function createChatViewport(options: {
     if (!complete() && (messages().length || failedReads.has(thread)))
       pull(false, observer);
   }
+  function stalePage(target: string, before?: number) {
+    const read = reads.get(target);
+    return read !== undefined && before !== undefined && read.before !== before;
+  }
   return {
+    historyStart(page: { thread: string; before: number; dataOnly: boolean }) {
+      if (
+        page.thread !== thread ||
+        pinned ||
+        pending ||
+        jump ||
+        (!page.dataOnly && !stalePage(thread, page.before))
+      )
+        return;
+      const all = visibleMessages();
+      return all[range(all).start]?.id;
+    },
     sync(
       next: Room,
       selected: string,
       generation: number,
       authoritative: boolean,
       fresh = false,
+      historyStart?: number,
     ) {
       if (!active) return false;
       if (!next.members.includes(next.me)) {
@@ -488,6 +531,19 @@ export function createChatViewport(options: {
       room = next;
       thread = selected;
       projection = null;
+      // A late page can fill gaps inside the window. Keep its first row without counting the whole page again.
+      if (historyStart !== undefined && !changed && !fresh) {
+        const all = visibleMessages();
+        const { start } = range(all);
+        const index = all.findIndex((message) => message.id === historyStart);
+        if (index >= 0 && index < start) {
+          const joins = joiner(next);
+          let added = 0;
+          for (let at = index; at < start; at++)
+            if (at === index || !joins(all[at - 1], all[at])) added++;
+          extendOlder(added);
+        }
+      }
       if (keepRead) {
         // Only adopt a GET the new snapshot would ask for. Its response then
         // follows the same viewport policy as the live initial history fill.
@@ -543,9 +599,12 @@ export function createChatViewport(options: {
       }
     },
     loadOlder: () => loadOlder(),
-    older(event: Extract<RoomEvent, { t: "older" }>) {
+    older(event: Extract<RoomEvent, { t: "older" }>, before?: number) {
       if (!current()) return;
       const read = reads.get(event.thread);
+      // A socket fallback may have already advanced the cursor. Keep the merged
+      // history, but do not let the previous HTTP page finish the current read.
+      if (stalePage(event.thread, before)) return false;
       if (read?.timer !== null && read?.timer !== undefined) cancel(read.timer);
       reads.delete(event.thread);
       failedReads.delete(event.thread);
@@ -648,7 +707,7 @@ export function createChatViewport(options: {
       // bottom intent (own send, "latest") ends the jump first (followLatest).
       if (keep === "anchor") {
         const offset = before.anchor
-          ? ownedSurface.offset?.(before.anchor.id)
+          ? anchorOffset(ownedSurface, before.anchor.id)
           : undefined;
         if (offset !== undefined && before.anchor)
           ownedSurface.top(
