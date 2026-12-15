@@ -3598,6 +3598,15 @@ try {
         client_id: crypto.randomUUID(),
       },
     ]);
+    // The report: a line of the colleague's that makes its thread unread for you.
+    await commands(bia, product, [
+      {
+        t: "msg",
+        thread: report!.id,
+        text: weekly,
+        client_id: crypto.randomUUID(),
+      },
+    ]);
     /** A message's id, as the room draws it to the colleague (opening it as you would read it, and clear the ask). */
     const messageId = async (thread: string, text: string) => {
       await bia.goto(`${base}/b/${product}?t=${thread}`, {
@@ -3615,17 +3624,15 @@ try {
     const now = Date.now();
     await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('${product}', 'm${askId}', '${mine}', '${contract!.id}', '${contract!.title}', '${colleague}', '${ask}', ${now - 3_600_000})`}`.quiet();
     await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts, via) VALUES ('${product}', 'a${deployId}', '${mine}', '${deploy!.id}', '${deploy!.title}', '', '❓ Seu Claude pergunta: rodo a migração no staging agora ou espero o deploy?', ${now}, 'claude')`}`.quiet();
-    // The report comes last: its line makes the thread unread for you, and that poke has the app read /api/me again,
-    // with the waits above (written straight to D1, they made no poke of their own).
-    await commands(bia, product, [
-      {
-        t: "msg",
-        thread: report!.id,
-        text: weekly,
-        client_id: crypto.randomUUID(),
-      },
-    ]);
     await bia.close();
+    // Written straight to D1, the waits made no poke: a setting's save pokes your /api/me, so the app reads them. They
+    // go in after the colleague's last line: a line clears the asks of whoever has the room open, up to it.
+    const poked = await fetch(`${base}/api/me/auto-approve`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ on: false }),
+    });
+    assert.ok(poked.ok, `auto-approve: ${poked.status}`);
     const row = (page: Page, thread: string) =>
       page.locator(`[data-thread-inbox-row="${product}/${thread}"]`);
     const keyHome = async (page: Page) => {
@@ -3646,6 +3653,8 @@ try {
       });
       await page.goto(`${base}/?inbox`, { waitUntil: "networkidle" });
       await row(page, report!.id).waitFor();
+      // /api/me may come after the threads: the asks are drawn once it is in.
+      await row(page, contract!.id).locator("[data-inbox-priority]").waitFor();
     };
     for (const [scheme, locale] of [
       ["light", "pt-BR"],
