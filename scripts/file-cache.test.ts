@@ -71,6 +71,20 @@ test("plain text and unknown types retain non-executable serving policies", () =
   expect(headers.vary).toBe("Cookie");
 });
 
+test("uploaded HTML may load scripts, styles, fonts and images over https but stays sandboxed and offline", () => {
+  const csp = fileHeaders("text/html", "report.html")[
+    "content-security-policy"
+  ];
+  expect(csp).toStartWith("sandbox allow-scripts;");
+  expect(csp).not.toContain("allow-same-origin");
+  expect(csp).toContain("default-src 'none';");
+  expect(csp).toContain("script-src 'unsafe-inline' https:;");
+  expect(csp).toContain("style-src 'unsafe-inline' https:;");
+  expect(csp).toContain("font-src https: data:;");
+  expect(csp).toContain("img-src 'self' data: blob: https:;");
+  expect(csp).toContain("connect-src 'none';");
+});
+
 test("work formats keep their type but are only a download; images, video and audio stay inline", () => {
   for (const [name, type] of [
     [
