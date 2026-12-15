@@ -26,3 +26,13 @@ export function menuOf(screen: string): { question: string; options: string[]; s
   const selected = Math.max(0, rows.findIndex((l) => /^\s*[❯›]/.test(l)));
   return question ? { question, options, selected } : null;
 }
+
+/** The last lines a terminal shows, for its person: what an agent's client waited at when the runner gave up opening it
+ *  (the app shows it under the switch's reason). Box rules and blank lines out, at most 300 characters. */
+export function screenTail(screen: string): string {
+  const lines = screen
+    .split("\n")
+    .map((l) => l.replace(/[│┃╭╮╰╯]/g, "").trim())
+    .filter((l) => l && !/^[─━═╌┄\-]+$/.test(l));
+  return lines.slice(-6).join(" / ").slice(-300);
+}

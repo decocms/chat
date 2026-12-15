@@ -2203,7 +2203,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         `SELECT e.id, ra.name, coalesce(e.kind, ra.kind) AS kind, coalesce(e.machine_id, ra.machine_id) AS machine_id, x.name AS machine_name,
          x.seen_at, x.runner_v, x.usage, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, e.conn_id,
          (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound, ${agentListens("e", "?1", "?3")} AS listening, ${agentWorking("e", "?3")} AS working,
-         e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason, ra.avatar
+         e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason, ra.off_detail, ra.avatar
        FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id
        LEFT JOIN machines x ON x.id = coalesce(e.machine_id, ra.machine_id)
        WHERE ra.book_id = ?1 AND ra.email = ?2 AND coalesce(ra.kind, '') != 'sandbox' AND ${LIVE_SEAT("ra")} ORDER BY ra.name`,
@@ -2378,6 +2378,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         bound_at: number | null;
         ended_at: number | null;
         off_reason: string | null;
+        off_detail: string | null;
         avatar: number | null;
       };
       if (!isKind(p.kind)) return [];
@@ -2413,6 +2414,11 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           server_now: now,
           ...(p.avatar ? { avatar: p.avatar } : {}),
           ...(reason && p.on_ !== 1 ? { off_reason: reason } : {}),
+          // What its terminal showed when its runner gave up opening it (src/desiredState.ts `gave_up`). Only in your
+          // own agents' rows (this query is ra.email = you): it is your screen.
+          ...(reason && p.on_ !== 1 && p.off_detail
+            ? { off_detail: p.off_detail }
+            : {}),
           ...(usage ? { usage } : {}),
           ...(managed
             ? {

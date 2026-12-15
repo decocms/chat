@@ -36,7 +36,7 @@ import {
   RUNNER_UPDATED,
   runnerRestart,
 } from "./runnerExit";
-import { menuOf } from "./menu";
+import { menuOf, screenTail } from "./menu";
 import { agentCallEnv, agentCallSession } from "./agentEnv";
 import {
   codexDaemonArgs,
@@ -134,8 +134,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.140" */
-const VERSION = "1.10.140";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.141" */
+const VERSION = "1.10.141";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -2001,6 +2001,12 @@ const booting = (e: Tended | undefined) =>
   !e.listener_live &&
   !!e.codex_pid &&
   Date.now() - (e.opened_at ?? 0) < BOOT_HOLD;
+/** How many times a launch's client may sit in a bare shell for 2 minutes before the runner stops opening it (the first
+ *  start and one more): it reports the agent `gave_up` with the screen's last lines, and the server turns its switch off
+ *  with them, so the app says why instead of "opening…" forever (Hugo, Dec 2026: a silent loop leaves the user blind). */
+const START_TRIES = 2;
+/** The failed starts of each agent's current launch (epoch), and what its screen showed at the last one. */
+const startFails = new Map<string, { epoch: number; n: number; screen: string }>();
 /** Whether the agent of this terminal waits for an answer in the room (reported `asking`). */
 const asking = (e: Tended | undefined) =>
   !!e?.ask && Date.now() - (e.blocked_since ?? 0) < ASK_HOLD;
@@ -2970,15 +2976,26 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
               : "";
         hc("kill", t.address);
         tended.delete(t.address);
+        const f = startFails.get(d.agent_id);
+        const n = f?.epoch === d.epoch ? f.n + 1 : 1;
+        startFails.set(d.agent_id, {
+          epoch: d.epoch,
+          n,
+          screen: screenTail(screen),
+        });
         log(
           "warn",
           "reconcile",
-          `${label}: its ${kindName(d.kind)} is not running in terminal ${t.address}, ended it to open it again${why}`,
+          n >= START_TRIES
+            ? `${label}: its ${kindName(d.kind)} did not start in terminal ${t.address} (${n} times), ended it and stopped opening it: the app shows why${why}`
+            : `${label}: its ${kindName(d.kind)} is not running in terminal ${t.address}, ended it to open it again${why}`,
           { room: d.room_id },
         );
       }
       return;
     }
+    // Its client runs: a later failed start counts from zero.
+    startFails.delete(d.agent_id);
     if (t.status === "blocked") {
       e.blocked_since ??= Date.now();
       const screen = String(hc("read", t.address, "--lines", "25").text ?? ""); // raw-text: a tool or terminal result, not a message
@@ -3127,6 +3144,7 @@ type RunnerReport = {
       | "booting"
       | "closing"
       | "failed"
+      | "gave_up"
       | "killed"
       | "kill_failed";
     error?: string;
@@ -3251,6 +3269,17 @@ async function runnerPass(agent: string, tools: Tool[]) {
         state: "closing",
       });
     } else if (a.do === "open") {
+      const f = startFails.get(a.agent.agent_id);
+      if (f?.epoch === a.agent.epoch && f.n >= START_TRIES) {
+        // Gave up on this launch: not opened again until its switch is turned on again (a new epoch).
+        pending.agents.push({
+          agent_id: a.agent.agent_id,
+          epoch: a.agent.epoch,
+          state: "gave_up",
+          error: f.screen,
+        });
+        continue;
+      }
       const ok = await openAgent(a.agent, a.why, spaces);
       pending.agents.push({
         agent_id: a.agent.agent_id,

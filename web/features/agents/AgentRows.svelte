@@ -159,7 +159,10 @@
       case "off": {
         if (!p.off_reason)
           return { label: text("rowOff"), tone: "off", stage: s.stage, on };
-        const why = agentStageText(lang, p.off_reason, who);
+        const why = agentStageText(lang, p.off_reason, {
+          ...who,
+          detail: p.off_detail ?? undefined,
+        });
         return {
           label: text("rowOffBecause", { reason: why.message }),
           tone: p.off_reason === "offline" ? "off" : "bad",

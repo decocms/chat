@@ -13,6 +13,8 @@ export type AgentStageVars = {
   kind: AgentKind;
   /** Its machine's runner opens it; false for a session opened by hand. */
   managed: boolean;
+  /** What its terminal showed when its runner gave up opening it (off_detail), when it did. */
+  detail?: string;
 };
 export type AgentStageText = { message: string; fix: string };
 
@@ -65,6 +67,12 @@ const FIX: Record<AgentStageLang, Record<AgentStageReason, string>> = {
   },
 };
 
+/** After the fix, when the runner gave up opening it: what its client waited at (its screen's last lines). */
+const SHOWED: Record<AgentStageLang, string> = {
+  pt: 'O terminal mostrava: "{detail}".',
+  en: 'The terminal showed: "{detail}".',
+};
+
 /** How a person makes a client listen: the plugin's command in Claude Code, plain words for the others. */
 const LISTEN: Record<AgentStageLang, { claude: string; other: string }> = {
   pt: {
@@ -82,6 +90,7 @@ const fill = (lang: AgentStageLang, text: string, vars: AgentStageVars) => {
   const words: Record<string, string> = {
     machine: vars.machine,
     agent: vars.agent,
+    detail: vars.detail ?? "",
     listen: LISTEN[lang][vars.kind === "claude" ? "claude" : "other"],
   };
   return text.replace(/\{(\w+)\}/g, (_, k: string) => words[k] ?? "");
@@ -104,7 +113,8 @@ export function agentStageText(
   return {
     message: fill(lang, MESSAGE[lang][reason], vars),
     fix: vars.managed
-      ? fill(lang, FIX[lang][reason], vars)
+      ? fill(lang, FIX[lang][reason], vars) +
+        (vars.detail ? ` ${fill(lang, SHOWED[lang], vars)}` : "")
       : agentHandFix(lang, vars),
   };
 }

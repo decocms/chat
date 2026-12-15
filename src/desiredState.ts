@@ -162,15 +162,17 @@ export async function desiredFor(db: DesiredDb, email: string, machine: string, 
  *  runner posted in the room, a Codex's "Hooks need review" for one: the start counts from now, so the stage does not
  *  fail while a person answers; the runner sends it each pass, for at most ASK_HOLD in cli/deco-chat.ts), `booting` (a
  *  new Codex whose process runs and that has no listener yet: the start counts from now too, but only for BOOT_HOLD
- *  from the switch, shared/agentStage.ts). */
+ *  from the switch, shared/agentStage.ts), `gave_up` (its client did not start, twice: the runner stopped opening this
+ *  launch, and `error` is the last lines of its screen; the server turns the switch off with them, room_agents.off_detail,
+ *  so the app says why instead of "opening…" forever). */
 export type RunnerAgentReport = {
   agent_id: string;
   epoch: number;
   terminal?: string;
-  state: "opening" | "running" | "asking" | "booting" | "closing" | "failed" | "killed" | "kill_failed";
+  state: "opening" | "running" | "asking" | "booting" | "closing" | "failed" | "gave_up" | "killed" | "kill_failed";
   error?: string;
 };
-const STATES = new Set<RunnerAgentReport["state"]>(["opening", "running", "asking", "booting", "closing", "failed", "killed", "kill_failed"]);
+const STATES = new Set<RunnerAgentReport["state"]>(["opening", "running", "asking", "booting", "closing", "failed", "gave_up", "killed", "kill_failed"]);
 /** usage: the subscription usage of the accounts on its machine (shared/subscriptionUsage.ts), when it knows it. */
 export type RunnerReport = { v: string; agents: RunnerAgentReport[]; usage?: SubscriptionUsage };
 
@@ -192,7 +194,7 @@ export function parseReport(raw: unknown): RunnerReport | null {
         epoch: Number.isInteger(a.epoch) ? Number(a.epoch) : 0,
         state,
         ...(typeof a.terminal === "string" ? { terminal: a.terminal.slice(0, 40) } : {}),
-        ...(typeof a.error === "string" ? { error: a.error.slice(0, 200) } : {}),
+        ...(typeof a.error === "string" ? { error: a.error.slice(0, 300) } : {}),
       },
     ];
   });
@@ -202,8 +204,9 @@ export function parseReport(raw: unknown): RunnerReport | null {
 
 /** The runner's reports that say what it did to an agent's terminal, each one a `runner_agent` event (src/track.ts):
  *  opening (it opened a Claude: the agent was not running there, so a second one for the same launch is a reopen after
- *  its Claude exited), failed (it could not open it, with the error), closing (it closed it to open the new launch). */
-const TRACKED: ReadonlySet<RunnerAgentReport["state"]> = new Set(["opening", "failed", "closing"]);
+ *  its Claude exited), failed (it could not open it, with the error), closing (it closed it to open the new launch),
+ *  gave_up (it stopped opening it; without its error: the text of a person's screen stays out of the events). */
+const TRACKED: ReadonlySet<RunnerAgentReport["state"]> = new Set(["opening", "failed", "closing", "gave_up"]);
 
 /** Apply a runner's report: its version on the machine, the runner's ack of each desired agent it has (runner_at), and
  *  the start of its process (started_at) for the agent's current epoch only. Returns whether a stage changed. */
@@ -214,7 +217,7 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
       .map((a) =>
         track({ DB: db }, "runner_agent", {
           user: email,
-          dims: { machine, runner_v: report.v, agent: a.agent_id, epoch: a.epoch, state: a.state, terminal: a.terminal, error: a.error },
+          dims: { machine, runner_v: report.v, agent: a.agent_id, epoch: a.epoch, state: a.state, terminal: a.terminal, error: a.state === "gave_up" ? undefined : a.error },
         }),
       ),
   );
@@ -249,6 +252,20 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
     }
     // Only the agent's current epoch on this machine: a report about an older launch changes nothing.
     const mine = `agent_id = ?2 AND email = ?3 AND on_ = 1 AND agent_id IN (SELECT id FROM agents WHERE id = ?2 AND coalesce(launch_epoch, 0) = ?4 AND coalesce(machine_id, ?5) = ?5)`;
+    if (a.state === "gave_up") {
+      // Its client did not start: the switch goes off now with the screen's last lines. The reason is the stage it
+      // failed in: its terminal opened (started_at of this turn on) and its client did not take the agent, else the runner.
+      writes.push(
+        db
+          .prepare(
+            `UPDATE room_agents SET on_ = 0, off_at = ?1, off_detail = ?6,
+             off_reason = CASE WHEN started_at >= coalesce(switched_at, 0) THEN 'bind' ELSE 'runner' END
+             WHERE ${mine}`,
+          )
+          .bind(now, a.agent_id, email, a.epoch, machine, a.error ?? null),
+      );
+      continue;
+    }
     writes.push(db.prepare(`UPDATE room_agents SET runner_at = ?1 WHERE ${mine} AND (runner_at IS NULL OR runner_at < coalesce(switched_at, 0))`).bind(now, a.agent_id, email, a.epoch, machine));
     // opening: a terminal it just opened (also a reopen after its Claude exited): the start is now. asking: its menu
     // waits for an answer in the room: the start is now too. running: a terminal it opened before (a report after a

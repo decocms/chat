@@ -575,6 +575,8 @@ export const RoomAgentRow = z.object({
   down_at: z.optional(z.nullable(z.number())),
   /** Why the server turned its switch off (src/switchSettle.ts); absent when its person did, or it is on. */
   off_reason: z.optional(z.enum(AGENT_STAGE_REASONS)),
+  /** With off_reason: the last lines its terminal showed when its runner gave up opening it (src/desiredState.ts). */
+  off_detail: z.optional(str),
   /** A live session runs it (it bound its agent with its launch token, or opened by hand). */
   bound: z.optional(z.boolean()),
   /** The connection that runs it now (its context and process), when one does. */

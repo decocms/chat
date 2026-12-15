@@ -348,6 +348,33 @@ test("the runner's report: asking (a menu waits in the room) moves the start, ru
   expect(parseReport({ v: "1.10.24", agents: [{ agent_id: a.id, epoch: d.epoch, state: "dancing" }] })!.agents).toEqual([]);
 });
 
+test("the runner's report: gave_up turns the switch off now, with its screen and the stage it failed in; on again clears it", async () => {
+  const w = world();
+  const a = await add(w);
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, false);
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, true);
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  const row = () =>
+    w.sqlite.query(`SELECT on_, off_reason, off_detail FROM room_agents WHERE agent_id = ?`).get(a.id) as { on_: number; off_reason: string | null; off_detail: string | null };
+  const report = (state: string, epoch = d.epoch) =>
+    parseReport({ v: "1.10.141", agents: [{ agent_id: a.id, epoch, state, error: "Do you trust the files in this folder? / ❯ 1. Yes" }] })!;
+  const t0 = 5_000_000_000_000;
+  // An older launch's report changes nothing.
+  expect(await applyRunnerReport(w.db as never, ME, MAC, report("gave_up", d.epoch - 1), t0)).toBe(false);
+  expect(row().on_).toBe(1);
+  // Its terminal opened (started_at of this turn on): its client did not take the agent.
+  await applyRunnerReport(w.db as never, ME, MAC, report("opening"), t0);
+  expect(await applyRunnerReport(w.db as never, ME, MAC, report("gave_up"), t0 + 240_000)).toBe(true);
+  expect(row()).toEqual({ on_: 0, off_reason: "bind", off_detail: "Do you trust the files in this folder? / ❯ 1. Yes" });
+  expect((await desiredFor(w.db as never, ME, MAC)).length).toBe(0);
+  // On again: a new launch with no reason and no screen; a gave_up before any terminal opened is the runner's.
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, true);
+  expect(row()).toEqual({ on_: 1, off_reason: null, off_detail: null });
+  const [d2] = await desiredFor(w.db as never, ME, MAC);
+  await applyRunnerReport(w.db as never, ME, MAC, report("gave_up", d2.epoch), t0 + 300_000);
+  expect(row().off_reason).toBe("runner");
+});
+
 test("the runner's report: booting (a new Codex runs, no listener yet) moves the start, for BOOT_HOLD from the switch", async () => {
   const w = world();
   const a = await add(w);
