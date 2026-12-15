@@ -1,11 +1,12 @@
-# PR feed: each new pull request of your GitHub orgs becomes one thread in a deco.chat room. No server: this workflow
-# reads GitHub and posts with the deco-chat CLI. How to set it up, and the reviewer role file: docs/pr-feed.md.
+# PR feed: each new pull request of your GitHub orgs becomes one thread in a deco.chat room. No server and no login:
+# this workflow reads GitHub and POSTs each PR to a room webhook of the room. How to set it up: docs/pr-feed.md.
 #
 # Template. Copy it to .github/workflows/pr-feed.yml in one central repo of your org (for example <org>/.github).
 #
-# Worst case for one run, when every call fails: 1 search for each org (at most MAX_ORGS = 5, one page, no retry),
-# 1 read_room, at most CAP = 20 start_thread (the first failure stops the run), 1 token refresh = 27 requests.
-# Every 10 min, that is at most 3888 requests a day. A run that finds nothing makes 7 at most.
+# Worst case for one run, when every call fails: 1 search for each org (at most MAX_ORGS = 5, one page, no retry) and
+# at most CAP = 20 POSTs to the webhook (the first failure stops the run) = 25 requests. Every 10 min, that is at most
+# 3600 requests a day. A run that finds nothing makes 5 at most. The webhook opens at most 30 threads an hour and
+# answers 429 after that; a PR that it already has (same `key`) opens no thread and costs none of the 30.
 name: PR feed
 
 on:
@@ -29,32 +30,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      # Room id (the part after /b/ in the room link).
-      ROOM: ${{ secrets.PR_FEED_ROOM }}
+      # The room webhook's URL ("Novo webhook de threads" in the room's Webhooks). It holds the token: never print it.
+      DECO_CHAT_HOOK_URL: ${{ secrets.DECO_CHAT_HOOK_URL }}
       # Comma-separated GitHub orgs, for example "decocms,deco-cx".
       ORGS: ${{ secrets.PR_FEED_ORGS }}
       # A read-only token that can search the PRs of the orgs. github.token sees only public repos of other orgs.
       GH_TOKEN: ${{ secrets.PR_FEED_GH_TOKEN || github.token }}
-      # The session.json of a login made only for this feed (docs/pr-feed.md). Never print it.
-      DECO_CHAT_SESSION: ${{ secrets.DECO_CHAT_SESSION }}
       DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
       # Authors to skip, comma-separated, in addition to bots.
       SKIP: deco-cms,dependabot,renovate,github-actions
     steps:
-      - run: npm i -g @decocms/chat@1 >/dev/null
       - name: Open a thread for each new PR
         run: |
           set -euo pipefail
           CAP=20 MAX_ORGS=5 WINDOW_MIN=60
-          # A window of 60 min, not 10: a scheduled run can start late. The room's threads dedupe the overlap.
+          # A window of 60 min, not 10: a scheduled run can start late. The webhook's `key` (the PR URL) dedupes the overlap.
           since=$(date -u -d "-$WINDOW_MIN min" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-"$WINDOW_MIN"M +%Y-%m-%dT%H:%M:%SZ)
-          if [ -n "${DECO_CHAT_SESSION:-}" ]; then
-            export DECO_CHAT_HOME="${RUNNER_TEMP:-$(mktemp -d)}/deco-chat"
-            mkdir -p "$DECO_CHAT_HOME" && chmod 700 "$DECO_CHAT_HOME"
-            printf '%s' "$DECO_CHAT_SESSION" > "$DECO_CHAT_HOME/session.json"
-            chmod 600 "$DECO_CHAT_HOME/session.json"
-          fi
-          [ -n "$ROOM" ] && [ -n "$ORGS" ] || { echo "::error::PR_FEED_ROOM and PR_FEED_ORGS must be set"; exit 1; }
+          [ -n "$DECO_CHAT_HOOK_URL" ] && [ -n "$ORGS" ] || { echo "::error::DECO_CHAT_HOOK_URL and PR_FEED_ORGS must be set"; exit 1; }
 
           # 1. New PRs: one search for each org, oldest first. "Search failed" is not "no PRs".
           orgs=$(echo "$ORGS" | tr ',' '\n' | sed 's/ //g; /^$/d' | head -n "$MAX_ORGS")
@@ -70,29 +62,33 @@ jobs:
           done
           [ "$failed" -lt "$total" ] || { echo "::error::GitHub search failed for every org"; exit 1; }
 
-          # 2. The room's threads (done ones too). all: true reads without marking anything read.
-          titles=$(deco-chat call read_room "$(jq -nc --arg r "$ROOM" '{room_id: $r, all: true}')" | jq -c '[.epics[].title]')
-
-          # 3. Not a bot, not skipped, no thread yet. Thread title: "<owner>/<repo>#<n> <title>" (the dedupe key).
-          new=$(jq -c --argjson seen "$titles" --arg skip "$SKIP" '
+          # 2. Not a bot, not skipped. Thread title: "<owner>/<repo>#<n> <title>". The key is the PR URL.
+          new=$(jq -c --arg skip "$SKIP" '
             ($skip | split(",")) as $skip
             | map(select((.author.is_bot | not) and .author.type != "Bot" and (.author.login | test("\\[bot\\]$") | not)
                          and (.author.login as $l | $skip | any(. == $l) | not)))
-            | map(select("\(.repository.nameWithOwner)#\(.number) " as $k | $seen | any(startswith($k)) | not))
             | .[:'"$CAP"']
-            | map({title: ("\(.repository.nameWithOwner)#\(.number) \(.title)" | gsub("@"; "@​") | .[:120]),
-                   why: ("Review \(.url) by \(.author.login)." | gsub("@"; "@​")),
-                   tasks: ["Review"], model: "PR feed"})
+            | map({title: ("\(.repository.nameWithOwner)#\(.number) \(.title)" | .[:200]),
+                   text: "Review \(.url) by \(.author.login).",
+                   key: .url})
             | .[]' <<<"$all")
-          echo "found $(jq length <<<"$all") PRs, $(jq -s length <<<"$new") new (searches failed: $failed/$total)"
+          echo "found $(jq length <<<"$all") PRs, $(jq -s length <<<"$new") to post (searches failed: $failed/$total)"
 
-          # 4. One thread for each. The first failure stops the run: the next run dedupes and tries again.
+          # 3. One POST for each. The first failure stops the run: the next run posts again, and the key dedupes.
+          out="${RUNNER_TEMP:-/tmp}/pr-feed.out"
           while IFS= read -r t; do
             [ -n "$t" ] || continue
             if [ "$DRY_RUN" = 1 ]; then
               echo "would post: $(jq -r '.title' <<<"$t")"
-            else
-              deco-chat call start_thread "$(jq -c --arg r "$ROOM" '. + {room_id: $r}' <<<"$t")" >/dev/null
-              echo "posted: $(jq -r '.title' <<<"$t")"
+              continue
             fi
+            # The body goes on stdin and the URL through a curl config, so the token is not on the command line.
+            code=$(curl -sS -o "$out" -w '%{http_code}' --max-time 20 -X POST \
+              -H 'Content-Type: application/json' --data-binary @- \
+              --config <(printf 'url = "%s"\n' "$DECO_CHAT_HOOK_URL") <<<"$t") || code=000
+            case "$code" in
+              200) echo "$(jq -r 'if .repeat then "had" else "posted" end' "$out"): $(jq -r '.title' <<<"$t")" ;;
+              429) echo "::warning::the webhook opened its 30 threads this hour; the next run goes on"; break ;;
+              *) echo "::error::the webhook answered $code: $(jq -r '.error? // empty' "$out" 2>/dev/null)"; exit 1 ;;
+            esac
           done <<<"$new"
