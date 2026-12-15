@@ -167,6 +167,7 @@ import {
   type PushKeyResult,
   type PushTestResult,
   PushUnsubscribeBody,
+  InboxThreadDoneBody,
   ResolveWaitBody,
   ResolveWaitsBody,
   RoomOrderBody,
@@ -337,6 +338,12 @@ export interface ApiServices {
   }): Promise<InboxThreadsResult>;
   /** Mark an open thread done from the Inbox; false = no such open thread. */
   threadDone(roomId: string, epicId: string): Promise<boolean>;
+  /** A thread done for this person alone, or back in their Inbox (Book.forYouMine). */
+  threadDoneForMe(
+    roomId: string,
+    thread: string,
+    done: boolean,
+  ): Promise<"ok" | "action" | "unknown">;
   isEmail(s: string): boolean;
   /** Write to someone: `id` = the DM is open (a room in common, a connection, or their request accepted); `{}` = it
    *  went as a message request. Never says whether the email has an account. */
@@ -983,6 +990,25 @@ export const api = roomPosts
     await reviewsDismissed(svc, items);
     await svc.pokeMe();
     svc.track("wait_resolved", { n: items.length, many: 1 });
+    return c.json(ok, 200);
+  })
+  // ✓ on a thread of the Inbox (the desktop app): done for you alone. The thread's status, the room and the other
+  // people do not change. It comes back when something new there waits on you. 409: your agent's question or your task
+  // in review waits there; a ✓ does not answer or approve.
+  .post("/api/inbox/threads/done", body(InboxThreadDoneBody), async (c) => {
+    const { book_id, thread, done = true } = c.req.valid("json"),
+      svc = c.get("svc");
+    if (!(await svc.isMember(book_id))) return c.json(forbidden, 403);
+    const out = await svc.threadDoneForMe(book_id, thread, done);
+    if (out === "unknown")
+      return c.json({ error: "no open thread" } satisfies ErrorBody, 404);
+    if (out === "action")
+      return c.json(
+        { error: "waits for your action" } satisfies ErrorBody,
+        409,
+      );
+    await svc.pokeMe(); // before the answer, as /api/waits/resolve
+    svc.track("inbox_done_for_me", { book: book_id, done: done ? 1 : 0 });
     return c.json(ok, 200);
   })
   // "Marcar como feita" on an open thread in the Inbox: the thread is done, as from its own bar (src/book.ts inboxDone).

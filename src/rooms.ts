@@ -21,6 +21,7 @@ import { track } from "./track";
 import { roomClashCount } from "./refsNames";
 import { INBOX_MENTIONS_SQL } from "./digestItems";
 import {
+  DONE_FOR_ME,
   FOR_YOU_DONE_MAX,
   FOR_YOU_OPEN_MAX,
   FOR_YOU_READ_SQL,
@@ -494,6 +495,10 @@ export { fileHeaders } from "./fileHeaders";
 // An open thread of yours that is neither ready to close nor called about by @vibe (shared/threadWait.ts): only the
 // Inbox's "Suas threads" lists it (threadWaitsFor), not the waits of the home, the rail, the digest or MCP pending.
 const QUIET_THREAD_SQL = `w.ref LIKE 'e%' AND w.author != 'ai' AND w.text NOT LIKE 'review|%'`; // raw-text: the review|… marker of a thread wait, not a message
+/** The offer to close a thread (e<epic>) that is done for this person (src/forYou.ts DONE_FOR_ME): no longer asked. The
+ *  room writes the e row again when its board changes, so the read leaves it out. */
+const CLOSED_FOR_ME_SQL = `w.ref LIKE 'e%' AND EXISTS (SELECT 1 FROM for_you f WHERE f.book_id = w.book_id AND f.thread = w.thread
+  AND f.email = w.email AND f.done = ${DONE_FOR_ME})`;
 /** Every open thread you own (waits e<epic>): the Inbox's "Suas threads". */
 export const threadWaitsFor = async (db: D1Database, email: string) =>
   (
@@ -535,7 +540,7 @@ export const waitsFor = async (
          FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
          LEFT JOIN users u ON u.email = w.author
          WHERE w.email = ? AND m.archived_at IS NULL AND (?2 IS NULL OR w.book_id = ?2)
-           AND NOT (w.ref LIKE 'a%' AND w.ts < ?3) AND NOT (${QUIET_THREAD_SQL}) ORDER BY w.ref LIKE 'u%', w.ts DESC LIMIT 60`,
+           AND NOT (w.ref LIKE 'a%' AND w.ts < ?3) AND NOT (${QUIET_THREAD_SQL}) AND NOT (${CLOSED_FOR_ME_SQL}) ORDER BY w.ref LIKE 'u%', w.ts DESC LIMIT 60`,
       )
       .bind(email, bookId ?? null, hookWaitCutoff())
       .all<{

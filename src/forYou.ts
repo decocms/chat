@@ -9,7 +9,7 @@ import type { InboxThread, InboxThreadReason } from "../shared/schemas";
 
 export const FOR_YOU_SCHEMA = [
   // One row per thread and person it is for. why: JSON array of reasons (wrote | mentioned | agent | need), only grows.
-  // done: 0 open, 1 done, 2 killed (hidden). ts: the thread's last interaction (ms). The head columns are the same in
+  // done: 0 open, 1 done, 2 killed (hidden), 3 open in the room and done for this person (DONE_FOR_ME). ts: the thread's last interaction (ms). The head columns are the same in
   // every row of a thread; last_text is flattened and cut like waits.text, from a public line only.
   `CREATE TABLE IF NOT EXISTS for_you (book_id TEXT, thread TEXT, email TEXT, why TEXT, topic TEXT, creator TEXT,
     creator_agent INTEGER, creator_via TEXT, last_id INTEGER, last_author TEXT, last_kind TEXT, last_name TEXT,
@@ -74,6 +74,13 @@ export const HEAD_COLUMNS = [
   "tasks_done",
   "tasks_total",
 ] as const satisfies readonly (keyof ForYouHead)[];
+/** for_you.done of an open thread that this person marked done in their own Inbox (Book.forYouMine): for them alone,
+ *  the thread's status does not change. The head's writes keep it while the thread is open; the thread done or killed for
+ *  everyone replaces it. Something new that waits on the person takes it back to 0 (Book.forYouBack). */
+export const DONE_FOR_ME = 3;
+/** The value a head's write gives `done` on a row that can be done for its person. */
+const doneKept = (value: string) =>
+  `CASE WHEN for_you.done = ${DONE_FOR_ME} AND ${value} = 0 THEN ${DONE_FOR_ME} ELSE ${value} END`;
 const headValues = (head: ForYouHead) => HEAD_COLUMNS.map((c) => head[c]);
 
 /** The D1 statements of one thread's change: the head of every row it has (when the head changed), then the people
@@ -91,7 +98,7 @@ export function forYouStatements(
     out.push(
       db
         .prepare(
-          `UPDATE for_you SET ${HEAD_COLUMNS.map((c, i) => `${c} = ?${i + 3}`).join(", ")} WHERE book_id = ?1 AND thread = ?2`,
+          `UPDATE for_you SET ${HEAD_COLUMNS.map((c, i) => `${c} = ${c === "done" ? doneKept(`?${i + 3}`) : `?${i + 3}`}`).join(", ")} WHERE book_id = ?1 AND thread = ?2`,
         )
         .bind(bookId, thread, ...values),
     );
@@ -104,7 +111,7 @@ export function forYouStatements(
            SELECT ?1, ?2, json_extract(value, '$.email'), json_extract(value, '$.why'), ${HEAD_COLUMNS.map((_, i) => `?${i + 4}`).join(", ")}
            FROM json_each(?3) WHERE true
            ON CONFLICT (book_id, thread, email) DO UPDATE SET why = excluded.why,
-             ${HEAD_COLUMNS.map((c) => `${c} = excluded.${c}`).join(", ")}`,
+             ${HEAD_COLUMNS.map((c) => `${c} = ${c === "done" ? doneKept("excluded.done") : `excluded.${c}`}`).join(", ")}`,
         )
         .bind(bookId, thread, JSON.stringify(opts.people), ...values),
     );
@@ -147,12 +154,13 @@ export function scanReasons(
   return out;
 }
 
-/** The read: the open threads (done = 0) or the done ones (1), newest first, in rooms you did not archive. */
+/** The read: the open threads (?2 = 0) or the done ones (?2 = 1: done for everyone, or DONE_FOR_ME), newest first, in
+ *  rooms you did not archive. */
 export const FOR_YOU_READ_SQL = `SELECT f.*, b.title AS room, u.name AS last_author_name FROM for_you f
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
   LEFT JOIN users u ON u.email = f.last_author
-  WHERE f.email = ?1 AND f.done = ?2 AND m.archived_at IS NULL AND b.deleted_at IS NULL
+  WHERE f.email = ?1 AND f.done IN (?2, ?2 * ${DONE_FOR_ME}) AND m.archived_at IS NULL AND b.deleted_at IS NULL
   ORDER BY f.ts DESC LIMIT ?3`;
 export const FOR_YOU_OPEN_MAX = 200,
   FOR_YOU_DONE_MAX = 20;
@@ -189,7 +197,8 @@ export const inboxThread = (row: ForYouRow): InboxThread => ({
         }
       : null,
   ts: row.ts ?? 0,
-  done: row.done === 1,
+  done: row.done === 1 || row.done === DONE_FOR_ME,
+  ...(row.done === DONE_FOR_ME && { done_for_me: true }),
   status: row.status ?? "todo",
   tasks: { done: row.tasks_done ?? 0, total: row.tasks_total ?? 0 },
 });
@@ -230,6 +239,11 @@ export function forYouEpicSig(
     x.last,
   ]);
 }
+
+/** What a person must act on in a thread: their agent's open question (a, b; an `a` older than ?4 is gone, as in
+ *  waitsFor) or their task in review (t). A ✓ never clears these: it would leave the agent blocked, out of sight. */
+export const NEEDS_ACTION_SQL = `SELECT 1 FROM waits WHERE book_id = ?1 AND email = ?2 AND thread = ?3
+  AND (ref LIKE 'b%' OR ref LIKE 't%' OR (ref LIKE 'a%' AND ts >= ?4)) LIMIT 1`;
 
 /** What waits on a person in a thread (u unread for you, t a task in review, a/b your agent asks, e a thread you own)
  *  that has no for_you row yet: a room that wrote no row for it (a wait older than the projection, in a room the fill

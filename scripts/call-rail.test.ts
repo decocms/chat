@@ -20,6 +20,7 @@ mock.module("cloudflare:workers", () => ({
 }));
 const { Book } = await import("../src/book");
 const { meFor } = await import("../src/services");
+const { FOR_YOU_SCHEMA } = await import("../src/forYou");
 const { ROOM_AGENTS_SCHEMA } = await import("../src/roomAgents");
 import type { Env } from "../src/index";
 
@@ -62,7 +63,7 @@ const DDL = [
 
 async function world() {
   const main = new Database(":memory:");
-  for (const statement of [...DDL, ...ROOM_AGENTS_SCHEMA])
+  for (const statement of [...DDL, ...FOR_YOU_SCHEMA, ...ROOM_AGENTS_SCHEMA])
     try {
       main.run(statement);
     } catch {

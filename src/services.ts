@@ -678,6 +678,8 @@ export function services(
     inboxThreads: (page) => inboxThreads(env, email, ctx, page),
     threadDone: (roomId, epicId) =>
       bookStub(env, roomId).inboxDone(roomId, epicId, email),
+    threadDoneForMe: (roomId, thread, done) =>
+      bookStub(env, roomId).forYouMine(roomId, email, thread, done),
     isEmail: (s) => EMAIL_RE.test(s),
     // Writing to someone (the + "Nova mensagem"): their request to you → accept it (their first message lands in the DM);
     // someone you can DM (a room in common, a connection, yourself) → the DM opens now; anyone else → a message request

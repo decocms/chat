@@ -225,7 +225,12 @@ import {
   tagsOf,
   unsubscribeUrl,
 } from "./mentionmail";
-import { DECLINE_HOLD_MS, docRoomStub, logSlowBook } from "./rooms";
+import {
+  DECLINE_HOLD_MS,
+  docRoomStub,
+  hookWaitCutoff,
+  logSlowBook,
+} from "./rooms";
 import { mentionInvites } from "./mentionInvite";
 import { dismissReviews, reviewWaits } from "./reviewWaits";
 import { sendInviteEmail } from "./invite-mail";
@@ -279,6 +284,8 @@ import {
 } from "../shared/presenceLine";
 import { mailFrom, publicOrigin } from "./host";
 import {
+  DONE_FOR_ME,
+  NEEDS_ACTION_SQL,
   forYouEpicSig,
   forYouStatements,
   scanReasons,
@@ -1946,6 +1953,78 @@ export class Book extends DurableObject<Env> {
         void this.forYouDirty(thread, { add: [[email, "need"]] });
     await this.forYouQ;
     return true;
+  }
+  /** ✓ on a thread of this person's Inbox: done for them alone (src/forYou.ts DONE_FOR_ME); `done: false` takes it back.
+   *  The thread is read for them and the asks to them there go, as with a ✓ on a wait; the thread itself, its status and
+   *  the other people's rows do not change. "action": their agent's question or their task in review waits there, and a
+   *  ✓ must not hide it. Resolves when D1 has it. */
+  async forYouMine(
+    bookId: string,
+    email: string,
+    thread: string,
+    done: boolean,
+  ): Promise<"ok" | "action" | "unknown"> {
+    this.bind(bookId);
+    const DB = this.env.DB;
+    // In the unread queue, in order with the waits: what comes after this ✓ brings the thread back after it. The queue
+    // swallows a failed write, and the ✓ must say that it failed.
+    const write = async (statements: D1PreparedStatement[]) => {
+      let failed: unknown;
+      await this.unreadD1(() =>
+        DB.batch(statements).catch((e) => {
+          failed = e;
+        }),
+      );
+      if (failed) throw failed;
+      return "ok" as const;
+    };
+    const set = (to: number, from: number) =>
+      DB.prepare(
+        `UPDATE for_you SET done = ?4 WHERE book_id = ?1 AND thread = ?2 AND email = ?3 AND done = ?5`,
+      ).bind(bookId, thread, email, to, from);
+    if (!done) return write([set(0, DONE_FOR_ME)]);
+    const epic = this.sql
+      .exec<{ done: number | null; killed: number | null }>(
+        `SELECT done, killed FROM epics WHERE id = ?`,
+        thread,
+      )
+      .toArray()[0];
+    if (!epic || epic.done === 1 || epic.killed != null) return "unknown";
+    const blocked = await DB.prepare(NEEDS_ACTION_SQL)
+      .bind(bookId, email, thread, hookWaitCutoff())
+      .first();
+    if (blocked) return "action";
+    // a thread in their Inbox from a wait alone has no row yet
+    const known = this.sql
+      .exec(
+        `SELECT 1 FROM for_you_people WHERE thread = ? AND email = ?`,
+        thread,
+        email,
+      )
+      .toArray().length;
+    if (!known) void this.forYouDirty(thread, { add: [[email, "need"]] });
+    await this.forYouQ;
+    this.readThread(email, thread);
+    return write([
+      DB.prepare(
+        `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (ref LIKE 'm%' OR ref LIKE 'r%')`,
+      ).bind(bookId, email, thread),
+      DB.prepare(
+        `DELETE FROM digest_items WHERE book_id = ? AND email = ? AND thread = ?`,
+      ).bind(bookId, email, thread),
+      set(DONE_FOR_ME, 0),
+    ]);
+  }
+  /** Something new waits on these people in `thread`: done for them no more (forYouMine). After the wait's own write
+   *  and apart from it: a for_you write that fails never stops a wait. */
+  async forYouBack(thread: string, emails: readonly string[]) {
+    if (thread === "main") return; // no row
+    await this.env.DB.prepare(
+      `UPDATE for_you SET done = 0 WHERE book_id = ?1 AND thread = ?2 AND done = ${DONE_FOR_ME} AND email IN (SELECT value FROM json_each(?3))`,
+    )
+      .bind(this.get("book_id") ?? "", thread, JSON.stringify(emails))
+      .run()
+      .catch((e) => console.error("for you back", String(e)));
   }
   /** Who is no longer a member leaves the mirror (src/rooms.ts removeMember deletes their D1 rows): a rejoin is
    *  written again. */
@@ -5725,6 +5804,7 @@ export class Book extends DurableObject<Env> {
           ),
         ),
       );
+      await this.forYouBack(m.thread, asked);
       this.pokeMembers();
     }
     // findWaits skips a person's message that this pass read (the newest 200 ids).
@@ -7286,6 +7366,7 @@ export class Book extends DurableObject<Env> {
           JSON.stringify(to),
         )
         .run();
+      await this.forYouBack(thread, to);
       if (opts.poke) await poke(this.env, to, { t: "me" });
     });
   }
@@ -7294,7 +7375,8 @@ export class Book extends DurableObject<Env> {
   actionUnread(email: string, thread: string, text: string, push?: UnreadPush) {
     // The thread is for its owner in the Inbox too (need), even when they look at it now.
     void this.forYouDirty(thread, { add: [[email, "need"]] });
-    if (this.threadViewers(thread).includes(email)) return Promise.resolve();
+    if (this.threadViewers(thread).includes(email))
+      return this.unreadD1(() => this.forYouBack(thread, [email]));
     const newest =
       (this.sql
         .exec(`SELECT max(id) AS id FROM messages WHERE thread = ?`, thread)

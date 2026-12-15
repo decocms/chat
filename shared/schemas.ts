@@ -116,6 +116,12 @@ export const ResolveWaitBody = z.object({
    *  thread goes too, also what the app never loaded (the waits list is capped), so it cannot surface next. */
   thread: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
 });
+/** POST /api/inbox/threads/done: a thread is done for you alone; `done: false` puts it back in your list. */
+export const InboxThreadDoneBody = z.object({
+  book_id: z.string().check(z.minLength(1), z.maxLength(64)),
+  thread: z.string().check(z.minLength(1), z.maxLength(128)),
+  done: z.optional(z.boolean()),
+});
 /** Many at once (the Inbox's "Resolve all"), each as ResolveWaitBody: at most 200. */
 export const ResolveWaitsBody = z.object({
   items: z.array(ResolveWaitBody).check(z.minLength(1), z.maxLength(200)),
@@ -1132,7 +1138,10 @@ export const InboxThread = z.object({
   ),
   /** The last interaction, ms since the epoch. */
   ts: z.number(),
+  /** Done for everyone, or only for you (`done_for_me`). */
   done: z.boolean(),
+  /** You marked it done in your Inbox: the thread stays open for the others (`status` is the room's). */
+  done_for_me: z.optional(z.boolean()),
   /** The thread's status (shared/epicStatus.ts): todo | doing | review | done. */
   status: z.string(),
   tasks: z.object({ done: z.number(), total: z.number() }),

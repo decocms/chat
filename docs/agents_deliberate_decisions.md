@@ -6692,3 +6692,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Without the flag the screens are main's (screens `smart-v5-no-flag-*`); the flag is for three people.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-15 · feat/inbox-done-for-me · A thread done for one person in the Inbox
+
+- Agent: claude-opus-5-5
+- Context: A person asked for the ✓ back on the thread rows of the desktop app's Inbox, next to its new filter (pending, all, done). The web took row actions out on purpose (#1153, #1154: opening a thread is reading it), and "Mark as done" closes a thread for everybody. There was no way to say "I am done with this one" without a change for the others.
+- Decision:
+  - Done for one person is a new value, 3, of `for_you.done` on that person's row. No new table, column or migration. `for_you` already has one row for each person and thread.
+  - The thread goes back to their list only when something new waits on them: the same call that writes the `u` wait, the ask or the action clears the 3. Thus a change of the rule of what is news for a person (#1253) applies here with no more code.
+  - A ✓ is refused (409) while their agent's question or their task in review waits there. It would hide a blocked agent, or look like an approval.
+  - The offer to close a thread (`e`) does not bring it back, also when @vibe or the board writes it again. It is left out when it is read.
+  - Done, killed or deleted for everybody wins. If the thread is then opened again for everybody, it is open for this person too.
+  - No UI change on the web. A thread marked done on the desktop leaves the web's list too, because the list is the same read.
+- Other options: a column `for_you.mine_done` (a D1 change for one bit); a table in the room (the list reads D1, not the rooms); the thread's own done (it changes the room for everybody); a local state in the app (lost on another device).
+- Risk: low. Only a person's own row changes. An older version of the Worker shows a row with 3 in neither part of the list.
+- Undo: revert the commit, then set `done` to 0 where it is 3 (a production data change: ask a human). If not, those threads stay out of the list until their next board change or message.
+- Status: open

@@ -218,6 +218,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     inbox: async () => ({ waits: [], mentions: [], tasks: [] }),
     inboxThreads: async () => ({ threads: [] }),
     threadDone: async () => true,
+    threadDoneForMe: async () => "ok",
     isEmail: (value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value),
     connect: async (email) =>
       email === "member@test.com"
@@ -1132,6 +1133,51 @@ test("a ✓ answers once /api/me's cache is stale, takes the thread's older mess
       })
     ).status,
   ).toBe(400);
+});
+
+test("a ✓ on an Inbox thread is for the signed-in person in a room of theirs; it never answers or approves", async () => {
+  const calls: unknown[] = [];
+  let out: "ok" | "action" | "unknown" = "ok";
+  let poked = 0;
+  const f = fixture({
+    threadDoneForMe: async (...args) => {
+      calls.push(args);
+      return out;
+    },
+    pokeMe: async () => {
+      poked++;
+    },
+  });
+  const post = async (value: unknown) =>
+    (await f.json("/api/inbox/threads/done", value)).status;
+  expect(await post({ book_id: "room", thread: "T1" })).toBe(200);
+  expect(await post({ book_id: "room", thread: "T1", done: false })).toBe(200);
+  expect(calls).toEqual([
+    ["room", "T1", true],
+    ["room", "T1", false],
+  ]);
+  expect(poked).toBe(2);
+  for (const bad of [{ book_id: "room" }, { book_id: "room", thread: "" }])
+    expect(await post(bad)).toBe(400);
+  out = "unknown";
+  expect(await post({ book_id: "room", thread: "T1" })).toBe(404);
+  out = "action";
+  expect(await post({ book_id: "room", thread: "T1" })).toBe(409);
+  expect(poked).toBe(2); // nothing changed
+  const stranger = fixture({
+    isMember: async () => false,
+    threadDoneForMe: async () => {
+      throw new Error("a room that is not theirs");
+    },
+  });
+  expect(
+    (
+      await stranger.json("/api/inbox/threads/done", {
+        book_id: "room",
+        thread: "T1",
+      })
+    ).status,
+  ).toBe(403);
 });
 
 test("Renderizado | Código sends the chosen mode only, from a member of the room", async () => {
