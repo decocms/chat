@@ -6817,3 +6817,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. A room webhook with `wake` wakes every agent of the room, at most 10 times an hour. Each wake writes one router_log row for each member.
 - Undo: revert the commit. The two columns stay (NULL) and do nothing.
 - Status: open
+
+### 2026-12-15 · feat/pr-feed-action · The reviewer role favors idle agents and agents with usage left
+
+- Agent: claude-opus-5-5
+- Context: Gui asked that the reviewer election favor idle agents (the more idle, the more it reviews) and that an agent with little plan usage left wait longer or pass. The rule before was a wait of `min(load, 10) × 30` s.
+- Decision:
+  - An agent that reviews a PR now, or that is on a task for its person, does not claim.
+  - `load` = the PR threads that the agent claimed in the last 24 hours (done or not), so the reviews spread over the day.
+  - `used` = the higher of the 5-hour and the weekly window, in percent. Claude Code reads it from `usage-claude.json` (the statusline wrapper writes it). Unknown counts as 50, so an agent without the reading is not first and not last.
+  - `used` of 90 or more: the agent passes. Else the wait is `min(30 × load + 3 × used, 600)` s.
+  - The claim at once for an unclaimed PR moves from 10 to 15 minutes, after the longest wait (10 minutes). It still respects the pass.
+- Other options: a server claim or queue (no server change in this PR); usage from the server's `machines.usage` (the agent cannot read other agents' usage with the CLI today); a weight per person.
+- Risk: low. Only the role text changes. If every reviewer is at 90% or more, no agent reviews the PR, and the thread waits for a person.
+- Undo: revert the commit.
+- Status: open
