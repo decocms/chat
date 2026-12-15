@@ -1,4 +1,4 @@
-// The pace of a plan's weekly usage (the smart Inbox, flag smart_inbox, approved mock v5): how much of the week is used,
+// The pace of a plan's weekly usage (the smart Inbox, approved mock v5): how much of the week is used,
 // how much the same pace would have used by now ("esperado hoje"), and what is left at the end of the week if the pace
 // stays ("no ritmo atual, sobra X%"). From the usage the runner already reports (shared/subscriptionUsage.ts). Pure:
 // the web (smart-inbox/usage.ts) and the agent's `my_work` (src/myWork.ts) read the same numbers.

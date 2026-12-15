@@ -1,4 +1,4 @@
-// "Uso e ritmo" of the smart Inbox (flag smart_inbox, approved mock v5): one line per agent of yours, with its plan's
+// "Uso e ritmo" of the smart Inbox (approved mock v5): one line per agent of yours, with its plan's
 // week, the mark of what the same pace would have used by now, and what is left at the week's end. The usage is the
 // account's on that computer (shared/subscriptionUsage.ts): two agents of one client on one computer share it, so they
 // are one line. Pure, so scripts/smart-inbox.test.ts reads the same rules as the card and the modal.

@@ -1,13 +1,11 @@
-// The `my_work` agent tool (src/agent.ts): what waits for the agent's human across all their rooms, in one read. Only
-// for people with the smart Inbox (flag smart_inbox): its agent calls it first when it opens there (shared/agentRules.ts
-// "smart-inbox"). Read-only. It reuses the Inbox's read (src/rooms.ts inbox): D1 waits and held-back mentions, and the
+// The `my_work` agent tool (src/agent.ts): what waits for the agent's human across all their rooms, in one read. For the
+// smart Inbox: its agent calls it first when it opens there (shared/agentRules.ts "smart-inbox"). Read-only. It reuses the Inbox's read (src/rooms.ts inbox): D1 waits and held-back mentions, and the
 // open tasks of the newest-opened 30 rooms. Each of these reads joins `members`, so no other room is in the answer.
 import { isSmartInboxId } from "../shared/dm";
 import { parseUsage, USAGE_CLIENTS } from "../shared/subscriptionUsage";
 import { isUnreadWait } from "../shared/threadForYou";
 import { usagePace } from "../shared/usagePace";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
-import { smartInboxOn } from "./flags";
 import type { Env } from "./index";
 import { inbox } from "./rooms";
 
@@ -72,9 +70,8 @@ async function paceOf(env: Env, email: string, now = Date.now()) {
   }
 }
 
-/** `my_work` for `email`: null when the person does not have the smart Inbox. */
+/** `my_work` for `email`. */
 export async function myWork(env: Env, email: string, origin: string) {
-  if (!(await smartInboxOn(env, email))) return null;
   const all = await inbox(env, email);
   const elsewhere = (room: string) => !isSmartInboxId(room);
   return {

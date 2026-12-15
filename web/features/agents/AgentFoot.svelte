@@ -60,7 +60,7 @@
     phone?: boolean;
     /** The Equipe pane, under your name: the list always open, no summary row, and "Conectar agent" at its end. */
     inline?: boolean;
-    /** The smart Inbox (flag smart_inbox): the row opens "Seus agents" (SmartAgents), not the accordion. */
+    /** The smart Inbox: the row opens "Seus agents" (SmartAgents), not the accordion. */
     onsummary?: () => void;
   } = $props();
   type Agent = AgentsResult["agents"][number];

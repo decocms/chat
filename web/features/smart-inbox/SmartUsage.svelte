@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The plans' week in the smart Inbox (flag smart_inbox, approved mock v5, items 2 and 5). `full` is the modal's
+  // The plans' week in the smart Inbox (approved mock v5, items 2 and 5). `full` is the modal's
   // "Uso e ritmo": one card per agent, with "N% da semana", the bar with the pace's mark, "Esperado hoje" and the reset,
   // and what is left at the week's end. Without it, the "Uso da semana" card at the top of the doc "Hoje": one line per
   // agent; a click opens the modal on Uso e ritmo (`onopen`). An agent with no reading says "sem dado".

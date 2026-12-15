@@ -8,8 +8,8 @@
   import HomeNotice from "./HomeNotice.svelte";
   import { threadInboxRows, type ThreadInboxRow } from "./threadInbox";
   /**
-   * The desktop Home's page (Gimenes, Inbox v3), right of the app's sidebar (HomeSidebar: the DM list, or the
-   * Inbox's list). Nothing open: Pamela's notice (HomeNotice). A thread the Inbox's list opened: the room itself
+   * The desktop Home's page (Gimenes, Inbox v3), right of the app's sidebar (SmartSidebar: Conversas, or the
+   * DMs). Nothing open: Pamela's notice (HomeNotice). A thread the Inbox's list opened: the room itself
    * (RoomScene, as a DM beside the DM list), opened as a look that reads that thread (`/b/:id?t=…&inbox=1`,
    * services: peek + reads), so its red number goes here and in the room. The open thread is the route: Back steps
    * through what you opened. Nothing opens by itself (that would read a thread you did not pick).
@@ -19,14 +19,11 @@
     owner,
     binding,
     services,
-    inbox: inboxMode,
     room,
   }: {
     owner: ApplicationInbox;
     binding: InboxBinding;
     services: BrowserApplicationServices;
-    /** The sidebar shows the Inbox's list (`/?inbox`, or a thread it opened). */
-    inbox: boolean;
     /** The room the list opened (AppShell's room view), with the list's header and Done. */
     room?: Snippet<[ApplicationRoomList]>;
   } = $props();
@@ -110,7 +107,7 @@
         !!target.closest('[role="dialog"], [role="menu"]'))
     );
   }
-  /** The rows of the sidebar's list in view (HomeSidebar's active pane): the DMs' links or the Inbox's rows. */
+  /** The rows of the sidebar's list in view (SmartSidebar's pane): the DMs' links or Conversas' rows. */
   const visibleRows = () => [
     ...document.querySelectorAll<HTMLElement>(
       "[data-home-pane][data-active] :is([data-dm] > a, [data-thread-inbox-row])",
@@ -126,7 +123,7 @@
       editable(event.target)
     )
       return;
-    // Esc: out of the full-screen thing first, then the open thread closes, then the Inbox gives way to the DMs.
+    // Esc: out of the full-screen thing first, then the open thread closes.
     if (event.key === "Escape") {
       if (get(paneFocus)) {
         event.preventDefault();
@@ -134,9 +131,6 @@
       } else if (open) {
         event.preventDefault();
         close();
-      } else if (inboxMode) {
-        event.preventDefault();
-        services.actions.home();
       }
       return;
     }

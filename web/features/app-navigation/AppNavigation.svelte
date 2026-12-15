@@ -323,10 +323,8 @@
   );
   onDestroy(() => clearTimeout(localTimer));
   // A DM belongs to your home: there the home logo is the current one.
-  // The smart Inbox (flag smart_inbox): the cube opens it, and it is the cube's place.
-  const smart = $derived(
-    !!$personal.me?.flags?.smart_inbox && !!controller.callbacks.smartInbox,
-  );
+  // The smart Inbox (everyone, 2026-12-15): the cube opens it, and it is the cube's place.
+  const smart = $derived(!!controller.callbacks.smartInbox);
   const atHome = $derived(
     !$nav.roomId ||
       (smart && isSmartInboxId($nav.roomId)) ||

@@ -1,8 +1,7 @@
-// The smart Inbox (src/smartInbox.ts): one private room per person behind the flag smart_inbox. Who has the flag, one
+// The smart Inbox (src/smartInbox.ts): one private room per person, for everyone since 2026-12-15, made on the first open. One
 // room for two opens at once, every way into the room refused for everyone but its owner, and the list at the top of
 // its doc (web/features/smart-inbox/groups.ts). D1 is a bun:sqlite stand-in, as in scripts/room-delete.test.ts.
 import { Database } from "bun:sqlite";
-import { createHash } from "node:crypto";
 import { expect, mock, test } from "bun:test";
 import type { Env } from "../src/index";
 import { ORG_DOMAINS_SCHEMA } from "../src/orgDomains";
@@ -17,7 +16,7 @@ mock.module("cloudflare:workers", () => ({
   env: {},
 }));
 const { openSmartInbox } = await import("../src/smartInbox");
-const { smartInboxOn, meFlags } = await import("../src/flags");
+const { meFlags } = await import("../src/flags");
 const { deleteRoom, inviteMember, isMember, joinRoom, transferOwner } =
   await import("../src/rooms");
 const { openToMe, requestAccess, setRoomOrg } = await import("../src/orgRooms");
@@ -28,7 +27,6 @@ const { botOps } = await import("../src/channelBot");
 const { closedRoom, isDmId, isSmartInboxId } = await import("../shared/dm");
 const { recorderEmail } = await import("../shared/call");
 
-// DEV_EMAIL has the flag on local development (src/flags.ts): the people of production are only hashes.
 const OWNER = "ana@deco.cx",
   OTHER = "bia@deco.cx";
 
@@ -75,7 +73,6 @@ function world() {
   const env = {
     DB: db,
     SESSION_SECRET: "test",
-    DEV_EMAIL: OWNER,
     BOOK: {
       idFromName: (id: string) => id,
       get: (id: string) => ({
@@ -98,23 +95,13 @@ async function opened() {
   return { ...w, id };
 }
 
-test("the flag: off for everyone but the listed hashes; /api/me carries it only when it is on", async () => {
-  const people = new Set([createHash("sha256").update(OTHER).digest("hex")]);
-  expect(await smartInboxOn({}, OTHER, people)).toBe(true);
-  expect(await smartInboxOn({}, ` ${OTHER.toUpperCase()} `, people)).toBe(true);
-  expect(await smartInboxOn({}, OWNER, people)).toBe(false);
-  expect(await smartInboxOn({}, OTHER)).toBe(false);
-  expect(await smartInboxOn({}, "")).toBe(false);
-  expect("smart_inbox" in (await meFlags({}, OTHER))).toBe(false);
-  expect((await meFlags({ DEV_EMAIL: OWNER }, OWNER)).smart_inbox).toBe(true);
-});
-
-test("without the flag, opening makes nothing", async () => {
+test("everyone has it: /api/me says smart_inbox to each person (the clients that read the flag), and nothing is made before the first open", async () => {
+  expect(meFlags({}, OTHER).smart_inbox).toBe(true);
+  expect(meFlags({ DATAFLOW_WSME: "off" }, OWNER)).toEqual({ smart_inbox: true });
   const w = world();
-  expect(await openSmartInbox(w.env, OTHER, false)).toBeNull();
   expect(w.rows("books")).toEqual([]);
-  expect(w.rows("members")).toEqual([]);
-  expect(w.seeded).toEqual([]);
+  expect(await openSmartInbox(w.env, OTHER, false)).toMatch(/^si[0-9a-f]{20}$/);
+  expect(w.rows("members").map((row) => row.email)).toEqual([OTHER]);
 });
 
 test("two opens at once make one room with one member; a later open, and a new secret, find the same room", async () => {

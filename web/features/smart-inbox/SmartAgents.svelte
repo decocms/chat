@@ -21,7 +21,7 @@
   import { clientName, ligarOptions, type LigarOption } from "./agents";
   import { usageLines } from "./usage";
   /**
-   * "Seus agents" of the smart Inbox (flag smart_inbox, approved mock v5, item 1): the one place for your agents, opened
+   * "Seus agents" of the smart Inbox (approved mock v5, item 1): the one place for your agents, opened
    * from the "Seu agent" box over your name (desktop) or the bar's agent button (phone), and from the doc's "Uso da
    * semana" (on Uso e ritmo). Agents: today's list of your agents in a room (AgentFoot inline, as in Equipe: each
    * agent's own logo, its state, its switch for this room, edit, remove and "Conectar agent"), and "Ligar como @nome"
