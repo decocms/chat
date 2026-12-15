@@ -1313,12 +1313,15 @@ export const accountApi = api
       return {
         limit: one(value.limit) || undefined,
         cursor: one(value.cursor) || undefined,
+        via: one(value.via) || undefined,
       };
     }),
     async (c) => {
       c.header("cache-control", "no-store");
       const q = c.req.valid("query"),
         limit = Number(q.limit);
+      // ?via=pins: the hover list of a pinned room on the rail (web PinnedRooms, the deco.chat app's convos.rs) read it.
+      if (q.via === "pins") c.get("svc").track("pinned_room_hover", {});
       return c.json(
         (await c
           .get("svc")

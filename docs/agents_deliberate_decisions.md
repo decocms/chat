@@ -6799,6 +6799,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - No version bump: only the web app changes, and the release gate bumps only for code that the CLI and plugins ship.
 - Other options: a new field on `/api/inbox/threads` (the ask, its message) would need the native clients and a chat-ux update (rule 11); a server-side `need` for each `m` wait would make an answered ask stay in the list; ranking by age would put an old ask over your agent that is stopped now.
 - Risk: low. The list order changes: asks go on top.
+
+### 2026-12-15 · feat/pinned-rooms · Starred rooms pinned on the rail
+
+- Agent: claude-opus-5-5
+- Context: Gui asked to pin the rooms that he stars under the Inbox, N rooms and not 3, in place of the deco.chat app's "Conversas ativas". A hover must show only the threads of that room. The coordinator asked for the same on the web's desktop layout. Gui did not say which threads of the room, nor what happens to the starred rooms in the rail's list.
+- Decision:
+  - The pins are the existing star (`members.favorite_at`, `POST /api/books/:id/favorite`). No new storage. The order is the order of the stars.
+  - The web draws them on the rail, right under the cube (`PinnedRooms`). A starred room also stays at its place in the rail's list and in its folder.
+  - The hover list shows your threads of that room: the Inbox's rows (`/api/inbox/threads`, the whole list) cut by room. One D1 read for all the pinned rooms, at most once in 30 s. No room wakes up. `?via=pins` counts the use (`pinned_room_hover`).
+  - The pinned block has no scroll of its own: a scroll clips the tiles' edge marks. Many stars push the rail's list down, and that list scrolls.
+  - The sidebar's "Favoritos" section (`FavoriteRooms`) stays.
+- Other options: all the open threads of the room (`room.get` for each hovered room wakes the room and sends its messages); take the starred rooms out of the rail's list (the rail's order and folders would change when you star a room); a new metrics route for the count (one more route for one number).
+- Risk: low. The rail is a little taller for a person with stars. The hover reads one indexed D1 query.
 - Undo: revert the commit.
 - Status: open
 
