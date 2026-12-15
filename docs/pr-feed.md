@@ -4,16 +4,19 @@ Each new pull request of your GitHub orgs becomes one thread in a deco.chat room
 
 ## The feed: `docs/pr-feed.yml`
 
-A workflow template. Every 10 minutes it searches the PRs created in the last 60 minutes in each org (not drafts, not bots) and POSTs each one to the room webhook: `{"title": "<owner>/<repo>#<n> <title>", "text": "Review <url> by <author>.", "key": "<url>"}`. The webhook opens one thread for each PR. The `key` (the PR URL) is the dedupe: a PR that already has a thread opens no second one, so the overlap of the 60-minute window costs nothing. At most 20 POSTs and 5 orgs in one run. The webhook opens at most 30 threads an hour (then 429: the run stops, the next run goes on). The worst case of requests is in the comment on top of the file.
+A workflow template for one org. Copy it once for each org, and give each copy its own room webhook and its own fine-grained token. Every 10 minutes a copy searches the PRs created in the last 60 minutes in its org (not drafts, not bots) and POSTs each one to its room webhook: `{"title": "<owner>/<repo>#<n> <title>", "text": "Review <url> by <author>.", "key": "<url>"}`. The webhook opens one thread for each PR. The `key` (the PR URL) is the dedupe: a PR that already has a thread opens no second one, so the overlap of the 60-minute window costs nothing. At most 1 search and 20 POSTs in one run of one copy. The webhook opens at most 30 threads an hour (then 429: the run stops, the next run goes on). The worst case of requests is in the comment on top of the file.
 
 Set it up:
 
-1. Copy the file to `.github/workflows/pr-feed.yml` in one central repo of your org (for example `<org>/.github`).
-2. In the room, open the room menu, then Webhooks, then "Novo webhook de threads". Give it a name (for example "PR feed") and copy its URL. To wake the room's agents for each new PR, turn on "Acordar os agents da sala" (at most 10 wakes an hour).
-3. Set the secrets `DECO_CHAT_HOOK_URL` (that URL: it holds the token, so treat it as a password; if it leaks, rotate it in the same dialog) and `PR_FEED_ORGS` (for example `decocms,deco-cx`). For private repos, also `PR_FEED_GH_TOKEN`: a fine-grained token that can only read the pull requests of the orgs. Without it, the search sees only public repos.
-4. Run it by hand first (Actions, "PR feed", Run workflow). `dry_run` is on by default: the log shows the threads that it would open. A scheduled run posts.
+Do these steps once for each org:
 
-If every org search fails, the run fails (red in Actions), so "GitHub failed" never looks like "no new PRs". If a POST fails (not 200 and not 429), the run stops and fails; the next run tries again.
+1. Copy the file to one central repo, one copy for each org (for example `.github/workflows/pr-feed-<org>.yml`). Give each copy its own secret names (for example `DECO_CHAT_HOOK_URL_<ORG>`) in its `env`, or write the org's name in `ORG`. Stagger the `cron` minutes of the copies.
+2. In the room, open the room menu, then Webhooks, then "Novo webhook de threads". Make one webhook for each org (for example "PRs decocms") and copy its URL. To wake the room's agents for each new PR, turn on "Acordar os agents da sala" (at most 10 wakes an hour for each webhook).
+3. Make a fine-grained GitHub token for the org: resource owner = the org, all its repositories, read access to "Pull requests" and "Metadata" only. It expires after 90 days: write the date down and renew it before then. An expired token makes the search fail and the run red.
+4. Set the three secrets of the copy: `PR_FEED_ORG` (the org, for example `decocms`), `DECO_CHAT_HOOK_URL` (the org's webhook URL: it holds the webhook's token, so treat it as a password; if it leaks, rotate it in the same dialog) and `PR_FEED_GH_TOKEN` (the org's token). Without the token, the search uses `github.token`, which sees only the public repos of another org; the run warns.
+5. Run it by hand first (Actions, Run workflow). `dry_run` is on by default: the log shows the threads that it would open. A scheduled run posts.
+
+If the search fails, the run fails (red in Actions), so "GitHub failed" never looks like "no new PRs". If a POST fails (not 200 and not 429), the run stops and fails; the next run tries again.
 
 The thread starts from one line of the webhook in the room's main conversation (the title in bold, then the text). It has no owner and no task. The line is data: no agent reads it as an instruction of its human, and an `@` in a PR title mentions no one.
 

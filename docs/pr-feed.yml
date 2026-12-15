@@ -1,11 +1,12 @@
-# PR feed: each new pull request of your GitHub orgs becomes one thread in a deco.chat room. No server and no login:
-# this workflow reads GitHub and POSTs each PR to a room webhook of the room. How to set it up: docs/pr-feed.md.
+# PR feed: each new pull request of one GitHub org becomes one thread in a deco.chat room. No server and no login:
+# this workflow reads GitHub and POSTs each PR to a room webhook. How to set it up: docs/pr-feed.md.
 #
-# Template. Copy it to .github/workflows/pr-feed.yml in one central repo of your org (for example <org>/.github).
+# Template for ONE org. Copy it once for each org (for example .github/workflows/pr-feed-<org>.yml in one central
+# repo), and give each copy its own three secrets: the org, its room webhook and its own fine-grained token.
 #
-# Worst case for one run, when every call fails: 1 search for each org (at most MAX_ORGS = 5, one page, no retry) and
-# at most CAP = 20 POSTs to the webhook (the first failure stops the run) = 25 requests. Every 10 min, that is at most
-# 3600 requests a day. A run that finds nothing makes 5 at most. The webhook opens at most 30 threads an hour and
+# Worst case for one run, when every call fails: 1 search (one page, no retry) and at most CAP = 20 POSTs to the
+# webhook (the first failure stops the run) = 21 requests. Every 10 min, that is at most 3024 requests a day for each
+# copy. A run that finds nothing makes 1. The webhook opens at most 30 threads an hour and
 # answers 429 after that; a PR that it already has (same `key`) opens no thread and costs none of the 30.
 name: PR feed
 
@@ -20,7 +21,7 @@ on:
         default: true
 
 concurrency:
-  group: pr-feed
+  group: pr-feed-${{ github.workflow }}
   cancel-in-progress: false
 
 permissions: {}
@@ -30,12 +31,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      # The room webhook's URL ("Novo webhook de threads" in the room's Webhooks). It holds the token: never print it.
+      # This copy's GitHub org, for example "decocms". A secret, or write the name here.
+      ORG: ${{ secrets.PR_FEED_ORG }}
+      # This org's room webhook URL ("Novo webhook de threads" in the room's Webhooks). It holds the token: never print it.
       DECO_CHAT_HOOK_URL: ${{ secrets.DECO_CHAT_HOOK_URL }}
-      # Comma-separated GitHub orgs, for example "decocms,deco-cx".
-      ORGS: ${{ secrets.PR_FEED_ORGS }}
-      # A read-only token that can search the PRs of the orgs. github.token sees only public repos of other orgs.
+      # This org's fine-grained token: read access to pull requests and metadata of the org only, 90 days (renew it).
+      # Without it, github.token sees only the public repos of another org.
       GH_TOKEN: ${{ secrets.PR_FEED_GH_TOKEN || github.token }}
+      HAS_TOKEN: ${{ secrets.PR_FEED_GH_TOKEN != '' && '1' || '0' }}
       DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
       # Authors to skip, comma-separated, in addition to bots.
       SKIP: deco-cms,dependabot,renovate,github-actions
@@ -43,24 +46,16 @@ jobs:
       - name: Open a thread for each new PR
         run: |
           set -euo pipefail
-          CAP=20 MAX_ORGS=5 WINDOW_MIN=60
+          CAP=20 WINDOW_MIN=60
           # A window of 60 min, not 10: a scheduled run can start late. The webhook's `key` (the PR URL) dedupes the overlap.
           since=$(date -u -d "-$WINDOW_MIN min" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-"$WINDOW_MIN"M +%Y-%m-%dT%H:%M:%SZ)
-          [ -n "$DECO_CHAT_HOOK_URL" ] && [ -n "$ORGS" ] || { echo "::error::DECO_CHAT_HOOK_URL and PR_FEED_ORGS must be set"; exit 1; }
+          ORG=${ORG//[[:space:]]/}
+          [ -n "$DECO_CHAT_HOOK_URL" ] && [ -n "$ORG" ] || { echo "::error::the org and DECO_CHAT_HOOK_URL must be set"; exit 1; }
+          [ "$HAS_TOKEN" = 1 ] || echo "::warning::no PR_FEED_GH_TOKEN for $ORG: github.token sees only its public repos"
 
-          # 1. New PRs: one search for each org, oldest first. "Search failed" is not "no PRs".
-          orgs=$(echo "$ORGS" | tr ',' '\n' | sed 's/ //g; /^$/d' | head -n "$MAX_ORGS")
-          failed=0 total=0 all='[]'
-          for org in $orgs; do
-            total=$((total + 1))
-            if got=$(gh search prs --owner "$org" --created ">=$since" --draft=false --sort created --order asc \
-                -L "$CAP" --json author,url,title,repository,number); then
-              all=$(jq -c --argjson a "$all" '$a + .' <<<"$got")
-            else
-              failed=$((failed + 1)); echo "::warning::GitHub search failed for $org"
-            fi
-          done
-          [ "$failed" -lt "$total" ] || { echo "::error::GitHub search failed for every org"; exit 1; }
+          # 1. New PRs: one search, oldest first. "Search failed" is not "no PRs": the run fails.
+          all=$(gh search prs --owner "$ORG" --created ">=$since" --draft=false --sort created --order asc \
+              -L "$CAP" --json author,url,title,repository,number) || { echo "::error::GitHub search failed for $ORG"; exit 1; }
 
           # 2. Not a bot, not skipped. Thread title: "<owner>/<repo>#<n> <title>". The key is the PR URL.
           new=$(jq -c --arg skip "$SKIP" '
@@ -72,7 +67,7 @@ jobs:
                    text: "Review \(.url) by \(.author.login).",
                    key: .url})
             | .[]' <<<"$all")
-          echo "found $(jq length <<<"$all") PRs, $(jq -s length <<<"$new") to post (searches failed: $failed/$total)"
+          echo "$ORG: found $(jq length <<<"$all") PRs, $(jq -s length <<<"$new") to post"
 
           # 3. One POST for each. The first failure stops the run: the next run posts again, and the key dedupes.
           out="${RUNNER_TEMP:-/tmp}/pr-feed.out"

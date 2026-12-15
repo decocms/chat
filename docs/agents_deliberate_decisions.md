@@ -6851,3 +6851,28 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-15 · feat/pr-feed-single-org · The PR feed template serves one org
+
+- Agent: claude-opus-5-5
+- Context: Gui chose one webhook and one Action for each org, each with its own fine-grained token. The template searched up to 5 orgs with one token.
+- Decision:
+  - The template serves one org and reads three secrets: `PR_FEED_ORG`, `DECO_CHAT_HOOK_URL` and `PR_FEED_GH_TOKEN`. A copy can rename them or write the org in the file.
+  - A failed search fails the run (there is no other org that can still work).
+  - The concurrency group is `pr-feed-<workflow name>`, so copies in one repo do not cancel each other's pending runs.
+- Other options: one secret with one `org=token` line for each org (Gui did not want it); one shared group for all copies.
+- Risk: low. Only the template and its document change.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-15 · fix/webhook-agent-streak · A webhook's line is left out of the agent loop guard
+
+- Agent: claude-opus-5-5
+- Context: The PR feed's first real runs (decocms/platform-infra) paused the room: two room webhooks posted in main, each webhook bot counted as a different agent, and `agentStreak` saw 6 agent lines of 2 agents (409 "room paused"). Gui chose to fix the guard.
+- Decision:
+  - `agentStreak` reads no line with `agent_kind = 'webhook'` (in its SQL, before the LIMIT). A webhook line does not add to the run and is not an agent of the run.
+  - It does not end the run either. Only a person ends it. Else a webhook that posts between two looping agents would hide their loop.
+- Other options: a webhook line ends the run like a person's (a webhook could then reset a real loop); skip it in the loop after the query (the LIMIT of 6 would then count fewer real lines); leave the guard and use one room for each org.
+- Risk: low. The guard for real agents is the same; only webhook lines leave it. A channel bot still counts.
+- Undo: revert the commit.
+- Status: open
