@@ -3,6 +3,7 @@ import type { Room, RoomEvent, Message } from "../shared/room";
 import { reduceRoom } from "../shared/replica/reduce";
 import { REPLICA_MAX_MESSAGES, savedRoom } from "../shared/replica/storage";
 import type { RoomCommand } from "../shared/commands";
+import { foldMessages } from "../web/features/chat/model";
 import { createChatPresentation } from "../web/features/chat-viewport/presentation";
 import {
   CHAT_WINDOW_PHONE,
@@ -1071,6 +1072,65 @@ for (const rows of [159, 300]) {
     expect(list[0]?.id).toBe(1);
     expect(list).toHaveLength(Math.min(rows + 1, 300));
     expect(list[69]?.id).toBe(70);
+    h.view.loadOlder();
+    expect(h.commands).toHaveLength(1);
+    h.view.dispose();
+  });
+}
+for (const side of ["above", "below"] as const) {
+  test(`a late row ${side} a group preserves its position when the first member changes`, () => {
+    const h = harness(0, () => 15);
+    const presence = (id: number): Message => ({
+      ...message(id),
+      tag: "presence",
+    });
+    const messages = [
+      message(1),
+      presence(4),
+      presence(5),
+      ...room(19).messages.slice(6),
+    ];
+    h.sync({ ...room(0), messages });
+    const rows = () => foldMessages(h.view.selection().list);
+    const offset = (id: number) => {
+      const index = rows().findIndex((row) => row.id === id);
+      return index < 0 ? undefined : index * 70 - h.metrics.top;
+    };
+    h.metrics.top = 70;
+    h.scroll();
+    h.view.loadOlder();
+    h.surface.anchor = () => ({ id: 4, offset: offset(4)! });
+    h.surface.offset = offset;
+    const before = h.view.capture(true);
+    expect(before?.anchor).toEqual({ id: 4, offset: 0 });
+    const first = h.view.historyStart({
+      thread: "main",
+      before: 10,
+      dataOnly: true,
+    });
+    h.view.sync(
+      {
+        ...room(0),
+        messages: [
+          ...messages,
+          presence(3),
+          message(side === "above" ? 2 : 6),
+        ].sort((a, b) => a.id - b.id),
+      },
+      "main",
+      1,
+      true,
+      false,
+      first,
+    );
+    expect(offset(4)).toBeUndefined();
+    expect(
+      rows()
+        .find((row) => row.id === 3)
+        ?.system?.map((m) => m.id),
+    ).toEqual([3, 4, 5]);
+    h.view.afterRender("anchor", before);
+    expect(offset(3)).toBe(0);
     h.view.loadOlder();
     expect(h.commands).toHaveLength(1);
     h.view.dispose();

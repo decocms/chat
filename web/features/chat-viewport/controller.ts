@@ -181,6 +181,17 @@ export function createChatViewport(options: {
     if (!room || end <= count) return { start: Math.max(0, end - count), end };
     return { start: windowStart(all, end, count, joiner(room)), end };
   };
+  // A new first member changes the DOM id of a folded row. Find the row that still contains the anchor.
+  function anchorOffset(target: ChatSurface, id: number) {
+    const offset = target.offset?.(id);
+    if (offset !== undefined || !room || !target.offset) return offset;
+    const all = visibleMessages();
+    const { start, end } = range(all);
+    const index = all.findIndex((message) => message.id === id);
+    if (index <= start || index >= end) return;
+    const first = windowStart(all, index + 1, 1, joiner(room));
+    if (first < index) return target.offset(all[first].id);
+  }
   /** At the bottom of a window that a jump ended before the newest message: draw the next step of rows below it, and
    *  keep the rows above, so the reader does not skip to the newest message. False when nothing is below. */
   function newer() {
@@ -681,7 +692,7 @@ export function createChatViewport(options: {
       // bottom intent (own send, "latest") ends the jump first (followLatest).
       if (keep === "anchor") {
         const offset = before.anchor
-          ? ownedSurface.offset?.(before.anchor.id)
+          ? anchorOffset(ownedSurface, before.anchor.id)
           : undefined;
         if (offset !== undefined && before.anchor)
           ownedSurface.top(
