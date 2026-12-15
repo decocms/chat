@@ -872,6 +872,122 @@ test("canonical archive removal before late HTTP rejection does not resurrect or
   rooms.dispose();
   personal.dispose();
 });
+test("an in-flight search delivers its result after a trailing space and a partial result can be retried", async () => {
+  const timer = manualClock(),
+    first = deferred<{
+      rooms: number;
+      failed: number;
+      epics: [];
+      messages: [];
+    }>();
+  let calls = 0;
+  const personal = createPersonalSession(
+    homeApi({
+      search: async () => {
+        if (++calls === 1) return first.promise;
+        return { rooms: 8, epics: [], messages: [] };
+      },
+    }),
+    { clock: timer.clock },
+  );
+  await personal.refresh();
+  const search = createSearchSession(personal, () => {}, timer.clock);
+  search.open();
+  search.edit("sample");
+  timer.advance(250);
+  search.edit("sample ");
+  first.resolve({ rooms: 7, failed: 1, epics: [], messages: [] });
+  await settle();
+  expect(get(search.state).query).toBe("sample ");
+  expect(get(search.state).result?.rooms).toBe(7);
+  expect(get(search.state).loading).toBe(false);
+  expect(calls).toBe(1);
+  search.edit("sample ");
+  timer.advance(250);
+  await settle();
+  expect(calls).toBe(2);
+  expect(get(search.state).result?.rooms).toBe(8);
+  search.dispose();
+  personal.dispose();
+});
+
+test("search keeps an in-flight request across outer whitespace and cancels a different query", async () => {
+  const timer = manualClock(),
+    pending = deferred<{ rooms: number; epics: []; messages: [] }>(),
+    next = deferred<{ rooms: number; epics: []; messages: [] }>(),
+    calls: string[] = [],
+    signals: AbortSignal[] = [],
+    personal = createPersonalSession(
+      homeApi({
+        search: (query, signal) => {
+          calls.push(query);
+          if (signal) signals.push(signal);
+          return query === "sample" ? pending.promise : next.promise;
+        },
+      }),
+      { clock: timer.clock },
+    );
+  await personal.refresh();
+  const search = createSearchSession(personal, () => {}, timer.clock);
+  search.open();
+  search.edit("sample");
+  timer.advance(250);
+  await settle();
+  search.edit(" sample ");
+  timer.advance(250);
+  expect(get(search.state).query).toBe(" sample ");
+  expect(calls).toEqual(["sample"]);
+  expect(signals[0]?.aborted).toBe(false);
+  search.edit("sample text");
+  expect(signals[0]?.aborted).toBe(true);
+  pending.resolve({ rooms: 7, epics: [], messages: [] });
+  await settle();
+  expect(get(search.state).result).toBe(null);
+  timer.advance(250);
+  await settle();
+  expect(calls).toEqual(["sample", "sample text"]);
+  next.resolve({ rooms: 7, epics: [], messages: [] });
+  await settle();
+  expect(get(search.state).result?.rooms).toBe(7);
+  search.dispose();
+  personal.dispose();
+});
+
+test("search keeps the original timeout and allows retry after a whitespace edit", async () => {
+  const timer = manualClock(),
+    pending = deferred<{ rooms: number; epics: []; messages: [] }>(),
+    retry = deferred<{ rooms: number; epics: []; messages: [] }>();
+  let calls = 0;
+  const personal = createPersonalSession(
+    homeApi({
+      search: () => {
+        return ++calls === 1 ? pending.promise : retry.promise;
+      },
+    }),
+    { clock: timer.clock },
+  );
+  await personal.refresh();
+  const search = createSearchSession(personal, () => {}, timer.clock);
+  search.open();
+  search.edit("sample");
+  timer.advance(250);
+  timer.advance(19_900);
+  search.edit("sample ");
+  timer.advance(100);
+  expect(get(search.state).error).toBe("timeout");
+  search.edit("sample");
+  timer.advance(250);
+  expect(calls).toBe(2);
+  pending.resolve({ rooms: 99, epics: [], messages: [] });
+  await settle();
+  expect(get(search.state).result).toBe(null);
+  retry.resolve({ rooms: 7, epics: [], messages: [] });
+  await settle();
+  expect(get(search.state).result?.rooms).toBe(7);
+  search.dispose();
+  personal.dispose();
+});
+
 test("search debounce/close ignores stale remote results while local room targets remain usable", async () => {
   const timer = manualClock(),
     late = deferred<{ rooms: number; epics: []; messages: [] }>(),
