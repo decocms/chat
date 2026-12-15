@@ -40,6 +40,9 @@ export function createOptimisticWaits(clock?: ClientClock) {
     armArrived() {
       for (const one of arrived.values()) one.armed = true;
     },
+    hasArmedArrival(room: string, thread: string) {
+      return arrived.get(unreadKey(room, thread))?.armed === true;
+    },
     /** /api/me answered (a read that began after the last poke) with these counts: they replace the armed guesses
      *  and the ones they already count. */
     settleArrived(counts: Record<string, Record<string, number>>) {

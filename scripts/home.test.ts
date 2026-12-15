@@ -277,6 +277,33 @@ for (const scenario of [
     expect(timer.jobs.size).toBe(0);
   });
 }
+test("opening the thread during the alert read keeps the fallback when the read poke is lost", async () => {
+  const timer = manualClock();
+  const waits = createOptimisticWaits(timer.clock);
+  const old = deferred<ReturnType<typeof me>>();
+  let reads = 0;
+  const personal = createPersonalSession(
+    homeApi({
+      me: async () => (++reads === 2 ? old.promise : me({ counts: {} })),
+    }),
+    { clock: timer.clock, waits },
+  );
+  await personal.refresh();
+  personal.alerted("bbbbbb", "e1");
+  personal.observe({ kind: "account" });
+  timer.advance(600);
+  expect(reads).toBe(2);
+  waits.hideUnread("bbbbbb", "e1").settle("ok");
+  old.resolve(me({ counts: { bbbbbb: { e1: 1 } } }));
+  await settle();
+  expect(personal.peek()?.counts).toEqual({});
+  timer.advance(CONFIRM_MS + 600);
+  await settle();
+  expect(personal.peek()?.counts).toEqual({});
+  expect(reads).toBe(3);
+  personal.dispose();
+  expect(timer.jobs.size).toBe(0);
+});
 test("an alert moves its conversation to the top in the same tick as its red number; /api/me keeps it there", async () => {
   const timer = manualClock();
   const dm = (id: string, updated_at: number) =>

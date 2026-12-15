@@ -153,8 +153,7 @@ export function createPersonalSession(
   let arrivedTimer: unknown | null = null;
   // Only a single alert followed by an account poke can retire this timer early.
   // settleArrived also drops guesses on unrelated pokes, even when their counts are missing.
-  let singleAlert: { room: string; thread: string; poked: boolean } | null =
-    null;
+  let singleAlert: { room: string; thread: string } | null = null;
   const clear = (handle: unknown | null) => {
     if (handle !== null) clock.cancel(handle);
   };
@@ -258,7 +257,8 @@ export function createPersonalSession(
         loadedAt = Date.now();
         acceptIdentity(me.email, false);
         if (
-          singleAlert?.poked &&
+          singleAlert &&
+          overlay.hasArmedArrival(singleAlert.room, singleAlert.thread) &&
           !me.cached &&
           me.counts?.[singleAlert.room]?.[singleAlert.thread] === 1
         ) {
@@ -391,7 +391,7 @@ export function createPersonalSession(
       if (threadNeedsYou(serverCounts, room, thread)) return;
       overlay.arrive(room, thread);
       if (arrivedTimer === null) {
-        if (completeCounts) singleAlert = { room, thread, poked: false };
+        if (completeCounts) singleAlert = { room, thread };
         arrivedTimer = clock.schedule(() => {
           arrivedTimer = null;
           singleAlert = null;
@@ -403,7 +403,6 @@ export function createPersonalSession(
     observe(event: PersonalInvalidation) {
       if (!active) return;
       if (event.kind === "account") {
-        if (singleAlert) singleAlert.poked = true;
         // The u row is written before the poke: the read it brings counts what arrived before it.
         overlay.armArrived();
         invalidated();
