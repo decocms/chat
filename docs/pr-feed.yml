@@ -42,6 +42,9 @@ jobs:
       DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
       # Authors to skip, comma-separated, in addition to bots.
       SKIP: deco-cms,dependabot,renovate,github-actions
+      # Roles of the room to mention, comma-separated (empty: none). Each new thread wakes the agents of the room that
+      # run one of these roles (deco-chat listen --role reviewer). A role with no agents file in the room is ignored.
+      MENTION: reviewer
     steps:
       - name: Open a thread for each new PR
         run: |
@@ -58,14 +61,16 @@ jobs:
               -L "$CAP" --json author,url,title,repository,number) || { echo "::error::GitHub search failed for $ORG"; exit 1; }
 
           # 2. Not a bot, not skipped. Thread title: "<owner>/<repo>#<n> <title>". The key is the PR URL.
-          new=$(jq -c --arg skip "$SKIP" '
+          new=$(jq -c --arg skip "$SKIP" --arg mention "${MENTION:-}" '
             ($skip | split(",")) as $skip
+            | ($mention | split(",") | map(gsub(" "; "")) | map(select(. != ""))) as $mention
             | map(select((.author.is_bot | not) and .author.type != "Bot" and (.author.login | test("\\[bot\\]$") | not)
                          and (.author.login as $l | $skip | any(. == $l) | not)))
             | .[:'"$CAP"']
             | map({title: ("\(.repository.nameWithOwner)#\(.number) \(.title)" | .[:200]),
                    text: "Review \(.url) by \(.author.login).",
-                   key: .url})
+                   key: .url}
+                  + (if ($mention | length) > 0 then {mention: $mention} else {} end))
             | .[]' <<<"$all")
           echo "$ORG: found $(jq length <<<"$all") PRs, $(jq -s length <<<"$new") to post"
 

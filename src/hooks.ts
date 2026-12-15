@@ -23,6 +23,7 @@ import type { Context } from "hono";
 import { ClientIdSchema } from "../shared/commands";
 import {
   HOOK_KEY_MAX,
+  HOOK_MENTION_ROLES_MAX,
   HOOK_MENTIONS_MAX,
   HOOK_MENTIONS_PER_POST,
   HOOK_TITLE_MAX,
@@ -33,6 +34,7 @@ import {
   webhookBotEmail,
 } from "../shared/webhookBot";
 import { hookAvatarUrl } from "../shared/avatar";
+import { ROLE_NAME } from "../shared/roles";
 import { avatarProblem, putAvatar } from "./avatarStore";
 import {
   AVATAR_TYPES,
@@ -578,15 +580,31 @@ export async function hookRoute(c: Context<Ctx>) {
   const body = HookPostBody.safeParse(json);
   const room = hookScopeOf(row.scope) === "room";
   const usage = room
-    ? 'body: {"title": string, "text"?: string, "card"?: {root, elements}, "key"?: string}'
+    ? 'body: {"title": string, "text"?: string, "card"?: {root, elements}, "key"?: string, "mention"?: [role names]}'
     : 'body: {"text": string} and/or {"card": {root, elements}}';
   if (!body.success) return fail(usage, 400);
   // A room webhook opens a thread per post: it needs a title. A thread webhook takes neither (it opens nothing).
   const title = (body.data.title ?? "").replace(/\s+/g, " ").trim();
   const key = body.data.key?.trim();
-  if (!room && (body.data.title !== undefined || body.data.key !== undefined))
+  if (
+    !room &&
+    (body.data.title !== undefined ||
+      body.data.key !== undefined ||
+      body.data.mention !== undefined)
+  )
     return fail(
-      "title and key are for a room webhook; this webhook posts in its thread",
+      "title, key and mention are for a room webhook; this webhook posts in its thread",
+      400,
+    );
+  // Roles to mention: only this field mentions a role. An "@" in the title or the text mentions no one.
+  const mention = body.data.mention;
+  if (
+    mention !== undefined &&
+    (mention.length > HOOK_MENTION_ROLES_MAX ||
+      mention.some((r) => !ROLE_NAME.test(r)))
+  )
+    return fail(
+      `mention: at most ${HOOK_MENTION_ROLES_MAX} role names (lowercase letters, digits, _ and -)`,
       400,
     );
   if (room && (!title || title.length > HOOK_TITLE_MAX))
@@ -665,6 +683,7 @@ export async function hookRoute(c: Context<Ctx>) {
         agentId: row.agent_id,
         notify: hookNotifyOf(row.notify),
         wake: row.wake === 1,
+        ...(mention?.length ? { mention } : {}),
       },
     );
     if (!opened.ok) {
@@ -672,7 +691,11 @@ export async function hookRoute(c: Context<Ctx>) {
         return fail(opened.error, 429, { "retry-after": "600" });
       return fail(opened.error, opened.error === "empty message" ? 400 : 409);
     }
-    used({ repeat: !!opened.repeat, woke: !!opened.woke });
+    used({
+      repeat: !!opened.repeat,
+      woke: !!opened.woke,
+      mentioned: opened.mentioned?.length ?? 0,
+    });
     return c.json(
       {
         ok: true,
@@ -682,6 +705,10 @@ export async function hookRoute(c: Context<Ctx>) {
         ...(opened.repeat ? { repeat: true } : {}),
         ...(opened.woke !== undefined ? { woke: opened.woke } : {}),
         ...(opened.notify ? { notify: opened.notify } : {}),
+        ...(opened.mentioned ? { mentioned: opened.mentioned } : {}),
+        ...(opened.unknown_mentions
+          ? { unknown_mentions: opened.unknown_mentions }
+          : {}),
       },
       200,
       headers,

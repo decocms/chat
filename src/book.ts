@@ -348,6 +348,7 @@ import {
   vibeMayPost,
 } from "./vibePosts";
 import { agentNamesById, linkAgents, roomSeats, seatIdsOf } from "./roomAgents";
+import { LIVE_SEAT } from "./liveSeat";
 /** Agent → role wakes per owner per hour in a room (Book.roleWake): a planner and an executor of one person can't loop forever. */
 const ROLE_AGENT_CAP = 30;
 
@@ -2999,6 +3000,59 @@ export class Book extends DurableObject<Env> {
       .bind(m.id, bookId)
       .run();
     await poke(this.env, await this.members(), {
+      t: "me",
+      book: bookId,
+      msg: 1 as const,
+    });
+  }
+  /** A room webhook's line that mentions roles (`mention`, Book.hookThread): every agent of the room that runs one of
+   *  them wakes, whoever its person is, and no other agent. As hookWakeAll, in this order: 1. one router_log "wake" row
+   *  for each person with such agents, addressed to those seats only (to_ids), so the gate (src/router.ts) and roleWake
+   *  wake them and not the person's other agents; 2. books.last_msg_id moves to the line; 3. a poke to those people.
+   *  The line stays data: no row says it is from anyone's human. Its cap is the hook's wake budget (HOOK_WAKE_PER_HOUR). */
+  async hookWakeRoles(
+    bookId: string,
+    m: { id: number; text: string },
+    roles: string[],
+  ) {
+    // The role an agent runs: its live connection's (deco-chat listen --role, agents.role, the same one roleWake reads),
+    // else its seat's. A seat is made in the app and bound by machine and folder, so its own role can be empty.
+    const seats = (
+      await this.env.DB.prepare(
+        `SELECT ra.id, ra.email, ra.name FROM room_agents ra LEFT JOIN agents e ON e.id = ra.agent_id LEFT JOIN agents ag ON ag.id = e.conn_id
+         WHERE ra.book_id = ? AND ${LIVE_SEAT("ra")} AND coalesce(ra.kind, '') != 'sandbox'
+           AND coalesce(ag.role, ra.role) IN (SELECT value FROM json_each(?))`,
+      )
+        .bind(bookId, JSON.stringify(roles))
+        .all<{ id: string; email: string; name: string }>()
+    ).results;
+    const by = new Map<string, typeof seats>();
+    for (const x of seats) by.set(x.email, [...(by.get(x.email) ?? []), x]);
+    if (!by.size) return;
+    const now = Date.now();
+    const why = `webhook menciona ${roles.map((r) => `@${r}`).join(", ")}`;
+    await this.env.DB.batch(
+      [...by].map(([email, list]) =>
+        this.env.DB.prepare(
+          `INSERT INTO router_log (book_id, msg_id, email, arm, decision, why, source, ms, cost, text, ts, to_ids, to_names, to_by) VALUES (?, ?, ?, 'rule', 'wake', ?, 'webhook', 0, 0, ?, ?, ?, ?, 'at') ON CONFLICT DO NOTHING`,
+        ).bind(
+          bookId,
+          m.id,
+          email,
+          why,
+          `webhook: ${m.text}`.slice(0, 200), // raw-text: the router log's preview, as the router writes it
+          now,
+          JSON.stringify(list.map((x) => x.id)),
+          JSON.stringify(list.map((x) => x.name)),
+        ),
+      ),
+    );
+    await this.env.DB.prepare(
+      `UPDATE books SET last_msg_id = max(coalesce(last_msg_id, 0), ?) WHERE id = ?`,
+    )
+      .bind(m.id, bookId)
+      .run();
+    await poke(this.env, [...by.keys()], {
       t: "me",
       book: bookId,
       msg: 1 as const,
@@ -8860,6 +8914,8 @@ export class Book extends DurableObject<Env> {
       agentId: string;
       notify: HookNotify;
       wake: boolean;
+      /** Role names (`agents/<role>.md`) the line mentions: the agents that run one of them wake (hookWakeRoles). */
+      mention?: string[];
     },
   ): Promise<
     | {
@@ -8869,6 +8925,8 @@ export class Book extends DurableObject<Env> {
         repeat?: true;
         woke?: boolean;
         notify?: HookNotify;
+        mentioned?: string[];
+        unknown_mentions?: string[];
       }
     | { ok: false; error: string; limited?: true; busy?: true }
   > {
@@ -8901,9 +8959,15 @@ export class Book extends DurableObject<Env> {
     const unclaim = () => {
       if (k) this.sql.exec(`DELETE FROM meta WHERE k = ?`, k);
     };
+    // A mentioned role must be a role of this room (a role file). An unknown one is left out and listed in the answer,
+    // so a feed whose room has no such role still opens its threads.
+    const known = new Set(this.roles().map((r) => r.name));
+    const asked = [...new Set(a.mention ?? [])];
+    const roles = asked.filter((r) => known.has(r));
+    const unknown = asked.filter((r) => !known.has(r));
     try {
       const wake =
-        a.wake &&
+        (a.wake || roles.length > 0) &&
         this.hourBudget(`hook_wake:${email}`, HOOK_WAKE_PER_HOUR, false);
       const posted = await this.agentPost(
         bookId,
@@ -8952,11 +9016,14 @@ export class Book extends DurableObject<Env> {
         if (wake) {
           this.hourBudget(`hook_wake:${email}`, HOOK_WAKE_PER_HOUR);
           // After the thread exists, so a woken agent finds the line as a thread start.
+          // The roles first: their rows name the role's agents, and hookWakeAll's rows (to all) do not replace them.
+          // raw-text: the line's own input, for the router log's preview
+          const line = { id: posted.id, text: a.text };
           this.ctx.waitUntil(
-            // raw-text: the line's own input, for the router log's preview
-            this.hookWakeAll(bookId, { id: posted.id, text: a.text }).catch(
-              (e) => console.error("hook wake", String(e)),
-            ),
+            (async () => {
+              if (roles.length) await this.hookWakeRoles(bookId, line, roles);
+              if (a.wake) await this.hookWakeAll(bookId, line);
+            })().catch((e) => console.error("hook wake", String(e))),
           );
         }
       }
@@ -8965,6 +9032,8 @@ export class Book extends DurableObject<Env> {
         id: posted.id,
         thread,
         ...(old ? { repeat: true as const } : { woke: wake }),
+        ...(roles.length ? { mentioned: roles } : {}),
+        ...(unknown.length ? { unknown_mentions: unknown } : {}),
         ...("notify" in posted && posted.notify
           ? { notify: posted.notify }
           : {}),

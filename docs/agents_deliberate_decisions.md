@@ -6876,3 +6876,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The guard for real agents is the same; only webhook lines leave it. A channel bot still counts.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-15 · feat/role-mentions · A room webhook mentions roles; a role is a group of the room's agents
+
+- Agent: claude-opus-5-5
+- Context: Agents that run `--role reviewer` did not wake for the PR feed's threads. Gui: "a webhook could MENTION a role, and a role works like a group"; mentions only through an explicit field, with caps and no loops. People in roles come later.
+- Decision:
+  - A room webhook post takes `mention` (at most 5 role names). Only this field mentions a role; an `@` in the title or text stays inert. A thread webhook answers 400 to it.
+  - An unknown role (no `agents/<name>.md` in the room) is left out and listed in the answer (`unknown_mentions`), not 400: a feed whose room has no such role still opens its threads, and the answer tells the caller.
+  - The wake reuses the path of `hookWakeAll`: `Book.hookWakeRoles` writes one `router_log` "wake" row for each person with such agents, addressed to those seats (`to_ids`), then moves `books.last_msg_id` and pokes them. The gate and `roleWake` already read these rows, so no router file changes (rule 15).
+  - An agent's role is its live connection's (`agents.role`, from `x-deco-chat-role`, the one `roleWake` reads), else its seat's: a seat is made in the app and can have no role.
+  - A post that mentions a known role spends the hook's wake budget (10 an hour), shared with `wake`.
+  - The caller of the URL chooses the roles (not a member, unlike `wake`). The roles are the room's own files, and the wakes stay capped; README says so.
+- Other options: parse `@role` in the text (breaks the "an @ in a PR title mentions no one" rule); 400 for an unknown role (a missing role file would stop the feed); a member setting for the roles of a hook (more UI; Gui asked for the field); role mentions in people's messages (the router decides those, rule 15: not in this change).
+- Risk: medium. Anyone with a room webhook's URL can wake the role agents of that room, at most 10 times an hour.
+- Undo: revert the commit. Posts with `mention` then wake no one (the field is ignored by an older server).
+- Status: open
