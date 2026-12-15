@@ -198,6 +198,88 @@ test("direct application shell renders Home/Archive and the required room snippe
   expect(h.stopped).toContain("navigation");
   expect(h.stopped).toContain("pop");
 });
+async function desktopHomeMe(answer: (read: number) => Promise<Response>) {
+  environment.happyDOM.setViewport({ width: 1440, height: 900 });
+  cleanups.push(() =>
+    environment.happyDOM.setViewport({ width: 1024, height: 768 }),
+  );
+  const { createHomeApi } = await import("../web/features/home/api");
+  let reads = 0;
+  const api = createHomeApi(() => answer(++reads));
+  const h = shellFixture({ me: api.me });
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() =>
+    mount(ApplicationShellHarness, {
+      target,
+      props: { services: h.services, effects: h.effects },
+    }),
+  );
+  cleanups.push(() =>
+    flushSync(() => {
+      void unmount(component);
+    }),
+  );
+  await flush();
+  await waitForView(target, "[data-home-inbox]");
+  return {
+    target,
+    personal: h.services.personal,
+    reads: () => reads,
+    retry: () =>
+      [...target.querySelectorAll("button")].find(
+        (button) =>
+          (button.getAttribute("aria-label") ?? button.textContent?.trim()) ===
+          "Try again",
+      ),
+  };
+}
+test("desktop Home retries a failed first Me once per click until the list loads", async () => {
+  const second = deferred<Response>();
+  const failure = () => new Response("Internal Server Error", { status: 500 });
+  const h = await desktopHomeMe(async (read) =>
+    read === 1 ? failure() : read === 2 ? second.promise : Response.json(me()),
+  );
+  expect(h.reads()).toBe(1);
+  expect(get(h.personal.state).error).toBe("HTTP 500");
+  const first = h.retry();
+  expect(first?.disabled).toBe(false);
+  first!.click();
+  first!.click();
+  await flush();
+  expect(h.reads()).toBe(2);
+  expect(
+    h.target.querySelector('[data-home-inbox] [role="status"]'),
+  ).toBeTruthy();
+  second.resolve(failure());
+  await flush();
+  await flush();
+  expect(h.reads()).toBe(2);
+  expect(get(h.personal.state).error).toBe("HTTP 500");
+  const again = h.retry();
+  expect(again?.disabled).toBe(false);
+  again!.click();
+  await waitForView(h.target, "[data-home-dms] [data-dm-nav]");
+  expect(h.reads()).toBe(3);
+  expect(h.personal.peek()?.email).toBe("me@test.com");
+  expect(h.retry()).toBeUndefined();
+});
+test("desktop Home keeps the loaded list without a retry button when refreshing Me fails", async () => {
+  const h = await desktopHomeMe(async (read) =>
+    read === 1
+      ? Response.json(me())
+      : new Response("Internal Server Error", { status: 500 }),
+  );
+  const selector = "[data-home-dms] [data-dm-nav]";
+  await waitForView(h.target, selector);
+  const list = h.target.querySelector(selector);
+  await h.personal.refresh();
+  await flush();
+  expect(h.reads()).toBe(2);
+  expect(get(h.personal.state).error).toBe("HTTP 500");
+  expect(h.target.querySelector(selector)).toBe(list);
+  expect(h.retry()).toBeUndefined();
+});
 test("Inbox → a DM → another DM → Inbox keeps the one DM list: the same nodes, nothing remounted", async () => {
   const h = shellFixture(),
     target = document.createElement("div");
