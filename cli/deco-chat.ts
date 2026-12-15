@@ -127,6 +127,7 @@ import {
 } from "../shared/subscriptionUsage";
 import { localAccounts } from "./usageAccount";
 import { lookupAllAddresses } from "./dnsAll";
+import { openBrowser } from "./browser";
 import {
   HC_ERROR_MAX,
   hcErrorText,
@@ -135,8 +136,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.145" */
-const VERSION = "1.10.145";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.146" */
+const VERSION = "1.10.146";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -343,19 +344,6 @@ const b64url = (b: Buffer) =>
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "");
-function openBrowser(url: string) {
-  if (process.env.DECO_CHAT_NO_BROWSER) return;
-  const cmd =
-    process.platform === "darwin"
-      ? "open"
-      : process.platform === "win32"
-        ? "cmd"
-        : "xdg-open";
-  const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
-  try {
-    spawn(cmd, args, { stdio: "ignore", detached: true }).unref();
-  } catch {}
-}
 // --code-file (a cloud sandbox deco.chat created): the server already authorized this machine for its person and left
 // {origin, client_id, code, verifier, redirect} in a 0600 file; the CLI redeems it with PKCE and deletes the file.
 async function loginFromFile(path: string) {
