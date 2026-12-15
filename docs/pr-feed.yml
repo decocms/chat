@@ -1,0 +1,98 @@
+# PR feed: each new pull request of your GitHub orgs becomes one thread in a deco.chat room. No server: this workflow
+# reads GitHub and posts with the deco-chat CLI. How to set it up, and the reviewer role file: docs/pr-feed.md.
+#
+# Template. Copy it to .github/workflows/pr-feed.yml in one central repo of your org (for example <org>/.github).
+#
+# Worst case for one run, when every call fails: 1 search for each org (at most MAX_ORGS = 5, one page, no retry),
+# 1 read_room, at most CAP = 20 start_thread (the first failure stops the run), 1 token refresh = 27 requests.
+# Every 10 min, that is at most 3888 requests a day. A run that finds nothing makes 7 at most.
+name: PR feed
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the threads that it would open, post nothing
+        type: boolean
+        default: true
+
+concurrency:
+  group: pr-feed
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  feed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      # Room id (the part after /b/ in the room link).
+      ROOM: ${{ secrets.PR_FEED_ROOM }}
+      # Comma-separated GitHub orgs, for example "decocms,deco-cx".
+      ORGS: ${{ secrets.PR_FEED_ORGS }}
+      # A read-only token that can search the PRs of the orgs. github.token sees only public repos of other orgs.
+      GH_TOKEN: ${{ secrets.PR_FEED_GH_TOKEN || github.token }}
+      # The session.json of a login made only for this feed (docs/pr-feed.md). Never print it.
+      DECO_CHAT_SESSION: ${{ secrets.DECO_CHAT_SESSION }}
+      DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+      # Authors to skip, comma-separated, in addition to bots.
+      SKIP: deco-cms,dependabot,renovate,github-actions
+    steps:
+      - run: npm i -g @decocms/chat@1 >/dev/null
+      - name: Open a thread for each new PR
+        run: |
+          set -euo pipefail
+          CAP=20 MAX_ORGS=5 WINDOW_MIN=60
+          # A window of 60 min, not 10: a scheduled run can start late. The room's threads dedupe the overlap.
+          since=$(date -u -d "-$WINDOW_MIN min" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-"$WINDOW_MIN"M +%Y-%m-%dT%H:%M:%SZ)
+          if [ -n "${DECO_CHAT_SESSION:-}" ]; then
+            export DECO_CHAT_HOME="${RUNNER_TEMP:-$(mktemp -d)}/deco-chat"
+            mkdir -p "$DECO_CHAT_HOME" && chmod 700 "$DECO_CHAT_HOME"
+            printf '%s' "$DECO_CHAT_SESSION" > "$DECO_CHAT_HOME/session.json"
+            chmod 600 "$DECO_CHAT_HOME/session.json"
+          fi
+          [ -n "$ROOM" ] && [ -n "$ORGS" ] || { echo "::error::PR_FEED_ROOM and PR_FEED_ORGS must be set"; exit 1; }
+
+          # 1. New PRs: one search for each org, oldest first. "Search failed" is not "no PRs".
+          orgs=$(echo "$ORGS" | tr ',' '\n' | sed 's/ //g; /^$/d' | head -n "$MAX_ORGS")
+          failed=0 total=0 all='[]'
+          for org in $orgs; do
+            total=$((total + 1))
+            if got=$(gh search prs --owner "$org" --created ">=$since" --draft=false --sort created --order asc \
+                -L "$CAP" --json author,url,title,repository,number); then
+              all=$(jq -c --argjson a "$all" '$a + .' <<<"$got")
+            else
+              failed=$((failed + 1)); echo "::warning::GitHub search failed for $org"
+            fi
+          done
+          [ "$failed" -lt "$total" ] || { echo "::error::GitHub search failed for every org"; exit 1; }
+
+          # 2. The room's threads (done ones too). all: true reads without marking anything read.
+          titles=$(deco-chat call read_room "$(jq -nc --arg r "$ROOM" '{room_id: $r, all: true}')" | jq -c '[.epics[].title]')
+
+          # 3. Not a bot, not skipped, no thread yet. Thread title: "<owner>/<repo>#<n> <title>" (the dedupe key).
+          new=$(jq -c --argjson seen "$titles" --arg skip "$SKIP" '
+            ($skip | split(",")) as $skip
+            | map(select((.author.is_bot | not) and .author.type != "Bot" and (.author.login | test("\\[bot\\]$") | not)
+                         and (.author.login as $l | $skip | any(. == $l) | not)))
+            | map(select("\(.repository.nameWithOwner)#\(.number) " as $k | $seen | any(startswith($k)) | not))
+            | .[:'"$CAP"']
+            | map({title: ("\(.repository.nameWithOwner)#\(.number) \(.title)" | gsub("@"; "@​") | .[:120]),
+                   why: ("Review \(.url) by \(.author.login)." | gsub("@"; "@​")),
+                   tasks: ["Review"], model: "PR feed"})
+            | .[]' <<<"$all")
+          echo "found $(jq length <<<"$all") PRs, $(jq -s length <<<"$new") new (searches failed: $failed/$total)"
+
+          # 4. One thread for each. The first failure stops the run: the next run dedupes and tries again.
+          while IFS= read -r t; do
+            [ -n "$t" ] || continue
+            if [ "$DRY_RUN" = 1 ]; then
+              echo "would post: $(jq -r '.title' <<<"$t")"
+            else
+              deco-chat call start_thread "$(jq -c --arg r "$ROOM" '. + {room_id: $r}' <<<"$t")" >/dev/null
+              echo "posted: $(jq -r '.title' <<<"$t")"
+            fi
+          done <<<"$new"
