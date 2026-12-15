@@ -13,7 +13,7 @@
   import PaneLoading from "../../lib/components/PaneLoading.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { personVersion, roomIcon } from "../home/model";
-  import { threadInboxRows } from "./threadInbox";
+  import { inboxTarget, threadInboxRows } from "./threadInbox";
   import { homeText } from "../home/copy";
   import { mountCube } from "../home/cube";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
@@ -176,11 +176,7 @@
             const book = $personal.me?.books.find((room) => room.id === id);
             return (book && roomIcon(book)) || null;
           }}
-          onopen={(row) =>
-            services.actions.navigate({
-              roomId: row.item.book_id,
-              thread: row.item.thread,
-            })}
+          onopen={(row) => services.actions.navigate(inboxTarget(row))}
           more={!!$inbox.next}
           onmore={() => {
             const binding = $inbox.binding;

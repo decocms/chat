@@ -1,7 +1,9 @@
 <script lang="ts">
   // One row of an inbox: a room's thread (InboxList) or a DM (DmNav). The thread passes its
-  // progress and status tooltip; a DM is the simple variant, with neither.
+  // progress and status tooltip; a DM is the simple variant, with neither. A thread of the Inbox that waits on you
+  // (`ask`) says in the row itself why, what is asked, how urgent it is and what to do next.
   import type { Snippet } from "svelte";
+  import Badge from "../../lib/studio/Badge.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import Tooltip from "../../lib/studio/Tooltip.svelte";
@@ -43,6 +45,7 @@
     menu,
     menuOpen = false,
     shortcut = null,
+    ask = null,
     ...rest
   }: {
     /** A link (a DM) or, without it, a button (a thread). */
@@ -88,6 +91,20 @@
      *  the row), its keys for `aria-keyshortcuts`, and the tooltip's line. The modifier with the digit opens the row
      *  (InboxList). */
     shortcut?: { hint: string; aria: string; tip: string } | null;
+    /** What waits on you here (the Inbox's "Esperam por você"): the reason takes the preview's place after the room,
+     *  then the request's words, and a line with the priority and the next action. Nothing in a tooltip only. */
+    ask?: {
+      priority: {
+        id: string;
+        label: string;
+        tone: "destructive" | "warning" | "muted";
+      };
+      reason: string;
+      text: string;
+      next: string;
+      /** "Próxima ação", for a screen reader before `next`. */
+      nextLabel: string;
+    } | null;
     [key: `data-${string}`]: string | undefined;
   } = $props();
   // A time in the text ("… 17:30 UTC", a call thread's title) reads in this device's time zone.
@@ -156,7 +173,10 @@
           >{#if place}<span
               data-inbox-place
               class="font-medium text-foreground/70">{place}</span
-            >{" · "}{/if}{#if draft}<span data-inbox-draft
+            >{" · "}{/if}{#if ask}<span
+              data-inbox-reason
+              class="font-medium text-foreground/80">{ask.reason}</span
+            >{:else if draft}<span data-inbox-draft
               ><Icon
                 icon="pencil-01"
                 size={12}
@@ -184,6 +204,25 @@
         />{/if}{#if done}<span class="text-xs text-muted-foreground">✓</span
         >{/if}
     </span>
+    {#if ask}{#if ask.text}<!-- The request's own words, as a quote: up to two lines. --><span
+          data-inbox-ask-text
+          class="mt-0.5 line-clamp-2 border-l-2 border-border pl-2 text-xs text-foreground/80"
+          >{oneLine(ask.text)}</span
+        >{/if}<span
+        data-inbox-next
+        class="mt-1 flex h-[18px] min-w-0 items-center gap-1.5 text-xs"
+        ><Badge
+          variant={ask.priority.tone}
+          size="sm"
+          data-inbox-priority={ask.priority.id}>{ask.priority.label}</Badge
+        ><Icon
+          icon="arrow-right"
+          size={12}
+          class="shrink-0 text-muted-foreground"
+        /><span class="min-w-0 truncate font-medium text-foreground"
+          ><span class="sr-only">{ask.nextLabel}: </span>{ask.next}</span
+        ></span
+      >{/if}
     {#if progress}<!-- The progress, a thin bar under the preview in the status color. A native value: no inline styles here. -->
       <progress
         aria-hidden="true"

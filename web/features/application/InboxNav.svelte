@@ -6,6 +6,7 @@
   // HomeDesk). No header of its own (SmartSidebar's). A right-click,
   // a long press or Shift+F10 on a row opens the room's thread menu (ThreadMenu, as in a room's sidebar; Gimenes
   // #12622): copy its link, mark it done (POST /api/books/:id/threads/:epic/done, then the row leaves the list).
+  // Under the list, its keys (HomeDesk handles them), always in view: the list is worked from the keyboard too.
   import { onMount, untrack } from "svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { homeText } from "../home/copy";
@@ -17,6 +18,10 @@
     unreadCount,
   } from "../home/model";
   import { isSmartInboxId } from "../../../shared/dm";
+  import {
+    altShortcut as ALT_KEY,
+    KBD_CLASS as KBD,
+  } from "../app-navigation/shortcut";
   import ThreadInbox from "./ThreadInbox.svelte";
   import ThreadMenu from "../room-sidebar/ThreadMenu.svelte";
   import { copyThreadLink } from "../room-sidebar/threadActions";
@@ -25,6 +30,7 @@
   import type { ApplicationInbox } from "./inbox";
   import {
     conversaRooms,
+    inboxTarget,
     threadInboxRows,
     type ThreadInboxRow,
   } from "./threadInbox";
@@ -168,11 +174,7 @@
           roomIcon={(id) => icons.get(id) || null}
           onopen={(row) => {
             if (owns())
-              services.actions.navigate({
-                roomId: row.item.book_id,
-                thread: row.item.thread,
-                inbox: true,
-              });
+              services.actions.navigate({ ...inboxTarget(row), inbox: true });
           }}
           more={!!$inbox.next}
           onmore={() => {
@@ -197,6 +199,22 @@
           }}
         />{/if}
     </div>{/key}
+  <p
+    data-inbox-keys
+    class="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-1 text-xs text-muted-foreground max-md:hidden"
+  >
+    <span class="flex items-center gap-1"
+      ><kbd class={KBD}>J</kbd><kbd class={KBD}>K</kbd>{t(
+        "anda na lista",
+      )}</span
+    ><span class="flex items-center gap-1"
+      ><kbd class={KBD}>↵</kbd>{t("abre")}</span
+    ><span class="flex items-center gap-1"
+      ><kbd class={KBD}>{ALT_KEY}↓</kbd><kbd class={KBD}>{ALT_KEY}↑</kbd>{t(
+        "próxima/anterior",
+      )}</span
+    >
+  </p>
   {#key menu}{#if menu}{@const row = menu.row}<ThreadMenu
         epic={{ id: row.item.thread, title: row.item.title, done: row.done }}
         point={menu.point}

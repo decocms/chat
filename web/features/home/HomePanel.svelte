@@ -48,7 +48,11 @@
   import NewMessage from "../app-navigation/NewMessage.svelte";
   import { createApplicationCopy } from "../application/copy";
   import ThreadInbox from "../application/ThreadInbox.svelte";
-  import { mentionedRooms, threadInboxRows } from "../application/threadInbox";
+  import {
+    inboxTarget,
+    mentionedRooms,
+    threadInboxRows,
+  } from "../application/threadInbox";
   let {
     pwa,
     personal,
@@ -466,8 +470,7 @@
           {ago}
           name={(email) => email.split("@")[0] ?? email}
           avatarVersion={(email) => personVersion($account.me ?? null, email)}
-          onopen={(row) =>
-            onnavigate({ roomId: row.item.book_id, thread: row.item.thread })}
+          onopen={(row) => onnavigate(inboxTarget(row))}
           more={!!$inboxView?.next}
           onmore={() => {
             const binding = $inboxView?.binding;
