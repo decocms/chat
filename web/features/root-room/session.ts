@@ -39,6 +39,8 @@ export type RootRoomSnapshot = {
 };
 export type RootRoomTransition = {
   event: RoomEvent;
+  /** The cursor of a local HTTP request. Legacy socket events do not identify it. */
+  historyBefore?: number;
   previous: Room | null;
   snapshot: RootRoomSnapshot;
 };
@@ -207,6 +209,7 @@ export function createRootRoomSession(options: {
     ticket: number,
     connection: RootConnection,
     dataOnly = false,
+    historyBefore?: number,
   ) {
     if (!owns(ticket, connection)) return;
     const before = read(),
@@ -316,7 +319,12 @@ export function createRootRoomSession(options: {
     state.set(next);
     pendingEpics.sync();
     if (!dataOnly && owns(ticket, connection))
-      options.onTransition({ event, previous, snapshot: read() });
+      options.onTransition({
+        event,
+        previous,
+        snapshot: read(),
+        ...(historyBefore !== undefined ? { historyBefore } : {}),
+      });
   }
   function request(
     command: RoomCommand,
@@ -597,8 +605,8 @@ export function createRootRoomSession(options: {
             return;
           }
           let acks = page.acks;
-          if (delivered && acks.length) {
-            // The earlier request may have observed a newer status for this agent.
+          if (acks.length && read().room?.acks?.length) {
+            // A previous page or the socket may already have a newer status.
             const key = (a: MessagesPage["acks"][number]) =>
               `${a.msg_id}|${a.agent ?? a.email}`;
             const seen = new Map(read().room?.acks?.map((a) => [key(a), a.ts]));
@@ -617,6 +625,7 @@ export function createRootRoomSession(options: {
             ticket,
             connection,
             delivered,
+            operation.before ?? 0,
           );
         });
       return true;

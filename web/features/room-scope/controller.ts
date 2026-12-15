@@ -1760,8 +1760,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     const event = value.event,
       canonical = room()!;
     docVersionEvent(event);
-    if (event.t === "older") viewport.older(event);
-    else if (event.t === "openSide") openSideFile(event.file);
+    if (event.t === "older") {
+      if (viewport.older(event, value.historyBefore) === false) return;
+    } else if (event.t === "openSide") openSideFile(event.file);
     else if (event.t === "openDoc") openAgentDocument(event.epic);
     // auto = a room app the agent just uploaded: the doc that embeds it redraws by itself; never switch to Apps (#2720).
     else if (event.t === "openApp" && !event.auto) {

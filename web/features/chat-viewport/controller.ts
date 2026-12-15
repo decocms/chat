@@ -543,9 +543,12 @@ export function createChatViewport(options: {
       }
     },
     loadOlder: () => loadOlder(),
-    older(event: Extract<RoomEvent, { t: "older" }>) {
+    older(event: Extract<RoomEvent, { t: "older" }>, before?: number) {
       if (!current()) return;
       const read = reads.get(event.thread);
+      // A socket fallback may have already advanced the cursor. Keep the merged
+      // history, but do not let the previous HTTP page finish the current read.
+      if (read && before !== undefined && read.before !== before) return false;
       if (read?.timer !== null && read?.timer !== undefined) cancel(read.timer);
       reads.delete(event.thread);
       failedReads.delete(event.thread);

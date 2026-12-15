@@ -203,6 +203,7 @@ for (const order of [
   "original first",
   "stale retry",
   "failed retry",
+  "socket recovered first",
 ]) {
   test(`a late HTTP page cannot release the next cursor: ${order}`, async () => {
     const { owner, requests, sockets, transitions } = pendingHistory();
@@ -220,8 +221,8 @@ for (const order of [
     const deliver = async () => {
       await settle();
       sync();
-      for (const { event } of transitions.splice(0))
-        if (event.t === "older") view.older(event);
+      for (const { event, historyBefore } of transitions.splice(0))
+        if (event.t === "older") view.older(event, historyBefore);
     };
     sync();
     view.ensureFilled();
@@ -230,13 +231,28 @@ for (const order of [
     expect(requests.map((r) => r.before)).toEqual([42, 42]);
     const [a, b] = requests;
     expect(a!.signal.aborted).toBe(false);
-    const retryFirst = order === "retry first";
+    const socketFirst = order === "socket recovered first";
+    const retryFirst = order === "retry first" || socketFirst;
     const first = retryFirst ? b! : a!;
     const second = retryFirst ? a! : b!;
-    first.result.resolve({
-      ...olderPage(20),
-      acks: [ack(order === "original first" ? 1 : 2)],
-    });
+    if (socketFirst) {
+      first.result.resolve(null);
+      await deliver();
+      expect(sockets[0]!.commands.splice(0)).toEqual([
+        { t: "older", thread: "main", before: 42 },
+      ]);
+      sockets[0]!.callbacks.onEvent({ t: "ackRows", acks: [ack(2)] });
+      sockets[0]!.callbacks.onEvent({
+        t: "older",
+        thread: "main",
+        messages: olderPage(20).messages,
+        more: true,
+      });
+    } else
+      first.result.resolve({
+        ...olderPage(20),
+        acks: [ack(order === "original first" ? 1 : 2)],
+      });
     await deliver();
     view.loadOlder();
     expect(requests.map((r) => r.before)).toEqual([42, 42, 20]);
@@ -249,13 +265,15 @@ for (const order of [
     await deliver();
     view.loadOlder();
     expect(requests.map((r) => r.before)).toEqual([42, 42, 20]);
-    expect(a!.signal.aborted).toBe(retryFirst);
+    expect(a!.signal.aborted).toBe(retryFirst && !socketFirst);
     expect(b!.signal.aborted).toBe(false);
     expect(requests[2]!.signal.aborted).toBe(false);
     requests[2]!.result.resolve(olderPage(5));
     await deliver();
     expect(owner.read().room?.messages.map((m) => m.id)).toEqual(
-      retryFirst || order === "failed retry" ? [5, 20, 42] : [5, 20, 21, 42],
+      (retryFirst && !socketFirst) || order === "failed retry"
+        ? [5, 20, 42]
+        : [5, 20, 21, 42],
     );
     expect(owner.read().room?.acks).toEqual([ack(2)]);
     expect(sockets[0]!.commands).toEqual([]);
