@@ -717,13 +717,15 @@ try {
       await a.goBack();
       await expectThread(a, roomA);
       await expect(composer).toHaveValue(`Root draft ${token}`);
+      // The rail's cube is your smart Inbox (everyone since 2026-12-15): "Inbox", or "Inbox · an agent is working"
+      // while a room's agent is busy (#502). It opens your own room, made on the first open, beside Conversas | DMs.
+      const smartInbox = /\/b\/si[0-9a-f]{20}(?:[?#]|$)/;
       await a
         .locator('[data-view="room-navigation"]')
-        // The rail's cube: "Home" (the DM list, Inbox v3), or "Home · an agent is working" while a room's agent is
-        // busy (#502).
-        .getByRole("button", { name: /^Home(?: · an agent is working)?$/ })
+        .getByRole("button", { name: /^Inbox(?: · an agent is working)?$/ })
         .click();
-      await expect(a.locator('[data-view="home"]')).toBeVisible();
+      await a.waitForURL(smartInbox);
+      await expect(a.locator("[data-home-tabs]")).toBeVisible();
       await a
         .locator(`[data-view="room-navigation"] [data-room-id="${roomB}"] a`)
         .click();
@@ -731,7 +733,7 @@ try {
       await expect(composer).toHaveValue("");
       await composer.fill(`Second room draft ${token}`);
       await a.goBack();
-      await expect(a.locator('[data-view="home"]')).toBeVisible();
+      await a.waitForURL(smartInbox);
       await a.goBack();
       await expect(a.locator("[data-room-layout]")).toBeVisible();
       await expect(composer).toHaveValue(`Root draft ${token}`);
