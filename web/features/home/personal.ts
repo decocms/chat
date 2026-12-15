@@ -227,11 +227,15 @@ export function createPersonalSession(
     epoch++;
     if (singleAlert?.confirmed) singleAlert = null;
     dirty = true;
-    if (refreshTimer === null)
-      refreshTimer = clock.schedule(() => {
-        refreshTimer = null;
-        void refresh();
-      }, 600);
+    if (refreshTimer === null) scheduleRefresh(false);
+  }
+  function scheduleRefresh(recovering: boolean) {
+    const handle = clock.schedule(() => {
+      if (refreshTimer !== handle) return;
+      refreshTimer = null;
+      void readMe(recovering);
+    }, 600);
+    refreshTimer = handle;
   }
   function refresh() {
     return readMe(false);
@@ -260,10 +264,10 @@ export function createPersonalSession(
       controller?.abort();
       controller = null;
       deadline = null;
-      // If the debounce expired during a refresh, recover the pending read. Keep manual retry on the first load.
-      if (dirty && refreshTimer === null && get(state).me) {
-        void readMe(true);
-        return;
+      // Give the aborted transport time to close before reading again. A manual retry can cancel this timer.
+      if (dirty && get(state).me) {
+        clear(refreshTimer);
+        scheduleRefresh(true);
       }
       state.update((s) => ({ ...s, loading: false, error: "unconfirmed" }));
     }, 20_000);
