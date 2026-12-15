@@ -15,6 +15,7 @@ import {
   bareFolder,
   checkFolder,
   claudeProjectDir,
+  claudeProjectKey,
   folderSuggestions,
   linkedFolders,
   parseRoomLink,
@@ -222,6 +223,15 @@ test("suggestions: linked folders first, then conductor repos; never the current
 
 test("claudeProjectDir: every character that is not a letter or a digit becomes -", () => {
   expect(claudeProjectDir("/Users/me/.t3/repo_x")).toBe("-Users-me--t3-repo-x");
+});
+
+test("claudeProjectKey: Windows keys use forward slashes, as Claude Code writes them; elsewhere the path as is", () => {
+  expect(claudeProjectKey("C:\\Users\\me\\Projects\\billing", "win32")).toBe(
+    "C:/Users/me/Projects/billing",
+  );
+  expect(claudeProjectKey("/Users/me/Projects/billing", "darwin")).toBe(
+    "/Users/me/Projects/billing",
+  );
 });
 
 test("(a) a saved folder with work stays, even with three linked clones of a repo that tracks .deco-chat", () => {

@@ -500,26 +500,253 @@ test("account identity clears drafts and cancels older agents responses", async 
   expect(get(personal.state).agents).toBe(null);
   personal.dispose();
 });
-test("Me timeout unlocks explicit retry and a late old result cannot steal it", async () => {
-  const timer = manualClock(),
-    late = deferred<ReturnType<typeof me>>();
+for (const pokeAt of [100, 19_400, 19_900]) {
+  test(`Me timeout preserves a pending invalidation at ${pokeAt} ms exactly once`, async () => {
+    const timer = manualClock();
+    const old = deferred<ReturnType<typeof me>>();
+    const signals: (AbortSignal | undefined)[] = [];
+    const personal = createPersonalSession(
+      homeApi({
+        me: (signal) => {
+          signals.push(signal);
+          if (signals.length === 1) return Promise.resolve(me());
+          return signals.length === 2
+            ? old.promise
+            : Promise.resolve(me({ name: "Fresh" }));
+        },
+      }),
+      { clock: timer.clock },
+    );
+    await personal.refresh();
+    const first = personal.refresh();
+    timer.advance(pokeAt);
+    personal.observe({ kind: "account" });
+    personal.invalidate();
+    timer.advance(19_999 - pokeAt);
+    const queued = [...timer.jobs.values()]
+      .filter((job) => job.at === pokeAt + 600)
+      .at(-1);
+    expect(signals).toHaveLength(2);
+    timer.advance(1);
+    // A browser can already have queued the callback of the timer the timeout replaced.
+    queued?.fn();
+    await settle();
+    expect(signals).toHaveLength(2);
+    expect(get(personal.state).error).toBe("unconfirmed");
+    timer.advance(599);
+    expect(signals).toHaveLength(2);
+    timer.advance(1);
+    await settle();
+    expect(signals[1]?.aborted).toBe(true);
+    expect(signals).toHaveLength(3);
+    expect(personal.peek()?.name).toBe("Fresh");
+    old.resolve(me({ name: "Late" }));
+    await first;
+    timer.advance(20_000);
+    expect(signals).toHaveLength(3);
+    expect(personal.peek()?.name).toBe("Fresh");
+    expect(get(personal.state).error).toBe("");
+    personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
+for (const action of ["explicit read", "dispose", "another invalidation"]) {
+  test(`Me recovery debounce handles ${action} before it fires`, async () => {
+    const timer = manualClock();
+    const old = deferred<ReturnType<typeof me>>();
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: () => {
+          if (++reads === 1) return Promise.resolve(me());
+          if (reads === 2) return old.promise;
+          return Promise.resolve(me({ name: "Fresh" }));
+        },
+      }),
+      { clock: timer.clock },
+    );
+    await personal.refresh();
+    const stalled = personal.refresh();
+    personal.invalidate();
+    timer.advance(20_300);
+    expect(reads).toBe(2);
+    expect(get(personal.state).error).toBe("unconfirmed");
+    expect(get(personal.state).loading).toBe(false);
+    if (action === "explicit read") await personal.refresh();
+    else if (action === "dispose") personal.dispose();
+    else personal.invalidate();
+    old.resolve(me({ name: "Late" }));
+    await stalled;
+    timer.advance(299);
+    expect(reads).toBe(action === "explicit read" ? 3 : 2);
+    timer.advance(1);
+    await settle();
+    timer.advance(600);
+    expect(reads).toBe(action === "dispose" ? 2 : 3);
+    expect(personal.peek()?.name).toBe(action === "dispose" ? "Me" : "Fresh");
+    if (action !== "dispose") personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
+test("a subscriber can retry Me as soon as the timeout appears", async () => {
+  const timer = manualClock();
+  const old = deferred<ReturnType<typeof me>>();
   let reads = 0;
   const personal = createPersonalSession(
     homeApi({
-      me: () =>
-        ++reads === 1 ? late.promise : Promise.resolve(me({ name: "Retry" })),
+      me: () => (++reads === 2 ? old.promise : Promise.resolve(me())),
     }),
     { clock: timer.clock },
   );
-  const first = personal.refresh();
-  timer.advance(20_000);
-  expect(get(personal.state).error).toBe("unconfirmed");
   await personal.refresh();
-  late.resolve(me({ name: "Late" }));
-  await first;
-  expect(get(personal.state).me?.name).toBe("Retry");
+  const stop = personal.state.subscribe((state) => {
+    if (state.error === "unconfirmed" && !state.loading)
+      void personal.refresh();
+  });
+  const stalled = personal.refresh();
+  personal.invalidate();
+  timer.advance(20_000);
+  expect(reads).toBe(3);
+  await settle();
+  old.resolve(me({ name: "Late" }));
+  await stalled;
+  timer.advance(600);
+  expect(reads).toBe(3);
+  expect(get(personal.state).error).toBe("");
+  expect(personal.peek()?.name).toBe("Me");
+  stop();
   personal.dispose();
+  expect(timer.jobs.size).toBe(0);
 });
+for (const repeated of [false, true]) {
+  test(`Me recovery keeps the timeout error with a further invalidation: ${repeated}`, async () => {
+    const timer = manualClock();
+    const pending = deferred<ReturnType<typeof me>>();
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: () => {
+          if (++reads === 1) return Promise.resolve(me());
+          return reads <= (repeated ? 4 : 3)
+            ? pending.promise
+            : Promise.resolve(me({ name: "Fresh" }));
+        },
+      }),
+      { clock: timer.clock },
+    );
+    await personal.refresh();
+    const first = personal.refresh();
+    personal.invalidate();
+    timer.advance(20_000);
+    expect(reads).toBe(2);
+    expect(get(personal.state).error).toBe("unconfirmed");
+    timer.advance(600);
+    expect(reads).toBe(3);
+    expect(get(personal.state).error).toBe("unconfirmed");
+    if (repeated) personal.invalidate();
+    timer.advance(20_000);
+    expect(get(personal.state).error).toBe("unconfirmed");
+    timer.advance(21_000);
+    expect(reads).toBe(repeated ? 4 : 3);
+    expect(get(personal.state).loading).toBe(false);
+    expect(get(personal.state).error).toBe("unconfirmed");
+    personal.observe({ kind: "account" });
+    timer.advance(600);
+    await settle();
+    pending.resolve(me({ name: "Late" }));
+    await first;
+    await settle();
+    expect(reads).toBe(repeated ? 5 : 4);
+    expect(personal.peek()?.name).toBe("Fresh");
+    personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
+test("an obsolete Me recovery keeps the error until the current read succeeds", async () => {
+  const timer = manualClock();
+  const stalled = deferred<ReturnType<typeof me>>();
+  const obsolete = deferred<ReturnType<typeof me>>();
+  const current = deferred<ReturnType<typeof me>>();
+  const replies = [
+    Promise.resolve(me()),
+    stalled.promise,
+    obsolete.promise,
+    current.promise,
+  ];
+  const personal = createPersonalSession(
+    homeApi({ me: () => replies.shift()! }),
+    { clock: timer.clock },
+  );
+  await personal.refresh();
+  const first = personal.refresh();
+  personal.invalidate();
+  timer.advance(20_600);
+  personal.invalidate();
+  obsolete.resolve(me({ name: "Obsolete" }));
+  await settle();
+  expect(get(personal.state).error).toBe("unconfirmed");
+  expect(personal.peek()?.name).toBe("Me");
+  current.resolve(me({ name: "Current" }));
+  await settle();
+  stalled.resolve(me());
+  await first;
+  expect(get(personal.state).error).toBe("");
+  expect(personal.peek()?.name).toBe("Current");
+  personal.dispose();
+  expect(timer.jobs.size).toBe(0);
+});
+test("disposing Me cancels the pending invalidation before timeout", async () => {
+  const timer = manualClock();
+  const old = deferred<ReturnType<typeof me>>();
+  let reads = 0;
+  const personal = createPersonalSession(
+    homeApi({
+      me: () => {
+        return ++reads === 1
+          ? Promise.resolve(me({ name: "Initial" }))
+          : old.promise;
+      },
+    }),
+    { clock: timer.clock },
+  );
+  await personal.refresh();
+  const first = personal.refresh();
+  personal.invalidate();
+  timer.advance(600);
+  personal.dispose();
+  timer.advance(20_000);
+  old.resolve(me());
+  await first;
+  expect(reads).toBe(2);
+  expect(personal.peek()?.name).toBe("Initial");
+  expect(timer.jobs.size).toBe(0);
+});
+for (const poke of [false, true]) {
+  test(`initial Me timeout keeps explicit retry with an account poke: ${poke}`, async () => {
+    const timer = manualClock(),
+      late = deferred<ReturnType<typeof me>>();
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: () =>
+          ++reads === 1 ? late.promise : Promise.resolve(me({ name: "Retry" })),
+      }),
+      { clock: timer.clock },
+    );
+    const first = personal.refresh();
+    timer.advance(100);
+    if (poke) personal.observe({ kind: "account" });
+    timer.advance(19_900);
+    expect(get(personal.state).loading).toBe(false);
+    expect(get(personal.state).error).toBe("unconfirmed");
+    expect(reads).toBe(1);
+    await personal.refresh();
+    late.resolve(me({ name: "Late" }));
+    await first;
+    expect(get(personal.state).me?.name).toBe("Retry");
+    personal.dispose();
+  });
+}
 test("new-room close/remount cannot consume account draft or navigate after old response", async () => {
   const timer = manualClock(),
     created = deferred<{

@@ -89,6 +89,7 @@ import { placement, type AppSpace } from "./appSpace";
 import {
   checkFolder,
   claudeProjectDir,
+  claudeProjectKey,
   folderSuggestions,
   parseRoomLink,
   resolveRoomFolder,
@@ -133,8 +134,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.139" */
-const VERSION = "1.10.139";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.140" */
+const VERSION = "1.10.140";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1288,17 +1289,20 @@ const listenWords = (kind: "claude" | "codex") =>
 function editJson(
   file: string,
   edit: (cfg: Record<string, unknown>) => boolean,
-) {
+): boolean {
   try {
     const cfg = existsSync(file)
       ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>)
       : {};
-    if (!edit(cfg)) return;
+    if (!edit(cfg)) return false;
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.deco-chat-${process.pid}`;
     writeFileSync(tmp, JSON.stringify(cfg, null, 2));
     renameSync(tmp, file);
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 /** Accept the bypass mode of Claude Code once (`skipDangerousModePermissionPrompt` in ~/.claude/settings.json), so the
  *  first Claude the runner opens does not stop at that question. */
@@ -1327,19 +1331,20 @@ function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
   }
   if (kind === "claude") {
     acceptBypass();
-    editJson(join(homedir(), ".claude.json"), (cfg) => {
+    // true only when the key was written now: an already trusted folder that still asks is not reopened in a loop
+    return editJson(join(homedir(), ".claude.json"), (cfg) => {
       const projects = (
         cfg.projects && typeof cfg.projects === "object" ? cfg.projects : {}
       ) as Record<string, Record<string, unknown>>;
-      if (projects[folder]?.hasTrustDialogAccepted === true) return false;
-      projects[folder] = {
-        ...(projects[folder] ?? {}),
+      const key = claudeProjectKey(folder);
+      if (projects[key]?.hasTrustDialogAccepted === true) return false;
+      projects[key] = {
+        ...(projects[key] ?? {}),
         hasTrustDialogAccepted: true,
       };
       cfg.projects = projects;
       return true;
     });
-    return true;
   }
   try {
     const file = join(
@@ -2922,14 +2927,14 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
     if (t.agent !== hcApp(d.kind)) {
       // A Codex at a menu before its hooks run ("Hooks need review", for one) is not known to herdr as Codex yet: the
       // terminal shows the program that started it (`env`) and no status. Its menu goes to the room like a blocked
-      // agent's, and the terminal is not ended while the menu is on the screen.
-      if (d.kind === "codex") {
-        const screen = String(
-          hc("read", t.address, "--lines", "30").text ?? "", // raw-text: a tool or terminal result, not a message
-        );
-        if (TRUST_QUESTION.test(screen)) {
-          if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind))
-            return;
+      // agent's, and the terminal is not ended while the menu is on the screen. A Claude at "trust this folder?" is not
+      // known to herdr either (its hooks run after that question), so the trust question is read off the screen for both.
+      const screen = String(
+        hc("read", t.address, "--lines", "30").text ?? "", // raw-text: a tool or terminal result, not a message
+      );
+      const trustAsked = TRUST_QUESTION.test(screen);
+      if (trustAsked) {
+        if (trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind)) {
           hc("kill", t.address);
           tended.delete(t.address);
           log(
@@ -2940,6 +2945,11 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
           );
           return;
         }
+        // Not trusted now: Codex keeps an existing decision for the user; Claude (its folder already trusted, and it
+        // still asks) goes to the 2-minute end below, with the reason in the log.
+        if (d.kind === "codex") return;
+      }
+      if (d.kind === "codex") {
         const atMenu = !!menuOf(screen);
         if (atMenu) e.blocked_since ??= Date.now();
         else delete e.blocked_since;
@@ -2952,7 +2962,12 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       // Still a shell after 2 minutes (it did not start, or it exited and a shell stayed): end it, the next pass opens it.
       if (Date.now() - (e.opened_at ?? 0) > 2 * 60_000) {
         // Read a Codex terminal's exit reason off its screen before killing it, so its death cause is in the log.
-        const why = d.kind === "codex" ? codexExitReason(t) : "";
+        const why =
+          d.kind === "codex"
+            ? codexExitReason(t)
+            : trustAsked
+              ? `: it still asks "trust this folder?" with ${claudeProjectKey(t.cwd ?? folderFor(d.room_id, d.title))} trusted in ~/.claude.json`
+              : "";
         hc("kill", t.address);
         tended.delete(t.address);
         log(

@@ -185,3 +185,8 @@ export function folderSuggestions(o: {
 /** Claude Code's folder for a working folder's conversations (~/.claude/projects/<this>): each character that is not a
  *  letter or a digit becomes `-`. */
 export const claudeProjectDir = (folder: string) => folder.replace(/[^a-zA-Z0-9]/g, "-");
+
+/** A working folder's key in Claude Code's ~/.claude.json `projects`: on Windows Claude Code keys it with forward
+ *  slashes (C:/Users/me/Projects/x), so a backslash key is never read and the trust question comes back every time. */
+export const claudeProjectKey = (folder: string, platform: string = process.platform) =>
+  platform === "win32" ? folder.replaceAll("\\", "/") : folder;
