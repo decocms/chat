@@ -24,7 +24,6 @@
     drafts,
     conversations = [],
     conversation,
-    unreadFirst = false,
     me,
     loading = false,
     selected = null,
@@ -73,8 +72,6 @@
       strong: boolean;
       open?: boolean;
     }[];
-    /** Unread first, then by time (Gimenes #12837). */
-    unreadFirst?: boolean;
     conversation?: Snippet<[string]>;
     /** The rows with an unsent draft on this device, by row key (InboxNav, composer/drafts.ts `unsent`). */
     drafts?: ReadonlyMap<string, string>;
@@ -184,10 +181,8 @@
           })),
         ].sort((a, b) => b.ts - a.ts)
       : threads;
-    // Stable: the unread ones on top, each part in its time order (Gimenes #12837).
-    return unreadFirst
-      ? [...all].sort((a, b) => Number(b.strong) - Number(a.strong))
-      : all;
+    // The one order (Gimenes #12887): the unread ones on top, each part in its time order (a stable sort).
+    return [...all].sort((a, b) => Number(b.strong) - Number(a.strong));
   });
   // The row open beside the list keeps its place while it is open (Gimenes #12846, holdOpen.ts).
   const openKey = $derived(

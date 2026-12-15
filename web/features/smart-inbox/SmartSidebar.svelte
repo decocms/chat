@@ -8,8 +8,6 @@
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
-  import IconButton from "../../lib/studio/IconButton.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
   /**
    * The home's sidebar on a computer with the smart Inbox (approved mock v5): one selector at its
    * top, Todas | DMs (Gimenes #12814, #12842; it was Conversas | DMs and a +). The rail's cube is the Inbox (the smart Inbox's room), so the
@@ -22,8 +20,6 @@
     allCount = 0,
     t,
     onpick,
-    unreadFirst = false,
-    onorder,
     action,
     chats,
     dms,
@@ -33,19 +29,16 @@
     allCount?: number;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     onpick: (tab: SmartSidebarTab) => void;
-    /** Unread first, then by time (Gimenes #12837): the toggle at the row's end. */
-    unreadFirst?: boolean;
-    onorder?: (next: boolean) => void;
-    /** The DMs tab's + (a new DM, NewMessage): drawn only on DMs, never squeezed. */
+    /** The + of a new DM (NewMessage), at the row's end on both tabs, never squeezed (Gimenes #12887). */
     action?: Snippet;
     /** The threads you follow and your DMs (InboxNav). */
     chats: Snippet;
     /** The DM list (DmNav). */
     dms: Snippet;
   } = $props();
-  // Todas | DMs (Gimenes #12842: the "unread first" toggle replaces a Não lidas tab), then that toggle and, on DMs, the +
-  // (#12837). The unread number is on Todas only. Each tab is as wide as its label and pill, never squeezed (#12792),
-  // in the selector's small size; the toggle and the + are squares of the selector's height (32px), at the row's end,
+  // Todas | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM
+  // (#12887; Todas is always unread first, then by time). The unread number is on Todas only. Each tab is as wide as its label and pill, never squeezed (#12792),
+  // in the selector's small size; the + is a square of the selector's height (32px), at the row's end,
   // never shrinking (#12873).
   // Where the list comes in from when the tab changes: from the right going to a tab on the right, else the left.
   let enter = $state<"left" | "right" | null>(null);
@@ -92,20 +85,7 @@
             >{/if}</ToggleGroupItem
         >{/each}</ToggleGroup
     ><span class="min-w-0 flex-1" aria-hidden="true"
-    ></span><!-- Todas has the "unread first" toggle; DMs only the + (Gimenes #12851). -->{#if mode !== "dms"}<IconButton
-        size="icon-xs"
-        tooltipSide="bottom"
-        label={unreadFirst
-          ? t("Não lidas primeiro (ligado)")
-          : t("Não lidas primeiro")}
-        aria-pressed={unreadFirst}
-        data-home-unread-first={unreadFirst ? "on" : "off"}
-        class={unreadFirst
-          ? "size-8 shrink-0 bg-accent text-accent-foreground"
-          : "size-8 shrink-0"}
-        onclick={() => onorder?.(!unreadFirst)}
-        ><Icon icon="switch-vertical-01" /></IconButton
-      >{:else if action}<span
+    ></span>{#if action}<span
         data-home-tabs-action
         class="flex size-8 shrink-0 items-center justify-center [&_button]:size-8"
         >{@render action()}</span

@@ -4579,7 +4579,7 @@ test("Conversas shows a thread's unsent draft as the room's list does, and not o
   expect(draft("aaaaaa/e1")).toBeNull();
 });
 
-test("the Inbox's sidebar is Todas | DMs: Todas mixes the followed threads and the DMs by time, a DM opens in the home's frame (Gimenes #12814, #12842)", async () => {
+test("the Inbox's sidebar is Todas | DMs: Todas mixes the followed threads and the DMs, unread first then by time, a DM opens in the home's frame (Gimenes #12814, #12842)", async () => {
   const dm = (letter: string, updated_at: number, last_human_id: number) =>
     room(`dm${letter.repeat(20)}`, {
       dm: 1,
@@ -4607,7 +4607,10 @@ test("the Inbox's sidebar is Todas | DMs: Todas mixes the followed threads and t
     tab.getAttribute("data-home-tab"),
   );
   expect(tabs).toEqual(["all", "dms"]);
-  expect(h.target.querySelector("[data-new-message]")).toBeNull();
+  // The + for a new DM is on Todas too (Gimenes #12887).
+  expect(
+    h.target.querySelector("[data-home-tabs-action] [data-new-message]"),
+  ).not.toBeNull();
   const order = () =>
     [
       ...h.target.querySelectorAll(
@@ -4646,8 +4649,7 @@ test("the Inbox's sidebar is Todas | DMs: Todas mixes the followed threads and t
   ).toBe("all");
 });
 
-test("Todas has the unread pill again; the row's toggle puts what is unread first and is kept per viewer; DMs has only the + for a new DM, by time (Gimenes #12837, #12851)", async () => {
-  localStorage.removeItem("vb:inbox-unread-first:me@test.com");
+test("Todas has the unread pill and is always unread first, then by time; no sort toggle; the + for a new DM sits on both tabs; DMs by time (Gimenes #12837, #12851, #12887)", async () => {
   const dm = (letter: string, updated_at: number, last_human_id: number) =>
     room(`dm${letter.repeat(20)}`, {
       dm: 1,
@@ -4691,33 +4693,22 @@ test("Todas has the unread pill again; the row's toggle puts what is unread firs
     );
   const b = `dm${"b".repeat(20)}`,
     c = `dm${"c".repeat(20)}`;
-  expect(order()).toEqual(["aaaaaa/e1", c, "aaaaaa/e2", b]);
-  // No + on Todas; the toggle is at the row's end.
-  expect(h.target.querySelector("[data-new-message]")).toBeNull();
-  const toggle = () =>
-    h.target.querySelector<HTMLButtonElement>("[data-home-unread-first]")!;
-  expect(toggle().getAttribute("data-home-unread-first")).toBe("off");
-  toggle().click();
-  await flush();
-  expect(toggle().getAttribute("data-home-unread-first")).toBe("on");
   expect(order()).toEqual(["aaaaaa/e2", b, "aaaaaa/e1", c]);
-  expect(localStorage.getItem("vb:inbox-unread-first:me@test.com")).toBe("1");
+  // No sort toggle; the + at the row's end on Todas too.
+  expect(h.target.querySelector("[data-home-unread-first]")).toBeNull();
+  expect(
+    h.target.querySelector("[data-home-tabs-action] [data-new-message]"),
+  ).not.toBeNull();
   // DMs: the + for a new DM.
   h.target.querySelector<HTMLButtonElement>("[data-home-tab=dms]")!.click();
   await flush();
   expect(
     h.target.querySelector("[data-home-tabs-action] [data-new-message]"),
   ).not.toBeNull();
-  // DMs has no sort toggle (Gimenes #12851), and its list is by time whatever the saved toggle says.
-  expect(h.target.querySelector("[data-home-unread-first]")).toBeNull();
+  // DMs stays by time (Gimenes #12851).
   await waitForView(h.target, "[data-home-pane=dms] li[data-dm]");
   const dms = order().filter((key) => key === b || key === c);
   expect(dms).toEqual([c, b]);
-  h.target.querySelector<HTMLButtonElement>("[data-home-tab=all]")!.click();
-  await flush();
-  toggle().click();
-  await flush();
-  expect(localStorage.getItem("vb:inbox-unread-first:me@test.com")).toBe(null);
 });
 
 test("the conversation open beside the list keeps its place when the list re-sorts, until another one opens (Gimenes #12846)", async () => {

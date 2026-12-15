@@ -40,12 +40,9 @@
     owner,
     services,
     drafts,
-    unreadFirst = false,
   }: {
     owner: ApplicationInbox;
     services: BrowserApplicationServices;
-    /** Unread first, then by time (Gimenes #12837). */
-    unreadFirst?: boolean;
     /** The rooms' composer drafts: a row with an unsent draft shows it, as the room's list does (Gimenes #12809). */
     drafts?: ComposerDrafts;
   } = $props();
@@ -209,7 +206,6 @@
         />{:else}<ThreadInbox
           {rows}
           conversations={conversationItems}
-          {unreadFirst}
           me={$personal.me?.email ?? ""}
           {loading}
           {selected}

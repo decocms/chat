@@ -247,30 +247,6 @@
         : null,
     ).length,
   );
-  // "Não lidas primeiro" (Gimenes #12837): per viewer, in this browser.
-  const unreadFirstKey = $derived(
-    `vb:inbox-unread-first:${$personal.me?.email ?? ""}`,
-  );
-  let unreadFirstSet = $state<Record<string, boolean>>({});
-  const unreadFirst = $derived.by(() => {
-    const key = unreadFirstKey;
-    if (key in unreadFirstSet) return unreadFirstSet[key]!;
-    try {
-      return localStorage.getItem(key) === "1";
-    } catch {
-      return false;
-    }
-  });
-  function setUnreadFirst(next: boolean) {
-    const key = unreadFirstKey;
-    unreadFirstSet = { ...unreadFirstSet, [key]: next };
-    try {
-      if (next) localStorage.setItem(key, "1");
-      else localStorage.removeItem(key);
-    } catch {
-      /* No storage: the choice lasts until the page reloads. */
-    }
-  }
   function pickSmart(tab: SmartSidebarTab) {
     if (!current()) return;
     smartPick = tab;
@@ -540,8 +516,6 @@
             allCount={inboxNeedsYou($personal.me).count + smartDmsUnread}
             t={services.t}
             onpick={pickSmart}
-            {unreadFirst}
-            onorder={setUnreadFirst}
             >{#snippet action()}{#if $personal.me}<NewMessage
                   me={$personal.me}
                   lang={services.language}
@@ -552,7 +526,6 @@
                 owner={inbox}
                 {services}
                 {drafts}
-                {unreadFirst}
               />{/snippet}{#snippet dms()}<DmNav
                 controller={services.navigation}
                 lang={services.language}

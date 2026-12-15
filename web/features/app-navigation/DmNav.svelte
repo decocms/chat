@@ -46,7 +46,7 @@
   import type { AppNavigationSession } from "./controller";
   import NewMessage from "./NewMessage.svelte";
   import { anchorOf, holdOpen, type OpenAnchor } from "../application/holdOpen";
-  import ConversationRow, { conversationRow } from "./ConversationRow.svelte";
+  import ConversationRow from "./ConversationRow.svelte";
   import Requests from "./Requests.svelte";
   import HomeRow from "./HomeRow.svelte";
   import InboxRow from "./InboxRow.svelte";
@@ -72,15 +72,12 @@
     controller,
     lang,
     header = true,
-    unreadFirst = false,
   }: {
     controller: AppNavigationSession;
     lang: HomeLanguage;
     /** Its own header ("Mensagens diretas" and +). The smart Inbox's sidebar draws one header over
      *  its two lists (SmartSidebar: Conversas | DMs, and the +), so this list has none there. */
     header?: boolean;
-    /** The Inbox's "unread first" (Gimenes #12837): the unread conversations on top, each part by time. */
-    unreadFirst?: boolean;
   } = $props();
   const personal = $derived(controller.personal.state),
     nav = $derived(controller.state),
@@ -100,22 +97,8 @@
         ((a.dm ?? a.group)?.room.updated_at ?? 0),
     ),
   );
-  const sortedConversations = $derived.by(() => {
-    if (!unreadFirst) return byTime;
-    const unreadOf = (row: (typeof byTime)[number]) => {
-      const room = (row.dm ?? row.group)!.room;
-      return conversationRow(
-        $personal.me,
-        $personal.seen,
-        row.dm ? { dm: row.dm } : { group: row.group! },
-        ($nav.roomId ?? null) === room.id,
-        room.title ?? "",
-      ).strong;
-    };
-    return [...byTime].sort(
-      (a, b) => Number(unreadOf(b)) - Number(unreadOf(a)),
-    );
-  });
+  // By time only (Gimenes #12851).
+  const sortedConversations = $derived(byTime);
   // The conversation open keeps its place while it is open (Gimenes #12846, application/holdOpen.ts).
   const idOf = (row: (typeof byTime)[number]) =>
     (row.dm ?? row.group)?.room.id ?? "";
