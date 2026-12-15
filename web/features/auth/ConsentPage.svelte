@@ -28,6 +28,9 @@
     key: Parameters<typeof authText>[1],
     vars?: Record<string, string>,
   ) => authText(lang, key, vars);
+  // Before its first answer (no context, no error yet) the page is loading: it showed the error title and alert for
+  // an instant, until onMount's load started ("Couldn't connect this app" flashed on every sign-in).
+  const pending = $derived($view.loading || (!$view.context && !$view.error));
   onMount(() => {
     if (!initialFailure) void session.load();
     return () => session.dispose();
@@ -37,9 +40,11 @@
 <AuthFrame
   title={$view.context
     ? text("connect", { name: $view.context.client_name })
-    : text("consentError")}
+    : pending
+      ? text("loading")
+      : text("consentError")}
 >
-  {#if $view.loading}<p role="status" class="m-0 text-muted-foreground">
+  {#if pending}<p role="status" class="sr-only">
       {text("loading")}
     </p>
   {:else if $view.context}
