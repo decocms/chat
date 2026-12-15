@@ -56,10 +56,10 @@
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
   import SidePanelCard from "./SidePanelCard.svelte";
-  import SidePanelTabs from "./SidePanelTabs.svelte";
   import {
     closeTab,
     nextAfterClose,
+    openFromCard,
     openTab,
     sidePanelExtra,
     sidePanelItems,
@@ -601,6 +601,12 @@
     sidePanelOpened.update((opened) => openTab(opened, pane));
     owner.actions.setPane(pane, { open: true });
   }
+  // The card: that pane, with Equipe as the second chip (Valls).
+  function pickFromCard(pane: DocumentPane) {
+    if (!current()) return;
+    sidePanelOpened.set(openFromCard(panelItems, pane));
+    owner.actions.setPane(pane, { open: true });
+  }
   function closePanelTab(pane: DocumentPane) {
     if (!current()) return;
     const next =
@@ -750,16 +756,8 @@
       />{/if}{/if}{/snippet}
 {#snippet idle()}<SidePanelCard
     items={panelItems}
-    label={services.t("Painel da sala")}
-    onpick={pickPanel}
-  />{/snippet}
-{#snippet sidePanelTabStrip()}<SidePanelTabs
-    tabs={panelTabs}
-    extra={panelExtra}
-    current={$geometry.pane}
-    t={services.t}
-    onpick={pickPanel}
-    onclose={closePanelTab}
+    label={services.t("Abrir nesta sala")}
+    onpick={pickFromCard}
   />{/snippet}
 <RoomLayout
   controller={layout}
@@ -768,7 +766,6 @@
   {labels}
   noSidebar={conversation || beside || smartRoom}
   idle={$view && panelItems.length ? idle : undefined}
-  panelTabs={$view && panelItems.length ? sidePanelTabStrip : undefined}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
 >
@@ -855,6 +852,15 @@
         }}
         solo={isSmartInboxId(captured.roomId)}
         agents={smartRoom && $view.trigger ? smartAgentsButton : undefined}
+        panel={panelItems.length
+          ? {
+              chips: panelTabs,
+              extra: panelExtra,
+              current: $geometry.pane,
+              onpick: pickPanel,
+              onclose: closePanelTab,
+            }
+          : undefined}
         oninvite={!conversation &&
         !isSmartInboxId(captured.roomId) &&
         $view.sidebar.room.members.includes($view.sidebar.room.me)
@@ -916,7 +922,7 @@
         hidden={$view.composer.hidden || forwarding}
         onsend={() => services.pwa.offerOnSend()}
       />{/if}{/snippet}
-  <!-- Desktop: the panel's tabs are at the panel's top (SidePanelTabs); the bar keeps one button for the panel. -->
+  <!-- Desktop: the panel's chips, "+" and the panel button are in the top bar (RoomHeader, SidePanelChips). -->
   {#snippet documentToolbar()}{/snippet}
   {#snippet document()}{#if $view}
       <div

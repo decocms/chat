@@ -9,19 +9,20 @@
     onpick,
   }: {
     items: readonly SidePanelItem[];
-    /** The card's accessible name ("Painel da sala"). */
+    /** The card's heading ("Abrir nesta sala"), also its accessible name. */
     label: string;
     onpick(pane: DocumentPane): void;
   } = $props();
 </script>
 
 <!-- Desktop, no pane open: every item of the right panel, with its icon and its name, beside the chat. Nothing is in a
-     ⋮ (AGENTS.md, rule 14). A click opens that pane in the panel, with its tabs. -->
+     ⋮ (AGENTS.md, rule 14). A click opens that pane, with Equipe as the second chip (Valls). -->
 <nav
   data-side-panel-card
   aria-label={label}
-  class="flex w-full flex-col gap-0.5 rounded-surface bg-background p-1.5 shadow-edge"
+  class="flex w-full flex-col gap-0.5 rounded-xl border border-border bg-background p-1.5"
 >
+  <span class="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">{label}</span>
   {#each items as item (item.pane)}<Button
       variant="menu"
       size="sm"

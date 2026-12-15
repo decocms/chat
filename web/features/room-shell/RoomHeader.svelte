@@ -62,6 +62,8 @@
   import Count from "../../lib/components/Count.svelte";
   import { userCenterCount } from "../user-center/count";
   import { countsOf, totalNeedsYou } from "../waits/model";
+  import SidePanelChips from "./SidePanelChips.svelte";
+  import type { SidePanelBar } from "./sidePanel";
   let {
     presentation,
     header,
@@ -79,6 +81,7 @@
     list,
     solo = false,
     agents,
+    panel,
   }: {
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
@@ -108,6 +111,8 @@
     solo?: boolean;
     /** Phone: drawn before the panes (the smart Inbox's "Seus agents" button; a computer has the box over your name). */
     agents?: Snippet;
+    /** Desktop: the open panel's chips and "+" (SidePanelChips), right-aligned before the panel button. */
+    panel?: SidePanelBar;
   } = $props();
   const personal = untrack(() => presentation.services.personal.state),
     geometry = untrack(() => layout.state);
@@ -502,6 +507,12 @@
   >
   <!-- Desktop, one bar over chat and pane: what fills the middle (with the epic's actions), then the pane's tabs at the end. -->
   <div class="contents md:flex md:min-w-0 md:flex-1 md:items-center md:gap-1">
+    {#if tabs && !conversation && !list && !solo}<!-- A room: its search at the bar's start, "Buscar em {room}" (Valls, mocks). -->{@render search(
+        [
+          "mr-2 h-8 shrink-0 px-2.5 transition-[width] duration-150",
+          searching.person ? "w-80" : "w-80 focus-within:w-96",
+        ].join(" "),
+      )}{/if}
     <div
       data-header-title
       class="hidden min-w-0 flex-1 basis-0 md:flex md:min-w-24"
@@ -534,7 +545,7 @@
             class="mx-1.5 h-5 data-[orientation=vertical]:h-5"
           />{/if}
       </div>{/if}
-    <!-- Desktop: a room's search is in its sidebar inbox; a DM (no inbox) keeps it here, at the bar's end (Gimenes #4326). -->
+    <!-- Desktop: a room's search is at the bar's start (above); a DM keeps it here, at the bar's end (Gimenes #4326). -->
     {#if conversation && !list}{@render search(
         [
           "mr-1 h-8 px-2.5 transition-[width] duration-150",
@@ -603,7 +614,10 @@
                 )}</DropdownMenuItem
               ></DropdownMenuContent
             ></DropdownMenu
-          >{/if}<IconButton
+          >{/if}{#if split && panel}<SidePanelChips
+            {panel}
+            {t}
+          />{/if}<IconButton
           label={t(split ? "Fechar painel" : "Abrir painel")}
           tooltipSide="bottom"
           data-room-panel-toggle

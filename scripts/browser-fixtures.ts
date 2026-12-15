@@ -125,7 +125,7 @@ export async function openRoomPane(
 }
 /**
  * Desktop: picks a pane from the side panel (Valls, side panel preview). With no pane open, the card beside the chat
- * lists every pane; with one open, its tabs and "+" have them. Like the old tab, it opens the pane, switches to it, or
+ * lists every pane; with one open, its chips and "+" in the top bar have them. Like the old tab, it opens the pane, switches to it, or
  * closes the panel when it is the open one (the top bar's panel button).
  */
 export async function pickDesktopPane(
@@ -148,7 +148,7 @@ export async function pickDesktopPane(
     await card.click();
     return;
   }
-  // A narrow window has no card: the panel's button opens the panel and its tabs.
+  // A narrow window has no card: the panel's button opens the panel and its chips.
   if ((await toggle.getAttribute("aria-pressed")) !== "true")
     await toggle.click();
   const tab = page.locator(
@@ -158,7 +158,7 @@ export async function pickDesktopPane(
     await tab.click();
     return;
   }
-  await page.locator("[data-side-panel-add]").click();
+  await page.locator("[data-room-bar] [data-side-panel-add]").click();
   await page.locator(`[data-side-panel-add-item="${pane}"]`).click();
 }
 /** Preview-mode AST slot, never a hidden #tasks placeholder. */

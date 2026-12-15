@@ -21,8 +21,17 @@ const PANEL_PANES = [
   "people",
 ] as const satisfies readonly DocumentPane[];
 
-/** The pane that is always a tab while the panel is open, in a room (Valls, side panel preview). */
+/** Equipe: opening a pane from the card opens Equipe too, as the second chip (Valls, mock 4-doc-aberto). */
 export const TEAM_PANE = "people" satisfies DocumentPane;
+
+/** What the top bar draws for the open panel: its chips, the "+" items, and what they do. */
+export type SidePanelBar = {
+  chips: readonly SidePanelItem[];
+  extra: readonly SidePanelItem[];
+  current: DocumentPane;
+  onpick(pane: DocumentPane): void;
+  onclose(pane: DocumentPane): void;
+};
 
 /**
  * Every item of the right panel, all visible on the card: nothing is hidden in a ⋮ (AGENTS.md, rule 14). A DM and a
@@ -80,8 +89,8 @@ function itemCount(
 }
 
 /**
- * The tabs of the open panel, in order: the panes you opened (oldest first), then the open pane when it is not one
- * of them (a search, a file beside the chat), then Equipe when the room has it. Only items of this room show.
+ * The chips of the open panel in the top bar, in order: the panes you opened (oldest first), then the open pane when
+ * it is not one of them (a search, a file beside the chat). Only items of this room show.
  */
 export function sidePanelTabs(
   items: readonly SidePanelItem[],
@@ -95,11 +104,10 @@ export function sidePanelTabs(
   };
   for (const pane of opened) add(pane);
   add(current);
-  add(TEAM_PANE);
   return order.map((pane) => byPane.get(pane)!);
 }
 
-/** The items that the "+" lists: the ones that are not a tab yet. */
+/** The items that the "+" lists: the ones that are not a chip yet. */
 export function sidePanelExtra(
   items: readonly SidePanelItem[],
   tabs: readonly SidePanelItem[],
@@ -107,17 +115,25 @@ export function sidePanelExtra(
   return items.filter((item) => !tabs.some((tab) => tab.pane === item.pane));
 }
 
-/** A pane becomes a tab. Equipe is always a tab, so it is not kept in the list. */
+/** A pane from "+" (or a link) becomes a chip. */
 export function openTab(
   opened: readonly DocumentPane[],
   pane: DocumentPane,
 ): DocumentPane[] {
-  return pane === TEAM_PANE || opened.includes(pane)
-    ? [...opened]
-    : [...opened, pane];
+  return opened.includes(pane) ? [...opened] : [...opened, pane];
 }
 
-/** A tab's ×: it leaves the list. Equipe has no ×. */
+/** A pane from the card: a fresh panel with that pane, then Equipe as the second chip when the room has it. */
+export function openFromCard(
+  items: readonly SidePanelItem[],
+  pane: DocumentPane,
+): DocumentPane[] {
+  return pane !== TEAM_PANE && items.some((item) => item.pane === TEAM_PANE)
+    ? [pane, TEAM_PANE]
+    : [pane];
+}
+
+/** A chip's ×: it leaves the list. Every chip has one, Equipe too. */
 export function closeTab(
   opened: readonly DocumentPane[],
   pane: DocumentPane,
@@ -125,7 +141,7 @@ export function closeTab(
   return opened.filter((item) => item !== pane);
 }
 
-/** After a tab's ×, the tab that shows: the one before it, else the first one left. */
+/** After a chip's ×, the chip that shows: the one before it, else the first one left; none closes the panel. */
 export function nextAfterClose(
   tabs: readonly SidePanelItem[],
   pane: DocumentPane,
@@ -135,5 +151,5 @@ export function nextAfterClose(
   return (rest[Math.max(0, at - 1)] ?? rest[0])?.pane;
 }
 
-/** The tabs you opened, for every room of this tab of the browser (not saved): rooms open the same way. */
+/** The chips you opened, for every room of this tab of the browser (not saved): rooms open the same way. */
 export const sidePanelOpened = writable<DocumentPane[]>([]);

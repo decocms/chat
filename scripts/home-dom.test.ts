@@ -1073,9 +1073,9 @@ test("real RoomShell uses genuine loading/terminal states and directly renders c
   expect(h.target.querySelector("[data-composer]")).toBe(null);
   expect(h.target.textContent).not.toContain("Canonical visible message");
 });
-test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui #6295): the card beside the chat, then the panel's tabs", async () => {
-  // Rule 14 (Obvious before clean) with the side panel (Valls, side panel preview): the top bar has no pane buttons.
-  // With no pane open, the card beside the chat lists every pane by name; with one open, its tabs keep Equipe.
+test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui #6295): the card beside the chat, then chips in the top bar", async () => {
+  // Rule 14 (Obvious before clean) with the side panel (Valls, mocks 1, 3 and 4): with no pane open, the card beside
+  // the chat lists every pane by name; a pane from it opens with Equipe as the second chip in the top bar.
   const h = await actualRoomShell();
   h.publish(h.canonical);
   await flush();
@@ -1083,17 +1083,19 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
     h.target.querySelector<HTMLElement>(selector);
   const visible = (pane: string) => {
     const button = at(
-      `:is([data-room-bar], [data-side-panel-card], [data-side-panel-tabs]) [data-room-pane-button="${pane}"]`,
+      `:is([data-side-panel-card], [data-room-bar] [data-side-panel-tabs]) [data-room-pane-button="${pane}"]`,
     );
     return button !== null && button.closest('[role="menu"]') === null;
   };
   const toggle = () => at("[data-room-bar] [data-room-panel-toggle]")!;
-  expect(at("[data-room-bar] [data-room-pane-button]")).toBe(null);
   if (toggle().getAttribute("aria-pressed") === "true") toggle().click();
   await flush();
-  // No pane open: the card, with every pane and its name.
+  // No pane open: the card, with its heading and every pane with its name; the bar has no chips and no +.
   expect(toggle().getAttribute("aria-pressed")).toBe("false");
+  expect(at("[data-room-bar] [data-room-pane-button]")).toBe(null);
+  expect(at("[data-room-bar] [data-side-panel-add]")).toBe(null);
   const card = at("[data-side-panel-card]")!;
+  expect(card.textContent).toContain("Open in this room");
   expect(
     [...card.querySelectorAll("[data-room-pane-button]")].map((button) =>
       button.getAttribute("data-room-pane-button"),
@@ -1101,27 +1103,33 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
   ).toEqual(["doc", "files", "apps", "reminders", "people"]);
   expect(card.textContent).toContain("Team");
   for (const pane of ["doc", "people"]) expect(visible(pane)).toBe(true);
-  // A click on the card opens that pane, with Equipe as a tab and "+" with the rest.
+  // A click on the card: that pane and Equipe as chips in the top bar, "+" with the rest. The panel has no tab row.
   at('[data-side-panel-card] [data-room-pane-button="files"]')!.click();
   await flush();
   expect(at("[data-side-panel-card]")).toBe(null);
   expect(toggle().getAttribute("aria-pressed")).toBe("true");
-  const tabs = at("[data-side-panel-tabs]")!;
-  const shown = [...tabs.querySelectorAll("[data-room-pane-button]")].map(
-    (button) => button.getAttribute("data-room-pane-button"),
-  );
-  expect(shown).toContain("files");
-  expect(shown.at(-1)).toBe("people");
+  expect(at("[data-room-document] [data-side-panel-tabs]")).toBe(null);
+  const chips = () =>
+    [
+      ...h.target.querySelectorAll(
+        "[data-room-bar] [data-side-panel-tabs] [data-room-pane-button]",
+      ),
+    ].map((button) => button.getAttribute("data-room-pane-button"));
+  expect(chips()).toEqual(["files", "people"]);
   expect(
-    tabs
-      .querySelector('[data-room-pane-button="files"]')!
-      .getAttribute("aria-selected"),
+    at('[data-room-bar] [data-room-pane-button="files"]')!.getAttribute(
+      "aria-pressed",
+    ),
   ).toBe("true");
-  expect(tabs.querySelector("[data-side-panel-add]") !== null).toBe(true);
+  expect(at("[data-room-bar] [data-side-panel-add]") !== null).toBe(true);
   expect(visible("people")).toBe(true);
-  // The bar's button closes the panel: the card comes back.
-  toggle().click();
+  // Each chip closes, Equipe too; the last one closes the panel and the card comes back.
+  at('[data-side-panel-tab-close="people"]')!.click();
   await flush();
+  expect(chips()).toEqual(["files"]);
+  at('[data-side-panel-tab-close="files"]')!.click();
+  await flush();
+  expect(toggle().getAttribute("aria-pressed")).toBe("false");
   expect(at("[data-side-panel-card]") !== null).toBe(true);
 });
 test("on a phone the open doc's button closes the doc, and the composer stays usable under it (Gui #11950)", async () => {
@@ -1558,7 +1566,7 @@ test("real RoomShell revokes connected outgoing Composer controls before a remov
 test("an image pasted while the panel's + menu is open attaches to the composer (Gimenes)", async () => {
   // An open menu (bits-ui DropdownMenu) holds the focus in its content, portalled to <body> outside the room
   // layout, so the composer's paste handler took the paste as someone else's and dropped it. The top bar had a ⋮;
-  // now the panel's "+" is the menu on a computer.
+  // now the panel's "+" in the bar is the menu on a computer.
   const h = await actualRoomShell();
   h.publish(h.canonical);
   await flush();
@@ -1571,7 +1579,7 @@ test("an image pasted while the panel's + menu is open attaches to the composer 
     .querySelector<HTMLTextAreaElement>("[data-composer] textarea")!
     .focus();
   const trigger = h.target.querySelector<HTMLElement>(
-    '[data-side-panel-tabs] [aria-haspopup="menu"]',
+    "[data-room-bar] [data-side-panel-add]",
   )!;
   trigger.dispatchEvent(
     new PointerEvent("pointerdown", {

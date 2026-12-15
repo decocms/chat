@@ -7408,9 +7408,10 @@ async function draftScreens(
 
 /**
  * The side panel (--side-panel, Valls, side panel preview) at 1440 x 900 px in light and dark, at 1100 px and on a 390
- * px phone. No pane open: the card beside the chat with every pane. A pane open: its tab, Equipe always as a tab, and
- * "+" with the other panes. The bar has only the title, the call and the panel's button. The run fails if the card
- * misses a pane, the bar has a pane button, Equipe is not a tab, or closing the panel does not bring the card back.
+ * px phone (Valls, mocks 1, 3 and 4). No pane open: the card "Abrir nesta sala" with every pane, and the bar has only
+ * the search, the invite, the call and the panel button. A pane from the card: its chip and Equipe's in the top bar,
+ * "+" with the other panes, and no tab row in the panel. The run fails if the card misses a pane, the bar has a chip
+ * with no pane open, Equipe is not the second chip, a chip's × does not close it, or the card does not come back.
  */
 async function sidePanelScreens(
   browser: import("playwright").Browser,
@@ -7474,7 +7475,18 @@ async function sidePanelScreens(
       .waitFor();
     await tabs.locator('[data-room-pane-button="people"]').waitFor();
     await shot(`side-panel-doc-${scheme}-1440.png`);
-    await tabs.locator("[data-side-panel-add]").click();
+    const chipPanes = await tabs
+      .locator("[data-room-pane-button]")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-room-pane-button")),
+      );
+    if (chipPanes.join() !== "doc,people")
+      throw new Error(`the chips are ${chipPanes.join()}`);
+    if (
+      await desk.locator("[data-room-document] [data-side-panel-tabs]").count()
+    )
+      throw new Error("the panel has its own tab row");
+    await desk.locator("[data-room-bar] [data-side-panel-add]").click();
     await desk.locator("[data-side-panel-add-menu]").waitFor();
     await shot(`side-panel-add-${scheme}-1440.png`);
     await desk.locator('[data-side-panel-add-item="files"]').click();
@@ -7484,11 +7496,17 @@ async function sidePanelScreens(
     await tabs.locator('[data-room-pane-button="people"]').click();
     await desk.locator("[data-pane-people]").waitFor();
     await shot(`side-panel-people-${scheme}-1440.png`);
-    await toggle.click();
+    // Each chip's × closes it; the last one closes the panel and the card comes back.
+    for (const pane of ["doc", "files", "people"]) {
+      await desk.locator(`[data-side-panel-tab-close="${pane}"]`).click();
+      await desk
+        .locator(`[data-side-panel-chip="${pane}"]`)
+        .waitFor({ state: "detached" });
+    }
     await card.waitFor();
     await context.close();
   }
-  // A narrow window: no card, the bar's button opens the panel with its tabs.
+  // A narrow window: no card, the bar's button opens the panel with its chips.
   const narrow = await browser.newContext({
     viewport: { width: 1100, height: 800 },
     locale: "pt-BR",

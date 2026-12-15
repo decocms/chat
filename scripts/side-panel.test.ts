@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   closeTab,
   nextAfterClose,
+  openFromCard,
   openTab,
   sidePanelExtra,
   sidePanelItems,
@@ -57,38 +58,40 @@ test("the Doc counts its tasks and Lembretes its reminders", () => {
   expect(items.find((item) => item.pane === "files")?.count).toBe("");
 });
 
-test("the open panel's tabs: what you opened, then Equipe always (Valls); + lists the rest", () => {
-  const tabs = sidePanelTabs(room, ["files"], "files");
-  expect(panes(tabs)).toEqual(["files", "people"]);
-  expect(panes(sidePanelExtra(room, tabs))).toEqual([
+test("the chips: what you opened, then the open pane; + lists the rest", () => {
+  const chips = sidePanelTabs(room, ["files", "people"], "files");
+  expect(panes(chips)).toEqual(["files", "people"]);
+  expect(panes(sidePanelExtra(room, chips))).toEqual([
     "doc",
     "apps",
     "reminders",
   ]);
-  // Equipe opened first stays one tab.
-  expect(panes(sidePanelTabs(room, [], "people"))).toEqual(["people"]);
-  // A pane open by a link or the search shows as a tab too.
-  expect(panes(sidePanelTabs(room, ["doc"], "apps"))).toEqual([
-    "doc",
-    "apps",
-    "people",
-  ]);
-  // A DM has no Equipe tab, and no pane that the room does not have.
+  // Equipe is a chip like the others: closed, it is not there.
+  expect(panes(sidePanelTabs(room, ["doc"], "doc"))).toEqual(["doc"]);
+  // A pane open by a link or the search shows as a chip too.
+  expect(panes(sidePanelTabs(room, ["doc"], "apps"))).toEqual(["doc", "apps"]);
+  // A DM has no pane that the room does not have.
   const dm = sidePanelItems({ conversation: true, solo: false, en: false });
   expect(panes(sidePanelTabs(dm, ["doc", "files"], "files"))).toEqual([
     "files",
   ]);
 });
 
-test("adding and closing tabs; Equipe is never kept or closed as a list entry", () => {
+test("the card opens its pane with Equipe as the second chip (Valls); + adds only its pane", () => {
+  expect(openFromCard(room, "doc")).toEqual(["doc", "people"]);
+  expect(openFromCard(room, "people")).toEqual(["people"]);
+  const dm = sidePanelItems({ conversation: true, solo: false, en: false });
+  expect(openFromCard(dm, "files")).toEqual(["files"]);
   expect(openTab(["doc"], "files")).toEqual(["doc", "files"]);
   expect(openTab(["doc"], "doc")).toEqual(["doc"]);
-  expect(openTab(["doc"], "people")).toEqual(["doc"]);
-  expect(closeTab(["doc", "files"], "doc")).toEqual(["files"]);
-  const tabs = sidePanelTabs(room, ["doc", "files"], "files");
-  expect(nextAfterClose(tabs, "files")).toBe("doc");
-  expect(nextAfterClose(tabs, "doc")).toBe("files");
+});
+
+test("every chip closes, Equipe too; the one before it shows, none left closes the panel", () => {
+  expect(closeTab(["doc", "people"], "people")).toEqual(["doc"]);
+  const chips = sidePanelTabs(room, ["doc", "files"], "files");
+  expect(nextAfterClose(chips, "files")).toBe("doc");
+  expect(nextAfterClose(chips, "doc")).toBe("files");
   expect(nextAfterClose(sidePanelTabs(room, ["doc"], "doc"), "doc")).toBe(
-    "people",
+    undefined,
   );
 });

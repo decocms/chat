@@ -90,8 +90,6 @@ export type RoomLayoutProps = {
   document: Snippet;
   /** Desktop, no pane open: a card beside the chat with every item of the right panel (wide screens only). */
   idle?: Snippet;
-  /** Desktop, a pane open: the panel's tabs, at its top. */
-  panelTabs?: Snippet;
   overlay?: Snippet;
   overlayOpen?: boolean;
   /** Exact scroller attachment; cleanup must detach only this same node. */
