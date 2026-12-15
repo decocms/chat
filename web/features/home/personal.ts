@@ -227,13 +227,20 @@ export function createPersonalSession(
     epoch++;
     if (singleAlert?.confirmed) singleAlert = null;
     dirty = true;
-    if (refreshTimer === null)
-      refreshTimer = clock.schedule(() => {
-        refreshTimer = null;
-        void refresh();
-      }, 600);
+    if (refreshTimer === null) scheduleRefresh(false);
   }
-  async function refresh() {
+  function scheduleRefresh(recovering: boolean) {
+    const handle = clock.schedule(() => {
+      if (refreshTimer !== handle) return;
+      refreshTimer = null;
+      void readMe(recovering);
+    }, 600);
+    refreshTimer = handle;
+  }
+  function refresh() {
+    return readMe(false);
+  }
+  async function readMe(recovering: boolean) {
     if (!active) return;
     if (inflight) return;
     clear(refreshTimer);
@@ -245,7 +252,11 @@ export function createPersonalSession(
       mark = overlay.mark();
     controller = new AbortController();
     const signal = controller.signal;
-    state.update((s) => ({ ...s, loading: true, error: "" }));
+    state.update((s) => ({
+      ...s,
+      loading: true,
+      error: recovering ? "unconfirmed" : "",
+    }));
     deadline = clock.schedule(() => {
       if (!active || ticket !== request) return;
       request++;
@@ -253,6 +264,11 @@ export function createPersonalSession(
       controller?.abort();
       controller = null;
       deadline = null;
+      // Give the aborted transport time to close before reading again. A manual retry can cancel this timer.
+      if (dirty && get(state).me) {
+        clear(refreshTimer);
+        scheduleRefresh(true);
+      }
       state.update((s) => ({ ...s, loading: false, error: "unconfirmed" }));
     }, 20_000);
     try {
@@ -300,7 +316,7 @@ export function createPersonalSession(
         deadline = null;
         controller = null;
         inflight = false;
-        if (dirty || started !== epoch) void refresh();
+        if (dirty || started !== epoch) void readMe(recovering);
       }
     }
   }
