@@ -1,6 +1,7 @@
 import "server-only";
 import { DOWNLOAD_TYPES, maxBytes, uploadType } from "../shared/composition";
 import { isRecorderOf } from "../shared/call";
+import { ASK_LIFE_MS } from "../shared/room";
 export {
   AUDIO_TYPES,
   FILE_TYPES,
@@ -517,8 +518,8 @@ export const threadWaitsFor = async (db: D1Database, email: string) =>
         ts: number;
       }>()
   ).results;
-/** A hook question lives at most 630 s. The row it leaves behind expires after 15 min. */
-export const hookWaitCutoff = (now = Date.now()) => now - 15 * 60e3;
+/** A hook question lives at most 630 s. The row it leaves behind expires after ASK_LIFE_MS (15 min). */
+export const hookWaitCutoff = (now = Date.now()) => now - ASK_LIFE_MS;
 
 /** The waits on you, newest first, capped at 60. A thread's news (u<thread>, shared/threadForYou.ts) comes after the
  *  rest, so many busy threads never push an ask or a task past the cap. */

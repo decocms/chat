@@ -6832,3 +6832,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only the role text changes. If every reviewer is at 90% or more, no agent reviews the PR, and the thread waits for a person.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-15 · feat/dismiss-agent-question · Close your Claude's question without answering
+
+- Agent: claude-opus-5-5
+- Context: Valls and Cecilia (room thread 32d15b91) asked for an x on your Claude's question in the composer, and Esc to close it ("Esc = leave"). They also asked why such a question stays open hours later. Nobody said what the x does to the room, to a slider of several questions, or to the other waits that the same bar shows.
+- Decision:
+  - The x and Esc send the new room command `ask.dismiss` for each question on screen (all the questions of a slider, not only the current one). The room marks each one closed `"dismissed"` (Book.closeAsk, the same path as a close from the terminal), so it does not come back on reload or on another device. The thread shows one line, "Fechado sem resposta".
+  - Esc no longer hands over to the composer. "Outra coisa…" still does. The hint says "Esc fecha".
+  - On a wait (m, b, t) the same x or Esc folds the bar back to its pill. Nothing is resolved.
+  - The agent is not told. Its hook or the runner keeps waiting until its own end (630 s), then the terminal asks as usual. A Claude that waits in AskUserQuestion or a permission can only get an answer: to tell it "dismissed" we would have to send an answer (for example a deny), and that is not "close without answering".
+  - A question older than `ASK_LIFE_MS` (15 min, shared/room.ts) leaves the composer and shows as "foi pro terminal". The waits list already had this cutoff (src/rooms.ts hookWaitCutoff); the composer did not. A hook ends at 630 s, so nobody reads an answer after that. A runner question can still be live after 15 min; its person then answers in the terminal.
+  - The runner closes its room question when it forgets a terminal (killed, gone, restarted), and question.sh closes on SIGHUP and SIGINT as permission.sh does.
+  - The request shows the question of a runner question ("❓ Seu Claude pergunta no terminal: <question>", one line). Before, `askView` took the first line as the header line and dropped it, so only the options showed.
+- Other options: dismiss only the current question of a slider; keep the dismiss in this browser only (localStorage); send a deny to the agent on dismiss; a server timer that closes old questions.
+- Risk: low. A person who presses Esc by habit to type now closes the question; "Outra coisa…" (or its number) still types.
+- Undo: revert the commit. Questions already closed as `"dismissed"` show as "foi pro terminal" in an older app.
+- Status: open

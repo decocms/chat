@@ -413,8 +413,12 @@ const EN: Readonly<Record<string, string>> = {
     "The text counts as Deny (the hook only passes the decision on).",
   "voltar pro pedido": "back to the request",
   Próxima: "Next",
-  "1–9 escolhe · ←/→ muda de pedido · Esc escreve":
-    "1–9 picks · ←/→ switches request · Esc types",
+  "1–9 escolhe · ←/→ muda de pedido · Esc fecha":
+    "1–9 picks · ←/→ switches request · Esc closes",
+  // The x (or Esc) on the request: closes it without an answer (ask.dismiss); the thread's line says so.
+  "Fechar sem responder": "Close without answering",
+  "Fechado sem resposta": "Closed without an answer",
+  "Não deu pra fechar. Tente de novo.": "Could not close it. Try again.",
   // The mark-done request in the composer (a delivered thread, still open).
   "Isso foi entregue. Marcar a thread como feita?":
     "This was delivered. Mark the thread as done?",
@@ -423,8 +427,8 @@ const EN: Readonly<Record<string, string>> = {
   "Ainda não": "Not yet",
   "1–3 escolhe · Enter confirma · Esc escreve":
     "1–3 picks · Enter confirms · Esc types",
-  "1–9 escolhe · Enter confirma · Esc escreve":
-    "1–9 picks · Enter confirms · Esc types",
+  "1–9 escolhe · Enter confirma · Esc fecha":
+    "1–9 picks · Enter confirms · Esc closes",
   Plano: "Plan",
   Permissão: "Permission",
   Pergunta: "Question",

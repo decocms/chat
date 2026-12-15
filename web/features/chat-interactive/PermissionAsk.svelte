@@ -98,7 +98,9 @@
       )}
     </p>
   {:else if choices.closed}<p class="m-0 text-muted-foreground">
-      {vb.t("foi pro terminal")}
+      {choices.dismissed
+        ? vb.t("Fechado sem resposta")
+        : vb.t("foi pro terminal")}
     </p>
   {:else if actionable}<div class="flex flex-wrap gap-2">
       <Button

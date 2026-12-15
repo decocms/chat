@@ -1350,23 +1350,25 @@ test("dismissed deploys keep the newest ones and survive bad storage", () => {
 });
 
 test("your Claude's answered questions fold with the system lines; an open one, or one with a thread, does not", () => {
+  // Recent: a question older than ASK_LIFE_MS is closed by its age.
+  const t0 = Date.now() - 10 * 60_000;
   const ask = (id: number, closed = false): Message => ({
     ...message(id, "❓ Seu Claude pergunta · **Deploy**\nPosso subir?"),
     kind: "agent",
     agent_name: "claude",
     choices: JSON.stringify({ options: ["Sim", "Não"], closed }),
-    ts: id * 60_000,
+    ts: t0 + id * 60_000,
   });
   const answer = (id: number, to: number, text = "Sim"): Message => ({
     ...message(id, text),
     reply_to: to,
-    ts: id * 60_000,
+    ts: t0 + id * 60_000,
   });
   const reminderLine = (id: number): Message => ({
     ...message(id, "⏰ **loop** · lembrete de Ana\n\nbody"),
     author: "ai",
     tag: "reminder",
-    ts: id * 60_000,
+    ts: t0 + id * 60_000,
   });
   // 1 answered, 3 closed (went to the terminal), 5 still open, 7 answered but started a thread.
   const list = [

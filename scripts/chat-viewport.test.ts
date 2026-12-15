@@ -244,6 +244,7 @@ test("a new snapshot discards the cached projection even when the room and threa
     kind: "agent",
     text: "⏸ Seu Claude pede permissão: **Bash** · Test",
     choices: JSON.stringify({ options: ["Aprovar", "Negar"] }),
+    ts: Date.now(), // a question older than ASK_LIFE_MS is closed by its age
   };
   const reply: Message = { ...message(3), text: "Aprovar", reply_to: 2 };
   const other = { ...message(4), thread: "other" };
@@ -282,6 +283,7 @@ test("an origin loaded in the next snapshot updates the visibility of its reply"
     kind: "agent",
     text: "⏸ Seu Claude pede permissão: **Bash** · Test",
     choices: JSON.stringify({ options: ["Aprovar", "Negar"] }),
+    ts: Date.now(), // a question older than ASK_LIFE_MS is closed by its age
   };
   h.sync({ ...value, origins: [ask] });
   expect(h.view.selection().list.map((message) => message.id)).toEqual([1]);

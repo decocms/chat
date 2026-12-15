@@ -62,6 +62,9 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     tool: z.string(),
     host: z.optional(z.nullable(z.string())),
   }),
+  // Close your agent's question without answering it (the x or Esc on the request in the composer): the room marks it
+  // closed "dismissed", so it does not come back on reload or on another device.
+  z.object({ t: z.literal("ask.dismiss"), id: num }),
   z.object({
     t: z.literal("approveRule.del"),
     tool: z.string(),

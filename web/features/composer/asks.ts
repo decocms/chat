@@ -1,4 +1,4 @@
-import type { Message, Room } from "../../../shared/room";
+import { ASK_LIFE_MS, type Message, type Room } from "../../../shared/room";
 import { messageById } from "../chat/privacy";
 import type { AskLineKind } from "../chat/model";
 import { proposedRule } from "../../../shared/approveRules";
@@ -33,8 +33,16 @@ export const ownAsk = (room: Room, message: Message | undefined) =>
   OPENER.test(message.text || "") &&
   !!choicesOf(message.choices);
 
+/** Too old to answer in the room: whatever asked it stopped waiting (shared/room.ts ASK_LIFE_MS). */
+export const askExpired = (message: Message, now = Date.now()) =>
+  now - message.ts > ASK_LIFE_MS;
+
 /** The questions of your Claude that wait on you in this thread, the oldest first. */
-export function composerAsks(room: Room, thread: string): Message[] {
+export function composerAsks(
+  room: Room,
+  thread: string,
+  now = Date.now(),
+): Message[] {
   if (!room.members.includes(room.me)) return [];
   const replies = replyIndex(room.messages);
   return room.messages
@@ -44,7 +52,8 @@ export function composerAsks(room: Room, thread: string): Message[] {
         !message.deleted &&
         ownAsk(room, message) &&
         canAnswer(room, message, replies) &&
-        !choicesOf(message.choices)?.closed,
+        !choicesOf(message.choices)?.closed &&
+        !askExpired(message, now),
     )
     .sort((a, b) => a.id - b.id);
 }
@@ -54,10 +63,12 @@ export const heldByComposer = (
   room: Room,
   message: Message,
   replies?: ReplyIndex,
+  now = Date.now(),
 ) =>
   ownAsk(room, message) &&
   canAnswer(room, message, replies) &&
-  !choicesOf(message.choices)?.closed;
+  !choicesOf(message.choices)?.closed &&
+  !askExpired(message, now);
 
 /** Your answer to your Claude's question: the compact line of the question says it, so the body leaves it out. Only
  *  the answer that the line says (the first one, `answerOf`): a second reply to the same question stays in the body. */
@@ -101,10 +112,17 @@ export function askView(message: Message): {
     };
   }
   const first = text.split("\n")[0] ?? "";
+  // The runner's question from a terminal menu (cli/deco-chat.ts screenAsk) has it on the first line:
+  // "❓ Seu Claude pergunta no terminal: <question>". Without this the request showed only its options.
+  const inline = first.match(
+    /^❓ Seu Claude pergunta no terminal:\s*(.+)$/,
+  )?.[1];
   return {
     kind: "question",
     header: first.match(/·\s*\*\*([^*]+)\*\*/)?.[1] ?? "",
-    body: text.slice(first.length).trim(),
+    body: [inline?.trim(), text.slice(first.length).trim()]
+      .filter(Boolean)
+      .join("\n\n"),
   };
 }
 
@@ -173,7 +191,8 @@ export function askReplyText(
 }
 
 export type AskDone = {
-  state: "approved" | "denied" | "answered" | "terminal";
+  /** terminal: it went to the terminal (closed there, or too old to answer here); dismissed: you closed it here. */
+  state: "approved" | "denied" | "answered" | "terminal" | "dismissed";
   /** The answer's own text, for "answered", or the reason typed with a deny (the component names the other states). */
   label: string;
   ts: number;
@@ -184,6 +203,7 @@ export function askDone(
   room: Room,
   message: Message,
   replies?: ReplyIndex,
+  now = Date.now(),
 ): AskDone | null {
   if (!ownAsk(room, message)) return null;
   const answer = answerOf(room, message, replies);
@@ -205,7 +225,10 @@ export function askDone(
   const choices = choicesOf(message.choices);
   // "Aprovar tudo" approved it on the server (src/agent.ts permission_wait).
   if (choices?.auto) return { state: "approved", label: "", ts: message.ts };
-  if (choices?.closed) return { state: "terminal", label: "", ts: message.ts };
+  if (choices?.dismissed)
+    return { state: "dismissed", label: "", ts: message.ts };
+  if (choices?.closed || askExpired(message, now))
+    return { state: "terminal", label: "", ts: message.ts };
   return null;
 }
 
