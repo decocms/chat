@@ -82,7 +82,7 @@
   const L = (pt: string, en: string) => (lang === "en" ? en : pt);
   const label = (name: string) => machineLabel(name, lang);
 
-  type Step = "pick" | "name" | "other" | "edit";
+  type Step = "pick" | "name" | "other" | "edit" | "added";
   let step = $state<Step>("pick"),
     machine = $state(""),
     kind = $state<AgentKind>("claude"),
@@ -91,6 +91,8 @@
     error = $state(""),
     copied = $state(""),
     nameField = $state<HTMLInputElement | null>(null),
+    /** The name of the agent just added (step "added"). */
+    addedName = $state(""),
     folder = $state(""),
     folderError = $state<FolderError | null>(null),
     /** Edit: the folder was saved while the agent runs in another one (POST /folder `running`). */
@@ -212,8 +214,13 @@
       error = errorText(status);
       return;
     }
-    open = false;
     onadded?.(wanted);
+    // A cloud sandbox has no terminal here: done. A computer: say where it opened, and how to take it (Gimenes, #12644).
+    if (picked?.machine.kind === "sandbox") open = false;
+    else {
+      addedName = wanted;
+      step = "added";
+    }
   }
   /** Edit: a changed folder first (a refusal stops here, nothing renamed), then a changed name. */
   async function save() {
@@ -631,6 +638,39 @@
             >
           </div>
         </form>
+      {:else if step === "added"}
+        {@const take = `deco-chat listen --take @${addedName} --room ${owner.roomId}`}
+        <div data-agent-added={addedName} class="grid gap-4">
+          <div class="grid gap-1.5">
+            <DialogTitle
+              >{text("wizAddedTitle", { name: addedName })}</DialogTitle
+            >
+            <DialogDescription
+              >{text("wizAddedWhere", {
+                machine: label(picked?.machine.name ?? text("computer")),
+              })}</DialogDescription
+            >
+          </div>
+          <p
+            data-agent-added-mac
+            class="m-0 rounded-[0.625rem] bg-muted px-2.5 py-2 text-xs text-muted-foreground"
+          >
+            {text("wizAddedMac")}
+          </p>
+          <div data-agent-added-take class="grid gap-1">
+            <span class="px-0.5 text-xs text-foreground"
+              >{text("wizAddedTake", { name: addedName })}</span
+            >{@render cmd("take", take, text("wizAddedCopy"))}<span
+              class="px-0.5 text-xs text-muted-foreground"
+              >{text("wizAddedTakeWarn")}</span
+            >
+          </div>
+          <div class="flex justify-end">
+            <Button data-agent-added-done onclick={() => (open = false)}
+              >{text("wizAddedDone")}</Button
+            >
+          </div>
+        </div>
       {:else if step === "edit"}{#if editing}
           <form
             data-agent-edit-form={editing.id}
