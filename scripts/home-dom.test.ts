@@ -2593,13 +2593,18 @@ test("home sidebar (Inbox v3): the DM list at /, its Inbox row slides the same s
   expect(pane("inbox").hasAttribute("inert")).toBe(true);
   expect(!!h.target.querySelector("[data-home-notice]")).toBe(true);
   // The DM rows and the Inbox's rows are the same component (InboxRow): the same classes, so the same height,
-  // padding and type.
+  // padding and type. The Inbox row has a menu (a long press opens it), so it adds only the touch's no-select classes.
   const dmRow = pane("dms").querySelector<HTMLElement>("[data-dm] > a");
   const threadRow = pane("inbox").querySelector<HTMLElement>(
     "[data-thread-inbox-row]",
   );
   expect(dmRow?.className).toBeTruthy();
-  expect(dmRow?.className).toBe(threadRow?.className);
+  expect(dmRow?.className).toBe(
+    threadRow?.className.replace(
+      " pointer-coarse:select-none [-webkit-touch-callout:none]",
+      "",
+    ),
+  );
   // The Inbox row: back to the Inbox's list.
   h.target
     .querySelector<HTMLAnchorElement>("[data-home-inbox-desk] a")!
@@ -2643,7 +2648,8 @@ test("home Inbox: a row opens the room itself beside the list, as a look that re
   ).toBe("aaaaaa/e1");
   expect(h.target.querySelector("[data-room-sidebar-panel]")).toBe(null);
   // The header: the room's name, then the thread's title (a link to the thread in its room), the status control,
-  // and ✕ at the end. No ↗ (Gimenes #12194). The panes are in ⋮ (a narrow column): no Doc or Pessoas button, no call.
+  // and ✕ at the end. No ↗ (Gimenes #12194). Doc and Pessoas are in the bar as in a room's thread (Gimenes #12622);
+  // no call.
   const bar = h.target.querySelector("[data-room-bar]")!;
   expect(bar.querySelector("[data-inbox-crumb-room]")?.textContent).toBe(
     "Room",
@@ -2668,7 +2674,11 @@ test("home Inbox: a row opens the room itself beside the list, as a look that re
   ).toBe(true);
   expect(!!bar.querySelector("[data-epic-status]")).toBe(true);
   expect(!!bar.querySelector("[data-inbox-close]")).toBe(true);
-  expect(bar.querySelectorAll("[data-room-pane-button]").length).toBe(0);
+  expect(
+    [...bar.querySelectorAll("[data-room-pane-button]")].map((button) =>
+      button.getAttribute("data-room-pane-button"),
+    ),
+  ).toContain("doc");
   expect(bar.querySelector("[data-room-call-button]")).toBe(null);
   // Another row of the same room: the same list, the other thread (the look opens on it).
   h.target
@@ -2833,6 +2843,47 @@ test("home Inbox: Done in the open thread's status lets its row go and opens the
   expect(
     h.target.querySelector("[data-home-workspace] [data-room-layout]"),
   ).toBe(null);
+});
+
+test("home Inbox: a right-click on a row opens the room's thread menu (ThreadMenu); Marcar como feita marks it done and its row leaves", async () => {
+  const done: [string, string][] = [];
+  const h = await inboxShell({
+    inboxThreads: async () => ({
+      threads: [
+        inboxThread({ thread: "e1", title: "Pagamentos", ts: 3 }),
+        inboxThread({ thread: "e2", title: "Deploy", ts: 2 }),
+      ],
+    }),
+    threadDone: async (book, epic) => {
+      done.push([book, epic]);
+      return { ok: true };
+    },
+  });
+  const row = h.target.querySelector<HTMLElement>(
+    '[data-thread-inbox-row="aaaaaa/e2"]',
+  )!;
+  row.dispatchEvent(
+    new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: 20,
+      clientY: 40,
+    }),
+  );
+  await flush();
+  await waitForView(document.body, '[data-thread-menu="e2"]');
+  const menu = document.querySelector('[data-thread-menu="e2"]')!;
+  expect(!!menu.querySelector("[data-thread-menu-link]")).toBe(true);
+  const status = menu.querySelector<HTMLElement>(
+    '[data-thread-menu-status="done"]',
+  )!;
+  status.click();
+  await flush();
+  for (let i = 0; i < 10 && !done.length; i++) await flush();
+  expect(done).toEqual([["aaaaaa", "e2"]]);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await flush();
+  expect(h.rows()).toEqual(["aaaaaa/e1"]);
 });
 
 test("home Inbox: a link to another thread in the open thread leaves the list for the room; Esc closes the open thread and keeps the list", async () => {

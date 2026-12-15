@@ -384,15 +384,13 @@
             : "",
     }));
   });
-  // Desktop: Doc and Pessoas are buttons in the bar (Gui #6295); ⋮ keeps the other panes.
-  // Beside the Home's list the column is narrow: every pane is in ⋮ there.
+  // Desktop: Doc and Pessoas are buttons in the bar (Gui #6295); ⋮ keeps the other panes. Beside the Home's list
+  // too: the same bar and chips as a room's thread (Gimenes #12622).
   const desktopBar = $derived(
-    list ? [] : desktopMenu.filter((item) => BAR_PANES.includes(item.pane)),
+    desktopMenu.filter((item) => BAR_PANES.includes(item.pane)),
   );
   const desktopMore = $derived(
-    list
-      ? desktopMenu
-      : desktopMenu.filter((item) => !BAR_PANES.includes(item.pane)),
+    desktopMenu.filter((item) => !BAR_PANES.includes(item.pane)),
   );
   // The pane open beside the chat, for the pressed button, the ✓ in ⋮ and the chip.
   const openPane = $derived(
