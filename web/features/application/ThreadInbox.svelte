@@ -2,10 +2,9 @@
   import Avatar from "../../lib/components/Avatar.svelte";
   // The Inbox's list (Gimenes, Inbox v3): one row per thread that is for you, across your rooms, in the DM list's row
   // (InboxRow, the same height, avatar and type): who spoke last with the room's tile in the corner, the title and
-  // the time, then "room · Name: preview" and the red number. Open threads only (Gimenes: no done section), in two
-  // parts (Viktor): "Esperam por você", what asks something of you (threadInbox.ts inboxAsk: the most urgent first),
-  // each row with its reason, the request's words, its priority and the next action; then "Só acompanhando", the
-  // threads where you wrote, were mentioned or your agent spoke, newest first. An agent's line names whose agent it
+  // the time, then "room · Name: preview" and the red number. Open threads only (Gimenes: no done section), in one
+  // list, newest first (Gimenes #12773): the threads where you wrote, were mentioned or your agent spoke; one that
+  // asks something of you (threadInbox.ts inboxAsk) carries its reason, request, priority and next action on its row. An agent's line names whose agent it
   // is ("Claude de Ana: … você …": that "você" is Ana). The next page loads when the list's foot comes into view
   // (`onmore`). A click opens it at the message that asks you (reading it, as in the room: threadInbox.ts
   // inboxTarget); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
@@ -17,12 +16,7 @@
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { BadgeCopy } from "../waits/badge";
-  import {
-    inboxSections,
-    type ConversaRoom,
-    type InboxAsk,
-    type ThreadInboxRow,
-  } from "./threadInbox";
+  import { type InboxAsk, type ThreadInboxRow } from "./threadInbox";
   import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
   let {
     rows,
@@ -39,9 +33,6 @@
     onmore,
     roomIcon = () => null,
     lang = "pt",
-    rooms = [],
-    roomHref = (id) => `/b/${id}`,
-    onroom,
     onmenu,
     menuKey = null,
   }: {
@@ -65,10 +56,6 @@
     /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. */
     roomIcon?: (bookId: string) => string | null;
     lang?: "pt" | "en";
-    /** The smart Inbox's Conversas: rooms among the threads, by time. A click opens the room. */
-    rooms?: readonly ConversaRoom[];
-    roomHref?: (id: string) => string;
-    onroom?: (room: ConversaRoom, event: MouseEvent) => void;
     /** A thread row's menu (ThreadMenu, drawn by the list's owner, as in a room's sidebar): the opener of one row. */
     onmenu?: (row: ThreadInboxRow) => OpenRoomMenu;
     /** The row whose menu is open (its key). */
@@ -147,35 +134,13 @@
       out.splice(Math.min(index, out.length), 0, row);
     return out;
   });
-  // Two parts: what waits on you on top, then what you only follow. Conversas: the rooms go among the threads you
-  // follow, the latest first (a leaving row keeps its time, so its place).
-  type Line =
-    | { kind: "thread"; key: string; row: ThreadInboxRow }
-    | { kind: "room"; key: string; room: ConversaRoom };
-  const parts = $derived.by(() => {
-    const { waiting, following } = inboxSections(shown);
-    const thread = (row: ThreadInboxRow): Line => ({
-      kind: "thread",
-      key: row.key,
-      row,
-    });
-    const time = (line: Line) =>
-      line.kind === "thread" ? line.row.item.ts : line.room.ts;
-    return {
-      waiting: waiting.map(thread),
-      following: rooms.length
-        ? [
-            ...following.map(thread),
-            ...rooms.map((room): Line => ({
-              kind: "room",
-              key: room.key,
-              room,
-            })),
-          ].sort((a, b) => time(b) - time(a))
-        : following.map(thread),
-    };
-  });
-  const lines = $derived([...parts.waiting, ...parts.following]);
+  // One list, newest first (Gimenes #12773): every thread you follow (you wrote, were mentioned, or your agent
+  // spoke), what waits on you marked on its own row (InboxRow `ask`). No rooms among them: being in a room is not
+  // following its threads.
+  type Line = { kind: "thread"; key: string; row: ThreadInboxRow };
+  const lines = $derived(
+    shown.map((row): Line => ({ kind: "thread", key: row.key, row })),
+  );
   let list = $state<HTMLElement | null>(null);
   const order = $derived(lines.map((line) => line.key).join());
   const flip = createFlipList(() =>
@@ -335,23 +300,6 @@
     bind:this={list}
     class="flex min-w-0 flex-col"
   >
-    <!-- The parts' headings are not rows: j/k and the flip only see [data-thread-inbox-wrap]. -->
-    <h3
-      data-inbox-section="waiting"
-      class="m-0 flex items-center gap-1.5 px-3 pt-2 pb-1 text-xs font-semibold text-foreground"
-    >
-      {t("Esperam por você")}{#if parts.waiting.length}<span
-          class="font-normal text-muted-foreground tabular-nums"
-          >{parts.waiting.length}</span
-        >{/if}
-    </h3>
-    {#if !parts.waiting.length}<p
-        data-inbox-waiting-empty
-        class="m-0 px-3 pb-2 text-xs text-muted-foreground"
-      >
-        {t("Nada espera por você agora.")}
-      </p>
-      {#if parts.following.length}{@render followingHead()}{/if}{/if}
     {#each lines as entry, index (entry.key)}{@const out =
         leaving.get(entry.key)?.closing ?? false}
       <div
@@ -365,12 +313,10 @@
         )}
       >
         <div class="min-h-0 overflow-hidden">
-          {#if entry.kind === "thread"}{@render line(
-              entry.row,
-            )}{:else}{@render roomLine(entry.room)}{/if}
+          {@render line(entry.row)}
         </div>
       </div>
-      {#if index === parts.waiting.length - 1 && parts.following.length}{@render followingHead()}{/if}{/each}
+    {/each}
     {#if more && onmore}<div
         data-thread-inbox-more
         use:nearEnd={onmore}
@@ -383,15 +329,6 @@
         <Skeleton class="col-start-2 h-3 w-3/4" />
       </div>{/if}
   </div>{/if}
-
-{#snippet followingHead()}<h3
-    data-inbox-section="following"
-    class="m-0 flex items-center gap-1.5 px-3 pt-3 pb-1 text-xs font-semibold text-muted-foreground"
-  >
-    {t("Só acompanhando")}<span class="font-normal tabular-nums"
-      >{parts.following.length}</span
-    >
-  </h3>{/snippet}
 
 {#snippet line(row: ThreadInboxRow)}{@const item = row.item}{@const speaker =
     lastSpeaker(item)}<InboxRow
@@ -443,28 +380,4 @@
           class="absolute -right-1 -bottom-1 rounded-sm ring-2 ring-sidebar max-md:ring-background"
         /></span
       >{/snippet}
-  </InboxRow>{/snippet}
-
-{#snippet roomLine(room: ConversaRoom)}<InboxRow
-    data-thread-inbox-row={room.key}
-    data-conversa-room={room.id}
-    href={roomHref(room.id)}
-    selected={selected === room.key}
-    title={room.title}
-    time={room.ts ? ago(room.ts) : null}
-    strong={room.strong}
-    preview={room.preview ? { text: room.preview, who: null } : null}
-    badge={room.badge}
-    {t}
-    labels={{ you: t("Você") }}
-    onopen={(event) => onroom?.(room, event)}
-  >
-    {#snippet avatar()}<!-- A room: its own icon only (the mock's main rooms), the DM list's size (32px). --><RoomAvatar
-        title={room.title}
-        icon={room.icon}
-        {lang}
-        size="sm"
-        surface="sidebar"
-        busy={room.busy}
-      />{/snippet}
   </InboxRow>{/snippet}

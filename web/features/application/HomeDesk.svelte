@@ -7,7 +7,6 @@
   import type { ApplicationRoomList } from "./shellTypes";
   import HomeNotice from "./HomeNotice.svelte";
   import {
-    inboxSections,
     inboxTarget,
     threadInboxRows,
     type ThreadInboxRow,
@@ -40,15 +39,12 @@
     personal = untrack(() => services.personal.state),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
-  // The Inbox's rows, in the sidebar's order (what waits on you first): Done opens the next one.
-  const rows = $derived.by(() => {
-    const { waiting, following } = inboxSections(
-      threadInboxRows($inbox.threads, $personal.me, $personal.activity).filter(
-        (row) => !$done.has(row.key),
-      ),
-    );
-    return [...waiting, ...following];
-  });
+  // The Inbox's rows, in the sidebar's order (one list, newest first): Done opens the next one.
+  const rows = $derived(
+    threadInboxRows($inbox.threads, $personal.me, $personal.activity).filter(
+      (row) => !$done.has(row.key),
+    ),
+  );
   const loading = $derived(
     !rows.length && ($inbox.phase === "loading" || $inbox.phase === "idle"),
   );

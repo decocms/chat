@@ -1,6 +1,6 @@
 // Is a thread "for you"? One rule for the room sidebar's "Pra você" chip (web/features/room-sidebar/inbox.ts) and for
 // the server's u<thread> wait (src/book.ts unreadWaits), "unread for you" (Gimenes): an open thread where you wrote,
-// where you were mentioned, where your agent wrote or reacted, or where something waits on you; in a room's main, a
+// where you were mentioned, where your agent wrote (a reaction is not taking part, Gimenes #12773), or where something waits on you; in a room's main, a
 // mention, a DM or your agent's message. Browser-safe.
 import { mentionTags } from "./refs";
 import { mentionLinks } from "./inline/mention";
@@ -21,11 +21,6 @@ export const mine = (line: ThreadLine, me: string) =>
 /** My agent wrote it. */
 export const myAgents = (line: ThreadLine, me: string) =>
   line.author === me && isAgentLine(line);
-/** My agent reacted to it. */
-export const myAgentReacted = (line: ThreadLine, me: string) =>
-  Object.values(line.reactions ?? {}).some((who) =>
-    who.includes(`${me}#agent`),
-  );
 
 /** A message that makes its conversation unread (bold) for `me`: not your own words, not a quiet line, a card (a
  *  poll, an app's line; not a webhook's), an issue, call or presence line, a deleted one, a reminder for someone else or someone else's private
@@ -93,7 +88,7 @@ export const mentionedIn = (
 };
 
 /** Why a thread is for `me`, from its lines (each with the emails it mentions): I wrote there, I was mentioned there,
- *  my agent wrote or reacted there. One reading for the sidebar's rows, the room open's `forYou` list and the u wait.
+ *  my agent wrote there (not a reaction). One reading for the sidebar's rows, the room open's `forYou` list and the u wait.
  *  My own agent mentioning me is not a mention. */
 export function threadReasons(
   lines: Iterable<ThreadLine & { mentions?: readonly string[] }>,
@@ -106,7 +101,6 @@ export function threadReasons(
     if (mine(line, me)) wrote = true;
     else if (myAgents(line, me)) agentWrote = true;
     else if (line.mentions?.includes(me)) mentioned = true;
-    if (myAgentReacted(line, me)) agentWrote = true;
   }
   return { wrote, mentioned, agentWrote };
 }

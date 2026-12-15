@@ -91,20 +91,17 @@ test("rows: who wrote, mentions, my agent's reactions, waits, done", () => {
   };
   const rows = inboxRows(room, (id) => id === "n");
   const by = Object.fromEntries(rows.map((r) => [r.epic.id, r]));
-  expect(
-    by.w!.forYou &&
-      by.a!.forYou &&
-      by.r!.forYou &&
-      by.n!.forYou &&
-      by.m!.forYou,
-  ).toBe(true);
+  expect(by.w!.forYou && by.a!.forYou && by.n!.forYou && by.m!.forYou).toBe(
+    true,
+  );
   expect(by.x!.forYou).toBe(false);
+  expect(by.r!.forYou).toBe(false); // my agent only reacted (Gimenes #12773)
   expect(by.d!.forYou).toBe(false);
   expect(by.m!.mentioned).toBe(true);
   expect(by.own!.mentioned).toBe(false); // my own agent mentioning me is not a mention
   const view = inboxView(rows, "you");
   expect(view.rows[0]!.epic.id).toBe("own"); // the newest message first; needs me does not pin
-  expect(view.counts).toEqual({ you: 6, all: 8, done: 1 });
+  expect(view.counts).toEqual({ you: 5, all: 8, done: 1 });
   expect(inboxView(rows, "done").rows.map((r) => r.epic.id)).toEqual(["d"]);
 });
 
