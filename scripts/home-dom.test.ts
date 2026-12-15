@@ -2783,6 +2783,95 @@ test("home Inbox: a message sent in the open thread is in it at once, dimmed wit
   expect(row?.textContent).toContain("Revisei, está certo.");
 });
 
+test("home Inbox: a message you send in a thread moves its row to the top at once, sliding, before the room answers, with no red number", async () => {
+  const [a, b, c] = ["11111111", "22222222", "33333333"];
+  const threads = [
+    { id: a, title: "A" },
+    { id: b, title: "B" },
+    { id: c, title: "C" },
+  ];
+  const h = await inboxShell({
+    inboxThreads: async () => ({
+      threads: [
+        inboxThread({ thread: a, title: "A", ts: 3 }),
+        inboxThread({ thread: b, title: "B", ts: 2 }),
+        inboxThread({ thread: c, title: "C", ts: 1 }),
+      ],
+    }),
+  });
+  // The room never answers the send: the move is the composer's, not the server's.
+  h.answerRoom(() => new Promise(() => {}));
+  await h.open(`aaaaaa/${c}`, inboxRoom(threads));
+  expect(h.rows()).toEqual([`aaaaaa/${a}`, `aaaaaa/${b}`, `aaaaaa/${c}`]);
+  const wraps = () => [
+    ...h.target.querySelectorAll<HTMLElement>(
+      "[data-thread-inbox] > [data-thread-inbox-wrap]",
+    ),
+  ];
+  const before = wraps();
+  await waitForView(h.target, "[data-home-workspace] [data-composer] textarea");
+  const field = h.target.querySelector<HTMLTextAreaElement>(
+    "[data-home-workspace] [data-composer] textarea",
+  )!;
+  field.value = "Respondi.";
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  await flush();
+  // Happy DOM lays nothing out: each row is 40px under the one before it, and the slides are recorded.
+  const proto = HTMLElement.prototype;
+  const rect = proto.getBoundingClientRect,
+    animate = proto.animate;
+  const slides: { key: string; from: unknown }[] = [];
+  const keyOf = (el: HTMLElement) =>
+    el
+      .querySelector("[data-thread-inbox-row]")
+      ?.getAttribute("data-thread-inbox-row") ?? "";
+  proto.getBoundingClientRect = function (this: HTMLElement) {
+    const index = this.matches("[data-thread-inbox-wrap]")
+      ? [...(this.parentElement?.children ?? [])].indexOf(this)
+      : 0;
+    return { top: index * 40, height: 40 } as DOMRect;
+  };
+  proto.animate = function (
+    this: HTMLElement,
+    keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
+  ) {
+    if (!Array.isArray(keyframes)) throw new Error("keyframes");
+    if (this.matches("[data-thread-inbox-wrap]"))
+      slides.push({ key: keyOf(this), from: keyframes[0]?.transform });
+    return { id: "" } as Animation;
+  } as HTMLElement["animate"];
+  try {
+    h.target
+      .querySelector<HTMLButtonElement>(
+        "[data-home-workspace] [data-composer-send]",
+      )!
+      .click();
+    await flush();
+  } finally {
+    proto.getBoundingClientRect = rect;
+    proto.animate = animate;
+  }
+  expect(
+    h.target.querySelector("[data-home-workspace] [data-outgoing='sending']")
+      ?.textContent,
+  ).toContain("Respondi.");
+  expect(h.rows()).toEqual([`aaaaaa/${c}`, `aaaaaa/${a}`, `aaaaaa/${b}`]);
+  // The same rows, moved; the one that went up slides from two rows down, the two it passed down one.
+  expect(new Set(wraps())).toEqual(new Set(before));
+  expect(slides).toEqual([
+    { key: `aaaaaa/${c}`, from: "translateY(80px)" },
+    { key: `aaaaaa/${a}`, from: "translateY(-40px)" },
+    { key: `aaaaaa/${b}`, from: "translateY(-40px)" },
+  ]);
+  // Yours: no red number on it, and nothing unread for you.
+  expect(
+    h.target.querySelector(
+      `[data-thread-inbox-row="aaaaaa/${c}"] [data-state-badge]`,
+    ),
+  ).toBeNull();
+  expect(get(h.services.personal.state).me?.counts?.aaaaaa).toBeUndefined();
+});
+
 test("home Inbox: Done in the open thread's status lets its row go and opens the next thread (the one above when it was the last, the notice when none is left)", async () => {
   const [a, b, c] = ["11111111", "22222222", "33333333"];
   const threads = [

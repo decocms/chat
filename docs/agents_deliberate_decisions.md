@@ -6707,3 +6707,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. One more DNS query for each connection whose lookup returns one address.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-15 · sendsort-bump · A message you send moves its conversation to the top at once, as an alert does
+
+- Agent: claude-opus-5-5
+- Context: after #1235 an alert moved its conversation to the top in the chime's tick. A message Gimenes sent himself still moved the DM list and the Inbox only after the room wrote it and `/api/me` and the Inbox's threads read it again. He asked for the same instant reorder, with the slide, on every composer (DM, room main, a thread, the Inbox's thread view).
+- Decision: the composer's drafts tell `onsent(scope)` in the tick the message goes into the thread's outbox (`submit`, a retry, a poll), before the room answers. `RoomShell` (where every composer lives) hands it to `personal.sent(room, thread)`, which is the alert's `bump` without the red number. The thread's key moves the Inbox's row (`threadInboxRows`) and its room moves in the DM list (`withActivity`), the order the server's `updated_at` and the thread's `ts` give a moment later. A send that fails is not undone: the guess ends after `ACTIVITY_MS`, as an alert's.
+- Other options: bump on the room's ack (a round trip late, the thing he asked to avoid); undo the bump on a failed send (it would also undo an alert's bump on the same key that came in between).
+- Risk: low. The same 30 s guess as an alert's, on a conversation you just wrote in.
+- Undo: revert the commit.
+- Status: open

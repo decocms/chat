@@ -445,6 +445,41 @@ test("an alert moves its conversation to the top in the same tick as its red num
   personal.dispose();
   expect(timer.jobs.size).toBe(0);
 });
+test("a message you send moves its conversation to the top at once, with no red number; a reply in a thread moves the thread and its room", async () => {
+  const timer = manualClock();
+  const dm = (id: string, updated_at: number) =>
+    room(id, { dm: 1, updated_at, members: `me@test.com,${id}@test.com` });
+  const books = [dm("dmaaaa", 300), dm("dmbbbb", 200), dm("dmcccc", 100)];
+  const personal = createPersonalSession(
+    homeApi({ me: async () => me({ books }) }),
+    { clock: timer.clock, waits: createOptimisticWaits(timer.clock) },
+  );
+  await personal.refresh();
+  const order = () =>
+    dmEntries(get(personal.state).me)?.talked.map((entry) => entry.room.id);
+  // You write in the DM's main chat: first now, before the room answers, and it is not unread for you.
+  personal.sent("dmcccc", "main");
+  expect(order()).toEqual(["dmcccc", "dmaaaa", "dmbbbb"]);
+  expect(get(personal.state).me?.counts).toEqual({});
+  expect(get(personal.state).me?.waits ?? []).toEqual([]);
+  // A reply in one of dmbbbb's threads: the room goes up (the server's updated_at is the room's), and the thread's own
+  // key is the one the Inbox sorts by (threadInboxRows).
+  personal.sent("dmbbbb", "e7");
+  expect(order()).toEqual(["dmbbbb", "dmcccc", "dmaaaa"]);
+  const activity = get(personal.state).activity;
+  expect(Object.keys(activity).sort()).toEqual(["dmbbbb/e7", "dmcccc/main"]);
+  expect(activity["dmbbbb/e7"]!).toBeGreaterThan(activity["dmcccc/main"]!);
+  expect(get(personal.state).me?.counts).toEqual({});
+  // A send that fails is not undone: its place lasts ACTIVITY_MS, then the server's order is back.
+  timer.advance(ACTIVITY_MS);
+  expect(get(personal.state).activity).toEqual({});
+  personal.observe({ kind: "account" });
+  timer.advance(600);
+  await settle();
+  expect(order()).toEqual(["dmaaaa", "dmbbbb", "dmcccc"]);
+  personal.dispose();
+  expect(timer.jobs.size).toBe(0);
+});
 test("ensure skips Me only while the person socket pushes and the account data is recent", async () => {
   const timer = manualClock();
   let reads = 0;
