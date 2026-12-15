@@ -3596,14 +3596,7 @@ try {
         text: ask,
         client_id: crypto.randomUUID(),
       },
-      {
-        t: "msg",
-        thread: report!.id,
-        text: weekly,
-        client_id: crypto.randomUUID(),
-      },
     ]);
-    await bia.close();
     /** A message's id, as the room draws it. */
     const messageId = async (thread: string, text: string) => {
       await seed.goto(`${base}/b/${product}?t=${thread}`, {
@@ -3622,6 +3615,17 @@ try {
     const now = Date.now();
     await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('${product}', 'm${askId}', '${mine}', '${contract!.id}', '${contract!.title}', '${colleague}', '${ask}', ${now - 3_600_000})`}`.quiet();
     await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts, via) VALUES ('${product}', 'a${deployId}', '${mine}', '${deploy!.id}', '${deploy!.title}', '', '❓ Seu Claude pergunta: rodo a migração no staging agora ou espero o deploy?', ${now}, 'claude')`}`.quiet();
+    // The report comes last: its line makes the thread unread for you, and that poke has the app read /api/me again,
+    // with the waits above (written straight to D1, they made no poke of their own).
+    await commands(bia, product, [
+      {
+        t: "msg",
+        thread: report!.id,
+        text: weekly,
+        client_id: crypto.randomUUID(),
+      },
+    ]);
+    await bia.close();
     const row = (page: Page, thread: string) =>
       page.locator(`[data-thread-inbox-row="${product}/${thread}"]`);
     const keyHome = async (page: Page) => {
