@@ -6502,7 +6502,7 @@ async function smartInboxScreens(
     shots.push(file);
   };
   /** Your agents in the smart Inbox: a Claude Code on this computer (free, with a usage reading), a Codex on this
-   *  computer that works (another reading), a Claude on a Mac mini switched off here (no reading: "sem dado"), and
+   *  computer that works (a reading that runs out before the reset: "acaba …"), a Claude on a Mac mini switched off here (no reading: "sem dado"), and
    *  the Codex of a server that never joined (Ligar como). Faked answers, test data only. */
   const fakeAgents = async (page: Page) => {
     const now = Date.now();
@@ -6604,7 +6604,7 @@ async function smartInboxScreens(
               "m_mac",
               true,
               true,
-              week(25),
+              week(62),
             ),
             agent(
               "a_" + "3".repeat(32),

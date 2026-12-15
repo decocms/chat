@@ -76,16 +76,19 @@ function fixture(room = ROOM) {
     getTags: () => [],
     blockConcurrencyWhile: (fn: () => unknown) => fn(),
   };
+  const env = {
+    DB: { prepare, batch: async () => [] },
+    PEOPLE: {
+      idFromName: () => "p",
+      get: () => new Proxy({}, { get: () => async () => {} }),
+    },
+  };
   const book = new Book(
     ctx as unknown as ConstructorParameters<typeof Book>[0],
-    {
-      DB: { prepare, batch: async () => [] },
-      PEOPLE: {
-        idFromName: () => "p",
-        get: () => new Proxy({}, { get: () => async () => {} }),
-      },
-    } as unknown as ConstructorParameters<typeof Book>[1],
+    env as unknown as ConstructorParameters<typeof Book>[1],
   );
+  // In one `bun test` run another file's mock of cloudflare:workers can win (a DurableObject that keeps nothing).
+  Object.assign(book, { ctx, env });
   book.set("book_id", room);
   book.wakeAt = async () => {};
   book.members = async () => [OWNER];

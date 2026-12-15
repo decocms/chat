@@ -5,7 +5,6 @@
   import DialogContent from "../../lib/studio/DialogContent.svelte";
   import DialogDescription from "../../lib/studio/DialogDescription.svelte";
   import DialogTitle from "../../lib/studio/DialogTitle.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
   import Tabs from "../../lib/studio/Tabs.svelte";
   import TabsContent from "../../lib/studio/TabsContent.svelte";
   import TabsList from "../../lib/studio/TabsList.svelte";
@@ -26,8 +25,7 @@
    * from the "Seu agent" box over your name (desktop) or the bar's agent button (phone), and from the doc's "Uso da
    * semana" (on Uso e ritmo). Agents: today's list of your agents in a room (AgentFoot inline, as in Equipe: each
    * agent's own logo, its state, its switch for this room, edit, remove and "Conectar agent"), and "Ligar como @nome"
-   * for an agent installed on an open computer that never joined; then how far it goes alone, read-only ("em breve": no level has a backend yet). Uso e ritmo: the week of
-   * each plan with the mark of the pace, what is left at the week's end, and the 5-hour windows. Each agent shows its own logo (AgentLogo).
+   * for an agent installed on an open computer that never joined. Uso e ritmo: the week of each plan with the mark of the pace, what is left at the week's end, and the 5-hour windows. Each agent shows its own logo (AgentLogo).
    */
   let {
     owner,
@@ -92,11 +90,6 @@
     busy = null;
     if (status !== null) failed = true;
   }
-  const LEVELS = [
-    ["smartLevelConservative", "smartLevelConservativeHint"],
-    ["smartLevelProactive", "smartLevelProactiveHint"],
-    ["smartLevelMadMax", "smartLevelMadMaxHint"],
-  ] as const;
   const CARD = "rounded-surface border border-border bg-card";
 </script>
 
@@ -167,43 +160,6 @@
         {#if failed}<p role="alert" class="m-0 text-sm text-destructive">
             {text("smartAgentFailed")}
           </p>{/if}
-        <section data-smart-autonomy class="flex flex-col gap-2">
-          <h3 class="m-0 flex items-center gap-2 text-sm font-semibold">
-            {text("smartAutonomy")}<span
-              class="rounded-md bg-muted px-1.5 text-xs font-normal text-muted-foreground"
-              >{text("smartAutonomySoon")}</span
-            >
-          </h3>
-          <!-- Read-only: no level has a backend yet (the mock's "Proativo" is how the agent works today). -->
-          <ul class="m-0 flex list-none flex-col gap-2 p-0 opacity-60">
-            {#each LEVELS as [label, hint], index (label)}<li
-                class={cn(
-                  CARD,
-                  "flex items-start gap-3 px-3 py-2.5",
-                  index === 1 && "border-foreground",
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  class={cn(
-                    "mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-foreground",
-                  )}
-                  >{#if index === 1}<span
-                      class="size-2 rounded-full bg-foreground"
-                    ></span>{/if}</span
-                ><span class="flex flex-col"
-                  ><b class="text-sm font-medium">{text(label)}</b><span
-                    class="text-xs text-muted-foreground">{text(hint)}</span
-                  ></span
-                >
-              </li>{/each}
-          </ul>
-          <p class="m-0 flex items-start gap-1.5 text-xs text-muted-foreground">
-            <Icon icon="lock-01" size={14} class="mt-0.5 shrink-0" />{text(
-              "smartAutonomyNote",
-            )}
-          </p>
-        </section>
       </TabsContent>
       <TabsContent value="usage" class="flex flex-col gap-4">
         <SmartUsage {lines} {lang} full />
