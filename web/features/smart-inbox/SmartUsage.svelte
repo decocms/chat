@@ -59,14 +59,12 @@
       n: pace.left ?? 0,
     });
   };
-  const CHIP =
-    "w-fit rounded-md px-1.5 text-xs leading-5 font-medium tabular-nums";
-  const chipTone = (line: UsageLine) =>
-    paceTone(line.pace) === "ok"
-      ? "bg-success text-success-foreground"
-      : paceTone(line.pace) === "tight"
-        ? "bg-destructive text-destructive-foreground"
-        : "bg-muted text-muted-foreground";
+  // The pace is a quiet line, not a pill: only "acaba antes" takes a colour.
+  const PACE = "text-xs tabular-nums";
+  const paceTint = (line: UsageLine) =>
+    paceTone(line.pace) === "tight"
+      ? "font-medium text-destructive"
+      : "text-muted-foreground";
 </script>
 
 <!-- Each agent's own logo (Claude, Codex…), as the agents' list draws it (AgentLogo). -->
@@ -104,7 +102,7 @@
                 when: when(line.pace.resetsAt),
               })}{/if}
           </p>{/if}
-        {#if line.pace}<span class={cn(CHIP, chipTone(line))}
+        {#if line.pace}<span class={cn(PACE, paceTint(line))}
             >{paceText(line, true)}</span
           >{/if}
       </section>{:else}<p class="m-0 text-sm text-muted-foreground">
@@ -143,7 +141,7 @@
             >{:else}<span class="flex-1 text-xs text-muted-foreground"
               >{text("smartUsageNoData")}</span
             >{/if}</span
-        >{#if line.pace}<span class={cn(CHIP, "ml-8", chipTone(line))}
+        >{#if line.pace}<span class={cn(PACE, "ml-8", paceTint(line))}
             >{paceText(line, false)}</span
           >{/if}</span
       >{:else}<span class="text-xs text-muted-foreground"

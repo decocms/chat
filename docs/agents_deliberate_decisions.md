@@ -6743,3 +6743,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only people with the flag open a smart Inbox; at most one message a day a room.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-15 · fix/smart-inbox-neutro · Smart Inbox: no autonomy levels yet, a neutral pace line
+
+- Agent: claude-opus-5-5
+- Context: Pamela asked to take "Quanto ele anda sozinho" (Conservador, Proativo, Mad Max, "em breve") out of "Seus agents" for now, and to make the pace line neutral: no green pill, only "acaba antes" in colour. Flag `smart_inbox` only.
+- Decision:
+  - The section, its levels and their copy keys are deleted, not hidden. The lock line ("Em todo nível ele lê, rascunha…") goes with it: it speaks of levels that are no longer on screen. The levels come back when they have a backend (a stored level that the agent reads).
+  - The pace is plain `text-xs text-muted-foreground` in the modal's "Uso e ritmo" and in the doc's "Uso da semana". The "acaba {dia}" case is `text-destructive` with `font-medium`, with no fill: the same red as the old pill, so it reads in light and dark. "cedo pra saber o ritmo" is muted, as before.
+- Other options: keep the section behind a second flag (code that nobody sees); `text-warning` for "acaba antes" (the bar's pace mark is already orange; red keeps the one alarm apart from it).
+- Risk: low. Only people with the flag see these views.
+- Undo: revert the commit.
+- Status: open
