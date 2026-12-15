@@ -63,6 +63,11 @@ test("Windows: the .exe wrapper is not wrapped again, and a wrapper nested in it
   expect(wrapStatusLine({ statusLine: { type: "command", command: nested, padding: 1 } }, WIN)).toEqual({
     statusLine: { type: "command", command: once, padding: 1 },
   });
+  // The binary moved between layers: the newest (outermost) path runs the person's command.
+  const moved = `'C:\\New Dir\\deco-chat.exe' statusline ${shellQuote(`'C:\\Old\\deco-chat.exe' statusline 'orca'`)}`;
+  expect(wrapStatusLine({ statusLine: { type: "command", command: moved } }, WIN)).toEqual({
+    statusLine: { type: "command", command: `'C:\\New Dir\\deco-chat.exe' statusline 'orca'` },
+  });
   // A wrapper around a command that only mentions deco-chat is the person's own: kept.
   const own = `${BIN} statusline 'echo deco-chat statusline'`;
   expect(wrapStatusLine({ statusLine: { type: "command", command: own } }, BIN)).toBeNull();

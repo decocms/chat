@@ -29,17 +29,20 @@ function wrapperHead(command: string): string | undefined {
 }
 
 /** A wrapper wrapped in itself (`<deco-chat> statusline '<deco-chat> statusline …'`, which the Windows miss above made
- *  over and over, each time quoting the quotes again, until settings.json was megabytes) down to the innermost wrapper,
- *  so the person's own command is kept. Plain string work: the text can be far too big for a backtracking regex. */
+ *  over and over, each time quoting the quotes again, until settings.json was megabytes) down to one wrapper: the
+ *  outermost binary (the newest path) with the innermost one's argument (the person's own command). Plain string work:
+ *  the text can be far too big for a backtracking regex. */
 export function unnestStatusLine(command: string): string {
+  const outer = wrapperHead(command);
+  if (!outer) return command;
+  let cur = command;
   for (;;) {
-    const head = wrapperHead(command);
-    if (!head) return command;
-    const word = command.slice(head.length).trimStart();
-    if (!word.startsWith("'") || !word.endsWith("'") || word.length < 2) return command;
+    const head = wrapperHead(cur) as string;
+    const word = cur.slice(head.length).trimStart();
     const inner = word.slice(1, -1).split(`'\\''`).join("'");
-    if (shellQuote(inner) !== word || !wrapperHead(inner)) return command;
-    command = inner;
+    if (word.length < 2 || shellQuote(inner) !== word || !wrapperHead(inner))
+      return cur === command ? command : outer + cur.slice(head.length);
+    cur = inner;
   }
 }
 
