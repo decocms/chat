@@ -10,6 +10,7 @@
   import HomeDesk from "./HomeDesk.svelte";
   import ThreadInbox from "./ThreadInbox.svelte";
   import Requests from "../app-navigation/Requests.svelte";
+  import PaneLoading from "../../lib/components/PaneLoading.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { personVersion, roomIcon } from "../home/model";
   import { threadInboxRows } from "./threadInbox";
@@ -109,7 +110,20 @@
               inbox={inboxMode}
               {room}
             />{/snippet}</Snapshot
-        >{/key}{/if}
+        >{/key}
+    {:else if $application.route.kind === "home" && !$personal.me}
+      {#if $personal.loading}
+        <PaneLoading label={homeText(lang, "loading")} />
+      {:else if $personal.error}
+        <div class="m-auto max-w-md p-4">
+          <ErrorState
+            title={homeText(lang, "deskLoadFailed")}
+            onretry={() => void services.personal.refresh()}
+            retryLabel={homeText(lang, "retry")}
+          />
+        </div>
+      {/if}
+    {/if}
   {:else if zero}<section
       data-home-inbox-zero
       class="flex min-h-0 flex-1 animate-in flex-col items-center justify-center overflow-auto px-8 pt-8 pb-[12vh] duration-500 ease-out [--tw-enter-opacity:0] [--tw-enter-scale:0.97] motion-reduce:animate-none"
