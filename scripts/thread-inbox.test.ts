@@ -2,6 +2,9 @@
 // sidebar's order (the latest first; open threads only), with the room's red number from /api/me.
 import { expect, test } from "bun:test";
 import {
+  inboxAsk,
+  inboxSections,
+  inboxTarget,
   mentionedRooms,
   threadInboxRows,
   threadInboxUnread,
@@ -227,4 +230,154 @@ test("your reply in a thread sorts that thread first (personal.ts sent); a messa
     "aaaaaa/e2",
     "aaaaaa/e3",
   ]);
+});
+
+/** A wait of /api/me (test data). */
+const wait = (
+  ref: string,
+  thread: string,
+  over: Partial<ReturnType<typeof u>> = {},
+) => ({ ...u("aaaaaa", thread), ref, ...over });
+
+test("what waits on you is its own part, on top: an ask, your agent's question, a review, a thread ready to close; unread or mentioned only is not", () => {
+  const me = {
+    waits: [
+      u("aaaaaa", "e1"),
+      wait("m41", "e1", {
+        author: "bia@test",
+        author_name: "Bia",
+        text: "@Ana pode revisar o contrato até amanhã?",
+        ts: 5,
+      }),
+      wait("a77", "e2", {
+        author: "",
+        author_name: null,
+        text: "❓ Seu Claude pergunta: posso apagar a branch antiga?",
+        ts: 2,
+      }),
+      wait("tk1", "e3", { ts: 9 }),
+      wait("ee4", "e4", { ref: "ee4", author: "", text: "review|3/3", ts: 1 }),
+      // An open thread of yours that is not ready nor stale asks nothing.
+      wait("ee5", "e5", { ref: "ee5", author: "", text: "doing|1/3", ts: 1 }),
+      u("aaaaaa", "e6"),
+    ],
+    counts: { aaaaaa: { e1: 1, e6: 1 } },
+  };
+  const rows = threadInboxRows(
+    ["e1", "e2", "e3", "e4", "e5", "e6"].map((id, i) =>
+      thread({ thread: id, ts: 10 - i, why: ["mentioned"] }),
+    ),
+    me,
+  );
+  const by = Object.fromEntries(rows.map((r) => [r.item.thread, r.ask]));
+  expect(by.e1).toMatchObject({
+    kind: "ask",
+    priority: "medium",
+    from: { email: "bia@test", name: "Bia" },
+    text: "pode revisar o contrato até amanhã?",
+    messageId: 41,
+    more: 0,
+  });
+  // Your agent's question: high, its opener left out (the reason says it), the message to open.
+  expect(by.e2).toMatchObject({
+    kind: "question",
+    priority: "high",
+    text: "posso apagar a branch antiga?",
+    messageId: 77,
+  });
+  expect(by.e3).toMatchObject({ kind: "review", messageId: undefined });
+  expect(by.e4).toMatchObject({ kind: "close", priority: "low", text: "" });
+  expect(by.e5).toBe(null);
+  // Unread and mentioned, nothing asked: you only follow it.
+  expect(by.e6).toBe(null);
+  const { waiting, following } = inboxSections(rows);
+  // The most urgent first, then the list's order (newest first).
+  expect(waiting.map((r) => r.item.thread)).toEqual(["e2", "e1", "e3", "e4"]);
+  expect(following.map((r) => r.item.thread)).toEqual(["e5", "e6"]);
+});
+
+test("a weekly report by a colleague's agent that says something waits on 'você' is not an ask of yours: its 'você' is the agent's own human", () => {
+  // The room's waits reader (src/book.ts findWaits) reads an agent's "você" as its own human, so no m wait is
+  // written for you: only the u wait of an unread line. The row is in "Só acompanhando".
+  const rows = threadInboxRows(
+    [
+      thread({
+        thread: "e1",
+        why: ["wrote"],
+        last: {
+          id: 2340,
+          author: "ana@test",
+          author_name: "Ana",
+          kind: "agent",
+          name: "Claude",
+          via: "claude",
+          text: "O mais importante esperando você: fechar a revisão do plano.",
+        },
+      }),
+    ],
+    { waits: [u("aaaaaa", "e1")], counts: { aaaaaa: { e1: 1 } } },
+  );
+  expect(rows[0]!.ask).toBe(null);
+  expect(rows[0]!.strong).toBe(true);
+  expect(inboxSections(rows).waiting).toEqual([]);
+});
+
+test("an ask whose thread is not in the list yet is a row of its own, from its wait; never a room's main, a done thread or the smart Inbox", () => {
+  const me = {
+    waits: [
+      wait("m9", "e7", {
+        topic: "Contrato",
+        room: "Jurídico",
+        author: "bia@test",
+        author_name: "Bia",
+        text: "Viktor, aprova a cláusula 3?",
+        ts: 50,
+      }),
+      wait("m10", "main", { text: "e aí, alguém?" }),
+      wait("m11", "e8"),
+      { ...wait("m12", "e1"), book_id: "si0123456789abcdef0123" },
+    ],
+  };
+  const rows = threadInboxRows(
+    [thread({ thread: "e8", done: true, status: "done" })],
+    me,
+  );
+  expect(rows.map((r) => r.key)).toEqual(["aaaaaa/e7"]);
+  expect(rows[0]!.item).toMatchObject({
+    title: "Contrato",
+    room: "Jurídico",
+    why: ["need"],
+    last: { id: 9, author: "bia@test", text: "Viktor, aprova a cláusula 3?" },
+  });
+  expect(rows[0]!.ask).toMatchObject({ kind: "ask", messageId: 9 });
+  // Opening it goes to the message that asks you; a row with no message to open, to its thread.
+  expect(inboxTarget(rows[0]!)).toEqual({
+    roomId: "aaaaaa",
+    thread: "e7",
+    messageId: 9,
+  });
+  expect(inboxTarget({ item: thread({ thread: "e1" }), ask: null })).toEqual({
+    roomId: "aaaaaa",
+    thread: "e1",
+  });
+});
+
+test("several asks in one thread: the most urgent leads, the rest are counted", () => {
+  const ask = inboxAsk([
+    wait("m1", "e1", { ts: 9 }),
+    wait("b2", "e1", {
+      author: "",
+      text: "⏸ Seu agent espera você no terminal: rodar a migração?",
+      ts: 1,
+    }),
+    wait("m3", "e1", { ts: 5 }),
+  ]);
+  expect(ask).toMatchObject({
+    kind: "blocked",
+    priority: "high",
+    text: "rodar a migração?",
+    messageId: 2,
+    more: 2,
+  });
+  expect(inboxAsk([u("aaaaaa", "e1")])).toBe(null);
 });

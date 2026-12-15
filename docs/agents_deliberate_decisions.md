@@ -6784,3 +6784,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. Every person sees a new home at once. A person who opens the Inbox makes one room; the review wakes only agents that are on.
 - Undo: revert the commit (the rooms already made stay, hidden, as before).
 - Status: open
+
+### 2026-12-15 · feat/inbox-waiting-on-you · Inbox: what waits on you, apart from what you follow
+
+- Agent: claude-opus-5-5
+- Context: Viktor asked the Inbox to keep the items that wait on him apart from the threads he only visited or was mentioned in, with the priority, the reason, a summary of the request and the next action in the list, easy keys, and a row that opens the exact message. He did not say how to rank, where the data comes from, or which keys.
+- Decision:
+  - Web only, from the reads the app already has: a thread waits on you when `/api/me` has a wait there that asks something (`b`, `a`, `m`, `t`, or an `e` that `urgentThreadWait` keeps). No API or event changes, so no native client changes.
+  - Priority: your agent stopped or asking (`b`, `a`) is high, because it does no work until you answer; a person's ask (`m`) and a task in review (`t`) are medium; a thread of yours ready to close or stood still (`e`) is low. Inside a level, the list's order (newest first).
+  - A `u` wait alone (unread) is not an ask: a mention with no request stays in "Só acompanhando". A `need` reason alone is not either: `for_you.why` only grows, so an old `need` says nothing about now.
+  - An ask whose thread has no row in the list yet (a later page, or an `m` ask in a thread with no `for_you` row) gets a row built from the wait, as `gapThreads` does on the server. Not for a room's main or a DM, as the rest of the Inbox.
+  - An agent's line in the preview names whose agent it is ("Claude de Ana: … você …"). The waits reader already reads another member's agent's "você" as its own human; the row did not show that, so a weekly report by a colleague's agent read as waiting on the viewer.
+  - Keys: the existing j/k, ↓/↑, Enter/o and Esc, plus Alt+↓/Alt+↑ (⌥ on a Mac) to open the next or the previous row from anywhere on the page, the composer too, because the composer takes the focus when a thread opens. The keys are written under the list, not only on the empty page.
+  - No version bump: only the web app changes, and the release gate bumps only for code that the CLI and plugins ship.
+- Other options: a new field on `/api/inbox/threads` (the ask, its message) would need the native clients and a chat-ux update (rule 11); a server-side `need` for each `m` wait would make an answered ask stay in the list; ranking by age would put an old ask over your agent that is stopped now.
+- Risk: low. The list order changes: asks go on top.
+- Undo: revert the commit.
+- Status: open

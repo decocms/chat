@@ -2694,6 +2694,119 @@ test("home sidebar (the smart Inbox, everyone): /?inbox is Conversas, j/k walk i
     ),
   );
 });
+
+test("home Inbox: what waits on you is on top, with its priority, reason, request and next action in the row; a colleague's agent says whose it is; a row opens at the message that asks you; Alt+↓ opens the next", async () => {
+  const ask = {
+    book_id: "aaaaaa",
+    room: "Room",
+    ref: "m2",
+    thread: "e2",
+    topic: "Contrato",
+    author: "friend@test",
+    author_name: "Friend",
+    text: "Pode revisar a cláusula 3 até amanhã?",
+    ts: 1,
+  };
+  const h = await inboxShell({
+    inboxThreads: async () => ({
+      threads: [
+        // A weekly report by a colleague's agent: its "você" is its own human, nothing asks you.
+        inboxThread({
+          thread: "e1",
+          title: "Progresso da semana",
+          ts: 3,
+          why: ["wrote"],
+          last: {
+            id: 1,
+            author: "ana@test",
+            author_name: "Ana",
+            kind: "agent",
+            name: "Claude",
+            via: "claude",
+            text: "O mais importante esperando você: fechar a revisão do plano.",
+          },
+        }),
+        inboxThread({ thread: "e2", title: "Contrato", ts: 2 }),
+      ],
+    }),
+    me: async () => me({ waits: [ask] }),
+  });
+  await h.services.personal.refresh();
+  await flush();
+  const row = (key: string) =>
+    h.target.querySelector<HTMLElement>(`[data-thread-inbox-row="${key}"]`)!;
+  // The ask is on top, under "Esperam por você", though the report is newer.
+  expect(h.rows()).toEqual(["aaaaaa/e2", "aaaaaa/e1"]);
+  const sections = [...h.target.querySelectorAll("[data-inbox-section]")].map(
+    (head) => head.getAttribute("data-inbox-section"),
+  );
+  expect(sections).toEqual(["waiting", "following"]);
+  // In the row, not in a tooltip: the priority, who asks, the request's words and what to do.
+  const waiting = row("aaaaaa/e2");
+  expect(waiting.getAttribute("data-inbox-waiting")).toBe("ask");
+  expect(
+    waiting
+      .querySelector("[data-inbox-priority]")
+      ?.getAttribute("data-inbox-priority"),
+  ).toBe("medium");
+  expect(waiting.querySelector("[data-inbox-reason]")?.textContent).toBe(
+    h.services.t("{name} pede algo a você", { name: "Friend" }),
+  );
+  expect(waiting.querySelector("[data-inbox-ask-text]")?.textContent).toBe(
+    "Pode revisar a cláusula 3 até amanhã?",
+  );
+  expect(waiting.querySelector("[data-inbox-next]")?.textContent).toContain(
+    h.services.t("Responder a {name}", { name: "Friend" }),
+  );
+  // The report: only followed, and its line names whose agent wrote it.
+  const report = row("aaaaaa/e1");
+  expect(report.hasAttribute("data-inbox-waiting")).toBe(false);
+  expect(report.querySelector("[data-inbox-priority]")).toBe(null);
+  expect(
+    report
+      .querySelector("[data-inbox-agent]")
+      ?.getAttribute("data-inbox-agent"),
+  ).toBe(h.services.t("{agent} de {name}", { agent: "Claude", name: "Ana" }));
+  // The list's keys are written under it.
+  expect(h.target.querySelector("[data-inbox-keys]")?.textContent).toContain(
+    h.services.t("anda na lista"),
+  );
+  // j reaches the ask first; opening it goes to the message that asks you (#m2), beside the list.
+  window.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }),
+  );
+  await flush();
+  expect(document.activeElement).toBe(waiting);
+  await h.open(
+    "aaaaaa/e2",
+    inboxRoom([
+      { id: "e1", title: "Progresso da semana" },
+      { id: "e2", title: "Contrato" },
+    ]),
+  );
+  expect(h.href()).toBe("https://deco-chat.test/b/aaaaaa?t=e2&inbox=1#m2");
+  // Alt+↓ from anywhere: the next row of the list opens (the first one you only follow: here the room, among them).
+  const order = [
+    ...h.target.querySelectorAll(
+      "[data-home-pane][data-active] [data-thread-inbox-row]",
+    ),
+  ].map((line) => line.getAttribute("data-thread-inbox-row")!);
+  const next = order[order.indexOf("aaaaaa/e2") + 1]!;
+  const opened: string[] = [];
+  row(next).addEventListener("click", () => opened.push(next));
+  window.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "ArrowDown",
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await flush();
+  expect(opened).toEqual([next]);
+  expect(h.href()).not.toContain("#m2");
+});
+
 test("home Inbox: a row opens the room itself beside the list, as a look that reads that thread; the list stays, with its header (room › thread, status, ✕); the thread's title links to it in the room, without the list", async () => {
   const h = await inboxShell({
     inboxThreads: async () => ({

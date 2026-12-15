@@ -1,6 +1,8 @@
 <script lang="ts" module>
-  const KBD =
-    "rounded border border-border bg-background px-1.5 font-sans text-[11px] leading-[18px] text-muted-foreground";
+  import {
+    KBD_CLASS as KBD,
+    altShortcut as ALT_KEY,
+  } from "../app-navigation/shortcut";
 </script>
 
 <script lang="ts">
@@ -97,6 +99,10 @@
         )}</span
       ><span class="flex items-center gap-1"
         ><kbd class={KBD}>↵</kbd>{t("abre")}</span
+      ><span class="flex items-center gap-1"
+        ><kbd class={KBD}>{ALT_KEY}↓</kbd><kbd class={KBD}>{ALT_KEY}↑</kbd>{t(
+          "próxima/anterior",
+        )}</span
       ><span class="flex items-center gap-1"
         ><kbd class={KBD}>Esc</kbd>{t("volta pra cá")}</span
       >

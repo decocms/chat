@@ -2,9 +2,13 @@
   import Avatar from "../../lib/components/Avatar.svelte";
   // The Inbox's list (Gimenes, Inbox v3): one row per thread that is for you, across your rooms, in the DM list's row
   // (InboxRow, the same height, avatar and type): who spoke last with the room's tile in the corner, the title and
-  // the time, then "room · Name: preview" and the red number. Open threads only, newest first (Gimenes: no done
-  // section). The next page loads when the list's foot comes into view (`onmore`). A click opens it (reading it, as
-  // in the room: threadInbox.ts); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
+  // the time, then "room · Name: preview" and the red number. Open threads only (Gimenes: no done section), in two
+  // parts (Viktor): "Esperam por você", what asks something of you (threadInbox.ts inboxAsk: the most urgent first),
+  // each row with its reason, the request's words, its priority and the next action; then "Só acompanhando", the
+  // threads where you wrote, were mentioned or your agent spoke, newest first. An agent's line names whose agent it
+  // is ("Claude de Ana: … você …": that "você" is Ana). The next page loads when the list's foot comes into view
+  // (`onmore`). A click opens it at the message that asks you (reading it, as in the room: threadInbox.ts
+  // inboxTarget); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { untrack } from "svelte";
@@ -13,7 +17,12 @@
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { BadgeCopy } from "../waits/badge";
-  import type { ConversaRoom, ThreadInboxRow } from "./threadInbox";
+  import {
+    inboxSections,
+    type ConversaRoom,
+    type InboxAsk,
+    type ThreadInboxRow,
+  } from "./threadInbox";
   import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
   let {
     rows,
@@ -138,24 +147,35 @@
       out.splice(Math.min(index, out.length), 0, row);
     return out;
   });
-  // Conversas: the rooms go among the threads, the latest first (a leaving row keeps its time, so its place).
+  // Two parts: what waits on you on top, then what you only follow. Conversas: the rooms go among the threads you
+  // follow, the latest first (a leaving row keeps its time, so its place).
   type Line =
     | { kind: "thread"; key: string; row: ThreadInboxRow }
     | { kind: "room"; key: string; room: ConversaRoom };
-  const lines = $derived.by((): Line[] => {
-    const threads = shown.map((row): Line => ({
+  const parts = $derived.by(() => {
+    const { waiting, following } = inboxSections(shown);
+    const thread = (row: ThreadInboxRow): Line => ({
       kind: "thread",
       key: row.key,
       row,
-    }));
-    if (!rooms.length) return threads;
+    });
     const time = (line: Line) =>
       line.kind === "thread" ? line.row.item.ts : line.room.ts;
-    return [
-      ...threads,
-      ...rooms.map((room): Line => ({ kind: "room", key: room.key, room })),
-    ].sort((a, b) => time(b) - time(a));
+    return {
+      waiting: waiting.map(thread),
+      following: rooms.length
+        ? [
+            ...following.map(thread),
+            ...rooms.map((room): Line => ({
+              kind: "room",
+              key: room.key,
+              room,
+            })),
+          ].sort((a, b) => time(b) - time(a))
+        : following.map(thread),
+    };
   });
+  const lines = $derived([...parts.waiting, ...parts.following]);
   let list = $state<HTMLElement | null>(null);
   const order = $derived(lines.map((line) => line.key).join());
   const flip = createFlipList(() =>
@@ -190,23 +210,74 @@
       },
     };
   }
-  // Why a thread is here, in the mock's words (the server only adds reasons: an unknown one is left out).
+  // Why a thread you only follow is here, in the mock's words (the server only adds reasons: an unknown one is left
+  // out). "need" is not one: a thread that waits on you now has its ask, and an old "need" (it only grows) says
+  // nothing about now.
   const whyLabel = (why: string) =>
-    why === "need"
-      ? t("Espera você")
-      : why === "mentioned"
-        ? t("Você foi marcado")
-        : why === "wrote"
-          ? t("Você abriu ou escreveu")
-          : why === "agent"
-            ? t("Seu agent falou")
-            : "";
-  const tip = (row: ThreadInboxRow) => [
-    row.item.title,
-    t("Por que está aqui: {why}", {
-      why: row.item.why.map(whyLabel).filter(Boolean).join(", "),
-    }),
-  ];
+    why === "mentioned"
+      ? t("Você foi marcado")
+      : why === "wrote"
+        ? t("Você abriu ou escreveu")
+        : why === "agent"
+          ? t("Seu agent falou")
+          : "";
+  /** Who asks, by name: the wait's, else the address book's. */
+  const asker = (ask: InboxAsk) =>
+    ask.from ? ask.from.name || name(ask.from.email) : null;
+  const priorityView = (priority: InboxAsk["priority"]) =>
+    priority === "high"
+      ? { id: priority, label: t("Alta"), tone: "destructive" as const }
+      : priority === "medium"
+        ? { id: priority, label: t("Média"), tone: "warning" as const }
+        : { id: priority, label: t("Baixa"), tone: "muted" as const };
+  /** A row that waits on you, in words: its priority, why (who asks what), the request, and what you do next. */
+  function askView(ask: InboxAsk) {
+    const who = asker(ask);
+    const [reason, next] =
+      ask.kind === "blocked"
+        ? [
+            t("Seu agent está parado no terminal"),
+            t("Responder ao agent no terminal"),
+          ]
+        : ask.kind === "question"
+          ? [t("Seu agent pergunta"), t("Responder ao agent")]
+          : ask.kind === "ask"
+            ? who
+              ? [
+                  t("{name} pede algo a você", { name: who }),
+                  t("Responder a {name}", { name: who }),
+                ]
+              : [t("Pedem algo a você"), t("Responder")]
+            : ask.kind === "review"
+              ? [t("Sua tarefa está em revisão"), t("Revisar a tarefa")]
+              : ask.kind === "stale"
+                ? [t("Parada há 3 dias"), t("Decidir o próximo passo")]
+                : [t("Pronta pra fechar"), t("Marcar como feita")];
+    return {
+      priority: priorityView(ask.priority),
+      reason,
+      text: ask.text,
+      next: ask.more ? `${next} · ${t("e mais {n}", { n: ask.more })}` : next,
+      nextLabel: t("Próxima ação"),
+    };
+  }
+  const tip = (row: ThreadInboxRow) => {
+    if (row.ask) {
+      const view = askView(row.ask);
+      return [
+        row.item.title,
+        `${t("Prioridade {level}", { level: view.priority.label })} · ${view.reason}`,
+        `${view.nextLabel}: ${view.next}`,
+      ];
+    }
+    const why = row.item.why.map(whyLabel).filter(Boolean);
+    return [
+      row.item.title,
+      t("Por que está aqui: {why}", {
+        why: why.length ? why.join(", ") : t("você acompanha esta thread"),
+      }),
+    ];
+  };
   const preview = (row: ThreadInboxRow) => {
     const last = row.item.last;
     if (!last) return null;
@@ -219,7 +290,15 @@
           : agent
             ? {
                 kind: "agent" as const,
-                name: last.name || "agent",
+                // Someone else's agent says whose it is: its "você" is its own human, not you (a weekly report
+                // by a colleague's agent read as waiting on you).
+                name:
+                  last.author && last.author !== me && last.author !== "ai"
+                    ? t("{agent} de {name}", {
+                        agent: last.name || "agent",
+                        name: last.author_name || name(last.author),
+                      })
+                    : last.name || "agent",
                 via: last.via ?? undefined,
               }
             : {
@@ -256,7 +335,24 @@
     bind:this={list}
     class="flex min-w-0 flex-col"
   >
-    {#each lines as entry (entry.key)}{@const out =
+    <!-- The parts' headings are not rows: j/k and the flip only see [data-thread-inbox-wrap]. -->
+    <h3
+      data-inbox-section="waiting"
+      class="m-0 flex items-center gap-1.5 px-3 pt-2 pb-1 text-xs font-semibold text-foreground"
+    >
+      {t("Esperam por você")}{#if parts.waiting.length}<span
+          class="font-normal text-muted-foreground tabular-nums"
+          >{parts.waiting.length}</span
+        >{/if}
+    </h3>
+    {#if !parts.waiting.length}<p
+        data-inbox-waiting-empty
+        class="m-0 px-3 pb-2 text-xs text-muted-foreground"
+      >
+        {t("Nada espera por você agora.")}
+      </p>
+      {#if parts.following.length}{@render followingHead()}{/if}{/if}
+    {#each lines as entry, index (entry.key)}{@const out =
         leaving.get(entry.key)?.closing ?? false}
       <div
         data-thread-inbox-wrap={entry.key}
@@ -273,7 +369,8 @@
               entry.row,
             )}{:else}{@render roomLine(entry.room)}{/if}
         </div>
-      </div>{/each}
+      </div>
+      {#if index === parts.waiting.length - 1 && parts.following.length}{@render followingHead()}{/if}{/each}
     {#if more && onmore}<div
         data-thread-inbox-more
         use:nearEnd={onmore}
@@ -286,6 +383,15 @@
         <Skeleton class="col-start-2 h-3 w-3/4" />
       </div>{/if}
   </div>{/if}
+
+{#snippet followingHead()}<h3
+    data-inbox-section="following"
+    class="m-0 flex items-center gap-1.5 px-3 pt-3 pb-1 text-xs font-semibold text-muted-foreground"
+  >
+    {t("Só acompanhando")}<span class="font-normal tabular-nums"
+      >{parts.following.length}</span
+    >
+  </h3>{/snippet}
 
 {#snippet line(row: ThreadInboxRow)}{@const item = row.item}{@const speaker =
     lastSpeaker(item)}<InboxRow
@@ -301,6 +407,8 @@
     done={row.done}
     preview={preview(row)}
     badge={row.badge}
+    ask={row.ask ? askView(row.ask) : null}
+    data-inbox-waiting={row.ask ? row.ask.kind : undefined}
     {t}
     tip={tip(row)}
     labels={{ you: t("Você") }}

@@ -6,14 +6,21 @@
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   import type { ApplicationRoomList } from "./shellTypes";
   import HomeNotice from "./HomeNotice.svelte";
-  import { threadInboxRows, type ThreadInboxRow } from "./threadInbox";
+  import {
+    inboxSections,
+    inboxTarget,
+    threadInboxRows,
+    type ThreadInboxRow,
+  } from "./threadInbox";
   /**
    * The desktop Home's page (Gimenes, Inbox v3), right of the app's sidebar (SmartSidebar: Conversas, or the
    * DMs). Nothing open: Pamela's notice (HomeNotice). A thread the Inbox's list opened: the room itself
    * (RoomScene, as a DM beside the DM list), opened as a look that reads that thread (`/b/:id?t=…&inbox=1`,
    * services: peek + reads), so its red number goes here and in the room. The open thread is the route: Back steps
    * through what you opened. Nothing opens by itself (that would read a thread you did not pick).
-   * Keys: j/k move in the sidebar's list, Enter / o open, Esc closes the thread, then leaves the Inbox for the DMs.
+   * Keys: j/k (or ↓/↑) move in the sidebar's list, Enter / o open, Esc closes the thread, then leaves the Inbox for
+   * the DMs. Alt+↓ / Alt+↑ open the next / previous row from anywhere on the page, the composer too: read a thread,
+   * go to the next one without the mouse (Viktor: a keyboard user works the list with you).
    */
   let {
     owner,
@@ -33,12 +40,15 @@
     personal = untrack(() => services.personal.state),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
-  // The Inbox's rows, in the sidebar's order: Done opens the next one.
-  const rows = $derived(
-    threadInboxRows($inbox.threads, $personal.me, $personal.activity).filter(
-      (row) => !$done.has(row.key),
-    ),
-  );
+  // The Inbox's rows, in the sidebar's order (what waits on you first): Done opens the next one.
+  const rows = $derived.by(() => {
+    const { waiting, following } = inboxSections(
+      threadInboxRows($inbox.threads, $personal.me, $personal.activity).filter(
+        (row) => !$done.has(row.key),
+      ),
+    );
+    return [...waiting, ...following];
+  });
   const loading = $derived(
     !rows.length && ($inbox.phase === "loading" || $inbox.phase === "idle"),
   );
@@ -63,10 +73,7 @@
   });
   function show(row: ThreadInboxRow, replace = false) {
     if (!current()) return;
-    services.actions.navigate(
-      { roomId: row.item.book_id, thread: row.item.thread, inbox: true },
-      replace,
-    );
+    services.actions.navigate({ ...inboxTarget(row), inbox: true }, replace);
   }
   /** Closing the thread keeps the Inbox's list in the sidebar. */
   function close() {
@@ -113,7 +120,33 @@
       "[data-home-pane][data-active] :is([data-dm] > a, [data-thread-inbox-row])",
     ),
   ];
+  /** Alt+↓ / Alt+↑: the row after (or before) the open one opens, wherever the focus is (the composer too). */
+  function step(event: KeyboardEvent) {
+    if (
+      !event.altKey ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      (event.key !== "ArrowDown" && event.key !== "ArrowUp") ||
+      document.querySelector('[role="dialog"], [role="menu"]')
+    )
+      return false;
+    const items = visibleRows();
+    if (!items.length) return false;
+    const at = items.findIndex(
+      (row) => row.getAttribute("aria-current") === "page",
+    );
+    const down = event.key === "ArrowDown";
+    const next =
+      at < 0 ? items[down ? 0 : items.length - 1] : items[at + (down ? 1 : -1)];
+    event.preventDefault();
+    if (!next) return true;
+    next.scrollIntoView({ block: "nearest" });
+    next.click();
+    return true;
+  }
   function keys(event: KeyboardEvent) {
+    if (current() && !event.defaultPrevented && step(event)) return;
     if (
       !current() ||
       event.defaultPrevented ||

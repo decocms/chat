@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3528,6 +3528,226 @@ try {
     await phone.waitForTimeout(600);
     await phone.screenshot({ path: join(out, "inbox-room-390.png") });
     shots.push("inbox-room-390.png");
+    await context.close();
+  }
+  if (flag("inbox-waits")) {
+    // The Inbox in two parts (Viktor): "Esperam por você" on top, each row with its priority, reason, the request's
+    // words and the next action; "Só acompanhando" under it. A room "Produto" with three threads of yours; a test
+    // colleague asks you in one (an m wait, written in local D1 as the waits reader writes it), your agent asks in
+    // another (an a wait), and the third is a weekly report by the colleague's agent that says something waits on
+    // "você" (its own human: no wait, test data in the page's Inbox read). At 1440 px (pt light and dark, en light):
+    // the list, j's focus on the first row, Enter (the room opens at the message that asks, lit), Alt+↓ (the next
+    // row opens). At 390 px the phone's list.
+    const seed = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title: "Produto" }),
+    });
+    const { id: product } = (await made.json()) as { id: string };
+    await seed.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
+    const [contract, deploy, report] = [
+      "Contrato do cliente",
+      "Deploy da API nova",
+      "Progresso da semana",
+    ].map((title) => ({ id: crypto.randomUUID().slice(0, 8), title }));
+    await commands(
+      seed,
+      product,
+      [contract!, deploy!, report!].flatMap((thread) => [
+        { t: "epic", title: thread.title, id: thread.id },
+        {
+          t: "msg",
+          thread: thread.id,
+          text:
+            thread === deploy
+              ? "Pode rodar a migração no staging."
+              : `Abri esta thread: ${thread.title}.`,
+          client_id: crypto.randomUUID(),
+        },
+      ]),
+    );
+    await seed.close();
+    const mine = (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email;
+    const colleague = `bia@${mine.split("@")[1] ?? ""}`;
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO members (book_id, email) VALUES ('${product}', '${colleague}')`}`.quiet();
+    const bia = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    await bia.goto(`${base}/api/dev/as?email=${encodeURIComponent(colleague)}`);
+    await bia.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
+    const ask = "Pode revisar a cláusula 3 do contrato até amanhã?";
+    const weekly =
+      "Resumo da semana: o mais importante esperando você é fechar a revisão do plano.";
+    await commands(bia, product, [
+      {
+        t: "msg",
+        thread: contract!.id,
+        text: "Mandei a versão nova do contrato.",
+        client_id: crypto.randomUUID(),
+      },
+      {
+        t: "msg",
+        thread: contract!.id,
+        text: ask,
+        client_id: crypto.randomUUID(),
+      },
+    ]);
+    // The report: a line of the colleague's that makes its thread unread for you.
+    await commands(bia, product, [
+      {
+        t: "msg",
+        thread: report!.id,
+        text: weekly,
+        client_id: crypto.randomUUID(),
+      },
+    ]);
+    /** A message's id, as the room draws it to the colleague (opening it as you would read it, and clear the ask). */
+    const messageId = async (thread: string, text: string) => {
+      await bia.goto(`${base}/b/${product}?t=${thread}`, {
+        waitUntil: "networkidle",
+      });
+      const node = bia
+        .locator("[data-chat-message]", { hasText: text })
+        .first();
+      await node.waitFor();
+      return Number(await node.getAttribute("data-chat-message"));
+    };
+    const askId = await messageId(contract!.id, ask);
+    const deployId = await messageId(deploy!.id, "Pode rodar a migração");
+    // The waits as the room writes them: Jev's ask for you (m) and your agent's question (a, under 15 minutes old).
+    const now = Date.now();
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('${product}', 'm${askId}', '${mine}', '${contract!.id}', '${contract!.title}', '${colleague}', '${ask}', ${now - 3_600_000})`}`.quiet();
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts, via) VALUES ('${product}', 'a${deployId}', '${mine}', '${deploy!.id}', '${deploy!.title}', '', '❓ Seu Claude pergunta: rodo a migração no staging agora ou espero o deploy?', ${now}, 'claude')`}`.quiet();
+    await bia.close();
+    // Written straight to D1, the waits made no poke: a setting's save pokes your /api/me, so the app reads them. They
+    // go in after the colleague's last line: a line clears the asks of whoever has the room open, up to it.
+    const poked = await fetch(`${base}/api/me/auto-approve`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ on: false }),
+    });
+    assert.ok(poked.ok, `auto-approve: ${poked.status}`);
+    const row = (page: Page, thread: string) =>
+      page.locator(`[data-thread-inbox-row="${product}/${thread}"]`);
+    const keyHome = async (page: Page) => {
+      // The report's last line is the colleague's agent's (test data: the dev server has no agent of hers).
+      await page.route(/\/api\/inbox\/threads/, async (route) => {
+        const response = await route.fetch();
+        const data = (await response.json()) as {
+          threads: { thread: string; last: Record<string, unknown> | null }[];
+        };
+        for (const item of data.threads)
+          if (item.thread === report!.id && item.last)
+            Object.assign(item.last, {
+              kind: "agent",
+              name: "Claude",
+              via: "claude",
+            });
+        await route.fulfill({ response, json: data });
+      });
+      await page.goto(`${base}/?inbox`, { waitUntil: "networkidle" });
+      await row(page, report!.id).waitFor();
+      // /api/me may come after the threads: the asks are drawn once it is in.
+      await row(page, contract!.id).locator("[data-inbox-priority]").waitFor();
+    };
+    for (const [scheme, locale] of [
+      ["light", "pt-BR"],
+      ["dark", "pt-BR"],
+      ["light", "en-US"],
+    ] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale,
+      });
+      const page = await context.newPage();
+      await keyHome(page);
+      const name = `inbox-waits-1440-${scheme}${locale === "en-US" ? "-en" : ""}`;
+      // What waits on you is on top, the most urgent first: your agent's question, then Bia's ask; the report under.
+      const keys = await page
+        .locator("[data-thread-inbox-row]")
+        .evaluateAll((rows) =>
+          rows.map((r) => r.getAttribute("data-thread-inbox-row")),
+        );
+      assert.deepEqual(
+        keys.filter((key) =>
+          [contract!.id, deploy!.id, report!.id].some((id) =>
+            key?.endsWith(`/${id}`),
+          ),
+        ),
+        [deploy!.id, contract!.id, report!.id].map((id) => `${product}/${id}`),
+        "the asks are on top, the most urgent first",
+      );
+      assert.equal(
+        await row(page, contract!.id)
+          .locator("[data-inbox-priority]")
+          .getAttribute("data-inbox-priority"),
+        "medium",
+      );
+      assert.equal(
+        await row(page, report!.id).locator("[data-inbox-priority]").count(),
+        0,
+        "the colleague's agent's report asks nothing of you",
+      );
+      await page.mouse.move(900, 860);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: join(out, `${name}.png`) });
+      shots.push(`${name}.png`);
+      if (scheme === "dark" || locale === "en-US") {
+        await context.close();
+        continue;
+      }
+      // j walks the list down to the colleague's ask: the focus ring is on its row.
+      await page.locator("body").click({ position: { x: 900, y: 860 } });
+      for (let i = 0; i < 12; i++) {
+        await page.keyboard.press("j");
+        if (
+          await row(page, contract!.id).evaluate(
+            (node) => node === document.activeElement,
+          )
+        )
+          break;
+      }
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, "inbox-waits-focus-1440.png") });
+      shots.push("inbox-waits-focus-1440.png");
+      // Enter opens it at the message that asks you, lit for a moment.
+      await page.keyboard.press("Enter");
+      await page.waitForURL(new RegExp(`#m${askId}$`), { waitUntil: "commit" });
+      await page
+        .locator(`[data-home-workspace] [data-chat-message="${askId}"]`)
+        .waitFor();
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: join(out, "inbox-waits-open-1440.png") });
+      shots.push("inbox-waits-open-1440.png");
+      // Alt+↓ from the composer: the next row opens.
+      await page.keyboard.press("Alt+ArrowDown");
+      await page.waitForURL(
+        (url) => url.searchParams.get("t") !== contract!.id,
+        { waitUntil: "commit" },
+      );
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: join(out, "inbox-waits-next-1440.png") });
+      shots.push("inbox-waits-next-1440.png");
+      await context.close();
+    }
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+    });
+    const phone = await context.newPage();
+    await keyHome(phone);
+    await phone.waitForTimeout(600);
+    await phone.screenshot({ path: join(out, "inbox-waits-390.png") });
+    shots.push("inbox-waits-390.png");
     await context.close();
   }
   if (flag("inbox-invites")) {
