@@ -151,9 +151,12 @@ export function createPersonalSession(
   let agentsTimer: unknown | null = null;
   /** The backstop of the conversations an alert drew (alerted): a read of /api/me without waiting for a poke. */
   let arrivedTimer: unknown | null = null;
-  // Only a single alert followed by an account poke can retire this timer early.
-  // settleArrived also drops guesses on unrelated pokes, even when their counts are missing.
-  let singleAlert: { room: string; thread: string } | null = null;
+  // Keep the deadline. Even after confirmation a local read can lose its poke.
+  let singleAlert: {
+    room: string;
+    thread: string;
+    confirmedAt?: number;
+  } | null = null;
   const clear = (handle: unknown | null) => {
     if (handle !== null) clock.cancel(handle);
   };
@@ -221,6 +224,7 @@ export function createPersonalSession(
   function invalidated() {
     if (!active) return;
     epoch++;
+    if (singleAlert?.confirmedAt !== undefined) singleAlert = null;
     dirty = true;
     if (refreshTimer === null)
       refreshTimer = clock.schedule(() => {
@@ -256,16 +260,15 @@ export function createPersonalSession(
       if (started === epoch) {
         loadedAt = Date.now();
         acceptIdentity(me.email, false);
+        // An unrelated poke can also remove the guess. Require a fresh positive count.
         if (
           singleAlert &&
           overlay.hasArmedArrival(singleAlert.room, singleAlert.thread) &&
           !me.cached &&
           me.counts?.[singleAlert.room]?.[singleAlert.thread] === 1
-        ) {
-          clear(arrivedTimer);
-          arrivedTimer = null;
-        }
-        singleAlert = null;
+        )
+          singleAlert.confirmedAt = overlay.readRevision();
+        else singleAlert = null;
         serverWaits = me.waits;
         completeCounts = !!me.counts && !me.cached;
         serverCounts = me.counts ?? needsYouCounts(me.waits);
@@ -394,7 +397,9 @@ export function createPersonalSession(
         if (completeCounts) singleAlert = { room, thread };
         arrivedTimer = clock.schedule(() => {
           arrivedTimer = null;
+          const confirmed = singleAlert?.confirmedAt === overlay.readRevision();
           singleAlert = null;
+          if (confirmed) return;
           overlay.armArrived();
           invalidated();
         }, CONFIRM_MS);

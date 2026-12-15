@@ -13,6 +13,7 @@ const keyOf = (wait: Pick<Wait, "book_id" | "ref">) =>
 const unreadKey = (room: string, thread: string) => `${room}/u${thread}`;
 export function createOptimisticWaits(clock?: ClientClock) {
   const overlay = createOverlay<Set<string>>({ clock });
+  let readRevision = 0;
   let source: () => readonly Wait[] = () => [];
   /** Conversations an alert said are unread for you a moment ago ({t:"alert", unread:1}): their number shows with
    *  the chime, before /api/me counts them. `armed`: a "me" poke came after the alert, so the next /api/me read has
@@ -40,8 +41,13 @@ export function createOptimisticWaits(clock?: ClientClock) {
     armArrived() {
       for (const one of arrived.values()) one.armed = true;
     },
+    readRevision: () => readRevision,
     hasArmedArrival(room: string, thread: string) {
-      return arrived.get(unreadKey(room, thread))?.armed === true;
+      const key = unreadKey(room, thread);
+      return (
+        arrived.get(key)?.armed === true &&
+        !overlay.values().some((keys) => keys.has(key))
+      );
     },
     /** /api/me answered (a read that began after the last poke) with these counts: they replace the armed guesses
      *  and the ones they already count. */
@@ -67,6 +73,7 @@ export function createOptimisticWaits(clock?: ClientClock) {
      *  list or not, until /api/me comes back without it. */
     hideUnread(room: string, thread: string): Child {
       // Read now: an alert's guess for it goes too.
+      readRevision++;
       arrived.delete(unreadKey(room, thread));
       return overlay.add(new Set([unreadKey(room, thread)]));
     },

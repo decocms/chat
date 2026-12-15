@@ -304,6 +304,41 @@ test("opening the thread during the alert read keeps the fallback when the read 
   personal.dispose();
   expect(timer.jobs.size).toBe(0);
 });
+for (const action of ["read", "pending read", "new alert"]) {
+  test(`the original fallback survives a later ${action} without a poke`, async () => {
+    const timer = manualClock();
+    const waits = createOptimisticWaits(timer.clock);
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: async () =>
+          me({ counts: ++reads === 2 ? { bbbbbb: { e1: 1 } } : {} }),
+      }),
+      { clock: timer.clock, waits },
+    );
+    await personal.refresh();
+    personal.alerted("bbbbbb", "e1");
+    timer.advance(100);
+    personal.observe({ kind: "account" });
+    timer.advance(600);
+    await settle();
+    expect(personal.peek()?.counts).toEqual({ bbbbbb: { e1: 1 } });
+    timer.advance(1300);
+    if (action === "new alert") personal.alerted("cccccc", "main");
+    const read =
+      action === "new alert" ? null : waits.hideUnread("bbbbbb", "e1");
+    if (action === "read") read?.settle("ok");
+    timer.advance(CONFIRM_MS + 600 - 2000);
+    await settle();
+    expect(reads).toBe(3);
+    if (action === "pending read") read?.settle("ok");
+    timer.advance(CONFIRM_MS);
+    await settle();
+    expect(personal.peek()?.counts).toEqual({});
+    personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
 test("an alert moves its conversation to the top in the same tick as its red number; /api/me keeps it there", async () => {
   const timer = manualClock();
   const dm = (id: string, updated_at: number) =>
