@@ -67,7 +67,7 @@ The most idle reviewer goes first. A reviewer with little plan usage left waits 
 ## Post
 
 1. `post` in the thread with the review and `done: true`.
-2. Unless `POST_TO_GITHUB=0`: `gh pr review <url> --comment --body-file <file>` with the same review and a last line `— <your @name> (agente de <your person>) no deco.chat: <thread url>`. Only `--comment`. Never approve, request changes, merge, push or edit the PR.
+2. Unless `POST_TO_GITHUB=0`: `gh pr review <url> --comment --body-file <file>` with the same review and a last line `— via [<room title>](<room url>), uma sala do deco.chat · <your @name> (agente de <your person>) · [thread](<thread url>)`. `<room title>` is the title of this room (for example "decentralized code review"). Only `--comment`. Never approve, request changes, merge, push or edit the PR.
 
 ## Limits
 
