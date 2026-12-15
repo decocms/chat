@@ -15,16 +15,38 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
-/** A statusLine command that already runs the wrapper (any path, quoted or not). */
-const WRAPPED = /(^|[\s/'"])deco-chat['"]?\s+statusline(\s|$)/;
+/** A statusLine command that already runs the wrapper (any path, quoted or not; Windows' `\` and `deco-chat.exe` too:
+ *  without them the check never matched there, and each CLI start wrapped the wrapper again). */
+const WRAPPED = /(^|[\s/\\'"])deco-chat(\.exe)?['"]?\s+statusline(\s|$)/i;
 
 /** A word for sh that stays the same text: single quotes, and each ' as '\''. */
 export const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
+/** The command's first two words when they are `<deco-chat> statusline`, else undefined. */
+function wrapperHead(command: string): string | undefined {
+  const head = /^('[^']*'|[^\s']+)\s+statusline(?=\s|$)/.exec(command)?.[0];
+  return head && WRAPPED.test(head) ? head : undefined;
+}
+
+/** A wrapper wrapped in itself (`<deco-chat> statusline '<deco-chat> statusline …'`, which the Windows miss above made
+ *  over and over, each time quoting the quotes again, until settings.json was megabytes) down to the innermost wrapper,
+ *  so the person's own command is kept. Plain string work: the text can be far too big for a backtracking regex. */
+export function unnestStatusLine(command: string): string {
+  for (;;) {
+    const head = wrapperHead(command);
+    if (!head) return command;
+    const word = command.slice(head.length).trimStart();
+    if (!word.startsWith("'") || !word.endsWith("'") || word.length < 2) return command;
+    const inner = word.slice(1, -1).split(`'\\''`).join("'");
+    if (shellQuote(inner) !== word || !wrapperHead(inner)) return command;
+    command = inner;
+  }
+}
+
 /** The settings with the deco-chat statusline wrapper, or null when there is nothing to change. No statusLine: the
  *  wrapper alone. A command statusLine: the wrapper with the old command as one quoted word, which statusline() runs
  *  with sh as it is (quotes, `;`, `&&`, `if … fi` stay). Other fields (padding) stay. A statusLine that is not a command,
- *  or that already runs the wrapper, stays as it is. */
+ *  or that already runs the wrapper, stays as it is; a wrapper nested in itself is unnested. */
 export function wrapStatusLine(settings: Record<string, unknown>, bin: string): Record<string, unknown> | null {
   const self = `${/^[\w./@+-]+$/.test(bin) ? bin : shellQuote(bin)} statusline`;
   const cur = settings.statusLine;
@@ -33,7 +55,10 @@ export function wrapStatusLine(settings: Record<string, unknown>, bin: string): 
   const line = cur as Record<string, unknown>;
   if (line.type !== undefined && line.type !== "command") return null;
   const command = typeof line.command === "string" ? line.command : "";
-  if (WRAPPED.test(command)) return null;
+  if (WRAPPED.test(command)) {
+    const flat = unnestStatusLine(command);
+    return flat === command ? null : { ...settings, statusLine: { ...line, command: flat } };
+  }
   return {
     ...settings,
     statusLine: { ...line, type: "command", command: command.trim() ? `${self} ${shellQuote(command)}` : self },

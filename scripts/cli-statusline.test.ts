@@ -42,8 +42,30 @@ test("already wrapped (any path, quoted or not): nothing to change", () => {
     "/opt/deco-chat statusline 'orca x'",
     "'/a b/deco-chat' statusline",
     "deco-chat statusline ~/bin/line.sh",
+    "'C:\\Program Files\\deco.chat\\deco-chat.exe' statusline",
+    "C:\\Users\\x\\deco-chat.EXE statusline 'orca x'",
+    "'/c/Program Files/deco.chat/deco-chat' statusline",
   ])
     expect(wrapStatusLine({ statusLine: { type: "command", command } }, BIN)).toBeNull();
+});
+
+test("Windows: the .exe wrapper is not wrapped again, and a wrapper nested in itself is unnested", () => {
+  const WIN = "C:\\Program Files\\deco.chat\\deco-chat.exe";
+  const once = (wrapStatusLine({ statusLine: { type: "command", command: "orca line" } }, WIN)?.statusLine as {
+    command: string;
+  }).command;
+  expect(once).toBe(`'${WIN}' statusline 'orca line'`);
+  expect(wrapStatusLine({ statusLine: { type: "command", command: once } }, WIN)).toBeNull();
+  // What the old check made: each CLI start wrapped the wrapper again, quoting the quotes again (megabytes after ~14).
+  let nested = once;
+  for (let i = 0; i < 12; i++) nested = `'${WIN}' statusline ${shellQuote(nested)}`;
+  expect(nested.length).toBeGreaterThan(100_000);
+  expect(wrapStatusLine({ statusLine: { type: "command", command: nested, padding: 1 } }, WIN)).toEqual({
+    statusLine: { type: "command", command: once, padding: 1 },
+  });
+  // A wrapper around a command that only mentions deco-chat is the person's own: kept.
+  const own = `${BIN} statusline 'echo deco-chat statusline'`;
+  expect(wrapStatusLine({ statusLine: { type: "command", command: own } }, BIN)).toBeNull();
 });
 
 test("a statusLine that is not a command stays", () => {
