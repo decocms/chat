@@ -12,6 +12,7 @@ import {
 import { replyIndex, type ReplyIndex } from "../chat-interactive/eligibility";
 import {
   askAgent,
+  foldMessages,
   standaloneLines,
   systemJoins,
   type AskLineKind,
@@ -187,10 +188,24 @@ export function createChatViewport(options: {
     if (offset !== undefined || !room || !target.offset) return offset;
     const all = visibleMessages();
     const { start, end } = range(all);
-    const index = all.findIndex((message) => message.id === id);
-    if (index <= start || index >= end) return;
-    const first = windowStart(all, index + 1, 1, joiner(room));
-    if (first < index) return target.offset(all[first].id);
+    const list = all.slice(start, end);
+    if (!list.some((message) => message.id === id)) return;
+    // Use the same rows as Chat.svelte. An approval can stand alone or belong to a different day's group.
+    const shown = room;
+    const { replies, asks, standalone } = project(shown);
+    const rows = foldMessages(
+      list,
+      {
+        approved: (m) => approvedPermission(shown, m, replies),
+        held: (m) => heldByComposer(shown, m, replies),
+        line: asks,
+      },
+      standalone,
+    );
+    const row = rows.find((m) =>
+      (m.system ?? m.approvals ?? m.group)?.some((member) => member.id === id),
+    );
+    if (row && row.id !== id) return target.offset(row.id);
   }
   /** At the bottom of a window that a jump ended before the newest message: draw the next step of rows below it, and
    *  keep the rows above, so the reader does not skip to the newest message. False when nothing is below. */

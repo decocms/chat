@@ -3,7 +3,13 @@ import type { Room, RoomEvent, Message } from "../shared/room";
 import { reduceRoom } from "../shared/replica/reduce";
 import { REPLICA_MAX_MESSAGES, savedRoom } from "../shared/replica/storage";
 import type { RoomCommand } from "../shared/commands";
-import { foldMessages } from "../web/features/chat/model";
+import { foldMessages, standaloneLines } from "../web/features/chat/model";
+import { replyIndex } from "../web/features/chat-interactive/eligibility";
+import {
+  approvedPermission,
+  askLines,
+  heldByComposer,
+} from "../web/features/composer/asks";
 import { createChatPresentation } from "../web/features/chat-viewport/presentation";
 import {
   CHAT_WINDOW_PHONE,
@@ -1133,6 +1139,87 @@ for (const side of ["above", "below"] as const) {
     expect(offset(3)).toBe(0);
     h.view.loadOlder();
     expect(h.commands).toHaveLength(1);
+    h.view.dispose();
+  });
+}
+for (const boundary of ["day", "thread"]) {
+  test(`a late approval keeps the anchor after a separate approval across a ${boundary} boundary`, () => {
+    const h = harness(0, () => 20);
+    const pair = (id: number): Message[] => {
+      const ts =
+        Date.UTC(2026, 11, boundary === "day" && id === 3 ? 12 : 13, 14) + id;
+      return [
+        {
+          ...message(id),
+          ts,
+          text: "⏸ Seu Claude pede permissão: **mcp__claude-in-chrome__computer** · clica",
+          kind: "agent",
+          agent_name: "claude",
+          choices: JSON.stringify({ options: ["Aprovar", "Negar"] }),
+        },
+        { ...message(id + 1), ts: ts + 1, text: "Aprovar", reply_to: id },
+      ];
+    };
+    let shown: Room = {
+      ...room(0),
+      epics:
+        boundary === "thread"
+          ? [{ id: "other", title: "Other", tasks: [], from_msg: 3 }]
+          : [],
+      messages: [
+        message(1),
+        ...pair(3),
+        ...pair(7),
+        ...room(20).messages.slice(8),
+      ],
+    };
+    h.sync(shown);
+    const rows = () => {
+      const replies = replyIndex(shown.messages);
+      return foldMessages(
+        h.view.selection().list,
+        {
+          approved: (m) => approvedPermission(shown, m, replies),
+          held: (m) => heldByComposer(shown, m, replies),
+          line: askLines(shown, replies),
+        },
+        standaloneLines(shown),
+      );
+    };
+    const offset = (id: number) => {
+      const index = rows().findIndex((row) => row.id === id);
+      return index < 0 ? undefined : index * 70 - h.metrics.top;
+    };
+    h.metrics.top = 140;
+    h.scroll();
+    h.surface.anchor = () => ({ id: 7, offset: offset(7)! });
+    h.surface.offset = offset;
+    const before = h.view.capture(true);
+    expect(before?.anchor).toEqual({ id: 7, offset: 0 });
+    expect(
+      rows()
+        .slice(0, 3)
+        .map((m) => m.id),
+    ).toEqual([1, 3, 7]);
+    const first = h.view.historyStart({
+      thread: "main",
+      before: 9,
+      dataOnly: true,
+    });
+    shown = {
+      ...shown,
+      messages: [...shown.messages, ...pair(5)].sort((a, b) => a.id - b.id),
+    };
+    h.view.sync(shown, "main", 1, true, false, first);
+    expect(
+      rows()
+        .slice(0, 3)
+        .map((m) => m.id),
+    ).toEqual([1, 3, 5]);
+    expect(rows()[2].system?.map((m) => m.id)).toEqual([5, 7]);
+    h.view.afterRender("anchor", before);
+    expect(h.metrics.top).toBe(140);
+    expect(offset(5)).toBe(0);
     h.view.dispose();
   });
 }
