@@ -265,6 +265,12 @@ for (const order of [
     await deliver();
     view.loadOlder();
     expect(requests.map((r) => r.before)).toEqual([42, 42, 20]);
+    if (order === "original first" || socketFirst)
+      expect(owner.read().historyPage).toEqual({
+        thread: "main",
+        before: 42,
+        dataOnly: !socketFirst,
+      });
     expect(a!.signal.aborted).toBe(retryFirst && !socketFirst);
     expect(b!.signal.aborted).toBe(false);
     expect(requests[2]!.signal.aborted).toBe(false);

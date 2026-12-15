@@ -947,6 +947,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       dispose();
       return;
     }
+    const historyStart =
+      snapshot.historyPage &&
+      snapshot.historyPage !== lastSnapshot.historyPage &&
+      snapshot.thread === lastThread &&
+      snapshot.snapshotGeneration === lastGeneration
+        ? viewport.historyStart(snapshot.historyPage)
+        : undefined;
     synchronizing = true;
     try {
       const value = snapshot.room,
@@ -958,6 +965,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         snapshot.generation,
         snapshot.phase === "live",
         fresh,
+        historyStart,
       );
       if (changed) chatPresentation.reset();
       if (chatSurface?.connected()) viewport.attach(chatSurface);
@@ -1086,7 +1094,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     } finally {
       synchronizing = false;
     }
-    project(viewport.pinned() ? undefined : "stay");
+    project(
+      viewport.pinned()
+        ? undefined
+        : historyStart !== undefined
+          ? "anchor"
+          : "stay",
+    );
   }
   function project(nextKeep?: KeepChat) {
     if (synchronizing) return;

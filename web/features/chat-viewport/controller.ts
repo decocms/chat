@@ -412,13 +412,30 @@ export function createChatViewport(options: {
     if (!complete() && (messages().length || failedReads.has(thread)))
       pull(false, observer);
   }
+  function stalePage(target: string, before?: number) {
+    const read = reads.get(target);
+    return read !== undefined && before !== undefined && read.before !== before;
+  }
   return {
+    historyStart(page: { thread: string; before: number; dataOnly: boolean }) {
+      if (
+        page.thread !== thread ||
+        pinned ||
+        pending ||
+        jump ||
+        (!page.dataOnly && !stalePage(thread, page.before))
+      )
+        return;
+      const all = visibleMessages();
+      return all[range(all).start]?.id;
+    },
     sync(
       next: Room,
       selected: string,
       generation: number,
       authoritative: boolean,
       fresh = false,
+      historyStart?: number,
     ) {
       if (!active) return false;
       if (!next.members.includes(next.me)) {
@@ -488,6 +505,19 @@ export function createChatViewport(options: {
       room = next;
       thread = selected;
       projection = null;
+      // A late page can fill gaps inside the window. Keep its first row without counting the whole page again.
+      if (historyStart !== undefined && !changed && !fresh) {
+        const all = visibleMessages();
+        const { start } = range(all);
+        const index = all.findIndex((message) => message.id === historyStart);
+        if (index >= 0 && index < start) {
+          const joins = joiner(next);
+          let added = 0;
+          for (let at = index; at < start; at++)
+            if (at === index || !joins(all[at - 1], all[at])) added++;
+          extendOlder(added);
+        }
+      }
       if (keepRead) {
         // Only adopt a GET the new snapshot would ask for. Its response then
         // follows the same viewport policy as the live initial history fill.
@@ -548,7 +578,7 @@ export function createChatViewport(options: {
       const read = reads.get(event.thread);
       // A socket fallback may have already advanced the cursor. Keep the merged
       // history, but do not let the previous HTTP page finish the current read.
-      if (read && before !== undefined && read.before !== before) return false;
+      if (stalePage(event.thread, before)) return false;
       if (read?.timer !== null && read?.timer !== undefined) cancel(read.timer);
       reads.delete(event.thread);
       failedReads.delete(event.thread);

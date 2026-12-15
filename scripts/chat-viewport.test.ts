@@ -1042,3 +1042,37 @@ test("a run of approvals is one row of the window, not one per approval (no empt
   expect(list.at(-1)).toBe(2_000);
   h.view.dispose();
 });
+for (const rows of [159, 300]) {
+  test(`a late history row keeps the first drawn message in a window of ${rows}`, () => {
+    const h = harness(0, () => rows);
+    const next = room(rows + 1);
+    h.sync({ ...next, messages: next.messages.filter((m) => m.id !== 70) });
+    h.metrics.top = 300;
+    h.scroll();
+    h.view.loadOlder();
+    expect(h.commands).toHaveLength(1);
+    expect(
+      h.view.historyStart({ thread: "main", before: 1, dataOnly: false }),
+    ).toBeUndefined();
+    const first = h.view.historyStart({
+      thread: "main",
+      before: 100,
+      dataOnly: rows === 159,
+    });
+    expect(first).toBe(1);
+    const presentation = createChatPresentation(h.view);
+    h.surface.anchor = () => ({ id: 80, offset: 10 });
+    h.surface.offset = (id) => (id === 80 ? 104 : undefined);
+    presentation.capture("anchor", true);
+    h.view.sync(next, "main", 1, true, false, first);
+    presentation.rendered(true);
+    expect(h.metrics.top).toBe(394);
+    const list = h.view.selection().list;
+    expect(list[0]?.id).toBe(1);
+    expect(list).toHaveLength(Math.min(rows + 1, 300));
+    expect(list[69]?.id).toBe(70);
+    h.view.loadOlder();
+    expect(h.commands).toHaveLength(1);
+    h.view.dispose();
+  });
+}

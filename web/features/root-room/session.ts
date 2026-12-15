@@ -34,6 +34,8 @@ export type RootRoomSnapshot = {
   snapshotGeneration: number;
   connection: RootConnection | null;
   typingNotes: ReadonlyMap<number, string>;
+  /** A second page for a cursor can add rows inside the current window. */
+  historyPage?: { thread: string; before: number; dataOnly: boolean };
   /** Who types in this room now (typingStart / typingEnd): view state, never reduced or saved. */
   typers: TypersShown;
 };
@@ -270,6 +272,10 @@ export function createRootRoomSession(options: {
     const next: RootRoomSnapshot = {
       ...before,
       room: draw(room),
+      historyPage:
+        historyBefore !== undefined && event.t === "older"
+          ? { thread: event.thread, before: historyBefore, dataOnly }
+          : undefined,
       thread: shown,
       phase: event.t === "state" ? "live" : before.phase,
       snapshotGeneration:
