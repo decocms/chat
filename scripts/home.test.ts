@@ -75,7 +75,10 @@ import {
   room,
   settle,
 } from "./home-fixtures";
-import { createOptimisticWaits } from "../web/features/waits/optimistic";
+import {
+  answeredBy,
+  createOptimisticWaits,
+} from "../web/features/waits/optimistic";
 import { CONFIRM_MS } from "../shared/sendMetrics";
 
 test("desktop placement and mobile recency remain distinct and unread respects seen highwater", () => {
@@ -205,6 +208,194 @@ test("an unread alert draws the red number at once; the read after the next poke
   personal.dispose();
   expect(timer.jobs.size).toBe(0);
 });
+for (const scenario of [
+  "confirmed",
+  "another room poked and the right poke was lost",
+  "no poke",
+  "failed read",
+  "cached response",
+  "missing counts",
+  "missing baseline",
+  "cached baseline",
+  "another alert already counted",
+  "later alert during the read",
+  "same thread alerted twice",
+]) {
+  test(`unread alert confirmation: ${scenario}`, async () => {
+    const timer = manualClock();
+    const answer = deferred<ReturnType<typeof me>>();
+    const counts = { bbbbbb: { e1: 1 } };
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: async () => {
+          reads++;
+          if (reads === 1) {
+            if (scenario === "missing baseline") return me();
+            if (scenario === "cached baseline")
+              return me({ cached: true, counts: {} });
+            if (scenario === "another alert already counted")
+              return me({ counts: { cccccc: { main: 1 } } });
+            return me({ counts: {} });
+          }
+          if (reads === 2) return answer.promise;
+          return me({ counts });
+        },
+      }),
+      { clock: timer.clock, waits: createOptimisticWaits(timer.clock) },
+    );
+    await personal.refresh();
+    personal.alerted("bbbbbb", "e1");
+    if (scenario === "no poke") void personal.refresh();
+    else personal.observe({ kind: "account" });
+    timer.advance(600);
+    if (
+      scenario === "later alert during the read" ||
+      scenario === "another alert already counted"
+    )
+      personal.alerted("cccccc", "main");
+    if (scenario === "same thread alerted twice")
+      personal.alerted("bbbbbb", "e1");
+    if (scenario === "failed read") answer.reject(new Error("offline"));
+    else if (scenario === "another room poked and the right poke was lost")
+      answer.resolve(me({ counts: {} }));
+    else if (scenario === "missing counts") answer.resolve(me());
+    else if (scenario === "cached response")
+      answer.resolve(me({ counts, cached: true }));
+    else answer.resolve(me({ counts }));
+    await settle();
+    expect(reads).toBe(2);
+    timer.advance(CONFIRM_MS);
+    await settle();
+    expect(reads).toBe(scenario === "confirmed" ? 2 : 3);
+    expect(personal.peek()?.counts).toEqual(counts);
+    if (scenario === "confirmed") {
+      personal.alerted("cccccc", "main");
+      timer.advance(CONFIRM_MS + 600);
+      await settle();
+      expect(reads).toBe(3);
+      expect(personal.peek()?.counts).toEqual(counts);
+    }
+    personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
+test("opening the thread during the alert read keeps the fallback when the read poke is lost", async () => {
+  const timer = manualClock();
+  const waits = createOptimisticWaits(timer.clock);
+  const old = deferred<ReturnType<typeof me>>();
+  let reads = 0;
+  const personal = createPersonalSession(
+    homeApi({
+      me: async () => (++reads === 2 ? old.promise : me({ counts: {} })),
+    }),
+    { clock: timer.clock, waits },
+  );
+  await personal.refresh();
+  personal.alerted("bbbbbb", "e1");
+  personal.observe({ kind: "account" });
+  timer.advance(600);
+  expect(reads).toBe(2);
+  waits.hideUnread("bbbbbb", "e1").settle("ok");
+  old.resolve(me({ counts: { bbbbbb: { e1: 1 } } }));
+  await settle();
+  expect(personal.peek()?.counts).toEqual({});
+  timer.advance(CONFIRM_MS + 600);
+  await settle();
+  expect(personal.peek()?.counts).toEqual({});
+  expect(reads).toBe(3);
+  personal.dispose();
+  expect(timer.jobs.size).toBe(0);
+});
+for (const action of ["read", "pending read", "new alert", "reply"]) {
+  test(`the original fallback survives a later ${action} without a poke`, async () => {
+    const timer = manualClock();
+    const waits = createOptimisticWaits(timer.clock);
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: async () =>
+          ++reads === 2
+            ? me({
+                counts: { bbbbbb: { e1: 1 } },
+                waits: [
+                  {
+                    book_id: "bbbbbb",
+                    room: "Test",
+                    ref: "ue1",
+                    thread: "e1",
+                    topic: null,
+                    author: "other@example.test",
+                    author_name: null,
+                    text: "Test",
+                    ts: 1,
+                  },
+                ],
+              })
+            : me({ counts: {} }),
+      }),
+      { clock: timer.clock, waits },
+    );
+    await personal.refresh();
+    personal.alerted("bbbbbb", "e1");
+    timer.advance(100);
+    personal.observe({ kind: "account" });
+    timer.advance(600);
+    await settle();
+    expect(personal.peek()?.counts).toEqual({ bbbbbb: { e1: 1 } });
+    timer.advance(1300);
+    if (action === "new alert") personal.alerted("cccccc", "main");
+    const read =
+      action === "new alert"
+        ? null
+        : action === "reply"
+          ? waits.hide(answeredBy("bbbbbb", "e1", undefined))
+          : waits.hideUnread("bbbbbb", "e1");
+    if (action === "read" || action === "reply") read?.settle("ok");
+    if (action === "reply") expect(personal.peek()?.counts).toEqual({});
+    timer.advance(CONFIRM_MS + 600 - 2000);
+    await settle();
+    expect(reads).toBe(3);
+    if (action === "pending read") read?.settle("ok");
+    timer.advance(CONFIRM_MS);
+    await settle();
+    expect(personal.peek()?.counts).toEqual({});
+    personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
+for (const timing of ["during", "after"]) {
+  test(`reply ${timing} the confirmation read keeps the fallback when the capped list omits the unread wait`, async () => {
+    const timer = manualClock();
+    const waits = createOptimisticWaits(timer.clock);
+    const answer = deferred<ReturnType<typeof me>>();
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: async () => (++reads === 2 ? answer.promise : me({ counts: {} })),
+      }),
+      { clock: timer.clock, waits },
+    );
+    const reply = () =>
+      waits.hide(answeredBy("bbbbbb", "e1", undefined)).settle("ok");
+    await personal.refresh();
+    personal.alerted("bbbbbb", "e1");
+    personal.observe({ kind: "account" });
+    timer.advance(600);
+    expect(reads).toBe(2);
+    if (timing === "during") reply();
+    answer.resolve(me({ counts: { bbbbbb: { e1: 1 } }, waits: [] }));
+    await settle();
+    if (timing === "after") reply();
+    expect(personal.peek()?.counts).toEqual({ bbbbbb: { e1: 1 } });
+    timer.advance(CONFIRM_MS);
+    await settle();
+    expect(reads).toBe(3);
+    expect(personal.peek()?.counts).toEqual({});
+    personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
 test("an alert moves its conversation to the top in the same tick as its red number; /api/me keeps it there", async () => {
   const timer = manualClock();
   const dm = (id: string, updated_at: number) =>
@@ -309,26 +500,253 @@ test("account identity clears drafts and cancels older agents responses", async 
   expect(get(personal.state).agents).toBe(null);
   personal.dispose();
 });
-test("Me timeout unlocks explicit retry and a late old result cannot steal it", async () => {
-  const timer = manualClock(),
-    late = deferred<ReturnType<typeof me>>();
+for (const pokeAt of [100, 19_400, 19_900]) {
+  test(`Me timeout preserves a pending invalidation at ${pokeAt} ms exactly once`, async () => {
+    const timer = manualClock();
+    const old = deferred<ReturnType<typeof me>>();
+    const signals: (AbortSignal | undefined)[] = [];
+    const personal = createPersonalSession(
+      homeApi({
+        me: (signal) => {
+          signals.push(signal);
+          if (signals.length === 1) return Promise.resolve(me());
+          return signals.length === 2
+            ? old.promise
+            : Promise.resolve(me({ name: "Fresh" }));
+        },
+      }),
+      { clock: timer.clock },
+    );
+    await personal.refresh();
+    const first = personal.refresh();
+    timer.advance(pokeAt);
+    personal.observe({ kind: "account" });
+    personal.invalidate();
+    timer.advance(19_999 - pokeAt);
+    const queued = [...timer.jobs.values()]
+      .filter((job) => job.at === pokeAt + 600)
+      .at(-1);
+    expect(signals).toHaveLength(2);
+    timer.advance(1);
+    // A browser can already have queued the callback of the timer the timeout replaced.
+    queued?.fn();
+    await settle();
+    expect(signals).toHaveLength(2);
+    expect(get(personal.state).error).toBe("unconfirmed");
+    timer.advance(599);
+    expect(signals).toHaveLength(2);
+    timer.advance(1);
+    await settle();
+    expect(signals[1]?.aborted).toBe(true);
+    expect(signals).toHaveLength(3);
+    expect(personal.peek()?.name).toBe("Fresh");
+    old.resolve(me({ name: "Late" }));
+    await first;
+    timer.advance(20_000);
+    expect(signals).toHaveLength(3);
+    expect(personal.peek()?.name).toBe("Fresh");
+    expect(get(personal.state).error).toBe("");
+    personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
+for (const action of ["explicit read", "dispose", "another invalidation"]) {
+  test(`Me recovery debounce handles ${action} before it fires`, async () => {
+    const timer = manualClock();
+    const old = deferred<ReturnType<typeof me>>();
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: () => {
+          if (++reads === 1) return Promise.resolve(me());
+          if (reads === 2) return old.promise;
+          return Promise.resolve(me({ name: "Fresh" }));
+        },
+      }),
+      { clock: timer.clock },
+    );
+    await personal.refresh();
+    const stalled = personal.refresh();
+    personal.invalidate();
+    timer.advance(20_300);
+    expect(reads).toBe(2);
+    expect(get(personal.state).error).toBe("unconfirmed");
+    expect(get(personal.state).loading).toBe(false);
+    if (action === "explicit read") await personal.refresh();
+    else if (action === "dispose") personal.dispose();
+    else personal.invalidate();
+    old.resolve(me({ name: "Late" }));
+    await stalled;
+    timer.advance(299);
+    expect(reads).toBe(action === "explicit read" ? 3 : 2);
+    timer.advance(1);
+    await settle();
+    timer.advance(600);
+    expect(reads).toBe(action === "dispose" ? 2 : 3);
+    expect(personal.peek()?.name).toBe(action === "dispose" ? "Me" : "Fresh");
+    if (action !== "dispose") personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
+test("a subscriber can retry Me as soon as the timeout appears", async () => {
+  const timer = manualClock();
+  const old = deferred<ReturnType<typeof me>>();
   let reads = 0;
   const personal = createPersonalSession(
     homeApi({
-      me: () =>
-        ++reads === 1 ? late.promise : Promise.resolve(me({ name: "Retry" })),
+      me: () => (++reads === 2 ? old.promise : Promise.resolve(me())),
     }),
     { clock: timer.clock },
   );
-  const first = personal.refresh();
-  timer.advance(20_000);
-  expect(get(personal.state).error).toBe("unconfirmed");
   await personal.refresh();
-  late.resolve(me({ name: "Late" }));
-  await first;
-  expect(get(personal.state).me?.name).toBe("Retry");
+  const stop = personal.state.subscribe((state) => {
+    if (state.error === "unconfirmed" && !state.loading)
+      void personal.refresh();
+  });
+  const stalled = personal.refresh();
+  personal.invalidate();
+  timer.advance(20_000);
+  expect(reads).toBe(3);
+  await settle();
+  old.resolve(me({ name: "Late" }));
+  await stalled;
+  timer.advance(600);
+  expect(reads).toBe(3);
+  expect(get(personal.state).error).toBe("");
+  expect(personal.peek()?.name).toBe("Me");
+  stop();
   personal.dispose();
+  expect(timer.jobs.size).toBe(0);
 });
+for (const repeated of [false, true]) {
+  test(`Me recovery keeps the timeout error with a further invalidation: ${repeated}`, async () => {
+    const timer = manualClock();
+    const pending = deferred<ReturnType<typeof me>>();
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: () => {
+          if (++reads === 1) return Promise.resolve(me());
+          return reads <= (repeated ? 4 : 3)
+            ? pending.promise
+            : Promise.resolve(me({ name: "Fresh" }));
+        },
+      }),
+      { clock: timer.clock },
+    );
+    await personal.refresh();
+    const first = personal.refresh();
+    personal.invalidate();
+    timer.advance(20_000);
+    expect(reads).toBe(2);
+    expect(get(personal.state).error).toBe("unconfirmed");
+    timer.advance(600);
+    expect(reads).toBe(3);
+    expect(get(personal.state).error).toBe("unconfirmed");
+    if (repeated) personal.invalidate();
+    timer.advance(20_000);
+    expect(get(personal.state).error).toBe("unconfirmed");
+    timer.advance(21_000);
+    expect(reads).toBe(repeated ? 4 : 3);
+    expect(get(personal.state).loading).toBe(false);
+    expect(get(personal.state).error).toBe("unconfirmed");
+    personal.observe({ kind: "account" });
+    timer.advance(600);
+    await settle();
+    pending.resolve(me({ name: "Late" }));
+    await first;
+    await settle();
+    expect(reads).toBe(repeated ? 5 : 4);
+    expect(personal.peek()?.name).toBe("Fresh");
+    personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
+test("an obsolete Me recovery keeps the error until the current read succeeds", async () => {
+  const timer = manualClock();
+  const stalled = deferred<ReturnType<typeof me>>();
+  const obsolete = deferred<ReturnType<typeof me>>();
+  const current = deferred<ReturnType<typeof me>>();
+  const replies = [
+    Promise.resolve(me()),
+    stalled.promise,
+    obsolete.promise,
+    current.promise,
+  ];
+  const personal = createPersonalSession(
+    homeApi({ me: () => replies.shift()! }),
+    { clock: timer.clock },
+  );
+  await personal.refresh();
+  const first = personal.refresh();
+  personal.invalidate();
+  timer.advance(20_600);
+  personal.invalidate();
+  obsolete.resolve(me({ name: "Obsolete" }));
+  await settle();
+  expect(get(personal.state).error).toBe("unconfirmed");
+  expect(personal.peek()?.name).toBe("Me");
+  current.resolve(me({ name: "Current" }));
+  await settle();
+  stalled.resolve(me());
+  await first;
+  expect(get(personal.state).error).toBe("");
+  expect(personal.peek()?.name).toBe("Current");
+  personal.dispose();
+  expect(timer.jobs.size).toBe(0);
+});
+test("disposing Me cancels the pending invalidation before timeout", async () => {
+  const timer = manualClock();
+  const old = deferred<ReturnType<typeof me>>();
+  let reads = 0;
+  const personal = createPersonalSession(
+    homeApi({
+      me: () => {
+        return ++reads === 1
+          ? Promise.resolve(me({ name: "Initial" }))
+          : old.promise;
+      },
+    }),
+    { clock: timer.clock },
+  );
+  await personal.refresh();
+  const first = personal.refresh();
+  personal.invalidate();
+  timer.advance(600);
+  personal.dispose();
+  timer.advance(20_000);
+  old.resolve(me());
+  await first;
+  expect(reads).toBe(2);
+  expect(personal.peek()?.name).toBe("Initial");
+  expect(timer.jobs.size).toBe(0);
+});
+for (const poke of [false, true]) {
+  test(`initial Me timeout keeps explicit retry with an account poke: ${poke}`, async () => {
+    const timer = manualClock(),
+      late = deferred<ReturnType<typeof me>>();
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: () =>
+          ++reads === 1 ? late.promise : Promise.resolve(me({ name: "Retry" })),
+      }),
+      { clock: timer.clock },
+    );
+    const first = personal.refresh();
+    timer.advance(100);
+    if (poke) personal.observe({ kind: "account" });
+    timer.advance(19_900);
+    expect(get(personal.state).loading).toBe(false);
+    expect(get(personal.state).error).toBe("unconfirmed");
+    expect(reads).toBe(1);
+    await personal.refresh();
+    late.resolve(me({ name: "Late" }));
+    await first;
+    expect(get(personal.state).me?.name).toBe("Retry");
+    personal.dispose();
+  });
+}
 test("new-room close/remount cannot consume account draft or navigate after old response", async () => {
   const timer = manualClock(),
     created = deferred<{

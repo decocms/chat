@@ -6419,10 +6419,14 @@ async function doneAvatarScreens(
 }
 
 /**
- * The smart Inbox (--smart-inbox), at 1440 px in light and dark: the button under the Inbox, the first open with
- * nothing waiting, the list with each kind of wait, a failed read, and a thread of the room; the room at 390 px. Then
- * a person without the flag: no button, and the server refuses (the run fails if not). The flag is on locally for
- * DEV_EMAIL (src/flags.ts). The waits are rows of the local D1, test data only.
+ * The smart Inbox v5 (--smart-inbox, approved mock smart-inbox-v5): at 1440 px in light and dark, the rail's cube opens
+ * it in the home's frame, with the sidebar's Conversas (threads and rooms, newest first) and DMs, the agent's review in
+ * the chat, and the doc "Hoje" with "Uso da semana" and "Precisa de você"; in light, "Seus agents" from the box over
+ * your name (Agents) and from the usage card (Uso e ritmo). At 390 px in light and dark, the foot bar's Inbox (the room,
+ * no usage), Threads and Salas, and "Seus agents" from the bar. Then a failed read, and a person without the flag at
+ * 1440 px and 390 px: main's Home, and the server refuses. The run fails if Equipe shows, if a tab or the usage card is
+ * missing, or if the phone's Inbox starts with the usage. The flag is on locally for DEV_EMAIL (src/flags.ts). The
+ * waits, threads, agents and usage are test data (the local D1, a test agent, faked answers).
  */
 async function smartInboxScreens(
   browser: import("playwright").Browser,
@@ -6497,27 +6501,150 @@ async function smartInboxScreens(
     await page.screenshot({ path: join(out, file) });
     shots.push(file);
   };
+  /** Your agents in the smart Inbox: a Claude Code on this computer (free, with a usage reading), a Codex on this
+   *  computer that works (another reading), a Claude on a Mac mini switched off here (no reading: "sem dado"), and
+   *  the Codex of a server that never joined (Ligar como). Faked answers, test data only. */
+  const fakeAgents = async (page: Page) => {
+    const now = Date.now();
+    const machine = (
+      id: string,
+      name: string,
+      kinds: Record<string, string>,
+    ) => ({
+      id,
+      name,
+      kind: "herdr-app",
+      online: true,
+      seen_at: now,
+      on: true,
+      kinds,
+    });
+    const week = (pct: number) => ({
+      at: now,
+      seven_day: {
+        pct,
+        resets_at: Math.round((now + 0.54 * 7 * 864e5) / 1000),
+      },
+    });
+    const agent = (
+      id: string,
+      name: string,
+      kind: string,
+      at: string,
+      on: boolean,
+      working: boolean,
+      usage?: object,
+    ) => ({
+      id,
+      name,
+      kind,
+      machine: at,
+      machine_name:
+        at === "m_mac" ? "MacBook da Ana" : "Mac mini do escritório",
+      managed: true,
+      online: true,
+      on,
+      listening: on && !working,
+      working,
+      ...(usage ? { usage } : {}),
+    });
+    await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const data = (await response.json()) as Record<string, unknown>;
+      await route.fulfill({
+        response,
+        json: {
+          ...data,
+          machines: [
+            machine("m_mac", "MacBook da Ana", {
+              claude: "2.1.0",
+              codex: "0.9.0",
+            }),
+            machine("m_mini", "Mac mini do escritório", {
+              claude: "2.1.0",
+              codex: "0.9.0",
+            }),
+          ],
+          mine: [
+            agent(
+              "a_" + "1".repeat(32),
+              "claude",
+              "claude",
+              "m_mac",
+              true,
+              false,
+              {
+                ...week(10),
+                five_hour: {
+                  pct: 22,
+                  resets_at: Math.round(now / 1000) + 3 * 3600,
+                },
+              },
+            ),
+            agent(
+              "a_" + "2".repeat(32),
+              "codex",
+              "codex",
+              "m_mac",
+              true,
+              true,
+              week(25),
+            ),
+            agent(
+              "a_" + "3".repeat(32),
+              "claude-mini",
+              "claude",
+              "m_mini",
+              false,
+              false,
+            ),
+          ],
+        },
+      });
+    });
+  };
+  // Conversas: threads of yours and of Bia in two rooms, and a room of its own.
+  const page0 = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  await threadRoom(
+    "Loja de plantas",
+    [{ id: "f0000002", title: "Frete grátis acima de 150", theirs: true }],
+    page0,
+    bia,
+  );
+  await threadRoom(
+    "Café da esquina",
+    [{ id: "f0000005", title: "Cardápio de verão" }],
+    page0,
+    bia,
+  );
+  await send(page0, "Troquei a foto do suco.");
+  await page0.close();
+  const { id: mine } = (await post("/api/smart-inbox", {})).json;
+  // The agent's review, as the smart Inbox's rules ask (shared/agentRules.ts "smart-inbox"): a test agent of the dev
+  // email posts it in the room.
+  const agent = await connectTestAgent(email, "Claude Code (test)");
+  await agent.switchOn(mine!);
+  await agent("post", {
+    room_id: mine,
+    text: [
+      "Bom dia, Ana. Li tudo desde ontem: 4 salas e 2 DMs. **Semana sobrando** (sobra 78%): deixei a busca vazia pronta pra passar pro Codex. Quatro coisas precisam de você, cada uma com o próximo passo pronto.",
+      "",
+      "1. **Página de preços** (Site novo) · Bia espera há 12 min. Eu confirmaria R$ 990 no anual: bate com a tabela. _Responder com o rascunho?_",
+      "2. **Frete grátis** (Loja) · Bia pergunta há 1 h. Eu testaria só no Sul por 2 semanas. _Mandar a proposta pra Bia?_",
+      "3. **Busca** (Site novo) · tarefa em revisão há 3 h. É pequena: o aviso está em inglês. _Passar pro Codex?_",
+      "4. **Rodapé** (Site novo) · pronto pra fechar há 1 dia. _Fechar a thread?_",
+    ].join("\n"),
+  });
   const open = async (page: Page) => {
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
-    await page.locator("[data-smart-inbox]:visible").click();
+    await page.locator("[data-tour=inbox] button:visible").click();
     await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
     await page.locator("[data-waits-for-you]:visible").waitFor();
   };
   for (const scheme of ["light", "dark"] as const) {
     await sql(`DELETE FROM waits WHERE email = '${email}'`);
-    await post("/api/me", { name: "Ana Lima" }); // also makes /api/me read D1 again
-    const context = await browser.newContext({
-      viewport: { width: 1440, height: 900 },
-      locale: "pt-BR",
-      colorScheme: scheme,
-    });
-    const desk = await context.newPage();
-    await desk.goto(`${base}/`, { waitUntil: "networkidle" });
-    await desk.locator("[data-smart-inbox]:visible").waitFor();
-    await take(desk, `smart-inbox-button-${scheme}-1440.png`);
-    await open(desk);
-    await desk.locator("[data-waits-empty]").waitFor();
-    await take(desk, `smart-inbox-empty-${scheme}-1440.png`);
     const now = Date.now();
     await sql(
       `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ${waits
@@ -6527,21 +6654,56 @@ async function smartInboxScreens(
         )
         .join(", ")}`,
     );
-    await post("/api/me", { name: "Ana Lima" });
-    await open(desk);
-    assert.equal(await desk.locator("[data-wait]:visible").count(), 5);
-    await take(desk, `smart-inbox-list-${scheme}-1440.png`);
-    const room = new URL(desk.url()).pathname.split("/")[2]!;
-    const thread = scheme === "light" ? "f1000001" : "f1000002";
-    await commands(desk, room, [
-      { t: "epic", title: "Respostas de hoje", id: thread },
-    ]);
-    await send(desk, "Me ajuda a responder o que espera por mim hoje?");
-    await desk.goto(`${base}/b/${room}?t=${thread}`, {
-      waitUntil: "networkidle",
+    await post("/api/me", { name: "Ana Lima" }); // also makes /api/me read D1 again
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
     });
-    await send(desk, "Rascunho pra Bia: o plano anual fica em R$ 990.");
-    await take(desk, `smart-inbox-thread-${scheme}-1440.png`);
+    const desk = await context.newPage();
+    await fakeAgents(desk);
+    await desk.goto(`${base}/`, { waitUntil: "networkidle" });
+    await desk.evaluate(() => localStorage.removeItem("vb:smart-sidebar"));
+    await open(desk);
+    // One Inbox: no Inbox row, the sidebar is Conversas | DMs, no Equipe, the usage card on top of "Hoje".
+    assert.equal(await desk.locator("[data-home-inbox-desk]").count(), 0);
+    assert.equal(
+      await desk
+        .locator("[data-home-tab]")
+        .evaluateAll((tabs) =>
+          tabs.map((tab) => tab.getAttribute("data-home-tab")).join(),
+        ),
+      "chats,dms",
+    );
+    assert.equal(
+      await desk.locator("[data-room-pane-button=people]").count(),
+      0,
+    );
+    await desk.locator("[data-smart-usage=card]:visible").waitFor();
+    await desk.locator("[data-conversa-room]:visible").first().waitFor();
+    await desk.locator("[data-thread-inbox-row]:visible").nth(2).waitFor();
+    assert.equal(await desk.locator("[data-wait]:visible").count(), 5);
+    await take(desk, `smart-v5-conversas-${scheme}-1440.png`);
+    await desk.locator("[data-home-tab=dms]").click();
+    await desk.locator("[data-dm-nav]:visible").waitFor();
+    await take(desk, `smart-v5-dms-${scheme}-1440.png`);
+    await desk.locator("[data-home-tab=chats]").click();
+    if (scheme === "light") {
+      // "Seus agents" only from the box over your name: Agents, then Uso e ritmo from the usage card.
+      await desk.locator("[data-agent-summary]:visible").click();
+      await desk.locator("[data-smart-agents]").waitFor();
+      for (const state of ["free", "busy", "off", "never"])
+        assert.ok(
+          await desk.locator(`[data-smart-agent=${state}]`).count(),
+          `Seus agents: no agent ${state}`,
+        );
+      await take(desk, `smart-v5-agents-${scheme}-1440.png`);
+      await desk.keyboard.press("Escape");
+      await desk.locator("[data-smart-usage=card]").click();
+      await desk.locator("[data-smart-usage=full]:visible").waitFor();
+      await take(desk, `smart-v5-usage-${scheme}-1440.png`);
+      await desk.keyboard.press("Escape");
+    }
     await context.close();
   }
   const context = await browser.newContext({
@@ -6549,7 +6711,6 @@ async function smartInboxScreens(
     locale: "pt-BR",
   });
   const page = await context.newPage();
-  const { id: mine } = (await post("/api/smart-inbox", {})).json;
   // A failed read never says that nothing waits.
   await page.route(/\/api\/me(\?|$)/, (route) =>
     route.fulfill({ status: 503, json: { error: "unavailable" } }),
@@ -6557,29 +6718,63 @@ async function smartInboxScreens(
   await page.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
   await page.locator("[data-waits-for-you] [role=alert]").waitFor();
   assert.equal(await page.locator("[data-waits-empty]").count(), 0);
-  await take(page, "smart-inbox-failed-1440.png");
+  await take(page, "smart-v5-failed-1440.png");
   await page.unroute(/\/api\/me(\?|$)/);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
-  await page.locator("[data-room-pane-button=doc]:visible").click();
-  await page.locator("[data-wait]:visible").first().waitFor();
-  await take(page, "smart-inbox-390.png");
   await context.close();
-  // Without the flag: nothing new on screen, the route refuses, and the owner's room does not exist.
+  for (const scheme of ["light", "dark"] as const) {
+    const phone = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const page = await phone.newPage();
+    await fakeAgents(page);
+    await page.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
+    await page.locator("[data-phone-tabs]").waitFor();
+    // The phone's Inbox is the review, not the usage.
+    assert.equal(await page.locator("[data-smart-usage]:visible").count(), 0);
+    await take(page, `smart-v5-phone-inbox-${scheme}-390.png`);
+    await page.locator("[data-phone-tab=threads]").click();
+    await page.locator("[data-home-tab=threads]").waitFor();
+    await take(page, `smart-v5-phone-threads-${scheme}-390.png`);
+    await page.locator("[data-phone-tab=rooms]").click();
+    await page.locator("[data-home-tab=rooms]").waitFor();
+    await take(page, `smart-v5-phone-salas-${scheme}-390.png`);
+    if (scheme === "light") {
+      await page.locator("[data-phone-tab=inbox]").click();
+      await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
+      await page.locator("[data-smart-agents-button]").click();
+      await page.locator("[data-smart-agents]").waitFor();
+      await take(page, `smart-v5-phone-agents-${scheme}-390.png`);
+    }
+    await phone.close();
+  }
+  // Without the flag: main's Home on a computer and a phone, the route refuses, and the owner's room does not exist.
   assert.equal((await post("/api/smart-inbox", {}, bia)).status, 403);
-  const other = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-    locale: "pt-BR",
-  });
-  await other.addCookies([{ name: "dev_as", value: bia, url: base }]);
-  const off = await other.newPage();
-  await off.goto(`${base}/`, { waitUntil: "networkidle" });
-  assert.equal(await off.locator("[data-smart-inbox]").count(), 0);
-  await take(off, "smart-inbox-no-flag-1440.png");
-  await off.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
-  assert.equal(await off.locator("[data-waits-for-you]").count(), 0);
-  await take(off, "smart-inbox-outsider-1440.png");
-  await other.close();
+  for (const [width, height, tag] of [
+    [1440, 900, "1440"],
+    [390, 844, "390"],
+  ] as const) {
+    const other = await browser.newContext({
+      viewport: { width, height },
+      locale: "pt-BR",
+      ...(width < 900 ? { isMobile: true, hasTouch: true } : {}),
+    });
+    await other.addCookies([{ name: "dev_as", value: bia, url: base }]);
+    const off = await other.newPage();
+    await off.goto(`${base}/`, { waitUntil: "networkidle" });
+    assert.equal(await off.locator("[data-home-tabs]").count(), 0);
+    assert.equal(await off.locator("[data-phone-tabs]").count(), 0);
+    await take(off, `smart-v5-no-flag-${tag}.png`);
+    if (width > 900) {
+      await off.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
+      assert.equal(await off.locator("[data-waits-for-you]").count(), 0);
+      await take(off, "smart-v5-outsider-1440.png");
+    }
+    await other.close();
+  }
 }
 
 /**

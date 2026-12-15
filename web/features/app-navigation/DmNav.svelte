@@ -55,7 +55,6 @@
   import HomeRow from "./HomeRow.svelte";
   import InboxRow from "./InboxRow.svelte";
   import RoomRow from "./RoomRow.svelte";
-  import SmartInboxRow from "./SmartInboxRow.svelte";
   import FavoriteRooms from "./FavoriteRooms.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { roomMenuTrigger } from "./roomMenuTrigger";
@@ -77,13 +76,18 @@
   let {
     controller,
     lang,
+    header = true,
   }: {
     controller: AppNavigationSession;
     lang: HomeLanguage;
+    /** Its own header ("Mensagens diretas" and +). The smart Inbox's sidebar (flag smart_inbox) draws one header over
+     *  its two lists (SmartSidebar: Conversas | DMs, and the +), so this list has none there. */
+    header?: boolean;
   } = $props();
   const personal = $derived(controller.personal.state),
     nav = $derived(controller.state),
     company = $derived(controller.company);
+  const smart = $derived(!!$personal.me?.flags?.smart_inbox);
   const dms = $derived(dmEntries($personal.me));
   // "Conversas": the DMs you talked in and your group conversations (MeBook.group), newest first.
   const conversations = $derived(
@@ -229,19 +233,20 @@
     "md:flex-1",
   ]}
 >
-  <!-- The sidebar's name, like a room's, with a new message (+) at its end. -->
-  <SidebarHeader class="md:pr-2 md:pl-4"
-    ><h2 class="m-0 min-w-0 flex-1 truncate text-sm font-semibold">
-      {homeText(lang, "dms")}
-    </h2>
-    {#if $personal.me}<NewMessage
-        me={$personal.me}
-        {lang}
-        onconnect={controller.callbacks.connect}
-        ondismiss={controller.callbacks.dismiss}
-        ongroup={controller.callbacks.group}
-      />{/if}</SidebarHeader
-  >
+  {#if header}
+    <!-- The sidebar's name, like a room's, with a new message (+) at its end. -->
+    <SidebarHeader class="md:pr-2 md:pl-4"
+      ><h2 class="m-0 min-w-0 flex-1 truncate text-sm font-semibold">
+        {homeText(lang, "dms")}
+      </h2>
+      {#if $personal.me}<NewMessage
+          me={$personal.me}
+          {lang}
+          onconnect={controller.callbacks.connect}
+          ondismiss={controller.callbacks.dismiss}
+          ongroup={controller.callbacks.group}
+        />{/if}</SidebarHeader
+    >{/if}
   <!-- Favoritos only with the Inbox open (Pedro, #831): not in a room, a DM or Você. -->
   {#if !current}<FavoriteRooms {controller} {lang} />{/if}
   <!-- The DM rows go edge to edge (their own padding inside): the list reaches the sidebar's
@@ -257,14 +262,16 @@
          (`/?inbox`, HomeSidebar, Gimenes's Inbox v3). -->
     <!-- As wide as a DM row's highlight (their li's -mx-2, less the row's before:inset-x-1): the hover reaches
          the same x edges and the icon keeps the DM rows' inner padding. Height untouched. -->
-    <li data-home-inbox-desk class="-mx-1 max-md:hidden">
-      <InboxRow
-        selected={false}
-        waiting={inboxNeedsYou($personal.me)}
-        {lang}
-        oninbox={controller.callbacks.inbox ?? controller.callbacks.home}
-      />
-    </li>
+    <!-- The smart Inbox (flag smart_inbox) has no Inbox row: the rail's cube is the Inbox, and the sidebar's
+         Conversas tab lists the threads. -->
+    {#if !smart}<li data-home-inbox-desk class="-mx-1 max-md:hidden">
+        <InboxRow
+          selected={false}
+          waiting={inboxNeedsYou($personal.me)}
+          {lang}
+          oninbox={controller.callbacks.inbox ?? controller.callbacks.home}
+        />
+      </li>{/if}
     <!-- Phone: Home, Inbox and You, where a room has its Main thread and Inbox. -->
     <li class="md:hidden">
       <!-- With an Inbox row under it, the count is on the Inbox (like a room's), not on Home. -->
@@ -284,12 +291,6 @@
           {lang}
           oninbox={controller.callbacks.inbox}
         />
-      </li>{/if}
-    {#if $personal.me?.flags?.smart_inbox && controller.callbacks.smartInbox}<li
-        data-home-smart-inbox
-        class="md:-mx-1"
-      >
-        <SmartInboxRow {lang} onopen={controller.callbacks.smartInbox} />
       </li>{/if}
     {#if dms}{@render dm(dms.self)}
       {#if conversations.length}<li class="mt-3">

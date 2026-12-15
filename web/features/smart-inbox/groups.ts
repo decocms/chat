@@ -3,14 +3,14 @@ import { isThreadWait, urgentThreadWait } from "../../../shared/threadWait";
 import { claudeWait, type Wait } from "../home/model";
 import type { homeText } from "../home/copy";
 
-/** What you do with each kind of wait, the most urgent first. */
+/** What you do with each kind of wait, in the approved mock's order (one button per row says it): reply to people
+ *  (asks, answers to what you asked, unread conversations), approve what your agent asks, review tasks, decide on a
+ *  thread that is ready to close or stood still. */
 const ACTIONS = [
-  { label: "waitsAgent", has: claudeWait },
-  { label: "waitsPeople", has: (wait) => wait.ref.startsWith("m") },
+  { label: "waitsReply", has: (wait) => /^[mru]/.test(wait.ref) },
+  { label: "waitsApprove", has: claudeWait },
   { label: "waitsReview", has: (wait) => wait.ref.startsWith("t") },
-  { label: "waitsClose", has: isThreadWait },
-  { label: "waitsAnswers", has: (wait) => wait.ref.startsWith("r") },
-  { label: "waitsUnread", has: (wait) => wait.ref.startsWith("u") },
+  { label: "waitsDecide", has: isThreadWait },
 ] as const satisfies readonly {
   label: Parameters<typeof homeText>[1];
   has: (wait: Wait) => boolean;

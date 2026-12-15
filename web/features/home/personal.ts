@@ -38,6 +38,7 @@ export function createPersonalSession(
   let serverWaits: MeResult["waits"] = [];
   /** /api/me's own counts (shared/needsYou.ts); a cache from before them: counted from its waits. */
   let serverCounts: NeedsYouCounts = {};
+  let completeCounts = false;
   /** The waits and the counts as drawn: without what you resolved a moment ago. */
   const drawn = () => {
     const waits = overlay.apply(serverWaits);
@@ -150,6 +151,13 @@ export function createPersonalSession(
   let agentsTimer: unknown | null = null;
   /** The backstop of the conversations an alert drew (alerted): a read of /api/me without waiting for a poke. */
   let arrivedTimer: unknown | null = null;
+  // Keep the deadline. Even after confirmation a local read can lose its poke.
+  let singleAlert: {
+    room: string;
+    thread: string;
+    readRevision: number;
+    confirmed: boolean;
+  } | null = null;
   const clear = (handle: unknown | null) => {
     if (handle !== null) clock.cancel(handle);
   };
@@ -178,9 +186,11 @@ export function createPersonalSession(
       deadline = refreshTimer = null;
     }
     if (changed) {
+      singleAlert = null;
       draft.set({ create: "", unknown: null });
       serverWaits = [];
       serverCounts = {};
+      completeCounts = false;
       overlay.clear();
       clearActivity();
       state.update((s) => ({
@@ -215,14 +225,22 @@ export function createPersonalSession(
   function invalidated() {
     if (!active) return;
     epoch++;
+    if (singleAlert?.confirmed) singleAlert = null;
     dirty = true;
-    if (refreshTimer === null)
-      refreshTimer = clock.schedule(() => {
-        refreshTimer = null;
-        void refresh();
-      }, 600);
+    if (refreshTimer === null) scheduleRefresh(false);
   }
-  async function refresh() {
+  function scheduleRefresh(recovering: boolean) {
+    const handle = clock.schedule(() => {
+      if (refreshTimer !== handle) return;
+      refreshTimer = null;
+      void readMe(recovering);
+    }, 600);
+    refreshTimer = handle;
+  }
+  function refresh() {
+    return readMe(false);
+  }
+  async function readMe(recovering: boolean) {
     if (!active) return;
     if (inflight) return;
     clear(refreshTimer);
@@ -234,7 +252,11 @@ export function createPersonalSession(
       mark = overlay.mark();
     controller = new AbortController();
     const signal = controller.signal;
-    state.update((s) => ({ ...s, loading: true, error: "" }));
+    state.update((s) => ({
+      ...s,
+      loading: true,
+      error: recovering ? "unconfirmed" : "",
+    }));
     deadline = clock.schedule(() => {
       if (!active || ticket !== request) return;
       request++;
@@ -242,6 +264,11 @@ export function createPersonalSession(
       controller?.abort();
       controller = null;
       deadline = null;
+      // Give the aborted transport time to close before reading again. A manual retry can cancel this timer.
+      if (dirty && get(state).me) {
+        clear(refreshTimer);
+        scheduleRefresh(true);
+      }
       state.update((s) => ({ ...s, loading: false, error: "unconfirmed" }));
     }, 20_000);
     try {
@@ -250,7 +277,17 @@ export function createPersonalSession(
       if (started === epoch) {
         loadedAt = Date.now();
         acceptIdentity(me.email, false);
+        // An unrelated poke can also remove the guess. Require a fresh positive count.
+        if (
+          singleAlert &&
+          overlay.hasArmedArrival(singleAlert.room, singleAlert.thread) &&
+          !me.cached &&
+          me.counts?.[singleAlert.room]?.[singleAlert.thread] === 1
+        )
+          singleAlert.confirmed = true;
+        else singleAlert = null;
         serverWaits = me.waits;
+        completeCounts = !!me.counts && !me.cached;
         serverCounts = me.counts ?? needsYouCounts(me.waits);
         overlay.settleArrived(serverCounts);
         overlay.sync(mark);
@@ -279,7 +316,7 @@ export function createPersonalSession(
         deadline = null;
         controller = null;
         inflight = false;
-        if (dirty || started !== epoch) void refresh();
+        if (dirty || started !== epoch) void readMe(recovering);
       }
     }
   }
@@ -370,14 +407,24 @@ export function createPersonalSession(
       // The same tick moves the conversation to the top: the DM list (rooms by updated_at) and the Inbox (threads by
       // ts) sort it as the newest now, not when /api/me and the Inbox's threads read it seconds later.
       bump(room, thread);
+      singleAlert = null;
       if (threadNeedsYou(serverCounts, room, thread)) return;
+      const readRevision = overlay.readRevision();
       overlay.arrive(room, thread);
-      if (arrivedTimer === null)
+      if (arrivedTimer === null) {
+        if (completeCounts)
+          singleAlert = { room, thread, readRevision, confirmed: false };
         arrivedTimer = clock.schedule(() => {
           arrivedTimer = null;
+          const confirmed =
+            singleAlert?.confirmed &&
+            singleAlert.readRevision === overlay.readRevision();
+          singleAlert = null;
+          if (confirmed) return;
           overlay.armArrived();
           invalidated();
         }, CONFIRM_MS);
+      }
     },
     observe(event: PersonalInvalidation) {
       if (!active) return;

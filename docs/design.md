@@ -65,12 +65,23 @@ The desktop home has one top bar, as a room (Gimenes, mock topbar-ux "C", 2026-1
 
 1. There is no bar over the columns. The header of each column is the top bar: 52px (`h-13`), as the room's top bar (`RoomLayoutFrame`), so the sidebar and the open thread line up.
 2. The sidebar (`HomeSidebar`) is one column with two lists on a track, of the same width as a room's sidebar (272px and its border). The rail's cube and `/` show the DM list (`DmNav`): "Mensagens diretas" with `+`, the "Inbox" row with its red number, "Você", then "Conversas". Its "Inbox" row slides the track to the Inbox's list (`InboxNav`, `/?inbox`): ←, "Inbox" and its count ("M não lidas", else "N threads"). ←, Esc and the cube slide it back. A thread that the Inbox opened (`?inbox=1`) keeps the Inbox's list, so a reload keeps it. Each list has one scroll; the user center stays at the foot. The list out of view is inert.
-3. The DM rows and the Inbox's rows are the same component (`InboxRow`). With the flag `smart_inbox`, the "Inbox inteligente" row (`SmartInboxRow`) is directly under the "Inbox" row. It opens the smart Inbox on its doc, with "O que espera você" (`WaitsForYou`) above the doc.
+3. The DM rows and the Inbox's rows are the same component (`InboxRow`).
 4. The open thread's header (the room's `RoomHeader` beside the list) has the room, the thread, the status, ⋮ and ×. The room's name is a link to the room. The thread's title is a link to the thread in the room, without the list (Gimenes #12194). There is no ↗ button. Links show only the pointer cursor: no underline and no hover background. × and Esc close it and keep the Inbox's list.
 5. With nothing open, the right side has Pamela's notice (`HomeNotice`, `notice.ts`): the cube, the date line, a short title ("Sábado com 3 novidades"), one sentence that names the threads unread for you (at most three, each one opens its thread), a quiet line and the list's keys.
 6. The global search is only the rail's magnifier and ⌘K. Do not add a search field or button to the home's columns.
 7. The phone's home does not change.
 
+
+## The smart Inbox (flag `smart_inbox`)
+
+People with the flag `smart_inbox` see the approved mock v5 (Pamela, 2026-12-15). People without it see the home above, with no change.
+
+1. One Inbox: the rail's cube opens the smart Inbox's room (`/b/si…`). The DM list has no "Inbox" row.
+2. Computer: the room is drawn in the home's frame, as a DM. The sidebar (`SmartSidebar`) has a selector at its top, **Conversas | DMs**, then `+`. Conversas (`InboxNav rooms`, `ThreadInbox rooms`) is one list, newest first: the threads for you with the opener's face and the room's icon in its corner ("Sala · Nome: última mensagem", the time, the red number), and your rooms with only their icon. A thread opens beside the list (`?inbox=1`); a room opens the room. DMs is the DM list (`DmNav`, no header).
+3. Phone: one bar at the foot (`PhoneTabs`, from #1225), **Inbox · Threads · Salas**, on the home and in the smart Inbox. Inbox is the smart Inbox's room. Threads is the "Pra você" list and Salas the list of all rooms, groups and DMs (`HomePanel smartTab`).
+4. The room has no Equipe and no Pessoas (one person). The top bar says "Inbox" and that only you and your agents see it.
+5. Your agents are only in "Seus agents" (`SmartAgents`), a dialog. A computer opens it from the "Seu agent" box over your name (`AgentFoot onsummary`); a phone from the bar's agent button. Tab Agents: each agent with its @name, computer, state and its switch for this room ("desligado nesta sala · não gasta plano"), "Ligar como @nome" for an agent of an open computer that never joined, then the autonomy levels, read-only ("em breve"). Tab "Uso e ritmo": the week of each plan with the mark of the pace (`PaceMeter`), what is left at this pace, and the 5-hour windows (`SmartUsage`, `shared/usagePace.ts`). An agent with no reading says "sem dado".
+6. The right side is the doc "Hoje", open: on a computer "Uso da semana" (a click opens "Uso e ritmo"), then "Precisa de você" (`WaitsForYou`, one line for each item), then the doc that the agent keeps. A phone's Inbox starts with the chat, not with the usage.
 ## The user center
 
 The user center (`web/features/user-center/`, `UserCenter`) is the box at the bottom of the sidebar, in a room and on the home. It shows what is about the person, not about a room.
