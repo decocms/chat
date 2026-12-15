@@ -77,6 +77,7 @@ export function settleReason(r: SettleRow, now: number, downSince?: number | nul
       cli_old: r.managed === 1 && !reconciles(r.runner_v),
       ran,
       ended: r.state === "ended" || (r.state === "idle" && !!r.ended_at),
+      ended_at: r.ended_at,
       down_at: r.state === "down" ? (r.ended_at ?? now) : (downSince ?? null),
       switched_at: r.switched_at,
       runner_at: r.runner_at,
