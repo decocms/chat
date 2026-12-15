@@ -202,6 +202,17 @@ const pt = {
     "Escolha o agent e o computador onde ele roda. Cada computador mostra os agents instalados nele.",
   wizNameTitle: "Dê um nome",
   wizNameDesc: "É o @ dele em todas as salas. Ele já começa ligado nesta sala.",
+  wizAddedTitle: "@{name} foi adicionado",
+  wizAddedWhere:
+    "O runner do deco.chat abriu o agent num terminal do herdr-core em {machine}, não numa janela nova do Claude.",
+  wizAddedMac:
+    "No macOS, instale o app Herdr para ver esse terminal, ou rode hc ls e depois hc attach <terminal>.",
+  wizAddedTake:
+    "Já tem uma sessão aberta nesta sala? Rode isto nela para ela virar @{name}:",
+  wizAddedTakeWarn:
+    "A sessão do runner perde o agent: ele passa para a sua sessão.",
+  wizAddedDone: "Pronto",
+  wizAddedCopy: "Copiar comando",
   wizBack: "Voltar",
   wizThisComputer: "este computador",
   wizSeen: "visto {ago}",
@@ -450,6 +461,17 @@ const en: Record<RoomAgentCopyKey, string> = {
     "Pick the agent and the computer it runs on. Each computer shows the agents installed on it.",
   wizNameTitle: "Give it a name",
   wizNameDesc: "It is its @ in every room. It starts on in this room.",
+  wizAddedTitle: "@{name} was added",
+  wizAddedWhere:
+    "The deco.chat runner opened the agent in a herdr-core terminal on {machine}, not in a new Claude window.",
+  wizAddedMac:
+    "On macOS, install the Herdr app to see that terminal, or run hc ls and then hc attach <terminal>.",
+  wizAddedTake:
+    "Already have a session open in this room? Run this in it so it becomes @{name}:",
+  wizAddedTakeWarn:
+    "The runner's session loses the agent: it moves to your session.",
+  wizAddedDone: "Done",
+  wizAddedCopy: "Copy command",
   wizBack: "Back",
   wizThisComputer: "this computer",
   wizSeen: "seen {ago}",

@@ -77,6 +77,8 @@
     onstartcallplain,
     oninvite,
     list,
+    solo = false,
+    agents,
   }: {
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
@@ -102,6 +104,10 @@
     /** Desktop, drawn beside the Home's list: the room's name before the thread (a link to it in the room), ✕ at the end; the panes
      *  in ⋮ and no call or invite (a narrow column); Done moves the list on. */
     list?: ApplicationRoomList;
+    /** A room of one person (the smart Inbox, src/smartInbox.ts): no Pessoas pane (approved mock, item 5). */
+    solo?: boolean;
+    /** Phone: drawn before the panes (the smart Inbox's "Seus agents" button; a computer has the box over your name). */
+    agents?: Snippet;
   } = $props();
   const personal = untrack(() => presentation.services.personal.state),
     geometry = untrack(() => layout.state);
@@ -276,11 +282,13 @@
   // Never hide the room's main actions in ⋮ (Gui #6295): Doc and Pessoas are always buttons in the bar.
   const BAR_PANES: readonly DocumentPane[] = ["doc", "people"];
   const phonePanes = $derived(
-    phoneMenuPanes(conversation).map((pane) => ({
-      pane,
-      label: paneLabel(pane, en),
-      icon: paneIcons[pane],
-    })),
+    phoneMenuPanes(conversation)
+      .filter((pane) => !(solo && pane === "people"))
+      .map((pane) => ({
+        pane,
+        label: paneLabel(pane, en),
+        icon: paneIcons[pane],
+      })),
   );
   const phoneBar = $derived(
     phonePanes.filter((item) => BAR_PANES.includes(item.pane)),
@@ -289,24 +297,29 @@
   const phoneMenu = $derived(
     phonePanes.filter((item) => !BAR_PANES.includes(item.pane)),
   );
+  // The smart Inbox's main thread (approved mock v5): "Inbox", and that only you see it.
+  const soloMain = $derived(solo && header.thread === "main");
+  const soloSubtitle = $derived(t("Só você e seus agents veem"));
   const phoneSubtitle = $derived(
-    header.room.book.dm
-      ? peerOnline
-        ? t("online")
-        : ""
-      : roomMain || (group && header.thread === "main")
-        ? mainSubtitle
-        : [
-            header.room.book.title,
-            phoneEpic?.tasks.length
-              ? presentation.services.t("{done} de {total} tarefas", {
-                  done: phoneEpic.tasks.filter((task) => task.done).length,
-                  total: phoneEpic.tasks.length,
-                })
-              : "",
-          ]
-            .filter(Boolean)
-            .join(" · "),
+    soloMain
+      ? soloSubtitle
+      : header.room.book.dm
+        ? peerOnline
+          ? t("online")
+          : ""
+        : roomMain || (group && header.thread === "main")
+          ? mainSubtitle
+          : [
+              header.room.book.title,
+              phoneEpic?.tasks.length
+                ? presentation.services.t("{done} de {total} tarefas", {
+                    done: phoneEpic.tasks.filter((task) => task.done).length,
+                    total: phoneEpic.tasks.length,
+                  })
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
   );
   // Phone, a pane open in the sheet (Gimenes #6117): the bar says which pane, with the room under it, and ← goes back
   // to the chat. There is no strip under the bar: the ⋮ switches panes.
@@ -346,7 +359,9 @@
       "reminders",
       "people",
     ].filter(
-      (pane) => !conversation || (pane !== "doc" && pane !== "people"),
+      (pane) =>
+        (!conversation || (pane !== "doc" && pane !== "people")) &&
+        !(solo && pane === "people"),
     ) as DocumentPane[];
     if (tabs.sideFileName) panes.push("view");
     const done = phoneEpic?.tasks.filter((task) => task.done).length ?? 0;
@@ -369,15 +384,13 @@
             : "",
     }));
   });
-  // Desktop: Doc and Pessoas are buttons in the bar (Gui #6295); ⋮ keeps the other panes.
-  // Beside the Home's list the column is narrow: every pane is in ⋮ there.
+  // Desktop: Doc and Pessoas are buttons in the bar (Gui #6295); ⋮ keeps the other panes. Beside the Home's list
+  // too: the same bar and chips as a room's thread (Gimenes #12622).
   const desktopBar = $derived(
-    list ? [] : desktopMenu.filter((item) => BAR_PANES.includes(item.pane)),
+    desktopMenu.filter((item) => BAR_PANES.includes(item.pane)),
   );
   const desktopMore = $derived(
-    list
-      ? desktopMenu
-      : desktopMenu.filter((item) => !BAR_PANES.includes(item.pane)),
+    desktopMenu.filter((item) => !BAR_PANES.includes(item.pane)),
   );
   // The pane open beside the chat, for the pressed button, the ✓ in ⋮ and the chip.
   const openPane = $derived(
@@ -533,7 +546,11 @@
       ><span
         class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
         ><span data-phone-thread class="truncate"
-          >{sheetPane ? paneLabel(sheetPane, en) : phoneTitle}</span
+          >{sheetPane
+            ? paneLabel(sheetPane, en)
+            : soloMain
+              ? "Inbox"
+              : phoneTitle}</span
         ><Icon icon="chevron-down" size={16} class="shrink-0" /></span
       >{#if sheetPane || phoneSubtitle}<span
           data-phone-room
@@ -548,16 +565,22 @@
       data-header-title
       class="hidden min-w-0 flex-1 basis-0 md:flex md:min-w-24"
     >
-      <RoomBarTitle
-        room={header.room}
-        thread={header.thread}
-        owner={header.owner}
-        vb={header.vb}
-        quietLabel={!mainNoName}
-        {list}
-        roomIcon={header.roomIcon}
-        lang={en ? "en" : "pt"}
-      />
+      {#if soloMain}<span
+          data-smart-title
+          class="flex min-w-0 flex-col leading-5"
+          ><b class="truncate text-sm font-semibold">Inbox</b><span
+            class="truncate text-xs text-muted-foreground">{soloSubtitle}</span
+          ></span
+        >{:else}<RoomBarTitle
+          room={header.room}
+          thread={header.thread}
+          owner={header.owner}
+          vb={header.vb}
+          quietLabel={!mainNoName}
+          {list}
+          roomIcon={header.roomIcon}
+          lang={en ? "en" : "pt"}
+        />{/if}
     </div>
   </div>
   <div class="contents md:flex md:min-w-0 md:shrink md:items-center md:gap-1">
@@ -692,6 +715,7 @@
           if (live(event)) list.onclose();
         }}><Icon icon="x" size={16} /></IconButton
       >{/if}
+    {#if $geometry.mobile && agents}{@render agents()}{/if}
     {#if $geometry.mobile}{#each phoneBar as item (item.pane)}<IconButton
           label={item.label}
           tooltipSide="bottom"

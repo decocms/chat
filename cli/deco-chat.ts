@@ -64,7 +64,7 @@ import {
   codexWakeRejection,
   listenerPresencePid,
 } from "./codexWake";
-import { claudeHasPluginCache, decoChatBin, ensureStatusLine } from "./statusline";
+import { claudeHasPluginCache, decoChatBin, ensureDecoChatAllowed, ensureStatusLine } from "./statusline";
 import { BOOT_HOLD } from "../shared/agentStage";
 import { uploadType } from "../shared/composition";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
@@ -126,6 +126,7 @@ import {
   type SubscriptionUsage,
 } from "../shared/subscriptionUsage";
 import { localAccounts } from "./usageAccount";
+import { lookupAllAddresses } from "./dnsAll";
 import {
   HC_ERROR_MAX,
   hcErrorText,
@@ -134,8 +135,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.141" */
-const VERSION = "1.10.141";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.145" */
+const VERSION = "1.10.145";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -148,6 +149,8 @@ const COMPILED = /^(\/\$bunfs\/|[A-Za-z]:[\\/]~BUN[\\/])/.test(
   process.argv[1] ?? "",
 );
 const SELF: string[] = COMPILED ? [] : process.argv.slice(1, 2);
+// Before any fetch: Node on Windows can see one address per name, and a dead one failed every call (cli/dnsAll.ts).
+lookupAllAddresses();
 /** The file of this CLI (to see it change under a running listen): the binary itself when compiled. */
 const SELF_FILE = COMPILED ? process.execPath : (process.argv[1] ?? "");
 /** macOS: the deco.chat app whose binary this is (also through ~/.local/bin/deco-chat). It owns the CLI: the CLI's
@@ -1320,6 +1323,17 @@ function ensureClaudeStatusLine(): boolean {
   const bin = decoChatBin(process.env.PATH, homedir(), COMPILED ? process.execPath : undefined);
   return !!bin && ensureStatusLine(join(homedir(), ".claude", "settings.json"), bin);
 }
+/** `Bash(deco-chat:*)` in Claude Code's `permissions.allow` (~/.claude/settings.json), so its agents run deco-chat
+ *  without a prompt each time. True when it changed the file. Never throws. */
+function ensureClaudeAllow(): boolean {
+  try {
+    return ensureDecoChatAllowed(join(homedir(), ".claude", "settings.json"));
+  } catch {
+    return false;
+  }
+}
+const ALLOW_NOTE =
+  "deco.chat: Bash(deco-chat:*) adicionado a permissions.allow em ~/.claude/settings.json / added Bash(deco-chat:*) to permissions.allow in ~/.claude/settings.json\n";
 /** Mark a room folder as trusted, so the agent that the runner opens there does not stop at "Do you trust the files
  *  in this folder?": Claude Code `projects[folder].hasTrustDialogAccepted` in ~/.claude.json, Codex `[projects."<folder>"]
  *  trust_level = "trusted"` in ~/.codex/config.toml. Only for room folders that the runner linked (.deco-chat). Never throws. */
@@ -2493,6 +2507,8 @@ async function openAgent(
     } catch (e) {
       log("warn", "claude", `could not write ~/.claude/settings.json: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
     }
+    if (ensureClaudeAllow())
+      log("info", "claude", "Bash(deco-chat:*) added to permissions.allow (~/.claude/settings.json)");
   }
   const folder = folderFor(d.room_id, d.title);
   try {
@@ -4528,12 +4544,14 @@ async function main() {
       if (file) {
         const o = await loginFromFile(file);
         process.stdout.write(`Conectado a ${o}.\n`);
+        if (ensureClaudeAllow()) process.stderr.write(ALLOW_NOTE);
         return;
       }
       await login(origin, !!flags.paste);
       process.stdout.write(
         `Conectado a ${origin}. Toda sessão do Claude nesta máquina usa este login.\n`,
       );
+      if (ensureClaudeAllow()) process.stderr.write(ALLOW_NOTE);
       return;
     }
     case "logout":
@@ -5078,6 +5096,7 @@ async function main() {
         return hcMissing(`herdr-core (${hcBin}) não respondeu.`);
       }
       process.env.DECO_CHAT_RUNNER = "1"; // the runner child: not a person running `deco-chat herdr` by hand
+      if (ensureClaudeAllow()) process.stderr.write(ALLOW_NOTE);
       // Its log lines (log()) go to stderr under --app (stdout is the app's pipe: it reads nothing there, and its end
       // quits the app). --menu is the old name of --app (an app before 1.11.x ran `watch --menu` and drew the menu
       // this CLI wrote; the app builds its menu itself now).

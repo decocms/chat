@@ -6659,3 +6659,76 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. A new way into a room must call `closedRoom`. `isMember` is the second check for each read of the room.
 - Undo: revert the commit. The rooms stay in D1 and nobody sees a button.
 - Status: open
+
+### 2026-12-15 · feat/smart-inbox-ajustes · Smart Inbox adjustments from the approved mock
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved a mock with five adjustments for the smart Inbox (flag `smart_inbox`): an agent that reviews all rooms first, DMs one click away, only "O que espera você" on the right, "Ligar agent" in one click, and "Seus agents" in place of Equipe. Some details were not in the mock.
+- Decision:
+  - The tool is `my_work` (snake case, as the other tools), not `meu_trabalho` of the mock. It reuses the Inbox's read (`src/rooms.ts` `inbox`), so it reads all rooms of the person, also where the agent is off (`pending` reads only the rooms where it is on). It leaves out the `u` waits (a thread's news, not work), as `pending` does, and the smart Inbox itself. Tasks have no time, so a task has no `since`. tools/list shows it only to people with the flag; a sandbox's grant cannot call it.
+  - The four groups: Responder = `m`, `r` and `u` waits; Aprovar = your agent's asks (`a`, `b`); Revisar = tasks in review (`t`); Decidir = your threads that are ready to close or stood still (`e`). An item older than one day is "atrasado" (red age). Its one button opens the item.
+  - "Ligar agent" lists one option per agent installed on a computer with the app open, this computer first, and picks the first one that is not in the room yet. Its name is the first free name of its kind in this room (`claude`, `codex`): an agent lives in one room (`src/agentEntity.ts`), and a new room has no other agent of the person, so this is the name the agent has in the other rooms unless the person renamed it there. "Novo agent" opens the usual wizard, which asks the name.
+  - The generic agent icon is `cpu-chip-01` (Untitled UI, copied from the package): the sprite had no robot and `app-agents` (✻) looks like a client's mark. The chip says the client (Claude Code, Codex) and the @name; the state is livre (listening), ocupado (working), ligando (opening) or desligado (off or failed, with Ligar).
+  - Equipe is gone only in the smart Inbox (rule 14 says Pessoas is always in the bar; the mock removes it for a room of one person). On a phone the chips are over the chat, without "Ligar agent" when you already have an agent there.
+  - No change to the CLI (no version bump): the CLI calls a tool by its name, so `deco-chat call my_work` works with the CLI of today. Its untrusted-content fence does not cover `my_work` yet.
+- Other options: a new server route with the agents of all rooms of the person (more server code, for a name that is the same in nearly every case); keep Equipe with one person; `pending` with a flag (it changes a tool that every agent uses).
+- Risk: low
+- Undo: revert the commit; the flag keeps everybody else out.
+- Status: open
+
+### 2026-12-15 · feat/smart-inbox-v5 · Smart Inbox v5 and #1225's navigation under the flag
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the mock smart-inbox-v5 ("vamos testar essa versão") for the people with the flag `smart_inbox`, with the navigation of #1225 (Threads | Salas | DMs, the phone's foot bar). People without the flag must see main with no change. Some parts of the mock have no data or no backend.
+- Decision:
+  - #1225's commits are on the branch, then adapted: its changes to shared components are put back as main has them, and its selector and foot bar live only under the flag (`SmartSidebar` from its `HomeSidebar`, `PhoneTabs`). Its own decisions entry is not copied: this entry replaces it.
+  - Computer: two tabs, Conversas | DMs. Conversas is the Inbox's threads (`InboxNav`, `ThreadInbox`) plus your rooms with only their icon (`conversaRooms`). DMs and group conversations stay in DMs. A room whose main thread is already a thread row shows once. The smart Inbox's own threads are not rows of the Inbox for anyone (only people with the flag have that room).
+  - The smart Inbox's room is drawn in the home's frame on a computer, as a DM, so the sidebar and the "Seu agent" box show beside it. The rail's cube opens it; the "Inbox inteligente" row (`SmartInboxRow`) is deleted. The header says "Inbox" (the room keeps its stored title).
+  - Phone: the foot bar shows on `/` and in the smart Inbox. Inbox opens the room; `/` starts on Threads (the last of Threads and Salas picked, kept in this browser), so that `/` does not make the room by itself. Inbox's red number is the count of "Precisa de você".
+  - "Seus agents" is one dialog (`SmartAgents`), opened from the "Seu agent" box (`AgentFoot onsummary`), the phone bar's button or the usage card. The agents' role ("gerente", "revisor") has no data: it is not shown. The autonomy levels have no backend and no trivial per-person store: they show read-only with "em breve", Proativo marked (how the agent works now). "Hoje, por onde foi o uso" (usage per room) has no data: not shown.
+  - Usage: one line per client on each computer (the usage is the account's), from the `usage` that the agents list already sends; the pace is the part of the week passed (`shared/usagePace.ts`). Before 3% of the week, it says "cedo pra saber o ritmo". The card is only on a computer (the mock's phone Inbox starts with the review).
+  - `my_work` adds `pace` (D1 `machines.usage`, percents and times only) so the review can name the week's pace.
+- Other options: ship #1225 for everyone (Pamela asked for the flag); three tabs on the computer as #1225 (the mock has two); a new list component for Conversas (ThreadInbox already draws the rows); store the autonomy level in localStorage (it would look like a setting that changes nothing).
+- Risk: low. Without the flag the screens are main's (screens `smart-v5-no-flag-*`); the flag is for three people.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-15 · fix/cli-race-addresses · Node CLI connects to every address of a name
+
+- Agent: claude-opus-5-5
+- Context: On Hugo's Windows machine the runner opened no agent: "deco.chat unreachable: fetch failed" on each start. The machine's hub was the npm CLI on Node. Node's `dns.lookup({ all: true })` got one address from the system resolver (.NET and Bun got all three of chat.decocms.com), the same one for each process until the TTL ends. When it was 172.67.75.39, which his ISP drops (decocms/chat-desktop#13 fixed this for the app window), Node's happy eyeballs had no other address, and every fetch failed for minutes.
+- Decision:
+  - `cli/dnsAll.ts` wraps `dns.lookup` at the start of the CLI. When a lookup with `all: true` (the one that `net.connect` makes for happy eyeballs) gets one address, it adds the other DNS records of the same family (`dns.promises.resolve4`/`resolve6`) after it. Node then tries the next address after 250 ms (`autoSelectFamilyAttemptTimeout`).
+  - It adds addresses only when DNS also returns the system's address. An answer from a hosts file or a local override stays alone. If the DNS query fails, the system's answer stays.
+  - It applies to all names, not only the deco.chat origin: the rule above keeps local overrides, and an origin set with `--origin` gets the same fix.
+  - The DNS query has a limit (`Resolver({ timeout: 500, tries: 1 })`, about 1 s): the connect's 10 s timeout runs during it, and with the defaults a DNS server that does not answer took 22 s. After the limit, the system's answer stays.
+  - Bun (the app's compiled CLI): its fetch, the CLI's only outgoing calls, does not use `node:dns`. Its `net.connect` does, but its lookup already returns every address, so the wrapper passes it through.
+- Other options: an undici `Agent` with a `connect.lookup` (a new dependency, and only the fetches that get the agent use it); a hosts file entry on the machine (local only, and it breaks when Cloudflare changes the addresses); retry the fetch (the same dead address each time until the TTL ends).
+- Risk: low. One more DNS query for each connection whose lookup returns one address.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-15 · sendsort-bump · A message you send moves its conversation to the top at once, as an alert does
+
+- Agent: claude-opus-5-5
+- Context: after #1235 an alert moved its conversation to the top in the chime's tick. A message Gimenes sent himself still moved the DM list and the Inbox only after the room wrote it and `/api/me` and the Inbox's threads read it again. He asked for the same instant reorder, with the slide, on every composer (DM, room main, a thread, the Inbox's thread view).
+- Decision: the composer's drafts tell `onsent(scope)` in the tick the message goes into the thread's outbox (`submit`, a retry, a poll), before the room answers. `RoomShell` (where every composer lives) hands it to `personal.sent(room, thread)`, which is the alert's `bump` without the red number. The thread's key moves the Inbox's row (`threadInboxRows`) and its room moves in the DM list (`withActivity`), the order the server's `updated_at` and the thread's `ts` give a moment later. A send that fails is not undone: the guess ends after `ACTIVITY_MS`, as an alert's.
+- Other options: bump on the room's ack (a round trip late, the thing he asked to avoid); undo the bump on a failed send (it would also undo an alert's bump on the same key that came in between).
+- Risk: low. The same 30 s guess as an alert's, on a conversation you just wrote in.
+
+### 2026-12-15 · fix/agents-stay-in-thread · Inside a thread, an agent stays in it unless its human asks for another
+
+- Agent: claude-opus-5-5
+- Context: Gimenes: agents kept opening a new thread while he talked to them inside a thread. He wants two rules: in main, a request of his that is work gets its own thread (the ack → thread flow); inside any other thread, the agent answers and works in that thread unless he explicitly asks for another. The texts nudged agents the other way: the `acks` rule said "only a different subject is `placement: "sibling"`", `request-loop` said "When your human asks for work, it almost always becomes a thread" and started with `start_thread`, `answer-in-doc` told the agent to `start_thread` with `answer: true` for each question (which defaulted to a child thread inside a thread), `listen.md` said "If it is work, run `start_thread`", and `ack` on a message in a thread said nothing.
+- Decision:
+  - The guard is in the server (`Book.agentEpic`), not only in the texts: `start_thread` on a message inside a thread without `explicit: true` always continues that thread (`placement: "same"`), whatever `placement` or `answer` it sends. The result has `stayed_in_thread: true` and a note that names `explicit: true`. No error: the call still gives the agent the thread to work in, and its tasks join it.
+  - The same with no `from_message_id`: when the agent's last `doing` ack (10 minutes, as `takenRequest`) is on a message in a live thread, the call is about that message.
+  - `explicit: true` is the flag for a thread that the human asked for. With it, `placement` keeps its meaning, but its default inside a thread is `sibling` (a new thread was asked for, so `same` would ignore the ask); an explicit `answer: true` still defaults to `child`.
+  - `ack` on a message in a live thread returns `in_thread` (that thread) and a `how` that says to stay there. It does not return `thread`: the rules read `thread` in an ack as "main opened a thread for this request, take it".
+  - The rule texts (`shared/agentRules.ts`: `acks`, `request-loop`, `answer-in-doc`, `board`), the MCP tool descriptions (`ack`, `start_thread`, `post`, `open_doc`), `listen.md`, the skill's and `llms.txt`'s heading and the Studio wake text say the two rules the same way.
+  - A question inside a thread is answered in that thread; a long answer goes into that thread's doc as a section (the doc stays the thread's living summary).
+  - Threads a person makes by hand, backlog threads (`backlog: true`) and a message that already has its own thread (one thread per message, #1234) do not change.
+- Other options: refuse `sibling`/`child` with an error (an old plugin's agent would then get no thread to work in); a new `placement` value instead of a flag (old clients send `sibling` for "a different subject", which is exactly the case to stop); only change the texts (old plugin texts stay installed until an update, and the server answer reaches every client now).
+- Risk: low. An old client whose human did ask for a separate thread gets the same thread once; the note tells it to call again with `explicit: true`.
+- Undo: revert the commit.
+- Status: open

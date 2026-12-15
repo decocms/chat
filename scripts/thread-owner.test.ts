@@ -120,6 +120,7 @@ async function startThread(
     backlog?: boolean;
     answer?: boolean;
     placement?: "same" | "sibling" | "child";
+    explicit?: boolean;
   } = {},
 ) {
   const out = await f.book.agentEpic(
@@ -134,6 +135,7 @@ async function startThread(
     opts.backlog ?? false,
     opts.answer ?? false,
     opts.placement,
+    opts.explicit ?? false,
   );
   if (!out.ok || !("epic_id" in out))
     throw Error(`no epic: ${JSON.stringify(out)}`);
@@ -204,6 +206,7 @@ test("a sibling thread starts from the agent's own line, but the request's autho
     from: ask.id,
     agent: "g1",
     placement: "sibling",
+    explicit: true,
   });
   expect(sibling).not.toBe(parent);
   expect(f.owner(sibling)).toBe(pedro);

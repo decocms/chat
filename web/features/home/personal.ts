@@ -227,13 +227,20 @@ export function createPersonalSession(
     epoch++;
     if (singleAlert?.confirmed) singleAlert = null;
     dirty = true;
-    if (refreshTimer === null)
-      refreshTimer = clock.schedule(() => {
-        refreshTimer = null;
-        void refresh();
-      }, 600);
+    if (refreshTimer === null) scheduleRefresh(false);
   }
-  async function refresh() {
+  function scheduleRefresh(recovering: boolean) {
+    const handle = clock.schedule(() => {
+      if (refreshTimer !== handle) return;
+      refreshTimer = null;
+      void readMe(recovering);
+    }, 600);
+    refreshTimer = handle;
+  }
+  function refresh() {
+    return readMe(false);
+  }
+  async function readMe(recovering: boolean) {
     if (!active) return;
     if (inflight) return;
     clear(refreshTimer);
@@ -245,7 +252,11 @@ export function createPersonalSession(
       mark = overlay.mark();
     controller = new AbortController();
     const signal = controller.signal;
-    state.update((s) => ({ ...s, loading: true, error: "" }));
+    state.update((s) => ({
+      ...s,
+      loading: true,
+      error: recovering ? "unconfirmed" : "",
+    }));
     deadline = clock.schedule(() => {
       if (!active || ticket !== request) return;
       request++;
@@ -253,6 +264,11 @@ export function createPersonalSession(
       controller?.abort();
       controller = null;
       deadline = null;
+      // Give the aborted transport time to close before reading again. A manual retry can cancel this timer.
+      if (dirty && get(state).me) {
+        clear(refreshTimer);
+        scheduleRefresh(true);
+      }
       state.update((s) => ({ ...s, loading: false, error: "unconfirmed" }));
     }, 20_000);
     try {
@@ -300,7 +316,7 @@ export function createPersonalSession(
         deadline = null;
         controller = null;
         inflight = false;
-        if (dirty || started !== epoch) void refresh();
+        if (dirty || started !== epoch) void readMe(recovering);
       }
     }
   }
@@ -382,6 +398,12 @@ export function createPersonalSession(
     peek: () => get(state).me,
     updateAvailable(value: boolean) {
       if (active) state.update((s) => ({ ...s, updateAvailable: value }));
+    },
+    /** You sent a message in (room, thread) (composer/drafts.ts `onsent`, when it shows in the thread, before the room
+     *  answers): it goes to the top of the DM list and the Inbox at once, as an alert's does. No red number: it is
+     *  yours. A send that fails keeps the place until ACTIVITY_MS, as the server's next read has it. */
+    sent(room: string, thread: string) {
+      if (active) bump(room, thread);
     },
     /** An alert said the conversation (room, thread) is unread for you now (src/book.ts pingUnread): its red number
      *  shows at once, with the chime, not after the "me" poke, the debounce and /api/me. The next /api/me after a

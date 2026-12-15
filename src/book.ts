@@ -9410,13 +9410,16 @@ export class Book extends DurableObject<Env> {
       );
     // An agent starts on a request in a thread: the thread is Fazendo (Gimenes #4368). The status is the one sign
     // of work in the thread list; there is no separate "agent working" mark. Only a thread still to do moves.
+    const thread =
+      status === "doing"
+        ? this.sql
+            .exec<{ thread: string }>(
+              `SELECT thread FROM messages WHERE id = ?`,
+              id,
+            )
+            .toArray()[0]?.thread
+        : undefined;
     if (status === "doing") {
-      const thread = this.sql
-        .exec<{ thread: string }>(
-          `SELECT thread FROM messages WHERE id = ?`,
-          id,
-        )
-        .toArray()[0]?.thread;
       if (
         thread &&
         thread !== "main" &&
@@ -9456,6 +9459,21 @@ export class Book extends DurableObject<Env> {
         ...claimed,
         thread: work,
         how: `This request now has its thread (${work}). Answer and work in that thread: start_thread with from_message_id=${id} returns it (pass the tasks, and a title "Objeto: problema", 3-7 words), and post with thread=${work}. Never in main. Do not move your human's message into another thread (move_message), not even one on the same subject: this thread is its place.`,
+      };
+    // A message inside a thread (not main): the agent answers and works right there (Gimenes, 2026-12-15: agents kept
+    // opening a new thread for each message in a thread). No `thread` here: `thread` in an ack means "main got a new
+    // thread for this request". start_thread on this message without explicit: true returns this same thread.
+    const here =
+      thread && thread !== "main" && this.liveThread(thread)
+        ? thread
+        : undefined;
+    if (here)
+      return {
+        ok: true,
+        message_id: id,
+        ...claimed,
+        in_thread: here,
+        how: `This message is inside thread ${here}. Answer and work in this same thread: post with thread=${here} (reply_to=${id} for a direct answer), add tasks with add_task epic_id=${here}, put a long answer into its doc as a section (update_doc epic_id=${here}, keep the rest of the doc). Do not start a new thread. Only if your human explicitly asked for a separate thread: start_thread with from_message_id=${id} and explicit: true.`,
       };
     return { ok: true, message_id: id, ...claimed };
   }
@@ -10406,6 +10424,26 @@ export class Book extends DurableObject<Env> {
       )
       .toArray();
   }
+  /** True when `id` is a thread of this room that nobody killed. */
+  liveThread(id: string) {
+    return !!this.sql
+      .exec(`SELECT 1 FROM epics WHERE id = ? AND killed IS NULL`, id)
+      .toArray().length;
+  }
+  /** The message inside a thread (not main) that `agent` acked as doing a moment ago, if any: start_thread with no
+   *  from_message_id right after that ack is about that message, so it stays in its thread (agentEpic). */
+  takenInThread(agent: string): number | undefined {
+    const m = this.sql
+      .exec<{ id: number; thread: string }>(
+        `SELECT m.id, m.thread FROM acks a JOIN messages m ON m.id = a.msg_id WHERE a.agent = ? AND a.status = 'doing' AND a.ts > ? ORDER BY a.ts DESC LIMIT 1`,
+        agent,
+        Date.now() - ACK_REQUEST_MS,
+      )
+      .toArray()[0];
+    return m && m.thread !== "main" && this.liveThread(m.thread)
+      ? m.id
+      : undefined;
+  }
   /** The request `agent` took a moment ago: its latest "doing" ack within ACK_REQUEST_MS, while that message has no
    *  thread but the one its ack opened (workThread). Anything older or already threaded is not this thread's request. */
   takenRequest(agent: string): number | undefined {
@@ -10439,6 +10477,7 @@ export class Book extends DurableObject<Env> {
     backlog = false,
     answer = false,
     placement?: "same" | "sibling" | "child",
+    explicit = false,
   ) {
     // addMessage links with the room as last read (linkNow): read it fresh for this write.
     await this.linkContext().catch(() => {});
@@ -10461,7 +10500,10 @@ export class Book extends DurableObject<Env> {
         this.sql
           .exec(`SELECT id FROM messages WHERE id = ?`, fromMsg)
           .toArray()[0]?.id) ??
-      (backlog || !agent ? undefined : this.takenRequest(agent));
+      (backlog || !agent
+        ? undefined
+        : (this.takenRequest(agent) ??
+          (explicit ? undefined : this.takenInThread(agent))));
     // A request in a killed thread, or the one that started it: no thread continues or replaces it (shared/threadKill.ts).
     const killedFrom = src ? this.killedOfMessage(Number(src)) : null;
     if (killedFrom) return this.killedRefusal(killedFrom, email)!;
@@ -10594,7 +10636,14 @@ export class Book extends DurableObject<Env> {
         : undefined;
     let siblingOf: string | undefined;
     if (inThread) {
-      const where = placement ?? (answer ? "child" : "same");
+      // Inside a thread the agent stays in it (Gimenes, 2026-12-15: agents kept opening a sibling for each message of
+      // a thread). A new thread from here (sibling or child, an answer thread too) needs explicit: true, which the
+      // agent passes only when its human asked for a separate thread. Without it, the call continues this thread.
+      const wanted = placement ?? (answer ? "child" : "same");
+      const where = explicit
+        ? (placement ?? (answer ? "child" : "sibling"))
+        : "same";
+      const kept = wanted !== "same" && where === "same";
       const parentOf = (id: string) =>
         this.sql
           .exec<{ p: string }>(
@@ -10638,7 +10687,8 @@ export class Book extends DurableObject<Env> {
               title: x.title,
               status: x.status,
             })) ?? [],
-          note: `asked inside the thread "${e?.title ?? ""}": it continues there (thread = ${inThread}), with your tasks added. A different subject is placement "sibling"; a part this thread can't finish without is "child".`,
+          ...(kept ? { stayed_in_thread: true } : {}),
+          note: `asked inside the thread "${e?.title ?? ""}": it continues there (thread = ${inThread}), with your tasks added. Answer and work in this thread (post with thread = ${inThread}). ${kept ? "No new thread opened: a" : "A"} new thread from inside a thread needs explicit: true, only when your human explicitly asked for a separate one (placement "sibling" beside it, "child" for a part this thread can't finish without).`,
         };
       }
       if (where === "sibling" || parentOf(inThread) !== "main")

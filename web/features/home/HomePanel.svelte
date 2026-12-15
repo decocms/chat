@@ -77,6 +77,7 @@
     oncompanyopen,
     oncompanyclose,
     inbox,
+    smartTab,
   }: HomeBridge = $props();
   const account = $derived(personal.state);
   const pwaView = $derived(pwa.state);
@@ -108,6 +109,10 @@
         return "all";
       }
     }),
+  );
+  // The smart Inbox's foot bar (flag smart_inbox) picks the list: Threads is "Pra você", Salas is "Todas".
+  const listShown = $derived(
+    smartTab ? (smartTab === "threads" ? "foryou" : "all") : chip,
   );
   const threadRows = $derived(
     $inboxView && $account.me
@@ -370,7 +375,13 @@
   <main
     data-view="home"
     data-home-layout="chats"
-    class="min-h-full bg-background px-2 pb-[calc(1rem+env(safe-area-inset-bottom))] font-sans text-base leading-6 text-foreground"
+    data-home-tab={smartTab}
+    class={[
+      "min-h-full bg-background px-2 font-sans text-base leading-6 text-foreground",
+      smartTab
+        ? "pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
+        : "pb-[calc(1rem+env(safe-area-inset-bottom))]",
+    ]}
   >
     <header
       data-home-bar
@@ -380,7 +391,9 @@
       <h1
         class="m-0 min-w-0 flex-1 truncate text-[1.75rem] leading-9 font-bold tracking-tight"
       >
-        {text("chatsTitle")}
+        {smartTab
+          ? appText(smartTab === "threads" ? "Threads" : "Salas")
+          : text("chatsTitle")}
       </h1>
       <!-- Rooms open to your company that you did not join (2×2 grid): never in the list, join one from here. -->
       {#if $account.me && corporateDomain($account.me.email)}<CompanyRooms
@@ -437,7 +450,7 @@
     </div>
     <!-- The Inbox's tabs as WhatsApp's filter chips ("Todas · Não lidas 16 · …"): one row that scrolls
          sideways, the count after the label, the chosen one filled. -->
-    {#if chips.length > 1}<div
+    {#if chips.length > 1 && !smartTab}<div
         role="group"
         aria-label={appText("Caixa de entrada")}
         data-home-chips
@@ -494,7 +507,7 @@
           /></UserCenter
         >
       </div>{/if}
-    {#if chip === "all"}<ChatList
+    {#if listShown === "all"}<ChatList
         me={$account.me}
         seen={$account.seen}
         now={$account.now}
@@ -504,7 +517,7 @@
         onmenu={onroommenu}
         mentioned={mentionRooms}
       />{:else}<nav
-        data-home-inbox-list={chip}
+        data-home-inbox-list={listShown}
         aria-label={appText("Pra você")}
         class="w-full px-2"
       >

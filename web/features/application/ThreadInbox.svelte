@@ -3,8 +3,8 @@
   // The Inbox's list (Gimenes, Inbox v3): one row per thread that is for you, across your rooms, in the DM list's row
   // (InboxRow, the same height, avatar and type): who spoke last with the room's tile in the corner, the title and
   // the time, then "room · Name: preview" and the red number. Open threads only, newest first (Gimenes: no done
-  // section). The next page loads when the list's foot comes into view (`onmore`). No
-  // actions on a row: opening it is reading it, as in the room (threadInbox.ts).
+  // section). The next page loads when the list's foot comes into view (`onmore`). A click opens it (reading it, as
+  // in the room: threadInbox.ts); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { untrack } from "svelte";
@@ -13,7 +13,8 @@
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { BadgeCopy } from "../waits/badge";
-  import type { ThreadInboxRow } from "./threadInbox";
+  import type { ConversaRoom, ThreadInboxRow } from "./threadInbox";
+  import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
   let {
     rows,
     me,
@@ -29,6 +30,11 @@
     onmore,
     roomIcon = () => null,
     lang = "pt",
+    rooms = [],
+    roomHref = (id) => `/b/${id}`,
+    onroom,
+    onmenu,
+    menuKey = null,
   }: {
     rows: readonly ThreadInboxRow[];
     /** Your email: your own last line reads "✓✓ Você:". */
@@ -50,6 +56,14 @@
     /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. */
     roomIcon?: (bookId: string) => string | null;
     lang?: "pt" | "en";
+    /** The smart Inbox's Conversas (flag smart_inbox): rooms among the threads, by time. A click opens the room. */
+    rooms?: readonly ConversaRoom[];
+    roomHref?: (id: string) => string;
+    onroom?: (room: ConversaRoom, event: MouseEvent) => void;
+    /** A thread row's menu (ThreadMenu, drawn by the list's owner, as in a room's sidebar): the opener of one row. */
+    onmenu?: (row: ThreadInboxRow) => OpenRoomMenu;
+    /** The row whose menu is open (its key). */
+    menuKey?: string | null;
   } = $props();
   /** Who spoke last in the thread (its avatar): an agent, a person, else whoever opened it. */
   const lastSpeaker = (
@@ -124,8 +138,26 @@
       out.splice(Math.min(index, out.length), 0, row);
     return out;
   });
+  // Conversas: the rooms go among the threads, the latest first (a leaving row keeps its time, so its place).
+  type Line =
+    | { kind: "thread"; key: string; row: ThreadInboxRow }
+    | { kind: "room"; key: string; room: ConversaRoom };
+  const lines = $derived.by((): Line[] => {
+    const threads = shown.map((row): Line => ({
+      kind: "thread",
+      key: row.key,
+      row,
+    }));
+    if (!rooms.length) return threads;
+    const time = (line: Line) =>
+      line.kind === "thread" ? line.row.item.ts : line.room.ts;
+    return [
+      ...threads,
+      ...rooms.map((room): Line => ({ kind: "room", key: room.key, room })),
+    ].sort((a, b) => time(b) - time(a));
+  });
   let list = $state<HTMLElement | null>(null);
-  const order = $derived(shown.map((row) => row.key).join());
+  const order = $derived(lines.map((line) => line.key).join());
   const flip = createFlipList(() =>
     list
       ? list.querySelectorAll<HTMLElement>(":scope > [data-thread-inbox-wrap]")
@@ -213,7 +245,7 @@
           class={cn("col-start-2 h-3", index % 2 ? "w-3/4" : "w-11/12")}
         />
       </div>{/each}
-  </div>{:else if !shown.length}<p
+  </div>{:else if !lines.length}<p
     data-thread-inbox-empty
     role="status"
     class="m-0 px-4 py-10 text-center text-sm text-muted-foreground"
@@ -224,11 +256,11 @@
     bind:this={list}
     class="flex min-w-0 flex-col"
   >
-    {#each shown as row (row.key)}{@const out =
-        leaving.get(row.key)?.closing ?? false}
+    {#each lines as entry (entry.key)}{@const out =
+        leaving.get(entry.key)?.closing ?? false}
       <div
-        data-thread-inbox-wrap={row.key}
-        data-leaving={leaving.has(row.key) || undefined}
+        data-thread-inbox-wrap={entry.key}
+        data-leaving={leaving.has(entry.key) || undefined}
         class={cn(
           "grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
           out
@@ -236,7 +268,11 @@
             : "grid-rows-[1fr] opacity-100",
         )}
       >
-        <div class="min-h-0 overflow-hidden">{@render line(row)}</div>
+        <div class="min-h-0 overflow-hidden">
+          {#if entry.kind === "thread"}{@render line(
+              entry.row,
+            )}{:else}{@render roomLine(entry.room)}{/if}
+        </div>
       </div>{/each}
     {#if more && onmore}<div
         data-thread-inbox-more
@@ -269,6 +305,8 @@
     tip={tip(row)}
     labels={{ you: t("Você") }}
     onopen={(event) => onopen(row, event)}
+    menu={row.done ? undefined : onmenu?.(row)}
+    menuOpen={menuKey === row.key}
   >
     {#snippet avatar()}<!-- Who spoke last (an agent: its mark), with the room's tile in the corner, as the rail draws
         it. The DM list's avatar size (32px). --><span
@@ -297,4 +335,28 @@
           class="absolute -right-1 -bottom-1 rounded-sm ring-2 ring-sidebar max-md:ring-background"
         /></span
       >{/snippet}
+  </InboxRow>{/snippet}
+
+{#snippet roomLine(room: ConversaRoom)}<InboxRow
+    data-thread-inbox-row={room.key}
+    data-conversa-room={room.id}
+    href={roomHref(room.id)}
+    selected={selected === room.key}
+    title={room.title}
+    time={room.ts ? ago(room.ts) : null}
+    strong={room.strong}
+    preview={room.preview ? { text: room.preview, who: null } : null}
+    badge={room.badge}
+    {t}
+    labels={{ you: t("Você") }}
+    onopen={(event) => onroom?.(room, event)}
+  >
+    {#snippet avatar()}<!-- A room: its own icon only (the mock's main rooms), the DM list's size (32px). --><RoomAvatar
+        title={room.title}
+        icon={room.icon}
+        {lang}
+        size="sm"
+        surface="sidebar"
+        busy={room.busy}
+      />{/snippet}
   </InboxRow>{/snippet}

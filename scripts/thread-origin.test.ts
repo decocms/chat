@@ -249,6 +249,7 @@ test("placement child nests under the request (Gui #6781), at most 2 levels", as
     false,
     false,
     "child",
+    true,
   )) as { ok: boolean; epic_id: string };
   expect(child.ok).toBe(true);
   expect(f.messages()).toHaveLength(before);
@@ -274,6 +275,7 @@ test("placement child nests under the request (Gui #6781), at most 2 levels", as
     false,
     false,
     "child",
+    true,
   )) as { ok: boolean; epic_id: string };
   expect(f.book.epics().find((e) => e.id === third.epic_id)?.parent).toBe(
     "aaaa0005",
@@ -309,6 +311,7 @@ test("placement sibling opens a thread beside the asking one, from a line that r
     false,
     false,
     "sibling",
+    true,
   )) as { ok: boolean; epic_id: string };
   const line = f
     .messages()
@@ -332,6 +335,7 @@ test("placement sibling opens a thread beside the asking one, from a line that r
     false,
     false,
     "sibling",
+    true,
   )) as { epic_id: string };
   expect(again.epic_id).toBe(out.epic_id);
 });
@@ -649,5 +653,190 @@ test("the router's answer thread gets the model's title; the cut text stays when
   await new Promise((r) => setTimeout(r, 0));
   expect(g.epic(g.book.epicsFrom(q2.id)[0].id)?.title).toBe(
     "quanto custa o plano anual?",
+  );
+});
+
+// Main opens a thread per request; inside a thread the agent stays in it (Gimenes, 2026-12-15: agents kept opening a
+// new thread for each message he wrote inside a thread). Only explicit: true (his explicit ask) opens another one.
+test("ack on a message inside a thread returns in_thread and tells the agent to stay there, never a new thread", async () => {
+  const f = fixture();
+  await f.run({ t: "epic", title: "Pagamentos", id: "aaaa0005" });
+  await f.run({
+    t: "msg",
+    thread: "aaaa0005",
+    text: "agora arruma o Pix também",
+  });
+  const source = f.messages().find((m) => m.thread === "aaaa0005")!;
+  const epics = f.book.epics().length;
+  const out = f.book.agentAck(
+    "abcdef",
+    "agent-1",
+    email,
+    "Claude Opus 5.5",
+    source.id,
+  ) as {
+    thread?: string;
+    in_thread?: string;
+    how?: string;
+  };
+  expect(out.thread).toBeUndefined();
+  expect(out.in_thread).toBe("aaaa0005");
+  expect(out.how).toContain("same thread");
+  expect(out.how).toContain("Do not start a new thread");
+  expect(out.how).toContain("explicit: true");
+  expect(f.book.epics()).toHaveLength(epics);
+  // In main the ack still opens the request's thread (rule 1).
+  await f.run({ t: "msg", thread: "main", text: "faz um relatório de vendas" });
+  const inMain = f
+    .messages()
+    .filter((m) => m.thread === "main")
+    .at(-1)!;
+  const main = f.book.agentAck(
+    "abcdef",
+    "agent-1",
+    email,
+    "Claude Opus 5.5",
+    inMain.id,
+  ) as {
+    thread?: string;
+    in_thread?: string;
+  };
+  expect(main.thread).toBeTruthy();
+  expect(main.in_thread).toBeUndefined();
+});
+
+test("start_thread inside a thread without explicit stays in that thread: sibling, child and answer too", async () => {
+  const f = fixture();
+  await f.run({ t: "epic", title: "Pagamentos", id: "aaaa0005" });
+  await f.run({
+    t: "msg",
+    thread: "aaaa0005",
+    text: "outra coisa: o app tá lento",
+  });
+  await f.run({
+    t: "msg",
+    thread: "aaaa0005",
+    text: "quantos pagamentos falharam ontem?",
+  });
+  const [other, question] = f.messages().filter((m) => m.thread === "aaaa0005");
+  const epics = f.book.epics().length;
+  const messages = f.messages().length;
+  for (const [from, placement, answer] of [
+    [other.id, "sibling", false],
+    [other.id, "child", false],
+    [question.id, undefined, true],
+  ] as const) {
+    const out = (await f.book.agentEpic(
+      "abcdef",
+      email,
+      "Performance",
+      "O app abre rápido.",
+      ["Medir"],
+      "Claude Opus 5.5",
+      from,
+      "agent-1",
+      false,
+      answer,
+      placement,
+    )) as {
+      epic_id: string;
+      placement: string;
+      stayed_in_thread?: boolean;
+      note: string;
+    };
+    expect(out).toMatchObject({
+      epic_id: "aaaa0005",
+      placement: "same",
+      stayed_in_thread: true,
+    });
+    expect(out.note).toContain("explicit: true");
+  }
+  expect(f.book.epics()).toHaveLength(epics);
+  expect(f.messages()).toHaveLength(messages);
+});
+
+test("ack inside a thread, then start_thread with no from_message_id: the same thread", async () => {
+  const f = fixture();
+  await f.run({ t: "epic", title: "Pagamentos", id: "aaaa0005" });
+  await f.run({ t: "msg", thread: "aaaa0005", text: "e o boleto?" });
+  const source = f.messages().find((m) => m.thread === "aaaa0005")!;
+  f.book.agentAck("abcdef", "agent-1", email, "Claude Opus 5.5", source.id);
+  const epics = f.book.epics().length;
+  const out = (await f.book.agentEpic(
+    "abcdef",
+    email,
+    "Boleto",
+    "Boleto funciona.",
+    ["Testar boleto"],
+    "Claude Opus 5.5",
+    undefined,
+    "agent-1",
+    false,
+    false,
+    "sibling",
+  )) as { epic_id: string };
+  expect(out.epic_id).toBe("aaaa0005");
+  expect(f.book.epics()).toHaveLength(epics);
+});
+
+test("explicit: true (the human asked for another thread) opens a sibling by default", async () => {
+  const f = fixture();
+  await f.run({ t: "epic", title: "Pagamentos", id: "aaaa0005" });
+  await f.run({
+    t: "msg",
+    thread: "aaaa0005",
+    text: "abre outra thread pro app lento",
+  });
+  const source = f.messages().find((m) => m.thread === "aaaa0005")!;
+  const out = (await f.book.agentEpic(
+    "abcdef",
+    email,
+    "Performance",
+    "O app abre rápido.",
+    ["Medir"],
+    "Claude Opus 5.5",
+    source.id,
+    "agent-1",
+    false,
+    false,
+    undefined,
+    true,
+  )) as { epic_id: string; stayed_in_thread?: boolean };
+  expect(out.epic_id).not.toBe("aaaa0005");
+  expect(out.stayed_in_thread).toBeUndefined();
+  expect(f.book.epics().find((e) => e.id === out.epic_id)?.parent).toBeFalsy();
+  const line = f
+    .messages()
+    .find((m) => m.id === f.epic(out.epic_id)?.from_msg)!;
+  expect(line).toMatchObject({
+    thread: "main",
+    kind: "agent",
+    reply_to: source.id,
+  });
+});
+
+test("the rules, how_to_answer and the tool schema say: main opens a thread, inside a thread stay in it", async () => {
+  const { AGENT_RULES } = await import("../shared/agentRules");
+  const { TOOLS } = await import("../src/agent");
+  expect(AGENT_RULES.acks).toContain("Inside a thread");
+  expect(AGENT_RULES.acks).toContain("`in_thread`");
+  expect(AGENT_RULES.acks).toContain("`explicit: true`");
+  expect(AGENT_RULES["request-loop"]).toContain("do not start a new thread");
+  expect(AGENT_RULES["answer-in-doc"]).toContain(
+    "Do not start an answer thread there",
+  );
+  // The old nudge toward a sibling for "a different subject" is gone.
+  expect(Object.values(AGENT_RULES).join("\n")).not.toContain(
+    "Only a different subject is",
+  );
+  const start = TOOLS.find((t) => t.name === "start_thread")!;
+  const props = start.inputSchema.properties as Record<
+    string,
+    { description?: string }
+  >;
+  expect(props.explicit?.description).toContain("explicitly asked");
+  expect(start.description).toContain("explicit: true");
+  expect(TOOLS.find((t) => t.name === "ack")!.description).toContain(
+    "in_thread",
   );
 });

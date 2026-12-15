@@ -203,3 +203,28 @@ test("an alert's activity sorts its thread first at once, with its time; a read 
     ).map((r) => r.key),
   ).toEqual(["aaaaaa/e1", "aaaaaa/e3", "aaaaaa/e2"]);
 });
+
+test("your reply in a thread sorts that thread first (personal.ts sent); a message in the room's main chat or in another room moves no thread", () => {
+  const threads = [
+    thread({ thread: "e1", ts: 300 }),
+    thread({ thread: "e2", ts: 200 }),
+    thread({ thread: "e3", ts: 100 }),
+  ];
+  const keys = (activity: Record<string, number>) =>
+    threadInboxRows(threads, { waits: [] }, activity).map((r) => r.key);
+  // The reply: the same key an alert gives, so the thread goes first, with no red number of its own.
+  const replied = threadInboxRows(threads, { waits: [] }, { "aaaaaa/e3": 400 });
+  expect(replied.map((r) => r.key)).toEqual([
+    "aaaaaa/e3",
+    "aaaaaa/e1",
+    "aaaaaa/e2",
+  ]);
+  expect(replied[0]!.strong).toBe(false);
+  expect(replied[0]!.badge).toEqual({ waits: [], count: 0 });
+  // The room's main chat, or a thread of another room: the Inbox keeps the server's order.
+  expect(keys({ "aaaaaa/main": 400, "bbbbbb/e3": 500 })).toEqual([
+    "aaaaaa/e1",
+    "aaaaaa/e2",
+    "aaaaaa/e3",
+  ]);
+});
