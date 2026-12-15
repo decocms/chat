@@ -55,6 +55,17 @@
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
+  import SidePanelCard from "./SidePanelCard.svelte";
+  import SidePanelTabs from "./SidePanelTabs.svelte";
+  import {
+    closeTab,
+    nextAfterClose,
+    openTab,
+    sidePanelExtra,
+    sidePanelItems,
+    sidePanelOpened,
+    sidePanelTabs,
+  } from "./sidePanel";
   import PhoneRoomSection from "./PhoneRoomSection.svelte";
   import InviteDialog from "../people/InviteDialog.svelte";
   import type { DocumentPane } from "../documents/types";
@@ -551,6 +562,53 @@
   $effect(() => {
     if (conversation) untrack(() => layout.concealDocument());
   });
+  // Desktop: the right panel's items, for the card beside the chat (no pane open) and the panel's tabs (Valls, side
+  // panel preview). The same list in a DM, without the Doc and Equipe.
+  const panelItems = $derived.by(() => {
+    if (!$view) return [];
+    const epic = $view.header.room.epics.find(
+      (item) => item.id === $view?.header.thread,
+    );
+    const reminders = Number($view.toolbar.counts?.reminders ?? 0);
+    return sidePanelItems({
+      conversation,
+      solo: smartRoom,
+      en: services.language === "en",
+      sideFileName: $view.toolbar.sideFileName,
+      tasks: epic
+        ? {
+            done: epic.tasks.filter((task) => task.done).length,
+            total: epic.tasks.length,
+          }
+        : undefined,
+      reminders: Number.isFinite(reminders) ? reminders : 0,
+    });
+  });
+  const panelTabs = $derived(
+    sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane),
+  );
+  const panelExtra = $derived(sidePanelExtra(panelItems, panelTabs));
+  // A pane that opens (a click, a link, a bot's row, the panel button) stays a tab. Not the search: it goes away when
+  // its words are cleared.
+  $effect(() => {
+    const pane = $geometry.pane;
+    if ($geometry.mobile || !$geometry.documentVisible || pane === "search")
+      return;
+    untrack(() => sidePanelOpened.update((opened) => openTab(opened, pane)));
+  });
+  function pickPanel(pane: DocumentPane) {
+    if (!current()) return;
+    sidePanelOpened.update((opened) => openTab(opened, pane));
+    owner.actions.setPane(pane, { open: true });
+  }
+  function closePanelTab(pane: DocumentPane) {
+    if (!current()) return;
+    const next =
+      $geometry.pane === pane ? nextAfterClose(panelTabs, pane) : undefined;
+    sidePanelOpened.update((opened) => closeTab(opened, pane));
+    if (next) owner.actions.setPane(next, { open: true });
+    else if ($geometry.pane === pane) layout.toggleDocument();
+  }
   // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
   // shell's user center the same way, from this view's own connection (no second socket).
   $effect(() => {
@@ -690,12 +748,27 @@
         }}
         {current}
       />{/if}{/if}{/snippet}
+{#snippet idle()}<SidePanelCard
+    items={panelItems}
+    label={services.t("Painel da sala")}
+    onpick={pickPanel}
+  />{/snippet}
+{#snippet sidePanelTabStrip()}<SidePanelTabs
+    tabs={panelTabs}
+    extra={panelExtra}
+    current={$geometry.pane}
+    t={services.t}
+    onpick={pickPanel}
+    onclose={closePanelTab}
+  />{/snippet}
 <RoomLayout
   controller={layout}
   stage={staged ? callBeside : undefined}
   stageOnly={chatHidden}
   {labels}
   noSidebar={conversation || beside || smartRoom}
+  idle={$view && panelItems.length ? idle : undefined}
+  panelTabs={$view && panelItems.length ? sidePanelTabStrip : undefined}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
 >
@@ -843,7 +916,7 @@
         hidden={$view.composer.hidden || forwarding}
         onsend={() => services.pwa.offerOnSend()}
       />{/if}{/snippet}
-  <!-- Desktop pane tabs live in the room header now (one top bar). -->
+  <!-- Desktop: the panel's tabs are at the panel's top (SidePanelTabs); the bar keeps one button for the panel. -->
   {#snippet documentToolbar()}{/snippet}
   {#snippet document()}{#if $view}
       <div

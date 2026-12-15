@@ -1,0 +1,139 @@
+import { writable } from "svelte/store";
+import type { IconName } from "../../lib/studio/icons";
+import { paneIcons, paneLabel } from "../documents/paneIcons";
+import type { DocumentPane } from "../documents/types";
+
+/** One item of the room's right panel: a row of the card (no pane open) and a tab (a pane open). */
+export type SidePanelItem = {
+  pane: DocumentPane;
+  label: string;
+  icon: IconName;
+  /** "2/4" for the Doc of an epic with tasks, the number of reminders; else "". */
+  count: string;
+};
+
+/** The panes of the right panel, in this order. Decisões is inside the Doc (chat-desktop #156). */
+const PANEL_PANES = [
+  "doc",
+  "files",
+  "apps",
+  "reminders",
+  "people",
+] as const satisfies readonly DocumentPane[];
+
+/** The pane that is always a tab while the panel is open, in a room (Valls, side panel preview). */
+export const TEAM_PANE = "people" satisfies DocumentPane;
+
+/**
+ * Every item of the right panel, all visible on the card: nothing is hidden in a ⋮ (AGENTS.md, rule 14). A DM and a
+ * group conversation have no Doc and no Equipe; a room of one person (the smart Inbox) has no Equipe. The file open
+ * beside the chat is an item with its own name.
+ */
+export function sidePanelItems(input: {
+  conversation: boolean;
+  solo: boolean;
+  en: boolean;
+  sideFileName?: string;
+  tasks?: { done: number; total: number };
+  reminders?: number;
+}): SidePanelItem[] {
+  const panes: DocumentPane[] = PANEL_PANES.filter(
+    (pane) =>
+      !(input.conversation && (pane === "doc" || pane === "people")) &&
+      !(input.solo && pane === "people"),
+  );
+  if (input.sideFileName) panes.push("view");
+  return panes.map((pane) => ({
+    pane,
+    label:
+      pane === "view" && input.sideFileName
+        ? input.sideFileName
+        : paneLabel(pane, input.en),
+    icon: paneIcons[pane],
+    count: itemCount(pane, input),
+  }));
+}
+
+function itemCount(
+  pane: DocumentPane,
+  input: { tasks?: { done: number; total: number }; reminders?: number },
+): string {
+  switch (pane) {
+    case "doc":
+      return input.tasks?.total
+        ? `${input.tasks.done}/${input.tasks.total}`
+        : "";
+    case "reminders":
+      return input.reminders ? String(input.reminders) : "";
+    case "files":
+    case "apps":
+    case "people":
+    case "decisions":
+    case "search":
+    case "view":
+      return "";
+    default: {
+      const unknown: never = pane;
+      return unknown;
+    }
+  }
+}
+
+/**
+ * The tabs of the open panel, in order: the panes you opened (oldest first), then the open pane when it is not one
+ * of them (a search, a file beside the chat), then Equipe when the room has it. Only items of this room show.
+ */
+export function sidePanelTabs(
+  items: readonly SidePanelItem[],
+  opened: readonly DocumentPane[],
+  current: DocumentPane,
+): SidePanelItem[] {
+  const byPane = new Map(items.map((item) => [item.pane, item]));
+  const order: DocumentPane[] = [];
+  const add = (pane: DocumentPane) => {
+    if (byPane.has(pane) && !order.includes(pane)) order.push(pane);
+  };
+  for (const pane of opened) add(pane);
+  add(current);
+  add(TEAM_PANE);
+  return order.map((pane) => byPane.get(pane)!);
+}
+
+/** The items that the "+" lists: the ones that are not a tab yet. */
+export function sidePanelExtra(
+  items: readonly SidePanelItem[],
+  tabs: readonly SidePanelItem[],
+): SidePanelItem[] {
+  return items.filter((item) => !tabs.some((tab) => tab.pane === item.pane));
+}
+
+/** A pane becomes a tab. Equipe is always a tab, so it is not kept in the list. */
+export function openTab(
+  opened: readonly DocumentPane[],
+  pane: DocumentPane,
+): DocumentPane[] {
+  return pane === TEAM_PANE || opened.includes(pane)
+    ? [...opened]
+    : [...opened, pane];
+}
+
+/** A tab's ×: it leaves the list. Equipe has no ×. */
+export function closeTab(
+  opened: readonly DocumentPane[],
+  pane: DocumentPane,
+): DocumentPane[] {
+  return opened.filter((item) => item !== pane);
+}
+
+/** After a tab's ×, the tab that shows: the one before it, else the first one left. */
+export function nextAfterClose(
+  tabs: readonly SidePanelItem[],
+  pane: DocumentPane,
+): DocumentPane | undefined {
+  const at = tabs.findIndex((tab) => tab.pane === pane);
+  const rest = tabs.filter((tab) => tab.pane !== pane);
+  return (rest[Math.max(0, at - 1)] ?? rest[0])?.pane;
+}
+
+/** The tabs you opened, for every room of this tab of the browser (not saved): rooms open the same way. */
+export const sidePanelOpened = writable<DocumentPane[]>([]);

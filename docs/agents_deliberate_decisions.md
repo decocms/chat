@@ -6800,6 +6800,23 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: a new field on `/api/inbox/threads` (the ask, its message) would need the native clients and a chat-ux update (rule 11); a server-side `need` for each `m` wait would make an answered ask stay in the list; ranking by age would put an old ask over your agent that is stopped now.
 - Risk: low. The list order changes: asks go on top.
 - Undo: revert the commit.
+
+### 2026-12-15 · feat/room-side-panel · Side panel: card, tabs with Equipe, one bar button
+
+- Agent: claude-opus-5-5
+- Context: Valls asked for a design preview (draft pull request, not to merge) of a new room layout on a computer, from a mock of 2026-11-27: no pane buttons in the top bar, a card with every pane beside the chat when no pane is open, and tabs with Equipe always present and "+" when a pane is open. He asked to adapt rule 14 and its check minimally, not to delete them.
+- Decision:
+  - Rule 14 (AGENTS.md, docs/design.md) now says that Doc and Equipe are always visible with their names: on a phone in the top bar, on a computer on the card and (Equipe) as a tab. The DOM test checks the card and the tabs instead of the bar, and checks that they are not in a menu. The phone test is unchanged.
+  - The top bar keeps "Convidar pessoas" and the call, because they are actions, not panes, and the call has no other place on a computer. The request said "only the name, the search and the panel button". The room's search stays in the sidebar, as before.
+  - ⋮ goes away on a device with hover. A device with no hover (a tablet) keeps ⋮ with only "Renomear thread".
+  - The card shows only when the room is 1152 px wide or more (`@6xl`, a container query on the room, as docs/stack.md asks: about a 1220 px window), so the chat keeps its width on a small laptop. Under it, the panel button opens the panel with its tabs.
+  - The tabs are kept in memory for the browser tab (all rooms), not in `localStorage`. A pane that opens by a link or a bot's row becomes a tab; the search does not. Each tab except Equipe has × on hover.
+  - The card is a separate surface at the chat's right, outside the chat's surface, at the top.
+  - New components `SidePanelCard` and `SidePanelTabs` (room-shell): no existing component lists panes as a card or as tabs with "+". `DocumentToolbar` was the old tab row and is not drawn on a computer.
+  - No `track()` event: the browser app has no event path (the same as the earlier entries).
+- Other options: Remove the call and the invite from the bar (the request's words; the call then has no place on a computer). Keep the card on every width (it narrows the chat on a small window). Save the tabs in `localStorage` (more state for a preview).
+- Risk: medium. It changes the main layout of every room on a computer; it is a draft for the team's review.
+- Undo: Revert the commit.
 - Status: open
 
 ### 2026-12-15 · feat/room-webhook · A room webhook opens one thread per post

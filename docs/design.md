@@ -6,13 +6,13 @@ This document gives the layout rules of the browser app (`web/`). Read it before
 
 The room screen has five areas, from left to right.
 
-| Area      | Component                      | Contents                                                                                                                                                                                                                               |
-| --------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rail      | `AppNavigation`                | The cube (Início: the home's DM list, with the Inbox's red number), your rooms, search, new room.                                                                                                                                      |
-| Sidebar   | `Sidebar` (room-sidebar)       | The room's name (`SidebarHeader`), which is also the main thread, then the room's inbox (`InboxList`): chips Pra você · Todas · Done, search (`/`), the pin button, one row per thread. At the bottom: the user center (`UserCenter`). |
-| Top bar   | `RoomHeader` (room-shell)      | ← in a thread, the name of the view, the controls of the view, the search, the Doc and Equipe buttons, the call, ⋮ with the other panes.                                                                                               |
-| Main view | `RoomScene`                    | The chat of a thread.                                                                                                                                                                                                                  |
-| Pane      | `DocumentToolbar` and the pane | The doc, the files, the apps, beside the main view.                                                                                                                                                                                    |
+| Area      | Component                                     | Contents                                                                                                                                                                                                                               |
+| --------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rail      | `AppNavigation`                               | The cube (Início: the home's DM list, with the Inbox's red number), your rooms, search, new room.                                                                                                                                      |
+| Sidebar   | `Sidebar` (room-sidebar)                      | The room's name (`SidebarHeader`), which is also the main thread, then the room's inbox (`InboxList`): chips Pra você · Todas · Done, search (`/`), the pin button, one row per thread. At the bottom: the user center (`UserCenter`). |
+| Top bar   | `RoomHeader` (room-shell)                     | ← in a thread, the name of the view, the controls of the view, the search, the invite, the call, the panel button. No pane buttons (see "The side panel").                                                                             |
+| Main view | `RoomScene`                                   | The chat of a thread.                                                                                                                                                                                                                  |
+| Pane      | `SidePanelCard`, `SidePanelTabs` and the pane | No pane open: a card with every pane. A pane open: its tabs, then the doc, the files, the apps or Equipe, beside the main view.                                                                                                        |
 
 The sidebar names the room. The top bar names the view. Do not show the room's name two times.
 
@@ -25,12 +25,12 @@ A thread with an unsent draft in its composer on this device shows the draft on 
 Gui decided this (#6295). Being obvious is more important than being clean.
 
 1. Do not put all the actions of a screen in a ⋮ menu. A person must see the main actions without a click.
-2. The main actions of a room are the Doc and Equipe (Team). They are always visible buttons in the top bar, on desktop and on phones.
+2. The main actions of a room are the Doc and Equipe (Team). They are always visible buttons with their names. On a phone they are in the top bar. On a computer they are on the side panel's card beside the chat (no pane open), and Equipe is always a tab of the open panel (see "The side panel").
 3. ⋮ is only for the secondary actions. If ⋮ holds every action of the screen, the design is wrong.
 4. Before you move an action into ⋮, ask: "Can a new person find it in five seconds?" If not, keep it visible.
 5. A request to make a bar "clean" does not cancel this rule. Ask Gui first.
 
-A test (`scripts/home-dom.test.ts`, "the room's top bar shows Doc and Pessoas as buttons") fails when the Doc or Equipe button leaves the bar.
+A test (`scripts/home-dom.test.ts`, "a computer shows Doc and Equipe as visible buttons, never only in ⋮") fails when the Doc or Equipe button is not on the card or in the panel's tabs, or is only in a menu. The phone test ("on a phone the open doc's button closes the doc") keeps them in the phone's bar.
 
 A right-click, a long press or Shift+F10 on a thread row in the sidebar opens the row's menu (`ThreadMenu`). It has "Copiar link da thread", then "Marcar como feita" (an open thread) or "Reabrir thread" (a done thread), then "Webhooks" (the thread's `HooksDialog`). The two status items send `epic.status`, as the status pill does. The room's notice confirms each item. ⌘⇧E (Ctrl+Shift+E on Windows and Linux) does the same for the open thread: it marks it done, or opens it again when it is done (`RoomHeader`, `toggleThreadDone`). It does nothing in the main thread. The composer keeps ⌘⇧E for its code block. The status item in this menu shows the keys, and so does the tooltip of the status pill. The room's name on top of the sidebar has no menu (Gimenes, msg 10178): its buttons are right beside it (`RoomActions`). The room's menu in the rail (`RoomMenu`) has the same three actions, in the same order and with the same icons as the buttons: star (`star-01`), link (`link-01`), webhooks (`zap`) (Gimenes, msg 10114). Its "Webhooks" is the main thread's (not in a DM). The copy items have the link icon (`link-01`). "Webhooks" has the zap icon (`zap`) in every place: the menus, the buttons, the empty dialog and the default face of a webhook. Do not give the two actions the same icon (Gimenes, thread 9111186c).
 
@@ -71,7 +71,6 @@ The desktop home has one top bar, as a room (Gimenes, mock topbar-ux "C", 2026-1
 6. The global search is only the rail's magnifier and ⌘K. Do not add a search field or button to the home's columns.
 7. The phone's home is the smart Inbox's (its foot bar).
 
-
 ## The smart Inbox
 
 Everyone sees the approved mock v5 (Pamela, 2026-12-15; for everyone the same day, "Inbox novo para todos"). There is no flag: `/api/me` still sends `flags.smart_inbox: true` to each person, for the clients that read it.
@@ -82,6 +81,7 @@ Everyone sees the approved mock v5 (Pamela, 2026-12-15; for everyone the same da
 4. The room has no Equipe and no Pessoas (one person). The top bar says "Inbox" and that only you and your agents see it.
 5. Your agents are only in "Seus agents" (`SmartAgents`), a dialog. A computer opens it from the "Seu agent" box over your name (`AgentFoot onsummary`); a phone from the bar's agent button. Tab Agents: the app's list of your agents in a room (`AgentFoot inline`, as in Equipe: each agent's logo, @name, state, its switch for this room, edit, remove and "Conectar agent"; the dialog's line says "Desligado nesta sala não gasta plano"), and "Ligar como @nome" for an agent of an open computer that never joined (the autonomy levels come back when they have a backend). Tab "Uso e ritmo": the week of each plan with each agent's logo, the bar with the mark of the pace (`PaceMeter`: gray track, ink fill, orange mark), what is left at this pace (small muted text; red text, no fill, only when the week runs out first), and the 5-hour windows (`SmartUsage`, `shared/usagePace.ts`). An agent with no reading says "sem dado".
 6. The right side is the doc "Hoje", open: on a computer "Uso da semana" (a click opens "Uso e ritmo"), then "Precisa de você" (`WaitsForYou`, one line for each item), then the doc that the agent keeps. With no agent of yours on in the room, its top says "Ligue um agent para receber a revisão do dia" with a button that opens "Seus agents" (`SmartReviewHint`). A phone's Inbox starts with the chat, not with the usage.
+
 ## The user center
 
 The user center (`web/features/user-center/`, `UserCenter`) is the box at the bottom of the sidebar, in a room and on the home. It shows what is about the person, not about a room.
@@ -118,17 +118,28 @@ The top bar has one row on desktop. Its parts are in this order (Gimenes #6099, 
 3. The controls of the view. A call with people in it shows its green phone here (`CallControls`).
 4. A vertical `Separator`.
 5. In other views, the room's search field. Typing opens the Search pane beside the chat with the matches. Its placeholder is "Buscar em {room}". In a DM it is "Buscar na conversa".
-6. The Doc button (the Doc of an epic: with its tasks, "Doc 2/4") and the Equipe button ("Team" in English), with their text (Gui #6295). The button of the open pane shows pressed. A DM has no Doc and no Equipe. A group conversation has a DM's bar (its people's faces and its title), with no Doc and no Equipe (no room document column, as in a DM).
+6. No pane buttons: the panes are on the side panel's card and in its tabs (see "The side panel"). A group conversation has a DM's bar (its people's faces and its title).
 7. In a room that you are in, "Convidar pessoas" (an icon button, `user-plus-01`). It opens the invite modal (`InviteDialog`) without the Equipe pane. A DM and a group conversation do not have it (Thales).
 8. The call button ("Iniciar chamada", "Ligar para <name>" in a DM) while the room has no call.
-9. While a pane from ⋮ is open, a chip with its name and × to close it.
-10. ⋮ ("Mais opções"). The menu has Arquivos, Apps and Lembretes, and the file open beside the chat. The open pane has ✓. Decisões is not here: it is in the doc bar's ⋯, as in the desktop app (chat-desktop #156). The ⋯ is in every thread, the main thread too. "Decisões" draws the decision log (with × to delete) in the Doc pane, in place of the doc, and the doc bar shows ← and the doc's name to go back to the doc. A request for the decisions pane (`setPane("decisions")`) opens the Doc with the log shown.
+9. A device with no hover (a tablet): ⋮ ("Mais opções") with "Renomear thread". With hover there is no ⋮.
+10. The panel button (`layout-right`, "Abrir painel" or "Fechar painel", `data-room-panel-toggle`). It opens and closes the right panel, as ⌥⌘B does. It shows pressed while the panel is open. Decisões is not a pane: it is in the doc bar's ⋯, as in the desktop app (chat-desktop #156). The ⋯ is in every thread, the main thread too. "Decisões" draws the decision log (with × to delete) in the Doc pane, in place of the doc, and the doc bar shows ← and the doc's name to go back to the doc. A request for the decisions pane (`setPane("decisions")`) opens the Doc with the log shown.
 
-Equipe ("Team") is a pane beside the chat, like Discord's member list (Online, Offline, Invited, with counts). It is not in the sidebar. Each person has their agents under their name. You are first. Under your name are your agents with their state, switch, rename and remove (`AgentFoot inline`), "Conectar agent" (the add wizard), and a closed section with the queue, the setup and the cloud agents (`AgentsPane embedded`). The other people's agents show their state only (`AgentPresenceRows`). There is no Agents pane (Gui, thread 8590b528). A click on the open pane's button or item in ⋮, or on the chip's ×, closes the pane. ⌥⌘B (Ctrl+Alt+B) opens and closes the pane. The browser remembers which of the two you left open (and whether you closed the pane), so every room opens the same way. A DM always starts on its doc. Its "Convidar pessoas" button opens the invite modal (`InviteDialog`, Pamela, thread 9fea5a73): emails as chips (a pasted list too), suggestions from the people you share rooms with, the room's link with "Aberta pra @domínio", and the invites that wait with copiar, reenviar and cancelar. "Enviar convites" sends one `POST /api/books/:id/members` for each email. A failed email stays as a chip with its error.
+### The side panel
+
+The right panel of a room on a computer (Valls, side panel preview, from the mock of 2026-11-27). It is the same in the desktop app (chat-desktop). The team has not approved it yet.
+
+1. No pane open: a card beside the chat, at its right (`SidePanelCard`). It lists every pane with its icon and its name: Doc (with its tasks, "Doc 2/4"), Arquivos, Apps, Lembretes (with their number), Equipe, and the file open beside the chat. Nothing is in a ⋮. A click opens that pane.
+2. A pane open: tabs at the top of the panel (`SidePanelTabs`): the panes that you opened, the open pane, then Equipe. Equipe is always a tab in a room (Valls). "+" ("Adicionar aba") lists the other panes. Each tab except Equipe has × on hover, which takes it out of the tabs. The tabs are kept for this browser tab, not saved.
+3. The top bar's panel button or ⌥⌘B closes the panel. The card comes back.
+4. A room under 1152 px wide (a container query on the room, `@6xl`: about a 1220 px window) has no card, so the chat keeps its width. The panel button opens the panel with its tabs and "+".
+5. A DM and a group conversation have no Doc and no Equipe. The smart Inbox has no Equipe.
+6. A phone does not change ("The top bar on phones").
+
+Equipe ("Team") is a pane beside the chat, like Discord's member list (Online, Offline, Invited, with counts). It is not in the sidebar. Each person has their agents under their name. You are first. Under your name are your agents with their state, switch, rename and remove (`AgentFoot inline`), "Conectar agent" (the add wizard), and a closed section with the queue, the setup and the cloud agents (`AgentsPane embedded`). The other people's agents show their state only (`AgentPresenceRows`). There is no Agents pane (Gui, thread 8590b528). The panel button in the top bar closes the pane. ⌥⌘B (Ctrl+Alt+B) opens and closes the pane. The browser remembers which of the two you left open (and whether you closed the pane), so every room opens the same way. A DM always starts on its doc. Its "Convidar pessoas" button opens the invite modal (`InviteDialog`, Pamela, thread 9fea5a73): emails as chips (a pasted list too), suggestions from the people you share rooms with, the room's link with "Aberta pra @domínio", and the invites that wait with copiar, reenviar and cancelar. "Enviar convites" sends one `POST /api/books/:id/members` for each email. A failed email stays as a chip with its error.
 
 The sidebar's top row is the room's name, then the room's actions as icon buttons (`RoomActions`), in every thread and in the main thread (Gimenes, thread 9111186c, msgs 10096 and 10161): the star (Favoritar sala, or Tirar dos favoritos), "Copiar link da sala" and "Webhooks" (the main thread's `HooksDialog`). They do the same as the items of the room's menus (`copyThreadLink`, the same dialog), in the same order and with the same icons. The room's name is cut with an ellipsis first, so the buttons always stay in the row. Desktop only: the phone does not show this row. It stays in place while the rest of the sidebar scrolls under it. The whole row opens the main thread: it has only the pointer, not a button's background. It has no ✎. To edit the room, right-click it in the rail: "Editar sala…" (`RoomMenu`) opens one dialog with the icon, the color (7 dots, a click applies) and the name. The menu has no Cor or Ícone submenus. It works for any room: a room that is not open opens first, then the dialog.
 
-The separator divides two scopes. On its left, the controls change the view in the middle. On its right, the search, the Doc and Equipe buttons, the call and ⋮ open parts of the room.
+The separator divides two scopes. On its left, the controls change the view in the middle. On its right, the search, the invite, the call and the panel button open parts of the room.
 
 ### The room's search
 

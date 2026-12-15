@@ -1073,17 +1073,56 @@ test("real RoomShell uses genuine loading/terminal states and directly renders c
   expect(h.target.querySelector("[data-composer]")).toBe(null);
   expect(h.target.textContent).not.toContain("Canonical visible message");
 });
-test("the room's top bar shows Doc and Pessoas as buttons, not only in ⋮ (Gui #6295)", async () => {
+test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui #6295): the card beside the chat, then the panel's tabs", async () => {
+  // Rule 14 (Obvious before clean) with the side panel (Valls, side panel preview): the top bar has no pane buttons.
+  // With no pane open, the card beside the chat lists every pane by name; with one open, its tabs keep Equipe.
   const h = await actualRoomShell();
   h.publish(h.canonical);
   await flush();
-  for (const pane of ["doc", "people"]) {
-    const button = h.target.querySelector<HTMLElement>(
-      `[data-room-bar] [data-room-pane-button="${pane}"]`,
+  const at = (selector: string) =>
+    h.target.querySelector<HTMLElement>(selector);
+  const visible = (pane: string) => {
+    const button = at(
+      `:is([data-room-bar], [data-side-panel-card], [data-side-panel-tabs]) [data-room-pane-button="${pane}"]`,
     );
-    expect(button !== null).toBe(true);
-    expect(button!.closest('[role="menu"]')).toBe(null);
-  }
+    return button !== null && button.closest('[role="menu"]') === null;
+  };
+  const toggle = () => at("[data-room-bar] [data-room-panel-toggle]")!;
+  expect(at("[data-room-bar] [data-room-pane-button]")).toBe(null);
+  if (toggle().getAttribute("aria-pressed") === "true") toggle().click();
+  await flush();
+  // No pane open: the card, with every pane and its name.
+  expect(toggle().getAttribute("aria-pressed")).toBe("false");
+  const card = at("[data-side-panel-card]")!;
+  expect(
+    [...card.querySelectorAll("[data-room-pane-button]")].map((button) =>
+      button.getAttribute("data-room-pane-button"),
+    ),
+  ).toEqual(["doc", "files", "apps", "reminders", "people"]);
+  expect(card.textContent).toContain("Team");
+  for (const pane of ["doc", "people"]) expect(visible(pane)).toBe(true);
+  // A click on the card opens that pane, with Equipe as a tab and "+" with the rest.
+  at('[data-side-panel-card] [data-room-pane-button="files"]')!.click();
+  await flush();
+  expect(at("[data-side-panel-card]")).toBe(null);
+  expect(toggle().getAttribute("aria-pressed")).toBe("true");
+  const tabs = at("[data-side-panel-tabs]")!;
+  const shown = [...tabs.querySelectorAll("[data-room-pane-button]")].map(
+    (button) => button.getAttribute("data-room-pane-button"),
+  );
+  expect(shown).toContain("files");
+  expect(shown.at(-1)).toBe("people");
+  expect(
+    tabs
+      .querySelector('[data-room-pane-button="files"]')!
+      .getAttribute("aria-selected"),
+  ).toBe("true");
+  expect(tabs.querySelector("[data-side-panel-add]") !== null).toBe(true);
+  expect(visible("people")).toBe(true);
+  // The bar's button closes the panel: the card comes back.
+  toggle().click();
+  await flush();
+  expect(at("[data-side-panel-card]") !== null).toBe(true);
 });
 test("on a phone the open doc's button closes the doc, and the composer stays usable under it (Gui #11950)", async () => {
   environment.happyDOM.setViewport({ width: 390 });
@@ -1516,17 +1555,23 @@ test("real RoomShell revokes connected outgoing Composer controls before a remov
   await flush();
   expect(h.target.querySelector("[data-composer]")).toBe(null);
 });
-test("an image pasted while the top bar's ⋮ menu is open attaches to the composer (Gimenes)", async () => {
-  // The open ⋮ menu (bits-ui DropdownMenu) holds the focus in its content, portalled to <body> outside the room
-  // layout, so the composer's paste handler took the paste as someone else's and dropped it.
+test("an image pasted while the panel's + menu is open attaches to the composer (Gimenes)", async () => {
+  // An open menu (bits-ui DropdownMenu) holds the focus in its content, portalled to <body> outside the room
+  // layout, so the composer's paste handler took the paste as someone else's and dropped it. The top bar had a ⋮;
+  // now the panel's "+" is the menu on a computer.
   const h = await actualRoomShell();
   h.publish(h.canonical);
+  await flush();
+  const toggle = h.target.querySelector<HTMLElement>(
+    "[data-room-bar] [data-room-panel-toggle]",
+  )!;
+  if (toggle.getAttribute("aria-pressed") !== "true") toggle.click();
   await flush();
   h.target
     .querySelector<HTMLTextAreaElement>("[data-composer] textarea")!
     .focus();
   const trigger = h.target.querySelector<HTMLElement>(
-    '[data-room-bar] [aria-haspopup="menu"]',
+    '[data-side-panel-tabs] [aria-haspopup="menu"]',
   )!;
   trigger.dispatchEvent(
     new PointerEvent("pointerdown", {
@@ -2839,7 +2884,7 @@ test("home Inbox: a row opens the room itself beside the list, as a look that re
   ).toBe("aaaaaa/e1");
   expect(h.target.querySelector("[data-room-sidebar-panel]")).toBe(null);
   // The header: the room's name, then the thread's title (a link to the thread in its room), the status control,
-  // and ✕ at the end. No ↗ (Gimenes #12194). Doc and Pessoas are in the bar as in a room's thread (Gimenes #12622);
+  // and ✕ at the end. No ↗ (Gimenes #12194). The panel's button as in a room's thread (Gimenes #12622);
   // no call.
   const bar = h.target.querySelector("[data-room-bar]")!;
   expect(bar.querySelector("[data-inbox-crumb-room]")?.textContent).toBe(
@@ -2865,11 +2910,9 @@ test("home Inbox: a row opens the room itself beside the list, as a look that re
   ).toBe(true);
   expect(!!bar.querySelector("[data-epic-status]")).toBe(true);
   expect(!!bar.querySelector("[data-inbox-close]")).toBe(true);
-  expect(
-    [...bar.querySelectorAll("[data-room-pane-button]")].map((button) =>
-      button.getAttribute("data-room-pane-button"),
-    ),
-  ).toContain("doc");
+  // The panes are on the card beside the chat and in the panel's tabs; the bar has the panel's button.
+  expect(bar.querySelector("[data-room-pane-button]")).toBe(null);
+  expect(!!bar.querySelector("[data-room-panel-toggle]")).toBe(true);
   expect(bar.querySelector("[data-room-call-button]")).toBe(null);
   // Another row of the same room: the same list, the other thread (the look opens on it).
   h.target

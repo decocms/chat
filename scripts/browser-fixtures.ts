@@ -111,7 +111,7 @@ export async function openRoomPane(
     await expect(layout).toHaveAttribute("data-sheet", "doc");
     await expect(layout).toHaveAttribute("data-pane", pane);
   } else {
-    // The top bar's ⋮ holds the panes (Gimenes #6099) and opens the pane when it's closed.
+    // The side panel's card or tabs hold the panes and open the pane when it's closed.
     if (
       (await layout.getAttribute("data-pane")) !== pane ||
       !(await page.locator(content[pane]).isVisible())
@@ -124,23 +124,42 @@ export async function openRoomPane(
   await expect(page.locator(content[pane])).toBeVisible();
 }
 /**
- * Desktop: picks a pane with its button in the top bar (Doc, Pessoas) or in ⋮ (Gimenes #6099). Like the old tab, it opens the pane, switches to it, or
- * closes it when it is the open one.
+ * Desktop: picks a pane from the side panel (Valls, side panel preview). With no pane open, the card beside the chat
+ * lists every pane; with one open, its tabs and "+" have them. Like the old tab, it opens the pane, switches to it, or
+ * closes the panel when it is the open one (the top bar's panel button).
  */
 export async function pickDesktopPane(
   page: Page,
   pane: Exclude<DocumentPane, "view">,
 ) {
-  // Doc and Pessoas are buttons in the bar (Gui #6295); the other panes are in ⋮.
-  const bar = page.locator(
-    `[data-room-bar] [data-room-pane-button="${pane}"]:visible`,
-  );
-  if (await bar.isVisible()) {
-    await bar.click();
+  const toggle = page.locator("[data-room-bar] [data-room-panel-toggle]");
+  const layout = page.locator("[data-room-layout]");
+  if (
+    (await toggle.getAttribute("aria-pressed")) === "true" &&
+    (await layout.getAttribute("data-pane")) === pane
+  ) {
+    await toggle.click();
     return;
   }
-  await page.locator("[data-room-bar] [data-desktop-more]").click();
-  await page.locator(`[data-desktop-more-item="${pane}"]`).click();
+  const card = page.locator(
+    `[data-side-panel-card] [data-room-pane-button="${pane}"]:visible`,
+  );
+  if (await card.isVisible()) {
+    await card.click();
+    return;
+  }
+  // A narrow window has no card: the panel's button opens the panel and its tabs.
+  if ((await toggle.getAttribute("aria-pressed")) !== "true")
+    await toggle.click();
+  const tab = page.locator(
+    `[data-side-panel-tabs] [data-room-pane-button="${pane}"]:visible`,
+  );
+  if (await tab.isVisible()) {
+    await tab.click();
+    return;
+  }
+  await page.locator("[data-side-panel-add]").click();
+  await page.locator(`[data-side-panel-add-item="${pane}"]`).click();
 }
 /** Preview-mode AST slot, never a hidden #tasks placeholder. */
 export function tasksRegion(page: Page, name = "Tasks") {

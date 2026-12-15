@@ -279,7 +279,8 @@
       ? (header.room.names?.[peer] ?? peer.split("@")[0] ?? "").split(" ")[0]
       : "",
   );
-  // Never hide the room's main actions in ⋮ (Gui #6295): Doc and Pessoas are always buttons in the bar.
+  // Phone: never hide the room's main actions in ⋮ (Gui #6295): Doc and Pessoas are always buttons in the bar. A
+  // computer shows every pane on the card beside the chat (SidePanelCard).
   const BAR_PANES: readonly DocumentPane[] = ["doc", "people"];
   const phonePanes = $derived(
     phoneMenuPanes(conversation)
@@ -329,73 +330,14 @@
   const mac =
     typeof navigator !== "undefined" &&
     /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-  // Desktop: the right pane (doc, files, apps, reminders) beside
-  // the chat. The pane open beside the chat: its tab shows selected.
+  // Desktop: the right panel (doc, files, apps, reminders, Equipe) beside the chat. With no pane open, a card beside
+  // the chat lists them all (SidePanelCard); with one open, its tabs are at the panel's top (SidePanelTabs). The bar
+  // keeps one button that opens and closes the panel (Valls, side panel preview).
   const split = $derived(!$geometry.mobile && $geometry.documentVisible);
-  // A tab brings the chat back, then opens that pane, or closes it when it's
-  // the one already open (this replaced the pane toggle button).
-  /** The open pane's tab is a toggle: a second click closes the pane, the Doc too (Gimenes #3900). */
-  function closePane() {
+  function togglePanel() {
+    if (!current()) return;
     layout.toggleDocument();
   }
-  function pickPane(pane: DocumentPane) {
-    if (!current()) return;
-    if (split && layout.read().pane === pane) {
-      closePane();
-      return;
-    }
-    if (!layout.read().documentVisible) layout.toggleDocument();
-    onPane?.(pane);
-  }
-  // Desktop ⋮ (Gimenes #6099): the panes the tabs had, in their order. A DM has no doc or people. Decisões is in
-  // the doc bar's ⋯ (chat-desktop #156). The open file
-  // beside the chat is an item too, with its own name.
-  const desktopMenu = $derived.by(() => {
-    if (!tabs) return [];
-    const panes: DocumentPane[] = [
-      "doc",
-      "files",
-      "apps",
-      "reminders",
-      "people",
-    ].filter(
-      (pane) =>
-        (!conversation || (pane !== "doc" && pane !== "people")) &&
-        !(solo && pane === "people"),
-    ) as DocumentPane[];
-    if (tabs.sideFileName) panes.push("view");
-    const done = phoneEpic?.tasks.filter((task) => task.done).length ?? 0;
-    return panes.map((pane) => ({
-      pane,
-      label:
-        pane === "view" && tabs.sideFileName
-          ? tabs.sideFileName
-          : paneLabel(pane, en),
-      icon: paneIcons[pane],
-      count:
-        pane === "doc"
-          ? phoneEpic?.tasks.length
-            ? `${done}/${phoneEpic.tasks.length}`
-            : ""
-          : pane === "reminders"
-            ? tabs.counts?.reminders
-              ? String(tabs.counts.reminders)
-              : ""
-            : "",
-    }));
-  });
-  // Desktop: Doc and Pessoas are buttons in the bar (Gui #6295); ⋮ keeps the other panes. Beside the Home's list
-  // too: the same bar and chips as a room's thread (Gimenes #12622).
-  const desktopBar = $derived(
-    desktopMenu.filter((item) => BAR_PANES.includes(item.pane)),
-  );
-  const desktopMore = $derived(
-    desktopMenu.filter((item) => !BAR_PANES.includes(item.pane)),
-  );
-  // The pane open beside the chat, for the pressed button, the ✓ in ⋮ and the chip.
-  const openPane = $derived(
-    split ? desktopMenu.find((item) => item.pane === tabs?.pane) : undefined,
-  );
   // The room's search (like Discord's): typing or picking a person opens the Search pane beside the chat, which
   // lists the matches. Clearing it gives the column back as it was: the pane open before, or no pane.
   const searching = $derived(searchOf($roomSearch, header.room.id));
@@ -448,8 +390,7 @@
     }
     if (!isPanelToggleKey(event, mac)) return;
     event.preventDefault();
-    if (split) closePane();
-    else layout.toggleDocument();
+    layout.toggleDocument();
   }
 </script>
 
@@ -600,20 +541,10 @@
           searching.person ? "w-64" : "w-44 focus-within:w-60",
         ].join(" "),
       )}{/if}
-    {#if tabs}<!-- Desktop (Gimenes #6099): the panes and the call sit in ⋮, like the phone's; the bar keeps the search and ⋮. -->
+    {#if tabs}<!-- Desktop: no pane buttons in the bar. The panel's items are on the card beside the chat (no pane
+         open) or in the panel's tabs; the bar keeps the invite, the call and one button for the panel. -->
       <div data-header-more class="hidden shrink-0 items-center gap-1 md:flex">
-        {#each desktopBar as item (item.pane)}<Button
-            variant="tab"
-            data-room-pane-button={item.pane}
-            aria-pressed={openPane?.pane === item.pane}
-            onclick={(event) => {
-              if (live(event)) pickPane(item.pane);
-            }}
-            ><Icon icon={item.icon} />{item.label}{#if item.count}<span
-                class="text-xs text-muted-foreground tabular-nums"
-                >{item.count}</span
-              >{/if}</Button
-          >{/each}{#if oninvite && !conversation && !list}<IconButton
+        {#if oninvite && !conversation && !list}<IconButton
             label={t("Convidar pessoas")}
             tooltipSide="bottom"
             data-room-invite-button
@@ -643,66 +574,45 @@
               onclick={(event) => {
                 if (live(event) && current()) onstartcallplain();
               }}><Icon icon="video-recorder-off" size={18} /></IconButton
-            >{/if}{/if}
-        {#if openPane && !BAR_PANES.includes(openPane.pane)}<!-- B (Gimenes #6113, #6133): the open pane's chip, × closes it. --><span
-            data-header-pane-chip
-            class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-accent pr-0.5 pl-2.5 text-sm font-medium text-foreground"
-            ><span class="max-w-40 truncate">{openPane.label}</span
-            >{#if openPane.count}<span
-                class="text-xs text-muted-foreground tabular-nums"
-                >{openPane.count}</span
-              >{/if}<IconButton
-              label={t("Fechar {pane}", { pane: openPane.label })}
-              tooltipSide="bottom"
-              size="icon-xs"
-              class="text-muted-foreground hover:bg-background hover:text-foreground"
-              onclick={(event) => {
-                if (live(event)) closePane();
-              }}><Icon icon="x" size={14} /></IconButton
-            ></span
-          >{/if}<DropdownMenu
-          ><DropdownMenuTrigger
-            >{#snippet child({ props })}<IconButton
-                {...props}
-                label={t("Mais opções")}
-                tooltipSide="bottom"
-                data-desktop-more
-                size="icon"
-                class="shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
-                ><Icon icon="dots-vertical" size={18} /></IconButton
-              >{/snippet}</DropdownMenuTrigger
-          ><DropdownMenuContent
-            align="end"
-            sideOffset={6}
-            data-desktop-more-menu
-            class={[studioType, "w-56"].join(" ")}
-            onCloseAutoFocus={(event) => {
-              // Like ThreadMenu: no focus back on ⋮, so its tooltip does not open over the pane's bar or the chip.
-              event.preventDefault();
-            }}
-            >{#if phoneRenamable}<!-- No hover (a tablet), so no pencil after the title: rename here, as on the phone. --><DropdownMenuItem
+            >{/if}{/if}{#if phoneRenamable}<!-- No hover (a tablet), so no pencil after the title: rename in ⋮, as on
+             the phone. With hover, there is no ⋮: the panes are on the card and in the panel's tabs. --><DropdownMenu
+            ><DropdownMenuTrigger
+              >{#snippet child({ props })}<IconButton
+                  {...props}
+                  label={t("Mais opções")}
+                  tooltipSide="bottom"
+                  data-desktop-more
+                  size="icon"
+                  class="shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground [@media(hover:hover)]:hidden"
+                  ><Icon icon="dots-vertical" size={18} /></IconButton
+                >{/snippet}</DropdownMenuTrigger
+            ><DropdownMenuContent
+              align="end"
+              sideOffset={6}
+              data-desktop-more-menu
+              class={[studioType, "w-56"].join(" ")}
+              onCloseAutoFocus={(event) => {
+                // Like ThreadMenu: no focus back on ⋮, so its tooltip does not open over the panel.
+                event.preventDefault();
+              }}
+              ><DropdownMenuItem
                 data-desktop-more-item="rename"
-                class="[@media(hover:hover)]:hidden"
                 onSelect={openRename}
                 ><Icon icon="pencil-01" />{t(
                   "Renomear thread",
                 )}</DropdownMenuItem
-              ><DropdownMenuSeparator
-                class="[@media(hover:hover)]:hidden"
-              />{/if}{#each desktopMore as item (item.pane)}<DropdownMenuItem
-                data-desktop-more-item={item.pane}
-                onSelect={() => pickPane(item.pane)}
-                ><Icon icon={item.icon} /><span class="min-w-0 flex-1 truncate"
-                  >{item.label}</span
-                >{#if item.count}<span
-                    class="text-xs text-muted-foreground tabular-nums"
-                    >{item.count}</span
-                  >{/if}{#if openPane?.pane === item.pane}<Icon
-                    icon="check"
-                    class="text-foreground"
-                  />{/if}</DropdownMenuItem
-              >{/each}</DropdownMenuContent
-          ></DropdownMenu
+              ></DropdownMenuContent
+            ></DropdownMenu
+          >{/if}<IconButton
+          label={t(split ? "Fechar painel" : "Abrir painel")}
+          tooltipSide="bottom"
+          data-room-panel-toggle
+          aria-pressed={split}
+          size="icon"
+          class="shrink-0 text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+          onclick={(event) => {
+            if (live(event)) togglePanel();
+          }}><Icon icon="layout-right" size={18} /></IconButton
         >
       </div>{/if}
     {#if list}<!-- Beside the Home's list: ✕ closes the thread, the list stays (Esc too, HomeDesk). --><IconButton

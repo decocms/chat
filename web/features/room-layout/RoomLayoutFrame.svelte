@@ -311,6 +311,14 @@
     >
       {@render props.documentToolbar()}
     </div>
+    {#if props.idle && !$view.mobile && !rightVisible && !props.overlayOpen && !staged}<!-- No pane open: the card with every
+        item of the panel, beside the chat. Narrow screens keep only the top bar's panel button. -->
+      <div
+        data-room-side-card
+        class="col-start-3 row-start-1 row-end-6 mt-2 mr-2 hidden w-48 self-start @6xl:block"
+      >
+        {@render props.idle()}
+      </div>{/if}
     <section
       bind:this={documentCell}
       inert={props.overlayOpen || !docLive}
@@ -325,6 +333,7 @@
           : "visible",
       ]}
     >
+      {#if props.panelTabs && !$view.mobile}{@render props.panelTabs()}{/if}
       <div
         class="flex min-h-0 flex-1 flex-col overflow-auto overscroll-contain"
       >
