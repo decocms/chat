@@ -9,6 +9,10 @@ import { join } from "node:path";
 const SETUP = join(import.meta.dir, "..", "public", "setup.sh");
 const ORIGIN = "https://chat.example.test";
 
+// Let the installer report its own timeout. Bun also needs time to prepare the temporary home and check the result.
+const INSTALLER_TIMEOUT_MS = 60_000;
+const SETUP_TEST_MS = INSTALLER_TIMEOUT_MS + 10_000;
+
 // setup.sh hands pgrep and pkill the app's folder as a regular expression, its dots escaped.
 const rx = (path: string) => path.replace(/[\][\\.*^$+?(){}|]/g, "\\$&");
 
@@ -106,7 +110,7 @@ exit 0`,
       ...(place.appEnv ? { DECO_CHAT_APP: place.appEnv === "sys" ? sysApp : homeApp } : {}),
     },
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: INSTALLER_TIMEOUT_MS,
   });
   if (place.sysLocked) chmodSync(sysApps, 0o755);
   const called = existsSync(calls) ? readFileSync(calls, "utf8") : "";
@@ -133,7 +137,7 @@ test("macOS: the app's binary is the CLI, linked in ~/.local/bin; the bun instal
   expect(called).toContain(`pkill -a -f ${rx(join(home, "Applications", "deco.chat.app"))}/Contents/MacOS/`);
   expect(existsSync(join(home, "Applications", "deco.chat.app", "Contents", "MacOS", "deco-chat-desktop"))).toBe(true);
   expect(r.stdout).toContain("your rooms in a window");
-});
+}, SETUP_TEST_MS);
 
 test("macOS: a chat-desktop release (Dec 2026 on): the app comes from the server's link, not from decocms/chat", () => {
   const { r, home, called } = machine("Darwin", "desktop");
@@ -143,7 +147,7 @@ test("macOS: a chat-desktop release (Dec 2026 on): the app comes from the server
   expect(called).not.toContain("decocms/chat/releases");
   expect(existsSync(join(home, "Applications", "deco.chat.app", "Contents", "MacOS", "deco-chat-desktop"))).toBe(true);
   expect(r.stdout).toContain("ok: deco.chat 9.9.9");
-});
+}, SETUP_TEST_MS);
 
 test("macOS: no newest version: it stops with an error, before it touches the app", () => {
   const { r, home } = machine("Darwin", "fail");
@@ -152,7 +156,7 @@ test("macOS: no newest version: it stops with an error, before it touches the ap
   expect(r.stdout).not.toContain("skipped");
   expect(existsSync(join(home, "Applications", "deco.chat.app"))).toBe(false);
   expect(existsSync(join(home, ".bun", "bin", "deco-chat"))).toBe(true);
-});
+}, SETUP_TEST_MS);
 
 test("Linux: no newest version: it stops with an error, and the person's CLI stays", () => {
   const { r, home, called } = machine("Linux", "fail");
@@ -160,7 +164,7 @@ test("Linux: no newest version: it stops with an error, and the person's CLI sta
   expect(r.stderr).toContain("Couldn't read the newest version of the deco.chat app");
   expect(called).not.toContain("bun remove");
   expect(existsSync(join(home, ".bun", "bin", "deco-chat"))).toBe(true);
-});
+}, SETUP_TEST_MS);
 
 // Thales, 2026-12-03: the app from the .dmg is in /Applications. "Instalar atualização" put the new app in ~/Applications
 // and opened it beside the old one (two icons in the Dock); the old one kept running and offered the same update again.
@@ -177,7 +181,7 @@ test("macOS: the app in /Applications (DECO_CHAT_APP) is replaced there, and no 
   expect(readlinkSync(join(home, ".local", "bin", "deco-chat"))).toBe(join(sysApp, "Contents", "MacOS", "deco-chat"));
   expect(readFileSync(join(home, "Library", "LaunchAgents", "com.decochat.tray.plist"), "utf8")).toContain(`<string>${sysApp}</string>`);
   expect(r.stdout).not.toContain("is another deco-chat");
-});
+}, SETUP_TEST_MS);
 
 test("macOS: an older app's menu (no DECO_CHAT_APP) that runs from /Applications updates it there, even with a copy in ~/Applications", () => {
   const { r, called, sysApp, homeApp } = machine("Darwin", "ok", { sysApp: true, homeApp: true, running: "sys" });
@@ -187,21 +191,21 @@ test("macOS: an older app's menu (no DECO_CHAT_APP) that runs from /Applications
   expect(called).toContain(`open ${sysApp}`);
   // The copy in the other place is stopped too: one app, one runner.
   expect(called).toContain(`pkill -a -f ${rx(homeApp)}/Contents/MacOS/`);
-});
+}, SETUP_TEST_MS);
 
 test("macOS: only an app in /Applications, none running: it is updated there", () => {
   const { r, sysApp, homeApp } = machine("Darwin", "ok", { sysApp: true });
   expect(r.status).toBe(0);
   expect(updated(sysApp)).toBe(true);
   expect(existsSync(homeApp)).toBe(false);
-});
+}, SETUP_TEST_MS);
 
 test("macOS: an app in ~/Applications stays there, also with an old one in /Applications", () => {
   const { r, sysApp, homeApp } = machine("Darwin", "ok", { sysApp: true, homeApp: true, running: "home", appEnv: "home" });
   expect(r.status).toBe(0);
   expect(updated(homeApp)).toBe(true);
   expect(updated(sysApp)).toBe(false);
-});
+}, SETUP_TEST_MS);
 
 test("macOS: no DECO_CHAT_APP and both copies run: the one in /Applications (the .dmg) is updated", () => {
   const { r, called, sysApp, homeApp } = machine("Darwin", "ok", { sysApp: true, homeApp: true, running: "both" });
@@ -209,7 +213,7 @@ test("macOS: no DECO_CHAT_APP and both copies run: the one in /Applications (the
   expect(updated(sysApp)).toBe(true);
   expect(updated(homeApp)).toBe(false);
   expect(called).toContain(`open ${sysApp}`);
-});
+}, SETUP_TEST_MS);
 
 test("macOS: /Applications not writable: the app goes to ~/Applications, as before", () => {
   const { r, called, sysApp, homeApp } = machine("Darwin", "ok", { sysApp: true, running: "sys", appEnv: "sys", sysLocked: true });
@@ -217,7 +221,7 @@ test("macOS: /Applications not writable: the app goes to ~/Applications, as befo
   expect(updated(homeApp)).toBe(true);
   expect(updated(sysApp)).toBe(false);
   expect(called).toContain(`open ${homeApp}`);
-});
+}, SETUP_TEST_MS);
 
 // Gui, 2026-12-07: decocms/chat was added under its old marketplace name, so `marketplace add` did nothing, there was no
 // marketplace deco-chat, the install failed and setup.sh stopped before it replaced the app ("Nova versão" did nothing).
@@ -234,24 +238,24 @@ test("macOS: decocms/chat under another marketplace name: the plugin is installe
   expect(called).toContain("claude plugin install deco-chat@oldname");
   expect(called).not.toContain("deco-chat@deco-chat");
   expect(r.stdout).toContain("ok: deco-chat@oldname");
-});
+}, SETUP_TEST_MS);
 
 test("macOS: decocms/chat as deco-chat: installed from deco-chat", () => {
   const { r, called } = machine("Darwin", "ok", { claude: claudeStub("deco-chat", true) });
   expect(r.status).toBe(0);
   expect(called).toContain("claude plugin install deco-chat@deco-chat");
-});
+}, SETUP_TEST_MS);
 
 test("macOS: the plugin's install fails: a warning, and the app is still updated", () => {
   const { r, homeApp } = machine("Darwin", "ok", { claude: 'case "$*" in "plugin install"*) exit 1;; esac' });
   expect(r.status).toBe(0);
   expect(r.stdout).toContain("warning: couldn't install the deco-chat plugin. Run: claude plugin install deco-chat@deco-chat");
   expect(updated(homeApp)).toBe(true);
-});
+}, SETUP_TEST_MS);
 
 test("macOS: the plugin is already installed and its install fails: ok, and the app is still updated", () => {
   const { r, homeApp } = machine("Darwin", "ok", { claude: claudeStub("oldname", false) });
   expect(r.status).toBe(0);
   expect(r.stdout).toContain("ok: deco-chat@oldname (already installed; its update failed)");
   expect(updated(homeApp)).toBe(true);
-});
+}, SETUP_TEST_MS);
