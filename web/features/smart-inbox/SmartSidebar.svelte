@@ -52,7 +52,7 @@
     shown = next;
   });
   const tabs = $derived([
-    { id: "all" as const, label: t("Todas"), count: allCount },
+    { id: "all" as const, label: t("Pra você"), count: allCount },
     // No number on DMs: the DMs are in Todas, with its number (Gimenes #12860).
     { id: "dms" as const, label: t("DMs"), count: 0 },
   ]);
