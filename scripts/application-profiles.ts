@@ -513,7 +513,7 @@ async function keyboardOverlays(
     }),
   ).toHaveCount(0);
   // The Inbox is one list of threads with no row action (Gimenes, mock inbox-ux): no "Resolve all". No ask box
-  // anywhere (Gimenes, 2026-12-11). On a desktop the list is the smart Inbox's sidebar (Conversas at `/?inbox`) and
+  // anywhere (Gimenes, 2026-12-11). On a desktop the list is the smart Inbox's sidebar (Todas at `/?inbox`) and
   // Pamela's notice is beside it.
   await expect(page.locator("[data-inbox-controls]")).toHaveCount(0);
   await expect(homeInbox.locator("[data-home-ask]")).toHaveCount(0);
@@ -521,7 +521,7 @@ async function keyboardOverlays(
     if (!byRail)
       await expect(page.locator("[data-home-sidebar]")).toHaveAttribute(
         "data-home-sidebar",
-        "chats",
+        "all",
       );
     await expect(homeInbox.locator("[data-home-notice]")).toBeVisible();
   }

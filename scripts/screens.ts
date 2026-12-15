@@ -6901,7 +6901,7 @@ async function smartInboxScreens(
     await desk.goto(`${base}/`, { waitUntil: "networkidle" });
     await desk.evaluate(() => localStorage.removeItem("vb:smart-sidebar"));
     await open(desk);
-    // One Inbox: no Inbox row, the sidebar is Conversas | DMs, no Equipe, the usage card on top of "Hoje".
+    // One Inbox: no Inbox row, the sidebar is Todas | DMs, no Equipe, the usage card on top of "Hoje".
     assert.equal(await desk.locator("[data-home-inbox-desk]").count(), 0);
     assert.equal(
       await desk
@@ -6909,7 +6909,7 @@ async function smartInboxScreens(
         .evaluateAll((tabs) =>
           tabs.map((tab) => tab.getAttribute("data-home-tab")).join(),
         ),
-      "chats,dms",
+      "all,dms",
     );
     assert.equal(
       await desk.locator("[data-room-pane-button=people]").count(),
@@ -6923,7 +6923,7 @@ async function smartInboxScreens(
     await desk.locator("[data-home-tab=dms]").click();
     await desk.locator("[data-dm-nav]:visible").waitFor();
     await take(desk, `smart-v5-dms-${scheme}-1440.png`);
-    await desk.locator("[data-home-tab=chats]").click();
+    await desk.locator("[data-home-tab=all]").click();
     {
       // "Seus agents" only from the box over your name: Agents (today's list, AgentRows), then Uso e ritmo from the
       // usage card.
