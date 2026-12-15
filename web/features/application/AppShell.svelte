@@ -558,8 +558,7 @@
                 controller={services.navigation}
                 lang={services.language}
                 header={false}
-                {unreadFirst}
-              />{/snippet}</SmartSidebar
+              /><!-- DMs: by time only, whatever the toggle says (Gimenes #12851). -->{/snippet}</SmartSidebar
           >{:else}<DmNav
             controller={services.navigation}
             lang={services.language}

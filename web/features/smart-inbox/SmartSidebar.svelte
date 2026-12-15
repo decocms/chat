@@ -83,20 +83,20 @@
               >{tab.count > 99 ? "99+" : tab.count}</span
             >{/if}</ToggleGroupItem
         >{/each}</ToggleGroup
-    ><IconButton
-      size="icon-xs"
-      tooltipSide="bottom"
-      label={unreadFirst
-        ? t("Não lidas primeiro (ligado)")
-        : t("Não lidas primeiro")}
-      aria-pressed={unreadFirst}
-      data-home-unread-first={unreadFirst ? "on" : "off"}
-      class={unreadFirst
-        ? "shrink-0 bg-accent text-accent-foreground"
-        : "shrink-0"}
-      onclick={() => onorder?.(!unreadFirst)}
-      ><Icon icon="switch-vertical-01" /></IconButton
-    >{#if mode === "dms" && action}<span
+    ><!-- Todas has the "unread first" toggle; DMs only the + (Gimenes #12851). -->{#if mode !== "dms"}<IconButton
+        size="icon-xs"
+        tooltipSide="bottom"
+        label={unreadFirst
+          ? t("Não lidas primeiro (ligado)")
+          : t("Não lidas primeiro")}
+        aria-pressed={unreadFirst}
+        data-home-unread-first={unreadFirst ? "on" : "off"}
+        class={unreadFirst
+          ? "shrink-0 bg-accent text-accent-foreground"
+          : "shrink-0"}
+        onclick={() => onorder?.(!unreadFirst)}
+        ><Icon icon="switch-vertical-01" /></IconButton
+      >{:else if action}<span
         data-home-tabs-action
         class="flex shrink-0 items-center justify-center"
         >{@render action()}</span

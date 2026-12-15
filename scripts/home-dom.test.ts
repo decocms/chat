@@ -4646,7 +4646,7 @@ test("the Inbox's sidebar is Todas | DMs: Todas mixes the followed threads and t
   ).toBe("all");
 });
 
-test("Todas has the unread pill again; the row's toggle puts what is unread first and is kept per viewer; DMs has the + for a new DM (Gimenes #12837)", async () => {
+test("Todas has the unread pill again; the row's toggle puts what is unread first and is kept per viewer; DMs has only the + for a new DM, by time (Gimenes #12837, #12851)", async () => {
   localStorage.removeItem("vb:inbox-unread-first:me@test.com");
   const dm = (letter: string, updated_at: number, last_human_id: number) =>
     room(`dm${letter.repeat(20)}`, {
@@ -4700,15 +4700,19 @@ test("Todas has the unread pill again; the row's toggle puts what is unread firs
   expect(toggle().getAttribute("data-home-unread-first")).toBe("on");
   expect(order()).toEqual(["aaaaaa/e2", b, "aaaaaa/e1", c]);
   expect(localStorage.getItem("vb:inbox-unread-first:me@test.com")).toBe("1");
-  // DMs: the + for a new DM, and the same order (the unread DM first).
+  // DMs: the + for a new DM.
   h.target.querySelector<HTMLButtonElement>("[data-home-tab=dms]")!.click();
   await flush();
   expect(
     h.target.querySelector("[data-home-tabs-action] [data-new-message]"),
   ).not.toBeNull();
+  // DMs has no sort toggle (Gimenes #12851), and its list is by time whatever the saved toggle says.
+  expect(h.target.querySelector("[data-home-unread-first]")).toBeNull();
   await waitForView(h.target, "[data-home-pane=dms] li[data-dm]");
   const dms = order().filter((key) => key === b || key === c);
-  expect(dms).toEqual([b, c]);
+  expect(dms).toEqual([c, b]);
+  h.target.querySelector<HTMLButtonElement>("[data-home-tab=all]")!.click();
+  await flush();
   toggle().click();
   await flush();
   expect(localStorage.getItem("vb:inbox-unread-first:me@test.com")).toBe(null);
