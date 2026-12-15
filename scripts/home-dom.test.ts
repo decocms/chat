@@ -1,5 +1,5 @@
 // Component-level Happy DOM fixtures only. No Worker, real browser, auth or room is represented.
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { plugin } from "bun";
 import { readFileSync } from "node:fs";
 import { compile, compileModule } from "svelte/compiler";
@@ -12,7 +12,7 @@ import { createAccountSession } from "../web/features/account/session";
 import { createApplicationInbox } from "../web/features/application/inbox";
 import { createComposerDrafts } from "../web/features/composer/drafts";
 import type { HomeApi } from "../web/features/home/api";
-import type { MeResult } from "../shared/schemas";
+import type { MeResult, RoomSearchResult } from "../shared/schemas";
 import type { AccountApi } from "../web/features/account/api";
 import type { RoomTarget } from "../web/features/home/model";
 import type { OnboardingApi } from "../web/features/onboarding/api";
@@ -4778,4 +4778,116 @@ test("switching Todas ↔ DMs slides the list in from the side of the tab you we
   expect(pane().getAttribute("data-enter")).toBe("left");
   // One pane in the page at a time: no old list left behind while the new one comes in.
   expect(h.target.querySelectorAll("[data-home-pane]").length).toBe(1);
+});
+
+test("room search shares only a recent first page across outer whitespace edits", async () => {
+  const { default: RoomSearch } =
+    await import("../web/features/chat/RoomSearch.svelte");
+  const { roomSearch, NO_SEARCH } =
+    await import("../web/features/chat/roomSearch");
+  const target = document.createElement("div");
+  document.body.append(target);
+  const reads: {
+    text: string;
+    person: string;
+    before?: number;
+    signal: AbortSignal;
+    page: ReturnType<typeof deferred<RoomSearchResult>>;
+  }[] = [];
+  const component = flushSync(() =>
+    mount(RoomSearch, {
+      target,
+      props: {
+        roomId: "aaaaaa",
+        messages: [],
+        members: ["a@test.com"],
+        me: "a@test.com",
+        placeholder: "Search",
+        phone: true,
+        epicTitle: () => null,
+        vb: {
+          name: (x) => x,
+          ago: () => "",
+          t: (x) => x,
+          avatarVersion: () => null,
+        },
+        search: (filter, signal) => {
+          const page = deferred<RoomSearchResult>();
+          reads.push({ ...filter, signal, page });
+          return page.promise;
+        },
+        onjump: () => {},
+      },
+    }),
+  );
+  cleanups.push(() => {
+    flushSync(() => {
+      void unmount(component);
+    });
+    roomSearch.set({ room: "", ...NO_SEARCH });
+  });
+  const answer = (id: number, more = false): RoomSearchResult => ({
+    messages: [
+      {
+        id,
+        thread: "main",
+        topic: null,
+        author: "a@test.com",
+        by_agent: false,
+        via: null,
+        ts: 1,
+        files: [],
+        snippet: "sample",
+      },
+    ],
+    more,
+  });
+  const input = target.querySelector("input")!;
+  const edit = async (text: string) => {
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+  };
+  const debounce = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await flush();
+  };
+  await edit("sample");
+  await debounce();
+  expect(reads).toHaveLength(1);
+  await edit(" sample ");
+  expect(input.value).toBe(" sample ");
+  expect(reads[0]!.signal.aborted).toBe(false);
+  await debounce();
+  expect(reads).toHaveLength(1);
+  reads[0]!.page.resolve(answer(5, true));
+  await flush();
+  target.querySelector<HTMLButtonElement>("[data-search-more]")!.click();
+  await edit("sample  ");
+  expect(reads[1]!.before).toBe(5);
+  expect(reads[1]!.signal.aborted).toBe(true);
+  reads[1]!.page.resolve(answer(3));
+  await debounce();
+  expect(reads).toHaveLength(3);
+  expect(reads[2]!.before).toBeUndefined();
+  const now = spyOn(performance, "now").mockReturnValue(
+    performance.now() + 21_000,
+  );
+  try {
+    await edit("sample");
+    expect(reads[2]!.signal.aborted).toBe(true);
+  } finally {
+    now.mockRestore();
+  }
+  await debounce();
+  roomSearch.set({ room: "aaaaaa", text: "sample", person: "a@test.com" });
+  await flush();
+  expect(reads[3]!.signal.aborted).toBe(true);
+  await debounce();
+  expect(reads[4]!.person).toBe("a@test.com");
+  await edit("sample x");
+  expect(reads[4]!.signal.aborted).toBe(true);
+  reads[4]!.page.resolve(answer(9));
+  await flush();
+  expect(target.querySelector("[data-search-hit]")).toBeNull();
 });
