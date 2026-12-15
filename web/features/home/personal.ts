@@ -155,7 +155,8 @@ export function createPersonalSession(
   let singleAlert: {
     room: string;
     thread: string;
-    confirmedAt?: number;
+    readRevision: number;
+    confirmed: boolean;
   } | null = null;
   const clear = (handle: unknown | null) => {
     if (handle !== null) clock.cancel(handle);
@@ -224,7 +225,7 @@ export function createPersonalSession(
   function invalidated() {
     if (!active) return;
     epoch++;
-    if (singleAlert?.confirmedAt !== undefined) singleAlert = null;
+    if (singleAlert?.confirmed) singleAlert = null;
     dirty = true;
     if (refreshTimer === null)
       refreshTimer = clock.schedule(() => {
@@ -267,7 +268,7 @@ export function createPersonalSession(
           !me.cached &&
           me.counts?.[singleAlert.room]?.[singleAlert.thread] === 1
         )
-          singleAlert.confirmedAt = overlay.readRevision();
+          singleAlert.confirmed = true;
         else singleAlert = null;
         serverWaits = me.waits;
         completeCounts = !!me.counts && !me.cached;
@@ -392,12 +393,16 @@ export function createPersonalSession(
       bump(room, thread);
       singleAlert = null;
       if (threadNeedsYou(serverCounts, room, thread)) return;
+      const readRevision = overlay.readRevision();
       overlay.arrive(room, thread);
       if (arrivedTimer === null) {
-        if (completeCounts) singleAlert = { room, thread };
+        if (completeCounts)
+          singleAlert = { room, thread, readRevision, confirmed: false };
         arrivedTimer = clock.schedule(() => {
           arrivedTimer = null;
-          const confirmed = singleAlert?.confirmedAt === overlay.readRevision();
+          const confirmed =
+            singleAlert?.confirmed &&
+            singleAlert.readRevision === overlay.readRevision();
           singleAlert = null;
           if (confirmed) return;
           overlay.armArrived();

@@ -364,6 +364,38 @@ for (const action of ["read", "pending read", "new alert", "reply"]) {
     expect(timer.jobs.size).toBe(0);
   });
 }
+for (const timing of ["during", "after"]) {
+  test(`reply ${timing} the confirmation read keeps the fallback when the capped list omits the unread wait`, async () => {
+    const timer = manualClock();
+    const waits = createOptimisticWaits(timer.clock);
+    const answer = deferred<ReturnType<typeof me>>();
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: async () => (++reads === 2 ? answer.promise : me({ counts: {} })),
+      }),
+      { clock: timer.clock, waits },
+    );
+    const reply = () =>
+      waits.hide(answeredBy("bbbbbb", "e1", undefined)).settle("ok");
+    await personal.refresh();
+    personal.alerted("bbbbbb", "e1");
+    personal.observe({ kind: "account" });
+    timer.advance(600);
+    expect(reads).toBe(2);
+    if (timing === "during") reply();
+    answer.resolve(me({ counts: { bbbbbb: { e1: 1 } }, waits: [] }));
+    await settle();
+    if (timing === "after") reply();
+    expect(personal.peek()?.counts).toEqual({ bbbbbb: { e1: 1 } });
+    timer.advance(CONFIRM_MS);
+    await settle();
+    expect(reads).toBe(3);
+    expect(personal.peek()?.counts).toEqual({});
+    personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
 test("an alert moves its conversation to the top in the same tick as its red number; /api/me keeps it there", async () => {
   const timer = manualClock();
   const dm = (id: string, updated_at: number) =>
