@@ -194,8 +194,11 @@
               keyboard: !point,
             };
           }}
+          roomHref={(id) => `/b/${id}?inbox=1`}
           onroom={(room) => {
-            if (owns()) services.actions.navigate({ roomId: room.id });
+            // In place, beside the list, as a thread row (Gimenes #12763); the pane's "open room" leaves the list.
+            if (owns())
+              services.actions.navigate({ roomId: room.id, inbox: true });
           }}
         />{/if}
     </div>{/key}

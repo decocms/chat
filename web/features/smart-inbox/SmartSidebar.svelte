@@ -73,7 +73,7 @@
           class="flex-1 gap-1.5 px-2 text-xs data-[variant=segmented]:flex-1"
           >{tab.label}{#if tab.count}<span
               data-home-tab-count
-              class="min-w-4 rounded-full bg-destructive px-1 text-center text-[10px] leading-4 font-semibold text-destructive-foreground tabular-nums"
+              class="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-destructive-foreground tabular-nums"
               >{tab.count > 99 ? "99+" : tab.count}</span
             >{/if}</ToggleGroupItem
         >{/each}</ToggleGroup

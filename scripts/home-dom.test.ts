@@ -4506,3 +4506,54 @@ test("a phone's chat row in a call: the green speaker on its avatar and who is i
   expect(row("bbbbbb").querySelector('[data-room-badge="call"]')).toBeNull();
   expect(row("bbbbbb").textContent).not.toContain("Na call");
 });
+test("Conversas' red number is a centered pill, the count up to 99 and 99+ above; a room row opens beside the list (Gimenes #12763)", async () => {
+  const h = shellFixture({
+    inboxThreads: async () => ({ threads: [] }),
+  });
+  h.canonical(me({ books: [room("aaaaaa")], counts: { aaaaaa: { e1: 7 } } }));
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() =>
+    mount(ApplicationShellHarness, {
+      target,
+      props: { services: h.services, effects: h.effects },
+    }),
+  );
+  cleanups.push(() =>
+    flushSync(() => {
+      void unmount(component);
+    }),
+  );
+  await flush();
+  h.services.actions.navigate({ roomId: "dm000000000000000000aa" });
+  await waitForView(target, "[data-home-tabs]");
+  await waitForView(target, "[data-home-tab=chats] [data-home-tab-count]");
+  const badge = () =>
+    target.querySelector("[data-home-tab=chats] [data-home-tab-count]")!;
+  expect(badge().textContent).toBe("7");
+  for (const name of ["inline-flex", "items-center", "justify-center", "h-4"])
+    expect(badge().classList.contains(name)).toBe(true);
+  for (const [n, text] of [
+    [99, "99"],
+    [100, "99+"],
+    [1500, "99+"],
+  ] as const) {
+    h.canonical(me({ books: [room("aaaaaa")], counts: { aaaaaa: { e1: n } } }));
+    await h.services.personal.refresh();
+    await flush();
+    expect(badge().textContent).toBe(text);
+  }
+  target.querySelector<HTMLButtonElement>("[data-home-tab=chats]")!.click();
+  await flush();
+  // A room's row in Conversas opens the room beside the list (`?inbox=1`), as a thread row does; not the room's page.
+  await waitForView(target, "[data-conversa-room=aaaaaa]");
+  const row = target.querySelector<HTMLAnchorElement>(
+    "[data-conversa-room=aaaaaa]",
+  )!;
+  expect(row.getAttribute("href")).toBe("/b/aaaaaa?inbox=1");
+  row.click();
+  await settle();
+  const url = new URL(h.href());
+  expect(url.pathname).toBe("/b/aaaaaa");
+  expect(url.searchParams.has("inbox")).toBe(true);
+});
