@@ -257,15 +257,8 @@ test("the list: grouped by what you do, newest first, an unread thread once, onl
   expect(waitsByAction([])).toEqual([]);
 });
 
-test("Seus agents: each state, and Ligar agent picks this computer's agent that is not here yet, with its name", async () => {
-  const { chipState, ligarOptions } =
-    await import("../web/features/smart-inbox/agents");
-  const p = { online: true, managed: true };
-  expect(chipState({ ...p, on: true, listening: true }, 0)).toBe("free");
-  expect(
-    chipState({ ...p, on: true, listening: false, working: true }, 0),
-  ).toBe("busy");
-  expect(chipState({ ...p, on: false, listening: false }, 0)).toBe("off");
+test("Seus agents: Ligar agent picks this computer's agent that is not here yet, with its name", async () => {
+  const { ligarOptions } = await import("../web/features/smart-inbox/agents");
   const machine = (id: string, kinds: Record<string, string>) => ({
     id,
     name: id === "m_mac" ? "MacBook" : "servidor",

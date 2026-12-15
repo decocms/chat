@@ -6,35 +6,28 @@
   import DialogDescription from "../../lib/studio/DialogDescription.svelte";
   import DialogTitle from "../../lib/studio/DialogTitle.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import Switch from "../../lib/studio/Switch.svelte";
   import Tabs from "../../lib/studio/Tabs.svelte";
   import TabsContent from "../../lib/studio/TabsContent.svelte";
   import TabsList from "../../lib/studio/TabsList.svelte";
   import TabsTrigger from "../../lib/studio/TabsTrigger.svelte";
   import { cn } from "../../lib/studio/utils";
-  import AgentAddWizard from "../agents/AgentAddWizard.svelte";
+  import AgentFoot from "../agents/AgentFoot.svelte";
+  import AgentLogo from "../agents/AgentLogo.svelte";
   import type { RoomAgentSession } from "../agents/room";
   import { onThisComputer, runnerStateOf } from "../agents/runner";
   import { machineLabel } from "../agents/wizard";
   import { homeText } from "../home/copy";
   import PaceMeter from "./PaceMeter.svelte";
   import SmartUsage from "./SmartUsage.svelte";
-  import {
-    chipState,
-    clientName,
-    ligarOptions,
-    type ChipState,
-    type LigarOption,
-  } from "./agents";
+  import { clientName, ligarOptions, type LigarOption } from "./agents";
   import { usageLines } from "./usage";
   /**
    * "Seus agents" of the smart Inbox (flag smart_inbox, approved mock v5, item 1): the one place for your agents, opened
    * from the "Seu agent" box over your name (desktop) or the bar's agent button (phone), and from the doc's "Uso da
-   * semana" (on Uso e ritmo). Agents: each agent of yours with its @name, its computer, its state and its switch for
-   * this room (off here uses no plan), and "Ligar como @nome" for an agent installed on an open computer that never
-   * joined; then how far it goes alone, read-only ("em breve": no level has a backend yet). Uso e ritmo: the week of
-   * each plan with the mark of the pace, what is left at the week's end, and the 5-hour windows. The icon is a generic
-   * agent, never a client's logo.
+   * semana" (on Uso e ritmo). Agents: today's list of your agents in a room (AgentFoot inline, as in Equipe: each
+   * agent's own logo, its state, its switch for this room, edit, remove and "Conectar agent"), and "Ligar como @nome"
+   * for an agent installed on an open computer that never joined; then how far it goes alone, read-only ("em breve": no level has a backend yet). Uso e ritmo: the week of
+   * each plan with the mark of the pace, what is left at the week's end, and the 5-hour windows. Each agent shows its own logo (AgentLogo).
    */
   let {
     owner,
@@ -58,28 +51,6 @@
     vars?: Record<string, string | number>,
   ) => homeText(lang, key, vars);
   const data = $derived($view.data);
-  const agents = $derived(
-    (data?.mine ?? []).map((p) => ({
-      id: p.id,
-      name: p.name,
-      client: clientName(p.kind),
-      machine: machineLabel(p.machine_name ?? "", lang),
-      on: p.on,
-      state: chipState(p, $view.now),
-    })),
-  );
-  const STATE: Record<ChipState, Parameters<typeof homeText>[1]> = {
-    free: "smartAgentFree",
-    busy: "smartAgentBusy",
-    starting: "smartAgentStarting",
-    off: "smartAgentOff",
-  };
-  const DOT: Record<ChipState, string> = {
-    free: "bg-success",
-    busy: "bg-warning",
-    starting: "bg-warning",
-    off: "bg-muted-foreground",
-  };
   // Installed on a computer whose app is open, and never in this room: one click, with the name it already has.
   const never = $derived(
     data
@@ -102,8 +73,7 @@
       hour: "2-digit",
       minute: "2-digit",
     });
-  let wizard = $state(false),
-    busy = $state<string | null>(null),
+  let busy = $state<string | null>(null),
     failed = $state(false);
   // Asks this computer's runner which agents it has, so "Ligar como" knows this computer.
   $effect(() => {
@@ -147,98 +117,53 @@
         >
       </TabsList>
       <TabsContent value="agents" class="flex flex-col gap-4">
-        <ul
-          class={cn(
-            CARD,
-            "m-0 flex list-none flex-col divide-y divide-border p-0",
-          )}
-        >
-          {#each agents as agent (agent.id)}<li
-              data-smart-agent={agent.state}
-              class="flex items-center gap-3 px-3 py-3"
-            >
-              <span
-                class="relative inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted"
-                ><Icon icon="cpu-chip-01" size={16} /><span
-                  aria-hidden="true"
-                  class={cn(
-                    "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-card",
-                    DOT[agent.state],
-                  )}
-                ></span></span
-              ><span class="flex min-w-0 flex-1 flex-col"
-                ><span class="truncate text-sm"
-                  ><b class="font-medium">{agent.client}</b>
-                  <span class="text-muted-foreground">@{agent.name}</span></span
-                ><span class="truncate text-xs text-muted-foreground"
-                  >{agent.machine}</span
-                >{#if !agent.on}<span
-                    data-smart-agent-off-here
-                    class="mt-1 w-fit rounded-md bg-muted px-1.5 text-xs text-muted-foreground"
-                    >{text("smartAgentOffHere")}</span
-                  >{/if}</span
-              ><span
-                class="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"
-                ><span class={cn("size-1.5 rounded-full", DOT[agent.state])}
-                ></span>{text(STATE[agent.state])}</span
-              ><Switch
-                checked={agent.on}
-                onCheckedChange={(on) =>
-                  void owner.delivery({ agent: agent.id }, on)}
-                aria-label={text("smartAgentSwitch", {
-                  name: `@${agent.name}`,
-                })}
-              />
-            </li>{/each}
-          {#each never as option (key(option))}<li
-              data-smart-agent="never"
-              data-smart-agent-option={option.name}
-              class="flex flex-col gap-2 px-3 py-3"
-            >
-              <span class="flex items-center gap-3"
-                ><span
-                  class="relative inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
-                  ><Icon icon="cpu-chip-01" size={16} /></span
-                ><span class="flex min-w-0 flex-1 flex-col"
-                  ><span class="truncate text-sm"
-                    ><b class="font-medium">{clientName(option.kind)}</b>
-                    <span class="text-muted-foreground">@{option.name}</span
+        <!-- Today's agents list, as in every room (AgentFoot inline, as in Equipe): each agent with its own logo, its
+             state, its switch for this room, edit and remove, and "Conectar agent" with the wizard. -->
+        <div data-smart-agent-list class={cn(CARD, "p-1")}>
+          <AgentFoot {owner} onopen={() => {}} {origin} {lang} {phone} inline />
+        </div>
+        {#if never.length}<ul
+            class={cn(
+              CARD,
+              "m-0 flex list-none flex-col divide-y divide-border p-0",
+            )}
+          >
+            {#each never as option (key(option))}<li
+                data-smart-agent="never"
+                data-smart-agent-option={option.name}
+                class="flex flex-col gap-2 px-3 py-3"
+              >
+                <span class="flex items-center gap-3"
+                  ><AgentLogo kind={option.kind} dim /><span
+                    class="flex min-w-0 flex-1 flex-col"
+                    ><span class="truncate text-sm"
+                      ><b class="font-medium">{clientName(option.kind)}</b>
+                      <span class="text-muted-foreground">@{option.name}</span
+                      ></span
+                    ><span class="truncate text-xs text-muted-foreground"
+                      >{machineLabel(
+                        option.machine.name,
+                        lang,
+                      )}{#if option.local}
+                        · {text("smartAgentThisComputer")}{/if}</span
                     ></span
-                  ><span class="truncate text-xs text-muted-foreground"
-                    >{machineLabel(option.machine.name, lang)}{#if option.local}
-                      · {text("smartAgentThisComputer")}{/if}</span
+                  ><span class="shrink-0 text-xs text-muted-foreground"
+                    >{text("smartAgentNever")}</span
                   ></span
-                ><span
-                  class="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"
-                  ><span class="size-1.5 rounded-full bg-muted-foreground"
-                  ></span>{text("smartAgentNever")}</span
-                ></span
-              >
-              <span class="flex flex-wrap items-center gap-2 pl-11"
-                ><Button
-                  size="sm"
-                  data-smart-agent-ligar={option.name}
-                  disabled={!!busy}
-                  onclick={() => void ligar(option)}
-                  >{text("smartAgentLigarAs", { name: option.name })}</Button
-                ><span class="text-xs text-muted-foreground"
-                  >{text("smartAgentLigarHint")}</span
-                ></span
-              >
-            </li>{/each}
-          <li class="px-1 py-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              data-smart-agent-new
-              class="w-full justify-start"
-              onclick={() => {
-                open = false;
-                wizard = true;
-              }}><Icon icon="plus" />{text("smartAgentNew")}</Button
-            >
-          </li>
-        </ul>
+                >
+                <span class="flex flex-wrap items-center gap-2 pl-12.5"
+                  ><Button
+                    size="sm"
+                    data-smart-agent-ligar={option.name}
+                    disabled={!!busy}
+                    onclick={() => void ligar(option)}
+                    >{text("smartAgentLigarAs", { name: option.name })}</Button
+                  ><span class="text-xs text-muted-foreground"
+                    >{text("smartAgentLigarHint")}</span
+                  ></span
+                >
+              </li>{/each}
+          </ul>{/if}
         {#if failed}<p role="alert" class="m-0 text-sm text-destructive">
             {text("smartAgentFailed")}
           </p>{/if}
@@ -305,12 +230,3 @@
     </Tabs>
   </DialogContent>
 </Dialog>
-
-{#if data}<AgentAddWizard
-    bind:open={wizard}
-    {owner}
-    {data}
-    {lang}
-    {phone}
-    {origin}
-  />{/if}

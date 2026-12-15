@@ -190,6 +190,7 @@ import {
 } from "./channelOut";
 import { dmTitle, isDmId, unarchiveDm } from "./dm";
 import { isSmartInboxId } from "../shared/dm";
+import { reviewDay, reviewDue } from "./smartInbox";
 import type { LinkPeek } from "./linkTarget";
 import { dropBlock, parseBlock, reconcile, renderBlock } from "./taskblock";
 import { asLang, type Lang } from "./lang";
@@ -201,6 +202,7 @@ import type { Env } from "./index";
 import { foldHandle, mentionWho } from "../shared/mention";
 import {
   addressTags,
+  agentFullName,
   agentShownTag,
   agentTagOf,
   agentLabel,
@@ -419,6 +421,8 @@ const FILES_PATCH_MAX = 200;
 const EPICS_KEPT = 20;
 
 const CLASSIFY_DELAY_MS = 30_000;
+/** The day (UTC) this smart Inbox last asked for the daily review (Book.smartReview). */
+const SMART_REVIEW_KEY = "smart_review_day";
 /** A poll's options as stored: trimmed, cut to their limit, the empty ones dropped, at most POLL_MAX_OPTIONS. */
 const pollOptions = (options: string[]) =>
   options
@@ -1881,7 +1885,8 @@ export class Book extends DurableObject<Env> {
     for (const e of epics) {
       live.add(e.id);
       const was = heads.get(e.id);
-      if (was !== undefined && was !== forYouEpicSig(e)) void this.forYouDirty(e.id);
+      if (was !== undefined && was !== forYouEpicSig(e))
+        void this.forYouDirty(e.id);
       if (
         !e.done &&
         e.owner &&
@@ -2978,7 +2983,9 @@ export class Book extends DurableObject<Env> {
     // A channel bot's line (src/channelBot.ts) wakes no agent of anyone: not by a reply to one of them, as the thread
     // owner's news, as "for nobody in particular", nor in a room with roles. It is still unread and push like any line.
     if (channelBotId(m.author)) {
-      const seated = new Set((await roomSeats(this.env.DB, bookId)).map((s) => s.email));
+      const seated = new Set(
+        (await roomSeats(this.env.DB, bookId)).map((s) => s.email),
+      );
       for (const e of members) if (seated.has(e)) out.set(e, { to: [] });
       return out;
     }
@@ -3278,6 +3285,60 @@ export class Book extends DurableObject<Env> {
   /** A person's smart Inbox (src/smartInbox.ts): its id says so too. */
   get isSmartInbox() {
     return isSmartInboxId(this.get("book_id") ?? "");
+  }
+  /** Opening a smart Inbox asks its owner's agents for the day's review (src/smartInbox.ts reviewDue): once a day (UTC)
+   *  a room, and not when an agent already posted here today. The owner's "Revisão do dia" @-names each agent of theirs
+   *  that is on here, so the router wakes them by a fixed rule (no model), as when the owner calls them by name. */
+  async smartReview(
+    bookId: string,
+    owner: string,
+    en: boolean,
+    now = Date.now(),
+  ): Promise<ReturnType<typeof reviewDue> | "skip"> {
+    this.bind(bookId);
+    if (!this.isSmartInbox || this.deleted) return "skip";
+    const day = reviewDay(now);
+    const reviewed =
+      this.sql
+        .exec(
+          `SELECT 1 FROM messages WHERE kind = 'agent' AND ts >= ? LIMIT 1`,
+          Date.parse(`${day}T00:00:00Z`),
+        )
+        .toArray().length > 0;
+    const quick = reviewDue({
+      day,
+      marker: this.get(SMART_REVIEW_KEY) ?? null,
+      reviewed,
+      linked: 1,
+    });
+    if (quick === "done") return quick;
+    const seats = (await roomSeats(this.env.DB, bookId)).filter(
+      (s) => s.email === owner && s.on && !s.role,
+    );
+    const due = reviewDue({
+      day,
+      marker: this.get(SMART_REVIEW_KEY) ?? null,
+      reviewed,
+      linked: seats.length,
+    });
+    if (due !== "wake") return due;
+    // Set before any other wait: a second tab's open the same moment finds it.
+    this.set(SMART_REVIEW_KEY, day);
+    const tag = await this.ownerTag(owner);
+    const names = seats.map((s) => `@${agentFullName(s.name, tag)}`).join(" ");
+    const text = await this.linkText(
+      `${en ? "Daily review" : "Revisão do dia"} ${names}`,
+      owner,
+    );
+    this.addMessage("main", owner, text, { tag: "reminder" });
+    this.ctx.waitUntil(
+      track(this.env, "smart_review_woke", {
+        user: owner,
+        dims: { book: bookId, agents: String(seats.length) },
+      }),
+    );
+    await this.wakeAt(now + CLASSIFY_DELAY_MS);
+    return due;
   }
   online() {
     // The call's recorder has the room open, and is not a person.
@@ -4448,18 +4509,18 @@ export class Book extends DurableObject<Env> {
       this.env,
       room,
       {
-      id: m.id,
-      thread: m.thread,
-      author: m.author,
-      kind: m.kind ?? null,
-      tag: m.tag ?? null,
-      text: flatText(m.text, this.namesNow()),
-      ts: m.ts,
-      reply_to: m.reply_to ?? null,
-      agent_id: agentId ?? null,
-      agent_name: m.agent_name ?? null,
-      linked: linkedAgents(m.text ?? "", publicOrigin(this.env)), // raw-text: stored: the links are read by id
-      reply_author: replyAuthor,
+        id: m.id,
+        thread: m.thread,
+        author: m.author,
+        kind: m.kind ?? null,
+        tag: m.tag ?? null,
+        text: flatText(m.text, this.namesNow()),
+        ts: m.ts,
+        reply_to: m.reply_to ?? null,
+        agent_id: agentId ?? null,
+        agent_name: m.agent_name ?? null,
+        linked: linkedAgents(m.text ?? "", publicOrigin(this.env)), // raw-text: stored: the links are read by id
+        reply_author: replyAuthor,
       },
       undefined,
       this.botRetry(),
@@ -6232,9 +6293,7 @@ export class Book extends DurableObject<Env> {
       ]),
     ].filter(
       (e) =>
-        !had.has(e) &&
-        members.includes(e) &&
-        !(e === row.author && !row.kind),
+        !had.has(e) && members.includes(e) && !(e === row.author && !row.kind),
     );
     if (!added.length) return;
     const delay = this.env.DEV_EMAIL ? 5_000 : MAIL_DELAY_MS;
@@ -7490,7 +7549,8 @@ export class Book extends DurableObject<Env> {
       msg: m.id,
     };
     // A reminder is for one person only (its for_who), as its bold is.
-    if (m.for_who) void this.forYouDirty(m.thread, { add: [[m.for_who, "need"]] });
+    if (m.for_who)
+      void this.forYouDirty(m.thread, { add: [[m.for_who, "need"]] });
     if (m.for_who)
       return this.pingUnread(
         allowed.filter((e) => e === m.for_who),
@@ -8930,7 +8990,10 @@ export class Book extends DurableObject<Env> {
       tag: done ? "done" : undefined,
       replyTo,
       // The ask keeps its tool and hosts, so "Aprovar sempre" can show and make its rule.
-      choices: choices && ask && permission ? { ...choices, target: permission } : choices,
+      choices:
+        choices && ask && permission
+          ? { ...choices, target: permission }
+          : choices,
       quiet: notify === "silent" || undefined,
       noWake: hook ? true : undefined,
       noPush: (notify && notify !== "push") || undefined,
@@ -12440,7 +12503,11 @@ export class Book extends DurableObject<Env> {
       const doc = goal(e.id);
       const q: Record<string, Question> = {};
       // Without a goal written down there is nothing to compare the tasks with.
-      if (doc.length > 80 && !doc.includes(SEED_GOAL) && !doc.includes(OLD_SEED_GOAL))
+      if (
+        doc.length > 80 &&
+        !doc.includes(SEED_GOAL) &&
+        !doc.includes(OLD_SEED_GOAL)
+      )
         q.cobre = {
           type: "noul",
           instructions:
@@ -12628,7 +12695,15 @@ export class Book extends DurableObject<Env> {
         // reads into it. An agent's message has no tags of its own.
         const tagged = person
           ? // raw-text: a mention link names its uid, not its label
-            mentioned(m.raw, w.members, w.names, m.author, false, w.handles, uids)
+            mentioned(
+              m.raw,
+              w.members,
+              w.names,
+              m.author,
+              false,
+              w.handles,
+              uids,
+            )
           : [];
         const asked = others.filter((e, i) =>
           tagged.length

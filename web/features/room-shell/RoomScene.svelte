@@ -50,6 +50,7 @@
   import WaitsForYou from "../smart-inbox/WaitsForYou.svelte";
   import SmartAgents from "../smart-inbox/SmartAgents.svelte";
   import SmartUsage from "../smart-inbox/SmartUsage.svelte";
+  import SmartReviewHint from "../smart-inbox/SmartReviewHint.svelte";
   import { homeText } from "../home/copy";
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
@@ -856,6 +857,11 @@
             data-smart-today
             class="flex max-h-[55%] shrink-0 flex-col gap-4 overflow-y-auto border-b border-border p-4"
           >
+            {#if $view.trigger}<SmartReviewHint
+                owner={$view.trigger.owner}
+                lang={services.language === "en" ? "en" : "pt"}
+                onopen={() => openAgents("agents")}
+              />{/if}
             {#if !$geometry.mobile && $view.trigger}<SmartUsage
                 owner={$view.trigger.owner}
                 lang={services.language === "en" ? "en" : "pt"}

@@ -6,6 +6,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
   import { homeText } from "../home/copy";
+  import AgentLogo from "../agents/AgentLogo.svelte";
   import PaceMeter from "./PaceMeter.svelte";
   import { paceTone, usageLines, type UsageLine } from "./usage";
   import type { RoomAgentSession } from "../agents/room";
@@ -62,17 +63,17 @@
     "w-fit rounded-md px-1.5 text-xs leading-5 font-medium tabular-nums";
   const chipTone = (line: UsageLine) =>
     paceTone(line.pace) === "ok"
-      ? "bg-success/15 text-foreground"
+      ? "bg-success text-success-foreground"
       : paceTone(line.pace) === "tight"
-        ? "bg-warning/20 text-foreground"
+        ? "bg-destructive text-destructive-foreground"
         : "bg-muted text-muted-foreground";
 </script>
 
-{#snippet agentMark()}<span
-    aria-hidden="true"
-    class="inline-flex size-5 shrink-0 items-center justify-center rounded-md bg-muted"
-    ><Icon icon="cpu-chip-01" size={12} /></span
-  >{/snippet}
+<!-- Each agent's own logo (Claude, Codex…), as the agents' list draws it (AgentLogo). -->
+{#snippet agentMark(line: UsageLine)}<AgentLogo
+    kind={line.kind}
+    size="sm"
+  />{/snippet}
 
 {#if full}<div data-smart-usage="full" class="flex flex-col gap-3">
     {#each lines as line (line.key)}<section
@@ -81,7 +82,7 @@
         class="flex flex-col gap-2 rounded-surface border border-border bg-card px-3 py-3"
       >
         <p class="m-0 flex items-center gap-2 text-sm">
-          {@render agentMark()}<b class="font-medium">{line.client}</b><span
+          {@render agentMark(line)}<b class="font-medium">{line.client}</b><span
             class="min-w-0 flex-1 truncate text-muted-foreground"
             >@{line.name}</span
           ><span class="shrink-0 tabular-nums"
@@ -130,7 +131,7 @@
         data-pace={paceTone(line.pace)}
         class="flex flex-col gap-1.5"
         ><span class="flex items-center gap-2"
-          >{@render agentMark()}<span class="w-24 shrink-0 truncate"
+          >{@render agentMark(line)}<span class="w-24 shrink-0 truncate"
             >{line.client}</span
           >{#if line.pace}<PaceMeter
               class="flex-1"
@@ -142,7 +143,7 @@
             >{:else}<span class="flex-1 text-xs text-muted-foreground"
               >{text("smartUsageNoData")}</span
             >{/if}</span
-        >{#if line.pace}<span class={cn(CHIP, "ml-7", chipTone(line))}
+        >{#if line.pace}<span class={cn(CHIP, "ml-8", chipTone(line))}
             >{paceText(line, false)}</span
           >{/if}</span
       >{:else}<span class="text-xs text-muted-foreground"
