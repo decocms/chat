@@ -19,6 +19,13 @@
   } = $props();
   const root = untrack(() => presentation.services.rootRoom.state),
     application = untrack(() => presentation.services.state);
+  // A message you send moves its conversation to the top of the DM list and the Inbox at once (personal.ts `sent`),
+  // with the slide, as a message that arrives does.
+  $effect(() =>
+    resources.composer.onsent((scope) =>
+      presentation.services.personal.sent(scope.roomId, scope.thread),
+    ),
+  );
   const authorized = $derived.by(() => {
     $root.generation;
     $root.room;
