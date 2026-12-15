@@ -39,6 +39,8 @@
     /** The DM list (DmNav). */
     dms: Snippet;
   } = $props();
+  // Each tab fits its label and "99+" side by side, never squeezed (Gimenes #12792): the default height, px-3, a gap
+  // before the pill and no wrap; the selector itself never gets narrower than its tabs.
   const tabs = $derived([
     {
       id: "chats" as const,
@@ -55,10 +57,9 @@
     ><ToggleGroup
       type="single"
       variant="segmented"
-      size="sm"
       aria-label={t("Lista da barra lateral")}
       data-home-tabs
-      class="min-w-0 flex-1"
+      class="min-w-fit flex-1"
       bind:value={
         () => mode,
         (next) => {
@@ -70,7 +71,7 @@
       >{#each tabs as tab (tab.id)}<ToggleGroupItem
           value={tab.id}
           data-home-tab={tab.id}
-          class="flex-1 gap-1.5 px-2 text-xs data-[variant=segmented]:flex-1"
+          class="min-w-fit flex-1 gap-2 px-3 text-sm whitespace-nowrap data-[variant=segmented]:flex-1"
           >{tab.label}{#if tab.count}<span
               data-home-tab-count
               class="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-destructive-foreground tabular-nums"
