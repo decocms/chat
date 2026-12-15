@@ -5,7 +5,7 @@ import { AGENT_KINDS } from "./agentKinds";
 import { GROUP_MAX } from "./dm";
 import { AGENT_STAGE_REASONS } from "./agentStage";
 import { ClientIdSchema } from "./commands";
-import { HOOK_NOTIFY } from "./webhookBot";
+import { HOOK_NOTIFY, HOOK_SCOPE } from "./webhookBot";
 import { AckSchema, MessageSchema } from "./room";
 import {
   MESSAGE_FILE_LIMIT,
@@ -1724,19 +1724,29 @@ export const Hook = z.object({
   notify: z.enum(HOOK_NOTIFY),
   /** The emails of the room's people that its lines may @mention (by their @handle), at most HOOK_MENTIONS_MAX. */
   allowed_mentions: z.array(z.string()),
+  /** `room`: each post opens a new thread (shared/webhookBot.ts HOOK_SCOPE). Set when it is made, never changed. */
+  scope: z.enum(HOOK_SCOPE),
+  /** A room webhook only: its new threads wake the room's agents. Only a member sets it (PATCH). */
+  wake: z.boolean(),
 });
 export type Hook = z.infer<typeof Hook>;
 export const HooksResult = z.object({ hooks: z.array(Hook) });
 /** A refused hook operation (src/hooks.ts). Lives here, not there: src/api.ts types it, and a type import of src/hooks.ts drags Env (Worker types) into the web type check. */
 export type HookFail = { error: string; status: 400 | 403 | 404 | 413 | 415 };
 export type HooksResult = z.infer<typeof HooksResult>;
-export const CreateHookBody = z.object({ name: z.string() });
+/** `scope: "room"` (only on the main thread): each post opens a new thread. */
+export const CreateHookBody = z.object({
+  name: z.string(),
+  scope: z.optional(z.enum(HOOK_SCOPE)),
+});
 export type CreateHookBody = z.infer<typeof CreateHookBody>;
 /** A member's change to a webhook: any of its name, its notify level and its allowed mentions. */
 export const PatchHookBody = z.object({
   name: z.optional(z.string()),
   notify: z.optional(z.enum(HOOK_NOTIFY)),
   allowed_mentions: z.optional(z.array(z.string())),
+  /** A room webhook only: its new threads wake the room's agents. */
+  wake: z.optional(z.boolean()),
 });
 export type PatchHookBody = z.infer<typeof PatchHookBody>;
 /** The body of POST /hooks/:id/:token. `username` is ignored: a webhook's name is fixed. `card` is checked by
@@ -1747,6 +1757,11 @@ export const HookPostBody = z.object({
   choices: z.optional(z.unknown()),
   username: z.optional(z.string()),
   client_id: z.optional(z.string()),
+  /** A room webhook only, and needed there: the new thread's title. */
+  title: z.optional(z.string()),
+  /** A room webhook only: the caller's id of the event (a PR URL). A second post with the same key opens no thread and
+   *  answers with the first one's. */
+  key: z.optional(z.string()),
 });
 
 /** A channel bot installed in a room (src/channelBot.ts). The token and the signing secret are never here after install. */
