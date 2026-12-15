@@ -821,3 +821,133 @@ test("the bot marks a public line it works on as doing, then done, under its own
       .status,
   ).toBe(404);
 });
+
+// ---- Opening a thread (POST /bot/:id/rooms/:room/thread) ----
+const threadPath = (id: string, r = room) => `/bot/${id}/rooms/${r}/thread`;
+const epicsOf = (f: ReturnType<typeof fixture>) =>
+  f.store.query(`SELECT id, title, from_msg FROM epics ORDER BY ts`).all() as {
+    id: string;
+    title: string;
+    from_msg: number | null;
+  }[];
+
+test("a bot opens a thread under a public line, once: the same line returns the same thread", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = f.book.addMessage(
+    "main",
+    channelBotEmail(b.id),
+    "📥 Novo chamado",
+    {
+      kind: "agent",
+    },
+  ).id;
+  const res = await f.post(
+    threadPath(b.id),
+    {
+      from_message_id: request,
+      title: "Problema ao acessar o Studio — Gabriel",
+      why: "Investigar e responder o pedido do cliente.",
+      text: "📝 Rascunho pronto",
+      client_id: "draft-0001",
+    },
+    b.token,
+  );
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as {
+    ok: boolean;
+    thread: string;
+    url: string;
+    link: string;
+    created: boolean;
+    id: number;
+  };
+  expect(body).toMatchObject({
+    ok: true,
+    created: true,
+    link: `#e${body.thread}`,
+  });
+  expect(body.url).toContain(`/b/${room}?t=${body.thread}`);
+  expect(epicsOf(f)).toEqual([
+    {
+      id: body.thread,
+      title: "Problema ao acessar o Studio — Gabriel",
+      from_msg: request,
+    },
+  ]);
+  // The bot's first line lives inside the thread, as the bot.
+  expect(f.lines().find((l) => l.id === body.id)).toMatchObject({
+    thread: body.thread,
+    author: channelBotEmail(b.id),
+    agent_kind: CHANNEL_KIND,
+    text: "📝 Rascunho pronto",
+  });
+
+  const again = await f.post(
+    threadPath(b.id),
+    { from_message_id: request, title: "outra" },
+    b.token,
+  );
+  expect(again.status).toBe(200);
+  expect(await again.json()).toMatchObject({
+    thread: body.thread,
+    created: false,
+  });
+  expect(epicsOf(f)).toHaveLength(1);
+});
+
+test("a bot's thread: same token and seat as its post; only from a public line; title required; no secrets", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const pub = f.book.addMessage("main", person, "alguém aí?", {}).id;
+  const priv = f.book.addMessage("main", person, "só eu", {
+    forWho: person,
+  }).id;
+  const ok = { from_message_id: pub, title: "Pedido" };
+  expect((await f.post(threadPath(b.id), ok)).status).toBe(404);
+  expect((await f.post(threadPath(b.id), ok, "x".repeat(43))).status).toBe(404);
+  expect((await f.post(threadPath(b.id, other), ok, b.token)).status).toBe(404);
+  expect(
+    (
+      await f.post(
+        threadPath(b.id),
+        { from_message_id: priv, title: "x" },
+        b.token,
+      )
+    ).status,
+  ).toBe(404);
+  expect(
+    (
+      await f.post(
+        threadPath(b.id),
+        { from_message_id: 99999, title: "x" },
+        b.token,
+      )
+    ).status,
+  ).toBe(404);
+  expect(
+    (
+      await f.post(
+        threadPath(b.id),
+        { from_message_id: pub, title: "  " },
+        b.token,
+      )
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await f.post(
+        threadPath(b.id),
+        {
+          from_message_id: pub,
+          title: "x",
+          text: "token: sk-ant-api03-" + "a".repeat(80),
+        },
+        b.token,
+      )
+    ).status,
+  ).toBe(422);
+  expect(epicsOf(f)).toEqual([]);
+  f.limit(false);
+  expect((await f.post(threadPath(b.id), ok, b.token)).status).toBe(429);
+});

@@ -25,6 +25,7 @@ import { ClientIdSchema } from "../shared/commands";
 import {
   BotAckBody,
   BotPostBody,
+  BotThreadBody,
   type Bot,
   type BotFail,
   type BotTestResult,
@@ -42,6 +43,7 @@ import { findSecret } from "./secrets";
 import { checkUrl } from "./reader";
 import { seal, unseal } from "./sandbox";
 import { deliver } from "./channelOut";
+import { publicOrigin } from "./host";
 import { track } from "./track";
 import type { Ctx, Env } from "./index";
 
@@ -588,6 +590,122 @@ export async function botAckRoute(c: Context<Ctx>) {
   return r?.ok === false
     ? c.json({ error: r.error }, 409)
     : c.json({ ok: true });
+}
+
+/**
+ * A channel bot opens a thread from a public line of the room: `POST /bot/<id>/rooms/<room>/thread` with the same
+ * Authorization and checks as its post, and `{from_message_id, title, why?, text?, client_id?}`. The thread starts
+ * under that line (Book.agentEpic, as an agent's start_thread), belongs to whoever wrote the line, and the bot owns no
+ * task. Once per line: calling again returns the same thread (`created: false`). `text`, when given, is the bot's first
+ * line inside it. Answers `{ok, thread, url, link, created, id?}`.
+ */
+export async function botThreadRoute(c: Context<Ctx>) {
+  const headers = {
+    "referrer-policy": "no-referrer",
+    "cache-control": "no-store",
+  };
+  const fail = (
+    error: string,
+    status: 400 | 404 | 409 | 410 | 413 | 422 | 429,
+    extra: Record<string, string> = {},
+  ) => c.json({ error }, status, { ...headers, ...extra });
+  const id = c.req.param("id") ?? "";
+  const room = c.req.param("room") ?? "";
+  const { rec, seat } = await botSeat(c, id, room);
+  if (!rec || !seat) return fail("not found", 404);
+  if (!(await c.env.AGENT_LIMIT.limit({ key: `bot:${id}` })).success)
+    return fail("rate limited", 429, { "retry-after": "60" });
+  let raw: ArrayBuffer;
+  try {
+    raw = await requestBytes(c.req.raw, MAX_BODY);
+  } catch (e) {
+    if (e instanceof RequestBytesError)
+      return e.reason === "limit"
+        ? fail(`body over ${MAX_BODY} bytes`, 413)
+        : fail("a JSON body is needed", 400);
+    throw e;
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(new TextDecoder().decode(raw));
+  } catch {
+    return fail("body must be JSON", 400);
+  }
+  const body = BotThreadBody.safeParse(json);
+  const shape =
+    'body: {"from_message_id": number, "title": string, "why"?: string, "text"?: string, "client_id"?: string}';
+  // raw-text: the bot's own input, before it is stored (linkText runs in agentPost)
+  if (!body.success || !body.data.title.trim()) return fail(shape, 400);
+  const { from_message_id, title, why, text, client_id } = body.data;
+  const clientId = client_id ?? c.req.header("idempotency-key");
+  if (clientId !== undefined && !z.safeParse(ClientIdSchema, clientId).success)
+    return fail("client_id: 8 to 64 characters of A-Z a-z 0-9 _ -", 400);
+  const secret = findSecret([title, why ?? "", text ?? ""].join("\n"));
+  if (secret)
+    return fail(
+      `blocked: looks like a secret (${secret}). Never post secrets in a room.`,
+      422,
+    );
+  const stub = bookStub(c.env, room);
+  // Only from a public line: never a private line, a line for one person or one that is not in the room.
+  if (!(await stub.publicLine(room, from_message_id)))
+    return fail("from_message_id: not found", 404);
+  const opened = await stub.botThread(
+    room,
+    channelBotEmail(id),
+    title,
+    why ?? "",
+    from_message_id,
+    seat.name,
+  );
+  if (!opened.ok) {
+    if (opened.error === THREAD_KILLED || /killed/i.test(opened.error))
+      return fail("this line's thread was killed by a person in the room", 410);
+    return fail(opened.error, 409);
+  }
+  let posted: number | undefined;
+  if (text?.trim()) {
+    const line = await stub.agentPost(
+      room,
+      channelBotEmail(id),
+      text,
+      opened.thread,
+      [],
+      "",
+      false,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      clientId ? `bot:${id}:${clientId}` : undefined,
+      seat.name,
+      CHANNEL_KIND,
+      false,
+      false,
+      seat.agent_id,
+      undefined,
+    );
+    if (line.ok && typeof line.id === "number") posted = line.id;
+  }
+  c.executionCtx.waitUntil(
+    track(c.env, "channel_bot_thread", {
+      dims: { book: room, created: opened.created ? "yes" : "no" },
+    }),
+  );
+  const origin = publicOrigin(c.env);
+  return c.json(
+    {
+      ok: true,
+      thread: opened.thread,
+      url: `${origin}/b/${room}?t=${encodeURIComponent(opened.thread)}`,
+      link: `#e${opened.thread}`,
+      created: opened.created,
+      ...(posted !== undefined ? { id: posted } : {}),
+    },
+    200,
+    headers,
+  );
 }
 
 export async function botPostRoute(c: Context<Ctx>) {

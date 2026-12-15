@@ -1847,3 +1847,12 @@ export const BotPostBody = z.object({
   reply_to: z.optional(z.int()),
   client_id: z.optional(z.string()),
 });
+/** A channel bot opening a thread from a public line of the room (POST /bot/:id/rooms/:room/thread). */
+export const BotThreadBody = z.object({
+  from_message_id: z.int(),
+  title: z.string(),
+  why: z.optional(z.string()),
+  /** Optional first line of the thread, posted by the bot right after it opens. */
+  text: z.optional(z.string()),
+  client_id: z.optional(z.string()),
+});

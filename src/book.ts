@@ -11063,6 +11063,29 @@ export class Book extends DurableObject<Env> {
         : {}),
     };
   }
+  /**
+   * A channel bot opening a thread from a public line (src/channelBot.ts botThreadRoute). Once per line: a retry, or a
+   * second call for the same line, returns the thread it already has. The bot owns no task (an unowned task, like a
+   * backlog thread's): the thread belongs to whoever wrote the line, as an agent's does.
+   */
+  async botThread(
+    bookId: string,
+    email: string,
+    title: string,
+    why: string,
+    fromMsg: number,
+    via: string,
+  ): Promise<{ ok: true; thread: string; created: boolean } | { ok: false; error: string }> {
+    this.bind(bookId);
+    const had = this.sql
+      .exec<{ id: string }>(`SELECT id FROM epics WHERE from_msg = ? ORDER BY ts LIMIT 1`, fromMsg)
+      .toArray()[0];
+    if (had) return { ok: true, thread: had.id, created: false };
+    const out = await this.agentEpic(bookId, email, title, why, [], via, fromMsg, "", true);
+    if (!out.ok || !("epic_id" in out) || !out.epic_id)
+      return { ok: false, error: ("error" in out && out.error) || "thread not created" };
+    return { ok: true, thread: out.epic_id, created: true };
+  }
   /** An agent organizing the room itself (same powers as @vibe's tools): add/update/delete tasks, rename/mark done
    * epics, rewrite a doc. Ids are checked, so a wrong one is an error instead of a silent no-op. */
   async agentEdit(
