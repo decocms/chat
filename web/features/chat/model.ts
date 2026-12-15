@@ -11,6 +11,7 @@ import {
 import { mentionLinks } from "../../../shared/inline/mention";
 import { CHANNEL_KIND, channelBotId } from "../../../shared/channelBot";
 import { foldHandle } from "../../../shared/mention";
+import { mentionedIn } from "../../../shared/threadForYou";
 import {
   flatText,
   relabelLinks,
@@ -898,6 +899,22 @@ export function messageAuthor(
 /** Who wrote a message, for the chips in it (an agent's message is its person's too). Undefined for @vibe's. Its mention
  *  links by id, else its refs (an old message: refs and no links, kept since there is no backfill); only a legacy
  *  message with neither (from before the refs plan) is read by the full forms its text names (PR 3). */
+/** Does this message @mention the reader? Its row then stays tinted, so the line that called you stands out in a busy
+ *  thread (Bahia, 10/12). The For-you rule reads mentions the same way (shared/threadForYou.ts mentionedIn). Your own
+ *  lines never count, nor your own agent's (threadReasons: your agent mentioning you is not a mention), nor a deleted one. */
+export function mentionsReader(
+  message: Pick<ChatMessage, "author" | "text" | "refs" | "deleted">,
+  room: Pick<Room, "me" | "handles" | "uids">,
+): boolean {
+  if (!room.me || message.author === room.me || message.deleted) return false;
+  return mentionedIn(
+    message,
+    room.me,
+    room.handles?.[room.me],
+    room.uids?.[room.me],
+  );
+}
+
 export function mentionAuthor(
   message: Pick<ChatMessage, "author" | "kind"> &
     Partial<Pick<ChatMessage, "text" | "refs">>,
