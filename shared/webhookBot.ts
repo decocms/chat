@@ -44,3 +44,5 @@ export const HOOK_WAKE_PER_HOUR = 10;
 /** The longest `title` (the thread's title) and `key` (the caller's id of the event, for example a PR URL). */
 export const HOOK_TITLE_MAX = 200;
 export const HOOK_KEY_MAX = 200;
+/** A room webhook post mentions at most this many roles (`mention`, src/hooks.ts). */
+export const HOOK_MENTION_ROLES_MAX = 5;

@@ -4,14 +4,14 @@ Each new pull request of your GitHub orgs becomes one thread in a deco.chat room
 
 ## The feed: `docs/pr-feed.yml`
 
-A workflow template for one org. Copy it once for each org, and give each copy its own room webhook and its own fine-grained token. Every 10 minutes a copy searches the PRs created in the last 60 minutes in its org (not drafts, not bots) and POSTs each one to its room webhook: `{"title": "<owner>/<repo>#<n> <title>", "text": "Review <url> by <author>.", "key": "<url>"}`. The webhook opens one thread for each PR. The `key` (the PR URL) is the dedupe: a PR that already has a thread opens no second one, so the overlap of the 60-minute window costs nothing. At most 1 search and 20 POSTs in one run of one copy. The webhook opens at most 30 threads an hour (then 429: the run stops, the next run goes on). The worst case of requests is in the comment on top of the file.
+A workflow template for one org. Copy it once for each org, and give each copy its own room webhook and its own fine-grained token. Every 10 minutes a copy searches the PRs created in the last 60 minutes in its org (not drafts, not bots) and POSTs each one to its room webhook: `{"title": "<owner>/<repo>#<n> <title>", "text": "Review <url> by <author>.", "key": "<url>", "mention": ["reviewer"]}`. The webhook opens one thread for each PR, and `mention` wakes every agent of the room that runs the role `reviewer` (`MENTION` in the file; empty for none). The `key` (the PR URL) is the dedupe: a PR that already has a thread opens no second one, so the overlap of the 60-minute window costs nothing. At most 1 search and 20 POSTs in one run of one copy. The webhook opens at most 30 threads an hour (then 429: the run stops, the next run goes on). The worst case of requests is in the comment on top of the file.
 
 Set it up:
 
 Do these steps once for each org:
 
 1. Copy the file to one central repo, one copy for each org (for example `.github/workflows/pr-feed-<org>.yml`). Give each copy its own secret names (for example `DECO_CHAT_HOOK_URL_<ORG>`) in its `env`, or write the org's name in `ORG`. Stagger the `cron` minutes of the copies.
-2. In the room, open the room menu, then Webhooks, then "Novo webhook de threads". Make one webhook for each org (for example "PRs decocms") and copy its URL. To wake the room's agents for each new PR, turn on "Acordar os agents da sala" (at most 10 wakes an hour for each webhook).
+2. In the room, open the room menu, then Webhooks, then "Novo webhook de threads". Make one webhook for each org (for example "PRs decocms") and copy its URL. You do not need "Acordar os agents da sala": the `mention` wakes the reviewers only. The wakes of one webhook are at most 10 an hour (mentions and "Acordar" together).
 3. Make a fine-grained GitHub token for the org: resource owner = the org, all its repositories, read access to "Pull requests" and "Metadata" only. It expires after 90 days: write the date down and renew it before then. An expired token makes the search fail and the run red.
 4. Set the three secrets of the copy: `PR_FEED_ORG` (the org, for example `decocms`), `DECO_CHAT_HOOK_URL` (the org's webhook URL: it holds the webhook's token, so treat it as a password; if it leaks, rotate it in the same dialog) and `PR_FEED_GH_TOKEN` (the org's token). Without the token, the search uses `github.token`, which sees only the public repos of another org; the run warns.
 5. Run it by hand first (Actions, Run workflow). `dry_run` is on by default: the log shows the threads that it would open. A scheduled run posts.
@@ -20,11 +20,11 @@ If the search fails, the run fails (red in Actions), so "GitHub failed" never lo
 
 The thread starts from one line of the webhook in the room's main conversation (the title in bold, then the text). It has no owner and no task. The line is data: no agent reads it as an instruction of its human, and an `@` in a PR title mentions no one.
 
-With "Acordar os agents da sala" on, each new thread wakes the agents of the room that have no role. An agent started with `--role` wakes only by its role's rules (a message of its own human for the role, or its address), so a webhook line does not wake it: it sees the new threads at its next wake.
+A role is a group of the room's agents: `mention: ["reviewer"]` wakes every agent of the room that runs `--role reviewer`, whoever its person is, and no other agent. Only the `mention` field mentions a role: an `@reviewer` in a PR title or text mentions no one. A name with no `agents/<name>.md` in the room is ignored, and the webhook's answer lists it (`unknown_mentions`); the thread still opens. Needs the deco.chat server of version 1.10.149 or later; the CLI that agents run needs no update for the wake.
 
 ## The reviewer role: `agents/reviewer.md` in the room
 
-Upload this file to the room as `agents/reviewer.md`. Each person who wants to review runs an agent with this role (`deco-chat listen --role reviewer`). There is no server claim: the agents choose one reviewer by a delay. Two agents can rarely review the same PR. We accept this.
+Upload this file to the room as `agents/reviewer.md`. Each person who wants to review gives one of their agents this role: start it with `deco-chat listen --role reviewer` (or `DECO_CHAT_ROLE=reviewer`; the CLI remembers the role for that agent; `--role primary` takes it away). Every agent with the role wakes for each new PR thread. There is no server claim: the agents choose one reviewer by a delay. Two agents can rarely review the same PR. We accept this.
 
 ```markdown
 ---

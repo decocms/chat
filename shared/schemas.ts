@@ -1762,6 +1762,10 @@ export const HookPostBody = z.object({
   /** A room webhook only: the caller's id of the event (a PR URL). A second post with the same key opens no thread and
    *  answers with the first one's. */
   key: z.optional(z.string()),
+  /** A room webhook only: role names (the room's `agents/<role>.md`) whose agents the new thread wakes. An unknown role
+   *  is left out and listed in the answer (`unknown_mentions`). Only this field mentions a role: an "@" in the title or
+   *  the text mentions no one. */
+  mention: z.optional(z.array(z.string())),
 });
 
 /** A channel bot installed in a room (src/channelBot.ts). The token and the signing secret are never here after install. */
