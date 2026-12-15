@@ -2718,12 +2718,12 @@ test("home Inbox: what waits on you is on top, with its priority, reason, reques
           why: ["wrote"],
           last: {
             id: 1,
-            author: "gui@test",
-            author_name: "Gui",
+            author: "ana@test",
+            author_name: "Ana",
             kind: "agent",
             name: "Claude",
             via: "claude",
-            text: "O mais importante esperando você: fechar o onboarding.",
+            text: "O mais importante esperando você: fechar a revisão do plano.",
           },
         }),
         inboxThread({ thread: "e2", title: "Contrato", ts: 2 }),
@@ -2766,7 +2766,7 @@ test("home Inbox: what waits on you is on top, with its priority, reason, reques
     report
       .querySelector("[data-inbox-agent]")
       ?.getAttribute("data-inbox-agent"),
-  ).toBe(h.services.t("{agent} de {name}", { agent: "Claude", name: "Gui" }));
+  ).toBe(h.services.t("{agent} de {name}", { agent: "Claude", name: "Ana" }));
   // The list's keys are written under it.
   expect(h.target.querySelector("[data-inbox-keys]")?.textContent).toContain(
     h.services.t("anda na lista"),

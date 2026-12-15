@@ -3582,7 +3582,7 @@ try {
     await bia.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
     const ask = "Pode revisar a cláusula 3 do contrato até amanhã?";
     const weekly =
-      "Resumo da semana: o mais importante esperando você é fechar o onboarding dos próximos founders.";
+      "Resumo da semana: o mais importante esperando você é fechar a revisão do plano.";
     await commands(bia, product, [
       {
         t: "msg",
