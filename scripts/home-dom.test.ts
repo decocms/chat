@@ -2785,7 +2785,15 @@ test("home Inbox: what waits on you is on top, with its priority, reason, reques
     ]),
   );
   expect(h.href()).toBe("https://deco-chat.test/b/aaaaaa?t=e2&inbox=1#m2");
-  // Alt+↓ from anywhere: the next row opens (it asks nothing: its thread, no message).
+  // Alt+↓ from anywhere: the next row of the list opens (the first one you only follow: here the room, among them).
+  const order = [
+    ...h.target.querySelectorAll(
+      "[data-home-pane][data-active] [data-thread-inbox-row]",
+    ),
+  ].map((line) => line.getAttribute("data-thread-inbox-row")!);
+  const next = order[order.indexOf("aaaaaa/e2") + 1]!;
+  const opened: string[] = [];
+  row(next).addEventListener("click", () => opened.push(next));
   window.dispatchEvent(
     new KeyboardEvent("keydown", {
       key: "ArrowDown",
@@ -2795,7 +2803,8 @@ test("home Inbox: what waits on you is on top, with its priority, reason, reques
     }),
   );
   await flush();
-  expect(h.href()).toBe("https://deco-chat.test/b/aaaaaa?t=e1&inbox=1");
+  expect(opened).toEqual([next]);
+  expect(h.href()).not.toContain("#m2");
 });
 
 test("home Inbox: a row opens the room itself beside the list, as a look that reads that thread; the list stays, with its header (room › thread, status, ✕); the thread's title links to it in the room, without the list", async () => {
