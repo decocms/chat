@@ -20,7 +20,6 @@
   let {
     mode,
     allCount = 0,
-    dmsCount = 0,
     t,
     onpick,
     unreadFirst = false,
@@ -32,8 +31,6 @@
     mode: SmartSidebarTab;
     /** The threads and DMs unread for you: Todas' red number. */
     allCount?: number;
-    /** The DMs with something new: the DMs tab's red number. */
-    dmsCount?: number;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     onpick: (tab: SmartSidebarTab) => void;
     /** Unread first, then by time (Gimenes #12837): the toggle at the row's end. */
@@ -50,7 +47,7 @@
   // size (#12809): each tab is as wide as its label and pill (flex-auto, no wrap) and shares what is left; the + never
   // shrinks.
   // Todas | DMs (Gimenes #12842: the "unread first" toggle replaces a Não lidas tab), then that toggle and, on DMs, the +
-  // (#12837). The unread number is on Todas, the DMs' on DMs. Each tab is as wide as its
+  // (#12837). The unread number is on Todas only. Each tab is as wide as its
   // label and pill (flex-auto, no wrap, never narrower than that), so the row fits a 273px sidebar with "99+" on both.
   // Where the list comes in from when the tab changes: from the right going to a tab on the right, else the left.
   let enter = $state<"left" | "right" | null>(null);
@@ -65,7 +62,8 @@
   });
   const tabs = $derived([
     { id: "all" as const, label: t("Todas"), count: allCount },
-    { id: "dms" as const, label: t("DMs"), count: dmsCount },
+    // No number on DMs: the DMs are in Todas, with its number (Gimenes #12860).
+    { id: "dms" as const, label: t("DMs"), count: 0 },
   ]);
 </script>
 

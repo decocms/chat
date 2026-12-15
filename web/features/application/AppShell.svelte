@@ -538,7 +538,6 @@
           />{:else if !phone.current}<SmartSidebar
             mode={smartMode}
             allCount={inboxNeedsYou($personal.me).count + smartDmsUnread}
-            dmsCount={smartDmsUnread}
             t={services.t}
             onpick={pickSmart}
             {unreadFirst}

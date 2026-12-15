@@ -4676,6 +4676,8 @@ test("Todas has the unread pill again; the row's toggle puts what is unread firs
     h.target.querySelector(`[data-home-tab=${tab}] [data-home-tab-count]`)
       ?.textContent;
   expect(pill("all")).toBe("2");
+  // No number on DMs: the DMs are counted in Todas (Gimenes #12860).
+  expect(pill("dms")).toBeUndefined();
   const order = () =>
     [
       ...h.target.querySelectorAll(
