@@ -1,0 +1,66 @@
+<script lang="ts" module>
+  /** The smart Inbox's three places on a phone (flag smart_inbox, approved mock v5; from Pamela's "uma navegação",
+   *  #1225; Gui: one menu, at the foot). */
+  export type PhoneTab = "inbox" | "threads" | "rooms";
+</script>
+
+<script lang="ts">
+  // The phone's one bar at the foot of the home and of the smart Inbox, with the flag smart_inbox (Gui, nav mobile,
+  // c59b2cf1; the PhoneTabs of Inbox v2, deleted in #1185, back with three places in #1225): Inbox (the smart Inbox's
+  // room: your agent's review), Threads (the threads for you in all your rooms, the "Pra você" chip) and Salas (every
+  // room, group and DM, the "Todas" chip). The shell draws it (AppShell). Every notification number is red (Gimenes).
+  import Icon from "../../lib/studio/Icon.svelte";
+  import { cn } from "../../lib/studio/utils";
+  import VibeCube from "./VibeCube.svelte";
+  let {
+    current,
+    inboxCount = 0,
+    threadsCount = 0,
+    t,
+    onpick,
+  }: {
+    current: PhoneTab;
+    /** What needs you (the smart Inbox's "Precisa de você"). */
+    inboxCount?: number;
+    /** The threads unread for you (the desktop rail's number). */
+    threadsCount?: number;
+    t: (pt: string, vars?: Record<string, string | number>) => string;
+    onpick: (tab: PhoneTab) => void;
+  } = $props();
+  const TAB =
+    "relative flex h-14 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 border-0 bg-transparent font-sans text-[11px] leading-4 font-medium outline-offset-[-4px] focus-visible:outline-2 focus-visible:outline-ring";
+  const COUNT =
+    "absolute -top-1.5 -right-2.5 min-w-4 rounded-full bg-destructive px-1 text-center text-[10px] leading-4 font-semibold text-destructive-foreground tabular-nums";
+  const tabs = $derived([
+    { id: "inbox" as const, label: t("Inbox"), count: inboxCount },
+    { id: "threads" as const, label: t("Threads"), count: threadsCount },
+    { id: "rooms" as const, label: t("Salas"), count: 0 },
+  ]);
+</script>
+
+<nav
+  data-phone-tabs
+  aria-label={t("Abas do início")}
+  class="fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
+>
+  {#each tabs as tab (tab.id)}<button
+      type="button"
+      data-phone-tab={tab.id}
+      aria-current={current === tab.id ? "page" : undefined}
+      class={cn(
+        TAB,
+        current === tab.id ? "text-foreground" : "text-muted-foreground",
+      )}
+      onclick={() => {
+        if (current !== tab.id) onpick(tab.id);
+      }}
+      ><span class="relative"
+        >{#if tab.id === "inbox"}<VibeCube size="xs" />{:else}<Icon
+            icon={tab.id === "threads" ? "message-circle-01" : "hash-02"}
+            size={24}
+          />{/if}{#if tab.count}<span data-phone-tab-count class={COUNT}
+            >{tab.count > 99 ? "99+" : tab.count}</span
+          >{/if}</span
+      >{tab.label}</button
+    >{/each}
+</nav>

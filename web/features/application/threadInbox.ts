@@ -6,6 +6,7 @@ import type { InboxThread, MeResult } from "../../../shared/schemas";
 import type { EpicStatus } from "../../../shared/room";
 import { epicStatus } from "../../../shared/epicStatus";
 import { needsYouHere } from "../waits/model";
+import { isSmartInboxId } from "../../../shared/dm";
 import type { StateBadgeInput } from "../waits/badge";
 
 export type ThreadInboxRow = {
@@ -33,6 +34,8 @@ export function threadInboxRows(
   const seen = new Set<string>();
   const rows: ThreadInboxRow[] = [];
   for (const read of threads) {
+    // The smart Inbox's own threads are not "for you" elsewhere: it is where you read the others.
+    if (isSmartInboxId(read.book_id)) continue;
     const key = threadKey(read);
     // Its time too ("agora"), not only its place. Max: a read without it yet cannot move it back down.
     const at = activity[key];
@@ -73,3 +76,57 @@ export const mentionedRooms = (rows: readonly ThreadInboxRow[]) =>
       .filter((row) => row.strong && row.item.why.includes("mentioned"))
       .map((row) => row.item.book_id),
   );
+
+/** A room's row in the smart Inbox's Conversas (flag smart_inbox, approved mock v5): a room among the threads, with
+ *  its own icon only, its last line, and its red number. A click opens the room. */
+export type ConversaRoom = {
+  /** `${room id}/main`, the key its main thread would have. */
+  key: string;
+  id: string;
+  title: string;
+  icon: string | null;
+  ts: number;
+  preview: string;
+  strong: boolean;
+  badge: StateBadgeInput | null;
+  busy: boolean;
+};
+
+/** The rooms of Conversas: rooms only (no DM, no group conversation, no smart Inbox), minus a room whose main thread
+ *  is already a thread row (`keys`), the latest first. `line` is the room's last line (home/model.ts lastLine). */
+export function conversaRooms(
+  me: MeResult | null | undefined,
+  keys: ReadonlySet<string>,
+  rooms: readonly {
+    id: string;
+    title: string;
+    icon: string | null;
+    ts: number;
+    line: string;
+    unread: number | "dot" | null;
+    conversation: boolean;
+    busy: boolean;
+  }[],
+): ConversaRoom[] {
+  return rooms
+    .filter((room) => !room.conversation && !keys.has(`${room.id}/main`))
+    .map((room) => {
+      const here = needsYouHere(me, room.id);
+      return {
+        key: `${room.id}/main`,
+        id: room.id,
+        title: room.title,
+        icon: room.icon,
+        ts: room.ts,
+        preview: room.line,
+        strong: here.count > 0 || !!room.unread,
+        badge: {
+          waits: here.waits,
+          count: here.count,
+          unread: room.unread,
+        },
+        busy: room.busy,
+      };
+    })
+    .sort((a, b) => b.ts - a.ts);
+}

@@ -6659,3 +6659,36 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. A new way into a room must call `closedRoom`. `isMember` is the second check for each read of the room.
 - Undo: revert the commit. The rooms stay in D1 and nobody sees a button.
 - Status: open
+
+### 2026-12-15 · feat/smart-inbox-ajustes · Smart Inbox adjustments from the approved mock
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved a mock with five adjustments for the smart Inbox (flag `smart_inbox`): an agent that reviews all rooms first, DMs one click away, only "O que espera você" on the right, "Ligar agent" in one click, and "Seus agents" in place of Equipe. Some details were not in the mock.
+- Decision:
+  - The tool is `my_work` (snake case, as the other tools), not `meu_trabalho` of the mock. It reuses the Inbox's read (`src/rooms.ts` `inbox`), so it reads all rooms of the person, also where the agent is off (`pending` reads only the rooms where it is on). It leaves out the `u` waits (a thread's news, not work), as `pending` does, and the smart Inbox itself. Tasks have no time, so a task has no `since`. tools/list shows it only to people with the flag; a sandbox's grant cannot call it.
+  - The four groups: Responder = `m`, `r` and `u` waits; Aprovar = your agent's asks (`a`, `b`); Revisar = tasks in review (`t`); Decidir = your threads that are ready to close or stood still (`e`). An item older than one day is "atrasado" (red age). Its one button opens the item.
+  - "Ligar agent" lists one option per agent installed on a computer with the app open, this computer first, and picks the first one that is not in the room yet. Its name is the first free name of its kind in this room (`claude`, `codex`): an agent lives in one room (`src/agentEntity.ts`), and a new room has no other agent of the person, so this is the name the agent has in the other rooms unless the person renamed it there. "Novo agent" opens the usual wizard, which asks the name.
+  - The generic agent icon is `cpu-chip-01` (Untitled UI, copied from the package): the sprite had no robot and `app-agents` (✻) looks like a client's mark. The chip says the client (Claude Code, Codex) and the @name; the state is livre (listening), ocupado (working), ligando (opening) or desligado (off or failed, with Ligar).
+  - Equipe is gone only in the smart Inbox (rule 14 says Pessoas is always in the bar; the mock removes it for a room of one person). On a phone the chips are over the chat, without "Ligar agent" when you already have an agent there.
+  - No change to the CLI (no version bump): the CLI calls a tool by its name, so `deco-chat call my_work` works with the CLI of today. Its untrusted-content fence does not cover `my_work` yet.
+- Other options: a new server route with the agents of all rooms of the person (more server code, for a name that is the same in nearly every case); keep Equipe with one person; `pending` with a flag (it changes a tool that every agent uses).
+- Risk: low
+- Undo: revert the commit; the flag keeps everybody else out.
+- Status: open
+
+### 2026-12-15 · feat/smart-inbox-v5 · Smart Inbox v5 and #1225's navigation under the flag
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the mock smart-inbox-v5 ("vamos testar essa versão") for the people with the flag `smart_inbox`, with the navigation of #1225 (Threads | Salas | DMs, the phone's foot bar). People without the flag must see main with no change. Some parts of the mock have no data or no backend.
+- Decision:
+  - #1225's commits are on the branch, then adapted: its changes to shared components are put back as main has them, and its selector and foot bar live only under the flag (`SmartSidebar` from its `HomeSidebar`, `PhoneTabs`). Its own decisions entry is not copied: this entry replaces it.
+  - Computer: two tabs, Conversas | DMs. Conversas is the Inbox's threads (`InboxNav`, `ThreadInbox`) plus your rooms with only their icon (`conversaRooms`). DMs and group conversations stay in DMs. A room whose main thread is already a thread row shows once. The smart Inbox's own threads are not rows of the Inbox for anyone (only people with the flag have that room).
+  - The smart Inbox's room is drawn in the home's frame on a computer, as a DM, so the sidebar and the "Seu agent" box show beside it. The rail's cube opens it; the "Inbox inteligente" row (`SmartInboxRow`) is deleted. The header says "Inbox" (the room keeps its stored title).
+  - Phone: the foot bar shows on `/` and in the smart Inbox. Inbox opens the room; `/` starts on Threads (the last of Threads and Salas picked, kept in this browser), so that `/` does not make the room by itself. Inbox's red number is the count of "Precisa de você".
+  - "Seus agents" is one dialog (`SmartAgents`), opened from the "Seu agent" box (`AgentFoot onsummary`), the phone bar's button or the usage card. The agents' role ("gerente", "revisor") has no data: it is not shown. The autonomy levels have no backend and no trivial per-person store: they show read-only with "em breve", Proativo marked (how the agent works now). "Hoje, por onde foi o uso" (usage per room) has no data: not shown.
+  - Usage: one line per client on each computer (the usage is the account's), from the `usage` that the agents list already sends; the pace is the part of the week passed (`shared/usagePace.ts`). Before 3% of the week, it says "cedo pra saber o ritmo". The card is only on a computer (the mock's phone Inbox starts with the review).
+  - `my_work` adds `pace` (D1 `machines.usage`, percents and times only) so the review can name the week's pace.
+- Other options: ship #1225 for everyone (Pamela asked for the flag); three tabs on the computer as #1225 (the mock has two); a new list component for Conversas (ThreadInbox already draws the rows); store the autonomy level in localStorage (it would look like a setting that changes nothing).
+- Risk: low. Without the flag the screens are main's (screens `smart-v5-no-flag-*`); the flag is for three people.
+- Undo: revert the commit.
+- Status: open

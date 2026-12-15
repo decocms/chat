@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
-  import { corporateDomain, isDmId } from "../../../shared/dm";
+  import { corporateDomain, isDmId, isSmartInboxId } from "../../../shared/dm";
   import StateBadge from "../waits/StateBadge.svelte";
   import { RAIL_COUNT_AT } from "../rooms/railBadges";
   import Snapshot from "../../lib/components/Snapshot.svelte";
@@ -323,8 +323,13 @@
   );
   onDestroy(() => clearTimeout(localTimer));
   // A DM belongs to your home: there the home logo is the current one.
+  // The smart Inbox (flag smart_inbox): the cube opens it, and it is the cube's place.
+  const smart = $derived(
+    !!$personal.me?.flags?.smart_inbox && !!controller.callbacks.smartInbox,
+  );
   const atHome = $derived(
     !$nav.roomId ||
+      (smart && isSmartInboxId($nav.roomId)) ||
       dmIds($personal.me).has($nav.roomId) ||
       isDmId($nav.roomId) ||
       isGroupRoom($personal.me, $nav.roomId),
@@ -364,11 +369,19 @@
       ><RailButton
         bind:ref={homeButton}
         label={working
-          ? `${text("startTitle")} · ${text("agentsWorking")}`
-          : text("startTitle")}
+          ? `${smart ? "Inbox" : text("startTitle")} · ${text("agentsWorking")}`
+          : smart
+            ? "Inbox"
+            : text("startTitle")}
         current={atHome}
         onclick={(event) => {
-          if (event.currentTarget.isConnected) controller.callbacks.home();
+          if (!event.currentTarget.isConnected) return;
+          // The smart Inbox's first open makes the room: if it fails, the Home opens.
+          if (smart && controller.callbacks.smartInbox)
+            void controller.callbacks
+              .smartInbox()
+              .catch(() => controller.callbacks.home());
+          else controller.callbacks.home();
         }}><RailCube {working} /></RailButton
       ><StateBadge
         input={inboxNeedsYou($personal.me)}

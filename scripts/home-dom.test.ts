@@ -608,7 +608,7 @@ test("Home waits use one avatar language: people circles, agents and @vibe squar
   await flush();
   expect(shapes(home)).toEqual(expected);
 });
-test("the smart Inbox's button shows only with the flag, goes to its room, and says when it did not open", async () => {
+test("with the smart Inbox flag the sidebar is Conversas | DMs and the cube opens the smart Inbox; without it nothing changes", async () => {
   let fails = true;
   const id = "si" + "0".repeat(20);
   const h = shellFixture({
@@ -633,20 +633,27 @@ test("the smart Inbox's button shows only with the flag, goes to its room, and s
   await flush();
   h.services.actions.navigate({ roomId: "dm000000000000000000aa" });
   await waitForView(target, "[data-dm-nav]");
-  expect(target.querySelector("[data-smart-inbox]")).toBeNull();
+  // No flag: main's sidebar (the DM list with its Inbox row), no tabs.
+  expect(target.querySelector("[data-home-tabs]")).toBeNull();
+  expect(target.querySelector("[data-home-inbox-desk]")).not.toBeNull();
   h.canonical(me({ flags: { smart_inbox: true } }));
   await h.services.personal.refresh();
-  await waitForView(target, "[data-smart-inbox]");
-  const button = () =>
-    target.querySelector<HTMLButtonElement>("[data-smart-inbox]")!;
-  button().click();
-  await flush();
+  await waitForView(target, "[data-home-tabs]");
+  // The flag: Conversas | DMs, and no Inbox row (the cube is the Inbox).
   expect(
-    target.querySelector("[data-home-smart-inbox] [role=alert]"),
-  ).not.toBeNull();
-  expect(new URL(h.href()).pathname).toBe("/b/dm000000000000000000aa");
+    [...target.querySelectorAll("[data-home-tab]")].map((tab) =>
+      tab.getAttribute("data-home-tab"),
+    ),
+  ).toEqual(["chats", "dms"]);
+  expect(target.querySelector("[data-home-inbox-desk]")).toBeNull();
+  const cube = () =>
+    target.querySelector<HTMLButtonElement>("[data-tour=inbox] button")!;
+  // The first open makes the room: when it fails, the Home opens.
+  cube().click();
+  await flush();
+  expect(new URL(h.href()).pathname).toBe("/");
   fails = false;
-  button().click();
+  cube().click();
   await flush();
   expect(new URL(h.href()).pathname).toBe(`/b/${id}`);
 });
@@ -663,7 +670,6 @@ test("what waits for you: not read yet, empty, failed and listed are four differ
         target,
         props: {
           personal,
-          rooms: createRoomsSession(personal, manualClock().clock),
           lang: "en",
           ago: () => "now",
           onnavigate: () => {},
@@ -718,8 +724,13 @@ test("what waits for you: not read yet, empty, failed and listed are four differ
   const listed = await draw();
   expect(listed.seen).toEqual({ ...none, rows: 1 });
   const row = listed.target.querySelector("[data-wait]")!;
-  for (const part of ["Bia", "now", "confirma o preço?", "Produto", "Preço"])
+  // One line (the room's icon, the thread, what you do) that opens it; the ask and its age are the line's tooltip.
+  for (const part of ["Preço", "Reply"])
     expect(row.textContent).toContain(part);
+  expect(row.querySelector("a")!.getAttribute("title")).toContain(
+    "confirma o preço?",
+  );
+  expect(row.querySelectorAll("a, button")).toHaveLength(1);
   expect(row.querySelector("a")!.getAttribute("href")).toContain("/b/aaaaaa");
 });
 test("global Inbox (/?inbox) rejects old connected account controls and closes on identity replacement", async () => {
