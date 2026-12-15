@@ -6851,3 +6851,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-15 · feat/pr-feed-single-org · The PR feed template serves one org
+
+- Agent: claude-opus-5-5
+- Context: Gui chose one webhook and one Action for each org, each with its own fine-grained token. The template searched up to 5 orgs with one token.
+- Decision:
+  - The template serves one org and reads three secrets: `PR_FEED_ORG`, `DECO_CHAT_HOOK_URL` and `PR_FEED_GH_TOKEN`. A copy can rename them or write the org in the file.
+  - A failed search fails the run (there is no other org that can still work).
+  - The concurrency group is `pr-feed-<workflow name>`, so copies in one repo do not cancel each other's pending runs.
+- Other options: one secret with one `org=token` line for each org (Gui did not want it); one shared group for all copies.
+- Risk: low. Only the template and its document change.
+- Undo: revert the commit.
+- Status: open
