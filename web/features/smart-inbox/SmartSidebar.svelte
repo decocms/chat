@@ -43,12 +43,10 @@
     /** The DM list (DmNav). */
     dms: Snippet;
   } = $props();
-  // Each tab fits its label and "99+" side by side, never squeezed (Gimenes #12792), and the + beside them keeps its
-  // size (#12809): each tab is as wide as its label and pill (flex-auto, no wrap) and shares what is left; the + never
-  // shrinks.
   // Todas | DMs (Gimenes #12842: the "unread first" toggle replaces a Não lidas tab), then that toggle and, on DMs, the +
-  // (#12837). The unread number is on Todas only. Each tab is as wide as its
-  // label and pill (flex-auto, no wrap, never narrower than that), so the row fits a 273px sidebar with "99+" on both.
+  // (#12837). The unread number is on Todas only. Each tab is as wide as its label and pill, never squeezed (#12792),
+  // in the selector's small size; the toggle and the + are squares of the selector's height (32px), at the row's end,
+  // never shrinking (#12873).
   // Where the list comes in from when the tab changes: from the right going to a tab on the right, else the left.
   let enter = $state<"left" | "right" | null>(null);
   let shown: SmartSidebarTab | null = null;
@@ -73,8 +71,9 @@
       type="single"
       variant="segmented"
       aria-label={t("Lista da barra lateral")}
+      size="sm"
       data-home-tabs
-      class="min-w-fit flex-1"
+      class="w-fit shrink-0"
       bind:value={
         () => mode,
         (next) => {
@@ -85,14 +84,15 @@
       >{#each tabs as tab (tab.id)}<ToggleGroupItem
           value={tab.id}
           data-home-tab={tab.id}
-          class="min-w-fit flex-auto gap-1 px-1.5 text-xs whitespace-nowrap data-[variant=segmented]:flex-auto"
+          class="min-w-0 gap-1 px-2.5 text-xs whitespace-nowrap"
           >{tab.label}{#if tab.count}<span
               data-home-tab-count
               class="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-destructive-foreground tabular-nums"
               >{tab.count > 99 ? "99+" : tab.count}</span
             >{/if}</ToggleGroupItem
         >{/each}</ToggleGroup
-    ><!-- Todas has the "unread first" toggle; DMs only the + (Gimenes #12851). -->{#if mode !== "dms"}<IconButton
+    ><span class="min-w-0 flex-1" aria-hidden="true"
+    ></span><!-- Todas has the "unread first" toggle; DMs only the + (Gimenes #12851). -->{#if mode !== "dms"}<IconButton
         size="icon-xs"
         tooltipSide="bottom"
         label={unreadFirst
@@ -101,13 +101,13 @@
         aria-pressed={unreadFirst}
         data-home-unread-first={unreadFirst ? "on" : "off"}
         class={unreadFirst
-          ? "shrink-0 bg-accent text-accent-foreground"
-          : "shrink-0"}
+          ? "size-8 shrink-0 bg-accent text-accent-foreground"
+          : "size-8 shrink-0"}
         onclick={() => onorder?.(!unreadFirst)}
         ><Icon icon="switch-vertical-01" /></IconButton
       >{:else if action}<span
         data-home-tabs-action
-        class="flex shrink-0 items-center justify-center"
+        class="flex size-8 shrink-0 items-center justify-center [&_button]:size-8"
         >{@render action()}</span
       >{/if}</SidebarHeader
   >
