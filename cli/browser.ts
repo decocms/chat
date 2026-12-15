@@ -12,7 +12,8 @@ export function browserCommand(platform: string, url: string): [string, string[]
 export function openBrowser(url: string) {
   if (process.env.DECO_CHAT_NO_BROWSER) return;
   const [cmd, args] = browserCommand(process.platform, url);
+  // a missing opener (no xdg-open) is an 'error' event, not a throw: the URL printed above is the way in then
   try {
-    spawn(cmd, args, { stdio: "ignore", detached: true }).unref();
+    spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
   } catch {}
 }
