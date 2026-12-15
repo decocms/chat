@@ -1,5 +1,6 @@
 import type { AppTarget } from "../apps/model";
 import { markdownSource } from "../rich-text/markdownSource";
+import { formatAppArgs, parseAppArgs } from "../../../shared/appArgs";
 export type DocumentAppSize = "p" | "m" | "g";
 export type DocumentAppMarker = AppTarget & {
   size: DocumentAppSize;
@@ -10,11 +11,14 @@ export type DocumentAppMarker = AppTarget & {
   paragraphStart: number;
   paragraphEnd: number;
 };
-const marker = /^\[\[app:([\w-]+)\/([\w.-]+)(?:\|([pmg]))?\]\]$/i;
+// Optional default args: [[app:<connection>/<tool>?org=acme&site=shop|m]]
+const marker =
+  /^\[\[app:([\w-]+)\/([\w.-]+)(?:\?([^\s|\]]{1,1000}))?(?:\|([pmg]))?\]\]$/i;
 export const documentAppKey = (marker: DocumentAppMarker) =>
   JSON.stringify([
     marker.connection,
     marker.tool,
+    formatAppArgs(marker.args),
     marker.occurrence,
     marker.multiplicity,
   ]);
@@ -23,14 +27,16 @@ export function documentAppMarkers(source: string): DocumentAppMarker[] {
   if (!/\[\[app:/i.test(source) || source.length > 100000) return result;
   for (const { token, span } of markdownSource(source).paragraphs) {
     const found = marker.exec(token.raw.trim());
-    if (found)
+    const args = found?.[3] === undefined ? {} : parseAppArgs(found[3]);
+    if (found && args)
       result.push({
         connection: found[1]!,
         tool: found[2]!,
+        ...(Object.keys(args).length ? { args } : {}),
         size:
-          found[3]?.toLowerCase() === "p"
+          found[4]?.toLowerCase() === "p"
             ? "p"
-            : found[3]?.toLowerCase() === "g"
+            : found[4]?.toLowerCase() === "g"
               ? "g"
               : "m",
         occurrence: result.length,
@@ -73,6 +79,7 @@ export function resizeDocumentApp(
     current.end !== expected.end ||
     current.connection !== expected.connection ||
     current.tool !== expected.tool ||
+    formatAppArgs(current.args) !== formatAppArgs(expected.args) ||
     current.size !== expected.size
   )
     return null;
@@ -84,7 +91,8 @@ export function appendDocumentApp(
   source: string,
   target: AppTarget,
 ): string | null {
-  const line = `[[app:${target.connection}/${target.tool}|m]]`;
+  const query = formatAppArgs(target.args);
+  const line = `[[app:${target.connection}/${target.tool}${query ? "?" + query : ""}|m]]`;
   if (!marker.test(line)) return null;
   return `${source.replace(/\s*$/, "")}\n\n${line}\n`;
 }

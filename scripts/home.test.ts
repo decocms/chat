@@ -75,7 +75,10 @@ import {
   room,
   settle,
 } from "./home-fixtures";
-import { createOptimisticWaits } from "../web/features/waits/optimistic";
+import {
+  answeredBy,
+  createOptimisticWaits,
+} from "../web/features/waits/optimistic";
 import { CONFIRM_MS } from "../shared/sendMetrics";
 
 test("desktop placement and mobile recency remain distinct and unread respects seen highwater", () => {
@@ -205,6 +208,194 @@ test("an unread alert draws the red number at once; the read after the next poke
   personal.dispose();
   expect(timer.jobs.size).toBe(0);
 });
+for (const scenario of [
+  "confirmed",
+  "another room poked and the right poke was lost",
+  "no poke",
+  "failed read",
+  "cached response",
+  "missing counts",
+  "missing baseline",
+  "cached baseline",
+  "another alert already counted",
+  "later alert during the read",
+  "same thread alerted twice",
+]) {
+  test(`unread alert confirmation: ${scenario}`, async () => {
+    const timer = manualClock();
+    const answer = deferred<ReturnType<typeof me>>();
+    const counts = { bbbbbb: { e1: 1 } };
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: async () => {
+          reads++;
+          if (reads === 1) {
+            if (scenario === "missing baseline") return me();
+            if (scenario === "cached baseline")
+              return me({ cached: true, counts: {} });
+            if (scenario === "another alert already counted")
+              return me({ counts: { cccccc: { main: 1 } } });
+            return me({ counts: {} });
+          }
+          if (reads === 2) return answer.promise;
+          return me({ counts });
+        },
+      }),
+      { clock: timer.clock, waits: createOptimisticWaits(timer.clock) },
+    );
+    await personal.refresh();
+    personal.alerted("bbbbbb", "e1");
+    if (scenario === "no poke") void personal.refresh();
+    else personal.observe({ kind: "account" });
+    timer.advance(600);
+    if (
+      scenario === "later alert during the read" ||
+      scenario === "another alert already counted"
+    )
+      personal.alerted("cccccc", "main");
+    if (scenario === "same thread alerted twice")
+      personal.alerted("bbbbbb", "e1");
+    if (scenario === "failed read") answer.reject(new Error("offline"));
+    else if (scenario === "another room poked and the right poke was lost")
+      answer.resolve(me({ counts: {} }));
+    else if (scenario === "missing counts") answer.resolve(me());
+    else if (scenario === "cached response")
+      answer.resolve(me({ counts, cached: true }));
+    else answer.resolve(me({ counts }));
+    await settle();
+    expect(reads).toBe(2);
+    timer.advance(CONFIRM_MS);
+    await settle();
+    expect(reads).toBe(scenario === "confirmed" ? 2 : 3);
+    expect(personal.peek()?.counts).toEqual(counts);
+    if (scenario === "confirmed") {
+      personal.alerted("cccccc", "main");
+      timer.advance(CONFIRM_MS + 600);
+      await settle();
+      expect(reads).toBe(3);
+      expect(personal.peek()?.counts).toEqual(counts);
+    }
+    personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
+test("opening the thread during the alert read keeps the fallback when the read poke is lost", async () => {
+  const timer = manualClock();
+  const waits = createOptimisticWaits(timer.clock);
+  const old = deferred<ReturnType<typeof me>>();
+  let reads = 0;
+  const personal = createPersonalSession(
+    homeApi({
+      me: async () => (++reads === 2 ? old.promise : me({ counts: {} })),
+    }),
+    { clock: timer.clock, waits },
+  );
+  await personal.refresh();
+  personal.alerted("bbbbbb", "e1");
+  personal.observe({ kind: "account" });
+  timer.advance(600);
+  expect(reads).toBe(2);
+  waits.hideUnread("bbbbbb", "e1").settle("ok");
+  old.resolve(me({ counts: { bbbbbb: { e1: 1 } } }));
+  await settle();
+  expect(personal.peek()?.counts).toEqual({});
+  timer.advance(CONFIRM_MS + 600);
+  await settle();
+  expect(personal.peek()?.counts).toEqual({});
+  expect(reads).toBe(3);
+  personal.dispose();
+  expect(timer.jobs.size).toBe(0);
+});
+for (const action of ["read", "pending read", "new alert", "reply"]) {
+  test(`the original fallback survives a later ${action} without a poke`, async () => {
+    const timer = manualClock();
+    const waits = createOptimisticWaits(timer.clock);
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: async () =>
+          ++reads === 2
+            ? me({
+                counts: { bbbbbb: { e1: 1 } },
+                waits: [
+                  {
+                    book_id: "bbbbbb",
+                    room: "Test",
+                    ref: "ue1",
+                    thread: "e1",
+                    topic: null,
+                    author: "other@example.test",
+                    author_name: null,
+                    text: "Test",
+                    ts: 1,
+                  },
+                ],
+              })
+            : me({ counts: {} }),
+      }),
+      { clock: timer.clock, waits },
+    );
+    await personal.refresh();
+    personal.alerted("bbbbbb", "e1");
+    timer.advance(100);
+    personal.observe({ kind: "account" });
+    timer.advance(600);
+    await settle();
+    expect(personal.peek()?.counts).toEqual({ bbbbbb: { e1: 1 } });
+    timer.advance(1300);
+    if (action === "new alert") personal.alerted("cccccc", "main");
+    const read =
+      action === "new alert"
+        ? null
+        : action === "reply"
+          ? waits.hide(answeredBy("bbbbbb", "e1", undefined))
+          : waits.hideUnread("bbbbbb", "e1");
+    if (action === "read" || action === "reply") read?.settle("ok");
+    if (action === "reply") expect(personal.peek()?.counts).toEqual({});
+    timer.advance(CONFIRM_MS + 600 - 2000);
+    await settle();
+    expect(reads).toBe(3);
+    if (action === "pending read") read?.settle("ok");
+    timer.advance(CONFIRM_MS);
+    await settle();
+    expect(personal.peek()?.counts).toEqual({});
+    personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
+for (const timing of ["during", "after"]) {
+  test(`reply ${timing} the confirmation read keeps the fallback when the capped list omits the unread wait`, async () => {
+    const timer = manualClock();
+    const waits = createOptimisticWaits(timer.clock);
+    const answer = deferred<ReturnType<typeof me>>();
+    let reads = 0;
+    const personal = createPersonalSession(
+      homeApi({
+        me: async () => (++reads === 2 ? answer.promise : me({ counts: {} })),
+      }),
+      { clock: timer.clock, waits },
+    );
+    const reply = () =>
+      waits.hide(answeredBy("bbbbbb", "e1", undefined)).settle("ok");
+    await personal.refresh();
+    personal.alerted("bbbbbb", "e1");
+    personal.observe({ kind: "account" });
+    timer.advance(600);
+    expect(reads).toBe(2);
+    if (timing === "during") reply();
+    answer.resolve(me({ counts: { bbbbbb: { e1: 1 } }, waits: [] }));
+    await settle();
+    if (timing === "after") reply();
+    expect(personal.peek()?.counts).toEqual({ bbbbbb: { e1: 1 } });
+    timer.advance(CONFIRM_MS);
+    await settle();
+    expect(reads).toBe(3);
+    expect(personal.peek()?.counts).toEqual({});
+    personal.dispose();
+    expect(timer.jobs.size).toBe(0);
+  });
+}
 test("an alert moves its conversation to the top in the same tick as its red number; /api/me keeps it there", async () => {
   const timer = manualClock();
   const dm = (id: string, updated_at: number) =>

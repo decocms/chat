@@ -2,6 +2,7 @@
   import { onDestroy } from "svelte";
   import type { SidebarBridge, SidebarProps } from "../../app/sidebar";
   import FavoriteStar from "../app-navigation/FavoriteStar.svelte";
+  import { isSmartInboxId } from "../../../shared/dm";
   import HooksDialog from "../hooks/HooksDialog.svelte";
   import { copyThreadLink } from "./threadActions";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -54,18 +55,18 @@
       if (current()) void copyThreadLink(roomId, "main", say, vb.t);
     }}><Icon icon="link-01" size={16} /></IconButton
   >
-  <IconButton
-    label={vb.t("Webhooks")}
-    tooltipSide="bottom"
-    data-main-hooks
-    size="icon-sm"
-    aria-haspopup="dialog"
-    aria-expanded={hooksOpen}
-    class="shrink-0 text-muted-foreground hover:text-sidebar-foreground"
-    onclick={() => {
-      if (current()) hooksOpen = true;
-    }}><Icon icon="zap" size={16} /></IconButton
-  >
+  {#if !isSmartInboxId(roomId)}<IconButton
+      label={vb.t("Webhooks")}
+      tooltipSide="bottom"
+      data-main-hooks
+      size="icon-sm"
+      aria-haspopup="dialog"
+      aria-expanded={hooksOpen}
+      class="shrink-0 text-muted-foreground hover:text-sidebar-foreground"
+      onclick={() => {
+        if (current()) hooksOpen = true;
+      }}><Icon icon="zap" size={16} /></IconButton
+    >{/if}
 </div>
 {#if hooksOpen}<HooksDialog
     open

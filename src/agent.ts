@@ -19,7 +19,7 @@ import { isUnreadWait } from "../shared/threadForYou";
 import { gate, routerOn, routerStats } from "./router";
 import { FEEDBACK_ACTIONS, FEEDBACK_READINGS } from "./routerActions";
 import { ownSession } from "./ownSession";
-import { isDmId } from "./dm";
+import { closedRoom } from "../shared/dm";
 import { ROLE_NAME } from "../shared/roles";
 import { agentSentVia } from "../shared/sentVia";
 import {
@@ -126,6 +126,7 @@ import {
   verifyOrgDomain,
 } from "./orgDomains";
 import { agentLabel, youAre } from "../shared/refs";
+import { formatAppArgs, parseAppArgs } from "../shared/appArgs";
 
 // The shared rule blocks come from shared/agentRules.ts, the same text as the
 // plugin skill and llms.txt (bun scripts/agent-prompts.ts keeps those copies).
@@ -483,13 +484,19 @@ export const TOOLS = [
   {
     name: "app_open",
     description:
-      "Post a message with a button that opens an app in the doc panel (Abrir <app>): a connection's app (connection_id + tool from connections), or a room app (connection_id \"room\", tool = <name> of the file apps/<name>.html). A room app is just an HTML file you upload with upload_file as apps/<name>.html: opened, it talks MCP Apps over postMessage (ui/initialize, then tools/call) and gets deco.chat's tools as the person looking: deco_chat_read {thread?}, deco_chat_post {text, thread?}, deco_chat_add_task {title, epic_id?}, deco_chat_task_status {task_id, status}, deco_chat_connections, deco_chat_call_connection {connection_id, tool, arguments}; writes ask that person first. text is the message (optional), thread a thread id (default main).",
+      "Post a message with a button that opens an app in the doc panel (Abrir <app>): a connection's app (connection_id + tool from connections), or a room app (connection_id \"room\", tool = <name> of the file apps/<name>.html). A room app is just an HTML file you upload with upload_file as apps/<name>.html: opened, it talks MCP Apps over postMessage (ui/initialize, then tools/call) and gets deco.chat's tools as the person looking: deco_chat_read {thread?}, deco_chat_post {text, thread?}, deco_chat_add_task {title, epic_id?}, deco_chat_task_status {task_id, status}, deco_chat_connections, deco_chat_call_connection {connection_id, tool, arguments}; writes ask that person first. text is the message (optional), thread a thread id (default main). args (connection apps): default input of the app's opening tool call, an object of strings, e.g. {\"org\":\"acme\"} (keys the tool's inputSchema doesn't declare are dropped). The same args work in a doc embed [[app:<connection_id>/<tool>?org=acme|m]] and in pin {kind:\"app\", ref:\"<connection_id>/<tool>?org=acme\"} (URL-encoded key=value&…).",
     inputSchema: {
       type: "object",
       properties: {
         room_id: { type: "string" },
         connection_id: { type: "string" },
         tool: { type: "string" },
+        args: {
+          type: "object",
+          additionalProperties: { type: "string" },
+          description:
+            "optional default input of the opening tool call, e.g. {org: 'acme'}",
+        },
         text: { type: "string" },
         thread: { type: "string" },
         model: { type: "string" },
@@ -1337,7 +1344,7 @@ export const TOOLS = [
         ref: {
           type: "string",
           description:
-            "link: the http(s) URL; app: the room app's <name> (apps/<name>.html) or <connection id>/<tool>; file: the file id",
+            "link: the http(s) URL; app: the room app's <name> (apps/<name>.html) or <connection id>/<tool>, optionally with default args for its opening call as a URL query (<connection id>/<tool>?org=acme&site=shop); file: the file id",
         },
         title: {
           type: "string",
@@ -2406,10 +2413,8 @@ async function call(
       // Same rules as POST /api/books/:id/members (the People tab): a member invites, never in a DM, valid emails only;
       // the invite is an email with the link, and they join when they accept (Gui #3655).
       const id = await room();
-      if (isDmId(id))
-        throw new Error(
-          "a DM is only for its two people: start a room to bring others",
-        );
+      const closed = closedRoom(id);
+      if (closed) throw new Error(`${closed}: start a room to bring others`);
       if (!(await env.AGENT_LIMIT.limit({ key: me.email })).success)
         throw new Error("rate limited. Wait a bit.");
       const wanted = [
@@ -2461,7 +2466,8 @@ async function call(
     }
     case "remove_member": {
       const id = await room();
-      if (isDmId(id)) throw new Error("a DM is only for its two people");
+      const closed = closedRoom(id);
+      if (closed) throw new Error(closed);
       const who = str(a.email).toLowerCase();
       const no = await removeMember(env, id, who);
       if (no) throw new Error(no.error);
@@ -2586,6 +2592,28 @@ async function call(
         throw new Error(
           `${c.title} has no app ${str(a.tool)}; call connections for the list`,
         );
+      // Default args of the opening call: an object of strings, or a URL query string.
+      const rawArgs = a.args;
+      const args =
+        rawArgs === undefined || rawArgs === null || rawArgs === ""
+          ? {}
+          : typeof rawArgs === "string"
+            ? parseAppArgs(rawArgs)
+            : typeof rawArgs === "object" && !Array.isArray(rawArgs)
+              ? parseAppArgs(
+                  formatAppArgs(
+                    Object.fromEntries(
+                      Object.entries(rawArgs).map(([k, v]) => [k, String(v)]),
+                    ),
+                  ),
+                )
+              : null;
+      if (!args)
+        throw new Error(
+          "args: an object of string values (or a URL query k=v&…), at most 20 keys and 1000 chars",
+        );
+      const query = formatAppArgs(args);
+      const ref = `${c.id}/${app.tool}${query ? `?${query}` : ""}`;
       const card = {
         root: "c",
         elements: {
@@ -2606,12 +2634,12 @@ async function call(
             type: "LinkButton",
             props: {
               label: `Abrir ${app.title}`,
-              url: `#app:${c.id}/${app.tool}`,
+              url: `#app:${ref}`,
             },
           },
         },
       };
-      await bookStub(env, id).agentOpenApp(id, me.email, `${c.id}/${app.tool}`);
+      await bookStub(env, id).agentOpenApp(id, me.email, ref);
       return call(
         "post",
         {

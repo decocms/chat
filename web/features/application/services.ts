@@ -284,8 +284,17 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       : {}),
     ...(options.messagesApi
       ? {
-          older: (roomId: string, thread: string, before?: number) =>
-            options.messagesApi!.page(roomId, { thread, before, limit: 100 }),
+          older: (
+            roomId: string,
+            thread: string,
+            before: number | undefined,
+            signal: AbortSignal,
+          ) =>
+            options.messagesApi!.page(
+              roomId,
+              { thread, before, limit: 100 },
+              signal,
+            ),
           // The room's snapshot over HTTP: the socket opens light (lite=1) and carries live events only.
           room: (
             roomId: string,
@@ -358,6 +367,12 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       home: () => navigate("/"),
       archived: () => navigate("/archived"),
       inbox: () => navigate("/?inbox"),
+      smartInbox: async () => {
+        const { id } = await personal.api.smartInbox(
+          AbortSignal.timeout(15_000),
+        );
+        navigate({ roomId: id, document: true });
+      },
       rename: (id, title) =>
         root.read().room?.id === id && currentRoomId() === id
           ? root.request({ t: "title", title })

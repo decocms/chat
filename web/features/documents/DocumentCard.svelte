@@ -14,7 +14,7 @@
     source: string;
     room: Room;
     actions: RichActions & {
-      openApp?(target: { connection: string; tool: string }): void;
+      openApp?(target: import("../apps/model").AppTarget): void;
     };
     t: (text: string, vars?: Record<string, string | number>) => string;
     fallback: Snippet;

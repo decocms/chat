@@ -7,6 +7,18 @@ export const MUTUAL = `(f.declined_at IS NULL AND EXISTS (SELECT 1 FROM friends 
 /** A DM room id: "dm" + 20 hex. Ordinary room ids are 12 hex, so they never start with "dm". */
 export const isDmId = (id: string) => /^dm[0-9a-f]{20}$/.test(id);
 
+/** A person's smart Inbox (src/smartInbox.ts): "si" + 20 hex. One room per person, and only its owner is ever in it. */
+export const isSmartInboxId = (id: string) => /^si[0-9a-f]{20}$/.test(id);
+
+/** Why nobody can be added to (or taken out of) this room, or null for an ordinary room. Each way into a room asks
+ *  this: invite, join, access request, company link, @mention, bot, webhook. */
+export const closedRoom = (id: string) =>
+  isDmId(id)
+    ? "a DM is only for its two people"
+    : isSmartInboxId(id)
+      ? "a smart Inbox is only for its owner"
+      : null;
+
 /** The pair as stored on the room row: both emails, lower case, sorted, one per line (the same email twice for "Você"). */
 export const pairKey = (a: string, b: string) =>
   [a.toLowerCase(), b.toLowerCase()].sort().join("\n");

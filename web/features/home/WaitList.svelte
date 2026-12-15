@@ -15,6 +15,7 @@
     type Wait,
     type RoomTarget,
   } from "./model";
+  import { isThreadWait } from "../../../shared/threadWait";
   import { homeText, homeIssue, type HomeLanguage } from "./copy";
   let {
     waits,
@@ -36,14 +37,17 @@
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
   ) => homeText(lang, key, vars);
+  // An open thread of yours has no author (@vibe once it stood still): it is yours.
   const who = (wait: Wait) =>
     claudeWait(wait)
       ? text("yourClaude")
-      : wait.author === "ai"
-        ? "@vibe"
-        : ((wait.author_name || wait.author.split("@")[0] || "").split(
-            " ",
-          )[0] ?? "");
+      : isThreadWait(wait) && !wait.author
+        ? text("you")
+        : wait.author === "ai"
+          ? "@vibe"
+          : ((wait.author_name || wait.author.split("@")[0] || "").split(
+              " ",
+            )[0] ?? "");
 </script>
 
 <!-- Dense triage rows: who · when, the ask in one or two clean lines, its epic.
@@ -73,8 +77,8 @@
         />{:else}<Avatar
           subject={{
             kind: "person",
-            email: wait.author,
-            version: personVersion(people, wait.author),
+            email: wait.author || people.email,
+            version: personVersion(people, wait.author || people.email),
           }}
           size="sm"
           class="mt-0.5"
@@ -105,7 +109,7 @@
         >
         <span
           class="mt-0.5 block truncate text-xs leading-4 text-muted-foreground"
-          ># {wait.topic || text("main")}</span
+          >{wait.room} · # {wait.topic || text("main")}</span
         >
       </a>
       {#if wait.ref.startsWith("m")}<IconButton

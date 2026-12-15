@@ -1,7 +1,9 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import * as surface from "../web/features/chat-viewport/surface";
 import { get } from "svelte/store";
 import { roomScopeFixture } from "./room-scope-fixtures";
 import { settle } from "./home-fixtures";
+import { docDecisionsOpen } from "../web/features/documents/decisionsInDoc";
 
 test("reply waits for pending sheet navigation and then uses the intended thread draft", async () => {
   const h = await roomScopeFixture(),
@@ -511,6 +513,89 @@ test("a canonical send echo settles its outbox after switching threads", async (
       h.app.roomCommands.filter((command) => command.t === "msg"),
     ).toHaveLength(1);
   } finally {
+    h.dispose();
+  }
+});
+
+test("a #doc link shows the thread's own doc, even over Decisões or the room's doc", async () => {
+  const h = await roomScopeFixture();
+  try {
+    h.owner.actions.setThread("other");
+    const view = get(h.owner.state)!,
+      doc = view.document.owner;
+    for (const leftOn of ["decisions", "room doc"]) {
+      if (leftOn === "decisions") docDecisionsOpen.set(true);
+      else doc.chooseRoom(true);
+      // a message's or a card's `[doc do épico](#doc:other)`
+      view.document.props.actions.navigateRich!({
+        kind: "document",
+        id: "other",
+      });
+      expect(get(docDecisionsOpen)).toBe(false);
+      expect(get(doc.state).roomDocument).toBe(false);
+      expect(get(h.app.services.state).pane).toBe("doc");
+    }
+    // a bare `#doc` (a card's LinkButton) is the room's doc, also over Decisões and from the thread's doc
+    docDecisionsOpen.set(true);
+    view.document.props.actions.navigateRich!({ kind: "document" });
+    expect(get(docDecisionsOpen)).toBe(false);
+    expect(get(doc.state).roomDocument).toBe(true);
+  } finally {
+    h.dispose();
+  }
+});
+
+test("a full history window slides once and keeps the viewport's anchor projection", async () => {
+  const h = await roomScopeFixture();
+  const messages = (start: number, n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      ...h.room.messages[0]!,
+      thread: "main",
+      id: start + i,
+    }));
+  const metrics = { top: 0, client: 400, height: 5500 };
+  let offset = 40;
+  const create = spyOn(surface, "createChatSurface").mockReturnValue({
+    connected: () => true,
+    metrics: () => metrics,
+    top: (value) => {
+      metrics.top = value;
+    },
+    anchor: () => ({ id: 82, offset }),
+    offset: (id) => (id === 82 ? offset : undefined),
+    message: () => null,
+    listen: () => () => {},
+  });
+  try {
+    h.publish({ ...h.room, messages: messages(282, 20) });
+    for (const start of [182, 82])
+      h.serverEvent({
+        t: "older",
+        thread: "main",
+        messages: messages(start, 100),
+        more: true,
+      });
+    h.owner.attachChat({ isConnected: true } as HTMLElement);
+    const starts: number[] = [];
+    const stop = h.owner.state.subscribe((value) => {
+      const rows = value?.chat?.list;
+      if (rows?.length === 300) starts.push(rows[0]!.id);
+    });
+    h.serverEvent({
+      t: "older",
+      thread: "main",
+      messages: messages(1, 81),
+      more: false,
+    });
+    stop();
+    // The page adds 1000 px above the reader and removes 116 px from the other end.
+    offset += 1000;
+    metrics.height += 884;
+    h.owner.chatRendered(get(h.owner.state)!.chatRevision);
+    expect(metrics.top).toBe(1000);
+    expect(starts).toEqual([1]);
+  } finally {
+    create.mockRestore();
     h.dispose();
   }
 });

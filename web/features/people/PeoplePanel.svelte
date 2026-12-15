@@ -9,7 +9,11 @@
     type PeopleRoom,
   } from "./model";
   import { createPeopleRequest, type PeopleRequest } from "./api";
-  import { corporateDomain, isDmId } from "../../../shared/dm";
+  import {
+    closedRoom,
+    corporateDomain,
+    isSmartInboxId,
+  } from "../../../shared/dm";
   import { createPeopleSession } from "./session";
   import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
   import InviteDialog from "./InviteDialog.svelte";
@@ -56,10 +60,12 @@
   const session = untrack(() => createPeopleSession(room.id));
   /** "Aberta pra @<domain>": a member with a company email opens the room to that domain (never a DM). */
   const domain = $derived(
-    isDmId(room.id) || !room.members.includes(room.me)
+    closedRoom(room.id) || !room.members.includes(room.me)
       ? null
       : corporateDomain(room.me),
   );
+  /** A smart Inbox is only for its owner: nobody to invite. */
+  const solo = $derived(isSmartInboxId(room.id));
   const http = untrack(() => createPeopleRequest(room.id));
   const view = session.state;
   const model = $derived(peopleModel(room, friends));
@@ -362,7 +368,7 @@
           >
         </div>{/each}
     </div>{/if}
-  {#if members}<!-- Inviting and who may walk in, one card of rows like the account settings. -->
+  {#if solo}{:else if members}<!-- Inviting and who may walk in, one card of rows like the account settings. -->
     <div
       data-people-access
       class="mb-4 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
@@ -420,7 +426,7 @@
       {#each model.invited as email (email)}{@render member(email)}{/each}{/if}
   {/if}
   <!-- Only you here: invite someone, like Pinned's and Epics' empty rows. -->
-  {#if !everyone.length}<button
+  {#if !everyone.length && !solo}<button
       type="button"
       data-people-empty
       aria-haspopup="dialog"
@@ -433,7 +439,7 @@
       <span class="min-w-0 truncate">{vb.t("Convidar alguém pra sala")}</span>
     </button>{/if}
   {#if !members}{@render openToCompany()}{/if}
-  {#if !isDmId(room.id)}<BotsSection roomId={room.id} t={vb.t} />{/if}
+  {#if !closedRoom(room.id)}<BotsSection roomId={room.id} t={vb.t} />{/if}
   {@render outcomes()}
 </section>
 <InviteDialog

@@ -1,8 +1,17 @@
 import { expect, test } from "bun:test";
+import { Window } from "happy-dom";
+import { createChatSurface } from "../web/features/chat-viewport/surface";
 import type { Room, RoomEvent, Message } from "../shared/room";
 import { reduceRoom } from "../shared/replica/reduce";
 import { REPLICA_MAX_MESSAGES, savedRoom } from "../shared/replica/storage";
 import type { RoomCommand } from "../shared/commands";
+import { foldMessages, standaloneLines } from "../web/features/chat/model";
+import { replyIndex } from "../web/features/chat-interactive/eligibility";
+import {
+  approvedPermission,
+  askLines,
+  heldByComposer,
+} from "../web/features/composer/asks";
 import { createChatPresentation } from "../web/features/chat-viewport/presentation";
 import {
   CHAT_WINDOW_PHONE,
@@ -1041,4 +1050,289 @@ test("a run of approvals is one row of the window, not one per approval (no empt
   expect(list.filter((id) => id >= 1_000 && id < 2_000)).toHaveLength(30);
   expect(list.at(-1)).toBe(2_000);
   h.view.dispose();
+});
+for (const rows of [159, 300]) {
+  test(`a late history row keeps the first drawn message in a window of ${rows}`, () => {
+    const h = harness(0, () => rows);
+    const next = room(rows + 1);
+    h.sync({ ...next, messages: next.messages.filter((m) => m.id !== 70) });
+    h.metrics.top = 300;
+    h.scroll();
+    h.view.loadOlder();
+    expect(h.commands).toHaveLength(1);
+    expect(
+      h.view.historyStart({ thread: "main", before: 1, dataOnly: false }),
+    ).toBeUndefined();
+    const first = h.view.historyStart({
+      thread: "main",
+      before: 100,
+      dataOnly: rows === 159,
+    });
+    expect(first).toBe(1);
+    const presentation = createChatPresentation(h.view);
+    h.surface.anchor = () => ({ id: 80, offset: 10 });
+    h.surface.offset = (id) => (id === 80 ? 104 : undefined);
+    presentation.capture("anchor", true);
+    h.view.sync(next, "main", 1, true, false, first);
+    presentation.rendered(true);
+    expect(h.metrics.top).toBe(394);
+    const list = h.view.selection().list;
+    expect(list[0]?.id).toBe(1);
+    expect(list).toHaveLength(Math.min(rows + 1, 300));
+    expect(list[69]?.id).toBe(70);
+    h.view.loadOlder();
+    expect(h.commands).toHaveLength(1);
+    h.view.dispose();
+  });
+}
+for (const side of ["above", "below"] as const) {
+  test(`a late row ${side} a group preserves its position when the first member changes`, () => {
+    const h = harness(0, () => 15);
+    const presence = (id: number): Message => ({
+      ...message(id),
+      tag: "presence",
+    });
+    const messages = [
+      message(1),
+      presence(4),
+      presence(5),
+      ...room(19).messages.slice(6),
+    ];
+    h.sync({ ...room(0), messages });
+    const rows = () => foldMessages(h.view.selection().list);
+    const offset = (id: number) => {
+      const index = rows().findIndex((row) => row.id === id);
+      return index < 0 ? undefined : index * 70 - h.metrics.top;
+    };
+    h.metrics.top = 70;
+    h.scroll();
+    h.view.loadOlder();
+    h.surface.anchor = () => ({ id: 4, offset: offset(4)! });
+    h.surface.offset = offset;
+    const before = h.view.capture(true);
+    expect(before?.anchor).toEqual({ id: 4, offset: 0 });
+    const first = h.view.historyStart({
+      thread: "main",
+      before: 10,
+      dataOnly: true,
+    });
+    h.view.sync(
+      {
+        ...room(0),
+        messages: [
+          ...messages,
+          presence(3),
+          message(side === "above" ? 2 : 6),
+        ].sort((a, b) => a.id - b.id),
+      },
+      "main",
+      1,
+      true,
+      false,
+      first,
+    );
+    expect(offset(4)).toBeUndefined();
+    expect(
+      rows()
+        .find((row) => row.id === 3)
+        ?.system?.map((m) => m.id),
+    ).toEqual([3, 4, 5]);
+    h.view.afterRender("anchor", before);
+    expect(offset(3)).toBe(0);
+    h.view.loadOlder();
+    expect(h.commands).toHaveLength(1);
+    h.view.dispose();
+  });
+}
+for (const boundary of ["day", "thread"]) {
+  test(`a late approval keeps the anchor after a separate approval across a ${boundary} boundary`, () => {
+    const h = harness(0, () => 20);
+    const pair = (id: number): Message[] => {
+      const ts =
+        Date.UTC(2026, 11, boundary === "day" && id === 3 ? 12 : 13, 14) + id;
+      return [
+        {
+          ...message(id),
+          ts,
+          text: "⏸ Seu Claude pede permissão: **mcp__claude-in-chrome__computer** · clica",
+          kind: "agent",
+          agent_name: "claude",
+          choices: JSON.stringify({ options: ["Aprovar", "Negar"] }),
+        },
+        { ...message(id + 1), ts: ts + 1, text: "Aprovar", reply_to: id },
+      ];
+    };
+    let shown: Room = {
+      ...room(0),
+      epics:
+        boundary === "thread"
+          ? [{ id: "other", title: "Other", tasks: [], from_msg: 3 }]
+          : [],
+      messages: [
+        message(1),
+        ...pair(3),
+        ...pair(7),
+        ...room(20).messages.slice(8),
+      ],
+    };
+    h.sync(shown);
+    const rows = () => {
+      const replies = replyIndex(shown.messages);
+      return foldMessages(
+        h.view.selection().list,
+        {
+          approved: (m) => approvedPermission(shown, m, replies),
+          held: (m) => heldByComposer(shown, m, replies),
+          line: askLines(shown, replies),
+        },
+        standaloneLines(shown),
+      );
+    };
+    const offset = (id: number) => {
+      const index = rows().findIndex((row) => row.id === id);
+      return index < 0 ? undefined : index * 70 - h.metrics.top;
+    };
+    h.metrics.top = 140;
+    h.scroll();
+    h.surface.anchor = () => ({ id: 7, offset: offset(7)! });
+    h.surface.offset = offset;
+    const before = h.view.capture(true);
+    expect(before?.anchor).toEqual({ id: 7, offset: 0 });
+    expect(
+      rows()
+        .slice(0, 3)
+        .map((m) => m.id),
+    ).toEqual([1, 3, 7]);
+    const first = h.view.historyStart({
+      thread: "main",
+      before: 9,
+      dataOnly: true,
+    });
+    shown = {
+      ...shown,
+      messages: [...shown.messages, ...pair(5)].sort((a, b) => a.id - b.id),
+    };
+    h.view.sync(shown, "main", 1, true, false, first);
+    expect(
+      rows()
+        .slice(0, 3)
+        .map((m) => m.id),
+    ).toEqual([1, 3, 5]);
+    expect(rows()[2].system?.map((m) => m.id)).toEqual([5, 7]);
+    h.view.afterRender("anchor", before);
+    expect(h.metrics.top).toBe(140);
+    expect(offset(5)).toBe(0);
+    h.view.dispose();
+  });
+}
+for (const anchorId of [300, 301]) {
+  test(`a late row keeps the tall last message visible with the reader on message ${anchorId}`, () => {
+    const h = harness(0, () => 300);
+    const next = room(301);
+    h.sync({ ...next, messages: next.messages.filter((m) => m.id !== 70) });
+    const offset = (id: number) => {
+      const list = h.view.selection().list;
+      const index = list.findIndex((m) => m.id === id);
+      if (index < 0) return;
+      return (
+        list
+          .slice(0, index)
+          .reduce((height, m) => height + (m.id === 70 ? 30 : 10), 0) -
+        h.metrics.top
+      );
+    };
+    h.metrics.height = 3990;
+    h.metrics.top = 3890;
+    h.scroll();
+    h.metrics.top = anchorId === 300 ? 2985 : 3190;
+    h.scroll();
+    h.surface.anchor = (edge) => {
+      const id = edge === "last" ? 301 : anchorId;
+      return { id, offset: offset(id)! };
+    };
+    h.surface.offset = offset;
+    const first = h.view.historyStart({
+      thread: "main",
+      before: 100,
+      dataOnly: true,
+    });
+    expect(first).toBe(1);
+    const before = h.view.capture(true);
+    expect(before?.anchor?.offset).toBe(anchorId === 300 ? -5 : -200);
+    h.view.sync(next, "main", 1, true, false, first);
+    h.metrics.height = 4010;
+    h.view.afterRender("anchor", before);
+    const list = h.view.selection().list;
+    expect(list.at(-1)?.id).toBe(301);
+    expect(list[0]?.id).toBe(2);
+    expect(list).toHaveLength(300);
+    expect(offset(301)).toBe(anchorId === 300 ? 5 : -200);
+    expect(offset(anchorId)).toBe(before?.anchor?.offset);
+    expect(h.view.pinned()).toBe(false);
+    h.view.loadOlder();
+    expect(h.view.selection().list[0]?.id).toBe(1);
+    expect(h.commands).toHaveLength(0);
+    h.view.dispose();
+  });
+}
+test("a late row keeps the first message when the reader is at the top of a full window", () => {
+  const h = harness(0, () => 300);
+  const next = room(301);
+  h.sync({ ...next, messages: next.messages.filter((m) => m.id !== 70) });
+  h.metrics.top = 0;
+  h.scroll();
+  h.surface.anchor = (edge) =>
+    edge === "last" ? { id: 10, offset: 90 } : { id: 1, offset: 0 };
+  h.surface.offset = (id) => (id === 1 ? 0 : undefined);
+  const before = h.view.capture(true);
+  const first = h.view.historyStart({
+    thread: "main",
+    before: 100,
+    dataOnly: true,
+  });
+  h.view.sync(next, "main", 1, true, false, first);
+  h.view.afterRender("anchor", before);
+  const list = h.view.selection().list;
+  expect(list[0].id).toBe(1);
+  expect(list.at(-1)?.id).toBe(300);
+  expect(list).toHaveLength(300);
+  expect(h.metrics.top).toBe(0);
+  h.view.dispose();
+});
+
+test("history anchors the text when a message loses its author header", () => {
+  const doc = new Window().document as unknown as Document;
+  const chat = doc.createElement("div");
+  doc.body.append(chat);
+  chat.innerHTML = `<div data-chat-message="42"><div data-message-body>
+    <div data-message-head>Author</div><p>Message</p>
+  </div></div>`;
+  const row = chat.firstElementChild!;
+  const text = row.querySelector("p")!;
+  function place(element: Element, top: number, height: number) {
+    const box = { top, height, bottom: top + height } as DOMRect;
+    element.getBoundingClientRect = () => box;
+    element.getClientRects = () => [box] as unknown as DOMRectList;
+  }
+  Object.defineProperty(chat, "clientHeight", { value: 400 });
+  place(chat, 10, 400);
+  place(row, 98, 46);
+  place(text, 120, 24);
+  const surface = createChatSurface(chat);
+  expect(surface.anchor?.()).toEqual({ id: 42, offset: 110 });
+  row.querySelector("[data-message-head]")!.remove();
+  place(row, 1064, 24);
+  place(text, 1064, 24);
+  expect(surface.offset?.(42)).toBe(1054);
+  place(text, 0, 0);
+  text.getClientRects = () => [] as unknown as DOMRectList;
+  expect(surface.offset?.(42)).toBe(1054);
+  place(row, 98, 46);
+  place(text, 120, 24);
+  const system = doc.createElement("div");
+  system.dataset.chatMessage = "43";
+  chat.append(system);
+  place(system, 150, 24);
+  expect(surface.anchor?.()).toEqual({ id: 42, offset: 110 });
+  expect(surface.anchor?.("last")).toEqual({ id: 43, offset: 140 });
 });

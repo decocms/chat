@@ -17,6 +17,7 @@ export function createMessagesApi(fetcher?: FetchLike) {
         after?: number;
         limit?: number;
       },
+      signal?: AbortSignal,
     ): Promise<MessagesPage | null> {
       try {
         const response = await api.messages.$get(
@@ -29,7 +30,7 @@ export function createMessagesApi(fetcher?: FetchLike) {
               ...(query.after !== undefined ? { after: query.after } : {}),
             },
           },
-          { init: { cache: "no-store" } },
+          { init: { cache: "no-store", signal } },
         );
         if (!response.ok) return null;
         const page = MessagesPage.safeParse(await response.json());

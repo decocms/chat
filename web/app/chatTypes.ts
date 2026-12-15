@@ -74,7 +74,7 @@ export type ChatActions = {
     thread: string;
     text: string;
   }) => void;
-  openApp?: (target: { connection: string; tool: string }) => void;
+  openApp?: (target: import("../features/apps/model").AppTarget) => void;
   /** Iframe geometry/consent/lifetime are component-owned. */
   mountEmbed?: (
     frame: HTMLIFrameElement,

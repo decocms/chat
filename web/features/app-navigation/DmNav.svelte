@@ -55,6 +55,7 @@
   import HomeRow from "./HomeRow.svelte";
   import InboxRow from "./InboxRow.svelte";
   import RoomRow from "./RoomRow.svelte";
+  import SmartInboxRow from "./SmartInboxRow.svelte";
   import FavoriteRooms from "./FavoriteRooms.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { roomMenuTrigger } from "./roomMenuTrigger";
@@ -283,6 +284,12 @@
           {lang}
           oninbox={controller.callbacks.inbox}
         />
+      </li>{/if}
+    {#if $personal.me?.flags?.smart_inbox && controller.callbacks.smartInbox}<li
+        data-home-smart-inbox
+        class="md:-mx-1"
+      >
+        <SmartInboxRow {lang} onopen={controller.callbacks.smartInbox} />
       </li>{/if}
     {#if dms}{@render dm(dms.self)}
       {#if conversations.length}<li class="mt-3">

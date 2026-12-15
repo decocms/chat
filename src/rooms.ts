@@ -38,17 +38,25 @@ import {
 } from "./forYou";
 import type { InboxThreadsResult } from "../shared/schemas";
 import { DECLINE_HOLD_MS } from "./inviteHold";
-import { groupPeople, groupTitle, isDmId } from "../shared/dm";
+import { closedRoom, groupPeople, groupTitle, isSmartInboxId } from "../shared/dm";
 import { splitGroup } from "./dm";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
 // signed gives a session for it (src/calls.ts).
+// A smart Inbox (src/smartInbox.ts) has one member, its owner: a member row of anyone else gives nothing.
 export const isMember = async (db: D1Database, bookId: string, email: string) =>
-  isRecorderOf(email, bookId) ||
-  !!(await db
-    .prepare(`SELECT 1 FROM members WHERE book_id = ? AND email = ?`)
-    .bind(bookId, email)
-    .first());
+  isSmartInboxId(bookId)
+    ? !!(await db
+        .prepare(
+          `SELECT 1 FROM members m JOIN books b ON b.id = m.book_id AND b.owner = m.email WHERE m.book_id = ? AND m.email = ?`,
+        )
+        .bind(bookId, email)
+        .first())
+    : isRecorderOf(email, bookId) ||
+      !!(await db
+        .prepare(`SELECT 1 FROM members WHERE book_id = ? AND email = ?`)
+        .bind(bookId, email)
+        .first());
 
 /** `a` accepts `b` (a row a→b). A connection = both rows, and it lets the two DM without sharing a room (src/dm.ts).
  *  A lone row b→a is b's message request to a; a accepting writes a→b. */
@@ -63,8 +71,9 @@ export const befriend = (db: D1Database, a: string, b: string) =>
 export { DECLINE_HOLD_MS } from "./inviteHold";
 
 /** Puts `who` in the room: they said yes to an invite, or asked to join and were let in. A deleted room (deleteRoom)
- *  takes nobody in. */
+ *  takes nobody in, nor does a smart Inbox (its owner's row is made with the room). */
 export async function joinRoom(env: Env, bookId: string, who: string) {
+  if (isSmartInboxId(bookId)) return;
   const [added] = await env.DB.batch([
     env.DB.prepare(
       `INSERT OR IGNORE INTO members (book_id, email)
@@ -207,6 +216,8 @@ export async function inviteMember(
   inviterLang: Lang = "pt",
   o: { joined?: boolean } = {},
 ) {
+  // The routes refuse first, with the reason. This is the last door: no invite row and no email for a closed room.
+  if (closedRoom(bookId)) return;
   if (o.joined) {
     // Let in from an access request: they're a member already, the email only tells them.
   } else if (await isMember(env.DB, bookId, who)) {
@@ -909,7 +920,7 @@ export async function deleteRoom(
         : "Só o dono da sala pode apagar a sala.",
       status: 403,
     };
-  if (book.dm != null || book.grp != null || isDmId(roomId))
+  if (book.dm != null || book.grp != null || closedRoom(roomId))
     return {
       error: en
         ? "A conversation can't be deleted, only archived."

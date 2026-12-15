@@ -1,14 +1,14 @@
 // Rooms open to your company: a member can open a room to their company email domain (shared/dm.ts corporateDomain).
 // Then anyone signed in with that domain sees its title and people on the home ("Da sua empresa") and joins it with
 // one click, like an accepted invite. A DM never opens. Only D1 here, so the rules run in bun tests.
-import { isDmId } from "../shared/dm";
+import { closedRoom } from "../shared/dm";
 import { orgDomain } from "./orgDomains";
 import type { OrgRoom } from "../shared/schemas";
 
 /** The room is open to your domain, and is not a DM: asking to join it makes you a member at once. */
 export async function openToMe(db: D1Database, roomId: string, email: string) {
   const domain = await orgDomain(db, email);
-  if (!domain || isDmId(roomId)) return false;
+  if (!domain || closedRoom(roomId)) return false;
   return !!(await db
     .prepare(
       `SELECT 1 FROM books WHERE id = ? AND org = ? AND dm IS NULL AND deleted_at IS NULL`,
@@ -35,7 +35,7 @@ export async function setRoomOrg(
   open: boolean,
   now = Date.now(),
 ): Promise<"dm" | "no_domain" | { org: string | null }> {
-  if (isDmId(roomId)) return "dm";
+  if (closedRoom(roomId)) return "dm";
   const domain = await orgDomain(db, email);
   if (open && !domain) return "no_domain";
   await db
@@ -130,9 +130,10 @@ export async function requestAccess(
   roomId: string,
   email: string,
 ): Promise<"not_found" | "member" | "limited" | "asked"> {
-  // A DM can't be asked into (src/dm.ts): to anyone outside it, it doesn't exist. Nor does a deleted room.
+  // A DM can't be asked into (src/dm.ts), nor a smart Inbox: to anyone outside it, it doesn't exist. Nor does a
+  // deleted room.
   if (
-    isDmId(roomId) ||
+    closedRoom(roomId) ||
     !(await p.db
       .prepare(`SELECT 1 FROM books WHERE id = ? AND deleted_at IS NULL`)
       .bind(roomId)

@@ -29,6 +29,7 @@
     toggleThreadDone,
     type NoticeAction,
   } from "./threadActions";
+  import { isSmartInboxId } from "../../../shared/dm";
   import { canKillThread } from "../../../shared/threadKill";
   import {
     roomMenuTrigger,
@@ -444,7 +445,9 @@
           onclose={closeMenu}
           oncopy={() => void copyThreadLink(room.id, epic.id, say, vb.t)}
           onstatus={() => void toggleThreadDone(owner, epic, "menu", say, vb.t)}
-          onhooks={() => (hooksFor = epic.id)}
+          onhooks={isSmartInboxId(room.id)
+            ? undefined
+            : () => (hooksFor = epic.id)}
           onkill={canKillThread(epic, room.me)
             ? () => {
                 const id = epic.id;
