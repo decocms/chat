@@ -30,3 +30,15 @@ export function agentCallSession(
   // The server's session changes after /clear; the terminal's launch session does not.
   return desiredSession ?? terminalSession ?? undefined;
 }
+
+/** Claude's settings for an agent the runner opens: no auto mode, and the agent's variables (DECO_CHAT_AGENT_ID,
+ *  DECO_CHAT_ROOM) as its session `env`, which every command it runs gets. On macOS and Linux the runner also starts it
+ *  through `/usr/bin/env`; on Windows (hc has no env option) this was its only way to get them, and it had none: every
+ *  agent the runner opened there never bound, and its row said "Abrindo o Claude Code…" for good (Hugo, 2026-12-15).
+ *  With a token, the runner writes them to a private file (cli/deco-chat.ts agentSettings), never on a command line. */
+export function claudeSettings(vars: Record<string, string>) {
+  return {
+    permissions: { disableAutoMode: "disable" },
+    ...(Object.keys(vars).length ? { env: vars } : {}),
+  };
+}
