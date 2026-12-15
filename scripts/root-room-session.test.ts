@@ -191,49 +191,95 @@ function pendingHistory() {
   );
   return { ...h, requests };
 }
-test("a late HTTP page cannot release the next cursor after a retry succeeded", async () => {
-  const { owner, requests, sockets, transitions } = pendingHistory();
-  const { clock, advance } = manualClock();
-  const view = createChatViewport({
-    current: () => true,
-    send: owner.send,
-    selectThread() {},
-    render() {},
-    notice() {},
-    schedule: clock.schedule,
-    cancel: clock.cancel,
+const ack = (ts: number) => ({
+  msg_id: 20,
+  email: "a@test",
+  who: "a@test",
+  status: ts === 1 ? "doing" : "done",
+  ts,
+});
+for (const order of [
+  "retry first",
+  "original first",
+  "stale retry",
+  "failed retry",
+]) {
+  test(`a late HTTP page cannot release the next cursor: ${order}`, async () => {
+    const { owner, requests, sockets, transitions } = pendingHistory();
+    const { clock, advance } = manualClock();
+    const view = createChatViewport({
+      current: () => true,
+      send: owner.send,
+      selectThread() {},
+      render() {},
+      notice() {},
+      schedule: clock.schedule,
+      cancel: clock.cancel,
+    });
+    const sync = () => view.sync(owner.read().room!, "main", 1, true);
+    const deliver = async () => {
+      await settle();
+      sync();
+      for (const { event } of transitions.splice(0))
+        if (event.t === "older") view.older(event);
+    };
+    sync();
+    view.ensureFilled();
+    advance(10_000);
+    view.loadOlder();
+    expect(requests.map((r) => r.before)).toEqual([42, 42]);
+    const [a, b] = requests;
+    expect(a!.signal.aborted).toBe(false);
+    const retryFirst = order === "retry first";
+    const first = retryFirst ? b! : a!;
+    const second = retryFirst ? a! : b!;
+    first.result.resolve({
+      ...olderPage(20),
+      acks: [ack(order === "original first" ? 1 : 2)],
+    });
+    await deliver();
+    view.loadOlder();
+    expect(requests.map((r) => r.before)).toEqual([42, 42, 20]);
+    // The late result may carry another message and a newer receipt.
+    second.result.resolve(
+      order === "failed retry"
+        ? null
+        : { ...olderPage(21), acks: [ack(order === "original first" ? 2 : 1)] },
+    );
+    await deliver();
+    view.loadOlder();
+    expect(requests.map((r) => r.before)).toEqual([42, 42, 20]);
+    expect(a!.signal.aborted).toBe(retryFirst);
+    expect(b!.signal.aborted).toBe(false);
+    expect(requests[2]!.signal.aborted).toBe(false);
+    requests[2]!.result.resolve(olderPage(5));
+    await deliver();
+    expect(owner.read().room?.messages.map((m) => m.id)).toEqual(
+      retryFirst || order === "failed retry" ? [5, 20, 42] : [5, 20, 21, 42],
+    );
+    expect(owner.read().room?.acks).toEqual([ack(2)]);
+    expect(sockets[0]!.commands).toEqual([]);
+    view.dispose();
+    owner.dispose();
   });
-  const sync = () => view.sync(owner.read().room!, "main", 1, true);
-  sync();
-  view.ensureFilled();
-  advance(10_000);
-  view.loadOlder();
-  expect(requests.map((r) => r.before)).toEqual([42, 42]);
-  const [a, b] = requests;
-  expect(a!.signal.aborted).toBe(false);
-  b!.result.resolve(olderPage(20));
+}
+test("a late duplicate does not consume a new attempt at the same cursor", async () => {
+  const { owner, requests, transitions } = pendingHistory();
+  const send = () => owner.send({ t: "older", thread: "main", before: 42 });
+  send();
+  send();
+  requests[0]!.result.resolve({ ...olderPage(42), messages: [] });
   await settle();
-  sync();
-  const deliver = () => {
-    for (const { event } of transitions.splice(0))
-      if (event.t === "older") view.older(event);
-  };
-  deliver();
-  view.loadOlder();
-  // Even if the transport ignored cancellation, the viewport must keep the third read.
-  a!.result.resolve(olderPage(20));
+  send();
+  requests[1]!.result.resolve({ ...olderPage(42), messages: [] });
   await settle();
-  sync();
-  deliver();
-  view.loadOlder();
-  expect(requests.map((r) => r.before)).toEqual([42, 42, 20]);
-  expect(a!.signal.aborted).toBe(true);
-  expect(requests[2]!.signal.aborted).toBe(false);
-  requests[2]!.result.resolve(olderPage(5));
+  requests[2]!.result.resolve(olderPage(20));
   await settle();
-  expect(owner.read().room?.messages.map((m) => m.id)).toEqual([5, 20, 42]);
-  expect(sockets[0]!.commands).toEqual([]);
-  view.dispose();
+  expect(
+    transitions.flatMap(({ event }) =>
+      event.t === "older" ? [event.messages.length] : [],
+    ),
+  ).toEqual([0, 1]);
   owner.dispose();
 });
 test("success leaves other cursors, threads and generations alone", async () => {

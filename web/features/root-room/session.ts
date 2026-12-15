@@ -104,11 +104,13 @@ export function createRootRoomSession(options: {
   const state = writable<RootRoomSnapshot>(blank(0));
   const cache = new Map<string, Room>();
   // In request order, for this room generation. A timeout still permits a late answer.
-  const historyReads = new Set<{
+  type HistoryRead = {
     thread: string;
     before?: number;
     controller: AbortController;
-  }>();
+    deliveredIn?: number;
+  };
+  const historyReads = new Set<HistoryRead>();
   let active = true,
     generation = 0,
     account: string | null = null;
@@ -204,6 +206,7 @@ export function createRootRoomSession(options: {
     roomId: string,
     ticket: number,
     connection: RootConnection,
+    dataOnly = false,
   ) {
     if (!owns(ticket, connection)) return;
     const before = read(),
@@ -312,7 +315,7 @@ export function createRootRoomSession(options: {
     }
     state.set(next);
     pendingEpics.sync();
-    if (owns(ticket, connection))
+    if (!dataOnly && owns(ticket, connection))
       options.onTransition({ event, previous, snapshot: read() });
   }
   function request(
@@ -551,7 +554,7 @@ export function createRootRoomSession(options: {
         return connection?.send(command) ?? false;
       // The page comes back as the socket's events would (ackRows, then older), so nothing above changes.
       const ticket = generation;
-      const operation = {
+      const operation: HistoryRead = {
         thread: command.thread,
         before: command.before,
         controller: new AbortController(),
@@ -566,29 +569,43 @@ export function createRootRoomSession(options: {
         )
         .then((page) => {
           if (!owns(ticket, connection) || !historyReads.has(operation)) return;
-          // The viewport gets only a thread in the response. A late duplicate would
-          // release the next page's timer. Retire older attempts only on success.
-          if (page && page.thread === operation.thread) {
-            for (const prior of historyReads) {
-              if (prior === operation) break;
-              if (
-                prior.thread === operation.thread &&
-                prior.before === operation.before
-              ) {
-                historyReads.delete(prior);
-                prior.controller.abort();
+          // The viewport sees only the thread. Only the first success for this cursor
+          // should advance it. Later attempts can still bring new data.
+          const snapshot = read().snapshotGeneration;
+          const delivered = operation.deliveredIn === snapshot;
+          if (!delivered && page && page.thread === operation.thread) {
+            let earlier = true;
+            for (const other of historyReads) {
+              if (other === operation) {
+                earlier = false;
+                continue;
               }
+              if (
+                other.thread !== operation.thread ||
+                other.before !== operation.before
+              )
+                continue;
+              if (earlier) {
+                historyReads.delete(other);
+                other.controller.abort();
+              } else other.deliveredIn = snapshot;
             }
           }
           historyReads.delete(operation);
-          if (!page) return void connection.send(command);
-          if (page.acks.length)
-            receive(
-              { t: "ackRows", acks: page.acks },
-              roomId,
-              ticket,
-              connection,
-            );
+          if (!page) {
+            if (!delivered) connection.send(command);
+            return;
+          }
+          let acks = page.acks;
+          if (delivered && acks.length) {
+            // The earlier request may have observed a newer status for this agent.
+            const key = (a: MessagesPage["acks"][number]) =>
+              `${a.msg_id}|${a.agent ?? a.email}`;
+            const seen = new Map(read().room?.acks?.map((a) => [key(a), a.ts]));
+            acks = acks.filter((a) => (seen.get(key(a)) ?? -Infinity) <= a.ts);
+          }
+          if (acks.length)
+            receive({ t: "ackRows", acks }, roomId, ticket, connection);
           receive(
             {
               t: "older",
@@ -599,6 +616,7 @@ export function createRootRoomSession(options: {
             roomId,
             ticket,
             connection,
+            delivered,
           );
         });
       return true;
