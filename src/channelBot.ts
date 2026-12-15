@@ -592,12 +592,51 @@ export async function botAckRoute(c: Context<Ctx>) {
     : c.json({ ok: true });
 }
 
+/** A bot's line, the one way both routes write: as the bot (its email, seat name, agent id), kind channel. */
+function postAsBot(
+  stub: ReturnType<typeof bookStub>,
+  room: string,
+  id: string,
+  seat: { name: string; agent_id: string },
+  text: string,
+  thread: string,
+  replyTo: number | undefined,
+  clientId: string | undefined,
+) {
+  return stub.agentPost(
+    room,
+    channelBotEmail(id),
+    text,
+    thread,
+    [],
+    "",
+    false,
+    false,
+    replyTo,
+    undefined,
+    undefined,
+    undefined,
+    clientId ? `bot:${id}:${clientId}` : undefined,
+    seat.name,
+    CHANNEL_KIND,
+    false,
+    false,
+    seat.agent_id,
+    undefined,
+  );
+}
+
+/** Longest thread title kept (agentEpic and createEpic cut at 200): longer is refused, never cut in silence. */
+const THREAD_TITLE_MAX = 200;
+
 /**
- * A channel bot opens a thread from a public line of the room: `POST /bot/<id>/rooms/<room>/thread` with the same
- * Authorization and checks as its post, and `{from_message_id, title, why?, text?, client_id?}`. The thread starts
- * under that line (Book.agentEpic, as an agent's start_thread), belongs to whoever wrote the line, and the bot owns no
- * task. Once per line: calling again returns the same thread (`created: false`). `text`, when given, is the bot's first
- * line inside it. Answers `{ok, thread, url, link, created, id?}`.
+ * A channel bot opens a thread from one of its own lines in main: `POST /bot/<id>/rooms/<room>/thread` with the same
+ * Authorization and checks as its post, and `{from_message_id, title, why?, text?, client_id?}`. Its own rate key
+ * (`botthread:<id>`) and at most BOT_THREADS_PER_HOUR new threads an hour in the room (Book.botThread). The thread
+ * starts under that line (Book.agentEpic, as an agent's start_thread), with no task owner. Once per line: calling again
+ * returns the same thread (`created: false`, opened again if it was done) and posts nothing. `text` is the bot's first
+ * line inside a new thread; when it can't be posted the answer says so (409/410) with the thread. Answers
+ * `{ok, thread, url, link, created, id?}`.
  */
 export async function botThreadRoute(c: Context<Ctx>) {
   const headers = {
@@ -606,14 +645,15 @@ export async function botThreadRoute(c: Context<Ctx>) {
   };
   const fail = (
     error: string,
-    status: 400 | 404 | 409 | 410 | 413 | 422 | 429,
+    status: 400 | 403 | 404 | 409 | 410 | 413 | 422 | 429,
     extra: Record<string, string> = {},
-  ) => c.json({ error }, status, { ...headers, ...extra });
+    more: Record<string, unknown> = {},
+  ) => c.json({ error, ...more }, status, { ...headers, ...extra });
   const id = c.req.param("id") ?? "";
   const room = c.req.param("room") ?? "";
   const { rec, seat } = await botSeat(c, id, room);
   if (!rec || !seat) return fail("not found", 404);
-  if (!(await c.env.AGENT_LIMIT.limit({ key: `bot:${id}` })).success)
+  if (!(await c.env.AGENT_LIMIT.limit({ key: `botthread:${id}` })).success)
     return fail("rate limited", 429, { "retry-after": "60" });
   let raw: ArrayBuffer;
   try {
@@ -632,10 +672,14 @@ export async function botThreadRoute(c: Context<Ctx>) {
     return fail("body must be JSON", 400);
   }
   const body = BotThreadBody.safeParse(json);
-  const shape =
-    'body: {"from_message_id": number, "title": string, "why"?: string, "text"?: string, "client_id"?: string}';
+  const shape = `body: {"from_message_id": number, "title": string (1-${THREAD_TITLE_MAX}), "why"?: string, "text"?: string, "client_id"?: string}`;
   // raw-text: the bot's own input, before it is stored (linkText runs in agentPost)
-  if (!body.success || !body.data.title.trim()) return fail(shape, 400);
+  if (
+    !body.success ||
+    !body.data.title.trim() ||
+    body.data.title.trim().length > THREAD_TITLE_MAX
+  )
+    return fail(shape, 400);
   const { from_message_id, title, why, text, client_id } = body.data;
   const clientId = client_id ?? c.req.header("idempotency-key");
   if (clientId !== undefined && !z.safeParse(ClientIdSchema, clientId).success)
@@ -647,62 +691,71 @@ export async function botThreadRoute(c: Context<Ctx>) {
       422,
     );
   const stub = bookStub(c.env, room);
-  // Only from a public line: never a private line, a line for one person or one that is not in the room.
-  if (!(await stub.publicLine(room, from_message_id)))
-    return fail("from_message_id: not found", 404);
   const opened = await stub.botThread(
     room,
     channelBotEmail(id),
-    title,
+    title.trim(),
     why ?? "",
     from_message_id,
     seat.name,
   );
   if (!opened.ok) {
-    if (opened.error === THREAD_KILLED || /killed/i.test(opened.error))
-      return fail("this line's thread was killed by a person in the room", 410);
-    return fail(opened.error, 409);
+    const status = {
+      not_found: 404,
+      not_own: 403,
+      not_main: 422,
+      killed: 410,
+      limit: 429,
+      failed: 409,
+    } as const;
+    return fail(
+      opened.code === "killed"
+        ? "this line's thread was killed by a person in the room"
+        : opened.error,
+      status[opened.code],
+      opened.code === "limit" ? { "retry-after": "600" } : {},
+      { code: opened.code },
+    );
   }
+  const origin = publicOrigin(c.env);
+  const where = {
+    thread: opened.thread,
+    url: `${origin}/b/${room}?t=${encodeURIComponent(opened.thread)}`,
+    link: `#e${opened.thread}`,
+    created: opened.created,
+  };
+  // The first line goes with a new thread only: a retry (created: false) posts nothing again.
   let posted: number | undefined;
-  if (text?.trim()) {
-    const line = await stub.agentPost(
+  if (opened.created && text?.trim()) {
+    const line = await postAsBot(
+      stub,
       room,
-      channelBotEmail(id),
+      id,
+      seat,
       text,
       opened.thread,
-      [],
-      "",
-      false,
-      false,
       undefined,
-      undefined,
-      undefined,
-      undefined,
-      clientId ? `bot:${id}:${clientId}` : undefined,
-      seat.name,
-      CHANNEL_KIND,
-      false,
-      false,
-      seat.agent_id,
-      undefined,
+      clientId,
     );
-    if (line.ok && typeof line.id === "number") posted = line.id;
+    if (!line.ok) {
+      const gone =
+        line.error === THREAD_KILLED || line.error?.startsWith("unknown thread");
+      return fail(
+        `the thread was opened but its first line was not posted: ${line.error ?? "not posted"}`,
+        gone ? 410 : 409,
+        {},
+        { ok: false, code: "text_not_posted", ...where },
+      );
+    }
+    if (typeof line.id === "number") posted = line.id;
   }
   c.executionCtx.waitUntil(
     track(c.env, "channel_bot_thread", {
       dims: { book: room, created: opened.created ? "yes" : "no" },
     }),
   );
-  const origin = publicOrigin(c.env);
   return c.json(
-    {
-      ok: true,
-      thread: opened.thread,
-      url: `${origin}/b/${room}?t=${encodeURIComponent(opened.thread)}`,
-      link: `#e${opened.thread}`,
-      created: opened.created,
-      ...(posted !== undefined ? { id: posted } : {}),
-    },
+    { ok: true, ...where, ...(posted !== undefined ? { id: posted } : {}) },
     200,
     headers,
   );
@@ -759,27 +812,17 @@ export async function botPostRoute(c: Context<Ctx>) {
   // It answers public lines only: a reply to a private line, a line for one person or a line that is not in the room is a 404.
   if (reply_to !== undefined && !(await stub.publicLine(room, reply_to)))
     return fail("reply_to: not found", 404);
-  const posted = await stub.agentPost(
+  const posted = await postAsBot(
+    stub,
     room,
-    channelBotEmail(id),
+    id,
+    seat,
     text,
     thread ?? "",
-    [],
-    "",
-    false,
-    false,
     reply_to,
-    undefined,
-    undefined,
-    undefined,
-    clientId ? `bot:${id}:${clientId}` : undefined,
-    seat.name,
-    CHANNEL_KIND,
-    false,
-    false,
-    seat.agent_id,
-    undefined,
+    clientId,
   );
+
   if (!posted.ok) {
     if (posted.error?.startsWith("unknown thread"))
       return fail("this thread no longer exists", 410);

@@ -560,6 +560,10 @@ export function coalesce(box: PersonEvent[], event: PersonEvent) {
   }
   box.push(event);
 }
+/** New threads a channel bot may open in one room in an hour (botThread): a leaked token can't flood a room. */
+export const BOT_THREADS_PER_HOUR = 60;
+export type BotThreadCode = "not_found" | "not_own" | "not_main" | "killed" | "limit" | "failed";
+
 export class Book extends DurableObject<Env> {
   sql: SqlStorage;
   receiptsT: ReturnType<typeof setTimeout> | 0 = 0; // a coalesced receipts push is pending (receipt())
@@ -11064,9 +11068,11 @@ export class Book extends DurableObject<Env> {
     };
   }
   /**
-   * A channel bot opening a thread from a public line (src/channelBot.ts botThreadRoute). Once per line: a retry, or a
-   * second call for the same line, returns the thread it already has. The bot owns no task (an unowned task, like a
-   * backlog thread's): the thread belongs to whoever wrote the line, as an agent's does.
+   * A channel bot opening a thread from one of its own lines in main (src/channelBot.ts botThreadRoute). Checked in
+   * this order: the line is the bot's own, public and in main; a thread a person killed from it refuses (killed); the
+   * thread it already has is returned, opened again when it was done (created: false); at most BOT_THREADS_PER_HOUR
+   * new threads an hour for the bot in this room; else a new thread, through agentEpic as an agent's start_thread,
+   * with no task owner. Errors carry a `code` for the route.
    */
   async botThread(
     bookId: string,
@@ -11075,15 +11081,48 @@ export class Book extends DurableObject<Env> {
     why: string,
     fromMsg: number,
     via: string,
-  ): Promise<{ ok: true; thread: string; created: boolean } | { ok: false; error: string }> {
+    now = Date.now(),
+  ): Promise<
+    | { ok: true; thread: string; created: boolean }
+    | { ok: false; code: BotThreadCode; error: string }
+  > {
     this.bind(bookId);
+    const line = this.sql
+      .exec<{ author: string; thread: string }>(
+        `SELECT author, thread FROM messages WHERE id = ? AND deleted IS NULL AND private_to IS NULL AND for_who IS NULL`,
+        fromMsg,
+      )
+      .toArray()[0];
+    if (!line) return { ok: false, code: "not_found", error: "from_message_id: not found" };
+    if (line.author.toLowerCase() !== email.toLowerCase())
+      return { ok: false, code: "not_own", error: "from_message_id: a bot opens threads from its own lines only" };
+    if (line.thread !== "main")
+      return { ok: false, code: "not_main", error: "from_message_id: a line in main (a thread starts there)" };
+    const killed = this.killedOfMessage(fromMsg);
+    if (killed) return { ok: false, code: "killed", error: THREAD_KILLED };
     const had = this.sql
       .exec<{ id: string }>(`SELECT id FROM epics WHERE from_msg = ? ORDER BY ts LIMIT 1`, fromMsg)
       .toArray()[0];
-    if (had) return { ok: true, thread: had.id, created: false };
+    if (had) {
+      this.reopenIfDone(had.id);
+      return { ok: true, thread: had.id, created: false };
+    }
+    const recent = Number(
+      this.sql
+        .exec<{ n: number }>(
+          `SELECT count(*) AS n FROM epics WHERE created_by = ? AND ts > ?`,
+          email.toLowerCase(),
+          now - 3_600_000,
+        )
+        .toArray()[0]?.n ?? 0,
+    );
+    if (recent >= BOT_THREADS_PER_HOUR)
+      return { ok: false, code: "limit", error: `at most ${BOT_THREADS_PER_HOUR} new threads an hour for a bot in a room` };
     const out = await this.agentEpic(bookId, email, title, why, [], via, fromMsg, "", true);
-    if (!out.ok || !("epic_id" in out) || !out.epic_id)
-      return { ok: false, error: ("error" in out && out.error) || "thread not created" };
+    if (!out.ok || !("epic_id" in out) || !out.epic_id) {
+      const error = ("error" in out && out.error) || "thread not created";
+      return { ok: false, code: error === THREAD_KILLED ? "killed" : "failed", error };
+    }
     return { ok: true, thread: out.epic_id, created: true };
   }
   /** An agent organizing the room itself (same powers as @vibe's tools): add/update/delete tasks, rename/mark done
