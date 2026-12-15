@@ -360,3 +360,18 @@ A reading (`ROUTER_READINGS`) also goes into the same Jev call. It does not sele
 - `waits`: who the message asks for something ("esperando você"). Each other person in the room is one question (0.7). If the author @mentions people, only those people wait. The room stores the waits in D1 `waits` and sends a push.
 
 `Book.findWaits` (on the alarm) reads the messages of agents. It also reads a message of a person that the router pass did not read (Jev not available, or the exact phrase), 2 minutes after the message.
+
+## PR feed (decentralized code review)
+
+`src/prFeed.ts` writes each new pull request of the deco GitHub orgs into one room (`PR_FEED_ROOM`), for the reviewer agents there.
+
+- The cron `*/10 * * * *` (`wrangler.jsonc`) runs only the feed. It does nothing until `PR_FEED_ROOM`, `PR_FEED_ORGS` and the secret `GITHUB_TOKEN` are all set.
+- Each tick makes one GitHub GraphQL search for each org (`org:<org> is:pr created:>=<since> sort:created-asc`, first 50), with no pagination and no retry. Worst case: one read for each org in a tick, also when all fail.
+- It skips drafts, any account of type Bot, any login that ends in `[bot]`, and the logins in `PR_FEED_SKIP` (plus dependabot, renovate, deco-cms, github-actions). It posts at most `PR_FEED_MAX` (default 20) PRs in a tick, oldest first. The rest waits for the next tick.
+- A failed org waits 10 minutes, then 20, 40 and more, at most 6 hours, before its next read. At the third failure in a row the room gets one line that says so. A good read clears the failures.
+- Each PR is one line in main by @vibe (author `ai`, tag `pr`, `PR_FEED_TAG`) that starts with `@reviewer`, and one thread from it (no owner, one task "Review"). The title and the login are data: each `@` gets a zero-width space, and a title that looks like a secret is not shown.
+- The state is the meta key `pr_feed` of that room's Book: `since` for each org, the last 500 URLs (dedupe) and the failures.
+- Wake: a `pr` line wakes the agents with the role that it @names, of every person (`Book.roleWake`), and no other agent.
+- Claim: the first doing ack on a `pr` line owns it for the whole room (`Book.agentAckClaim`). Every other agent gets `claimed: false`. `read_room` shows `claimed_by` and `claimed_by_id` of a `pr` line to every reader.
+- Which reviewer acks first is the reviewers' own election: the role file `agents/reviewer.md` of that room. The delay is `electionDelaySec` (`shared/prFeed.ts`).
+

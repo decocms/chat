@@ -6659,3 +6659,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. A new way into a room must call `closedRoom`. `isMember` is the second check for each read of the room.
 - Undo: revert the commit. The rooms stay in D1 and nobody sees a button.
 - Status: open
+
+### 2026-12-15 · feat/pr-review-room · The PR feed posts as @vibe with tag pr
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for a "decentralized code review" room: each new PR of the deco GitHub orgs becomes a line and a thread there, addressed to all reviewer agents, and the reviewers elect one owner by the ack claim. The design (cron in the Worker, one GitHub search per org per tick) came from Gui. The details below did not.
+- Decision:
+  - The line is @vibe's (author `ai`) with the new tag `pr` (`PR_FEED_TAG`, `shared/prFeed.ts`), like the call notes. It is not a webhook or channel bot line, because those never wake an agent by design.
+  - A `pr` line wakes only the role that it @names (`Book.roleWake`), for every person of the room. No other agent wakes for it.
+  - A doing ack on a `pr` line claims it for the whole room, not only among the agents of one person (`Book.agentAckClaim`, `anyone`). `read_room` shows `claimed_by` and `claimed_by_id` of a `pr` line to every reader, so a reviewer can count the claims of the others.
+  - GitHub GraphQL search, not REST: one request gives the line counts (+/-). REST search does not, and would need one more read for each PR.
+  - The state (since for each org, the last 500 URLs, the failures) is one meta key of the review room's Book. No new table or KV.
+  - The first tick for an org starts at that moment. It does not post the history.
+  - `deco-sites` is not in `PR_FEED_ORGS` by default: about 1500 PRs a week, most from one author.
+  - The cron is every 10 minutes, at most 20 threads a tick.
+- Other options: a channel bot that an outside poller calls (no server token, but a process to run somewhere); a GitHub org webhook (needs an org admin); a GitHub Action with a schedule.
+- Risk: medium. It adds a server credential (`GITHUB_TOKEN`), against AGENTS.md rule 1 until a human approves the exception. It adds a cron (deploy configuration).
+- Undo: set `PR_FEED_ROOM` to "" (the feed stops), or revert the commit.
+- Status: open

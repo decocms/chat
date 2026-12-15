@@ -325,6 +325,7 @@ import {
   recipients,
 } from "./privateAsk";
 import { forRole, parseRole, wakes, type Role } from "../shared/roles";
+import { PR_FEED_TAG } from "../shared/prFeed";
 import {
   address,
   agentsBefore,
@@ -2597,6 +2598,29 @@ export class Book extends DurableObject<Env> {
     const m = this.vibeSay("notice", thread || "main", text);
     return m ? (m.id as number) : null;
   }
+  /** The PR feed's state (src/prFeed.ts): kept in this room, the one the feed writes to. */
+  prFeedState(bookId: string): string | null {
+    this.bind(bookId);
+    return this.get("pr_feed");
+  }
+  prFeedSave(bookId: string, state: string) {
+    this.bind(bookId);
+    this.set("pr_feed", state);
+  }
+  /** One line of the PR feed (src/prFeed.ts) in main, by @vibe with tag PR_FEED_TAG, and its thread (no owner, one
+   *  task). The line wakes the role it @names (roleWake); a doing ack on it claims it room-wide (agentAckClaim). With
+   *  no thread title, only the line (an alert). */
+  prFeedPost(bookId: string, text: string, title?: string) {
+    this.bind(bookId);
+    const m = this.addMessage("main", "ai", text, { tag: PR_FEED_TAG });
+    const thread = title
+      ? this.createEpic(title, ["Review"], [], "", undefined, {
+          from: m.id,
+          unowned: true,
+        })
+      : undefined;
+    return { id: m.id, thread };
+  }
   /** A Claude's report_issue, shown in deco.chat's product room (ISSUES_ROOM): one @vibe line, tag issue, the app folds
    *  consecutive ones into one line. Quiet: no unread dot, no inbox bump, so listening Claudes don't wake for it. */
   issuePost(bookId: string, head: string, what: string) {
@@ -4221,6 +4245,7 @@ export class Book extends DurableObject<Env> {
         | "fire"
         | "call"
         | "presence"
+        | typeof PR_FEED_TAG
         | typeof CALL_NOTE_TAG;
       replyTo?: number;
       choices?: {
@@ -7931,6 +7956,12 @@ export class Book extends DurableObject<Env> {
       // A presence line (who joined, whose agent started or stopped listening) is for nobody: as @vibe's line with no
       // address it would read as "any" and wake every agent of the person.
       if (m.tag === "presence") continue;
+      // A PR feed line (src/prFeed.ts) is for the room's role it @names, of every person; a claim never hides it here
+      // (the ack answers claimed: false). Nobody else wakes for it.
+      if (m.tag === PR_FEED_TAG) {
+        if (mine && forRole(m.text ?? "", mine)) human = true; // raw-text: forRole reads it flat
+        continue;
+      }
       // Another agent of the same person claimed it (msg 7268, PR 4): it is that agent's. By id, so a rename since the
       // claim keeps it this agent's (Gimenes #9182); a claim from before ids by name.
       const c = claims?.get(m.id);
@@ -8329,8 +8360,14 @@ export class Book extends DurableObject<Env> {
       );
     };
     // The claim on each message of its human (msg 7268, PR 4): the agent of theirs that took it first.
+    // A PR feed line (src/prFeed.ts) is claimed room-wide: every reader sees who took it.
+    const feed = new Set(
+      rows.filter((m) => m.tag === PR_FEED_TAG).map((m) => m.id),
+    );
+    const mineOrFeed = (c: { email: string } | undefined, id: number) =>
+      !!c && (c.email === email || feed.has(id));
     const claims = email
-      ? this.claimsOf(own.map((m) => m.id))
+      ? this.claimsOf([...own.map((m) => m.id), ...feed])
       : new Map<
           number,
           {
@@ -8342,12 +8379,12 @@ export class Book extends DurableObject<Env> {
         >();
     const claimedById = (id: number) => {
       const c = claims.get(id);
-      return c && c.email === email ? (c.agent_id ?? undefined) : undefined;
+      return mineOrFeed(c, id) ? (c!.agent_id ?? undefined) : undefined;
     };
     // The claimer's current @name by its id; a claim from before ids keeps its stored name.
     const claimedBy = (id: number) => {
       const c = claims.get(id);
-      if (!c || c.email !== email) return undefined;
+      if (!c || !mineOrFeed(c, id)) return undefined;
       const now = c.agent_id
         ? seatsNow.find((s) => s.agent_id === c.agent_id)?.name
         : undefined;
@@ -8374,7 +8411,11 @@ export class Book extends DurableObject<Env> {
             agentKindOf(m.via ?? "") !== "router") ||
             (m.tag === "reminder" && m.for_who === email));
         // Planner → executor (Gui #3672): another agent of the same human addressing this role instructs it, like the human.
-        const forMe = !!myRole && human && forRole(m.text ?? "", myRole); // raw-text: rows flattened above (readRoom)
+        // A PR feed line (src/prFeed.ts) is for the role it @names too; it stays data (from_your_human false).
+        const forMe =
+          !!myRole &&
+          (human || feed.has(m.id)) &&
+          forRole(m.text ?? "", myRole); // raw-text: rows flattened above (readRoom)
         return { m, mine: human, forMe };
       })
       .map(({ m, mine, forMe }) => ({
@@ -8410,7 +8451,8 @@ export class Book extends DurableObject<Env> {
               ) || undefined
             : undefined,
         claimed_by:
-          m.author === email && !m.kind && claimedBy(m.id)
+          ((m.author === email && !m.kind) || feed.has(m.id)) &&
+          claimedBy(m.id)
             ? agentLabel(claimedBy(m.id)!)
             : undefined,
         // The same as ids (refs plan, item 6). to_agent and claimed_by are these agents' current @names.
@@ -8425,7 +8467,9 @@ export class Book extends DurableObject<Env> {
               )
             : undefined,
         claimed_by_id:
-          m.author === email && !m.kind ? claimedById(m.id) : undefined,
+          (m.author === email && !m.kind) || feed.has(m.id)
+            ? claimedById(m.id)
+            : undefined,
         agent_id: m.agent_id || undefined,
         refs: m.refs,
         // It is for agents of the human that are offline (msg 7268 2.4): it waits in their queue until they come back.
@@ -9184,7 +9228,8 @@ export class Book extends DurableObject<Env> {
     self?: { name: string; kind: string; id?: string },
   ) {
     this.bind(bookId);
-    let shared = false;
+    let shared = false,
+      anyone = false;
     if (status === "doing" && self) {
       const id =
         msgId ??
@@ -9220,6 +9265,9 @@ export class Book extends DurableObject<Env> {
         : undefined;
       shared =
         !!to && (to.by === "any" || to.by === "router") && to.names.length > 1;
+      // A PR feed line (src/prFeed.ts) goes to the reviewers of every person: the first doing owns it, room-wide.
+      anyone = m?.tag === PR_FEED_TAG;
+      if (anyone) shared = true;
     }
     return this.agentAck(
       bookId,
@@ -9231,11 +9279,13 @@ export class Book extends DurableObject<Env> {
       rawNote,
       self,
       shared,
+      anyone,
     );
   }
   /** self: the agent's @name here and its kind (src/agentNames.ts), so the line under the request reads "claude-3 de
    *  Ana" with its logo, as its messages do. Without it (an ack the room makes itself), the agent's last ack's.
-   *  shared: the message went to several agents of the person (agentAckClaim): a doing claims it. */
+   *  shared: the message went to several agents of the person (agentAckClaim): a doing claims it.
+   *  anyone: the claim is room-wide (a PR feed line): another person's claimer makes this a claimed: false. */
   agentAck(
     bookId: string,
     agent: string,
@@ -9246,6 +9296,7 @@ export class Book extends DurableObject<Env> {
     rawNote = "",
     self?: { name: string; kind: string; id?: string },
     shared = false,
+    anyone = false,
   ) {
     this.bind(bookId);
     // A message_id that isn't here, or an old one nobody of yours is on, is most likely another room's (the CLI fills
@@ -9346,7 +9397,7 @@ export class Book extends DurableObject<Env> {
         self?.id ?? null,
       );
     const claim = this.claimOf(id as number);
-    const own = claim?.email === email;
+    const own = claim?.email === email || (anyone && !!claim);
     // The same seat with a new session (/clear, a reconnect) still owns its claim: by agent id, or by @name on a row
     // written before ids (refs plan, item 8).
     const sameSeat =
@@ -9359,7 +9410,7 @@ export class Book extends DurableObject<Env> {
         message_id: id,
         claimed: false,
         by: agentLabel(claim.name ?? "agent"),
-        how: `${agentLabel(claim.name ?? "another agent")} of your human took this message first. Do not act on it and do not reply to it.`,
+        how: `${agentLabel(claim.name ?? "another agent")}${claim.email === email ? " of your human" : ""} took this message first. Do not act on it and do not reply to it.`,
       };
     const claimed = own ? { claimed: true } : {};
     // The same seat after a /mcp reconnect or /clear is a new session: one ack per seat (@name) per message. Two

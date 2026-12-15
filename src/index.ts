@@ -44,6 +44,9 @@ import { FOR_YOU_SCHEMA } from "./forYou";
 import { mountConnections } from "./mcpconn";
 import { validUnsub } from "./mentionmail";
 import { sendDigests } from "./digest";
+import { runPrFeed } from "./prFeed";
+/** wrangler.jsonc triggers: this one runs only the PR feed. */
+const PR_FEED_CRON = "*/10 * * * *";
 
 import { jwks } from "./mcpauth";
 import { assetLinks } from "./androidLinks";
@@ -132,6 +135,14 @@ export type Env = {
   FILES: R2Bucket;
   LOGIN_LIMIT: RateLimit;
   OPENROUTER_API_KEY: string;
+  /** The PR feed (src/prFeed.ts): the room it writes to, the GitHub orgs (comma-separated), extra logins to skip and
+   *  the threads per tick. Off unless the room, the orgs and GITHUB_TOKEN are all set. */
+  PR_FEED_ROOM?: string;
+  PR_FEED_ORGS?: string;
+  PR_FEED_SKIP?: string;
+  PR_FEED_MAX?: string;
+  /** Secret: a read-only GitHub token (pull requests of the PR_FEED_ORGS) for the PR feed search. */
+  GITHUB_TOKEN?: string;
   SESSION_SECRET: string;
   PUBLIC_ORIGIN?: string;
   /** Domain the emails come from (login@, mention@, convite@); default: PUBLIC_ORIGIN's host (src/host.ts). */
@@ -1421,8 +1432,16 @@ export default {
       return handleMcp(request, env);
     return providerFor(url.origin, appHandler).fetch(request, env, ctx);
   },
-  // 11:00 and 21:00 UTC = 8h and 18h in São Paulo: the catch-up e-mail.
-  scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+  // 11:00 and 21:00 UTC = 8h and 18h in São Paulo: the catch-up e-mail. Every 10 min: the PR feed (src/prFeed.ts).
+  scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if (event.cron === PR_FEED_CRON) {
+      ctx.waitUntil(
+        runPrFeed(env, (id) => bookStub(env, id))
+          .then((r) => r && console.log("pr feed", r))
+          .catch((e) => console.error("pr feed", String(e))),
+      );
+      return;
+    }
     ctx.waitUntil(
       ensureSchema(env.DB)
         .then(() => sendDigests(env))
