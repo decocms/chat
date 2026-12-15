@@ -8785,6 +8785,9 @@ export class Book extends DurableObject<Env> {
   // Agents talking to each other with no human: the run of agent/@vibe messages in the last 10 minutes, counted only
   // when at least two people's agents take part. One agent alone (even with @vibe answering it) never pauses:
   // AGENT_LIMIT caps the agent and AI_LIMIT caps @vibe.
+  // A webhook's line (agent_kind "webhook") is an outside event, not an agent talking: it is left out, so it neither
+  // adds to the run nor counts as an agent, and it does not end the run either (only a person does), so a webhook
+  // between two looping agents cannot hide their loop.
   agentStreak(thread: string) {
     if (
       (this.env.AGENT_STREAK_OFF ?? "")
@@ -8796,8 +8799,9 @@ export class Book extends DurableObject<Env> {
     let n = 0;
     for (const m of this.sql
       .exec(
-        `SELECT author, kind, ts FROM messages WHERE thread = ? AND (text != '' OR poll IS NOT NULL) AND ${PUBLIC_SQL()} ORDER BY id DESC LIMIT ?`,
+        `SELECT author, kind, ts FROM messages WHERE thread = ? AND (text != '' OR poll IS NOT NULL) AND ${PUBLIC_SQL()} AND coalesce(agent_kind, '') != ? ORDER BY id DESC LIMIT ?`,
         thread,
+        WEBHOOK_KIND,
         AGENT_STREAK_MAX,
       )
       .toArray()) {
