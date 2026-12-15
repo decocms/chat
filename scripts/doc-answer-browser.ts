@@ -405,21 +405,6 @@ export async function auditDocumentAnswers(
         assert.equal(hash(await raw.text()), record.htmlSHA256);
         record.rawR2Verified = true;
         result.phase = `embedded-html-private-read-${version}`;
-        try {
-          await documentVisible(page);
-          const f = preview(page).frameLocator("[data-document-app] iframe");
-          await expect(f.locator("#result")).toHaveText(marker);
-        } catch (error) {
-          const diag: Record<string, unknown> = { error: String(error).slice(0, 3000), url: page.url() };
-          diag.docs = await page.locator("[data-document]").count();
-          diag.apps = await page.locator("[data-document-app]").count();
-          diag.appHtml = (await page.locator("[data-document-preview]").first().innerHTML().catch(() => "")).slice(0, 3000);
-          diag.stage = await preview(page).frameLocator("[data-document-app] iframe").locator("#stage").textContent({ timeout: 2000 }).catch((e) => String(e).slice(0, 300));
-          diag.result = await preview(page).frameLocator("[data-document-app] iframe").locator("#result").evaluate((n) => n.outerHTML, undefined, { timeout: 2000 }).catch((e) => String(e).slice(0, 300));
-          await page.screenshot({ path: `${fixture.output}/doc-answer-diag.png` }).catch(() => {});
-          await writeFile(`${fixture.output}/doc-answer-diag.json`, JSON.stringify(diag, null, 2));
-          throw error;
-        }
         await documentVisible(page);
         const frame = preview(page).frameLocator("[data-document-app] iframe");
         await expect(frame.locator("#stage")).toHaveText("initial");
