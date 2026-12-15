@@ -6701,7 +6701,8 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - `cli/dnsAll.ts` wraps `dns.lookup` at the start of the CLI. When a lookup with `all: true` (the one that `net.connect` makes for happy eyeballs) gets one address, it adds the other DNS records of the same family (`dns.promises.resolve4`/`resolve6`) after it. Node then tries the next address after 250 ms (`autoSelectFamilyAttemptTimeout`).
   - It adds addresses only when DNS also returns the system's address. An answer from a hosts file or a local override stays alone. If the DNS query fails, the system's answer stays.
   - It applies to all names, not only the deco.chat origin: the rule above keeps local overrides, and an origin set with `--origin` gets the same fix.
-  - Bun (the app's compiled CLI) does not change: its fetch does not use `node:dns`, and its lookup already returns every address.
+  - The DNS query has a limit (`Resolver({ timeout: 500, tries: 1 })`, about 1 s): the connect's 10 s timeout runs during it, and with the defaults a DNS server that does not answer took 22 s. After the limit, the system's answer stays.
+  - Bun (the app's compiled CLI): its fetch, the CLI's only outgoing calls, does not use `node:dns`. Its `net.connect` does, but its lookup already returns every address, so the wrapper passes it through.
 - Other options: an undici `Agent` with a `connect.lookup` (a new dependency, and only the fetches that get the agent use it); a hosts file entry on the machine (local only, and it breaks when Cloudflare changes the addresses); retry the fetch (the same dead address each time until the TTL ends).
 - Risk: low. One more DNS query for each connection whose lookup returns one address.
 - Undo: revert the commit.
