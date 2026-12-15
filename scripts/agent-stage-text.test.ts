@@ -76,3 +76,14 @@ test("a session opened by hand is fixed in its own terminal, with the command of
     "Ligue de novo. Se falhar, abra o Codex na pasta da sala e peça para ele ouvir esta sala.",
   );
 });
+
+test("a runner that gave up opening it: the fix ends with what its terminal showed, braces in it kept as they are", () => {
+  const { fix } = agentStageText("pt", "bind", {
+    ...vars,
+    detail: "Do you trust the files in this folder? / ❯ 1. Yes {x}",
+  });
+  expect(fix).toEndWith(
+    ' O terminal mostrava: "Do you trust the files in this folder? / ❯ 1. Yes {x}".',
+  );
+  expect(agentStageText("en", "bind", vars).fix).not.toContain("showed");
+});
