@@ -35,22 +35,17 @@
 </script>
 
 <script lang="ts">
-  import Avatar from "../../lib/components/Avatar.svelte";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import { homeText, type HomeLanguage } from "../home/copy";
   import {
     dmEntries,
     groupEntries,
-    targetHref,
-    unreadCount,
     type DmEntry,
     type GroupEntry,
   } from "../home/model";
-  import RoomAvatar from "../rooms/RoomAvatar.svelte";
-  import InboxItem from "../room-sidebar/InboxRow.svelte";
-  import { dmInbox, shortAgo } from "../room-sidebar/inbox";
   import type { AppNavigationSession } from "./controller";
   import NewMessage from "./NewMessage.svelte";
+  import ConversationRow from "./ConversationRow.svelte";
   import Requests from "./Requests.svelte";
   import HomeRow from "./HomeRow.svelte";
   import InboxRow from "./InboxRow.svelte";
@@ -58,8 +53,7 @@
   import FavoriteRooms from "./FavoriteRooms.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { roomMenuTrigger } from "./roomMenuTrigger";
-  import { inboxNeedsYou, needsYouHere, NOTHING_HERE } from "../waits/model";
-  import { createApplicationCopy } from "../application/copy";
+  import { inboxNeedsYou, NOTHING_HERE } from "../waits/model";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import { createFlipList } from "../../lib/components/flipList";
   import { untrack } from "svelte";
@@ -123,17 +117,7 @@
 </script>
 
 {#snippet dm(entry: DmEntry)}
-  <!-- You are always online to yourself: this page is connected. -->
   {@const online = entry.self || $personal.online[entry.email] === true}
-  {@const row = dmInbox(
-    entry.room,
-    $personal.me?.email ?? "",
-    entry.name,
-    needsYouHere($personal.me, entry.room.id),
-    current === entry.room.id
-      ? null
-      : unreadCount(entry.room, $personal.seen[entry.room.id] ?? 0),
-  )}{@const title = entry.self ? homeText(lang, "you") : entry.name}
   <li
     data-dm={entry.room.id}
     data-presence={online ? "online" : "offline"}
@@ -141,53 +125,21 @@
     use:roomMenuTrigger={(trigger, point) =>
       controller.openMenu(entry.room.id, trigger, point)}
   >
-    <InboxItem
-      href={targetHref({ roomId: entry.room.id })}
+    <ConversationRow
+      conversation={{ dm: entry }}
+      me={$personal.me}
+      seen={$personal.seen}
+      online={$personal.online}
+      now={$personal.now}
       selected={current === entry.room.id}
-      {title}
-      time={entry.room.updated_at
-        ? shortAgo(entry.room.updated_at, $personal.now, lang === "en")
-        : null}
-      strong={row.strong}
-      preview={row.preview}
-      badge={row.badge}
-      t={createApplicationCopy(lang)}
-      labels={{ you: homeText(lang, "you") }}
+      {lang}
       onopen={() => controller.callbacks.navigate({ roomId: entry.room.id })}
-    >
-      {#snippet avatar()}<RoomAvatar
-          size="sm"
-          {title}
-          person={entry}
-          presence={{
-            online,
-            label: `${title} · ${homeText(lang, online ? "online" : "offline")}`,
-          }}
-          {lang}
-          surface="sidebar"
-          unread={null}
-          busy={false}
-          call={null}
-        />{/snippet}
-    </InboxItem>
+    />
   </li>{/snippet}
 
 {#snippet group(entry: GroupEntry)}
-  <!-- A group conversation (src/rooms.ts openGroup): an ordinary room, listed here with the DMs. Its title is the
-       room's (the members' first names until someone renames it), its face two of the members (a group's Avatar). No presence
-       dot: presence is a DM's (src/presence.ts). -->
-  {@const names = entry.others.map((person) => person.name).join(", ")}
-  {@const title = entry.room.title || names}
-  {@const row = dmInbox(
-    entry.room,
-    $personal.me?.email ?? "",
-    title,
-    needsYouHere($personal.me, entry.room.id),
-    current === entry.room.id
-      ? null
-      : unreadCount(entry.room, $personal.seen[entry.room.id] ?? 0),
-    true,
-  )}
+  <!-- A group conversation (src/rooms.ts openGroup): an ordinary room, listed here with the DMs. No presence dot:
+       presence is a DM's (src/presence.ts). -->
   <li
     data-dm={entry.room.id}
     data-group={entry.room.id}
@@ -195,29 +147,16 @@
     use:roomMenuTrigger={(trigger, point) =>
       controller.openMenu(entry.room.id, trigger, point)}
   >
-    <InboxItem
-      href={targetHref({ roomId: entry.room.id })}
+    <ConversationRow
+      conversation={{ group: entry }}
+      me={$personal.me}
+      seen={$personal.seen}
+      online={$personal.online}
+      now={$personal.now}
       selected={current === entry.room.id}
-      {title}
-      time={entry.room.updated_at
-        ? shortAgo(entry.room.updated_at, $personal.now, lang === "en")
-        : null}
-      strong={row.strong}
-      preview={row.preview}
-      badge={row.badge}
-      t={createApplicationCopy(lang)}
-      labels={{ you: homeText(lang, "you") }}
+      {lang}
       onopen={() => controller.callbacks.navigate({ roomId: entry.room.id })}
-    >
-      {#snippet avatar()}<Avatar
-          subject={{
-            kind: "group",
-            people: entry.others,
-            label: homeText(lang, "groupWith", { names }),
-          }}
-          size="sm"
-        />{/snippet}
-    </InboxItem>
+    />
   </li>{/snippet}
 
 <nav

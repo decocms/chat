@@ -22,7 +22,7 @@
   } = $props();
 </script>
 
-<AppShell {services} {effects}>
+<AppShell {services} {effects} drafts={resources.composer}>
   {#snippet roomSnippet(presentation)}
     <RoomShell {presentation} {resources} {browser} {layoutBrowser} />
   {/snippet}

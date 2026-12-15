@@ -16,10 +16,20 @@
     KBD_CLASS as KBD,
   } from "../app-navigation/shortcut";
   import ThreadInbox from "./ThreadInbox.svelte";
+  import ConversationRow, {
+    conversationRow,
+  } from "../app-navigation/ConversationRow.svelte";
+  import {
+    dmEntries,
+    groupEntries,
+    type DmEntry,
+    type GroupEntry,
+  } from "../home/model";
   import ThreadMenu from "../room-sidebar/ThreadMenu.svelte";
   import { copyThreadLink } from "../room-sidebar/threadActions";
   import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
   import type { BrowserApplicationServices } from "./browser";
+  import type { ComposerDrafts } from "../composer/drafts";
   import type { ApplicationInbox } from "./inbox";
   import {
     inboxTarget,
@@ -29,9 +39,15 @@
   let {
     owner,
     services,
+    drafts,
+    view = "all",
   }: {
     owner: ApplicationInbox;
     services: BrowserApplicationServices;
+    /** All: the threads you follow and your DMs, by time; Unread: only what is unread of both (Gimenes #12814). */
+    view?: "all" | "unread";
+    /** The rooms' composer drafts: a row with an unsent draft shows it, as the room's list does (Gimenes #12809). */
+    drafts?: ComposerDrafts;
   } = $props();
   const inbox = untrack(() => owner.state),
     done = untrack(() => owner.done),
@@ -39,10 +55,53 @@
     application = untrack(() => services.state),
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
-  const rows = $derived(
+  const followed = $derived(
     threadInboxRows($inbox.threads, $personal.me, $personal.activity).filter(
       (row) => !$done.has(row.key),
     ),
+  );
+  // The conversation open beside the list (a DM is drawn in the home's frame): its row stays in Unread while you read.
+  const openRoom = $derived(
+    $application.route.kind === "room" && !$application.route.target.inbox
+      ? $application.route.target.roomId
+      : null,
+  );
+  const rows = $derived(
+    view === "unread"
+      ? followed.filter((row) => row.strong || row.key === selected)
+      : followed,
+  );
+  // Your DMs and group conversations (the DM list's, home/model.ts), each with its row (ConversationRow).
+  const conversationItems = $derived.by(() => {
+    const me = $personal.me ?? null;
+    const dms = dmEntries(me);
+    const all: ({ dm: DmEntry } | { group: GroupEntry })[] = [
+      ...(dms?.talked ?? []).map((dm) => ({ dm })),
+      ...groupEntries(me).map((group) => ({ group })),
+    ];
+    return all
+      .map((conversation) => {
+        const room =
+          "dm" in conversation ? conversation.dm.room : conversation.group.room;
+        const open = openRoom === room.id;
+        return {
+          key: `dm:${room.id}`,
+          ts: room.updated_at ?? 0,
+          conversation,
+          open,
+          strong: conversationRow(
+            me,
+            $personal.seen,
+            conversation,
+            open,
+            room.title ?? "",
+          ).strong,
+        };
+      })
+      .filter((item) => view !== "unread" || item.strong || item.open);
+  });
+  const conversationByKey = $derived(
+    new Map(conversationItems.map((item) => [item.key, item])),
   );
   const loading = $derived(
     !rows.length && ($inbox.phase === "loading" || $inbox.phase === "idle"),
@@ -76,6 +135,25 @@
     return route.kind === "room" && route.target.inbox === true
       ? `${route.target.roomId}/${route.target.thread || "main"}`
       : null;
+  });
+  // The rows' unsent drafts on this device (composer/drafts.ts `unsent`, the room sidebar's source), by row key; read
+  // again only when a draft starts or ends. The thread open beside the list has its composer in view: no mark.
+  const unsentChanges = untrack(() => drafts?.unsentChanges);
+  const unsent = $derived.by(() => {
+    void $unsentChanges;
+    const me = $personal.me?.email;
+    const out = new Map<string, string>();
+    if (!drafts || !me) return out;
+    const byRoom = new Map<string, Map<string, string>>();
+    for (const row of rows) {
+      if (row.key === selected) continue;
+      const room = row.item.book_id;
+      let found = byRoom.get(room);
+      if (!found) byRoom.set(room, (found = drafts.unsent(me, room)));
+      const text = found.get(row.item.thread);
+      if (text) out.set(row.key, text);
+    }
+    return out;
   });
   const owns = () => {
     const binding = $inbox.binding;
@@ -135,6 +213,7 @@
           retryLabel={t("Tentar de novo")}
         />{:else}<ThreadInbox
           {rows}
+          conversations={conversationItems}
           me={$personal.me?.email ?? ""}
           {loading}
           {selected}
@@ -154,6 +233,7 @@
             if (binding) void owner.loadMore(binding);
           }}
           empty={t("Nada pra você agora.")}
+          drafts={unsent}
           menuKey={menu?.row.key ?? null}
           onmenu={(row) => (trigger, point) => {
             if (!owns()) return;
@@ -165,7 +245,25 @@
               keyboard: !point,
             };
           }}
-        />{/if}
+          >{#snippet conversation(key)}{@const item =
+              conversationByKey.get(key)}{#if item}<div
+                data-inbox-conversation={key.slice(3)}
+              >
+                <ConversationRow
+                  conversation={item.conversation}
+                  me={$personal.me}
+                  seen={$personal.seen}
+                  online={$personal.online}
+                  now={$personal.now}
+                  selected={item.open}
+                  {lang}
+                  onopen={() => {
+                    if (owns())
+                      services.actions.navigate({ roomId: key.slice(3) });
+                  }}
+                />
+              </div>{/if}{/snippet}</ThreadInbox
+        >{/if}
     </div>{/key}
   <p
     data-inbox-keys

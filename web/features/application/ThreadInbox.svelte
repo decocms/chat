@@ -10,7 +10,7 @@
   // inboxTarget); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import { cn } from "../../lib/studio/utils";
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { inboxDiff } from "../room-sidebar/inbox";
   import { createFlipList } from "../../lib/components/flipList";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
@@ -20,6 +20,9 @@
   import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
   let {
     rows,
+    drafts,
+    conversations = [],
+    conversation,
     me,
     loading = false,
     selected = null,
@@ -60,6 +63,12 @@
     onmenu?: (row: ThreadInboxRow) => OpenRoomMenu;
     /** The row whose menu is open (its key). */
     menuKey?: string | null;
+    /** The DMs and group conversations among the threads, by time (the Inbox's All and Unread, Gimenes #12814):
+     *  each drawn by `conversation` (ConversationRow, the DM list's row). */
+    conversations?: readonly { key: string; ts: number }[];
+    conversation?: Snippet<[string]>;
+    /** The rows with an unsent draft on this device, by row key (InboxNav, composer/drafts.ts `unsent`). */
+    drafts?: ReadonlyMap<string, string>;
   } = $props();
   /** Who spoke last in the thread (its avatar): an agent, a person, else whoever opened it. */
   const lastSpeaker = (
@@ -137,10 +146,27 @@
   // One list, newest first (Gimenes #12773): every thread you follow (you wrote, were mentioned, or your agent
   // spoke), what waits on you marked on its own row (InboxRow `ask`). No rooms among them: being in a room is not
   // following its threads.
-  type Line = { kind: "thread"; key: string; row: ThreadInboxRow };
-  const lines = $derived(
-    shown.map((row): Line => ({ kind: "thread", key: row.key, row })),
-  );
+  // With All / Unread, the DMs go among them by time (Gimenes #12814).
+  type Line =
+    | { kind: "thread"; key: string; row: ThreadInboxRow; ts: number }
+    | { kind: "conversation"; key: string; ts: number };
+  const lines = $derived.by(() => {
+    const threads = shown.map((row): Line => ({
+      kind: "thread",
+      key: row.key,
+      row,
+      ts: row.item.ts,
+    }));
+    if (!conversations.length) return threads;
+    return [
+      ...threads,
+      ...conversations.map((item): Line => ({
+        kind: "conversation",
+        key: item.key,
+        ts: item.ts,
+      })),
+    ].sort((a, b) => b.ts - a.ts);
+  });
   let list = $state<HTMLElement | null>(null);
   const order = $derived(lines.map((line) => line.key).join());
   const flip = createFlipList(() =>
@@ -313,7 +339,9 @@
         )}
       >
         <div class="min-h-0 overflow-hidden">
-          {@render line(entry.row)}
+          {#if entry.kind === "thread"}{@render line(
+              entry.row,
+            )}{:else}{@render conversation?.(entry.key)}{/if}
         </div>
       </div>
     {/each}
@@ -343,6 +371,9 @@
     muted={row.done}
     done={row.done}
     preview={preview(row)}
+    draft={drafts?.get(row.key)
+      ? { label: t("Rascunho"), text: drafts.get(row.key)! }
+      : null}
     badge={row.badge}
     ask={row.ask ? askView(row.ask) : null}
     data-inbox-waiting={row.ask ? row.ask.kind : undefined}

@@ -16,11 +16,11 @@
   import { createApplicationInbox } from "./inbox";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
+  import type { ComposerDrafts } from "../composer/drafts";
   import InboxNav from "./InboxNav.svelte";
   import SmartSidebar, {
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
-  import NewMessage from "../app-navigation/NewMessage.svelte";
   import { inboxNeedsYou } from "../waits/model";
   import { isConversationRoom, unreadDms } from "../home/model";
   import { isSmartInboxId } from "../../../shared/dm";
@@ -56,10 +56,13 @@
     services,
     roomSnippet,
     effects = createApplicationShellEffects(window, document),
+    drafts,
   }: {
     services: BrowserApplicationServices;
     roomSnippet: Snippet<[ApplicationRoomPresentation]>;
     effects?: ApplicationShellEffects;
+    /** The rooms' composer drafts (roomResources.ts): Conversas marks a thread with an unsent draft, as a room does. */
+    drafts?: ComposerDrafts;
   } = $props();
   const application = untrack(() => services.state),
     personal = untrack(() => services.personal.state),
@@ -214,25 +217,34 @@
         isSmartInboxId($application.route.target.roomId)),
   );
   const framed = $derived(paged || dmRoute);
-  // The smart Inbox's sidebar: Conversas, or the DMs, the last one you picked (this browser). A thread that Conversas
-  // opened (`?inbox=1`) and `/?inbox` keep Conversas.
+  // The smart Inbox's sidebar: Todas, DMs or Não lidas (Gimenes #12814), the last one you picked (this browser). A thread
+  // that a list opened (`?inbox=1`) and `/?inbox` keep that list (Todas when DMs was picked).
   const SMART_SIDEBAR_KEY = "vb:smart-sidebar";
   let smartPick = $state<SmartSidebarTab>(
     untrack(() => {
       try {
-        return localStorage.getItem(SMART_SIDEBAR_KEY) === "dms"
-          ? "dms"
-          : "chats";
+        const kept = localStorage.getItem(SMART_SIDEBAR_KEY);
+        return kept === "dms" || kept === "unread" ? kept : "all";
       } catch {
-        return "chats";
+        return "all";
       }
     }),
   );
   const smartMode = $derived<SmartSidebarTab>(
-    listRoute ||
-      ($application.route.kind === "home" && !!$application.route.inbox)
-      ? "chats"
+    (listRoute ||
+      ($application.route.kind === "home" && !!$application.route.inbox)) &&
+      smartPick === "dms"
+      ? "all"
       : smartPick,
+  );
+  const smartDmsUnread = $derived(
+    unreadDms(
+      $personal.me,
+      $personal.seen,
+      $application.route.kind === "room"
+        ? $application.route.target.roomId
+        : null,
+    ).length,
   );
   function pickSmart(tab: SmartSidebarTab) {
     if (!current()) return;
@@ -242,10 +254,10 @@
     } catch {
       /* No storage: the tab resets on the next load. */
     }
-    // Out of a thread that Conversas opened, or `/?inbox`: the home, with the DMs.
+    // Out of a thread that a list opened, or `/?inbox`: the home, with the DMs.
     if (
       tab === "dms" &&
-      smartMode === "chats" &&
+      smartMode !== "dms" &&
       (listRoute ||
         ($application.route.kind === "home" && !!$application.route.inbox))
     )
@@ -500,25 +512,15 @@
             }}
           />{:else if !phone.current}<SmartSidebar
             mode={smartMode}
-            chatsCount={inboxNeedsYou($personal.me).count}
-            dmsCount={unreadDms(
-              $personal.me,
-              $personal.seen,
-              $application.route.kind === "room"
-                ? $application.route.target.roomId
-                : null,
-            ).length}
+            unreadCount={inboxNeedsYou($personal.me).count + smartDmsUnread}
+            dmsCount={smartDmsUnread}
             t={services.t}
             onpick={pickSmart}
-            >{#snippet action()}{#if $personal.me}<NewMessage
-                  me={$personal.me}
-                  lang={services.language}
-                  onconnect={services.navigation.callbacks.connect}
-                  ondismiss={services.navigation.callbacks.dismiss}
-                  ongroup={services.navigation.callbacks.group}
-                />{/if}{/snippet}{#snippet chats()}<InboxNav
+            >{#snippet chats(view)}<InboxNav
                 owner={inbox}
                 {services}
+                {drafts}
+                {view}
               />{/snippet}{#snippet dms()}<DmNav
                 controller={services.navigation}
                 lang={services.language}
