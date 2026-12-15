@@ -27,3 +27,20 @@ export const HOOK_NOTIFY_PER_HOUR = 10;
 /** At most this many people on a webhook's allowed mentions list, and at most HOOK_MENTIONS_PER_POST of them in one line. */
 export const HOOK_MENTIONS_MAX = 10;
 export const HOOK_MENTIONS_PER_POST = 3;
+
+/** Where a webhook's posts go (`thread_hooks.scope`, chosen when it is made). `thread` (NULL in old rows): one line in
+ *  its thread. `room`: each post with a `title` opens a new thread of the room, which starts from one line in main.
+ *  A room webhook is made from the main thread's dialog, and `thread_hooks.thread` is "main". */
+export const HOOK_SCOPE = ["thread", "room"] as const;
+export type HookScope = (typeof HOOK_SCOPE)[number];
+export const hookScopeOf = (v: unknown): HookScope =>
+  v === "room" ? "room" : "thread";
+/** At most this many new threads an hour from one room webhook; the next posts get 429. A post whose `key` already has
+ *  a thread opens none and spends none. */
+export const HOOK_THREADS_PER_HOUR = 30;
+/** At most this many of those threads an hour wake the room's agents (a room webhook with `wake` on); the next ones
+ *  open quiet for the agents. */
+export const HOOK_WAKE_PER_HOUR = 10;
+/** The longest `title` (the thread's title) and `key` (the caller's id of the event, for example a PR URL). */
+export const HOOK_TITLE_MAX = 200;
+export const HOOK_KEY_MAX = 200;

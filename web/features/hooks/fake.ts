@@ -53,10 +53,17 @@ export function fakeHooksFetch(seed: Hook[] = []): FetchLike {
     };
     if (!id && method === "GET") return json({ hooks: list() });
     if (!id && method === "POST") {
-      const checked = checkName(
-        (JSON.parse(String(init?.body)) as { name: string }).name,
-      );
+      const asked = JSON.parse(String(init?.body)) as {
+        name: string;
+        scope?: Hook["scope"];
+      };
+      const checked = checkName(asked.name);
       if ("error" in checked) return json(checked, 400);
+      if (asked.scope === "room" && decodeURIComponent(thread) !== "main")
+        return json(
+          { error: 'a room webhook is made on the main thread ("main")' },
+          400,
+        );
       if (list().length >= 10)
         return json({ error: "at most 10 webhooks on a thread" }, 400);
       const made: Hook = {
@@ -70,6 +77,8 @@ export function fakeHooksFetch(seed: Hook[] = []): FetchLike {
         last_used_at: null,
         notify: "silent",
         allowed_mentions: [],
+        scope: asked.scope === "room" ? "room" : "thread",
+        wake: false,
       };
       store([made, ...list()]);
       return json(made);
@@ -97,8 +106,14 @@ export function fakeHooksFetch(seed: Hook[] = []): FetchLike {
         name?: string;
         notify?: Hook["notify"];
         allowed_mentions?: string[];
+        wake?: boolean;
       };
       let next = { ...at };
+      if (patch.wake !== undefined) {
+        if (at.scope !== "room")
+          return json({ error: "wake is for a room webhook only" }, 400);
+        next = { ...next, wake: patch.wake };
+      }
       if (patch.name !== undefined) {
         const checked = checkName(patch.name);
         if ("error" in checked) return json(checked, 400);

@@ -280,11 +280,14 @@ const seed = [
     last_used_at: null,
     notify: "silent" as const,
     allowed_mentions: [] as string[],
+    scope: "thread" as const,
+    wake: false,
   },
 ];
 async function hooksDialog(
   fake = fakeHooksFetch(seed),
   people: { email: string; name: string }[] = [],
+  thread = "t",
 ) {
   const { mount } = await import("svelte");
   const { default: HooksDialog } =
@@ -294,11 +297,11 @@ async function hooksDialog(
     props: {
       open: true,
       roomId: "r",
-      thread: "t",
+      thread,
       t: vb("claude").t,
       ago: () => "há 1 min",
       people,
-      api: createHooksApi("r", "t", fake),
+      api: createHooksApi("r", thread, fake),
     },
   });
   active.push({ destroy: () => void unmount(view) });
@@ -645,4 +648,22 @@ test("a webhook set to push shows Push; the fake applies notify and allowed ment
   expect(
     await api.update("wh_1", { allowed_mentions: ["a@x.test", "a@x.test"] }),
   ).toMatchObject({ allowed_mentions: ["a@x.test"] });
+});
+
+test("only the main thread offers a thread webhook: it opens a thread per post, its curl sends a title, and its card has Acordar os agents", async () => {
+  await hooksDialog(fakeHooksFetch([]));
+  expect(document.body.querySelector("[data-hook-new-room]")).toBeNull();
+  for (const view of active.splice(0)) view.destroy();
+  document.body.innerHTML = "";
+  await hooksDialog(fakeHooksFetch([]), [], "main");
+  await click("[data-hook-new-room]");
+  expect(q("[data-hook]").textContent).toContain("Abre uma thread por post");
+  expect(q("[data-hook-curl]").textContent).toContain('"title"');
+  expect(q("[data-hook-curl]").textContent).toContain('"key"');
+  expect(q("[data-hook-wake]").getAttribute("data-state")).toBe("unchecked");
+  await click("[data-hook-wake]");
+  expect(q("[data-hook-wake]").getAttribute("data-state")).toBe("checked");
+  // A plain webhook made next to it has no wake.
+  await click("[data-hook-new]");
+  expect(document.body.querySelectorAll("[data-hook-wake]").length).toBe(0);
 });

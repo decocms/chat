@@ -1,5 +1,7 @@
 import {
   HOOK_NOTIFY_PER_HOUR,
+  HOOK_THREADS_PER_HOUR,
+  HOOK_WAKE_PER_HOUR,
   WEBHOOK_KIND,
   type HookNotify,
 } from "../shared/webhookBot";
@@ -2969,6 +2971,38 @@ export class Book extends DurableObject<Env> {
         );
       })().catch(() => {}),
     );
+  }
+  /** A room webhook's line that wakes the room's agents (Book.hookThread, `wake` on). The line itself went in like
+   *  any webhook line (no wake, agentPost `hook`); this is the wake, in three steps, in this order:
+   *  1. One router_log row "wake" for every member, to all of their agents (to_ids NULL). The listener's gate
+   *     (src/router.ts gate) reads a logged decision before it asks the router; the router's fixed rule would skip the
+   *     line (an agent's post that calls none of your agents). A row that is already there stays.
+   *  2. books.last_msg_id moves to the line, so wait_for_messages and the agent inbox (unreadRooms) see it. After 1: a
+   *     listener that checks on its own timer must already find the decision.
+   *  3. Each member's poke with no `to`: their hubs wake all their listeners.
+   *  Two D1 statements and one poke per member. */
+  async hookWakeAll(bookId: string, m: { id: number; text: string }) {
+    await this.env.DB.prepare(
+      `INSERT INTO router_log (book_id, msg_id, email, arm, decision, why, source, ms, cost, text, ts, to_by) SELECT ?1, ?2, email, 'rule', 'wake', ?3, 'webhook', 0, 0, ?4, ?5, 'any' FROM members WHERE book_id = ?1 ON CONFLICT DO NOTHING`,
+    )
+      .bind(
+        bookId,
+        m.id,
+        "webhook da sala: acorda os agents",
+        `webhook: ${m.text}`.slice(0, 200), // raw-text: the router log's preview, as the router writes it
+        Date.now(),
+      )
+      .run();
+    await this.env.DB.prepare(
+      `UPDATE books SET last_msg_id = max(coalesce(last_msg_id, 0), ?) WHERE id = ?`,
+    )
+      .bind(m.id, bookId)
+      .run();
+    await poke(this.env, await this.members(), {
+      t: "me",
+      book: bookId,
+      msg: 1 as const,
+    });
   }
   /** Each member's wake for message `m`. Missing: wake all (a room with roles, a person with a role agent or no seats).
    *  `to`: final (the router does not run: off for the person, none of their agents is live, the message is their own
@@ -8783,7 +8817,11 @@ export class Book extends DurableObject<Env> {
    *  Durable Object runs one request at a time, so the count is exact. The Cloudflare rate limits only have periods of
    *  10 and 60 seconds, and a new one changes wrangler.jsonc. */
   hookBudget(email: string, spend = true): boolean {
-    const k = `hook_notify:${email}`;
+    return this.hourBudget(`hook_notify:${email}`, HOOK_NOTIFY_PER_HOUR, spend);
+  }
+  /** One of `max` uses in any 60 minutes, counted in `meta` under `k` (a JSON list of times), if one is left; `spend`
+   *  takes it. */
+  hourBudget(k: string, max: number, spend = true): boolean {
     const now = Date.now();
     let recent: number[] = [];
     try {
@@ -8793,9 +8831,144 @@ export class Book extends DurableObject<Env> {
           (t): t is number => typeof t === "number" && t > now - 3_600_000,
         );
     } catch {}
-    if (recent.length >= HOOK_NOTIFY_PER_HOUR) return false;
+    if (recent.length >= max) return false;
     if (spend) this.set(k, JSON.stringify([...recent, now]));
     return true;
+  }
+
+  /** A room webhook's post (src/hooks.ts): a new thread that starts from one line of the hook's bot in main (`text`,
+   *  already through hookText). The thread has no owner and no task. `key` (the caller's id of the event, a PR URL):
+   *  a key that has a thread here already opens none and answers with that thread (`repeat`), also when a person
+   *  killed it. The key is claimed before the first await, so two posts with one key at the same time open one thread:
+   *  the second one sees the claim and gets `busy` (try again). A claim older than a minute is from a post that
+   *  died, and is taken again. At most HOOK_THREADS_PER_HOUR new threads an hour for one hook (`limited`); at most
+   *  HOOK_WAKE_PER_HOUR of them wake the agents (`wake`, the member's setting), the next ones open with no wake. */
+  async hookThread(
+    bookId: string,
+    email: string,
+    a: {
+      title: string;
+      text: string;
+      card?: Card;
+      key?: string;
+      clientKey?: string;
+      agentName: string;
+      agentId: string;
+      notify: HookNotify;
+      wake: boolean;
+    },
+  ): Promise<
+    | {
+        ok: true;
+        id: number;
+        thread: string;
+        repeat?: true;
+        woke?: boolean;
+        notify?: HookNotify;
+      }
+    | { ok: false; error: string; limited?: true; busy?: true }
+  > {
+    this.bind(bookId);
+    const k = a.key ? `hook_key:${email}:${a.key}` : null;
+    const had = k ? this.get(k) : null;
+    if (had?.startsWith("pending:")) {
+      if (Date.now() - Number(had.slice(8)) < 60_000)
+        return {
+          ok: false,
+          busy: true,
+          error: "a post with this key is opening its thread; try again",
+        };
+    } else if (had) {
+      const e = this.sql
+        .exec<{
+          from_msg: number | null;
+        }>(`SELECT from_msg FROM epics WHERE id = ?`, had)
+        .toArray()[0];
+      if (e)
+        return { ok: true, id: e.from_msg ?? 0, thread: had, repeat: true };
+    }
+    if (!this.hourBudget(`hook_threads:${email}`, HOOK_THREADS_PER_HOUR, false))
+      return {
+        ok: false,
+        limited: true,
+        error: `at most ${HOOK_THREADS_PER_HOUR} new threads an hour from one webhook`,
+      };
+    if (k) this.set(k, `pending:${Date.now()}`);
+    const unclaim = () => {
+      if (k) this.sql.exec(`DELETE FROM meta WHERE k = ?`, k);
+    };
+    try {
+      const wake =
+        a.wake &&
+        this.hourBudget(`hook_wake:${email}`, HOOK_WAKE_PER_HOUR, false);
+      const posted = await this.agentPost(
+        bookId,
+        email,
+        a.text, // raw-text: the webhook's input to store (hookText already ran), not a stored message
+        "main",
+        [],
+        "",
+        false,
+        false,
+        undefined,
+        undefined,
+        a.card,
+        undefined,
+        a.clientKey,
+        a.agentName,
+        WEBHOOK_KIND,
+        false,
+        false,
+        a.agentId,
+        undefined,
+        { notify: a.notify },
+      );
+      if (!posted.ok || typeof posted.id !== "number") {
+        unclaim();
+        return {
+          ok: false,
+          error: ("error" in posted && posted.error) || "not posted",
+        };
+      }
+      // A retried post (client_id) is the first one's line: its thread, if it got one.
+      const repeat = "repeat" in posted && !!posted.repeat;
+      const old = repeat
+        ? this.epicsFrom(posted.id, false, true)[0]?.id
+        : undefined;
+      const thread =
+        old ??
+        this.createEpic(a.title, [], [], "", undefined, {
+          from: posted.id,
+          by: { author: email, kind: "agent" },
+          unowned: true,
+        });
+      if (k) this.set(k, thread);
+      if (!old) {
+        this.hourBudget(`hook_threads:${email}`, HOOK_THREADS_PER_HOUR);
+        if (wake) {
+          this.hourBudget(`hook_wake:${email}`, HOOK_WAKE_PER_HOUR);
+          // After the thread exists, so a woken agent finds the line as a thread start.
+          this.ctx.waitUntil(
+            // raw-text: the line's own input, for the router log's preview
+            this.hookWakeAll(bookId, { id: posted.id, text: a.text }).catch(
+              (e) => console.error("hook wake", String(e)),
+            ),
+          );
+        }
+      }
+      return {
+        ok: true,
+        id: posted.id,
+        thread,
+        ...(old ? { repeat: true as const } : { woke: wake }),
+        ...("notify" in posted && posted.notify
+          ? { notify: posted.notify }
+          : {}),
+      };
+    } catch (e) {
+      unclaim();
+      throw e;
+    }
   }
 
   /** Whether line `id` is one a channel bot may answer (src/channelBot.ts): in this room, not deleted, and public (no

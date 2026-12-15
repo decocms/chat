@@ -6801,3 +6801,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The list order changes: asks go on top.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-15 · feat/room-webhook · A room webhook opens one thread per post
+
+- Agent: claude-opus-5-5
+- Context: Gui approved a room webhook for the PR feed (PR #1269): each POST with a title opens a new thread, an optional `key` stops a second thread for one event, a member may set `wake`, and the threads are capped per hour. He did not say where the hook lives, where the key is stored, how the wake goes past the router, or the numbers.
+- Decision:
+  - The hook is a `thread_hooks` row with `scope = 'room'` and `thread = 'main'`: it is listed and managed in the main thread's dialog (the room menu's Webhooks), with the same routes. No new table, no new route. Two new columns (`scope`, `wake`).
+  - The thread starts from one line of the hook's bot in main (`**title**` and the text), as every thread starts from a message. The thread has no owner (`unowned`, like a backlog thread) and no task.
+  - The key and its thread are in the room's own `meta` (`hook_key:<bot email>:<key>`), not in D1: the Book runs one request at a time, so the claim before the first await makes two posts with one key open one thread. A killed thread still answers its key (no second thread).
+  - The wake does not change the router files (AGENTS.md rule 15). The line goes in as any webhook line (no wake). Then `Book.hookWakeAll` writes a router_log "wake" row for each member (the gate reads a logged decision first), moves `books.last_msg_id`, and pokes every member with no `to`.
+  - Caps: 30 new threads an hour per hook (then 429), 10 of them may wake. Repeats of a key cost none.
+  - A thread webhook that gets `title` or `key` answers 400, so a caller does not think that its key worked.
+- Other options: a D1 table for the keys (a race between two posts needs a unique index and a second write); a new router rule for webhook lines (needs the router bench); the wake through `pokeMessage` (a quiet line, `notify` silent, never reaches it).
+- Risk: medium. A room webhook with `wake` wakes every agent of the room, at most 10 times an hour. Each wake writes one router_log row for each member.
+- Undo: revert the commit. The two columns stay (NULL) and do nothing.
+- Status: open

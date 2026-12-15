@@ -8,15 +8,27 @@
 // twice: its sha256 (the lookup, compared in constant time) and sealed with the vault key (seal, src/sandbox.ts) so a
 // member can see the URL again. Rotate = a new token. Revoke = the bot leaves the room (removed_at) and the hook is marked.
 // The bot's picture is in R2 (FILES hook-avatars/<room>/<agent_id>), served by GET /api/books/:id/hook-avatar/:agent.
+// A ROOM webhook (scope 'room', made from the main thread's dialog, thread "main") opens a new thread for each post with
+// a `title` (Book.hookThread): one line of the bot in main, and the thread starts from it. An optional `key` (a PR URL)
+// that already has a thread opens none. A member may set `wake`: then each new thread wakes the room's agents
+// (Book.hookWakeAll). Worst case for one room webhook, every call failing or not: each POST is 1 D1 read (the hook), 1
+// rate limit (AGENT_LIMIT, 30 a minute), at most 1 D1 read (the allowed mentions) and 1 call to the room's Book. The
+// Book opens at most HOOK_THREADS_PER_HOUR (30) threads an hour (then 429, no write); at most HOOK_WAKE_PER_HOUR (10)
+// of them wake, each wake = 2 D1 writes and 1 poke per member. So one leaked URL costs at most 30 threads, 10 wakes
+// and 1,800 refused POSTs an hour; the agents' own work after a wake is theirs.
 import { isSmartInboxId } from "../shared/dm";
 import { THREAD_KILLED } from "../shared/threadKill";
 import * as z from "zod/mini";
 import type { Context } from "hono";
 import { ClientIdSchema } from "../shared/commands";
 import {
+  HOOK_KEY_MAX,
   HOOK_MENTIONS_MAX,
   HOOK_MENTIONS_PER_POST,
+  HOOK_TITLE_MAX,
   hookNotifyOf,
+  hookScopeOf,
+  type HookScope,
   WEBHOOK_KIND,
   webhookBotEmail,
 } from "../shared/webhookBot";
@@ -79,6 +91,10 @@ type Row = {
   notify: string | null;
   /** JSON array of the emails that its lines may @mention; NULL = none. */
   mentions: string | null;
+  /** shared/webhookBot.ts HOOK_SCOPE; NULL = thread (rows from before the column). */
+  scope: string | null;
+  /** 1 = a room webhook's new threads wake the room's agents. */
+  wake: number | null;
   token_hash: string;
   enc: string;
   iv: string;
@@ -204,6 +220,8 @@ export function hookOps(env: Env, email: string, origin: string) {
     last_used_at: r.last_used_at,
     notify: hookNotifyOf(r.notify),
     allowed_mentions: mentionsOf(r.mentions),
+    scope: hookScopeOf(r.scope),
+    wake: hookScopeOf(r.scope) === "room" && r.wake === 1,
   });
   const find = (room: string, thread: string, id: string) =>
     env.DB.prepare(
@@ -233,12 +251,19 @@ export function hookOps(env: Env, email: string, origin: string) {
       room: string,
       thread: string,
       rawName: string,
+      scope: HookScope = "thread",
     ): Promise<Hook | HookFail> {
       const checked = checkName(rawName);
       if ("status" in checked) return checked;
       const { name } = checked;
       if (isSmartInboxId(room))
         return { error: "a smart Inbox cannot have a webhook", status: 400 };
+      // A room webhook belongs to the room: it lives in the main thread's list, where the room menu opens it.
+      if (scope === "room" && thread !== "main")
+        return {
+          error: 'a room webhook is made on the main thread ("main")',
+          status: 400,
+        };
       const id = randomHex(8);
       if (!(await bookStub(env, room).threadExists(room, thread)))
         return { error: "thread not found", status: 404 };
@@ -274,6 +299,8 @@ export function hookOps(env: Env, email: string, origin: string) {
         avatar: null,
         notify: null,
         mentions: null,
+        scope: scope === "room" ? "room" : null,
+        wake: null,
         token_hash: await sha(token),
         enc: sealed.enc,
         iv: sealed.iv,
@@ -283,7 +310,7 @@ export function hookOps(env: Env, email: string, origin: string) {
         revoked_at: null,
       };
       await env.DB.prepare(
-        `INSERT INTO thread_hooks (id, book_id, thread, name, agent_id, token_hash, enc, iv, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO thread_hooks (id, book_id, thread, name, agent_id, token_hash, enc, iv, created_by, created_at, scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           row.id,
@@ -296,6 +323,7 @@ export function hookOps(env: Env, email: string, origin: string) {
           row.iv,
           email,
           row.created_at,
+          row.scope,
         )
         .run();
       // The cap above is check-then-act: creates at the same time can all pass it. Count again after the insert: one that
@@ -323,7 +351,11 @@ export function hookOps(env: Env, email: string, origin: string) {
       // thread: main (the room's own conversation) or an epic, to see where people put webhooks.
       await track(env, "hook_created", {
         user: email,
-        dims: { book: room, thread: thread === "main" ? "main" : "epic" },
+        dims: {
+          book: room,
+          thread:
+            scope === "room" ? "room" : thread === "main" ? "main" : "epic",
+        },
       });
       return out(row);
     },
@@ -356,8 +388,9 @@ export function hookOps(env: Env, email: string, origin: string) {
         .run();
       return out({ ...row, name: checked.name });
     },
-    /** A member's change (PATCH): the name (rename), the notify level, the allowed mentions. Each mention is the email of
-     *  a person of the room now (members; never an agent or a bot, which are in no `members`), at most HOOK_MENTIONS_MAX. */
+    /** A member's change (PATCH): the name (rename), the notify level, the allowed mentions, and `wake` (a room webhook
+     *  only). Each mention is the email of a person of the room now (members; never an agent or a bot, which are in no
+     *  `members`), at most HOOK_MENTIONS_MAX. */
     async update(
       room: string,
       thread: string,
@@ -367,14 +400,17 @@ export function hookOps(env: Env, email: string, origin: string) {
       if (
         patch.name === undefined &&
         patch.notify === undefined &&
-        patch.allowed_mentions === undefined
+        patch.allowed_mentions === undefined &&
+        patch.wake === undefined
       )
         return {
-          error: "send name, notify or allowed_mentions",
+          error: "send name, notify, allowed_mentions or wake",
           status: 400,
         };
       let row = await find(room, thread, id);
       if (!row) return missing;
+      if (patch.wake !== undefined && hookScopeOf(row.scope) !== "room")
+        return { error: "wake is for a room webhook only", status: 400 };
       let mentions: string[] | undefined;
       if (patch.allowed_mentions) {
         mentions = [...new Set(patch.allowed_mentions.map((e) => e.trim()))];
@@ -405,20 +441,26 @@ export function hookOps(env: Env, email: string, origin: string) {
         ...row,
         notify: patch.notify ?? row.notify,
         mentions: mentions ? JSON.stringify(mentions) : row.mentions,
+        wake: patch.wake === undefined ? row.wake : patch.wake ? 1 : null,
       };
-      if (patch.notify !== undefined || mentions)
+      const changed =
+        patch.notify !== undefined || !!mentions || patch.wake !== undefined;
+      if (changed)
         await env.DB.prepare(
-          `UPDATE thread_hooks SET notify = ?, mentions = ? WHERE id = ?`,
+          `UPDATE thread_hooks SET notify = ?, mentions = ?, wake = ? WHERE id = ?`,
         )
-          .bind(next.notify, next.mentions, id)
+          .bind(next.notify, next.mentions, next.wake, id)
           .run();
-      if (patch.notify !== undefined || mentions)
+      if (changed)
         await track(env, "hook_settings", {
           user: email,
           dims: {
             book: room,
             notify: hookNotifyOf(next.notify),
             mentions: mentionsOf(next.mentions).length,
+            ...(hookScopeOf(next.scope) === "room"
+              ? { wake: next.wake === 1 }
+              : {}),
           },
         });
       return out(next);
@@ -534,8 +576,23 @@ export async function hookRoute(c: Context<Ctx>) {
     return fail("body must be JSON", 400);
   }
   const body = HookPostBody.safeParse(json);
-  const usage = 'body: {"text": string} and/or {"card": {root, elements}}';
+  const room = hookScopeOf(row.scope) === "room";
+  const usage = room
+    ? 'body: {"title": string, "text"?: string, "card"?: {root, elements}, "key"?: string}'
+    : 'body: {"text": string} and/or {"card": {root, elements}}';
   if (!body.success) return fail(usage, 400);
+  // A room webhook opens a thread per post: it needs a title. A thread webhook takes neither (it opens nothing).
+  const title = (body.data.title ?? "").replace(/\s+/g, " ").trim();
+  const key = body.data.key?.trim();
+  if (!room && (body.data.title !== undefined || body.data.key !== undefined))
+    return fail(
+      "title and key are for a room webhook; this webhook posts in its thread",
+      400,
+    );
+  if (room && (!title || title.length > HOOK_TITLE_MAX))
+    return fail(`title: 1 to ${HOOK_TITLE_MAX} characters. ${usage}`, 400);
+  if (key !== undefined && (!key || key.length > HOOK_KEY_MAX))
+    return fail(`key: 1 to ${HOOK_KEY_MAX} characters`, 400);
   const { client_id } = body.data;
   const text = body.data.text ?? ""; // raw-text: the caller's input, before it is stored
   // A webhook cannot read answers, and the buttons of choices post as the person who clicks.
@@ -551,11 +608,13 @@ export async function hookRoute(c: Context<Ctx>) {
     } catch (e) {
       return fail(`card: ${e instanceof Error ? e.message : String(e)}`, 400);
     }
-  if (!text.trim() && !card) return fail(usage, 400);
+  if (!room && !text.trim() && !card) return fail(usage, 400);
   const clientId = client_id ?? c.req.header("idempotency-key");
   if (clientId !== undefined && !z.safeParse(ClientIdSchema, clientId).success)
     return fail("client_id: 8 to 64 characters of A-Z a-z 0-9 _ -", 400);
-  const secret = findSecret([text, card ? cardText(card) : ""].join("\n"));
+  const secret = findSecret(
+    [title, text, card ? cardText(card) : ""].join("\n"),
+  );
   if (secret)
     return fail(
       `blocked: looks like a secret (${secret}). Never post secrets in a room.`,
@@ -572,6 +631,62 @@ export async function hookRoute(c: Context<Ctx>) {
           .all<{ handle: string; uid: string }>()
       ).results
     : [];
+  const used = (dims: Record<string, string | number | boolean>) =>
+    c.executionCtx.waitUntil(
+      Promise.all([
+        c.env.DB.prepare(
+          `UPDATE thread_hooks SET last_used_at = ? WHERE id = ?`,
+        )
+          .bind(Date.now(), id)
+          .run(),
+        track(c.env, room ? "hook_thread" : "hook_posted", {
+          user: row.created_by,
+          dims: { book: row.book_id, ...dims },
+        }),
+      ]),
+    );
+  if (room) {
+    // The thread's first line: the title in bold, then the text, as one webhook line (same mention rules). The
+    // thread's own title gets no live "@".
+    const opened = await bookStub(c.env, row.book_id).hookThread(
+      row.book_id,
+      webhookBotEmail(id),
+      {
+        title: title.replaceAll("@", "@\u200b"),
+        text: hookText(
+          `**${title}**${text.trim() ? `\n\n${text}` : ""}`, // raw-text: the input to store, not a stored message
+          people,
+          publicOrigin(c.env),
+        ).text,
+        card,
+        key,
+        clientKey: clientId ? `hook:${id}:${clientId}` : undefined,
+        agentName: row.name,
+        agentId: row.agent_id,
+        notify: hookNotifyOf(row.notify),
+        wake: row.wake === 1,
+      },
+    );
+    if (!opened.ok) {
+      if (opened.limited)
+        return fail(opened.error, 429, { "retry-after": "600" });
+      return fail(opened.error, opened.error === "empty message" ? 400 : 409);
+    }
+    used({ repeat: !!opened.repeat, woke: !!opened.woke });
+    return c.json(
+      {
+        ok: true,
+        id: opened.id,
+        thread: opened.thread,
+        url: `${publicOrigin(c.env)}/b/${encodeURIComponent(row.book_id)}?t=${encodeURIComponent(opened.thread)}`,
+        ...(opened.repeat ? { repeat: true } : {}),
+        ...(opened.woke !== undefined ? { woke: opened.woke } : {}),
+        ...(opened.notify ? { notify: opened.notify } : {}),
+      },
+      200,
+      headers,
+    );
+  }
   // The same path as any agent's post, as the hook's bot. Only an allowed person's @handle survives as a mention; every
   // other "@" gets a zero-width space, so it links, mails and wakes no one. `notify` is the member's setting, never the
   // caller's; the Book stores the line silent above the hourly cap and never wakes an agent for it.
@@ -607,17 +722,7 @@ export async function hookRoute(c: Context<Ctx>) {
       posted.error === "empty message" ? 400 : 409,
     );
   }
-  c.executionCtx.waitUntil(
-    Promise.all([
-      c.env.DB.prepare(`UPDATE thread_hooks SET last_used_at = ? WHERE id = ?`)
-        .bind(Date.now(), id)
-        .run(),
-      track(c.env, "hook_posted", {
-        user: row.created_by,
-        dims: { book: row.book_id },
-      }),
-    ]),
-  );
+  used({});
   return c.json(
     {
       ok: true,

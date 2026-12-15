@@ -32,7 +32,9 @@
    * The webhooks of one thread (Discord-style): a URL that another system posts to, with no account. "Novo webhook"
    * makes one at once with a default name ("Webhook", "Webhook 2"…) and opens its card: name, picture (optional; the
    * default tile otherwise), notifications (silent, unread or push), who it may @mention (`people`: the room's people),
-   * URL with copy and the warning, a curl example, rotate and revoke. The URL is the
+   * URL with copy and the warning, a curl example, rotate and revoke. On the main thread, "Novo webhook de threads"
+   * makes a room webhook (`scope: "room"`): each post with a title opens a new thread, and its card has "Acordar os
+   * agents" (`wake`). The URL is the
    * credential, so it is always shown (the server keeps it sealed). `api` is injectable so tests and screens can use
    * a fake server.
    */
@@ -96,12 +98,12 @@
   const replace = (next: Hook) =>
     (hooks = (hooks ?? []).map((item) => (item.id === next.id ? next : item)));
 
-  async function create() {
+  async function create(scope?: "room") {
     if (creating) return;
     creating = true;
     error = "";
     try {
-      const made = await api.create(defaultName());
+      const made = await api.create(defaultName(), scope);
       hooks = [made, ...(hooks ?? [])];
       expanded = made.id;
     } catch {
@@ -229,6 +231,15 @@
       error = t("Não deu pra salvar as notificações. Tente de novo.");
     }
   }
+  async function saveWake(hook: Hook, wake: boolean) {
+    if (wake === hook.wake) return;
+    try {
+      replace(await api.update(hook.id, { wake }));
+      error = "";
+    } catch {
+      error = t("Não deu pra salvar o despertar dos agents. Tente de novo.");
+    }
+  }
   async function toggleMention(hook: Hook, email: string, on: boolean) {
     const next = on
       ? [...new Set([...hook.allowed_mentions, email])]
@@ -245,16 +256,27 @@
       ? t("usado {when}", { when: ago(hook.last_used_at) })
       : t("nunca usado");
   const curl = (hook: Hook) =>
-    `curl -X POST -H 'Content-Type: application/json' -d '{"text": "${t("Olá do webhook")}"}' ${hook.url}`;
+    hook.scope === "room"
+      ? `curl -X POST -H 'Content-Type: application/json' -d '{"title": "${t("Título da thread")}", "text": "${t("Olá do webhook")}", "key": "evento-1"}' ${hook.url}`
+      : `curl -X POST -H 'Content-Type: application/json' -d '{"text": "${t("Olá do webhook")}"}' ${hook.url}`;
 </script>
 
 {#snippet newButton()}
-  <Button data-hook-new disabled={creating} onclick={() => void create()}
-    >{#if creating}<Spinner size="xs" />{:else}<Icon
-        icon="plus"
-        size={16}
-      />{/if}{t("Novo webhook")}</Button
-  >
+  <div class="flex flex-wrap justify-end gap-2">
+    {#if main}<Button
+        variant="outline"
+        data-hook-new-room
+        disabled={creating}
+        onclick={() => void create("room")}
+        ><Icon icon="plus" size={16} />{t("Novo webhook de threads")}</Button
+      >{/if}
+    <Button data-hook-new disabled={creating} onclick={() => void create()}
+      >{#if creating}<Spinner size="xs" />{:else}<Icon
+          icon="plus"
+          size={16}
+        />{/if}{t("Novo webhook")}</Button
+    >
+  </div>
 {/snippet}
 
 <input
@@ -303,7 +325,7 @@
         action={newButton}
       />
     {:else}
-      <div class="flex justify-end">{@render newButton()}</div>
+      {@render newButton()}
       <ul class="m-0 grid list-none gap-3 p-0">
         {#each hooks as hook (hook.id)}
           <li
@@ -327,7 +349,9 @@
                   >{hook.name}</span
                 >
                 <span class="block truncate text-xs text-muted-foreground"
-                  >{lastUsed(hook)}</span
+                  >{hook.scope === "room"
+                    ? `${t("Abre uma thread por post")} · ${lastUsed(hook)}`
+                    : lastUsed(hook)}</span
                 >
               </span>
               <Icon
@@ -398,9 +422,13 @@
                 <Field
                   id={`hook-notify-${hook.id}`}
                   label={t("Notificações")}
-                  hint={t(
-                    "No máximo 10 avisos por hora; depois disso as mensagens chegam em silêncio. Um webhook nunca acorda agents.",
-                  )}
+                  hint={hook.scope === "room"
+                    ? t(
+                        "No máximo 10 avisos por hora; depois disso as mensagens chegam em silêncio.",
+                      )
+                    : t(
+                        "No máximo 10 avisos por hora; depois disso as mensagens chegam em silêncio. Um webhook nunca acorda agents.",
+                      )}
                 >
                   {#snippet children(props)}
                     <Select
@@ -426,6 +454,26 @@
                     </Select>
                   {/snippet}
                 </Field>
+                {#if hook.scope === "room"}
+                  <div class="grid gap-1.5 font-sans text-sm">
+                    <label
+                      class="flex cursor-pointer items-center gap-2 text-sm"
+                    >
+                      <Checkbox
+                        checked={hook.wake}
+                        data-hook-wake={hook.id}
+                        onCheckedChange={(value) =>
+                          void saveWake(hook, value === true)}
+                      />
+                      <span>{t("Acordar os agents da sala")}</span>
+                    </label>
+                    <p class="m-0 text-xs leading-4 text-muted-foreground">
+                      {t(
+                        "Cada post com title abre uma thread nova; com key, o mesmo evento não abre outra. Com esta opção, cada thread nova acorda os agents da sala, no máximo 10 por hora. No máximo 30 threads por hora.",
+                      )}
+                    </p>
+                  </div>
+                {/if}
                 <div
                   class="grid gap-1.5 font-sans text-sm"
                   role="group"

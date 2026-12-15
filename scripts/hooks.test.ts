@@ -50,7 +50,7 @@ function fixture() {
   // D1: the same SQL on a second in-memory database.
   const d1 = new Database(":memory:");
   d1.exec(
-    `CREATE TABLE thread_hooks (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, thread TEXT NOT NULL, name TEXT NOT NULL, agent_id TEXT NOT NULL REFERENCES agents (id), avatar INTEGER, notify TEXT, mentions TEXT, token_hash TEXT NOT NULL, enc TEXT NOT NULL, iv TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER);
+    `CREATE TABLE thread_hooks (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, thread TEXT NOT NULL, name TEXT NOT NULL, agent_id TEXT NOT NULL REFERENCES agents (id), avatar INTEGER, notify TEXT, mentions TEXT, scope TEXT, wake INTEGER, token_hash TEXT NOT NULL, enc TEXT NOT NULL, iv TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER);
      CREATE TABLE agents (id TEXT PRIMARY KEY, email TEXT, client TEXT, created_at INTEGER, kind TEXT, machine_id TEXT, folder TEXT, managed INTEGER, role TEXT, conn_id TEXT, prev_conn_id TEXT, claude_session_id TEXT, epoch INTEGER, state TEXT, started_at INTEGER, nonce TEXT, cli_version TEXT, launch_epoch INTEGER, ended_at INTEGER, end_reason TEXT, end_error TEXT, book_id TEXT);
      CREATE TABLE room_agents ${ROOM_AGENTS_TABLE};
      ${AGENT_NAMES_SCHEMA};
@@ -440,8 +440,10 @@ test("the management API: a member lists, makes, rotates and revokes; a non-memb
     "last_used_at",
     "name",
     "notify",
+    "scope",
     "thread",
     "url",
+    "wake",
   ]);
   expect(created).toMatchObject({ notify: "silent", allowed_mentions: [] });
   expect(
@@ -1226,4 +1228,155 @@ test("a post that fails to store spends none of the hourly notifications", async
   expect(f.book.get(key) ?? "[]").toBe("[]");
   await f.post(path, { text: "ok" });
   expect(JSON.parse(f.book.get(key)!)).toHaveLength(1);
+});
+
+// ---- Room webhooks: one thread per post (scope "room", Book.hookThread). ----
+const roomHook = async (f: ReturnType<typeof fixture>) => {
+  const h = await f.ops.create(room, "main", "PR feed", "room");
+  if ("status" in h) throw Error(h.error);
+  return { h, path: new URL(h.url).pathname };
+};
+const threadOf = (body: unknown) => (body as { thread: string }).thread;
+
+test("a room webhook is made only on main, and a thread webhook refuses title and key", async () => {
+  const f = fixture();
+  const epic = f.book.createEpic("Release", [], [creator]);
+  expect(await f.ops.create(room, epic, "Feed", "room")).toMatchObject({
+    status: 400,
+  });
+  const { h } = await roomHook(f);
+  expect(h).toMatchObject({ scope: "room", wake: false, thread: "main" });
+  const plain = await made(f);
+  expect(plain.h).toMatchObject({ scope: "thread", wake: false });
+  const lines = f.messages().length;
+  expect((await f.post(plain.path, { text: "a", title: "x" })).status).toBe(
+    400,
+  );
+  expect((await f.post(plain.path, { text: "a", key: "k" })).status).toBe(400);
+  expect(f.messages()).toHaveLength(lines);
+});
+
+test("a room webhook post opens one thread from one bot line in main; the same key twice is one thread", async () => {
+  const f = fixture();
+  const { h, path } = await roomHook(f);
+  const before = f.book.epics().length;
+  expect((await f.post(path, { text: "no title" })).status).toBe(400);
+  const body = {
+    title: "decocms/chat#1269 PR feed",
+    text: "https://github.com/decocms/chat/pull/1269 by @gui",
+    key: "https://github.com/decocms/chat/pull/1269",
+  };
+  const first = await f.post(path, body);
+  expect(first.status).toBe(200);
+  const a = (await first.json()) as Record<string, unknown>;
+  expect(a).toMatchObject({ ok: true, woke: false });
+  expect(String(a.url).endsWith(`/b/${room}?t=${threadOf(a)}`)).toBe(true);
+  const again = (await (await f.post(path, body)).json()) as Record<
+    string,
+    unknown
+  >;
+  expect(again).toMatchObject({ ok: true, repeat: true, id: a.id });
+  expect(threadOf(again)).toBe(threadOf(a));
+  expect(f.book.epics().length).toBe(before + 1);
+  const lines = f.messages();
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toMatchObject({
+    author: webhookBotEmail(h.id),
+    agent_kind: "webhook",
+    agent_name: "PR feed",
+  });
+  // Title in bold, then the text; the "@" mentions no one.
+  expect(lines[0]!.text).toBe(
+    "**decocms/chat#1269 PR feed**\n\nhttps://github.com/decocms/chat/pull/1269 by @\u200bgui",
+  );
+  const epic = f.store
+    .query(`SELECT title, from_msg, owner FROM epics WHERE id = ?`)
+    .get(threadOf(a));
+  expect(epic).toEqual({
+    title: "decocms/chat#1269 PR feed",
+    from_msg: a.id as number,
+    owner: null,
+  });
+  // Another key, and no key: a new thread each. The same line again within seconds is a retry (agentPost's
+  // recentRepeat): its thread, not a second one.
+  await f.post(path, { title: "other", key: "k2" });
+  await f.post(path, { title: "no key" });
+  await f.post(path, { title: "no key 2" });
+  const retry = (await (await f.post(path, { title: "no key 2" })).json()) as {
+    repeat?: boolean;
+  };
+  expect(retry.repeat).toBe(true);
+  expect(f.book.epics().length).toBe(before + 4);
+});
+
+test("a room webhook opens at most 30 threads an hour (429), and a repeated key spends none", async () => {
+  const f = fixture();
+  const { path } = await roomHook(f);
+  for (let i = 0; i < 30; i++)
+    expect(
+      (await f.post(path, { title: `pr ${i}`, key: `k${i}` })).status,
+    ).toBe(200);
+  const over = await f.post(path, { title: "pr 30", key: "k30" });
+  expect(over.status).toBe(429);
+  expect(over.headers.get("retry-after")).toBe("600");
+  // An event that already has its thread still answers with it.
+  expect((await f.post(path, { title: "pr 0", key: "k0" })).status).toBe(200);
+  expect(f.messages()).toHaveLength(30);
+});
+
+test("wake: only a member sets it, only on a room webhook; a new thread wakes the agents once, at most 10 an hour", async () => {
+  const f = fixture();
+  const woke: { id: number; text: string }[] = [];
+  f.book.hookWakeAll = (async (
+    _room: string,
+    m: { id: number; text: string },
+  ) => void woke.push(m)) as never;
+  const plain = await made(f);
+  expect(
+    await f.ops.update(room, "main", plain.h.id, { wake: true }),
+  ).toMatchObject({ status: 400 });
+  const { h, path } = await roomHook(f);
+  await f.post(path, { title: "quiet", key: "q" });
+  expect(woke).toHaveLength(0);
+  // The caller cannot turn it on.
+  await f.post(path, { title: "still quiet", key: "q2", wake: true });
+  expect(woke).toHaveLength(0);
+  expect(await f.ops.update(room, "main", h.id, { wake: true })).toMatchObject({
+    wake: true,
+  });
+  const r = (await (
+    await f.post(path, { title: "PR 1", key: "pr1" })
+  ).json()) as {
+    id: number;
+    woke: boolean;
+  };
+  expect(r.woke).toBe(true);
+  expect(woke).toEqual([{ id: r.id, text: "**PR 1**" }]);
+  await f.post(path, { title: "PR 1", key: "pr1" });
+  expect(woke).toHaveLength(1);
+  for (let i = 2; i <= 11; i++)
+    await f.post(path, { title: `PR ${i}`, key: `pr${i}` });
+  expect(woke).toHaveLength(10);
+});
+
+test("hookWakeAll logs a wake for every member before last_msg_id moves, then pokes them with no `to`", async () => {
+  const f = fixture();
+  const ran: string[] = [];
+  const db = {
+    prepare: (q: string) => ({
+      bind: (..._args: unknown[]) => ({
+        run: async () => void ran.push(q.split(" ").slice(0, 3).join(" ")),
+        all: async () => ({
+          results: [{ email: creator }, { email: "bia@example.test" }],
+        }),
+      }),
+    }),
+  };
+  (f.book as unknown as { env: { DB: unknown } }).env.DB = db;
+  await f.book.hookWakeAll(room, { id: 7, text: "**PR**" });
+  expect(ran).toEqual(["INSERT INTO router_log", "UPDATE books SET"]);
+  expect(f.pokes.map((p) => [p.to, p.body])).toEqual([
+    [creator, { t: "me", book: room, msg: 1 }],
+    ["bia@example.test", { t: "me", book: room, msg: 1 }],
+  ]);
 });

@@ -803,6 +803,16 @@ const EN: Readonly<Record<string, string>> = {
   "Nome do webhook": "Webhook name",
   Financeiro: "Finance",
   "Novo webhook": "New webhook",
+  "Novo webhook de threads": "New thread webhook",
+  "Abre uma thread por post": "Opens a thread per post",
+  "Acordar os agents da sala": "Wake the room's agents",
+  "Cada post com title abre uma thread nova; com key, o mesmo evento não abre outra. Com esta opção, cada thread nova acorda os agents da sala, no máximo 10 por hora. No máximo 30 threads por hora.":
+    "Each post with a title opens a new thread; with a key, the same event does not open another. With this option, each new thread wakes the room's agents, at most 10 an hour. At most 30 threads an hour.",
+  "No máximo 10 avisos por hora; depois disso as mensagens chegam em silêncio.":
+    "At most 10 notifications an hour; after that, its messages arrive silent.",
+  "Título da thread": "Thread title",
+  "Não deu pra salvar o despertar dos agents. Tente de novo.":
+    "Could not save the agents' wake. Try again.",
   "Um endereço que outro sistema usa para postar nesta thread, sem conta.":
     "An address that another system uses to post in this thread, with no account.",
   "Nenhum webhook ainda": "No webhooks yet",

@@ -506,6 +506,7 @@ export interface ApiServices {
       roomId: string,
       thread: string,
       name: string,
+      scope?: "thread" | "room",
     ): Promise<Hook | HookFail>;
     rotate(
       roomId: string,
@@ -2714,6 +2715,7 @@ export const hooksApi = connectionsApi
         id,
         c.req.param("thread"),
         c.req.valid("json").name,
+        c.req.valid("json").scope,
       );
       return "status" in r
         ? c.json(hookFail(r), r.status)

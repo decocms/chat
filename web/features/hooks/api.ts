@@ -70,8 +70,15 @@ export function createHooksApi(
   return {
     list: async () =>
       (await read(await hooks.$get({ param: room }, init), HooksResult)).hooks,
-    create: async (name: string) =>
-      read(await hooks.$post({ param: room, json: { name } }, init), Hook),
+    /** `scope: "room"` (main thread only): each post opens a new thread. */
+    create: async (name: string, scope?: "thread" | "room") =>
+      read(
+        await hooks.$post(
+          { param: room, json: scope ? { name, scope } : { name } },
+          init,
+        ),
+        Hook,
+      ),
     /** Any of the name, the notify level and the allowed mentions (emails of the room's people). */
     update: async (id: string, json: PatchHookBody) =>
       read(await hooks[":hookId"].$patch({ param: one(id), json }, init), Hook),

@@ -393,6 +393,10 @@ const ALTERS = [
   // emails its lines may @mention (JSON array; NULL = none).
   `ALTER TABLE thread_hooks ADD COLUMN notify TEXT`,
   `ALTER TABLE thread_hooks ADD COLUMN mentions TEXT`,
+  // A room webhook (src/hooks.ts): scope 'room' = each post opens a new thread (NULL = it posts in its thread);
+  // wake 1 = that thread's first line wakes the room's agents (set by a member only).
+  `ALTER TABLE thread_hooks ADD COLUMN scope TEXT`,
+  `ALTER TABLE thread_hooks ADD COLUMN wake INTEGER`,
   // 1 = the room's last line was deleted (Book.relast): /api/me shows "Mensagem apagada" in your language as last_text.
   `ALTER TABLE books ADD COLUMN last_deleted INTEGER`,
   // The newest agent line that is news to its own person (a done post, or a reply to that person's message): your
