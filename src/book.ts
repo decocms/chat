@@ -3813,34 +3813,13 @@ export class Book extends DurableObject<Env> {
       "call_thread",
       this.isDm ? "" : this.newCallThread(email, m.id, m.ts),
     );
+    // A DM rings the other person. A room's call alerts nobody: only an @mention notifies (unreadWaitTargets).
     if (this.isDm)
       this.ctx.waitUntil(
         this.ringStart(email).catch((e) =>
           console.error("call ring", String(e)),
         ),
       );
-    else
-      this.ctx.waitUntil(
-        this.announceCall(email, m.id).catch((e) =>
-          console.error("call announce", String(e)),
-        ),
-      );
-  }
-  /** A room's call starts: the members who are not in the room hear the chime (and get the push), like a message. */
-  private async announceCall(email: string, line: number) {
-    const who = await this.env.DB.prepare(
-      `SELECT name FROM users WHERE email = ?`,
-    )
-      .bind(email)
-      .first<{ name: string | null }>();
-    const name = who?.name || email.split("@")[0]!;
-    await this.notify(
-      (await this.members()).filter((e) => e !== email),
-      (en) => (en ? `${name} started a call` : `${name} iniciou uma call`),
-      "📞",
-      line,
-      "main",
-    );
   }
   /** The last person left: the line says how it went, in the same message (a DM nobody answered: missed). */
   private callEnded() {
@@ -7633,12 +7612,11 @@ export class Book extends DurableObject<Env> {
         .map(([e]) => e),
     ];
   }
-  /** A message went into a conversation: who it is for (shared/threadForYou.ts unreadWaitTargets: in a thread, who
-   *  wrote there, was mentioned, or whose agent wrote or reacted there; in main, who it mentions, and the other side
-   *  of a DM; anywhere, the owner of the agent that wrote it; a reminder, its for_who) gets it as unread for them
-   *  (pingUnread): one u row per conversation and person, however many messages, written only when it changes. Not
-   *  who looks at the conversation now, nor its author for their own message, nor a done thread. Reading it clears it
-   *  (readThread), and so does done (epicsChanged). A thread's messages are read (O(T)); main reads only this one. */
+  /** A message went into a conversation: who it is addressed to (shared/threadForYou.ts unreadWaitTargets: who it
+   *  @mentions, the author of the message it replies to, the other side of a DM; a reminder, its for_who) gets it as
+   *  unread for them (pingUnread), with the push: one u row per conversation and person, however many messages,
+   *  written only when it changes. Not who looks at the conversation now, nor its author for their own message, nor a
+   *  done thread. Reading it clears it (readThread), and so does done (epicsChanged). Only this message is read. */
   async unreadWaits(
     m: Parameters<Book["addrInput"]>[1],
     members: string[],
@@ -7659,40 +7637,16 @@ export class Book extends DurableObject<Env> {
           )
           .toArray()[0];
     if (!epic || epic.done) return;
-    const rows = this.sql
-      .exec<{
-        id: number;
-        author: string;
-        kind: string | null;
-        reactions: string | null;
-        refs: string | null;
-        card: string | null;
-        agent_kind: string | null;
-        text: string | null;
-      }>(
-        // raw-text: only an unresolved message's mention links are and @tags are read (textPeople), never shown
-        `SELECT id, author, kind, reactions, refs, card, agent_kind, CASE WHEN refs IS NULL THEN text END AS text FROM messages WHERE thread = ? AND deleted IS NULL AND private_to IS NULL AND ${main ? "id = ?" : "id <= ?"}`,
-        m.thread,
+    const self = this.sql
+      .exec<{ card: string | null; agent_kind: string | null }>(
+        `SELECT card, agent_kind FROM messages WHERE id = ? AND deleted IS NULL AND private_to IS NULL`,
         m.id,
       )
-      .toArray();
-    // The thread's origin (epics.from_msg, mostly in main) is its first line: who wrote it or was mentioned there is
-    // in the thread (Gimenes #9477). Read first, so the new message stays the last line.
-    // raw-text: only its mention links and @tags are read (textPeople), never shown
-    const first = main
-      ? []
-      : this.sql
-          .exec<(typeof rows)[number]>(
-            `SELECT m.id, m.author, m.kind, m.reactions, m.refs, m.card, m.agent_kind, CASE WHEN m.refs IS NULL THEN m.text END AS text FROM epics e JOIN messages m ON m.id = e.from_msg
-             WHERE e.id = ? AND m.thread != e.id AND m.deleted IS NULL AND m.private_to IS NULL`,
-            m.thread,
-          )
-          .toArray();
-    const self = rows.find((r) => r.id === m.id);
+      .toArray()[0];
     // A card (a poll, an app's line) is no news, like the room's unread dot (unreadThreads); a webhook's card is its news.
     if (!self || (self.card && self.agent_kind !== WEBHOOK_KIND)) return;
     const seen = new Set(this.threadViewers(m.thread));
-    // Your own message is not news to you; your agent's is (its author is you, with kind "agent").
+    // Your own message is not news to you; your agent's is only when it mentions you or replies to you.
     const allowed = members.filter(
       (e) => !seen.has(e) && !(e === m.author && !m.kind),
     );
@@ -7730,62 +7684,43 @@ export class Book extends DurableObject<Env> {
         row,
         { push: withPush ? push : undefined },
       );
-    const json = <T>(text: string | null): T | null => {
-      try {
-        return text ? (JSON.parse(text) as T) : null;
-      } catch {
-        return null;
-      }
-    };
-    const refsOfNew =
+    const refs =
       m.refs != null
         ? typeof m.refs === "string"
-          ? json<MessageRefs>(m.refs)
+          ? (() => {
+              try {
+                return JSON.parse(m.refs) as MessageRefs;
+              } catch {
+                return null;
+              }
+            })()
           : m.refs
         : // raw-text: stored: refs index the stored text
           parseRefs(m.text ?? "").length ||
             mentionLinks(m.text ?? "", publicOrigin(this.env)).length
           ? await this.refsOf(m.text ?? "", m.author).catch(() => null)
           : null;
-    // A stored message has no refs (mentions are links in its text, Gimenes #9477): who it names, read as the room
-    // open's forYou reads it (mentionedIn: a person link by uid, or an older message's @tag).
-    const all = [...first, ...rows];
-    const appOrigin = publicOrigin(this.env);
-    const unresolved = all.some(
-      (r) => r.id !== m.id && !r.refs && r.text?.includes("@"), // raw-text: a prefix test, never shown
-    );
-    const [uids, handles] = unresolved
-      ? await Promise.all([this.uids(), this.handles()])
-      : [{}, {}];
-    const textPeople = (text: string | null) =>
-      text && unresolved
-        ? members.filter((email) =>
-            mentionedIn(
-              { text },
-              email,
-              handles[email],
-              uids[email],
-              appOrigin,
-            ),
+    // A reply notifies the author of the message it answers, when a person wrote that message (not an agent).
+    const replied = m.reply_to
+      ? this.sql
+          .exec<{ author: string; kind: string | null }>(
+            `SELECT author, kind FROM messages WHERE id = ? AND deleted IS NULL`,
+            m.reply_to,
           )
-        : [];
-    const lines = all.map((r) => ({
-      author: r.author,
-      kind: r.kind,
-      reactions: json<Record<string, string[]>>(r.reactions),
-      mentions:
-        r.id === m.id
-          ? (refsOfNew?.people ?? []).map((p) => p.email)
-          : r.refs
-            ? (json<MessageRefs>(r.refs)?.people ?? []).map((p) => p.email)
-            : textPeople(r.text), // raw-text: its mention links and @tags
-    }));
+          .toArray()[0]
+      : undefined;
     const to = unreadWaitTargets({
-      thread: m.thread,
       done: false,
-      author: m.author,
+      last: {
+        author: m.author,
+        kind: m.kind,
+        mentions: (refs?.people ?? []).map((p) => p.email),
+      },
       people: allowed,
-      lines,
+      repliedTo:
+        replied && !replied.kind && replied.author !== "ai"
+          ? replied.author
+          : null,
       dm: this.isDm,
     });
     // Written after the refs await: a read that came first wins (pingUnread only changes a row not read past m.id).

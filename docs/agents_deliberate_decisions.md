@@ -7059,4 +7059,14 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: keep the state on the server (new storage for one bit); a new route only to count the click (one more route for one number); a closed folder by default (the tiles that people see today go away).
 - Risk: low. One D1 read when the folder opens, at most once in 30 s.
 - Undo: revert the commit.
+||||||| parent of 1d37aab4 (feat(notify): notify a person only when a message @mentions them or replies to them)
+
+### 2026-12-16 · feat/notify-only-on-mention · What still notifies besides an @mention
+
+- Agent: claude-opus-5-5
+- Context: Viktor: notify a person only when a message @mentions them, and (his later decision) when it replies to one of their messages. Other paths that notify were not named.
+- Decision: A person's message in a DM still notifies the other person (a DM is addressed to them, and nobody @mentions in a DM). A reminder still notifies its `for_who`. An ask (❓, ⏸) of your own agent and a DM's ring still notify. A reply notifies only the author of a person's message, not the owner of an agent whose message gets the reply. `@room` / `@todos` still makes no u row, as before. A call that starts in a room no longer pushes every member (`announceCall` is gone). A webhook line at `unread` or `push` follows the same rule, so it notifies only the people it mentions (its `mentions` list).
+- Other options: Remove the DM, reminder and ask notifications too (stricter, but a DM would never notify). Keep the room call push. Count `@room` as a mention of everyone. Count a reply to your agent's message as a reply to you.
+- Risk: medium. People who relied on thread participation to get a push now get only the bold thread.
+- Undo: Revert this commit.
 - Status: open
