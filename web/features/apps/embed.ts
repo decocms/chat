@@ -8,7 +8,12 @@ import {
   appSessionFailure,
   type AppsAuthority,
 } from "./authority";
-import { createAppsApi, createAppMetrics, type AppsApi } from "./api";
+import {
+  APP_FILE_TIMEOUT,
+  createAppsApi,
+  createAppMetrics,
+  type AppsApi,
+} from "./api";
 import { createAppRequests } from "./requests";
 import { appDocumentAction } from "./documentAction";
 import { createRoomAppTools, roomTools } from "./tools";
@@ -96,6 +101,10 @@ export function mountChatApp(options: {
           .catch(membershipError);
         return current() ? result.connections : [];
       },
+      file: (fileId) =>
+        requests
+          .run((signal) => api.file(fileId, signal), APP_FILE_TIMEOUT)
+          .catch(membershipError),
       call: async (cid, tool, args) => {
         const result = await appDocumentAction(
           current,

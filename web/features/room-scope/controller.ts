@@ -421,6 +421,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     ui: (cid, tool, signal) => guardApp(rawApps.ui(cid, tool, signal)),
     call: (cid, tool, args, signal) =>
       guardApp(direct.call(cid, tool, args, signal)),
+    file: (fileId, signal) => guardApp(rawApps.file(fileId, signal)),
     context: (cid, tool, text, signal) =>
       guardApp(rawApps.context(cid, tool, text, signal)),
   };

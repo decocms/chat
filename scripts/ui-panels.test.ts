@@ -10760,6 +10760,7 @@ describe("Apps catalog", () => {
       uiReads = 0,
       bridgeLoads = 0;
     const api: import("../web/features/apps/api").AppsApi = {
+      file: () => Promise.reject(Error("no file")),
       identity: async () => ({ direct: false, why: "signed_in" }),
       list: async () => ({ connections: [connection] }),
       create: async () => {
@@ -11012,6 +11013,7 @@ test("document inline Apps keep independent consent and stable frames, and revok
     context: {},
   };
   const api: import("../web/features/apps/api").AppsApi = {
+    file: () => Promise.reject(Error("no file")),
     identity: async () => ({ direct: false, why: "signed_in" }),
     list: async () => ({ connections: [connection] }),
     create: async () => ({

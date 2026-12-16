@@ -4,7 +4,10 @@ export function createAppRequests(clock: AuthClock = authClock) {
   let active = true;
   const pending = new Set<() => void>();
   return {
-    run<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    run<T>(
+      operation: (signal: AbortSignal) => Promise<T>,
+      timeout = 20_000,
+    ): Promise<T> {
       if (!active) return Promise.reject(Error("App is no longer active"));
       return new Promise<T>((resolve, reject) => {
         const controller = new AbortController();
@@ -31,7 +34,7 @@ export function createAppRequests(clock: AuthClock = authClock) {
                 "Request unconfirmed; it may have completed. Review before trying again.",
               ),
             }),
-          20_000,
+          timeout,
         );
         try {
           void operation(controller.signal).then(

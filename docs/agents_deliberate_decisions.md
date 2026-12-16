@@ -6907,6 +6907,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-15 · app-room-audio · The page gives room audio to an app
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked that a room app can play an mp3 of its room. #1296 allowed the files URL in the CSP, but the app has an opaque origin: the browser sends no session cookie and the route answers 401.
+- Decision:
+  - A new read-only app tool, `deco_chat_file {file_id}`. The page reads the file with the person's session and gives it to the app as a `Blob` (structured clone, no base64). The app makes its own `blob:` URL.
+  - Only the room of the app, only an ID of 16 hex characters, only audio types, 25 MB at most (the cap of the agents' `get_file`). It does not ask the person, as `deco_chat_read` does not.
+  - HTML in a message has the same tools as a room app, so it gets this one too.
+  - Each app reads one file at a time, so a playlist cannot fill the memory of the page.
+  - The files path in `media-src` (#1296) is removed. The app route (POST) never sent it, and in Chrome the GET route gets 401 also.
+- Other options: signed URLs for one file (a new way to read a file without a session, and not necessary); `allow-same-origin` or a cookie without SameSite (they remove the isolation of the app); all file types (an app could then read contracts and other documents); a question for each song (a player with 20 songs would ask 20 times).
+- Risk: medium. An app that knows the ID of an audio file, for example a voice recording, can read it. An app can send out data through image, script and frame URLs.
+- Undo: revert the commit.
+- Status: open
+
 ### 2026-12-16 · codex/agent-read-13056 · Share agent grants when the socket opens
 
 - Agent: gpt-6.3-astra

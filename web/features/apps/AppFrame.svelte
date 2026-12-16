@@ -5,7 +5,7 @@
   import { appInput } from "../../../shared/appArgs";
   import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps/app-bridge";
   import type { AppsProps, AppBridgeModule } from "./types";
-  import { AppsFailure } from "./api";
+  import { APP_FILE_TIMEOUT, AppsFailure } from "./api";
   import { appIdentity, roomApps, signinUrl } from "./model";
   import type { RoomAppBridge } from "./bridge";
   import { createAppConsent, type AppQuestion } from "./consent";
@@ -179,6 +179,10 @@
         .catch(membershipError);
       return current() ? result.connections : [];
     },
+    file: (fileId) =>
+      requests
+        .run((signal) => props.api.file(fileId, signal), APP_FILE_TIMEOUT)
+        .catch(membershipError),
     call: callRemote,
     metric: (kind, roomOnly, days) =>
       props.metric(kind, roomOnly, days).catch((error: unknown) => {
