@@ -8,7 +8,6 @@
 export type FlagEnv = {
   DATAFLOW_WSME?: string;
   NATIVE_CALLS?: string;
-  CHAT_CHANNEL?: string;
 };
 
 /** Who has the data flow. `on` is false only when nobody has it: callers then skip all the work. */
@@ -67,11 +66,6 @@ function peopleOf(value: string | undefined): (email: string) => boolean {
   lists.set(raw, has);
   return has;
 }
-/** Who has the chat channel (src/chatChannel.ts): everyone since 2026-12-16 (Gimenes, the Retrô 2026 launch).
- *  `CHAT_CHANNEL` in the env replaces this (the tests use it; production sets none): `off` is the kill switch,
- *  or a comma-separated list of emails. */
-export const chatChannelOn = (env: FlagEnv, email: string) =>
-  env.CHAT_CHANNEL === undefined ? true : peopleOf(env.CHAT_CHANNEL)(email);
 /** The flags the app reads from /api/me. `smart_inbox` is on for everyone since 2026-12-15 (Pamela, "Inbox novo para
  *  todos"): it stays in the answer for the native clients and the app versions still open that read it. */
 export function meFlags(env: FlagEnv, email: string) {
