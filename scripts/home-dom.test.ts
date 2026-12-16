@@ -4673,6 +4673,58 @@ test("the Inbox's sidebar is Todas | DMs: Todas mixes the followed threads and t
   ).toBe("all");
 });
 
+test('Todas lists your own DM ("Você") among the threads and DMs by time, with the DM list\'s row and number (Gimenes)', async () => {
+  const own = "dm000000000000000000aa";
+  const b = `dm${"b".repeat(20)}`;
+  const h = await inboxShell({
+    me: async () =>
+      me({
+        books: [
+          room("aaaaaa"),
+          room(b, {
+            dm: 1,
+            updated_at: 5,
+            members: "me@test.com,b@test.com",
+          }),
+          room(own, {
+            dm: 1,
+            updated_at: 20,
+            last_human_id: 3,
+            read_id: 1,
+            last_by: "me@test.com",
+            last_text: "lembrar do deploy",
+            members: "me@test.com",
+          }),
+        ],
+      }),
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "e1", title: "Pagamentos", ts: 10 })],
+    }),
+  });
+  await h.services.personal.refresh();
+  await flush();
+  await waitForView(h.target, `[data-inbox-conversation="${own}"]`);
+  const order = [
+    ...h.target.querySelectorAll(
+      "[data-home-pane][data-active] :is([data-thread-inbox-row], [data-inbox-conversation])",
+    ),
+  ].map(
+    (row) =>
+      row.getAttribute("data-thread-inbox-row") ??
+      row.getAttribute("data-inbox-conversation"),
+  );
+  // Unread first (yours has 2 new), then by time.
+  expect(order).toEqual([own, "aaaaaa/e1", b]);
+  const row = h.target.querySelector(`[data-inbox-conversation="${own}"]`)!;
+  expect(row.textContent).toContain(h.services.t("Você"));
+  expect(row.textContent).toContain("lembrar do deploy");
+  h.target
+    .querySelector<HTMLElement>(`[data-inbox-conversation="${own}"] a`)!
+    .click();
+  await flush();
+  expect(new URL(h.href()).pathname).toBe(`/b/${own}`);
+});
+
 test("Todas has the unread pill and is always unread first, then by time; no sort toggle; the + for a new DM sits on both tabs; DMs by time (Gimenes #12837, #12851, #12887)", async () => {
   const dm = (letter: string, updated_at: number, last_human_id: number) =>
     room(`dm${letter.repeat(20)}`, {

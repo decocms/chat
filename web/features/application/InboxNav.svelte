@@ -20,8 +20,8 @@
     conversationRow,
   } from "../app-navigation/ConversationRow.svelte";
   import {
-    dmEntries,
     groupEntries,
+    inboxDms,
     type DmEntry,
     type GroupEntry,
   } from "../home/model";
@@ -68,9 +68,9 @@
   // Your DMs and group conversations (the DM list's, home/model.ts), each with its row (ConversationRow).
   const conversationItems = $derived.by(() => {
     const me = $personal.me ?? null;
-    const dms = dmEntries(me);
+    // Your own DM ("Você") too, like any other (Gimenes), once something was written there.
     const all: ({ dm: DmEntry } | { group: GroupEntry })[] = [
-      ...(dms?.talked ?? []).map((dm) => ({ dm })),
+      ...inboxDms(me).map((dm) => ({ dm })),
       ...groupEntries(me).map((group) => ({ group })),
     ];
     return all.map((conversation) => {
