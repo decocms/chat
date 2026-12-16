@@ -41,13 +41,14 @@ test("the chat pilot follows the viewer and leaves human text alone", () => {
   const en = createApplicationCopy("en", identity);
   expect(pt("@vibe")).toBe("@vibe");
   viewer = pilot.toUpperCase();
-  expect(pt("@vibe")).toBe("@chat");
-  expect(en("@vibe")).toBe("@chat");
-  expect(pt("Sugestões do @vibe")).toBe("Sugestões do @chat");
-  expect(en("Sugestões do @vibe")).toBe("@chat's suggestions");
+  expect(pt("@vibe")).toBe("chat");
+  expect(en("@vibe")).toBe("chat");
+  expect(`@${identity()}`).toBe("@chat");
+  expect(pt("Sugestões do @vibe")).toBe("Sugestões do chat");
+  expect(en("Sugestões do @vibe")).toBe("chat's suggestions");
   expect(
     en("Quando o lembrete roda, o @vibe publica o texto aqui para seu agent."),
-  ).toContain("@chat");
+  ).toContain("chat");
   expect(pt("Mensagem para @vibe")).toBe("Mensagem para @vibe");
   expect(en("lido por {who}", { who: "@vibe" })).toBe("read by @vibe");
   expect(systemHandle(viewer, "")).toBe("@vibe");

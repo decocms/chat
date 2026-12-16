@@ -2,8 +2,8 @@
 export function systemHandle(
   viewer?: string | null,
   pilot: string | undefined = import.meta.env?.VITE_CHAT_IDENTITY_VIEWER,
-): "@chat" | "@vibe" {
+): "chat" | "@vibe" {
   return viewer && pilot && viewer.toLowerCase() === pilot.trim().toLowerCase()
-    ? "@chat"
+    ? "chat"
     : "@vibe";
 }

@@ -200,7 +200,7 @@ try {
       await row.waitFor({ timeout: 7000 });
       assert.equal(
         (await row.locator("[data-message-author]").innerText()).trim(),
-        "@" + expected,
+        expected === "chat" ? "chat" : "@vibe",
       );
       assert.equal(await row.locator(`[data-avatar="${expected}"]`).count(), 1);
       if (expected === "chat")

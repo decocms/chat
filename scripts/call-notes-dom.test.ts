@@ -265,3 +265,26 @@ test("@vibe's own line keeps its name and cube", async () => {
   expect(m.querySelector('[data-avatar="vibe"]')).not.toBeNull();
   expect(m.querySelector("[data-call-note-avatar]")).toBeNull();
 });
+
+test("the pilot labels the system chat and quotes it with one @", async () => {
+  const bridge = vb("claude");
+  const translate = bridge.t;
+  const h = render(
+    room([
+      ai(1, "fulano pediu pra entrar nesta sala."),
+      { ...message(2, "ok"), reply_to: 1 },
+    ]),
+    {
+      ...bridge,
+      t: (text, vars) => (text === "@vibe" ? "chat" : translate(text, vars)),
+    },
+  );
+  await settle();
+  expect(
+    row(h.target, 1).querySelector("[data-message-author]")?.textContent,
+  ).toBe("chat");
+  const quote = h.target.querySelector('[data-quote="1"]');
+  expect(quote?.textContent).toContain("@chat");
+  expect(quote?.textContent).not.toContain("@@chat");
+  expect(quote?.querySelector('[data-avatar="chat"]')).not.toBeNull();
+});

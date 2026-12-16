@@ -74,7 +74,7 @@
           size="sm"
           class="mt-0.5 text-sm font-normal"
         />{:else if wait.author === "ai"}<VibeCube
-          chat={systemHandle(people.email) === "@chat"}
+          chat={systemHandle(people.email) === "chat"}
           class="mt-0.5 text-sm font-normal text-primary"
         />{:else}<Avatar
           subject={{

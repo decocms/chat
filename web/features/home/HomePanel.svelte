@@ -731,7 +731,7 @@
                         class="min-w-0 flex-1 truncate font-medium text-destructive"
                         >{who(wait)} · {text("needsYou")}</span
                       >{:else if wait.author === "ai"}<VibeCube
-                        chat={systemHandle($account.me?.email) === "@chat"}
+                        chat={systemHandle($account.me?.email) === "chat"}
                         size="2xs"
                         class="text-[10px]"
                       /><span class="min-w-0 flex-1 truncate">{who(wait)}</span

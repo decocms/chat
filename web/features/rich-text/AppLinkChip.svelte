@@ -49,7 +49,7 @@
 </script>
 
 {#snippet label(value: Exclude<LinkResolution, { kind: "private" }>)}
-  {#if value.kind === "message"}{#if value.author === "ai" && t("@vibe") === "@chat"}<VibeCube
+  {#if value.kind === "message"}{#if value.author === "ai" && t("@vibe") === "chat"}<VibeCube
         chat
         size="2xs"
       /><span class="shrink-0 font-medium">chat</span>{:else}<Avatar
