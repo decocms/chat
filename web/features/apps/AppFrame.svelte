@@ -421,6 +421,7 @@
   <iframe
     bind:this={frame}
     name={frameName}
+    allow="autoplay; fullscreen"
     sandbox={proxied ? SANDBOX_PROXY_ATTRS : "allow-scripts allow-forms"}
     title={selected?.tool || "App"}
     class={inline
