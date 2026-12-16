@@ -15,6 +15,7 @@
   import {
     matchesSearch,
     mergeHits,
+    NO_SEARCH,
     roomSearch,
     searchActive,
     searchOf,
@@ -93,6 +94,8 @@
     abort: AbortController | null = null;
   let pending:
     (SearchFilter & { roomId: string; me: string; until: number }) | undefined;
+  /** The search of the server's last first page: the empty line names its words, not the words typed since. */
+  let searched = $state<SearchFilter>(NO_SEARCH);
   const local = $derived(
     active ? messages.filter((m) => matchesSearch(m, filter)) : [],
   );
@@ -161,6 +164,7 @@
       ask(next, undefined, (result) => {
         pending = undefined;
         loading = false;
+        searched = next;
         if (!result) return;
         remote = result.messages.map(toHit);
         more = result.more;
@@ -328,7 +332,11 @@
     {#if active && !loading && !hits.length}<li
         class="px-4 py-10 text-center text-muted-foreground"
       >
-        {vb.t("Nada encontrado nesta sala")}
+        <span class="line-clamp-2 break-words"
+          >{searchActive({ text: searched.text, person: "" })
+            ? vb.t("Nada encontrado para “{q}”", { q: searched.text })
+            : vb.t("Nada encontrado nesta sala")}</span
+        >
       </li>{/if}
   </ol>
 </section>

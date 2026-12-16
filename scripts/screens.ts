@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3173,6 +3173,7 @@ try {
   }
   if (flag("forward")) await forwardScreens(browser, shots);
   if (flag("search")) await searchScreens(browser, shots);
+  if (flag("search-empty")) await searchEmptyScreens(browser, shots);
   if (flag("searchlink")) await searchLinkScreens(browser, shots);
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
@@ -4738,6 +4739,150 @@ async function searchScreens(
       "phone: the Search pane stayed over the chat after a tap on a match",
     );
   await shot(phone, "search-phone-jump-390.png");
+}
+
+/**
+ * The conversation's search that finds nothing (--search-empty), at 1440 px and 390 px, light and dark (Portuguese),
+ * and at 1440 px light in English: words, words and a person, a person alone, and a long term. It uses a DM where only
+ * Bruno writes, because a room on a desktop searches in its sidebar; the person is the test email, with no message.
+ * The run fails if a line is not the expected text, if a long term takes more than two lines, or if the list scrolls
+ * sideways.
+ */
+async function searchEmptyScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const json = (email?: string) => ({
+    "content-type": "application/json",
+    origin: base,
+    ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+  });
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: json(email),
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  const { email: ana } = (await me.clone().json()) as { email: string };
+  const bruno = "bruno@example.test";
+  await post("/api/me", { name: "Ana Souza" });
+  // A DM needs a shared room.
+  const { id: shared } = await post("/api/books", { title: "Projeto Aurora" });
+  await post(`/api/books/${shared}/members`, { email: bruno });
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  await post(`/api/books/${shared}/invite`, { yes: true }, bruno);
+  const secret = (await Bun.file(".dev.vars").text()).match(
+    /^SESSION_SECRET=["']?([^"'\n]+)/m,
+  )?.[1];
+  if (!secret)
+    throw new Error("search-empty: SESSION_SECRET is not in .dev.vars");
+  const room = await dmId({ SESSION_SECRET: secret } as never, ana, bruno);
+  // The first open makes the DM (src/dm.ts, openDm); then Bruno can write in it.
+  const opener = await browser.newPage();
+  await opener.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await opener.close();
+  const say = (text: string) =>
+    post(`/api/books/${room}/post`, { text, thread: "main" }, bruno);
+  await say("Bom dia! Hoje sai o deploy da versão nova do site?");
+  await say("O deploy fica pra depois do almoço.");
+  await say("Amanhã eu olho os números de acesso.");
+  const term = "boleto";
+  const long =
+    "orçamento do segundo semestre com fornecedores novos de embalagem " +
+    "e frete para as lojas do sul ".repeat(3) +
+    "x".repeat(120);
+  const copy = {
+    pt: {
+      words: (q: string) => `Nada encontrado para “${q}”`,
+      room: "Nada encontrado nesta sala",
+    },
+    en: {
+      words: (q: string) => `Nothing found for “${q}”`,
+      room: "Nothing found in this room",
+    },
+  };
+
+  for (const [width, scheme, lang] of [
+    [1440, "light", "pt"],
+    [1440, "dark", "pt"],
+    [390, "light", "pt"],
+    [390, "dark", "pt"],
+    [1440, "light", "en"],
+  ] as const) {
+    const phone = width === 390;
+    const context = await browser.newContext({
+      viewport: phone ? { width, height: 844 } : { width, height: 900 },
+      isMobile: phone,
+      hasTouch: phone,
+      colorScheme: scheme,
+      locale: lang === "pt" ? "pt-BR" : "en-US",
+    });
+    const page = await context.newPage();
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await page
+      .locator("[data-chat-message]", { hasText: "deploy" })
+      .first()
+      .waitFor();
+    const scope = phone ? "[data-room-search] " : "";
+    if (phone) {
+      await page.locator("[data-phone-search]").tap();
+      await page
+        .locator("[data-room-search] [data-room-search-field]")
+        .waitFor();
+    }
+    const field = page.locator(`${scope}[data-room-search-field] input`);
+    const line = page.locator(
+      "[data-room-search] ol > li:not(:has([data-search-hit]))",
+    );
+    const suffix = `${lang === "en" ? "en-" : ""}${scheme}-${width}`;
+    /** Waits for the empty line to read `text`, checks that it fits, and saves the screen. */
+    const empty = async (text: string, file: string) => {
+      await line.filter({ hasText: text }).waitFor();
+      const seen = (await line.textContent())?.trim();
+      if (seen !== text)
+        throw new Error(`${file}: the empty line is "${seen}", not "${text}"`);
+      const fit = await line.evaluate((row) => {
+        const span = row.firstElementChild as HTMLElement;
+        const list = row.parentElement!;
+        return {
+          lines:
+            span.getBoundingClientRect().height /
+            parseFloat(getComputedStyle(span).lineHeight),
+          sideways: list.scrollWidth > list.clientWidth,
+        };
+      });
+      if (fit.lines > 2.05)
+        throw new Error(
+          `${file}: the empty line takes ${fit.lines.toFixed(1)} lines`,
+        );
+      if (fit.sideways)
+        throw new Error(`${file}: the search list scrolls sideways`);
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    const t = copy[lang];
+    await field.fill(term);
+    await empty(t.words(term), `search-empty-text-${suffix}.png`);
+    const people = page.locator(`${scope}[data-search-people]`);
+    const option = page.locator(`[data-search-person-option="${ana}"]`);
+    if (phone) await people.tap();
+    else await people.click();
+    if (phone) await option.tap();
+    else await option.click();
+    await empty(t.words(term), `search-empty-text-person-${suffix}.png`);
+    await field.fill("");
+    await empty(t.room, `search-empty-person-${suffix}.png`);
+    if (lang === "pt") {
+      await field.fill(long);
+      await empty(t.words(long.trim()), `search-empty-long-${suffix}.png`);
+    }
+    await context.close();
+  }
 }
 
 /**

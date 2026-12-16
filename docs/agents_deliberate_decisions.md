@@ -6977,3 +6977,13 @@ never another person's line, an old line of someone else or a line inside a thre
 could open a thread under every line of the room and hand each to its author. It is also capped at 60 new threads an hour
 for the bot in a room, on top of its own rate key. Calling again for the same line returns that thread and posts nothing,
 so the bot needs no state; the first `text` goes with a new thread only.
+
+### 2026-12-16 · 65fa6d3e/room-search-empty-term · Empty room search names only searchable words
+
+- Agent: claude-opus-5-5
+- Context: The approved contract names the words of an empty room search, and says "nesta sala" for a person alone. It does not say what a person and a one-letter text (`a`) show. The server leaves out one-letter words (`searchWords`).
+- Decision: The line names the trimmed text only when it has a word of two or more letters (`searchActive`). Otherwise it says "Nada encontrado nesta sala". While the next search waits for the server, the line stays hidden, as before.
+- Other options: Name any text that is not empty. Then `a` with a person shows “a”, but the server did not search for `a`.
+- Risk: low
+- Undo: Revert this commit.
+- Status: open
