@@ -60,7 +60,7 @@
      right expand (the Doc's and the file's; Apps keep their own, it acts on the open app) and ◫, which closes the panel. -->
 <div
   data-side-panel-header
-  class="flex h-[52px] shrink-0 items-center gap-1 border-b border-border pr-3 pl-2"
+  class="flex h-room-header shrink-0 items-center gap-1 border-b border-border pr-3 pl-2"
 >
   <div
     bind:clientWidth={rowWidth}

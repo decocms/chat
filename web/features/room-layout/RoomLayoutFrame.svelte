@@ -214,10 +214,11 @@
         $view.mobile
           ? "max-h-[20cqh] overflow-y-auto overscroll-contain border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3"
           : [
-              "mt-2 mr-2 flex h-[52px] items-center rounded-tr-surface border-b border-border pr-3 pl-5",
-              // With the panel open the bar ends at the panel's column.
+              "mt-2 flex h-room-header items-center border-b border-border pr-3 pl-5",
+              // With the panel open the bar ends at the panel's column, its bottom border meeting the column's
+              // divider (Valls, msg 444). Only one margin class at a time: two would leave it to the CSS order.
               (props.overlayOpen || (carded && !split)) && "col-end-4",
-              split && !props.overlayOpen && "mr-0 rounded-tr-none",
+              split && !props.overlayOpen ? "mr-0" : "mr-2 rounded-tr-surface",
               (focus || (staged && props.stageFull)) && "hidden!",
             ],
       ]}

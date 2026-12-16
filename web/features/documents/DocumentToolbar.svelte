@@ -129,7 +129,7 @@
       ? ""
       : compact
         ? "border-b border-border bg-background p-2"
-        : "h-[52px] border-b border-border px-2",
+        : "h-room-header border-b border-border px-2",
   )}
 >
   <div
