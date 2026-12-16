@@ -7516,6 +7516,96 @@ async function sidePanelScreens(
     await card.waitFor();
     await context.close();
   }
+  // Round 4 (Valls): the Doc expanded, a file beside the chat (then expanded), and Equipe in a wide column with the
+  // preview's options (none, A: the column narrows, B: a grid of cards). Light only.
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+    });
+    const desk = await context.newPage();
+    const shot = async (file: string) => {
+      await desk.mouse.move(0, 0);
+      await desk.evaluate(() =>
+        (document.activeElement as HTMLElement)?.blur(),
+      );
+      await desk.waitForTimeout(500);
+      await desk.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    const header = desk.locator("[data-side-panel-header]");
+    const show = async (pane: string) => {
+      const toggle = desk.locator("[data-room-panel-toggle]").first();
+      await toggle.waitFor();
+      if ((await toggle.getAttribute("aria-pressed")) !== "true") {
+        await desk
+          .locator(`[data-side-panel-card] [data-room-pane-button="${pane}"]`)
+          .click();
+      } else if (
+        await header.locator(`[data-room-pane-button="${pane}"]`).count()
+      ) {
+        await header.locator(`[data-room-pane-button="${pane}"]`).click();
+      } else {
+        await header.locator("[data-side-panel-add]").click();
+        await desk.locator(`[data-side-panel-add-item="${pane}"]`).click();
+      }
+      await header
+        .locator(`[data-room-pane-button="${pane}"][aria-pressed="true"]`)
+        .waitFor();
+    };
+    const width = (value: number) =>
+      desk.locator("[data-room-width]").evaluate((node, value) => {
+        const input = node as HTMLInputElement;
+        input.value = String(value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }, value);
+    await desk.goto(`${base}/b/${id}?team=off`, { waitUntil: "networkidle" });
+    await show("doc");
+    await width(480);
+    await header.locator("[data-document-expand]").click();
+    await shot("side-panel-r4-doc-expanded-light-1440.png");
+    await header.locator("[data-document-expand]").click();
+    await desk.locator('[data-composer] input[type="file"]').setInputFiles({
+      name: "roteiro-da-demo.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from(
+        "# Roteiro da demo\n\n1. Abrir a sala\n2. Mostrar o painel ao lado\n3. Expandir o doc\n\n> Dados de teste.\n",
+      ),
+    });
+    await desk.waitForTimeout(1500);
+    await send(desk, "O roteiro da demo de sexta.");
+    await desk.locator("[data-file-open-beside]").last().click();
+    await header
+      .locator('[data-room-pane-button="view"][aria-pressed="true"]')
+      .waitFor();
+    if (
+      await desk
+        .locator("[data-room-document] [data-file-expand]:visible")
+        .count()
+    )
+      throw new Error("the file keeps its own expand beside the column's");
+    await shot("side-panel-r4-file-light-1440.png");
+    await header.locator("[data-document-expand]").click();
+    await shot("side-panel-r4-file-expanded-light-1440.png");
+    await header.locator("[data-document-expand]").click();
+    await show("people");
+    await width(760);
+    await shot("side-panel-r4-people-wide-light-1440.png");
+    for (const option of ["a", "b"]) {
+      await desk.goto(`${base}/b/${id}?team=${option}`, {
+        waitUntil: "networkidle",
+      });
+      await show("people");
+      await shot(`side-panel-r4-people-${option}-light-1440.png`);
+    }
+    // A: the Doc gets its own width back.
+    await desk.goto(`${base}/b/${id}?team=a`, { waitUntil: "networkidle" });
+    await show("doc");
+    await shot("side-panel-r4-doc-after-a-light-1440.png");
+    await desk.goto(`${base}/b/${id}?team=off`, { waitUntil: "networkidle" });
+    await context.close();
+  }
   // A narrow window: no card, the bar's button opens the panel with its chips.
   const narrow = await browser.newContext({
     viewport: { width: 1100, height: 800 },

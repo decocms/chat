@@ -8,6 +8,7 @@ import {
   sidePanelItems,
   sidePanelTabs,
 } from "../web/features/room-shell/sidePanel";
+import { parseTeamWide } from "../web/features/room-layout/teamWide";
 
 const room = sidePanelItems({ conversation: false, solo: false, en: false });
 const panes = (items: readonly { pane: string }[]) =>
@@ -94,4 +95,11 @@ test("every chip closes, Equipe too; the one before it shows, none left closes t
   expect(nextAfterClose(sidePanelTabs(room, ["doc"], "doc"), "doc")).toBe(
     undefined,
   );
+});
+
+test("the Equipe preview option is a, b or none (?team=a|b|off)", () => {
+  expect(parseTeamWide("a")).toBe("a");
+  expect(parseTeamWide("b")).toBe("b");
+  expect(parseTeamWide("off")).toBe(null);
+  expect(parseTeamWide(null)).toBe(null);
 });

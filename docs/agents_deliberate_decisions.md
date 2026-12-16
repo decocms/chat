@@ -6810,7 +6810,8 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The top bar keeps "Convidar pessoas" and the call, before the chips, because they are actions, not panes, and the call has no other place on a computer. The mocks do not show them.
   - The room's search field (`RoomSearchField`, "Buscar em {room}") is at the bar's start, also in a thread (before the thread's title). The sidebar keeps its own search of the threads.
   - A pane from the card starts a fresh set of chips: that pane, then Equipe. "+" adds one chip. A pane that opens by a link or a bot's row becomes a chip; the search does not.
-  - Expand: one button, in the column's header, for the Doc only. The Doc's own expand is gone. Apps and a file beside the chat keep their own expand, because theirs is about the open app or file.
+  - Expand: one button, in the column's header, for the Doc and a file beside the chat (round 4). Their own expand is gone, and so is the file's × on a computer: its chip has one. Apps keep their own expand, because it is about the open app.
+  - Equipe in a wide column (round 4): two options behind `?team=a|b` for the team to compare, A (the column narrows to 360 px) and B (a grid of person cards); none by default. One goes, the other is deleted, once the team picks.
   - The column keeps its width for every pane: the 330 px limit for Equipe is gone, so the column does not jump between chips. Equipe at a wide width is in the screens for the team.
   - ⋮ goes away on a device with hover. A device with no hover (a tablet) keeps ⋮ with only "Renomear thread".
   - The card shows only when the room is 1152 px wide or more (`@6xl`, a container query on the room, as docs/stack.md asks: about a 1220 px window), so the chat keeps its width on a small laptop.

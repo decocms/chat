@@ -27,6 +27,7 @@
   import { cn } from "../../lib/studio/utils";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import BotsSection from "../hooks/BotsSection.svelte";
+  import { teamWide } from "../room-layout/teamWide";
   let {
     room,
     friends = [],
@@ -416,7 +417,24 @@
       >
         {group.title} — {group.list.length}
       </h4>
-      {#each group.list as email (email)}{@render member(email)}{/each}{/each}
+      {#if $teamWide === "b"}<!-- Preview option B (`?team=b`): in a wide column, one card per person in a grid; a narrow one keeps the list. -->
+        <div
+          data-member-grid
+          class="space-y-0.5 @xl:grid @xl:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] @xl:gap-2 @xl:space-y-0"
+        >
+          {#each group.list as email (email)}<div
+              data-member-card
+              class={cn(
+                "min-w-0 @xl:rounded-xl @xl:border @xl:border-border @xl:bg-card @xl:p-1",
+                // Your own card holds your agents and their setup: the whole row.
+                email === room.me && "@xl:col-span-full",
+              )}
+            >
+              {@render member(email)}
+            </div>{/each}
+        </div>{:else}{#each group.list as email (email)}{@render member(
+            email,
+          )}{/each}{/if}{/each}
   {:else}
     {#each everyone as email (email)}{@render member(email)}{/each}
     {#if model.invited.length}<SectionHeader

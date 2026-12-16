@@ -19,7 +19,7 @@
 
 <!-- Desktop, the panel open: the column's own header, as high as the room's top bar (Valls, mock 6-coluna-ref). At its
      left one chip for each open pane (a click shows it, × closes it) and "+" with the panes that are not open; at its
-     right expand (the Doc's: Apps and a file keep their own) and ◫, which closes the panel. -->
+     right expand (the Doc's and the file's; Apps keep their own, it acts on the open app) and ◫, which closes the panel. -->
 <div
   data-side-panel-header
   class="flex h-[52px] shrink-0 items-center gap-1 border-b border-border pr-3 pl-2"
@@ -92,7 +92,7 @@
     ></DropdownMenu
   >
   <span class="min-w-0 flex-1"></span>
-  {#if panel.current === "doc"}<IconButton
+  {#if panel.current === "doc" || panel.current === "view"}<IconButton
       label={$paneFocus ? t("Sair da tela cheia") : t("Expandir")}
       tooltipSide="bottom"
       size="icon"
