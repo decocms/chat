@@ -343,18 +343,40 @@ export function roomHasUnread(
 }
 /** An ask of you by a person (m<msg>): it @s you, or a person asked you something. */
 export const asksYou = (wait: Wait) => wait.ref.startsWith("m");
-/** What your home knows about someone: a person from your rooms, a connection, who wrote to you, or a DM's other side. */
-const known = (me: MeResult | null, email: string) => [
-  ...(me?.people ?? []).filter((person) => person.email === email),
-  ...(me?.friends ?? []).filter((friend) => friend.email === email),
-  ...(me?.requests ?? []).filter((request) => request.email === email),
-  ...(me?.books ?? [])
-    .filter(
-      (room) =>
-        room.dm && email !== me?.email && roomMembers(room).includes(email),
-    )
-    .map((room) => ({ name: room.peer_name, avatar: room.peer_avatar })),
-];
+type PersonInfo = { name?: string | null; avatar?: number | null };
+// The account session replaces its snapshot when person data changes.
+const peopleBySnapshot = new WeakMap<MeResult, Map<string, PersonInfo>>();
+
+/** The home, Inbox and room views share these lookups for the same account snapshot. */
+function knownPerson(
+  me: MeResult | null,
+  email: string,
+): PersonInfo | undefined {
+  if (!me) return;
+  let people = peopleBySnapshot.get(me);
+  if (!people) {
+    const indexed = new Map<string, PersonInfo>();
+    const add = (email: string, source: PersonInfo) => {
+      const person = indexed.get(email) ?? {};
+      if (!person.name && source.name) person.name = source.name;
+      if (source.avatar && (!person.avatar || source.avatar > person.avatar))
+        person.avatar = source.avatar;
+      indexed.set(email, person);
+    };
+    // Names take the first source that has one. Picture versions take the newest.
+    for (const sources of [me.people, me.friends, me.requests])
+      for (const source of sources ?? []) add(source.email, source);
+    for (const room of me.books ?? []) {
+      if (!room.dm) continue;
+      const source = { name: room.peer_name, avatar: room.peer_avatar };
+      for (const member of roomMembers(room))
+        if (member !== me.email) add(member, source);
+    }
+    peopleBySnapshot.set(me, indexed);
+    people = indexed;
+  }
+  return people.get(email);
+}
 /** The newest of picture versions (they are timestamps): every source agrees on the newest one it has seen. */
 export const newestVersion = (
   versions: readonly (number | null | undefined)[],
@@ -368,12 +390,10 @@ export const newestVersion = (
 export const personVersion = (me: MeResult | null, email: string) =>
   me?.email === email
     ? me.avatar
-    : newestVersion(known(me, email).map((who) => who.avatar));
+    : (knownPerson(me, email)?.avatar ?? undefined);
 /** Their name when your home knows it, else their email. */
 export const personName = (me: MeResult | null, email: string) =>
-  (me?.email === email
-    ? me.name
-    : known(me, email).find((who) => who.name)?.name) || email;
+  (me?.email === email ? me.name : knownPerson(me, email)?.name) || email;
 export const roomMembers = (room: RoomSummary) =>
   (room.members ?? "").split(",").filter(Boolean);
 export const roomIcon = (room: RoomSummary) => roomIconUrl(room.id, room.icon);
