@@ -207,6 +207,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit.
 - Status: open
 
+### 2026-12-16 · feat/chat-identity · deco.chat's own voice is "chat" for everyone
+
+- Agent: claude-opus-5-5
+- Context: The user asked to rename @vibe to "chat", the official name with the app's icon. A first pilot showed it to one account only.
+- Decision: Every account sees the author "ai" as plain "chat" with `/icon-192.png`. A stored "@vibe" renders "chat". The author id, the stored text and `shared/agentRules.ts` stay as they are, so agents still read and write @vibe. The CLI reads "chat" and "@vibe" as the author "ai" (version 1.10.154). The card is in a separate PR.
+- Other options: a per-account gate (dropped by the user); rename the stored author (a data migration, with no gain).
+- Risk: low
+- Undo: Revert the PR.
+- Status: open
+
 ### 2026-11-24 · feat/phone-a2 · Phone strip: where Apps, Agents and the sheet row go
 
 - Agent: claude-opus-5-5
