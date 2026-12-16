@@ -533,7 +533,7 @@ test("a cache PUT with a pending body checks the generation after a real poke", 
   expect(miss.headers.get("x-gen")).toBe("8");
 });
 
-test("the @chat channel is in the answer only for a person in CHAT_CHANNEL, also from the cache", async () => {
+test("the chat channel is in the answer only for a person in CHAT_CHANNEL, also from the cache", async () => {
   const id = "ch" + "0".repeat(20);
   const f = fakeEnv(undefined);
   const base = await meFor(f.env, ctx, "a@x.com", req);

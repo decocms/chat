@@ -16,7 +16,7 @@
     const room =
       "dm" in conversation ? conversation.dm.room : conversation.group.room;
     return dmInbox(
-      // @chat's own channel: who wrote is implied, as in any DM.
+      // The chat channel: who wrote is implied, as in any DM.
       "dm" in conversation && conversation.dm.email === "ai"
         ? { ...room, last_by: null }
         : room,

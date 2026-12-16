@@ -44,7 +44,7 @@
   const personal = untrack(() => services.personal.state);
   // A DM's (or a group conversation's) sidebar is your DM list, already known: draw it for real, so it stays put.
   const dm = $derived(!!roomId && isConversationRoom($personal.me, roomId));
-  // The @chat channel is receive-only: no call and no composer, as the room will open.
+  // The chat channel is receive-only: no call and no composer, as the room will open.
   const channel = $derived(!!roomId && isChatChannelId(roomId));
   // The app shell draws what is at the left (the DM list, or the Home's list): this is the right half.
   const half = $derived(dm || beside);

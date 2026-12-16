@@ -134,7 +134,7 @@
     data: Record<string, string | number | undefined>;
     run: () => void;
   };
-  /** A @chat channel (src/chatChannel.ts): nobody writes there, so no reply and no delete. */
+  /** A chat channel (src/chatChannel.ts): nobody writes there, so no reply and no delete. */
   const receiveOnly = $derived(isChatChannelId(roomId));
   /** Every action this message has, in the menu's order. */
   const all = $derived.by((): Action[] => {

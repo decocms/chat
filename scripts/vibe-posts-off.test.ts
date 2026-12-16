@@ -211,7 +211,7 @@ test("only vibeSay, callNote and channelSend write a message with author ai in t
   const writes = [
     ...src.matchAll(/addMessage\(\s*[^,()]+,\s*(?:[^,()]*\?\?\s*)?"ai"\s*,/g),
   ];
-  // channelSend is the admin's send to a person's own @chat channel (src/chatChannel.ts): never an automatic post.
+  // channelSend is the admin's send to a person's own chat channel (src/chatChannel.ts): never an automatic post.
   expect(writes).toHaveLength(3);
   // Each is in the body of one of the three writers: the nearest method head above it.
   const owners = writes.map((w) => {

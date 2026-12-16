@@ -1,4 +1,4 @@
-// The @chat channel (src/chatChannel.ts): one private, receive-only room per person. Who has it, who gets in, every
+// The chat channel (src/chatChannel.ts): one private, receive-only room per person. Who has it, who gets in, every
 // write refused, and the one way to send. D1 is a bun:sqlite stand-in and the Book is the actual one, as in
 // scripts/smart-inbox.test.ts and scripts/idempotent-send.test.ts.
 import { Database } from "bun:sqlite";
@@ -251,7 +251,7 @@ test("only the admin token sends or puts a file", async () => {
   expect(w.count("books")).toBe(0);
 });
 
-test("a send makes the room, posts as @chat, unread with one push titled @chat", async () => {
+test("a send makes the room, posts as chat, unread with one push titled chat", async () => {
   const w = world();
   const sent = await w.send();
   expect(sent.status).toBe(200);
@@ -264,7 +264,7 @@ test("a send makes the room, posts as @chat, unread with one push titled @chat",
   expect(w.d1.query(`SELECT email, ref, author FROM waits`).all()).toEqual([
     { email: OWNER, ref: "umain", author: "ai" },
   ]);
-  expect(w.pushed).toEqual([{ to: [OWNER], title: "@chat" }]);
+  expect(w.pushed).toEqual([{ to: [OWNER], title: "chat" }]);
 });
 
 test("a retry sends once; the same key with another text is refused", async () => {
@@ -443,7 +443,7 @@ test("HTTP: every changing route of the room is closed but the owner's own lists
   expect(channelWrite("GET", "/yjs/0123456789ab")).toBe(false);
 });
 
-test("the app lists it as a conversation with @chat", () => {
+test("the app lists it as a conversation with chat", () => {
   const id = "ch" + "0".repeat(20);
   const me = {
     email: OWNER,
@@ -453,11 +453,11 @@ test("the app lists it as a conversation with @chat", () => {
     people: [],
     requests: [],
     books: [
-      { id, dm: 1, members: `${OWNER},ai`, peer_name: "@chat", last_by: "ai" },
+      { id, dm: 1, members: `${OWNER},ai`, peer_name: "chat", last_by: "ai" },
     ],
   } as unknown as MeResult;
   expect(dmEntries(me)?.talked).toMatchObject([
-    { email: "ai", name: "@chat", self: false },
+    { email: "ai", name: "chat", self: false },
   ]);
   expect(isConversationRoom(me, id)).toBe(true);
 });

@@ -1,6 +1,6 @@
 import type { Env } from "./index";
 
-// The admin token check, apart from src/mcp.ts (which imports the MCP app bundle): the @chat channel's routes
+// The admin token check, apart from src/mcp.ts (which imports the MCP app bundle): the chat channel's routes
 // (src/chatChannel.ts) use it too.
 export const safeEqual = (a: string, b: string) => {
   if (a.length !== b.length) return false;

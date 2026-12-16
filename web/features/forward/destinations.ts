@@ -64,7 +64,7 @@ export function forwardDestinations(
       })),
   ].filter(
     (value) =>
-      // Nobody writes in a @chat channel.
+      // Nobody writes in a chat channel.
       !isChatChannelId(value.roomId) && match(value.title, value.detail),
   );
   const others = searchRooms(me?.books ?? [], query)

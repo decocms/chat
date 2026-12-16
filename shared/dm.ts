@@ -10,13 +10,13 @@ export const isDmId = (id: string) => /^dm[0-9a-f]{20}$/.test(id);
 /** A person's smart Inbox (src/smartInbox.ts): "si" + 20 hex. One room per person, and only its owner is ever in it. */
 export const isSmartInboxId = (id: string) => /^si[0-9a-f]{20}$/.test(id);
 
-/** A person's @chat channel (src/chatChannel.ts): "ch" + 20 hex. Only its owner is in it, and nobody writes in it. */
+/** A person's chat channel (src/chatChannel.ts): "ch" + 20 hex. Only its owner is in it, and nobody writes in it. */
 export const isChatChannelId = (id: string) => /^ch[0-9a-f]{20}$/.test(id);
 /** The channel's name, and who writes in it (the stored author stays "ai"). */
-export const CHANNEL_NAME = "@chat";
-/** Why a write in a @chat channel is refused. */
+export const CHANNEL_NAME = "chat";
+/** Why a write in a chat channel is refused. */
 export const CHANNEL_REFUSED = "this conversation is receive-only";
-/** The room commands that a @chat channel takes from its owner: reads, and reactions. Every other one is refused, so a
+/** The room commands that a chat channel takes from its owner: reads, and reactions. Every other one is refused, so a
  *  new command is closed until somebody adds it here. */
 export const CHANNEL_COMMANDS: ReadonlySet<string> = new Set([
   "react",
@@ -42,7 +42,7 @@ export const closedRoom = (id: string) =>
     : isSmartInboxId(id)
       ? "a smart Inbox is only for its owner"
       : isChatChannelId(id)
-        ? "a @chat channel is only for its owner"
+        ? "a chat channel is only for its owner"
         : null;
 
 /** The pair as stored on the room row: both emails, lower case, sorted, one per line (the same email twice for "Você"). */

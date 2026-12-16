@@ -110,7 +110,7 @@
   // shell's sidebar, Conversas | DMs, and your agents' box over your name), with its doc "Hoje" open beside the chat.
   // Only its owner gets in (src/smartInbox.ts): the room's id says it, also before /api/me answers.
   const smartRoom = isSmartInboxId(captured.roomId);
-  // The @chat channel (src/chatChannel.ts): nobody writes there, so a line takes the composer's place.
+  // The chat channel (src/chatChannel.ts): nobody writes there, so a line takes the composer's place.
   const channelRoom = isChatChannelId(captured.roomId);
   // "Seus agents" (SmartAgents): opened from the agents' box, the phone bar's button, or the doc's usage card.
   let agentsOpen = $state(false),

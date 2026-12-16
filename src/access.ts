@@ -31,7 +31,7 @@ export function roomMeta(origin: string, id: string, title: string | null) {
 /** Where someone stands with a room from its link: the /b/* page and the typed GET /auth/room/:id read the same. */
 export async function roomAccess(db: D1Database, id: string, email: string | null): Promise<AccessContext> {
   const book = /^[a-z0-9]{6,40}$/.test(id) ? await db.prepare(`SELECT title, dm FROM books WHERE id = ? AND deleted_at IS NULL`).bind(id).first<{ title: string; dm: string | null }>() : null;
-  // A DM is private to its two people, and a smart Inbox or a @chat channel to its owner: to anyone else it doesn't exist (no title, no "ask to join"). A deleted room
+  // A DM is private to its two people, and a smart Inbox or a chat channel to its owner: to anyone else it doesn't exist (no title, no "ask to join"). A deleted room
   // (src/rooms.ts deleteRoom) doesn't exist for anyone.
   if (!book || ((book.dm || isOwnerOnlyId(id)) && !(email && (await isMember(db, id, email))))) return { state: "missing", title: null, email };
   if (!email) return { state: "out", title: book.title, email: null };

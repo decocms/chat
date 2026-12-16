@@ -281,7 +281,7 @@
       : "",
   );
   // Never hide the room's main actions in ⋮ (Gui #6295): Doc and Pessoas are always buttons in the bar.
-  // The @chat channel (src/chatChannel.ts) is receive-only: no app to add and no reminder to set.
+  // The chat channel (src/chatChannel.ts) is receive-only: no app to add and no reminder to set.
   const unused = (pane: string) =>
     isChatChannelId(header.room.id) &&
     (pane === "apps" || pane === "reminders");

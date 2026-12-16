@@ -1,4 +1,4 @@
-// The @chat channel: one private, receive-only room per person, where deco.chat itself writes to them. Modelled on the
+// The chat channel: one private, receive-only room per person, where deco.chat itself writes to them. Modelled on the
 // smart Inbox (src/smartInbox.ts): nobody but its owner is ever in it (shared/dm.ts closedRoom, src/rooms.ts isMember).
 // The owner's app lists it with the DMs. Nobody writes there: not its owner, not an agent, a bot or a webhook
 // (Book.addMessage, shared/dm.ts CHANNEL_COMMANDS, channelWrite below). The one writer is the admin route below, for a
@@ -50,7 +50,7 @@ const OWN_ROUTES = new Set([
   "forwarded",
   "file-source",
 ]);
-/** A request that would write in a @chat channel: every changing /api/books/:id route but the ones above, and the doc's
+/** A request that would write in a chat channel: every changing /api/books/:id route but the ones above, and the doc's
  *  co-editing socket. One check for all routes, so a new route is closed until somebody opens it here. */
 export function channelWrite(method: string, pathname: string): boolean {
   const [, root, books, room = "", action = "", more] = pathname.split("/");
@@ -87,7 +87,7 @@ async function recipient(env: Env, raw: string) {
     ? email
     : null;
 }
-const NOT_ENABLED = { error: "this person does not have the @chat channel" };
+const NOT_ENABLED = { error: "this person does not have the chat channel" };
 
 /** POST /api/admin/chat-channel/files?email=&name=&key= with the file as the body: puts one file in the person's channel,
  *  with no message. Answers its id, for the app that reads it (deco_chat_file). The same key answers the same file. */
@@ -127,7 +127,7 @@ export async function channelFileRoute(c: Context<{ Bindings: Env }>) {
   }
 }
 
-/** POST /api/admin/chat-channel/send {email, key, text, files?}: one message from @chat in the person's channel. The same
+/** POST /api/admin/chat-channel/send {email, key, text, files?}: one message from chat in the person's channel. The same
  *  key with the same text answers the first message and sends nothing; with another text it is refused (409). */
 export async function channelSendRoute(c: Context<{ Bindings: Env }>) {
   if (!isAdminMcp(c.req.raw, c.env))

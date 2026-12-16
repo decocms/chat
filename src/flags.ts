@@ -63,7 +63,7 @@ function peopleOf(value: string | undefined): (email: string) => boolean {
   lists.set(raw, has);
   return has;
 }
-/** Who has the @chat channel (src/chatChannel.ts). Off by default. The Worker var `CHAT_CHANNEL`: the same values as
+/** Who has the chat channel (src/chatChannel.ts). Off by default. The Worker var `CHAT_CHANNEL`: the same values as
  *  `NATIVE_CALLS`. A person who is not in it receives nothing there, and their app lists no channel. */
 export const chatChannelOn = (env: FlagEnv, email: string) =>
   peopleOf(env.CHAT_CHANNEL)(email);

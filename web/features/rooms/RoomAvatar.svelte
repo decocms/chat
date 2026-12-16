@@ -82,7 +82,7 @@
   data-room-avatar={size}
   class={cn("relative inline-flex shrink-0", className)}
 >
-  {#if person?.email === "ai"}<!-- The @chat channel (src/chatChannel.ts): the app's cube, as beside its messages. --><VibeCube
+  {#if person?.email === "ai"}<!-- The chat channel (src/chatChannel.ts): the app's cube, as beside its messages. --><VibeCube
       size={CUBE_SIZE[size] ?? "sm"}
     />{:else if person}<Avatar
       subject={{ kind: "person", email: person.email, version: person.version }}

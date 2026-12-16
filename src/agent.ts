@@ -1679,7 +1679,7 @@ async function call(
   origin: string,
 ): Promise<unknown> {
   const db = env.DB;
-  // A @chat channel (src/chatChannel.ts) is between deco.chat and the person: no agent reads, writes or listens there.
+  // A chat channel (src/chatChannel.ts) is between deco.chat and the person: no agent reads, writes or listens there.
   if (isChatChannelId(str(a.room_id))) throw new Error(CHANNEL_REFUSED);
   // A cloud sandbox's grant (props.room) reaches only its own room: a compromised VM can't read the person's other rooms.
   if (me.room && ROOM_SCOPED_DENY.has(name))

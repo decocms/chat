@@ -39,7 +39,7 @@ export function roomAvatarVersion(
     : newestVersion([room?.avatars?.[email], personVersion(me, email)]);
 }
 /** A DM's other person: yourself only in your own DM ("Você", every member is you); undefined while the other one
- *  isn't known (the caller draws its non-person fallback); null in a room. The @chat channel's is always @chat
+ *  isn't known (the caller draws its non-person fallback); null in a room. The chat channel's is always chat
  *  (src/chatChannel.ts), also before the room's members are in. */
 export const dmPeer = (room: Room) =>
   isChatChannelId(room.id)

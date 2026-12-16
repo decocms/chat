@@ -154,7 +154,7 @@ const roomTitles = (json: string) => {
   }
 };
 
-/** /api/me with no trace of the @chat channel (src/chatChannel.ts) for a person who does not have it. Applied to each
+/** /api/me with no trace of the chat channel (src/chatChannel.ts) for a person who does not have it. Applied to each
  *  answer, also a cached one: a change of `CHAT_CHANNEL` counts at once. */
 function channelGate(env: Env, email: string, me: MeData): MeData {
   if (chatChannelOn(env, email)) return me;
@@ -323,7 +323,7 @@ export async function meFor(
   const language = asLang(selectedLanguage ?? me?.lang ?? reqLang(req));
   const tombstone = language === "en" ? "Message deleted" : "Mensagem apagada";
   for (const b of books.results) if (b.last_deleted) b.last_text = tombstone; // raw-text: written, not read: the tombstone
-  // Your @chat channel (src/chatChannel.ts) is listed as a DM with @chat, once it has a message (and see channelGate).
+  // Your chat channel (src/chatChannel.ts) is listed as a DM with chat, once it has a message (and see channelGate).
   for (const b of books.results)
     if (isChatChannelId(String(b.id))) {
       b.dm = 1;

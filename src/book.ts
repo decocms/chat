@@ -3377,12 +3377,12 @@ export class Book extends DurableObject<Env> {
       .all();
     return r.results.map((m) => m.email as string);
   }
-  /** A direct-message room (src/dm.ts): its id says so, no D1 read. A @chat channel is one, with @chat as its other
+  /** A direct-message room (src/dm.ts): its id says so, no D1 read. A chat channel is one, with chat as its other
    *  side: no threads, no rename, no grade, no presence lines. */
   get isDm() {
     return isDmId(this.get("book_id") ?? "") || this.isChannel;
   }
-  /** A person's @chat channel (src/chatChannel.ts): only channelSend writes in it. */
+  /** A person's chat channel (src/chatChannel.ts): only channelSend writes in it. */
   get isChannel() {
     return isChatChannelId(this.get("book_id") ?? "");
   }
@@ -4369,7 +4369,7 @@ export class Book extends DurableObject<Env> {
   }
 
   private channelSending = false;
-  /** @chat's message in a person's channel (src/chatChannel.ts): the one way in. `key` makes a retry answer the first
+  /** chat's message in a person's channel (src/chatChannel.ts): the one way in. `key` makes a retry answer the first
    *  message. No agent wakes; the owner gets it unread, with a push, unless they look at it now or archived it. */
   async channelSend(
     bookId: string,
@@ -4381,7 +4381,7 @@ export class Book extends DurableObject<Env> {
     { ok: true; id: number; repeat?: true } | { ok: false; error: string }
   > {
     this.bind(bookId);
-    if (!this.isChannel) return { ok: false, error: "not a @chat channel" };
+    if (!this.isChannel) return { ok: false, error: "not a chat channel" };
     const archived = !!(await this.env.DB.prepare(
       `SELECT 1 FROM members WHERE book_id = ? AND email = ? AND archived_at IS NOT NULL`,
     )
@@ -4480,7 +4480,7 @@ export class Book extends DurableObject<Env> {
   ): Msg {
     // A deleted room takes no message (src/rooms.ts deleteRoom): every write path ends here.
     if (this.deleted) throw new Error("room deleted");
-    // A @chat channel takes messages from channelSend only.
+    // A chat channel takes messages from channelSend only.
     if (this.isChannel && !this.channelSending)
       throw new Error(CHANNEL_REFUSED);
     // Every message is stored with its mentions as links (Gimenes, thread c9941b41): this is the one place they are all
@@ -12100,7 +12100,7 @@ export class Book extends DurableObject<Env> {
         email,
         this.forYouThreads(email, handles[email], uids[email]),
       ),
-      // In a @chat channel, @chat is the other side of the conversation.
+      // In a chat channel, chat is the other side of the conversation.
       members: this.isChannel ? [...people.members, "ai"] : people.members,
       invited: people.invited,
       pending: people.pending,

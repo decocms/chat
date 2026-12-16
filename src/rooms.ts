@@ -44,7 +44,7 @@ import { splitGroup } from "./dm";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
 // signed gives a session for it (src/calls.ts).
-// A smart Inbox (src/smartInbox.ts) or a @chat channel (src/chatChannel.ts) has one member, its owner: a member row of anyone else gives nothing.
+// A smart Inbox (src/smartInbox.ts) or a chat channel (src/chatChannel.ts) has one member, its owner: a member row of anyone else gives nothing.
 export const isMember = async (db: D1Database, bookId: string, email: string) =>
   isOwnerOnlyId(bookId)
     ? !!(await db
@@ -385,7 +385,7 @@ export async function storeFile(
   rawName: string,
   authority?: { requireMember: true },
   en = false,
-  /** Only the @chat channel's own route (src/chatChannel.ts) puts files there. */
+  /** Only the chat channel's own route (src/chatChannel.ts) puts files there. */
   fromChannel = false,
 ): Promise<StoredFile> {
   if (isChatChannelId(bookId) && !fromChannel) throw new Error(CHANNEL_REFUSED);
