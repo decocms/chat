@@ -6987,3 +6987,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert this commit.
 - Status: open
+
+### 2026-12-16 · fix/sidebar-install-app-truncated · One button on the "Instale o app" row
+
+- Agent: claude-opus-5-5
+- Context: Cecilia: at the sidebar's width (about 300 px), the "Instale o app" row cut its title and its line ("Instale o …"), because the download icon and Copiar took the space.
+- Decision: The row keeps one button: Copiar (Baixar on Windows). The download icon is gone. The title and the line are now the link to `/download`, which also has the Terminal line. The title and the line wrap instead of an ellipsis. On hover, the × ("Agora não") shows in the place of the app icon, not next to Copiar, so the words keep their width and the row keeps its height. When the copy fails, the line is the command to select, so it is not a link then. The notifications row does not change: its words fit.
+- Other options: Keep the icon and only wrap the text (the title still cut). Keep the download icon and remove Copiar (the one line for the Terminal, the main way on Linux, goes one click further). Keep the × next to Copiar (on hover the title is cut again, at 271 px).
+- Risk: low
+- Undo: Revert this commit.
+- Status: open
