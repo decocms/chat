@@ -188,6 +188,13 @@ export async function meFor(
   const domains = domain
     ? JSON.stringify(await orgDomainsOf(db, domain))
     : null;
+  const readProfile = async (includeStaleAlerts = true) =>
+    db
+      .prepare(
+        `SELECT name, avatar, lang, read_receipts, auto_approve, show_message_via, ${includeStaleAlerts ? "vibe_stale_alerts" : "NULL AS vibe_stale_alerts"}, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`,
+      )
+      .bind(email)
+      .first<Record<string, unknown>>();
   // One round trip's worth: the reads run together.
   const [
     books,
@@ -268,12 +275,12 @@ export async function meFor(
         avatar: number | null;
         rooms: string;
       }>(),
-    db
-      .prepare(
-        `SELECT name, avatar, lang, read_receipts, auto_approve, show_message_via, vibe_stale_alerts, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`,
-      )
-      .bind(email)
-      .first<Record<string, unknown>>(),
+    readProfile().catch((error) => {
+      // Keep the account readable while the optional setting's migration retries.
+      if (!/\bno such column: vibe_stale_alerts\b/i.test(String(error)))
+        throw error;
+      return readProfile(false);
+    }),
     waitsFor(db, email),
     domain
       ? db
