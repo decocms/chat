@@ -112,7 +112,10 @@ export function createAgentAccountSession(
         void refresh();
       }, CONNECT_POLL);
   }
-  function refresh(force = false): Promise<void> {
+  function refresh(
+    force = false,
+    read?: (signal: AbortSignal) => Promise<AgentGrantsResult>,
+  ): Promise<void> {
     if (!active) return Promise.resolve();
     if (readPromise && !force) return readPromise;
     if (force) {
@@ -128,7 +131,7 @@ export function createAgentAccountSession(
       .run(
         (signal) =>
           agentIdentityRead(api, account, signal, identityRequired, () =>
-            api.grants(signal),
+            read && !identityRequired ? read(signal) : api.grants(signal),
           ),
         AGENT_REQUEST_TIMEOUT,
       )
