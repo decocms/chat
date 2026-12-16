@@ -102,11 +102,7 @@
       data-card-content={key}
       class="w-72 max-w-[calc(100vw-16px)] border-0 bg-transparent p-0 shadow-none"
     >
-      {#if email === "ai"}<AgentCard
-          owner="ai"
-          name="chat"
-          lang={language}
-        />{:else if agent}<AgentCard
+      {#if agent}<AgentCard
           owner={email}
           name={agent.name}
           {picture}
