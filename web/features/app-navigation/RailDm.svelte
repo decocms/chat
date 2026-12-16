@@ -1,6 +1,5 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
-  import VibeCube from "../home/VibeCube.svelte";
   import Count from "../../lib/components/Count.svelte";
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
@@ -68,14 +67,14 @@
             onnavigate({ roomId: entry.room.id });
           }}
         >
-          {#if entry.email === "ai"}<VibeCube size="sm" />{:else}<Avatar
-              subject={{
-                kind: "person",
-                email: entry.email,
-                version: entry.version,
-              }}
-              size="md"
-            />{/if}
+          <Avatar
+            subject={{
+              kind: "person",
+              email: entry.email,
+              version: entry.version,
+            }}
+            size="md"
+          />
           <span data-rail-dm-count class={cn(RAIL_COUNT_AT, "flex")}
             ><Count
               value={count}

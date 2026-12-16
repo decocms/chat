@@ -1,6 +1,5 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
-  import VibeCube from "../home/VibeCube.svelte";
   import InboxSkeleton from "../room-sidebar/InboxSkeleton.svelte";
   import { untrack } from "svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
@@ -82,7 +81,7 @@
 </script>
 
 {#snippet mark(size: string, square = "")}
-  {#if channel}<VibeCube size="xs" class={size} />{:else if peer}<Avatar
+  {#if peer}<Avatar
       subject={{ kind: "person", email: peer.email, version: peer.version }}
       size="xs"
       class={size}

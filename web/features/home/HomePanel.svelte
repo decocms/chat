@@ -698,9 +698,7 @@
                   ]}
                   ><span
                     class="flex min-w-0 items-center gap-2 text-xs leading-5 text-muted-foreground"
-                    >{#if dm?.email === "ai"}<VibeCube
-                        size="xs"
-                      />{:else if dm}<Avatar
+                    >{#if dm}<Avatar
                         subject={{
                           kind: "person",
                           email: dm.email,

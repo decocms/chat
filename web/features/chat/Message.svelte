@@ -506,7 +506,10 @@
       {#if quote}{#if isCallNote(quote)}{@render callMark(
             "size-4",
             10,
-          )}{:else if quote.author === "ai"}<VibeCube
+          )}{:else if quote.author === "ai" && channel}<Avatar
+            subject={{ kind: "person", email: "ai" }}
+            size="2xs"
+          />{:else if quote.author === "ai"}<VibeCube
             size="2xs"
           />{:else if isBot(quote)}<Avatar
             subject={{ kind: "bot", picture: botAvatarUrl(room.id, quote) }}
@@ -559,7 +562,10 @@
         >{:else if !continuous}{#if isCallNote(m)}{@render callMark(
             "size-10",
             16,
-          )}{:else if m.author === "ai"}<VibeCube
+          )}{:else if m.author === "ai" && channel}<!-- chat's face: the app's icon (avatar.ts). --><Avatar
+            subject={{ kind: "person", email: "ai" }}
+            size="base"
+          />{:else if m.author === "ai"}<VibeCube
             size="base"
             class="text-base"
           />{:else if isBot(m)}<!-- A webhook or a channel bot is a system, not a person's agent: a plain tile, no person in the

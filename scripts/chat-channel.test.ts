@@ -461,3 +461,35 @@ test("the app lists it as a conversation with chat", () => {
   ]);
   expect(isConversationRoom(me, id)).toBe(true);
 });
+
+test("only the recipient opens the channel's files, also by a direct link", async () => {
+  const w = world();
+  const put = await w.post(
+    `/files?email=${OWNER}&name=musica.mp3&key=song-0002`,
+    "mp3",
+    { "content-type": "audio/mpeg" },
+  );
+  const room = put.json.room_id as string;
+  // GET /api/books/<room>/files/<fid> (src/index.ts) serves a file only to a member, and the link page asks for access
+  // only of a room that has a door: the channel has none.
+  expect(
+    channelWrite("GET", `/api/books/${room}/files/${put.json.file_id}`),
+  ).toBe(false);
+  expect(await isMember(w.env.DB, room, OWNER)).toBe(true);
+  for (const who of [OTHER, "", "ai"])
+    expect(await isMember(w.env.DB, room, who)).toBe(false);
+  expect((await roomAccess(w.env.DB, room, OTHER)).state).toBe("missing");
+  // A stray member row (another code path, an old bug) still opens nothing.
+  w.d1.run(`INSERT INTO members (book_id, email) VALUES (?, ?)`, [room, OTHER]);
+  expect(await isMember(w.env.DB, room, OTHER)).toBe(false);
+  // The Book's own file door also refuses a write there.
+  const write = await w
+    .bookOf(room)
+    .fetch(
+      new Request(`https://book/file?book=${room}`, {
+        method: "POST",
+        body: "{}",
+      }),
+    );
+  expect(write.status).toBe(403);
+});
