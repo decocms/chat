@@ -7102,6 +7102,36 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert this commit.
 - Status: open
 
+### 2026-12-16 · fix/inbox-tabs-no-count · The phone's Threads tab keeps its number
+
+- Agent: claude-opus-5-5
+- Context: Pamela asked to remove the summed unread number from the home Inbox's tabs (Pra você | DMs), as the desktop app (chat-desktop#210). The rows' numbers and the rail's cube stay. The phone's foot bar (`PhoneTabs`, Inbox · Threads · Salas) also shows a summed number on Threads, and the request did not name it.
+- Decision: Remove the number only from the computer's sidebar tabs (`SmartSidebar`). The phone's foot bar keeps its numbers, because it is a separate navigation (the phone's place of the rail's badge), not the Inbox's tabs.
+- Other options: Also remove the number from Threads on the phone. Not done, because the request named only the Inbox's tabs and the desktop app has no phone bar.
+- Risk: low
+- Undo: Remove `threadsCount` from `PhoneTabs` in `web/features/application/AppShell.svelte`.
+- Status: open
+
+### 2026-12-16 · fix/inbox-tabs-no-count · One FilterChip for the room's and Inbox's pills
+
+- Agent: claude-opus-5-5
+- Context: Pamela asked that the home Inbox's tabs (Pra você | DMs) look exactly like the room sidebar's filter pills (InboxList). The pills were inline classes in InboxList, with no component. The request allowed either the same classes or a shared component.
+- Decision: Extract `web/lib/components/FilterChip.svelte` (a `role="tab"` button, the same classes) and use it in InboxList and SmartSidebar, so the two rows cannot drift apart. The desktop app did the same (`main.rs filter_chip`, chat-desktop#210). The room's pills do not change. The `+` beside the Inbox's tabs stays a 32px square (only the tabs change), and the tabs lose the segmented control's arrow keys: each pill is a button in the Tab order, as in a room.
+- Other options: Copy the classes into SmartSidebar. Not done: two copies drift.
+- Risk: low
+- Undo: Put the classes back inline in InboxList and SmartSidebar's ToggleGroup back, and delete FilterChip.svelte.
+- Status: open
+
+### 2026-12-16 · fix/inbox-tabs-no-count · DMs tab is DmNav in a flat mode
+
+- Agent: claude-opus-5-5
+- Context: Pamela asked that the Inbox's DMs tab use Pra você's list pattern: one list by time, the same row. The DM rows of both tabs were already the same component (ConversationRow); DMs had "Você" pinned on top and a "Conversas" header.
+- Decision: Add `flat` to DmNav (used only by the Inbox's DMs tab): "Você" goes into the one list by its time (always there, as on the desktop's `dm_tab`), and there is no "Conversas" header. The list keeps what DmNav has and Pra você's list does not: by time only (not unread first, Gimenes #12851), each row's room menu (archive), Favoritos with the Inbox open, and the "Arquivadas" row. The home's DmNav elsewhere does not change.
+- Other options: Draw DMs with InboxNav/ThreadInbox (only conversations). Not done: it would drop the rows' menu, Favoritos and "Arquivadas", and sort unread first, which are changes nobody asked for.
+- Risk: low
+- Undo: Remove `flat` from DmNav and from its use in AppShell.
+- Status: open
+
 ### 2026-12-16 · gimenes/deco-icon-everywhere · The app icons are the old deco mark again, no capybara
 
 - Agent: claude-opus-5-5

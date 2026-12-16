@@ -1,6 +1,7 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
   import AvatarStack from "../../lib/components/AvatarStack.svelte";
+  import FilterChip from "../../lib/components/FilterChip.svelte";
   // The room's threads as an inbox: chips, then one row per thread (inbox.ts).
   import type { Room } from "../../../shared/room";
   import { agentVia } from "../../lib/components/agent";
@@ -582,19 +583,10 @@
       inert={searching}
       role="tablist"
     >
-      {#each chips as [key, label] (key)}<button
-          type="button"
-          role="tab"
-          aria-selected={active === key}
+      {#each chips as [key, label] (key)}<FilterChip
+          active={active === key}
           data-inbox-chip={key}
-          class={cn(
-            // As tall as the magnifier and pin buttons beside them (26px): one compact row.
-            "flex h-[26px] shrink-0 cursor-pointer items-center rounded-full whitespace-nowrap border border-sidebar-border px-2 text-[11px] leading-none",
-            active === key
-              ? "bg-foreground text-background"
-              : "bg-muted text-foreground hover:bg-accent",
-          )}
-          onclick={() => pick(key)}>{label}</button
+          onclick={() => pick(key)}>{label}</FilterChip
         >{/each}
     </div>
     <div

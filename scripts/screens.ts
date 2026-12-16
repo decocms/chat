@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3926,6 +3926,133 @@ try {
     await phone.screenshot({ path: join(out, "inbox-invites-390.png") });
     shots.push("inbox-invites-390.png");
     await context.close();
+  }
+  if (flag("inbox-tabs")) {
+    // The Inbox's tabs (Pra você | DMs) are the room sidebar's filter pills, with no summed unread number, and DMs is
+    // Pra você's pattern: one list by time, "Você" among the others (Pamela, as the desktop app, chat-desktop#210).
+    // Test data: 18 unread in a thread of the test room (faked in the page's /api/me), and three DMs by time: Bruno
+    // (newest, unread), "Você", then Caio. At 1440 px, light and dark, Portuguese and English: the home on each tab,
+    // and the sidebar's top.
+    const json = (email?: string) => ({
+      "content-type": "application/json",
+      origin: base,
+      ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+    });
+    const post = async (path: string, body: unknown, email?: string) => {
+      const response = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: json(email),
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(`${path}: ${response.status}`);
+      return (await response.json()) as { id?: string };
+    };
+    const { email: ana, dm: own } = (await me.clone().json()) as {
+      email: string;
+      dm: string;
+    };
+    const secret = (await Bun.file(".dev.vars").text()).match(
+      /^SESSION_SECRET=["']?([^"'\n]+)/m,
+    )?.[1];
+    if (!secret)
+      throw new Error("inbox-tabs: SESSION_SECRET is not in .dev.vars");
+    const dmWith = async (email: string, name: string) => {
+      // A DM needs a shared room; the first open makes it (src/dm.ts, openDm).
+      await post(`/api/books/${room}/members`, { email });
+      await post("/api/me", { name }, email);
+      await post(`/api/books/${room}/invite`, { yes: true }, email);
+      const id = await dmId({ SESSION_SECRET: secret } as never, ana, email);
+      const opener = await browser.newPage();
+      await opener.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      await opener.close();
+      return id;
+    };
+    const caio = await dmWith("caio@example.test", "Caio Teste");
+    const bruno = await dmWith("bruno@example.test", "Bruno Teste");
+    await post(
+      `/api/books/${caio}/post`,
+      { text: "Fechado, obrigado!", thread: "main" },
+      "caio@example.test",
+    );
+    const reader = await browser.newPage();
+    await reader.goto(`${base}/b/${caio}`, { waitUntil: "networkidle" });
+    await reader.waitForTimeout(800);
+    await reader.close();
+    const self = await browser.newPage();
+    await self.goto(`${base}/b/${own}`, { waitUntil: "networkidle" });
+    await self.close();
+    await post(`/api/books/${own}/post`, {
+      text: "Lembrar do deploy",
+      thread: "main",
+    });
+    await post(
+      `/api/books/${bruno}/post`,
+      { text: "Você viu o relatório?", thread: "main" },
+      "bruno@example.test",
+    );
+    const fake = (page: Page) =>
+      page.route(/\/api\/me(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const me = (await response.json()) as Record<string, unknown>;
+        await route.fulfill({
+          response,
+          json: { ...me, counts: { [room]: { e1: 18 } } },
+        });
+      });
+    for (const [scheme, locale] of [
+      ["light", "pt-BR"],
+      ["dark", "pt-BR"],
+      ["light", "en-US"],
+      ["dark", "en-US"],
+    ] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale,
+      });
+      const wide = await context.newPage();
+      await fake(wide);
+      await wide.goto(`${base}/`, { waitUntil: "networkidle" });
+      await wide.locator("[data-home-tabs]").waitFor();
+      const tag = `${locale === "pt-BR" ? "pt" : "en"}-1440-${scheme}`;
+      for (const tab of ["all", "dms"] as const) {
+        await wide.locator(`[data-home-tab=${tab}]`).click();
+        await wide.locator(`[data-home-pane=${tab}]`).waitFor();
+        await wide.waitForTimeout(500);
+        const name = tab === "all" ? "inbox-tabs" : "inbox-tabs-dms";
+        await wide.screenshot({ path: join(out, `${name}-${tag}.png`) });
+        shots.push(`${name}-${tag}.png`);
+        const top = await wide.locator("[data-home-sidebar]").boundingBox();
+        if (top) {
+          await wide.screenshot({
+            path: join(out, `${name}-top-${tag}.png`),
+            clip: { x: top.x, y: top.y, width: top.width, height: 280 },
+          });
+          shots.push(`${name}-top-${tag}.png`);
+        }
+      }
+      assert.equal(
+        await wide.locator("[data-home-tabs] [data-home-tab-count]").count(),
+        0,
+        "an Inbox tab shows a summed unread number",
+      );
+      assert.equal(
+        await wide
+          .locator('[data-home-tabs][role="tablist"] [role="tab"]')
+          .count(),
+        2,
+        "the Inbox's tabs are not two filter pills",
+      );
+      const order = await wide
+        .locator("[data-home-pane=dms] li[data-dm]")
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-dm")));
+      assert.deepEqual(
+        order.filter((id) => id === bruno || id === own || id === caio),
+        [bruno, own, caio],
+        "DMs is not one list by time with Você among them",
+      );
+      await context.close();
+    }
   }
   if (flag("audio")) {
     // The call's microphone and audio output, in the "Mais opções" menu of the stage. A real call needs the SFU,
