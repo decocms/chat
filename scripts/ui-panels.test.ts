@@ -6594,7 +6594,7 @@ describe("stable sidebar integration", () => {
     }
     rendered.destroy();
   }, 30_000);
-  test("Matar thread (shared/threadKill.ts): only for who can kill it; the row goes at once and Desfazer sends restore", async () => {
+  test("Deletar thread (shared/threadKill.ts): only for who can kill it; the row goes at once and Desfazer sends restore", async () => {
     const room = { ...fixture(), at: 1 };
     room.epics.push(
       { id: "k", title: "Errada", tasks: [], owner: "me@test" },
@@ -6619,22 +6619,22 @@ describe("stable sidebar integration", () => {
     });
     // Another person's thread: no item. One that I made (can_kill): the item.
     expect((await threadMenu(rendered, "o")).labels).not.toContain(
-      "Matar thread",
+      "Deletar thread",
     );
     window.document.dispatchEvent(
       new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );
     await settleMenu();
     expect((await threadMenu(rendered, "c")).labels.at(-1)).toBe(
-      "Matar thread",
+      "Deletar thread",
     );
     window.document.dispatchEvent(
       new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );
     await settleMenu();
     const menu = await threadMenu(rendered, "k");
-    expect(menu.labels.at(-1)).toBe("Matar thread");
-    menu.item("Matar thread").click();
+    expect(menu.labels.at(-1)).toBe("Deletar thread");
+    menu.item("Deletar thread").click();
     await settleMenu();
     expect(rendered.events).toEqual([{ t: "epic.kill", id: "k", via: "menu" }]);
     // Gone at once (optimistic: leaving, 200 ms), with no confirmation, and the notice offers Desfazer.
@@ -6644,7 +6644,7 @@ describe("stable sidebar integration", () => {
       ),
     ).toBeNull();
     expect(notices.map((n) => [n.text, n.action?.label])).toEqual([
-      ["Thread morta", "Desfazer"],
+      ["Thread deletada", "Desfazer"],
     ]);
     await rendered.settle(0, { ok: true });
     notices[0]!.action!.run();

@@ -92,14 +92,14 @@ export async function renameThread(
   return ok;
 }
 
-/** A notice's button: "Desfazer" after "Matar thread". */
+/** A notice's button: "Desfazer" after "Deletar thread". */
 export type NoticeAction = { label: string; run: () => void };
 
-/** How long "Thread morta · Desfazer" stays on screen. */
+/** How long "Thread deletada · Desfazer" stays on screen. */
 export const THREAD_KILL_UNDO_MS = 5000;
 
 /**
- * "Matar thread" (shared/threadKill.ts): the thread menu (ThreadMenu: the sidebar's row and the thread's card in the
+ * "Deletar thread" (shared/threadKill.ts): the thread menu (ThreadMenu: the sidebar's row and the thread's card in the
  * chat) and the phone's ⋮ call it. The thread is gone at once (RoomMutations, optimistic), with no confirmation: the
  * notice offers "Desfazer" for THREAD_KILL_UNDO_MS. `leave` runs first when the killed thread is the open one.
  */
@@ -113,7 +113,7 @@ export async function killThread(
 ): Promise<boolean> {
   const sent = owner.kill(epic.id, via);
   leave?.();
-  say(t("Thread morta"), {
+  say(t("Thread deletada"), {
     label: t("Desfazer"),
     run: () => {
       void owner
@@ -126,6 +126,6 @@ export async function killThread(
     },
   });
   const ok = await sent;
-  if (!ok) say(t("Não deu pra matar a thread. Tente de novo."));
+  if (!ok) say(t("Não deu pra deletar a thread. Tente de novo."));
   return ok;
 }

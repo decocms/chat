@@ -24,7 +24,7 @@ type Draw =
   | { kind: "edit"; id: string; patch: EpicPatch }
   | { kind: "order"; ids: string[] }
   | { kind: "suggestion"; index: number; accept: boolean; identity: string }
-  // "Matar thread": hidden at once; `undone` once "Desfazer" asked for it back (the room's copy brings it).
+  // "Deletar thread": hidden at once; `undone` once "Desfazer" asked for it back (the room's copy brings it).
   | { kind: "kill"; id: string; undone?: boolean };
 /** The room's copy shows the drawn order (of the threads it still has). */
 function ordered(room: Room, ids: string[]) {
@@ -168,7 +168,7 @@ export function createRoomMutations(
         .values()
         .some((draw) => draw.kind === "kill" && draw.id === id && !draw.undone);
     },
-    /** "Matar thread" (shared/threadKill.ts): gone at once; a refused one comes back with its error. */
+    /** "Deletar thread" (shared/threadKill.ts): gone at once; a refused one comes back with its error. */
     kill(id: string, via: "menu" | "card" | "header") {
       if (!room?.epics.some((epic) => epic.id === id))
         return Promise.resolve(false);
