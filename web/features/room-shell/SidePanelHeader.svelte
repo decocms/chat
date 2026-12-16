@@ -12,7 +12,12 @@
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import type { DocumentPane } from "../documents/types";
   import { paneFocus } from "../room-layout/focus";
-  import { markOverflow, splitTabs, type SidePanelBar } from "./sidePanel";
+  import {
+    markOverflow,
+    markSqueezed,
+    splitTabs,
+    type SidePanelBar,
+  } from "./sidePanel";
   let {
     panel,
     t,
@@ -71,14 +76,16 @@
           chip.pane === panel.current}<span
           data-side-panel-chip={chip.pane}
           data-active={active || undefined}
+          use:markSqueezed={chip.label + chip.count}
           class={[
-            // As wide as its name, up to 10rem; many tabs narrow (Valls, msg 224) and a name that does not fit fades out
-            // at its end. On a tab that is not open the × takes no space: it shows on hover or focus over the end of the
-            // name, which fades under it (Valls, msg 237). The open tab keeps room for its ×.
+            // As wide as its name, up to 10rem, with the same padding at both sides (Valls, msg 237). With room, the ×
+            // shows in the right padding, beside the name (msg 289). Squeezed (`data-squeezed`: narrower than its name
+            // needs, many tabs, msg 224), the padding tightens and the × sits over the end of the name, which fades
+            // out under it (msg 274); the overlap only comes when space runs out.
             "group/chip relative flex h-8 max-w-40 min-w-0 shrink items-center rounded-lg border text-sm font-medium transition-colors duration-150",
             active
-              ? "border-border bg-card text-card-foreground"
-              : "border-transparent text-muted-foreground focus-within:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.75rem),transparent_calc(100%-0.25rem))] hover:bg-accent hover:text-foreground hover:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.75rem),transparent_calc(100%-0.25rem))]",
+              ? "border-border bg-card text-card-foreground data-squeezed:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))]"
+              : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground data-squeezed:focus-within:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))] data-squeezed:hover:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))]",
           ].join(" ")}
           ><!-- The tooltip: only on a tab that is not open, after a short delay (Valls, msg 222); the shared provider
                hands it off at once between tabs. --><Tooltip
@@ -91,8 +98,7 @@
                   data-room-pane-button={chip.pane}
                   aria-pressed={active}
                   class={[
-                    "flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent pl-2.5 font-sans text-inherit outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    active ? "pr-8" : "pr-2.5",
+                    "flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-6 font-sans text-inherit outline-none group-data-squeezed/chip:px-2.5 focus-visible:ring-2 focus-visible:ring-ring",
                   ].join(" ")}
                   onclick={(event) => {
                     if (event.currentTarget.isConnected)
@@ -123,7 +129,7 @@
             size="icon-xs"
             data-side-panel-tab-close={chip.pane}
             class={[
-              "absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
+              "absolute inset-y-0 right-0.5 z-10 my-auto size-5 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
               active
                 ? ""
                 : "pointer-events-none opacity-0 group-focus-within/chip:pointer-events-auto group-focus-within/chip:opacity-100 group-hover/chip:pointer-events-auto group-hover/chip:opacity-100",

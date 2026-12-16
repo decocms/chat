@@ -5,14 +5,11 @@
   let {
     items,
     label,
-    hint,
     onpick,
   }: {
     items: readonly SidePanelItem[];
     /** The section's heading ("Abrir nesta sala"), also the launcher's accessible name. */
     label: string;
-    /** The line under the items: what the column shows. */
-    hint: string;
     onpick(pane: DocumentPane): void;
   } = $props();
 </script>
@@ -48,6 +45,5 @@
           >{/each}
       </div>
     </section>
-    <p class="px-1 text-center text-xs text-muted-foreground">{hint}</p>
   </div>
 </nav>

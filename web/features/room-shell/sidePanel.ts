@@ -252,3 +252,35 @@ export function markOverflow(node: HTMLElement, _label: string) {
     },
   };
 }
+
+/** A tab's width besides its name, with room (px): its icon (14), the gap (6), `px-6` at both sides and the border. */
+const TAB_ROOMY_EXTRA = 14 + 6 + 24 * 2 + 2;
+
+/**
+ * A tab narrower than its name needs with room gets `data-squeezed` (Valls, msg 289): only then its padding tightens
+ * and the × sits over the faded end of the name. The need is measured from the name itself (its `scrollWidth`), not
+ * from the tab's padding, so the padding that changes does not flip it back. Sets an attribute, no style.
+ */
+export function markSqueezed(node: HTMLElement, _label: string) {
+  const check = () => {
+    const title = node.querySelector<HTMLElement>(
+      "[data-side-panel-chip-title]",
+    );
+    if (!title) return;
+    const need = title.scrollWidth + TAB_ROOMY_EXTRA;
+    node.toggleAttribute(
+      "data-squeezed",
+      node.getBoundingClientRect().width + 1 < need,
+    );
+  };
+  const observer =
+    typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+  observer?.observe(node);
+  check();
+  return {
+    update: check,
+    destroy() {
+      observer?.disconnect();
+    },
+  };
+}

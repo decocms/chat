@@ -7519,6 +7519,7 @@ async function sidePanelScreens(
     // Each chip's × closes it; the last one leaves the column on the launcher (Valls, msg 217), with every pane as a
     // tile; the column's ◫ closes it and the card comes back.
     for (const pane of ["doc", "files", "people"]) {
+      await desk.locator(`[data-side-panel-chip="${pane}"]`).hover();
       await desk.locator(`[data-side-panel-tab-close="${pane}"]`).click();
       await desk
         .locator(`[data-side-panel-chip="${pane}"]`)
@@ -7560,7 +7561,9 @@ async function sidePanelScreens(
       .waitFor();
     if (await launcher.count())
       throw new Error("the launcher shows with tabs open");
+    await desk.locator('[data-side-panel-chip="files"]').hover();
     await desk.locator('[data-side-panel-tab-close="files"]').click();
+    await desk.locator('[data-side-panel-chip="people"]').hover();
     await desk.locator('[data-side-panel-tab-close="people"]').click();
     await launcher.waitFor();
     await context.close();

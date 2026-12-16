@@ -807,9 +807,6 @@
 {#snippet launcher()}<SidePanelLauncher
     items={panelItems}
     label={services.t("Abrir nesta sala")}
-    hint={services.t(
-      "Escolha um item, ou abra um arquivo do chat, para ver aqui.",
-    )}
     onpick={pickFromLauncher}
   />{/snippet}
 {#snippet panelHeader()}<SidePanelHeader

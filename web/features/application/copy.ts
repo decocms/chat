@@ -969,8 +969,6 @@ const EN: Readonly<Record<string, string>> = {
   "Pessoas e agents da sala": "Room people and agents",
   "Busca na sala": "Room search",
   "Arquivo ao lado do chat": "File beside the chat",
-  "Escolha um item, ou abra um arquivo do chat, para ver aqui.":
-    "Pick an item, or open a file from the chat, to see it here.",
   "Doc da sala": "Room doc",
   "Doc da thread": "Thread doc",
   Concluir: "Complete",
