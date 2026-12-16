@@ -33,7 +33,11 @@ const { Book } = await import("../src/book");
 const voce = "voce@example.com",
   ana = "ana@example.com";
 
-function d1(db: Database, onAlertsRead?: () => void | Promise<void>) {
+function d1(
+  db: Database,
+  onAlertsRead?: () => void | Promise<void>,
+  beforeBatch?: () => void | Promise<void>,
+) {
   // A table this test does not make (agents, sessions…) reads as empty: these tests are about the room's messages.
   const rows = (query: string, params: (string | number | null)[]) => {
     try {
@@ -60,6 +64,7 @@ function d1(db: Database, onAlertsRead?: () => void | Promise<void>) {
   return {
     prepare,
     batch: async (statements: { run: () => Promise<unknown> }[]) => {
+      await beforeBatch?.();
       const out = [];
       for (const s of statements) out.push(await s.run());
       return out;
@@ -67,7 +72,10 @@ function d1(db: Database, onAlertsRead?: () => void | Promise<void>) {
   };
 }
 
-function fixture(onAlertsRead?: () => void | Promise<void>) {
+function fixture(
+  onAlertsRead?: () => void | Promise<void>,
+  beforeBatch?: () => void | Promise<void>,
+) {
   const room = new Database(":memory:"),
     db = new Database(":memory:");
   db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT, last_id INTEGER, PRIMARY KEY (book_id, ref, email));
@@ -123,7 +131,7 @@ function fixture(onAlertsRead?: () => void | Promise<void>) {
   const book = new Book(
     ctx as unknown as ConstructorParameters<typeof Book>[0],
     {
-      DB: d1(db, onAlertsRead),
+      DB: d1(db, onAlertsRead, beforeBatch),
       PEOPLE: {
         idFromName: (email: string) => email,
         get: () => ({ fetch: async () => new Response("ok") }),
@@ -369,6 +377,63 @@ test("opting out invalidates a pass that read the previous preference", async ()
   expect(f.said()).toEqual([]);
   expect(f.book.get(`stale_nudge:${id}`) ?? null).toBeNull();
   await f.settle();
+});
+
+test("an in-flight alert write cannot restore the Inbox highlight after opt-out", async () => {
+  const batchStarted = Promise.withResolvers<void>();
+  const letBatchFinish = Promise.withResolvers<void>();
+  let delayNextBatch = false;
+  const f = fixture(undefined, async () => {
+    if (!delayNextBatch) return;
+    delayNextBatch = false;
+    batchStarted.resolve();
+    await letBatchFinish.promise;
+  });
+  const id = await f.thread("Migração", voce);
+  f.age(id, STALE_THREAD_MS + 60_000);
+  const setPreference = f.db.prepare(
+    "UPDATE users SET vibe_stale_alerts = ? WHERE email = ?",
+  );
+  setPreference.run(1, voce);
+
+  delayNextBatch = true;
+  const pass = f.book.nudgeStale();
+  await batchStarted.promise;
+  setPreference.run(0, voce);
+  const revoke = f.book.syncStaleAlertPreference(voce);
+  // Give the revocation a chance to reach D1 while the old alert write is still in flight.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  letBatchFinish.resolve();
+  await Promise.all([pass, revoke]);
+  const wait = f.db
+    .query("SELECT author FROM waits WHERE thread = ? AND email = ?")
+    .get(id, voce);
+  expect(wait).toEqual({ author: "" });
+  await f.settle();
+});
+
+test("a reply to a stale thread ready for review dismisses its wait", async () => {
+  const f = fixture();
+  const id = await f.thread("Migração", voce);
+  f.room
+    .prepare("UPDATE tasks SET done = 1, status = 'done' WHERE epic_id = ?")
+    .run(id);
+  f.book.epicsChanged();
+  await f.settle();
+  f.age(id, STALE_THREAD_MS + 60_000);
+  f.db
+    .prepare("UPDATE users SET vibe_stale_alerts = 1 WHERE email = ?")
+    .run(voce);
+  await f.book.nudgeStale();
+  const wait = () =>
+    f.db
+      .query("SELECT author, text FROM waits WHERE ref = ? AND email = ?")
+      .get(`e${id}`, voce);
+  expect(wait()).toEqual({ author: "ai", text: "review|1/1" });
+
+  f.book.addMessage(id, voce, "Revisei.");
+  await f.settle();
+  expect(wait()).toBeNull();
 });
 
 test("answer nudges: an empty answer thread gets no reminder line", async () => {

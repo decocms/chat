@@ -1103,32 +1103,37 @@ export class Book extends DurableObject<Env> {
     );
     const DB = this.env.DB;
     this.ctx.waitUntil(
-      DB.batch([
-        DB.prepare(`UPDATE books SET epics = ? WHERE id = ?`).bind(
-          JSON.stringify(
-            epics
-              .filter((e) => !e.done)
-              .map((e) => ({
-                id: e.id,
-                title: e.title,
-                open: e.tasks.filter((t) => t.status !== "done").length,
-              })),
-          ),
-          id,
-        ),
-        DB.prepare(
-          `DELETE FROM waits WHERE book_id = ? AND ref LIKE 't%' AND ref NOT IN (SELECT value FROM json_each(?))`,
-        ).bind(id, JSON.stringify(keep)),
-        DB.prepare(
-          `DELETE FROM waits WHERE book_id = ? AND thread IN (SELECT value FROM json_each(?))`,
-        ).bind(id, JSON.stringify(gone)),
-        ...review.map(({ t, e }) =>
-          DB.prepare(
-            `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, '', ?, ?)`,
-          ).bind(id, `t${t.id}`, t.owner, e.id, e.title, t.title, Date.now()),
-        ),
-        ...this.threadWaitStatements(id, epics),
-      ])
+      this.writeThreadWaits(
+        id,
+        (threadWaits) =>
+          DB.batch([
+            DB.prepare(`UPDATE books SET epics = ? WHERE id = ?`).bind(
+              JSON.stringify(
+                epics
+                  .filter((e) => !e.done)
+                  .map((e) => ({
+                    id: e.id,
+                    title: e.title,
+                    open: e.tasks.filter((t) => t.status !== "done").length,
+                  })),
+              ),
+              id,
+            ),
+            DB.prepare(
+              `DELETE FROM waits WHERE book_id = ? AND ref LIKE 't%' AND ref NOT IN (SELECT value FROM json_each(?))`,
+            ).bind(id, JSON.stringify(keep)),
+            DB.prepare(
+              `DELETE FROM waits WHERE book_id = ? AND thread IN (SELECT value FROM json_each(?))`,
+            ).bind(id, JSON.stringify(gone)),
+            ...review.map(({ t, e }) =>
+              DB.prepare(
+                `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, '', ?, ?)`,
+              ).bind(id, `t${t.id}`, t.owner, e.id, e.title, t.title, Date.now()),
+            ),
+            ...threadWaits,
+          ]),
+        epics,
+      )
         .then((out) => {
           // A task that arrived in review (a new t row; again after it left review) makes its thread unread for its
           // owner, once (D2: a thread wait e never does).
@@ -1138,10 +1143,7 @@ export class Book extends DurableObject<Env> {
           });
           this.pokeMembers();
         })
-        .catch((e) => {
-          this.forgetThreadWaits();
-          console.error("waits sync", String(e));
-        }),
+        .catch((e) => console.error("waits sync", String(e))),
     );
     // Something changed on the board: @vibe grades it again (debounced, on the alarm).
     this.ctx.waitUntil(this.wakeAt(Date.now() + CLASSIFY_DELAY_MS));
@@ -1211,7 +1213,10 @@ export class Book extends DurableObject<Env> {
   /** Every open thread you own is a wait in your Inbox (ref e<epicId>, shared/threadWait.ts): status|done/total, from
    *  "ai" once @vibe called you about it (nudgeStale). A done, deleted or answer thread, or one whose owner changed,
    *  loses its row. Only rows that changed since the last sync are written (meta thread_waits). */
-  threadWaitStatements(bookId: string, epics: ReturnType<Book["epics"]>) {
+  private threadWaitStatements(
+    bookId: string,
+    epics: ReturnType<Book["epics"]>,
+  ) {
     const DB = this.env.DB;
     const act = this.threadActivity();
     const rows = this.ownedThreads(epics).map((e) => {
@@ -1245,45 +1250,67 @@ export class Book extends DurableObject<Env> {
       now[key] = sig;
       return before[key] !== sig;
     });
-    this.set("thread_waits", JSON.stringify(now));
-    return [
-      DB.prepare(
-        `DELETE FROM waits WHERE book_id = ? AND ref LIKE 'e%' AND (ref || '|' || email) NOT IN (SELECT value FROM json_each(?))`,
-      ).bind(bookId, JSON.stringify(Object.keys(now))),
-      ...changed.map((r) =>
+    return {
+      signature: JSON.stringify(now),
+      statements: [
         DB.prepare(
-          // raw-text: a thread wait's own text, not a message
-          `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT (book_id, ref, email) DO UPDATE SET thread = excluded.thread, topic = excluded.topic, author = excluded.author, text = excluded.text, ts = excluded.ts`,
-        ).bind(
-          bookId,
-          r.ref,
-          r.email,
-          r.thread,
-          r.topic,
-          r.author,
-          r.text, // raw-text: a thread wait's own text, not a message
-          r.ts,
+          `DELETE FROM waits WHERE book_id = ? AND ref LIKE 'e%' AND (ref || '|' || email) NOT IN (SELECT value FROM json_each(?))`,
+        ).bind(bookId, JSON.stringify(Object.keys(now))),
+        ...changed.map((r) =>
+          DB.prepare(
+            // raw-text: a thread wait's own text, not a message
+            `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (book_id, ref, email) DO UPDATE SET thread = excluded.thread, topic = excluded.topic, author = excluded.author, text = excluded.text, ts = excluded.ts`,
+          ).bind(
+            bookId,
+            r.ref,
+            r.email,
+            r.thread,
+            r.topic,
+            r.author,
+            r.text, // raw-text: a thread wait's own text, not a message
+            r.ts,
+          ),
         ),
-      ),
-    ];
+      ],
+    };
+  }
+
+  private threadWaitWrites: Promise<unknown> = Promise.resolve();
+  private queueThreadWaitWrite<T>(write: () => Promise<T>): Promise<T> {
+    const result = this.threadWaitWrites.then(write);
+    this.threadWaitWrites = result.catch(() => {});
+    return result;
+  }
+
+  /** Board and alert writes share a queue so an older D1 batch cannot restore a withdrawn Inbox highlight. */
+  private writeThreadWaits<T>(
+    bookId: string,
+    write: (statements: D1PreparedStatement[]) => Promise<T>,
+    epics?: ReturnType<Book["epics"]>,
+  ): Promise<T> {
+    return this.queueThreadWaitWrite(async () => {
+      const { signature, statements } = this.threadWaitStatements(
+        bookId,
+        epics ?? this.epics(),
+      );
+      try {
+        const out = await write(statements);
+        this.set("thread_waits", signature);
+        return out;
+      } catch (error) {
+        this.sql.exec(`DELETE FROM meta WHERE k = 'thread_waits'`);
+        throw error;
+      }
+    });
   }
   /** The thread waits alone (a nudge, or new activity after one): written now, and the owners' apps refetch. */
   async syncThreadWaits(owners?: string[]) {
     const id = this.get("book_id");
     if (!id) return;
-    await this.env.DB.batch(this.threadWaitStatements(id, this.epics())).catch(
-      (e) => {
-        this.forgetThreadWaits();
-        throw e;
-      },
-    );
+    await this.writeThreadWaits(id, (statements) => this.env.DB.batch(statements));
     if (owners) this.ctx.waitUntil(poke(this.env, owners, { t: "me" }));
     else this.pokeMembers();
-  }
-  /** A sync that failed: the next one writes every row again. */
-  forgetThreadWaits() {
-    this.sql.exec(`DELETE FROM meta WHERE k = 'thread_waits'`);
   }
   messageRows(rows: readonly unknown[]): Msg[] {
     let files: Map<string, FileMeta> | undefined;
@@ -4643,8 +4670,6 @@ export class Book extends DurableObject<Env> {
     // The channel bots of the room that this public line is for (src/channelOut.ts). Not a DM, not for one person.
     if (!extra.quiet && !extra.forWho && !this.isDm)
       this.ctx.waitUntil(this.channelOut(m, extra.agentId));
-    if (byPerson && !extra.quiet)
-      this.ctx.waitUntil(this.answeredHere(author, thread, id));
     // A thread @vibe called its owner about moved again: the call is over, and the owner's wait leaves "Para você".
     if (
       author !== "ai" &&
@@ -4658,6 +4683,8 @@ export class Book extends DurableObject<Env> {
         ),
       );
     }
+    if (byPerson && !extra.quiet)
+      this.ctx.waitUntil(this.answeredHere(author, thread, id));
     // In a DM every message from a person is for the other one, @ or not (push now, catch-up mail later).
     if (
       (text.includes("@") || (byPerson && this.isDm)) &&
@@ -4866,11 +4893,13 @@ export class Book extends DurableObject<Env> {
           id,
         )
         .toArray()[0]?.thread ?? null;
-    const r = await this.env.DB.prepare(
-      `DELETE FROM waits WHERE book_id = ? AND email = ? AND (ref = ? OR (ref = 'e' || ? AND text LIKE 'review|%'))`, // raw-text: the review|… marker of a thread wait
-    )
-      .bind(bookId, email, `m${id}`, thread)
-      .run();
+    const r = await this.queueThreadWaitWrite(() =>
+      this.env.DB.prepare(
+        `DELETE FROM waits WHERE book_id = ? AND email = ? AND (ref = ? OR (ref = 'e' || ? AND text LIKE 'review|%'))`, // raw-text: the review|… marker of a thread wait
+      )
+        .bind(bookId, email, `m${id}`, thread)
+        .run(),
+    );
     if (r.meta.changes) await poke(this.env, [email], { t: "me" });
   }
   async answeredHere(email: string, thread: string, id: number) {
@@ -4878,12 +4907,14 @@ export class Book extends DurableObject<Env> {
     if (!bookId) return;
     // Their thread's "Pronta pra fechar" (e<thread>, review|…) goes too (Gimenes): replying there is acting on it.
     // Only a person's post calls this, so an agent's delivery doesn't clear it. Same as waits/optimistic.ts answeredBy.
-    const r = await this.env.DB.prepare(
-      // raw-text: the review|… marker of a thread wait
-      `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND ((ref LIKE 'm%' AND CAST(substr(ref, 2) AS INTEGER) < ?) OR (ref = 'e' || ? AND text LIKE 'review|%'))`,
-    )
-      .bind(bookId, email, thread, id, thread)
-      .run();
+    const r = await this.queueThreadWaitWrite(() =>
+      this.env.DB.prepare(
+        // raw-text: the review|… marker of a thread wait
+        `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND ((ref LIKE 'm%' AND CAST(substr(ref, 2) AS INTEGER) < ?) OR (ref = 'e' || ? AND text LIKE 'review|%'))`,
+      )
+        .bind(bookId, email, thread, id, thread)
+        .run(),
+    );
     if (r.meta.changes) await poke(this.env, [email], { t: "me" });
   }
   // ---- mention emails (src/mentionmail.ts) ----
@@ -5527,11 +5558,13 @@ export class Book extends DurableObject<Env> {
     const bookId = this.get("book_id");
     if (bookId)
       this.ctx.waitUntil(
-        this.env.DB.prepare(
-          `DELETE FROM waits WHERE book_id = ? AND thread = ?`,
+        this.queueThreadWaitWrite(() =>
+          this.env.DB.prepare(
+            `DELETE FROM waits WHERE book_id = ? AND thread = ?`,
+          )
+            .bind(bookId, id)
+            .run(),
         )
-          .bind(bookId, id)
-          .run()
           .then(() => this.pokeMembers())
           .catch((e) => console.error("killed thread waits", String(e))),
       );
@@ -7098,8 +7131,8 @@ export class Book extends DurableObject<Env> {
     const revision = this.staleAlertRevision;
     const { results } = await this.env.DB.prepare(
       `SELECT u.email, u.handle FROM json_each(?) owner
-       JOIN members m ON m.email = owner.value AND m.book_id = ?
-       JOIN users u ON u.email = m.email WHERE u.vibe_stale_alerts = 1`,
+       CROSS JOIN members m ON m.email = owner.value AND m.book_id = ?
+       CROSS JOIN users u ON u.email = m.email WHERE u.vibe_stale_alerts = 1`,
     )
       .bind(JSON.stringify(owners), id)
       .all<{ email: string; handle: string | null }>();

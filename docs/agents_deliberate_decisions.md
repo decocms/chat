@@ -7156,7 +7156,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 
 - Agent: GPT-6
 - Context: Gimenes wants @vibe to flag forgotten threads for people who turn it on in personal settings.
-- Decision: Store the preference on the account, off by default. The existing Book alarm posts a private notice to the current owner after three quiet days and marks the owner's Inbox wait. The notice is prewritten. The alarm rechecks thread activity and ownership after fetching preferences.
+- Decision: Store the preference on the account, off by default. The existing Book alarm posts a private notice to the current owner after three quiet days and marks the owner's Inbox wait. The notice is prewritten. The alarm rechecks thread activity and ownership after fetching preferences. The D1 query starts with candidate owners. Board and alert writes share a queue so an in-flight write cannot restore an Inbox highlight after opt-out.
 - Other options: A room-level switch gives room owners control over everyone's alerts. The old global switch also controls unrelated automatic posts.
 - Risk: medium. People can own many already-stalled threads. The existing limit of three notices per room per hour still applies.
 - Undo: Turn the setting off for the account. Existing notices stay in the owner's history.
