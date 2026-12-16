@@ -6982,6 +6982,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: revert the commit. Questions already closed as `"dismissed"` show as "foi pro terminal" in an older app.
 - Status: open
 
+### 2026-12-16 · feat/chat-channel · A receive-only @chat channel for each person, off by default
+
+- Agent: claude-opus-5-5
+- Context: The app needs a place to give a person something that is only for them (the first use: the retrospective of the year). A DM from a colleague or a room with more people does not fit.
+- Decision: One private room for each person, with the ID prefix `ch`. It has the same door rules as the smart Inbox.
+  - The server refuses each write by default. A short list says what still works: reactions, reads, read state, archive, favorite and tint.
+  - Only the admin token sends, as author `ai`. A key from the caller makes a retry safe.
+  - A send wakes no agent. It marks the room as unread and sends one push with the title "@chat".
+  - The Worker var `CHAT_CHANNEL` says who has it. With no value, nobody has it and nothing changes.
+  - The name @vibe stays in all other places, also in `shared/agentRules.ts`. A second change renames it.
+- Other options: a DM with a bot user (a bot account could then be in other rooms); a message in the smart Inbox (its agents would read it and answer); a list of refused writes (a new route would be open by default).
+- Risk: medium. The operator can write to a person's private room. With the gate off again, the room leaves the list, but its owner can still open its link.
+- Undo: clear `CHAT_CHANNEL`, or revert the commit.
+- Status: open
+
 ## A channel bot opens threads only from its own lines in main (2026-12-15)
 
 `POST /bot/<id>/rooms/<room>/thread` (`botThreadRoute`, `Book.botThread`) lets an outside system give each of its

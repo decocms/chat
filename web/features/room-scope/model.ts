@@ -2,7 +2,11 @@ import type { Room, Message } from "../../../shared/room";
 import type { MeResult } from "../../../shared/schemas";
 import { fold } from "../composer/model";
 import type { ComposerColleague, ComposerRoom } from "../composer/types";
-import { corporateDomain } from "../../../shared/dm";
+import {
+  CHANNEL_NAME,
+  corporateDomain,
+  isChatChannelId,
+} from "../../../shared/dm";
 import { newestVersion, personVersion } from "../home/model";
 export function roomMessages(room: Room): Message[] {
   if (!room.origins?.length) return [...room.messages];
@@ -14,7 +18,9 @@ export function roomMessages(room: Room): Message[] {
 }
 export function roomName(room: Room, me: MeResult | null, email: string) {
   return email === "ai"
-    ? "@vibe"
+    ? isChatChannelId(room.id)
+      ? CHANNEL_NAME
+      : "@vibe"
     : room.names?.[email] ||
         (me?.email === email
           ? me.name
@@ -33,12 +39,15 @@ export function roomAvatarVersion(
     : newestVersion([room?.avatars?.[email], personVersion(me, email)]);
 }
 /** A DM's other person: yourself only in your own DM ("Você", every member is you); undefined while the other one
- *  isn't known (the caller draws its non-person fallback); null in a room. */
+ *  isn't known (the caller draws its non-person fallback); null in a room. The @chat channel's is always @chat
+ *  (src/chatChannel.ts), also before the room's members are in. */
 export const dmPeer = (room: Room) =>
-  room.book.dm
-    ? (room.members.find((email) => email !== room.me) ??
-      (room.members.length ? room.me : undefined))
-    : null;
+  isChatChannelId(room.id)
+    ? "ai"
+    : room.book.dm
+      ? (room.members.find((email) => email !== room.me) ??
+        (room.members.length ? room.me : undefined))
+      : null;
 export function roomMention(room: Room, me: MeResult | null, handle: string) {
   const key = fold(handle);
   if (key === "vibe" || key === "ai") return "ai";

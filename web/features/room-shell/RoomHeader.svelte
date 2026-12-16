@@ -28,6 +28,7 @@
   } from "../room-sidebar/model";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import type { SidebarProps } from "../../app/sidebar";
+  import { isChatChannelId } from "../../../shared/dm";
   import { dmPeer, roomAvatarVersion } from "../room-scope/model";
   import { isPanelToggleKey, phoneMenuPanes } from "./panelViews";
   import {
@@ -280,10 +281,14 @@
       : "",
   );
   // Never hide the room's main actions in ⋮ (Gui #6295): Doc and Pessoas are always buttons in the bar.
+  // The @chat channel (src/chatChannel.ts) is receive-only: no app to add and no reminder to set.
+  const unused = (pane: string) =>
+    isChatChannelId(header.room.id) &&
+    (pane === "apps" || pane === "reminders");
   const BAR_PANES: readonly DocumentPane[] = ["doc", "people"];
   const phonePanes = $derived(
     phoneMenuPanes(conversation)
-      .filter((pane) => !(solo && pane === "people"))
+      .filter((pane) => !(solo && pane === "people") && !unused(pane))
       .map((pane) => ({
         pane,
         label: paneLabel(pane, en),
@@ -361,7 +366,8 @@
     ].filter(
       (pane) =>
         (!conversation || (pane !== "doc" && pane !== "people")) &&
-        !(solo && pane === "people"),
+        !(solo && pane === "people") &&
+        !unused(pane),
     ) as DocumentPane[];
     if (tabs.sideFileName) panes.push("view");
     const done = phoneEpic?.tasks.filter((task) => task.done).length ?? 0;

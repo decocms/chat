@@ -5,6 +5,7 @@
   import { cn } from "../../lib/studio/utils";
   import StateBadge from "../waits/StateBadge.svelte";
   import { NOTHING_HERE, type NeedsYouHere } from "../waits/model";
+  import VibeCube from "../home/VibeCube.svelte";
   import CallBadge from "./CallBadge.svelte";
   import { RAIL_COUNT_AT } from "./railBadges";
   import { homeText, type HomeLanguage } from "../home/copy";
@@ -66,6 +67,14 @@
   const ring = $derived(
     surface === "sidebar" ? "ring-sidebar" : "ring-background",
   );
+  // The cube has the sizes of the list (sm) and of the headers (xs, sm, base).
+  const CUBE_SIZE: Partial<Record<AvatarSize, "2xs" | "xs" | "sm" | "base">> = {
+    "2xs": "2xs",
+    xs: "xs",
+    sm: "sm",
+    md: "sm",
+    base: "base",
+  };
   const fill = $derived(surface === "sidebar" ? "bg-sidebar" : "bg-background");
 </script>
 
@@ -73,7 +82,9 @@
   data-room-avatar={size}
   class={cn("relative inline-flex shrink-0", className)}
 >
-  {#if person}<Avatar
+  {#if person?.email === "ai"}<!-- The @chat channel (src/chatChannel.ts): the app's cube, as beside its messages. --><VibeCube
+      size={CUBE_SIZE[size] ?? "sm"}
+    />{:else if person}<Avatar
       subject={{ kind: "person", email: person.email, version: person.version }}
       {size}
       aria-hidden="true"

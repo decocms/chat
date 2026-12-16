@@ -5,7 +5,7 @@
  *  - not set or empty: everyone;
  *  - `off`: nobody (the kill switch: the app goes back to the room socket /ws/:id);
  *  - emails, comma-separated: only these people (anything else, as `on`, is nobody). */
-export type FlagEnv = { DATAFLOW_WSME?: string; NATIVE_CALLS?: string };
+export type FlagEnv = { DATAFLOW_WSME?: string; NATIVE_CALLS?: string; CHAT_CHANNEL?: string };
 
 /** Who has the data flow. `on` is false only when nobody has it: callers then skip all the work. */
 export type Dataflow = { on: boolean; has(email: string): boolean };
@@ -42,11 +42,13 @@ export function dataflowOn(env: FlagEnv, email: string) {
  *  - not set, empty or `off`: nobody (the default);
  *  - `on`: everyone;
  *  - emails, comma-separated: only these people (anything else is nobody). */
-let calls: { raw: string | undefined; has: (email: string) => boolean } | null = null;
-/** Built once per value of the var. */
-export function callsPeople(env: FlagEnv): (email: string) => boolean {
-  if (calls && calls.raw === env.NATIVE_CALLS) return calls.has;
-  const raw = env.NATIVE_CALLS?.trim().toLowerCase() ?? "";
+export const callsPeople = (env: FlagEnv) => peopleOf(env.NATIVE_CALLS);
+const lists = new Map<string, (email: string) => boolean>();
+/** Who a var of that form names. Built once per value. */
+function peopleOf(value: string | undefined): (email: string) => boolean {
+  const raw = value?.trim().toLowerCase() ?? "";
+  const kept = lists.get(raw);
+  if (kept) return kept;
   let has: (email: string) => boolean = NOBODY.has;
   if (raw === "on") has = EVERYONE.has;
   else if (raw && raw !== "off") {
@@ -58,9 +60,13 @@ export function callsPeople(env: FlagEnv): (email: string) => boolean {
     );
     if (set.size) has = (email) => set.has(email.trim().toLowerCase());
   }
-  calls = { raw: env.NATIVE_CALLS, has };
+  lists.set(raw, has);
   return has;
 }
+/** Who has the @chat channel (src/chatChannel.ts). Off by default. The Worker var `CHAT_CHANNEL`: the same values as
+ *  `NATIVE_CALLS`. A person who is not in it receives nothing there, and their app lists no channel. */
+export const chatChannelOn = (env: FlagEnv, email: string) =>
+  peopleOf(env.CHAT_CHANNEL)(email);
 /** The flags the app reads from /api/me. `smart_inbox` is on for everyone since 2026-12-15 (Pamela, "Inbox novo para
  *  todos"): it stays in the answer for the native clients and the app versions still open that read it. */
 export function meFlags(env: FlagEnv, email: string) {
