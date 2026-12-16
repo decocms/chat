@@ -33,6 +33,9 @@ function cursor(rows: Record<string, unknown>[], written: number) {
     [Symbol.iterator]: () => rows[Symbol.iterator](),
   };
 }
+/** The custom emoji names the fake D1 has (src/customEmoji.ts customEmojiExists); a test removes one. */
+const customEmojiNames = new Set(["hugo"]);
+
 function fixture(flags = "other@example.test") {
   const db = new Database(":memory:");
   const sql = {
@@ -64,7 +67,8 @@ function fixture(flags = "other@example.test") {
         run: async () => ({ meta: { changes: 0 } }),
         // A custom emoji exists when its name is "hugo" (src/customEmoji.ts customEmojiExists).
         first: async () =>
-          query.includes("FROM custom_emoji") && values[1] === "hugo"
+          query.includes("FROM custom_emoji") &&
+          customEmojiNames.has(String(values[1]))
             ? { x: 1 }
             : null,
         all: async () => ({ results: [] }),
@@ -479,6 +483,7 @@ test("a reaction is one emoji or a custom emoji that its company has (shared/cus
   ])
     expect(await book.react(id, email, bad)).toMatchObject({ ok: false });
   // Taking yours back needs no check: it works after the company removed the emoji too.
+  customEmojiNames.delete("hugo");
   expect(await book.react(id, email, ":deco.cx/hugo:")).toMatchObject({
     ok: true,
     reactions: {},
