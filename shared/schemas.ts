@@ -1045,7 +1045,7 @@ export const MeData = z.object({
   /** "Mostrar de onde envio minhas mensagens" (Settings → Account): your new messages, and your agents', store the app
    *  they were sent from (messages.sent_via). On unless turned off. Absent from older caches (= on). */
   show_message_via: z.optional(z.boolean()),
-  /** @vibe's private stale-thread alerts. Absent from older caches (off). */
+  /** The chat's private stale-thread alerts. Absent from older caches (off). */
   vibe_stale_alerts: z.optional(z.boolean()),
   /** How many DMs you archived: the DM list links to the Archive when there is one. Absent from older caches. */
   archived_dms: z.optional(z.number()),

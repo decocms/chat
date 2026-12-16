@@ -37,7 +37,7 @@
     >
     <span class="text-xs leading-4 text-muted-foreground">
       {t(
-        "O @vibe avisa na Caixa de entrada quando uma thread sua fica parada por 3 dias.",
+        "O chat avisa na Caixa de entrada quando uma thread sua fica parada por 3 dias.",
       )}
     </span>
     {#if failed}

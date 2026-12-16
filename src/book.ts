@@ -7084,7 +7084,7 @@ export class Book extends DurableObject<Env> {
         this.staleAlertSyncs.delete(owner);
     }
   }
-  /** One private @vibe notice and Inbox wait per quiet period for an opted-in owner.
+  /** One private chat notice and Inbox wait per quiet period for an opted-in owner.
    * At most STALE_PER_PASS per pass. Returns the next deadline (0 = none). */
   async nudgeStale(now = Date.now()) {
     const id = this.get("book_id");
