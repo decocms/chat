@@ -640,10 +640,16 @@ test("POST /api/me/message-via: { on } as auto-approve, saved and answered; anot
 test("POST /api/me/vibe-stale-alerts saves a strict boolean for the signed-in person", async () => {
   const f = fixture();
   const target = "/api/me/vibe-stale-alerts";
-  expect(await (await f.json(target, { on: true })).json()).toEqual({ on: true });
-  expect(await (await f.json(target, { on: false })).json()).toEqual({ on: false });
+  expect(await (await f.json(target, { on: true })).json()).toEqual({
+    on: true,
+  });
+  expect(await (await f.json(target, { on: false })).json()).toEqual({
+    on: false,
+  });
   expect((await f.json(target, { on: "yes" })).status).toBe(400);
-  expect((await fixture({ sameOrigin: false }).json(target, { on: true })).status).toBe(403);
+  expect(
+    (await fixture({ sameOrigin: false }).json(target, { on: true })).status,
+  ).toBe(403);
   expect(f.saved.filter((s) => s.table === "vibe_stale_alerts")).toEqual([
     { table: "vibe_stale_alerts", value: "true" },
     { table: "vibe_stale_alerts", value: "false" },
