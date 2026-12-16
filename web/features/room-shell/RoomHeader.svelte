@@ -504,7 +504,8 @@
   <div class="contents md:flex md:min-w-0 md:flex-1 md:items-center md:gap-1">
     {#if tabs && !conversation && !list && !solo}<!-- A room: its search at the bar's start, "Buscar em {room}" (Valls, mocks). -->{@render search(
         [
-          "mr-2 h-8 shrink-0 px-2.5 transition-[width] duration-150",
+          // It shrinks first when the panel's column is wide: the bar ends at the column.
+          "mr-2 h-8 min-w-36 shrink! px-2.5 transition-[width] duration-150",
           searching.person ? "w-80" : "w-80 focus-within:w-96",
         ].join(" "),
       )}{/if}
