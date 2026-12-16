@@ -412,3 +412,97 @@ test("company rooms: opening the list reads it again and marks the newest one sh
   rooms.dispose();
   personal.dispose();
 });
+
+for (const first of ["personal", "company"]) {
+  test(`company rooms: returning after five minutes reads once (${first} listener first)`, async () => {
+    const timer = manualClock();
+    let canonical = me({ email: "bia@deco.cx" });
+    const personal = createPersonalSession(
+      homeApi({ me: async () => canonical }),
+      { clock: timer.clock },
+    );
+    await personal.refresh();
+    const rooms = createRoomsSession(personal, timer.clock);
+    const signals: AbortSignal[] = [];
+    const doc = Object.assign(new EventTarget(), {
+      visibilityState: "visible",
+    });
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const now = Date.now;
+    let time = now();
+    const pending = deferred<{ domain: string; rooms: [] }>();
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: doc,
+    });
+    Date.now = () => time;
+    let controller: ReturnType<typeof createAppNavigationSession> | undefined;
+    const personalBack = () => {
+      personal.invalidate();
+      void personal.refresh();
+    };
+    if (first === "personal")
+      doc.addEventListener("visibilitychange", personalBack);
+    try {
+      controller = createAppNavigationSession(
+        personal,
+        rooms,
+        {
+          navigate() {},
+          home() {},
+          archived() {},
+          orgRooms: async (signal) => {
+            signals.push(signal);
+            if (signals.length === 4) throw new Error("offline");
+            return signals.length === 1
+              ? { domain: "deco.cx", rooms: [] }
+              : pending.promise;
+          },
+        },
+        timer.clock,
+      );
+      if (first === "company")
+        doc.addEventListener("visibilitychange", personalBack);
+      await settle();
+      expect(signals).toHaveLength(1);
+      time += 301_000;
+      doc.dispatchEvent(new Event("visibilitychange"));
+      await settle();
+      expect(signals).toHaveLength(2);
+      expect(signals[1]!.aborted).toBe(false);
+      canonical = me({ email: "bia@deco.cx", books: [room("bbbbbb")] });
+      await personal.refresh();
+      await settle();
+      expect(signals).toHaveLength(3);
+      expect(signals[1]!.aborted).toBe(true);
+      controller.openCompany();
+      await settle();
+      expect(signals).toHaveLength(4);
+      expect(signals[2]!.aborted).toBe(true);
+      expect(signals[3]!.aborted).toBe(false);
+      controller.openCompany();
+      await settle();
+      expect(signals).toHaveLength(5);
+      canonical = me({ email: "ana@deco.cx", books: [room("bbbbbb")] });
+      await personal.refresh();
+      await settle();
+      expect(signals).toHaveLength(6);
+      expect(signals[4]!.aborted).toBe(true);
+      doc.removeEventListener("visibilitychange", personalBack);
+      controller.dispose();
+      controller = undefined;
+      time += 301_000;
+      doc.dispatchEvent(new Event("visibilitychange"));
+      await settle();
+      expect(signals).toHaveLength(6);
+    } finally {
+      controller?.dispose();
+      rooms.dispose();
+      personal.dispose();
+      pending.resolve({ domain: "deco.cx", rooms: [] });
+      Date.now = now;
+      if (previous) Object.defineProperty(globalThis, "document", previous);
+      else Reflect.deleteProperty(globalThis, "document");
+    }
+  });
+}

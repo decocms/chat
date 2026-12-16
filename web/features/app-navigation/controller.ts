@@ -160,6 +160,7 @@ export function createAppNavigationSession(
   // when the list opens or the app regains focus. Not on every /api/me: that changes with every message, and this
   // read followed it one for one (40k a day, Dec 2026, epic fd428278).
   const company = writable<readonly OrgRoom[]>([]);
+  const companyTTL = 5 * 60_000;
   let companyKey = "",
     companyKeyAt = 0,
     companyLoad: AbortController | null = null;
@@ -185,7 +186,7 @@ export function createAppNavigationSession(
       .map((room) => room.id)
       .sort()
       .join(",")}`;
-    if (key === companyKey && Date.now() - companyKeyAt < 5 * 60_000) return;
+    if (key === companyKey && Date.now() - companyKeyAt < companyTTL) return;
     companyKey = key;
     companyKeyAt = Date.now();
     loadCompany(value.me.email);
@@ -223,10 +224,15 @@ export function createAppNavigationSession(
     )
       return;
     companyAt = Date.now();
+    // Run before the personal session publishes its loading state. This
+    // focus read also covers an expired timer for the same membership.
+    // A different email or set of rooms still triggers its own read.
+    if (companyAt - companyKeyAt >= companyTTL && get(personal.state).me)
+      companyKeyAt = companyAt;
     void refreshCompany();
   };
   if (typeof document !== "undefined")
-    document.addEventListener("visibilitychange", companyBack);
+    document.addEventListener("visibilitychange", companyBack, true);
   // "Instale o app" (Gimenes #5843): null until known, read once per signed-in person; a failed read stays null.
   const appInstalled = writable<boolean | null>(null);
   let appEmail = "",
@@ -485,7 +491,7 @@ export function createAppNavigationSession(
       stopIdentity();
       stopCompany();
       if (typeof document !== "undefined")
-        document.removeEventListener("visibilitychange", companyBack);
+        document.removeEventListener("visibilitychange", companyBack, true);
       companyLoad?.abort();
       stopApp();
       appLoad?.abort();
