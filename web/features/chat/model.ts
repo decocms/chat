@@ -896,9 +896,6 @@ export function messageAuthor(
         : vb.name(message.author);
 }
 
-/** Who wrote a message, for the chips in it (an agent's message is its person's too). Undefined for @vibe's. Its mention
- *  links by id, else its refs (an old message: refs and no links, kept since there is no backfill); only a legacy
- *  message with neither (from before the refs plan) is read by the full forms its text names (PR 3). */
 /** Does this message @mention the reader? Its row then stays tinted, so the line that called you stands out in a busy
  *  thread (Bahia, 10/12). The For-you rule reads mentions the same way (shared/threadForYou.ts mentionedIn). Your own
  *  lines never count, nor your own agent's (threadReasons: your agent mentioning you is not a mention), nor a deleted one. */
@@ -915,6 +912,41 @@ export function mentionsReader(
   );
 }
 
+/** The messages the reader already answered: they reacted to it (their own reaction, not their agent's `#agent` one),
+ *  or they wrote after it in the same thread (main when it is in main): a person's line of theirs, sent or still
+ *  sending; a failed send does not count. Both highlights of a row go then, one rule for the two: the purple of a
+ *  mention (mentionsReader) and the orange of a wait on you (vb.waiting). It is the rule the server applies to the
+ *  waits (src/book.ts reactedHere, answeredHere), and it reads only the room's own rows (reactions and messages the
+ *  server keeps), so the row stays plain after a reload and on every device. Your unsent line (outbox) and your
+ *  reaction in flight (optimisticReactions) are in the rows, so it goes at once. Rows oldest first, as the chat draws
+ *  them. */
+export function answeredByReader(
+  rows: readonly Pick<
+    ChatMessage,
+    "id" | "thread" | "author" | "kind" | "reactions" | "outgoing"
+  >[],
+  me: string,
+): ReadonlySet<number> {
+  const answered = new Set<number>();
+  if (!me) return answered;
+  const wroteIn = new Set<string>();
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    if (
+      row.id > 0 &&
+      (wroteIn.has(row.thread) ||
+        Object.values(row.reactions ?? {}).some((who) => who.includes(me)))
+    )
+      answered.add(row.id);
+    if (row.author === me && !row.kind && row.outgoing?.status !== "failed")
+      wroteIn.add(row.thread);
+  }
+  return answered;
+}
+
+/** Who wrote a message, for the chips in it (an agent's message is its person's too). Undefined for @vibe's. Its mention
+ *  links by id, else its refs (an old message: refs and no links, kept since there is no backfill); only a legacy
+ *  message with neither (from before the refs plan) is read by the full forms its text names (PR 3). */
 export function mentionAuthor(
   message: Pick<ChatMessage, "author" | "kind"> &
     Partial<Pick<ChatMessage, "text" | "refs">>,
