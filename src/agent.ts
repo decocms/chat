@@ -491,7 +491,7 @@ export const TOOLS = [
   {
     name: "app_open",
     description:
-      "Post a message with a button that opens an app in the doc panel (Abrir <app>): a connection's app (connection_id + tool from connections), or a room app (connection_id \"room\", tool = <name> of the file apps/<name>.html). A room app is just an HTML file you upload with upload_file as apps/<name>.html: opened, it talks MCP Apps over postMessage (ui/initialize, then tools/call) and gets deco.chat's tools as the person looking: deco_chat_read {thread?}, deco_chat_post {text, thread?}, deco_chat_add_task {title, epic_id?}, deco_chat_task_status {task_id, status}, deco_chat_connections, deco_chat_call_connection {connection_id, tool, arguments}; writes ask that person first. text is the message (optional), thread a thread id (default main). args (connection apps): default input of the app's opening tool call, an object of strings, e.g. {\"org\":\"acme\"} (keys the tool's inputSchema doesn't declare are dropped). The same args work in a doc embed [[app:<connection_id>/<tool>?org=acme|m]] and in pin {kind:\"app\", ref:\"<connection_id>/<tool>?org=acme\"} (URL-encoded key=value&…).",
+      "Post a message with a button that opens an app in the doc panel (Abrir <app>): a connection's app (connection_id + tool from connections), or a room app (connection_id \"room\", tool = <name> of the file apps/<name>.html). A room app is just an HTML file you upload with upload_file as apps/<name>.html: opened, it talks MCP Apps over postMessage (ui/initialize, then tools/call) and gets deco.chat's tools as the person looking: deco_chat_read {thread?}, deco_chat_file {file_id} (an audio file of this room, up to 25 MB: structuredContent.blob is a Blob, play it with new Audio(URL.createObjectURL(blob)) after a click; a direct file URL does not load in an app), deco_chat_post {text, thread?}, deco_chat_add_task {title, epic_id?}, deco_chat_task_status {task_id, status}, deco_chat_connections, deco_chat_call_connection {connection_id, tool, arguments}; writes ask that person first. text is the message (optional), thread a thread id (default main). args (connection apps): default input of the app's opening tool call, an object of strings, e.g. {\"org\":\"acme\"} (keys the tool's inputSchema doesn't declare are dropped). The same args work in a doc embed [[app:<connection_id>/<tool>?org=acme|m]] and in pin {kind:\"app\", ref:\"<connection_id>/<tool>?org=acme\"} (URL-encoded key=value&…).",
     inputSchema: {
       type: "object",
       properties: {
@@ -2563,7 +2563,7 @@ async function call(
     case "app_open": {
       const id = await room();
       // A room app: the file apps/<tool>.html (anyone's Claude makes one with upload_file; it uses the room through the
-      // MCP Apps bridge: deco_chat_read, deco_chat_post, deco_chat_add_task, deco_chat_task_status, deco_chat_call_connection).
+      // MCP Apps bridge: deco_chat_read, deco_chat_file, deco_chat_post, deco_chat_add_task, deco_chat_task_status, deco_chat_call_connection).
       if (str(a.connection_id) === "room") {
         const tool = str(a.tool)
           .replace(/^apps\//, "")

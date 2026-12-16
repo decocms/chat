@@ -17,7 +17,8 @@ mock.module("cloudflare:workers", () => ({
   env: {},
 }));
 const { Book } = await import("../src/book");
-const { botAckRoute, botOps, botPostRoute } = await import("../src/channelBot");
+const { botAckRoute, botOps, botPostRoute, botThreadRoute } =
+  await import("../src/channelBot");
 const { channelBotEmail } = await import("../shared/channelBot");
 const { CHANNEL_KIND } = await import("../shared/channelBot");
 const { ROOM_AGENTS_TABLE, ROOM_AGENTS_INDEXES, AGENT_NAMES_SCHEMA } =
@@ -159,6 +160,7 @@ export function fixture() {
   const app = new Hono();
   app.post("/bot/:id/rooms/:room/post", botPostRoute as never);
   app.post("/bot/:id/rooms/:room/ack", botAckRoute as never);
+  app.post("/bot/:id/rooms/:room/thread", botThreadRoute as never);
   const post = (
     path: string,
     body: unknown,

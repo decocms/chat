@@ -4,6 +4,8 @@ import { get } from "svelte/store";
 import type { Room } from "../shared/room";
 import type { Connection } from "../shared/schemas";
 import {
+  APP_FILE_MAX,
+  type AppFile,
   createAppsApi,
   AppsFailure,
   type AppsApi,
@@ -47,6 +49,7 @@ const connection: Connection = {
   tools: [{ name: "read", description: "Read", read_only: true, app: false }],
   context: {},
 };
+const noFile = () => Promise.reject(Error("no file"));
 const room = (): Room => ({
   id: "aaaaaa",
   me: "me@example.test",
@@ -67,6 +70,7 @@ const room = (): Room => ({
 });
 function api(extra: Partial<AppsApi> = {}): AppsApi {
   return {
+    file: noFile,
     identity: async () => ({ direct: false, why: "signed_in" }),
     list: async () => ({ connections: [connection] }),
     create: async () => ({
@@ -372,6 +376,7 @@ test("room/embed tools preserve explicit cross-connection consent even for read-
       return false;
     },
     request: async () => ({ ok: true }),
+    file: noFile,
     connections: async () => [connection],
     call: async () => {
       calls++;
@@ -403,6 +408,7 @@ test("consent disposal/scope replacement cannot send a queued room mutation or c
     name: (email) => email,
     t: (text) => text,
     ask: () => answer.promise,
+    file: noFile,
     request: () => {
       writes++;
       return ack.promise;
@@ -426,6 +432,7 @@ test("a successful command ACK with no canonical task change is reported unconfi
     name: (email) => email,
     t: (text) => text,
     ask: async () => true,
+    file: noFile,
     request: async () => {
       writes++;
       return { ok: true };
@@ -457,6 +464,7 @@ test("room tools list and run only the deco_chat_ names", async () => {
     t: (text) => text,
     ask: async () => true,
     request: async () => ({ ok: true }),
+    file: noFile,
     connections: async () => [],
     call: async () => toolOutput(""),
     metric: async (kind) => {
@@ -899,4 +907,183 @@ test("a failed initial catalog can be retried and known apps open without a relo
   expect(get(owner.state).connections).toBeNull();
   expect(get(owner.state).target).toBeNull();
   owner.dispose();
+});
+
+/** The real tool over the real API, with the files route of one server: `<room>/<file>` → its answer. */
+function fileTools(
+  files: Record<string, () => Response>,
+  current = () => true,
+) {
+  const urls: string[] = [];
+  const appsApi = createAppsApi("aaaaaa", async (input, init) => {
+    urls.push(String(input));
+    expect(init?.redirect).toBe("error");
+    const key = /^\/api\/books\/([^/]+)\/files\/([^/]+)$/.exec(String(input));
+    return (
+      files[`${key?.[1]}/${key?.[2]}`]?.() ??
+      new Response("404 Not Found", { status: 404 })
+    );
+  });
+  const tools = createRoomAppTools({
+    room,
+    current,
+    name: (email) => email,
+    t: (text) => text,
+    ask: () => Promise.reject(Error("a read asks nothing")),
+    request: async () => ({ ok: true }),
+    file: (id) => appsApi.file(id, new AbortController().signal),
+    connections: async () => [],
+    call: async () => toolOutput(""),
+    metric: async () => ({}),
+  });
+  return { tools, urls };
+}
+const SONG = "0123456789abcdef";
+const audio = (body: BodyInit, headers: Record<string, string> = {}) =>
+  new Response(body, { headers: { "content-type": "audio/mpeg", ...headers } });
+test("deco_chat_file gives an audio file of this room as a Blob that survives the bridge and structured clone", async () => {
+  const { CallToolResultSchema } =
+    await import("@modelcontextprotocol/sdk/types.js");
+  const { tools, urls } = fileTools({
+    [`aaaaaa/${SONG}`]: () => audio(new Uint8Array([1, 2, 3])),
+  });
+  const result = structuredClone(
+    CallToolResultSchema.parse(
+      await tools("deco_chat_file", { file_id: SONG }),
+    ),
+  );
+  expect(result.isError).toBeFalsy();
+  expect(result.structuredContent).toMatchObject({
+    file_id: SONG,
+    type: "audio/mpeg",
+    size: 3,
+  });
+  const blob = result.structuredContent?.blob;
+  if (!(blob instanceof Blob)) throw Error("no Blob");
+  expect(blob.type).toBe("audio/mpeg");
+  expect(new Uint8Array(await blob.arrayBuffer())).toEqual(
+    new Uint8Array([1, 2, 3]),
+  );
+  expect(urls).toEqual([`/api/books/aaaaaa/files/${SONG}`]);
+});
+test("deco_chat_file refuses another room's file: the app picks an id, never a room or a path", async () => {
+  const { tools, urls } = fileTools({
+    [`bbbbbb/${SONG}`]: () => audio("other room"),
+  });
+  const foreign = await tools("deco_chat_file", {
+    file_id: SONG,
+    room_id: "bbbbbb",
+  });
+  expect(foreign).toMatchObject({
+    isError: true,
+    content: [{ text: "no such file in this room" }],
+  });
+  expect(urls).toEqual([`/api/books/aaaaaa/files/${SONG}`]);
+  for (const file_id of [
+    `../../bbbbbb/files/${SONG}`,
+    `..%2F..%2Fbbbbbb%2Ffiles%2F${SONG}`,
+    `${SONG}?x=1`,
+    `${SONG}\n`,
+    SONG.toUpperCase(),
+    SONG.slice(1),
+    "",
+    [SONG],
+    undefined,
+  ])
+    expect((await tools("deco_chat_file", { file_id })).isError).toBe(true);
+  expect(urls).toHaveLength(1);
+});
+test("deco_chat_file refuses an oversized file by its header, and by its bytes when the header is missing", async () => {
+  let cancelled = 0,
+    sent = 0;
+  const chunk = new Uint8Array(1024 * 1024);
+  const endless = () =>
+    new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent++;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        cancelled++;
+      },
+    });
+  const tooBig = { isError: true, content: [{ text: "file over 25 MB" }] };
+  const declared = fileTools({
+    [`aaaaaa/${SONG}`]: () =>
+      audio(endless(), { "content-length": String(APP_FILE_MAX + 1) }),
+  });
+  expect(
+    await declared.tools("deco_chat_file", { file_id: SONG }),
+  ).toMatchObject(tooBig);
+  expect(sent).toBeLessThan(3);
+  const undeclared = fileTools({
+    [`aaaaaa/${SONG}`]: () => audio(endless()),
+  });
+  expect(
+    await undeclared.tools("deco_chat_file", { file_id: SONG }),
+  ).toMatchObject(tooBig);
+  expect(cancelled).toBe(2);
+});
+test("deco_chat_file gives only audio, and nothing after the app closes", async () => {
+  for (const type of [
+    "text/html",
+    "application/pdf",
+    "image/png",
+    "text/plain",
+  ])
+    expect(
+      await fileTools({
+        [`aaaaaa/${SONG}`]: () =>
+          new Response("private", { headers: { "content-type": type } }),
+      }).tools("deco_chat_file", { file_id: SONG }),
+    ).toMatchObject({
+      isError: true,
+      content: [{ text: "not an audio file" }],
+    });
+  let open = true;
+  const late = fileTools(
+    {
+      [`aaaaaa/${SONG}`]: () => {
+        open = false;
+        return audio("late");
+      },
+    },
+    () => open,
+  );
+  const result = await late.tools("deco_chat_file", { file_id: SONG });
+  expect(result.isError).toBe(true);
+  expect(result.structuredContent).toBeUndefined();
+});
+test("deco_chat_file reads one file at a time, goes on after a failure, and starts nothing after the app closes", async () => {
+  let active = true;
+  const started: ReturnType<typeof Promise.withResolvers<AppFile>>[] = [];
+  const tools = createRoomAppTools({
+    room,
+    current: () => active,
+    name: (email) => email,
+    t: (text) => text,
+    ask: async () => true,
+    request: async () => ({ ok: true }),
+    file: () => {
+      const read = Promise.withResolvers<AppFile>();
+      started.push(read);
+      return read.promise;
+    },
+    connections: async () => [],
+    call: async () => toolOutput(""),
+    metric: async () => ({}),
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve));
+  const calls = [1, 2, 3].map(() => tools("deco_chat_file", { file_id: SONG }));
+  await settle();
+  expect(started).toHaveLength(1);
+  started[0]!.reject(Error("HTTP 500"));
+  expect((await calls[0]!).isError).toBe(true);
+  await settle();
+  expect(started).toHaveLength(2);
+  const blob = new Blob(["a"], { type: "audio/mpeg" });
+  started[1]!.resolve({ type: "audio/mpeg", size: 1, blob });
+  active = false;
+  expect((await calls[2]!).isError).toBe(true);
+  expect(started).toHaveLength(2);
 });
