@@ -1,7 +1,7 @@
 <script lang="ts">
   // One row of an inbox: a room's thread (InboxList) or a DM (DmNav). The thread passes its
   // progress and status tooltip; a DM is the simple variant, with neither. A thread of the Inbox that waits on you
-  // (`ask`) says in the row itself why, what is asked, how urgent it is and what to do next.
+  // (`ask`) says why and how urgent in the row; what is asked and what to do next are in its tooltip.
   import type { Snippet } from "svelte";
   import Badge from "../../lib/studio/Badge.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -92,7 +92,8 @@
      *  (InboxList). */
     shortcut?: { hint: string; aria: string; tip: string } | null;
     /** What waits on you here (the Inbox's "Esperam por você"): the reason takes the preview's place after the room,
-     *  then the request's words, and a line with the priority and the next action. Nothing in a tooltip only. */
+     *  and Alta / Média is a pill on the title line. The request's words and the next action are in the tooltip: the
+     *  row keeps two lines (Gimenes #12975). */
     ask?: {
       priority: {
         id: string;
@@ -155,6 +156,12 @@
           class="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-destructive-foreground tabular-nums"
           >{count.n > 99 ? "99+" : count.n}</span
         >{/if}
+      {#if ask && ask.priority.tone !== "muted"}<!-- Not clickable, so a small pill in the corner (Gimenes #12975): only Alta and Média. The request and the next action are in the tooltip. --><Badge
+          variant={ask.priority.tone}
+          size="sm"
+          class="shrink-0"
+          data-inbox-priority={ask.priority.id}>{ask.priority.label}</Badge
+        >{/if}
       {#if time}<span
           class={cn(
             "shrink-0 text-[11px]",
@@ -204,32 +211,13 @@
         />{/if}{#if done}<span class="text-xs text-muted-foreground">✓</span
         >{/if}
     </span>
-    {#if ask}{#if ask.text}<!-- The request's own words, as a quote: up to two lines. --><span
-          data-inbox-ask-text
-          class="mt-0.5 line-clamp-2 border-l-2 border-border pl-2 text-xs text-foreground/80"
-          >{oneLine(ask.text)}</span
-        >{/if}<span
-        data-inbox-next
-        class="mt-1 flex h-[18px] min-w-0 items-center gap-1.5 text-xs"
-        ><Badge
-          variant={ask.priority.tone}
-          size="sm"
-          data-inbox-priority={ask.priority.id}>{ask.priority.label}</Badge
-        ><Icon
-          icon="arrow-right"
-          size={12}
-          class="shrink-0 text-muted-foreground"
-        /><span class="min-w-0 truncate font-medium text-foreground"
-          ><span class="sr-only">{ask.nextLabel}: </span>{ask.next}</span
-        ></span
-      >{/if}
-    {#if progress}<!-- The progress, a thin bar under the preview in the status color. A native value: no inline styles here. -->
+    {#if progress}<!-- The progress, a thin bar under the preview in the status color, out of the flow: every row has the same two lines' height (Gimenes #12975). A native value: no inline styles here. -->
       <progress
         aria-hidden="true"
         value={progress.value * 100}
         max="100"
         class={cn(
-          "mt-1 block h-[2px] w-full appearance-none overflow-hidden rounded-full border-0 bg-transparent [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-current",
+          "pointer-events-none absolute inset-x-0 -bottom-1.5 block h-[2px] w-full appearance-none overflow-hidden rounded-full border-0 bg-transparent [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-current",
           progress.color,
         )}
       ></progress>{/if}

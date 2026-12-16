@@ -2741,7 +2741,7 @@ test("home Inbox: what waits on you is on top, with its priority, reason, reques
     (head) => head.getAttribute("data-inbox-section"),
   );
   expect(sections).toEqual([]);
-  // In the row, not in a tooltip: the priority, who asks, the request's words and what to do.
+  // In the row: the priority and who asks.
   const waiting = row("aaaaaa/e2");
   expect(waiting.getAttribute("data-inbox-waiting")).toBe("ask");
   expect(
@@ -2752,12 +2752,14 @@ test("home Inbox: what waits on you is on top, with its priority, reason, reques
   expect(waiting.querySelector("[data-inbox-reason]")?.textContent).toBe(
     h.services.t("{name} pede algo a você", { name: "Friend" }),
   );
-  expect(waiting.querySelector("[data-inbox-ask-text]")?.textContent).toBe(
-    "Pode revisar a cláusula 3 até amanhã?",
-  );
-  expect(waiting.querySelector("[data-inbox-next]")?.textContent).toContain(
-    h.services.t("Responder a {name}", { name: "Friend" }),
-  );
+  // Two lines like every row (Gimenes #12975): the priority is a pill on the title line; the request's words and
+  // the next action are in the tooltip, not in the row.
+  expect(
+    waiting.querySelector("[data-inbox-title-line] [data-inbox-priority]"),
+  ).not.toBe(null);
+  expect(waiting.querySelector("[data-inbox-ask-text]")).toBe(null);
+  expect(waiting.querySelector("[data-inbox-next]")).toBe(null);
+  expect(waiting.textContent).not.toContain("Pode revisar a cláusula 3");
   // The report: only followed, and its line names whose agent wrote it.
   const report = row("aaaaaa/e1");
   expect(report.hasAttribute("data-inbox-waiting")).toBe(false);
