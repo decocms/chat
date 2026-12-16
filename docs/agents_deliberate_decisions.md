@@ -7131,3 +7131,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Remove `flat` from DmNav and from its use in AppShell.
 - Status: open
+
+### 2026-12-16 · gimenes/deco-icon-everywhere · The app icons are the old deco mark again, no capybara
+
+- Agent: claude-opus-5-5
+- Context: The owner asked for the old deco icon everywhere, with no capybara. This replaces the entry "The home-screen app icon is a capybara on lime" (2026-11-27). The tab favicon (`public/favicon.svg`) was already the deco mark.
+- Decision: `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-332.png` and `icon-splash-512.png` are the PNGs from before #592, byte for byte. `og/icon.html` and `og/icon-splash.html` are back as their source. `icon-maskable-512.png` (desktop manifest, `maskable`) is new art: the `favicon.svg` mark at 80% (the `viewBox` of `og/icon-splash.html`) on full lime, so the mask does not cut it. The manifests, the URLs and the Android split are unchanged. The chat avatar and the notifications use `icon-192.png`, so they show the deco mark too.
+- Other options: Point the desktop `maskable` entry back at `icon-512.png` (the mark is nearer the mask edge).
+- Risk: low. iOS updates the icon only when the app is added again; Chrome updates it when the bytes change.
+- Undo: Revert this commit.
+- Status: open
