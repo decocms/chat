@@ -301,6 +301,29 @@ test("main: a mention counts; your agent's routine line and other lines are bold
   expect(f.news()).toEqual(["bia:umain", "carla:umain"]);
 });
 
+test("@room, @sala and @todos notify every member but the author, in main and in a thread, from an agent too", async () => {
+  const f = fixture();
+  await f.say("main", ana, "@room deploy às 18h.");
+  expect(f.news()).toEqual(["bia:umain", "carla:umain", "dani:umain", "voce:umain"]);
+  const t = await f.thread("Release");
+  await f.say(t, bia, "@todos congelem o main.");
+  expect(f.news().filter((n) => n.endsWith(`u${t}`))).toEqual([
+    `ana:u${t}`,
+    `carla:u${t}`,
+    `dani:u${t}`,
+    `voce:u${t}`,
+  ]);
+  const u = await f.thread("Avisos");
+  await f.say(u, carla, "@sala o build quebrou.", { kind: "agent" }); // Carla's agent: Carla too
+  expect(f.news().filter((n) => n.endsWith(`u${u}`))).toEqual([
+    `ana:u${u}`,
+    `bia:u${u}`,
+    `carla:u${u}`,
+    `dani:u${u}`,
+    `voce:u${u}`,
+  ]);
+});
+
 test("a mention link names who it links to, whatever its label", async () => {
   const f = fixture();
   await f.say("main", ana, `${link("person", uidOf(voce), "Outro Nome")} olha`);

@@ -129,6 +129,7 @@ export const isUnreadWait = (wait: { ref: string }) => wait.ref.startsWith("u");
  *  it is addressed to (Viktor, 2026-12-16: "notify me only when I am @mentioned"):
  *  - who it @mentions (`mentions`, the emails its refs name: a mention link or an @handle), also when your own agent
  *    wrote it;
+ *  - everyone, when it calls the room (`room`: @room, @sala, @todos; Viktor's exception, whoever wrote it);
  *  - the author of the message it replies to (`repliedTo`: a person's own message, not an agent's);
  *  - in a DM (`dm`), the other person, when a person wrote it.
  *  Taking part in a thread, an older mention there, or your agent's line is not a reason: such a conversation is
@@ -141,6 +142,8 @@ export function unreadWaitTargets(input: {
   last: ThreadLine & { mentions?: readonly string[] };
   people: readonly string[];
   repliedTo?: string | null;
+  /** It calls everyone (MessageRefs.room). */
+  room?: boolean;
   seen?: Iterable<string>;
   dm?: boolean;
 }): string[] {
@@ -152,7 +155,8 @@ export function unreadWaitTargets(input: {
     (me) =>
       !seen.has(me) &&
       !mine(last, me) &&
-      (!!last.mentions?.includes(me) ||
+      (!!input.room ||
+        !!last.mentions?.includes(me) ||
         input.repliedTo === me ||
         (!!input.dm && !byAgent)),
   );

@@ -382,6 +382,14 @@ test("foreground policy alerts only for a message addressed to you; each switch 
     mentioned: true,
     chime: true,
   });
+  // @room (also @sala, @todos) alerts everyone, from an agent too.
+  expect(policy({ ...plain, text: "@room deploy às 18h" })).toMatchObject({
+    chime: true,
+    browser: true,
+  });
+  expect(
+    policy({ ...plain, text: "@todos olhem isso", kind: "agent" }),
+  ).toMatchObject({ chime: true });
   // A reminder for you, and a person's message in a DM.
   expect(policy({ ...plain, for_who: room.me })).toMatchObject({ chime: true });
   expect(

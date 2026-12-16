@@ -7613,9 +7613,9 @@ export class Book extends DurableObject<Env> {
     ];
   }
   /** A message went into a conversation: who it is addressed to (shared/threadForYou.ts unreadWaitTargets: who it
-   *  @mentions, the author of the message it replies to, the other side of a DM; a reminder, its for_who) gets it as
-   *  unread for them (pingUnread), with the push: one u row per conversation and person, however many messages,
-   *  written only when it changes. Not who looks at the conversation now, nor its author for their own message, nor a
+   *  @mentions, everyone for @room, the author of the message it replies to, the other side of a DM; a reminder, its
+   *  for_who) gets it as unread for them (pingUnread), with the push: one u row per conversation and person, however
+   *  many messages, written only when it changes. Not who looks at the conversation now, nor its author for their own message, nor a
    *  done thread. Reading it clears it (readThread), and so does done (epicsChanged). Only this message is read. */
   async unreadWaits(
     m: Parameters<Book["addrInput"]>[1],
@@ -7721,6 +7721,7 @@ export class Book extends DurableObject<Env> {
         replied && !replied.kind && replied.author !== "ai"
           ? replied.author
           : null,
+      room: !!refs?.room,
       dm: this.isDm,
     });
     // Written after the refs await: a read that came first wins (pingUnread only changes a row not read past m.id).
