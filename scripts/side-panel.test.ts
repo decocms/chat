@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
 import {
   closeTab,
+  launcherShows,
   nextAfterClose,
   openFromCard,
   openTab,
   sidePanelExtra,
   sidePanelItems,
   sidePanelTabs,
+  splitTabs,
 } from "../web/features/room-shell/sidePanel";
 import { parseTeamWide } from "../web/features/room-layout/teamWide";
 
@@ -102,4 +104,36 @@ test("the Equipe preview option is a, b or none (?team=a|b|off)", () => {
   expect(parseTeamWide("b")).toBe("b");
   expect(parseTeamWide("off")).toBe(null);
   expect(parseTeamWide(null)).toBe(null);
+});
+
+test("the launcher shows only with no tab open in the room: with tabs, the panel opens on one (Valls, msg 217)", () => {
+  expect(launcherShows(true, room, [])).toBe(true);
+  expect(launcherShows(false, room, [])).toBe(false);
+  expect(launcherShows(true, room, ["doc", "people"])).toBe(false);
+  // A tab of another room (the chips are kept for the browser tab) is not a tab here.
+  const dm = sidePanelItems({ conversation: true, solo: false, en: false });
+  expect(launcherShows(true, dm, ["doc", "people"])).toBe(true);
+});
+
+test("many tabs: the ones that do not fit at their narrowest go to the ⌄ menu, and the open one always shows (Valls, msg 224)", () => {
+  const many = sidePanelItems({
+    conversation: false,
+    solo: false,
+    en: false,
+    sideFileName: "roteiro-da-demo.md",
+  });
+  expect(many.length).toBe(6);
+  // Not measured yet, or room for all: nothing hidden.
+  expect(splitTabs(many, "doc", 0).hidden).toEqual([]);
+  expect(splitTabs(many, "doc", 800).hidden).toEqual([]);
+  // A row of 320 px: 3 tabs (80 px and a 4 px gap each), ⌄ and +.
+  const narrow = splitTabs(many, "doc", 320);
+  expect(panes(narrow.shown)).toEqual(["doc", "files", "apps"]);
+  expect(panes(narrow.hidden)).toEqual(["reminders", "people", "view"]);
+  // The open tab is never in the menu: it takes the last place.
+  const open = splitTabs(many, "people", 320);
+  expect(panes(open.shown)).toEqual(["doc", "files", "people"]);
+  expect(panes(open.hidden)).toEqual(["apps", "reminders", "view"]);
+  // Even a tiny row shows the open tab.
+  expect(panes(splitTabs(many, "view", 100).shown)).toEqual(["view"]);
 });

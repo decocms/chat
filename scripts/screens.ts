@@ -7516,17 +7516,22 @@ async function sidePanelScreens(
       });
       await shot("side-panel-people-wide-light-1440.png");
     }
-    // Each chip's × closes it; the last one closes the panel and the card comes back.
+    // Each chip's × closes it; the last one leaves the column on the launcher (Valls, msg 217), with every pane as a
+    // tile; the column's ◫ closes it and the card comes back.
     for (const pane of ["doc", "files", "people"]) {
       await desk.locator(`[data-side-panel-tab-close="${pane}"]`).click();
       await desk
         .locator(`[data-side-panel-chip="${pane}"]`)
         .waitFor({ state: "detached" });
     }
-    await card.waitFor();
-    // ◫ with no item picked: the column shows the launcher, with every pane as a tile (Valls).
-    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
     const launcher = desk.locator("[data-side-panel-launcher]");
+    await launcher.waitFor();
+    await desk
+      .locator("[data-side-panel-header] [data-room-panel-toggle]")
+      .click();
+    await card.waitFor();
+    // ◫ with no tab open: the launcher again.
+    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
     await launcher.waitFor();
     const tiles = await launcher
       .locator("[data-side-panel-launcher-item]")
@@ -7542,9 +7547,22 @@ async function sidePanelScreens(
         '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
       )
       .waitFor();
+    // With tabs open, ◫ opens the panel on an active tab, never on the launcher (Valls, msg 217).
+    await desk
+      .locator("[data-side-panel-header] [data-room-panel-toggle]")
+      .click();
+    await card.waitFor();
+    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
+    await desk
+      .locator(
+        '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
+      )
+      .waitFor();
+    if (await launcher.count())
+      throw new Error("the launcher shows with tabs open");
     await desk.locator('[data-side-panel-tab-close="files"]').click();
     await desk.locator('[data-side-panel-tab-close="people"]').click();
-    await card.waitFor();
+    await launcher.waitFor();
     await context.close();
   }
   // Round 4 (Valls): the Doc expanded, a file beside the chat (then expanded), and Equipe in a wide column with the

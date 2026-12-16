@@ -158,10 +158,22 @@ export function nextAfterClose(
 export const sidePanelOpened = writable<DocumentPane[]>([]);
 
 /**
- * The panel opened with ◫, no item picked (Valls): the column shows the launcher (`SidePanelLauncher`) instead of the
- * last pane, until a pick, another pane (a link, the search) or the panel closes. For this tab of the browser.
+ * Asked for the launcher (`SidePanelLauncher`): ◫ opened the panel, or the last tab closed. It shows only with no tab
+ * open (`launcherShows`), until a pick, another pane (a link, the search) or the panel closes. For this browser tab.
  */
 export const sidePanelLauncher = writable(false);
+
+/**
+ * The column shows the launcher only with no tab open in this room (Valls, msg 217): with tabs, the panel always opens
+ * on one of them (the open pane), never on tabs with none active.
+ */
+export function launcherShows(
+  asked: boolean,
+  items: readonly SidePanelItem[],
+  opened: readonly DocumentPane[],
+): boolean {
+  return asked && !items.some((item) => opened.includes(item.pane));
+}
 
 /** The launcher's tile: a tint of the theme for each pane, so the tiles are told apart at a glance. */
 export function launcherTint(pane: DocumentPane): string {
@@ -185,4 +197,58 @@ export function launcherTint(pane: DocumentPane): string {
       return unknown;
     }
   }
+}
+
+/** A tab's narrowest width and the gap between tabs (px): `min-w-20` and `gap-1` in `SidePanelHeader`. */
+export const TAB_MIN_WIDTH = 80;
+const TAB_GAP = 4;
+/** "+" and the overflow's ⌄: `size-8` icon buttons. */
+const ROW_BUTTON = 32;
+
+/**
+ * The tabs that fit in the column's header at their narrowest, and the rest for the ⌄ menu (Valls, msg 224). The open
+ * tab always shows: when it would be hidden, it takes the last place that fits. A width of 0 (not measured yet) hides
+ * nothing.
+ */
+export function splitTabs<T extends { pane: DocumentPane }>(
+  tabs: readonly T[],
+  current: DocumentPane | null,
+  width: number,
+): { shown: T[]; hidden: T[] } {
+  const fits = (count: number, menu: boolean) =>
+    count * TAB_MIN_WIDTH +
+      count * TAB_GAP +
+      ROW_BUTTON +
+      (menu ? ROW_BUTTON + TAB_GAP : 0) <=
+    width;
+  if (width <= 0 || fits(tabs.length, false))
+    return { shown: [...tabs], hidden: [] };
+  let count = tabs.length - 1;
+  while (count > 1 && !fits(count, true)) count--;
+  const shown = tabs.slice(0, count);
+  const open = tabs.find((tab) => tab.pane === current);
+  if (open && !shown.includes(open)) shown[shown.length - 1] = open;
+  return { shown, hidden: tabs.filter((tab) => !shown.includes(tab)) };
+}
+
+/**
+ * A tab's title that does not fit gets `data-overflow`, so only then its end fades (Valls, msg 224): a title that fits
+ * keeps every letter. Sets an attribute, no style; the look is in the tab's classes.
+ */
+export function markOverflow(node: HTMLElement, _label: string) {
+  const check = () =>
+    node.toggleAttribute(
+      "data-overflow",
+      node.scrollWidth > node.clientWidth + 1,
+    );
+  const observer =
+    typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+  observer?.observe(node);
+  check();
+  return {
+    update: check,
+    destroy() {
+      observer?.disconnect();
+    },
+  };
 }

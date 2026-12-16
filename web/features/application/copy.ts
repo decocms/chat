@@ -958,6 +958,7 @@ const EN: Readonly<Record<string, string>> = {
   "Abrir painel": "Open panel",
   "Fechar painel": "Close panel",
   "Adicionar aba": "Add tab",
+  "Mais abas": "More tabs",
   "Painel da sala": "Room panel",
   "Abrir nesta sala": "Open in this room",
   "Documento da sala": "Room document",

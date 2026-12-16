@@ -1130,16 +1130,23 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
     true,
   );
   expect(visible("people")).toBe(true);
-  // Each chip closes, Equipe too; the last one closes the panel and the card comes back.
+  // Each chip closes, Equipe too; the last one leaves the column open on the launcher (Valls, msg 217).
   at('[data-side-panel-tab-close="people"]')!.click();
   await flush();
   expect(chips()).toEqual(["files"]);
   at('[data-side-panel-tab-close="files"]')!.click();
   await flush();
+  expect(chips()).toEqual([]);
+  expect(at("[data-room-document] [data-side-panel-launcher]") !== null).toBe(
+    true,
+  );
+  // The column's ◫ closes it and the card comes back.
+  at("[data-side-panel-header] [data-room-panel-toggle]")!.click();
+  await flush();
   expect(toggle().getAttribute("aria-pressed")).toBe("false");
   expect(at("[data-side-panel-card]") !== null).toBe(true);
-  // ◫ with no item picked: the column shows the launcher with every pane by name (Valls), no chip is active, and a
-  // tile opens its pane with Equipe as the second chip, as the card does.
+  // ◫ with no tab open: the launcher with every pane by name, no chip at all; a tile opens its pane with Equipe as
+  // the second chip, as the card does.
   toggle().click();
   await flush();
   const launcher = at("[data-room-document] [data-side-panel-launcher]")!;
@@ -1149,13 +1156,41 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
     ),
   ).toEqual(["doc", "files", "apps", "reminders", "people"]);
   expect(launcher.textContent).toContain("Team");
-  expect(
-    at('[data-side-panel-header] [data-room-pane-button][aria-pressed="true"]'),
-  ).toBe(null);
+  expect(chips()).toEqual([]);
   at('[data-side-panel-launcher-item="doc"]')!.click();
   await flush();
   expect(at("[data-side-panel-launcher]")).toBe(null);
   expect(chips()).toEqual(["doc", "people"]);
+  // With tabs open, ◫ and ⌥⌘B always open the panel on an active tab, never tabs with none active and never the
+  // launcher (Valls, msg 217).
+  const active = () =>
+    [
+      ...h.target.querySelectorAll(
+        '[data-side-panel-header] [data-room-pane-button][aria-pressed="true"]',
+      ),
+    ].map((button) => button.getAttribute("data-room-pane-button"));
+  const shortcut = () =>
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        code: "KeyB",
+        key: "b",
+        altKey: true,
+        metaKey: /Mac|iPhone|iPad/.test(navigator.platform),
+        ctrlKey: !/Mac|iPhone|iPad/.test(navigator.platform),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  for (const reopen of [() => toggle().click(), shortcut]) {
+    at("[data-side-panel-header] [data-room-panel-toggle]")!.click();
+    await flush();
+    expect(at("[data-side-panel-card]") !== null).toBe(true);
+    reopen();
+    await flush();
+    expect(at("[data-side-panel-launcher]")).toBe(null);
+    expect(chips()).toEqual(["doc", "people"]);
+    expect(active()).toEqual(["doc"]);
+  }
 });
 test("on a phone the open doc's button closes the doc, and the composer stays usable under it (Gui #11950)", async () => {
   environment.happyDOM.setViewport({ width: 390 });

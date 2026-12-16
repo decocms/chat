@@ -64,6 +64,7 @@
     openTab,
     sidePanelExtra,
     sidePanelItems,
+    launcherShows,
     sidePanelLauncher,
     sidePanelOpened,
     sidePanelTabs,
@@ -587,9 +588,10 @@
       reminders: Number.isFinite(reminders) ? reminders : 0,
     });
   });
-  // ◫ opened the panel with no item picked: the column shows the launcher, and no chip is active (Valls).
+  // No tab open (◫ with no tab yet, or the last tab closed): the column shows the launcher. With tabs, the panel shows
+  // the open pane as the active tab, never tabs with none active (Valls, msg 217).
   const launching = $derived(
-    $sidePanelLauncher &&
+    launcherShows($sidePanelLauncher, panelItems, $sidePanelOpened) &&
       !$geometry.mobile &&
       $geometry.documentVisible &&
       panelItems.length > 0,
@@ -613,9 +615,7 @@
   });
   const panelTabs = $derived(
     launching
-      ? sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane).filter(
-          (tab) => $sidePanelOpened.includes(tab.pane),
-        )
+      ? []
       : sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane),
   );
   const panelExtra = $derived(sidePanelExtra(panelItems, panelTabs));
@@ -654,9 +654,11 @@
     if (!current()) return;
     const next =
       $geometry.pane === pane ? nextAfterClose(panelTabs, pane) : undefined;
+    const last = panelTabs.every((tab) => tab.pane === pane);
     sidePanelOpened.update((opened) => closeTab(opened, pane));
-    if (next) owner.actions.setPane(next, { open: true });
-    else if ($geometry.pane === pane) layout.toggleDocument();
+    // The last tab's ×: the column stays open on the launcher (Valls, msg 217); its ◫ closes it.
+    if (last) sidePanelLauncher.set(true);
+    else if (next) owner.actions.setPane(next, { open: true });
   }
   // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
   // shell's user center the same way, from this view's own connection (no second socket).
