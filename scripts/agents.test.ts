@@ -1373,3 +1373,160 @@ test("a discarded room's delayed invalidation cannot abort a new read on return"
     await flush();
   }
 });
+
+async function reconnectFixture() {
+  const { createApplicationPersonalChannel } =
+    await import("../web/features/application/personal-channel");
+  const { createAgentsService } =
+    await import("../web/features/agents/service");
+  const { createPersonalSession } =
+    await import("../web/features/home/personal");
+  const { homeApi, me } = await import("./home-fixtures");
+  const time = clock(),
+    { api } = apiFixture(),
+    email = me().email;
+  type Grants = Awaited<ReturnType<AgentsApi["grants"]>>;
+  const calls: {
+    signal: AbortSignal;
+    reply: ReturnType<typeof deferred<Grants>>;
+  }[] = [];
+  const events: string[] = [];
+  let identity = email,
+    denied = 0;
+  const read = (kind: string) => (signal?: AbortSignal) => {
+    if (!signal) throw Error("missing signal");
+    events.push(kind);
+    const reply = deferred<Grants>();
+    calls.push({ signal, reply });
+    return reply.promise;
+  };
+  api.grants = read("account");
+  api.identity = async () => {
+    events.push("identity");
+    return identity;
+  };
+  const agents = createAgentsService({
+    origin: "https://test.invalid",
+    api,
+    clock: time.owner,
+    onUnauthorized: () => {
+      denied++;
+    },
+  });
+  const account = agents.account(email)!;
+  const personal = createPersonalSession(homeApi({ agents: read("home") }), {
+    clock: time.owner,
+  });
+  await personal.refresh();
+  let open = () => {};
+  const channel = createApplicationPersonalChannel({
+    personal,
+    agents,
+    clock: time.owner,
+    listenIdentity(fn) {
+      fn({ account: email, revision: 0 });
+      return () => {};
+    },
+    currentRoom: () => null,
+    room: () => null,
+    refreshRoom() {},
+    url: () => "wss://test.invalid",
+    visible: () => true,
+    listenVisibility: () => () => {},
+    connection(options) {
+      open = () => options.onConnected?.();
+      return { start() {}, restart() {}, dispose() {} };
+    },
+  });
+  channel.start();
+  return {
+    agents,
+    account,
+    personal,
+    calls,
+    events,
+    denied: () => denied,
+    open: async () => {
+      open();
+      await flush();
+    },
+    answer: async (i: number) => {
+      calls[i]!.reply.resolve({ agents: [], last_used: i });
+      await flush();
+    },
+    changeCookie() {
+      identity = "other@test.com";
+    },
+    home: () => get(personal.state).agents?.last_used,
+    grants: () => get(account.state).grants?.last_used,
+    dispose() {
+      channel.dispose();
+      personal.dispose();
+      agents.dispose();
+    },
+  };
+}
+
+test("the socket refreshes both grant stores with one new read and a later invalidation reads again", async () => {
+  const h = await reconnectFixture();
+  try {
+    void h.account.refresh();
+    await flush();
+    await h.open();
+    expect(h.events).toEqual(["account", "account"]);
+    expect(h.calls[0]!.signal.aborted).toBe(true);
+    await h.answer(0);
+    expect(h.grants()).toBeUndefined();
+    await h.answer(1);
+    expect([h.home(), h.grants()]).toEqual([1, 1]);
+    await h.open();
+    h.personal.observe({ kind: "agents" });
+    await h.answer(2);
+    expect(h.home()).toBe(1);
+    await h.answer(3);
+    expect([h.home(), h.grants()]).toEqual([3, 2]);
+  } finally {
+    h.dispose();
+  }
+});
+
+for (const cancel of ["home", "account", "identity"]) {
+  test(`cancel ${cancel} during a shared grant read`, async () => {
+    const h = await reconnectFixture();
+    try {
+      await h.open();
+      expect(h.calls).toHaveLength(1);
+      if (cancel === "identity") {
+        h.personal.acceptIdentity("other@test.com", false);
+        h.agents.identity("other@test.com");
+      } else if (cancel === "home") h.personal.dispose();
+      else h.agents.reset();
+      expect(h.calls[0]!.signal.aborted).toBe(cancel === "identity");
+      await h.answer(0);
+      expect(h.home()).toBe(cancel === "account" ? 0 : undefined);
+      expect(h.grants()).toBe(cancel === "home" ? 0 : undefined);
+    } finally {
+      h.dispose();
+    }
+  });
+}
+
+test("a shared 401 denies access and recovery gets its own read between identity proofs", async () => {
+  const h = await reconnectFixture();
+  try {
+    await h.open();
+    h.calls[0]!.reply.reject(new AgentsFailure("unauthenticated", 401));
+    await flush();
+    expect(h.denied()).toBe(1);
+    expect(h.home()).toBeUndefined();
+    await h.open();
+    expect(h.events).toEqual(["account", "home", "identity", "account"]);
+    h.changeCookie();
+    await h.answer(2);
+    expect(h.events.at(-1)).toBe("identity");
+    expect(h.grants()).toBeUndefined();
+    expect(h.account.current()).toBe(false);
+  } finally {
+    h.dispose();
+  }
+});

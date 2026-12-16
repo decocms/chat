@@ -6906,3 +6906,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. If you remove your reaction, or the reply is not loaded, the purple row shows again.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-16 · codex/agent-read-13056 · Share agent grants when the socket opens
+
+- Agent: gpt-6.3-astra
+- Context: Home and the agent account requested the same grants when the personal socket opened.
+- Decision: Share a fresh request only for that event and account. Keep separate cancellation signals. Account recovery still checks the identity before and after its own request.
+- Other options: A request from before the event can contain stale grants. Room agents use a different resource.
+- Risk: medium. If the shared request fails, both readers can miss one update.
+- Undo: Revert this commit.
+- Status: open
