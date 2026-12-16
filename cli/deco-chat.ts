@@ -66,7 +66,7 @@ import {
 } from "./codexWake";
 import { claudeHasPluginCache, decoChatBin, ensureDecoChatAllowed, ensureStatusLine } from "./statusline";
 import { BOOT_HOLD } from "../shared/agentStage";
-import { uploadType } from "../shared/composition";
+import { uploadPlan } from "./upload";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
 import {
   HUB_ERROR_HEADER,
@@ -3636,7 +3636,8 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
   deco-chat connect <mcp url> [--scope me|room] [--title ..]
                                  link an MCP server to this folder's room (its apps show in the Apps tab); no token:
                                  a server that needs a login has each person sign in from the Apps tab
-  deco-chat upload <file> [--message ".."] [--thread <epic>] [--room <id>] ['{"thread":"<epic>"}']
+  deco-chat upload <file>... [--message ".."] [--thread <epic>] [--room <id>] ['{"thread":"<epic>"}']
+                                 attach files from disk; up to 10 go out together in one message
   deco-chat watch [--verbose] [--json] [--app]
                                  everything this computer needs in one process: the hub and the runner (needs
                                  herdr-core, hc). The runner runs, in herdr-core terminals, exactly the agents the
@@ -5508,69 +5509,44 @@ async function main() {
       }
     }
     case "upload": {
-      const file = pos[1];
-      if (!file || !existsSync(file))
-        return die(
-          "usage: deco-chat upload <file> [--message ..] [--thread ..]",
-        );
-      const ext = file.toLowerCase().split(".").pop() ?? "";
-      const type = (
-        {
-          png: "image/png",
-          jpg: "image/jpeg",
-          jpeg: "image/jpeg",
-          webp: "image/webp",
-          gif: "image/gif",
-          pdf: "application/pdf",
-          html: "text/html",
-          md: "text/markdown",
-          txt: "text/plain",
-          csv: "text/csv",
-          m4a: "audio/x-m4a",
-          mp3: "audio/mpeg",
-          wav: "audio/wav",
-          aac: "audio/aac",
-          ogg: "audio/ogg",
-          opus: "audio/ogg",
-          webm: "audio/webm",
-          flac: "audio/flac",
-        } as Record<string, string>
-      )[ext] ?? uploadType("", basename(file)); // any file: a work format keeps its type, other text is text, the rest a download
-      const args: Record<string, unknown> = {
-        filename: basename(file),
-        content_type: type,
-      };
-      if (flag("room")) args.room_id = flag("room");
-      if (flag("message")) args.message = flag("message");
-      if (flag("thread")) args.thread = flag("thread");
-      // Also takes the same JSON as `call` ({"thread":"<epic>","message":".."}): ignoring it once sent a screenshot to main.
-      if (pos[2]) {
-        let j: Record<string, unknown>;
-        try {
-          j = JSON.parse(pos[2]);
-        } catch {
-          return die(`not JSON: ${pos[2]}`);
-        }
-        for (const k of ["thread", "message", "room_id"])
-          if (j[k] != null) args[k] = j[k];
-      }
-      const res = await callTool("upload_link", args, agent);
+      const plan = uploadPlan(pos.slice(1), flag, existsSync);
+      if ("error" in plan) return die(plan.error);
+      const res = await callTool("upload_link", plan.args, agent);
       const link = JSON.parse(res.content[0]?.text ?? "{}") as { // raw-text: a tool or terminal result, not a message
         url?: string;
+        links?: { url?: string }[];
         error?: string;
       };
-      if (!link.url) return die(res.content[0]?.text ?? "no upload link"); // raw-text: a tool or terminal result, not a message
-      const put = await hubFetch(
-        await hubOrDie(),
-        `/put?url=${encodeURIComponent(link.url)}`,
-        {
-          method: "PUT",
-          headers: { "content-type": type },
-          body: readFileSync(file),
-        },
-      );
-      process.stdout.write(`${await put.text()}\n`);
-      if (!put.ok) process.exit(1);
+      const urls =
+        plan.files.length === 1
+          ? [link.url]
+          : (link.links ?? []).map((l) => l.url);
+      if (urls.length !== plan.files.length || urls.some((u) => !u))
+        return die(res.content[0]?.text ?? "no upload link"); // raw-text: a tool or terminal result, not a message
+      // One after the other: the server posts the message (once, with every file) when the last one arrives.
+      const hub = await hubOrDie();
+      let out = "";
+      for (const [i, f] of plan.files.entries()) {
+        const put = await hubFetch(
+          hub,
+          `/put?url=${encodeURIComponent(urls[i]!)}`,
+          {
+            method: "PUT",
+            headers: { "content-type": f.type },
+            body: readFileSync(f.path),
+          },
+        );
+        out = await put.text();
+        if (!put.ok) {
+          process.stdout.write(`${out}\n`);
+          if (plan.files.length > 1)
+            process.stderr.write(
+              `${f.filename} did not go up, so the message was not posted (${i} of ${plan.files.length} files stored). Run the upload again.\n`,
+            );
+          process.exit(1);
+        }
+      }
+      process.stdout.write(`${out}\n`);
       return;
     }
     case "connect": {

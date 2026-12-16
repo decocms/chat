@@ -99,55 +99,59 @@ try {
     .locator('meta[name="vb-v"]')
     .getAttribute("content");
   // A JSON-RPC request (shared/jsonRpc.ts), sent by hand from the page.
-  const { t: method, ...params } = RoomCommandSchema.parse({
-    t: "msg",
-    thread: "main",
-    text: "Real attachment crop fixtures",
-    files: ids,
-  });
-  const command = {
-    jsonrpc: "2.0",
-    id: "attachment-geometry",
-    method,
-    params,
-  };
-  const result: unknown = await page.evaluate(
-    ({ roomId, command }) =>
-      new Promise((resolve, reject) => {
-        const ws = new WebSocket(
-          `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/${roomId}`,
-        );
-        const timer = setTimeout(() => {
-          ws.close();
-          reject(Error("Book command timeout"));
-        }, 30_000);
-        let sent = false;
-        ws.onmessage = (event) => {
-          if (typeof event.data !== "string") return;
-          const value: unknown = JSON.parse(event.data);
-          if (!value || typeof value !== "object") return;
-          if ("method" in value && value.method === "state" && !sent) {
-            sent = true;
-            ws.send(JSON.stringify(command));
-          }
-          if ("id" in value && value.id === command.id) {
+  // One message for each image: the 220-320px geometry is the one of a single image (two images or more in one
+  // message are small thumbnails, scripts/screens.ts --multi-upload).
+  for (const [index, id] of ids.entries()) {
+    const { t: method, ...params } = RoomCommandSchema.parse({
+      t: "msg",
+      thread: "main",
+      text: `Real attachment crop fixture ${index + 1}`,
+      files: [id],
+    });
+    const command = {
+      jsonrpc: "2.0",
+      id: `attachment-geometry-${index}`,
+      method,
+      params,
+    };
+    const result: unknown = await page.evaluate(
+      ({ roomId, command }) =>
+        new Promise((resolve, reject) => {
+          const ws = new WebSocket(
+            `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/${roomId}`,
+          );
+          const timer = setTimeout(() => {
+            ws.close();
+            reject(Error("Book command timeout"));
+          }, 30_000);
+          let sent = false;
+          ws.onmessage = (event) => {
+            if (typeof event.data !== "string") return;
+            const value: unknown = JSON.parse(event.data);
+            if (!value || typeof value !== "object") return;
+            if ("method" in value && value.method === "state" && !sent) {
+              sent = true;
+              ws.send(JSON.stringify(command));
+            }
+            if ("id" in value && value.id === command.id) {
+              clearTimeout(timer);
+              ws.close();
+              resolve(value);
+            }
+          };
+          ws.onerror = () => {
             clearTimeout(timer);
             ws.close();
-            resolve(value);
-          }
-        };
-        ws.onerror = () => {
-          clearTimeout(timer);
-          ws.close();
-          reject(Error("Book socket failed"));
-        };
-      }),
-    { roomId, command },
-  );
-  assert(
-    typeof result === "object" && result !== null && "result" in result,
-    "Backend must accept the real attachment message",
-  );
+            reject(Error("Book socket failed"));
+          };
+        }),
+      { roomId, command },
+    );
+    assert(
+      typeof result === "object" && result !== null && "result" in result,
+      "Backend must accept the real attachment message",
+    );
+  }
   const metrics: unknown[] = [];
   for (const [index, source] of sources.entries()) {
     const image = page.locator(

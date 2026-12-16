@@ -9131,9 +9131,11 @@ export class Book extends DurableObject<Env> {
     // Read before the repeat checks, so no wait comes between them and the insert.
     const app = await this.sentViaFor(email, sentVia);
     // embed: the file is HTML the agent posted inline (checked by checkEmbed); the app draws it inside the message.
-    const files = (
-      fileIds.length ? this.files().filter((f) => fileIds.includes(f.id)) : []
-    ).map((f) => (embed ? { ...f, embed: true } : f));
+    // In the order of fileIds: the files of one upload_link batch show in the order the agent listed them.
+    const stored = fileIds.length ? this.files() : [];
+    const files = [...new Set(fileIds)]
+      .flatMap((id) => stored.filter((f) => f.id === id))
+      .map((f) => (embed ? { ...f, embed: true } : f));
     if (!text && !files.length && !card)
       return { ok: false, error: "empty message" };
     // clientKey: "<agent>:<client_id>" (src/agent.ts), so two agents of one person don't share ids. A retried post

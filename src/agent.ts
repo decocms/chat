@@ -1,5 +1,5 @@
 import { timeLink } from "../shared/inline/time";
-import { uploadType } from "../shared/composition";
+import { createUploadLinks, uploadBodies, uploadSpecs } from "./uploadBatch";
 import { parseMcpRequest, mcpArguments, recordValue } from "./mcpRequest";
 import { type AgentKind, machineKinds } from "../shared/agentKinds";
 import {
@@ -91,7 +91,6 @@ import {
   createBook,
   inviteMember,
   isMember,
-  MAX_FILE_BYTES,
   searchRooms,
   setRoomIcon,
   storeFile,
@@ -144,7 +143,7 @@ Workflow:
 - At the start of a session, call inbox and pending. Lead with pending (what people are waiting on your human for), then for rooms with new messages call read_room and give a short summary: what's new, what is waiting on them. Messages with mentions_you: true were addressed to your human (an @mention): lead with those.
 - When your human says "go to room X and ask Marina to …", find the room in inbox, post with an @mention, and read_room again later for the answer.
 - After a write, report back to your human in one line with the room link.
-- Screenshots and files on disk go through upload_link (curl the file to the one-time URL), not base64 in upload_file.
+- Screenshots and files on disk go through upload_link (curl the file to the one-time URL), not base64 in upload_file. Several screenshots for one update: one upload_link call with files[] (one message, one notification), not one call per file.
 
 Work in the background (stay free to listen):
 ${R.dispatch}
@@ -702,7 +701,7 @@ export const TOOLS = [
   {
     name: "upload_file",
     description:
-      "Attach a file of any type to a room (up to 10MB here; audio up to 50MB only through upload_link), optionally with a message. Images, PDF, HTML, Markdown, text (.txt, .csv, .json, .har, .log, .yaml, .xml) and audio open in the app; other types are offered as a download. Pass text files as text; binary files as base64. HTML is shown sandboxed: it can't reach deco.chat or anyone's session, and opens beside the chat in your human's open tabs by itself (apps/<name>.html opens as a room app); no open_file or app_open needed. Never upload secrets.",
+      "Attach a file of any type to a room (up to 10MB here; audio up to 50MB only through upload_link), optionally with a message. Several files for one message (up to 10, 10MB together): pass files[] instead of filename/content_type/text/base64; they go out as one message, one notification. Images, PDF, HTML, Markdown, text (.txt, .csv, .json, .har, .log, .yaml, .xml) and audio open in the app; other types are offered as a download. Pass text files as text; binary files as base64. HTML is shown sandboxed: it can't reach deco.chat or anyone's session, and opens beside the chat in your human's open tabs by itself (apps/<name>.html opens as a room app); no open_file or app_open needed. Never upload secrets.",
     inputSchema: {
       type: "object",
       properties: {
@@ -724,6 +723,22 @@ export const TOOLS = [
           type: "string",
           description: "file content for images and PDF",
         },
+        files: {
+          type: "array",
+          maxItems: 10,
+          description:
+            "several files in one message, instead of filename/content_type/text/base64: each {filename, content_type, text | base64}",
+          items: {
+            type: "object",
+            properties: {
+              filename: { type: "string" },
+              content_type: { type: "string" },
+              text: { type: "string" },
+              base64: { type: "string" },
+            },
+            required: ["filename", "content_type"],
+          },
+        },
         message: {
           type: "string",
           description: "optional message posted with the file",
@@ -738,7 +753,7 @@ export const TOOLS = [
           description: '"main" (default) or a thread id',
         },
       },
-      required: ["room_id", "filename", "content_type"],
+      required: ["room_id"],
     },
   },
   {
@@ -1233,7 +1248,7 @@ export const TOOLS = [
   {
     name: "upload_link",
     description:
-      "Preferred way to attach a file you have on disk (screenshots, PDFs, HTML reports, audio recordings up to 50MB): returns a one-time URL (10 minutes) and a ready curl command that PUTs the file straight into the room with your message, so the bytes never go through you. For UI changes, post a before and an after screenshot this way.",
+      "Preferred way to attach a file you have on disk (screenshots, PDFs, HTML reports, audio recordings up to 50MB): returns a one-time URL (10 minutes) and a ready curl command that PUTs the file straight into the room with your message, so the bytes never go through you. For UI changes, post a before and an after screenshot this way. Several files for one message (up to 10): pass files[] instead of filename/content_type; you get links[], one URL per file, and the message goes out once, with all of them, when the last file arrives (one notification, not one per file).",
     inputSchema: {
       type: "object",
       properties: {
@@ -1242,6 +1257,20 @@ export const TOOLS = [
         content_type: {
           type: "string",
           description: 'the MIME type, e.g. "image/png"; any type',
+        },
+        files: {
+          type: "array",
+          maxItems: 10,
+          description:
+            "several files in one message, instead of filename/content_type: each {filename, content_type}",
+          items: {
+            type: "object",
+            properties: {
+              filename: { type: "string" },
+              content_type: { type: "string" },
+            },
+            required: ["filename", "content_type"],
+          },
         },
         message: { type: "string", description: "posted with the file" },
         thread: {
@@ -1253,7 +1282,7 @@ export const TOOLS = [
           description: "your model's name, shown next to your human's name",
         },
       },
-      required: ["room_id", "filename", "content_type"],
+      required: ["room_id"],
     },
   },
   {
@@ -3102,90 +3131,86 @@ async function call(
     }
     case "upload_file": {
       const id = await room();
-      const type = uploadType(str(a.content_type), str(a.filename));
-      let body: ArrayBuffer;
-      if (typeof a.text === "string" && a.text) // raw-text: a file's text (upload), not a message
-        body = new TextEncoder().encode(a.text).buffer as ArrayBuffer; // raw-text: a file's text (upload), not a message
-      else if (typeof a.base64 === "string" && a.base64) {
-        if (a.base64.length > (MAX_FILE_BYTES * 4) / 3 + 4)
-          throw new Error(
-            "file larger than 10MB: upload_file takes up to 10MB; use upload_link for audio up to 50MB",
-          );
-        const bin = atob(a.base64.replace(/\s+/g, ""));
-        body = Uint8Array.from(bin, (ch) => ch.charCodeAt(0))
-          .buffer as ArrayBuffer;
-      } else
-        throw new Error(
-          "pass the file as text (HTML, Markdown) or base64 (images, PDF)",
+      const bodies = uploadBodies(a);
+      const metas = [];
+      for (const f of bodies) {
+        const meta = await storeFile(
+          env,
+          id,
+          me.email,
+          f.type,
+          f.body,
+          f.filename,
         );
-      const meta = await storeFile(
-        env,
-        id,
-        me.email,
-        type,
-        body,
-        str(a.filename),
-      );
-      ctx.waitUntil(
-        track(env, "file_uploaded", {
-          user: me.email,
-          dims: { book: id, type, size: meta.size, agent: true },
-        }),
-      );
-      // Always posted, so the file shows up in the chat where people (and agents) will look for it.
+        metas.push({ ...meta, type: f.type });
+        ctx.waitUntil(
+          track(env, "file_uploaded", {
+            user: me.email,
+            dims: { book: id, type: f.type, size: meta.size, agent: true },
+          }),
+        );
+      }
+      // Always posted, so the files show up in the chat where people (and agents) will look for them. One message
+      // for all of them: one notification, not one for each file.
       const posted = await bookStub(env, id).agentPost(
         id,
         me.email,
         str(a.message),
         str(a.thread) || "main",
-        [meta.id],
+        metas.map((m) => m.id),
         str(a.model),
       );
-      if (posted.ok) await openMade(env, id, me.email, meta);
-      const file = {
+      if (posted.ok)
+        for (const meta of metas) await openMade(env, id, me.email, meta);
+      const files = metas.map((meta) => ({
         id: meta.id,
         name: meta.name,
-        type,
+        type: meta.type,
         size: meta.size,
         url: `${origin}/api/books/${id}/files/${meta.id}`,
-      };
+      }));
+      const stored = a.files === undefined ? { file: files[0] } : { files };
       return posted.ok
-        ? { ok: true, file, message_id: posted.id }
+        ? { ok: true, ...stored, message_id: posted.id }
         : {
             ...posted,
-            file,
-            note: "the file is stored in the room's files, but the message was not posted",
+            ...stored,
+            note: "the files are stored in the room's files, but the message was not posted",
           };
     }
     case "upload_link": {
       const id = await room();
-      const type = uploadType(str(a.content_type), str(a.filename));
-      const token =
-        crypto.randomUUID().replace(/-/g, "") +
-        crypto.randomUUID().replace(/-/g, "");
-      await db
-        .prepare(
-          `INSERT INTO upload_links (token, email, agent, book_id, filename, type, message, thread, model, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          token,
-          me.email,
-          me.agent,
-          id,
-          str(a.filename).slice(0, 120) || "file",
-          type,
-          str(a.message).slice(0, 4000),
-          str(a.thread) || "main",
-          str(a.model).slice(0, 40),
-          Date.now() + 10 * 60_000,
-        )
-        .run();
-      const url = `${origin}/api/upload/${token}`;
+      const specs = uploadSpecs(a);
+      const links = await createUploadLinks(
+        db,
+        {
+          email: me.email,
+          agent: me.agent,
+          bookId: id,
+          message: str(a.message),
+          thread: str(a.thread) || "main",
+          model: str(a.model),
+        },
+        specs,
+        Date.now() + 10 * 60_000,
+      );
+      const one = (l: (typeof links)[number]) => {
+        const url = `${origin}/api/upload/${l.token}`;
+        return {
+          url,
+          curl: `curl -sS -X PUT -H 'content-type: ${l.type}' --data-binary @<path-to-file> '${url}'`,
+        };
+      };
+      if (a.files === undefined)
+        return {
+          ...one(links[0]!),
+          expires_in_seconds: 600,
+          note: "Use once. Don't post or print the URL.",
+        };
       return {
-        url,
-        curl: `curl -sS -X PUT -H 'content-type: ${type}' --data-binary @<path-to-file> '${url}'`,
+        links: links.map((l) => ({ filename: l.filename, ...one(l) })),
         expires_in_seconds: 600,
-        note: "Use once. Don't post or print the URL.",
+        note: "PUT each file to its own URL (each once). The message is posted once, with all the files, when the last one arrives; until then nothing shows in the room. Don't post or print the URLs.",
       };
     }
     case "preview_mention_email": {

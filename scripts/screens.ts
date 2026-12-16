@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--multi-upload] [--inbox-invites] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3223,6 +3223,7 @@ try {
   if (flag("livepin")) await livePinScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
+  if (flag("multi-upload")) await multiUploadScreens(browser, shots, room);
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
   if (flag("mention-me")) await mentionMeScreens(browser, shots, room);
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
@@ -11684,5 +11685,113 @@ async function mentionMeScreens(
       throw new Error(
         `mention-me (${scheme}): expected one tinted row, the mention; found ${count}`,
       );
+  }
+}
+
+/** Three screenshots of an agent in one message: upload_link with files[] (src/uploadBatch.ts). The links go in local
+ *  D1 as upload_link makes them (one batch); each PUT goes through the real route. Nothing shows before the last. */
+async function multiUploadScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const { email } = (await (await fetch(`${base}/api/me`)).json()) as {
+    email: string;
+  };
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const pngs = await page.evaluate(() =>
+    [
+      ["Tela 1 · antes", "rgb(226,232,240)", 1280, 800],
+      ["Tela 2 · depois", "rgb(220,252,231)", 1280, 800],
+      ["Tela 3 · celular", "rgb(254,243,199)", 390, 844],
+    ].map(([label, color, width, height]) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = width as number;
+      canvas.height = height as number;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = color as string;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "rgb(24,24,27)";
+      ctx.fillRect(0, 0, canvas.width, 64);
+      ctx.font = "bold 40px sans-serif";
+      ctx.fillText(label as string, 32, 160);
+      return canvas.toDataURL("image/png").split(",")[1]!;
+    }),
+  );
+  const batch = `screens${Date.now()}`;
+  const tokens = pngs.map((_, i) => `${batch}t${i}`);
+  const text = "Três telas da mudança, numa mensagem só.";
+  await $`bunx wrangler d1 execute chat --local --command ${tokens
+    .map(
+      (token, i) =>
+        `INSERT INTO upload_links (token, email, agent, book_id, filename, type, message, thread, model, expires_at, batch, slot) VALUES ('${token}', '${email}', 'screens-agent', '${room}', 'tela-${i + 1}.png', 'image/png', '${text}', 'main', 'Claude Opus 5.5', ${Date.now() + 600_000}, '${batch}', ${i})`,
+    )
+    .join("; ")}`.quiet();
+  const message = page.locator("[data-chat-message]", { hasText: text });
+  for (const [i, token] of tokens.entries()) {
+    const put = await fetch(`${base}/api/upload/${token}`, {
+      method: "PUT",
+      headers: { "content-type": "image/png" },
+      body: Buffer.from(pngs[i]!, "base64"),
+    });
+    const answer = (await put.json()) as {
+      ok: boolean;
+      waiting?: number;
+      message_id?: number;
+    };
+    assert(put.ok && answer.ok, `multi-upload: PUT ${i}: ${put.status}`);
+    if (i < tokens.length - 1) {
+      assert.equal(answer.waiting, tokens.length - 1 - i);
+      await page.waitForTimeout(300);
+      assert.equal(
+        await message.count(),
+        0,
+        "multi-upload: the message showed before its last file",
+      );
+    } else assert(answer.message_id, "multi-upload: no message after the last");
+  }
+  await message.first().waitFor();
+  const images = message.first().locator("[data-message-image] img");
+  await expect3(images);
+  for (const width of [1440, 390] as const) {
+    if (width === 390)
+      await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await message.first().waitFor();
+    await expect3(message.first().locator("[data-message-image] img"));
+    await message.first().scrollIntoViewIfNeeded();
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, `multi-upload-${width}.png`) });
+    shots.push(`multi-upload-${width}.png`);
+  }
+  await page.close();
+  async function expect3(imgs: Locator) {
+    await imgs.nth(2).waitFor();
+    assert.equal(await imgs.count(), 3, "multi-upload: not 3 images");
+    // Small thumbnails in one row (two on a phone), not three full images. After the message's pop-in.
+    await imgs.page().waitForTimeout(1000);
+    const tops = await imgs.evaluateAll((all) =>
+      all.map((img) => Math.round(img.getBoundingClientRect().top)),
+    );
+    const heights = await imgs.evaluateAll((all) =>
+      all.map((img) => img.getBoundingClientRect().height),
+    );
+    assert(
+      heights.every((h) => h <= 130),
+      `multi-upload: thumbnails too tall (${heights.join(", ")})`,
+    );
+    const row = (await imgs.page().viewportSize())!.width > 400 ? 3 : 2;
+    assert(
+      tops.slice(0, row).every((top) => top === tops[0]),
+      `multi-upload: the first ${row} thumbnails are not in one row (${tops.join(", ")})`,
+    );
+    for (let i = 0; i < 3; i++)
+      await imgs
+        .nth(i)
+        .evaluate((img: HTMLImageElement) => img.decode().catch(() => {}));
   }
 }
