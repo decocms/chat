@@ -19,6 +19,7 @@
   import type { ComposerDrafts } from "../composer/drafts";
   import InboxNav from "./InboxNav.svelte";
   import NewMessage from "../app-navigation/NewMessage.svelte";
+  import PinnedRooms from "./PinnedRooms.svelte";
   import SmartSidebar, {
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
@@ -483,7 +484,11 @@
         onreload={() => {
           if (current()) services.actions.reload();
         }}
-      />{/if}
+        >{#snippet pinned()}<PinnedRooms
+            {services}
+            {ago}
+          />{/snippet}</AppNavigation
+      >{/if}
     {#if $personal.me && framed}<!-- Desktop: one framed surface under the DM list and the page,
       the same as a room's (RoomLayoutFrame), so the list doesn't jump when you go from a DM back home. -->
       <div

@@ -8,7 +8,7 @@ The room screen has five areas, from left to right.
 
 | Area      | Component                      | Contents                                                                                                                                                                                                                               |
 | --------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rail      | `AppNavigation`                | The cube (Início: the home's DM list, with the Inbox's red number), your rooms, search, new room.                                                                                                                                      |
+| Rail      | `AppNavigation`                | The cube (Início: the home's DM list, with the Inbox's red number), your starred rooms (`PinnedRooms`), your rooms, search, new room.                                                                                                  |
 | Sidebar   | `Sidebar` (room-sidebar)       | The room's name (`SidebarHeader`), which is also the main thread, then the room's inbox (`InboxList`): chips Pra você · Todas · Done, search (`/`), the pin button, one row per thread. At the bottom: the user center (`UserCenter`). |
 | Top bar   | `RoomHeader` (room-shell)      | ← in a thread, the name of the view, the controls of the view, the search, the Doc and Equipe buttons, the call, ⋮ with the other panes.                                                                                               |
 | Main view | `RoomScene`                    | The chat of a thread.                                                                                                                                                                                                                  |
@@ -45,6 +45,8 @@ A person can star a room (Pedro, thread f5ca5b72). Only that person sees the sta
 5. With no starred room, the section is not there.
 6. The server keeps the star in `members.favorite_at` (`POST /api/books/:id/favorite`). `/api/me` sends it as `favorite_at`.
 7. Phones do not show the star or the section.
+8. The rail also pins the starred rooms, right under the cube (`PinnedRooms`, Gui, 2026-12-15). There is no limit, and the order is the order of the stars. The deco.chat app does the same (`convos.rs`).
+9. If the pointer stays on a pinned tile for 150 ms, a list opens beside it. The list shows your threads of that room only (`/api/inbox/threads?via=pins`, cut by room). A click opens the thread. "Abrir sala" opens the room. The right arrow key on the tile opens the list, and Esc closes it.
 
 A room has no Inbox of its own. The Inbox is global, at `/?inbox`. On a computer the DM list's "Inbox" row opens it in the home's sidebar; on a phone it is the home's page (`HomeInbox`). Do not add an Inbox entry to a room.
 
@@ -71,7 +73,6 @@ The desktop home has one top bar, as a room (Gimenes, mock topbar-ux "C", 2026-1
 6. The global search is only the rail's magnifier and ⌘K. Do not add a search field or button to the home's columns.
 7. The phone's home is the smart Inbox's (its foot bar).
 
-
 ## The smart Inbox
 
 Everyone sees the approved mock v5 (Pamela, 2026-12-15; for everyone the same day, "Inbox novo para todos"). There is no flag: `/api/me` still sends `flags.smart_inbox: true` to each person, for the clients that read it.
@@ -82,6 +83,7 @@ Everyone sees the approved mock v5 (Pamela, 2026-12-15; for everyone the same da
 4. The room has no Equipe and no Pessoas (one person). The top bar says "Inbox" and that only you and your agents see it.
 5. Your agents are only in "Seus agents" (`SmartAgents`), a dialog. A computer opens it from the "Seu agent" box over your name (`AgentFoot onsummary`); a phone from the bar's agent button. Tab Agents: the app's list of your agents in a room (`AgentFoot inline`, as in Equipe: each agent's logo, @name, state, its switch for this room, edit, remove and "Conectar agent"; the dialog's line says "Desligado nesta sala não gasta plano"), and "Ligar como @nome" for an agent of an open computer that never joined (the autonomy levels come back when they have a backend). Tab "Uso e ritmo": the week of each plan with each agent's logo, the bar with the mark of the pace (`PaceMeter`: gray track, ink fill, orange mark), what is left at this pace (small muted text; red text, no fill, only when the week runs out first), and the 5-hour windows (`SmartUsage`, `shared/usagePace.ts`). An agent with no reading says "sem dado".
 6. The right side is the doc "Hoje", open: on a computer "Uso da semana" (a click opens "Uso e ritmo"), then "Precisa de você" (`WaitsForYou`, one line for each item), then the doc that the agent keeps. With no agent of yours on in the room, its top says "Ligue um agent para receber a revisão do dia" with a button that opens "Seus agents" (`SmartReviewHint`). A phone's Inbox starts with the chat, not with the usage.
+
 ## The user center
 
 The user center (`web/features/user-center/`, `UserCenter`) is the box at the bottom of the sidebar, in a room and on the home. It shows what is about the person, not about a room.

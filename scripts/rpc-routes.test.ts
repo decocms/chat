@@ -3242,3 +3242,15 @@ test("POST /api/rpc: over the person's limit is 429 with retry-after, and a CLI 
   };
   expect(denied.error?.code).toBe(-32601);
 });
+
+test("GET /api/inbox/threads?via=pins: the pinned rooms' hover list is counted; the Inbox's own reads are not", async () => {
+  const tracked: string[] = [];
+  const f = fixture({ track: (name) => void tracked.push(name) });
+  for (const path of [
+    "/api/inbox/threads",
+    "/api/inbox/threads?limit=10",
+    "/api/inbox/threads?via=pins",
+  ])
+    expect((await f.app.request(path)).status).toBe(200);
+  expect(tracked).toEqual(["pinned_room_hover"]);
+});

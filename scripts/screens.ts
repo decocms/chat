@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3221,6 +3221,7 @@ try {
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
   if (flag("sent-via")) await sentViaScreens(browser, shots);
   if (flag("favorites")) await favoritesScreens(browser, shots, room);
+  if (flag("pinned")) await pinnedScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
@@ -11306,6 +11307,105 @@ async function sentViaScreens(
   } finally {
     // On by default: the test email ends as a new person starts.
     await setVia(true);
+  }
+}
+
+/** --pinned: the starred rooms on the rail under the cube (PinnedRooms), in the order of the stars, and the hover list
+ *  of one of them with only its own threads; a click on a row opens the thread. */
+async function pinnedScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const make = async (title: string) => {
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title }),
+    });
+    return ((await made.json()) as { id: string }).id;
+  };
+  const star = (id: string, favorite: boolean) =>
+    fetch(`${base}/api/books/${id}/favorite`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ favorite }),
+    });
+  const product = await make("Produto de teste");
+  const marketing = await make("Marketing de teste");
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  try {
+    await page.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
+    const threads = ["Pagamentos com Pix", "Deploy da API nova"].map(
+      (title) => ({ id: crypto.randomUUID().slice(0, 8), title }),
+    );
+    await commands(
+      page,
+      product,
+      threads.flatMap((thread) => [
+        { t: "epic", title: thread.title, id: thread.id },
+        {
+          t: "msg",
+          thread: thread.id,
+          text: `Abri esta thread: ${thread.title}.`,
+          client_id: crypto.randomUUID(),
+        },
+      ]),
+    );
+    // A thread of yours in another room: never in Produto's list.
+    const other = crypto.randomUUID().slice(0, 8);
+    await commands(page, room, [
+      { t: "epic", title: "Thread de outra sala", id: other },
+      {
+        t: "msg",
+        thread: other,
+        text: "Esta é de outra sala.",
+        client_id: crypto.randomUUID(),
+      },
+    ]);
+    for (const id of [product, room, marketing]) await star(id, true);
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      const tiles = page.locator("[data-pinned-rooms] [data-pinned-room]");
+      await tiles.nth(2).waitFor();
+      assert.deepEqual(
+        await tiles.evaluateAll((rows) =>
+          rows.map((row) => row.getAttribute("data-pinned-room")),
+        ),
+        [product, room, marketing],
+        "the pins, in the order of the stars",
+      );
+      if (scheme === "light") {
+        await page.mouse.move(700, 450);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(out, "pinned-rail-1440.png") });
+        shots.push("pinned-rail-1440.png");
+      }
+      await page.locator(`[data-pinned-room="${product}"] a`).hover();
+      const list = page.locator(`[data-pinned-room-threads="${product}"]`);
+      await list.getByText(threads[1]!.title, { exact: true }).waitFor();
+      assert.equal(
+        await list.getByText("Thread de outra sala").count(),
+        0,
+        "only the room's own threads",
+      );
+      await page.waitForTimeout(300);
+      await page.screenshot({
+        path: join(out, `pinned-hover-1440-${scheme}.png`),
+      });
+      shots.push(`pinned-hover-1440-${scheme}.png`);
+    }
+    await page
+      .locator(`[data-pinned-room-threads="${product}"]`)
+      .getByText(threads[0]!.title, { exact: true })
+      .click();
+    await page.waitForURL((url) => url.href.includes(threads[0]!.id));
+  } finally {
+    await page.close();
+    for (const id of [product, room, marketing]) await star(id, false);
   }
 }
 

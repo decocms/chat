@@ -10,6 +10,12 @@ import {
   threadInboxUnread,
 } from "../web/features/application/threadInbox";
 import type { InboxThread } from "../shared/schemas";
+import { get, writable } from "svelte/store";
+import {
+  createPinnedThreads,
+  PINNED_FRESH_MS,
+} from "../web/features/application/pinnedThreads";
+import { HomeFailure } from "../web/features/home/api";
 import { inboxNeedsYou } from "../web/features/waits/model";
 import {
   notice,
@@ -380,4 +386,47 @@ test("several asks in one thread: the most urgent leads, the rest are counted", 
     more: 2,
   });
   expect(inboxAsk([u("aaaaaa", "e1")])).toBe(null);
+});
+
+test("the pinned rooms' hover lists: one whole-list read (via=pins) per 30 s for all of them; a failure is an error, not an empty list", async () => {
+  const personal = writable({ identityRevision: 1 });
+  const answers: (() => Promise<{ threads: InboxThread[] }>)[] = [];
+  const asked: unknown[][] = [];
+  let now = 1000,
+    lost = 0;
+  const pinned = createPinnedThreads(
+    {
+      active: () => true,
+      personal: {
+        state: personal,
+        api: {
+          inboxThreads: (...args: unknown[]) => {
+            asked.push(args);
+            return answers.shift()!();
+          },
+        },
+      },
+      actions: { sessionLost: () => lost++ },
+    } as unknown as Parameters<typeof createPinnedThreads>[0],
+    () => now,
+  );
+  answers.push(async () => ({ threads: [thread({ thread: "e1" })] }));
+  for (let i = 0; i < 10; i++) await pinned.read();
+  expect(asked).toEqual([[undefined, undefined, "pins"]]);
+  expect(get(pinned.state)).toMatchObject({
+    phase: "ready",
+    threads: [{ thread: "e1" }],
+  });
+  now += PINNED_FRESH_MS;
+  answers.push(() => Promise.reject(new HomeFailure("down", 503)));
+  await pinned.read();
+  expect(get(pinned.state)).toMatchObject({
+    phase: "error",
+    threads: [{ thread: "e1" }],
+  });
+  await pinned.read();
+  expect(asked.length).toBe(2);
+  answers.push(() => Promise.reject(new HomeFailure("out", 401)));
+  await pinned.read(true);
+  expect(lost).toBe(1);
 });
