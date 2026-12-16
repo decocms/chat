@@ -7161,3 +7161,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. People can own many already-stalled threads. The existing limit of three notices per room per hour still applies.
 - Undo: Turn the setting off for the account. Existing notices stay in the owner's history.
 - Status: open
+
+### 2026-12-16 · docs/guide-refresh · New chapter set for the guide room
+
+- Agent: claude-opus-5-5
+- Context: Gui asked to make the guide current and beautiful. He did not say which chapters to keep. A changed chapter title makes a new thread in each guide room, and `syncGuide` marks the thread of the old title done.
+- Decision:
+  - 11 chapters, one task each. Two old titles change: "Salas, threads e tarefas" becomes "Salas e threads" (the tasks move to "Doc, tarefas e decisões"), and "O seu Claude" becomes "O seu agent" (the UI says "Seu agent"). The other old titles stay, so their threads stay.
+  - Only plain Markdown that the room doc draws well: tables, quotes as tips, `<kbd>`, `<details>`. No Mermaid (its diagram has no dark theme) and no ```card fences.
+  - No App Store or Android store link: the repository does not say where the native apps are published. The phone part says to use the site and add it to the home screen.
+- Other options: Keep all old titles. Use Mermaid diagrams. Name the native apps.
+- Risk: low. Existing guide rooms get two new threads, and two old ones go to Done.
+- Undo: Revert this commit.
+- Status: open
