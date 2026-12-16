@@ -133,7 +133,11 @@ export function createAgentsService(options: {
   return {
     identity,
     invalidate,
-    // One fresh request for the two readers of a single socket opening.
+    onVisibleGrants(email: string) {
+      if (account === email && !sessionDenied)
+        return personal?.onVisibleGrants();
+    },
+    // One fresh request for the readers of a single socket opening or tab return.
     // Keep their cancellations separate and never share identity recovery.
     reconnectRead(email: string) {
       const owner = personal;

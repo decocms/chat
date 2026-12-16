@@ -322,6 +322,7 @@ export function createPersonalSession(
   }
   function readAgents(
     read: (signal: AbortSignal) => Promise<AgentGrantsResult> = api.agents,
+    onFresh?: (agents: AgentGrantsResult) => void,
   ) {
     if (!active) return;
     if (agentsInflight) return agentsPromise;
@@ -344,6 +345,9 @@ export function createPersonalSession(
       (agents) => {
         if (active && ticket === agentsRequest && started === agentsEpoch)
           state.update((s) => ({ ...s, agents }));
+        // A store subscriber can invalidate the read during the update.
+        if (active && ticket === agentsRequest && started === agentsEpoch)
+          onFresh?.(agents);
         finish();
       },
       finish,
@@ -356,13 +360,14 @@ export function createPersonalSession(
   }
   function refreshAgents(
     read?: (signal: AbortSignal) => Promise<AgentGrantsResult>,
+    onFresh?: (agents: AgentGrantsResult) => void,
   ) {
     if (!active) return;
     agentsEpoch++;
     agentsDirty = true;
     clear(agentsTimer);
     agentsTimer = null;
-    return readAgents(read);
+    return readAgents(read, onFresh);
   }
   function dispose() {
     active = false;
