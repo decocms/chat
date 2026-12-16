@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3925,6 +3925,54 @@ try {
     await phone.screenshot({ path: join(out, "inbox-invites-390.png") });
     shots.push("inbox-invites-390.png");
     await context.close();
+  }
+  if (flag("inbox-tabs")) {
+    // The Inbox's tabs (Pra você | DMs) have no summed unread number, as the desktop app (Pamela, chat-desktop#210).
+    // 18 unread in a thread of the test room, faked in the page's /api/me (test data only). At 1440 px, light and
+    // dark, Portuguese and English: the home, and the sidebar's top with the tabs.
+    const fake = (page: Page) =>
+      page.route(/\/api\/me(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const me = (await response.json()) as Record<string, unknown>;
+        await route.fulfill({
+          response,
+          json: { ...me, counts: { [room]: { e1: 18 } } },
+        });
+      });
+    for (const [scheme, locale] of [
+      ["light", "pt-BR"],
+      ["dark", "pt-BR"],
+      ["light", "en-US"],
+      ["dark", "en-US"],
+    ] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale,
+      });
+      const wide = await context.newPage();
+      await fake(wide);
+      await wide.goto(`${base}/`, { waitUntil: "networkidle" });
+      await wide.locator("[data-home-tabs]").waitFor();
+      await wide.waitForTimeout(400);
+      const tag = `${locale === "pt-BR" ? "pt" : "en"}-1440-${scheme}`;
+      await wide.screenshot({ path: join(out, `inbox-tabs-${tag}.png`) });
+      shots.push(`inbox-tabs-${tag}.png`);
+      const top = await wide.locator("[data-home-sidebar]").boundingBox();
+      if (top) {
+        await wide.screenshot({
+          path: join(out, `inbox-tabs-top-${tag}.png`),
+          clip: { x: top.x, y: top.y, width: top.width, height: 120 },
+        });
+        shots.push(`inbox-tabs-top-${tag}.png`);
+      }
+      assert.equal(
+        await wide.locator("[data-home-tabs] [data-home-tab-count]").count(),
+        0,
+        "an Inbox tab shows a summed unread number",
+      );
+      await context.close();
+    }
   }
   if (flag("audio")) {
     // The call's microphone and audio output, in the "Mais opções" menu of the stage. A real call needs the SFU,

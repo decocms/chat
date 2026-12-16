@@ -7060,3 +7060,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. One D1 read when the folder opens, at most once in 30 s.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-16 · fix/inbox-tabs-no-count · The phone's Threads tab keeps its number
+
+- Agent: claude-opus-5-5
+- Context: Pamela asked to remove the summed unread number from the home Inbox's tabs (Pra você | DMs), as the desktop app (chat-desktop#210). The rows' numbers and the rail's cube stay. The phone's foot bar (`PhoneTabs`, Inbox · Threads · Salas) also shows a summed number on Threads, and the request did not name it.
+- Decision: Remove the number only from the computer's sidebar tabs (`SmartSidebar`). The phone's foot bar keeps its numbers, because it is a separate navigation (the phone's place of the rail's badge), not the Inbox's tabs.
+- Other options: Also remove the number from Threads on the phone. Not done, because the request named only the Inbox's tabs and the desktop app has no phone bar.
+- Risk: low
+- Undo: Remove `threadsCount` from `PhoneTabs` in `web/features/application/AppShell.svelte`.
+- Status: open

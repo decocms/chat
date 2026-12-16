@@ -17,7 +17,6 @@
    */
   let {
     mode,
-    allCount = 0,
     t,
     onpick,
     action,
@@ -25,8 +24,6 @@
     dms,
   }: {
     mode: SmartSidebarTab;
-    /** The threads and DMs unread for you: Todas' red number. */
-    allCount?: number;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     onpick: (tab: SmartSidebarTab) => void;
     /** The + of a new DM (NewMessage), at the row's end on both tabs, never squeezed (Gimenes #12887). */
@@ -37,7 +34,8 @@
     dms: Snippet;
   } = $props();
   // Todas | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM
-  // (#12887; Todas is always unread first, then by time). The unread number is on Todas only. Each tab is as wide as its label and pill, never squeezed (#12792),
+  // (#12887; Todas is always unread first, then by time). No tab has a summed unread number (Pamela, as the desktop
+  // app, chat-desktop#210): the rows keep their own numbers and the rail's cube its badge. Each tab is as wide as its label, never squeezed (#12792),
   // in the selector's small size; the + is a square of the selector's height (32px), at the row's end,
   // never shrinking (#12873).
   // Where the list comes in from when the tab changes: from the right going to a tab on the right, else the left.
@@ -52,9 +50,8 @@
     shown = next;
   });
   const tabs = $derived([
-    { id: "all" as const, label: t("Pra você"), count: allCount },
-    // No number on DMs: the DMs are in Todas, with its number (Gimenes #12860).
-    { id: "dms" as const, label: t("DMs"), count: 0 },
+    { id: "all" as const, label: t("Pra você") },
+    { id: "dms" as const, label: t("DMs") },
   ]);
 </script>
 
@@ -78,11 +75,7 @@
           value={tab.id}
           data-home-tab={tab.id}
           class="min-w-0 gap-1 px-2.5 text-xs whitespace-nowrap"
-          >{tab.label}{#if tab.count}<span
-              data-home-tab-count
-              class="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-destructive-foreground tabular-nums"
-              >{tab.count > 99 ? "99+" : tab.count}</span
-            >{/if}</ToggleGroupItem
+          >{tab.label}</ToggleGroupItem
         >{/each}</ToggleGroup
     ><span class="min-w-0 flex-1" aria-hidden="true"></span>{#if action}<span
         data-home-tabs-action

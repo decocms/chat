@@ -24,7 +24,7 @@
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
   import { inboxNeedsYou } from "../waits/model";
-  import { isConversationRoom, unreadDms } from "../home/model";
+  import { isConversationRoom } from "../home/model";
   import { isSmartInboxId } from "../../../shared/dm";
   import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
   import { waitsByAction } from "../smart-inbox/groups";
@@ -238,15 +238,6 @@
       smartPick === "dms"
       ? "all"
       : smartPick,
-  );
-  const smartDmsUnread = $derived(
-    unreadDms(
-      $personal.me,
-      $personal.seen,
-      $application.route.kind === "room"
-        ? $application.route.target.roomId
-        : null,
-    ).length,
   );
   function pickSmart(tab: SmartSidebarTab) {
     if (!current()) return;
@@ -518,7 +509,6 @@
             }}
           />{:else if !phone.current}<SmartSidebar
             mode={smartMode}
-            allCount={inboxNeedsYou($personal.me).count + smartDmsUnread}
             t={services.t}
             onpick={pickSmart}
             >{#snippet action()}{#if $personal.me}<NewMessage

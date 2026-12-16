@@ -4526,49 +4526,66 @@ test("a phone's chat row in a call: the green speaker on its avatar and who is i
   expect(row("bbbbbb").querySelector('[data-room-badge="call"]')).toBeNull();
   expect(row("bbbbbb").textContent).not.toContain("Na call");
 });
-test("Conversas' red number is a centered pill, the count up to 99 and 99+ above; a room row opens beside the list (Gimenes #12763)", async () => {
-  const h = shellFixture({
-    inboxThreads: async () => ({ threads: [] }),
+test("the Inbox's tabs (Pra você | DMs) have no summed unread number; each row keeps its own (Pamela, as the desktop app, chat-desktop#210)", async () => {
+  const b = `dm${"b".repeat(20)}`;
+  let unread = 18;
+  const h = await inboxShell({
+    me: async () =>
+      me({
+        books: [
+          room("aaaaaa"),
+          room(b, {
+            dm: 1,
+            updated_at: 5,
+            last_human_id: 5,
+            read_id: 1,
+            members: "me@test.com,b@test.com",
+          }),
+        ],
+        counts: { aaaaaa: { e1: unread } },
+      }),
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "e1", title: "Pagamentos", ts: 3 })],
+    }),
   });
-  h.canonical(me({ books: [room("aaaaaa")], counts: { aaaaaa: { e1: 7 } } }));
-  const target = document.createElement("div");
-  document.body.append(target);
-  const component = flushSync(() =>
-    mount(ApplicationShellHarness, {
-      target,
-      props: { services: h.services, effects: h.effects },
-    }),
-  );
-  cleanups.push(() =>
-    flushSync(() => {
-      void unmount(component);
-    }),
-  );
+  await h.services.personal.refresh();
   await flush();
-  h.services.actions.navigate({ roomId: "dm000000000000000000aa" });
-  await waitForView(target, "[data-home-tabs]");
-  await waitForView(target, "[data-home-tab=all] [data-home-tab-count]");
-  const badge = () =>
-    target.querySelector("[data-home-tab=all] [data-home-tab-count]")!;
-  expect(badge().textContent).toBe("7");
-  for (const name of ["inline-flex", "items-center", "justify-center", "h-4"])
-    expect(badge().classList.contains(name)).toBe(true);
-  for (const [n, text] of [
-    [99, "99"],
-    [100, "99+"],
-    [1500, "99+"],
-  ] as const) {
-    h.canonical(me({ books: [room("aaaaaa")], counts: { aaaaaa: { e1: n } } }));
-    await h.services.personal.refresh();
-    await flush();
-    expect(badge().textContent).toBe(text);
-  }
-  target.querySelector<HTMLButtonElement>("[data-home-tab=all]")!.click();
+  await waitForView(h.target, "[data-home-tabs]");
+  await waitForView(h.target, "[data-thread-inbox-row]");
+  const tabs = () => [
+    ...h.target.querySelectorAll<HTMLElement>("[data-home-tab]"),
+  ];
+  const noCount = () => {
+    expect(h.target.querySelector("[data-home-tab-count]")).toBeNull();
+    // The label only (English in this test's browser).
+    expect(tabs().map((tab) => tab.textContent?.trim())).toEqual([
+      "For you",
+      "DMs",
+    ]);
+  };
+  // 18 unread in a thread and an unread DM: no number on Pra você nor on DMs.
+  noCount();
+  // The thread's row keeps its own red number.
+  expect(
+    h.target.querySelector(
+      '[data-thread-inbox-row="aaaaaa/e1"] [data-state-badge]',
+    ),
+  ).not.toBeNull();
+  // Also on DMs, and with more than 99.
+  h.target.querySelector<HTMLButtonElement>("[data-home-tab=dms]")!.click();
   await flush();
+  noCount();
+  unread = 150;
+  await h.services.personal.refresh();
+  await flush();
+  noCount();
+  h.target.querySelector<HTMLButtonElement>("[data-home-tab=all]")!.click();
+  await flush();
+  noCount();
   // One list of the threads you follow (Gimenes #12773): no rooms among them, no "Esperam por você" /
   // "Só acompanhando" parts.
-  expect(target.querySelector("[data-conversa-room]")).toBeNull();
-  expect(target.querySelector("[data-inbox-section]")).toBeNull();
+  expect(h.target.querySelector("[data-conversa-room]")).toBeNull();
+  expect(h.target.querySelector("[data-inbox-section]")).toBeNull();
 });
 
 test("Conversas shows a thread's unsent draft as the room's list does, and not on the thread open beside it (Gimenes #12809)", async () => {
@@ -4653,11 +4670,10 @@ test("the Inbox's sidebar is Todas | DMs: Todas mixes the followed threads and t
     "aaaaaa/e2",
     `dm${"c".repeat(20)}`,
   ]);
-  // The unread pill on Todas: the thread and the DM.
+  // No unread number on Todas (Pamela, as the desktop app): the rows have their own.
   expect(
-    h.target.querySelector("[data-home-tab=all] [data-home-tab-count]")
-      ?.textContent,
-  ).toBe("3");
+    h.target.querySelector("[data-home-tab=all] [data-home-tab-count]"),
+  ).toBeNull();
   // A DM's row opens the DM in the home's frame, beside the list: the sidebar stays on Todas.
   h.target
     .querySelector<HTMLElement>(
@@ -4725,7 +4741,7 @@ test('Todas lists your own DM ("Você") among the threads and DMs by time, with 
   expect(new URL(h.href()).pathname).toBe(`/b/${own}`);
 });
 
-test("Todas has the unread pill and is always unread first, then by time; no sort toggle; the + for a new DM sits on both tabs; DMs by time (Gimenes #12837, #12851, #12887)", async () => {
+test("Todas has no unread pill and is always unread first, then by time; no sort toggle; the + for a new DM sits on both tabs; DMs by time (Gimenes #12837, #12851, #12887)", async () => {
   const dm = (letter: string, updated_at: number, last_human_id: number) =>
     room(`dm${letter.repeat(20)}`, {
       dm: 1,
@@ -4753,8 +4769,8 @@ test("Todas has the unread pill and is always unread first, then by time; no sor
   const pill = (tab: string) =>
     h.target.querySelector(`[data-home-tab=${tab}] [data-home-tab-count]`)
       ?.textContent;
-  expect(pill("all")).toBe("2");
-  // No number on DMs: the DMs are counted in Todas (Gimenes #12860).
+  // No number on the tabs (Pamela, as the desktop app): the rows have their own.
+  expect(pill("all")).toBeUndefined();
   expect(pill("dms")).toBeUndefined();
   const order = () =>
     [
