@@ -12,6 +12,7 @@
   import { dmPeer } from "../room-scope/model";
   import Icon from "../../lib/studio/Icon.svelte";
   import { localTimes } from "../chat/time";
+  import VibeCube from "../home/VibeCube.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { ApplicationRoomList } from "../application/shellTypes";
   import { targetHref } from "../home/model";
@@ -156,6 +157,8 @@
           }}
           size="xs"
           surface="background"
+        />{:else if face === "ai"}<VibeCube
+          size="xs"
         />{:else if epic || person}<Avatar
           subject={{
             kind: "person",

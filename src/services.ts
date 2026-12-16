@@ -154,6 +154,21 @@ const roomTitles = (json: string) => {
   }
 };
 
+/** /api/me with no trace of the @chat channel (src/chatChannel.ts) for a person who does not have it. Applied to each
+ *  answer, also a cached one: a change of `CHAT_CHANNEL` counts at once. */
+function channelGate(env: Env, email: string, me: MeData): MeData {
+  if (chatChannelOn(env, email)) return me;
+  const id = me.books.find((b) => isChatChannelId(b.id))?.id;
+  if (!id) return me;
+  const { [id]: _, ...counts } = me.counts ?? {};
+  return {
+    ...me,
+    books: me.books.filter((b) => b.id !== id),
+    waits: me.waits.filter((w) => w.book_id !== id),
+    ...(me.counts ? { counts } : {}),
+  };
+}
+
 export async function meFor(
   env: Env,
   ctx: { waitUntil(p: Promise<unknown>): void },
@@ -176,7 +191,7 @@ export async function meFor(
       !hit.data.waits.some((w) => /^[aA]/.test(w.ref) && w.ts < cutoff)
     )
       return {
-        ...hit.data,
+        ...channelGate(env, email, hit.data),
         v: await currentVersion(env, req.url),
         cached: true,
         flags: meFlags(env, email),
@@ -308,10 +323,7 @@ export async function meFor(
   const language = asLang(selectedLanguage ?? me?.lang ?? reqLang(req));
   const tombstone = language === "en" ? "Message deleted" : "Mensagem apagada";
   for (const b of books.results) if (b.last_deleted) b.last_text = tombstone; // raw-text: written, not read: the tombstone
-  // Your @chat channel (src/chatChannel.ts) is listed as a DM with @chat, only while you have it and once it has a message.
-  books.results = books.results.filter(
-    (b) => !isChatChannelId(String(b.id)) || chatChannelOn(env, email),
-  );
+  // Your @chat channel (src/chatChannel.ts) is listed as a DM with @chat, once it has a message (and see channelGate).
   for (const b of books.results)
     if (isChatChannelId(String(b.id))) {
       b.dm = 1;
@@ -420,7 +432,7 @@ export async function meFor(
     );
   }
   return MeResult.parse({
-    ...out,
+    ...channelGate(env, email, out),
     v: await currentVersion(env, req.url),
     flags: meFlags(env, email),
   });

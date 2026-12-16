@@ -532,3 +532,24 @@ test("a cache PUT with a pending body checks the generation after a real poke", 
   expect(miss.status).toBe(404);
   expect(miss.headers.get("x-gen")).toBe("8");
 });
+
+test("the @chat channel is in the answer only for a person in CHAT_CHANNEL, also from the cache", async () => {
+  const id = "ch" + "0".repeat(20);
+  const f = fakeEnv(undefined);
+  const base = await meFor(f.env, ctx, "a@x.com", req);
+  const { v: _v, flags: _flags, ...data } = base;
+  const cached = fakeEnv({
+    ...data,
+    books: [...data.books, { ...data.books[0]!, id }],
+    waits: [...data.waits, { ...data.waits[0]!, book_id: id }],
+    counts: { [id]: { main: 1 } },
+  });
+  const off = await meFor(cached.env, ctx, "a@x.com", withoutChoice);
+  expect(off.cached).toBe(true);
+  expect(JSON.stringify(off)).not.toContain(id);
+  expect(off.books).toHaveLength(data.books.length);
+  Object.assign(cached.env, { CHAT_CHANNEL: "a@x.com" });
+  const on = await meFor(cached.env, ctx, "a@x.com", withoutChoice);
+  expect(on.books.at(-1)!.id).toBe(id);
+  expect(on.counts).toEqual({ [id]: { main: 1 } });
+});
