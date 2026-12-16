@@ -1603,6 +1603,7 @@ export type Me = AgentProps & {
   role?: string | null;
   session?: string | null;
   seat?: Seat | null;
+  delegated?: boolean;
   machine?: string | null;
   folder?: string | null;
   cli?: string | null;
@@ -4061,6 +4062,7 @@ export async function handleAgentMcp(
     agent: agentId,
     role,
     session,
+    delegated: cliHeader(request, "delegate") === "1",
     seat: seatOf(
       request.headers.get(AGENT_HEADER) ?? request.headers.get(SEAT_HEADER),
     ),

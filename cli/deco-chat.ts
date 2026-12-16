@@ -60,6 +60,7 @@ import {
   freshCodexThread,
   codexSessionMeta,
   codexRootOf,
+  codexDelegate,
   codexWakePermanent,
   codexWakeRejection,
   listenerPresencePid,
@@ -136,8 +137,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.151" */
-const VERSION = "1.10.151";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.152" */
+const VERSION = "1.10.152";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -741,7 +742,7 @@ const sessionStatus = (sid: string): Status | undefined => {
 // rollout in ~/.codex/sessions (today or yesterday, written in the last 15 min) whose session cwd contains this
 // folder. Its last token_count has the context and the plan's limits (primary = 5 h, secondary = 7 days). Same
 // headers as Claude Code's.
-const CODEX_SESSIONS = join(homedir(), ".codex", "sessions");
+const CODEX_SESSIONS = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
 const codexDay = (d: number) => {
   const t = new Date(Date.now() - d * 864e5);
   return join(
@@ -951,6 +952,20 @@ function sessionHeaders(): Record<string, string> {
   return sid ? { "x-deco-chat-session": sid } : {};
 }
 
+// A spawned Codex has its own connection and read cursor. Do not send the root's launch token or folder.
+// Cache the decision for this CLI process, including the tools/list and tools/call pair.
+let delegated: boolean | undefined;
+function bindingHeaders(): Record<string, string> {
+  const tid = codexThread();
+  if (tid && delegated === undefined) {
+    const file = codexRollout(tid);
+    delegated = !!file && codexDelegate(codexSessionMeta(file));
+  }
+  return delegated
+    ? { "x-deco-chat-delegate": "1" }
+    : { ...seatHeaders(), ...folderHeaders() };
+}
+
 /** The agent that the runner opened this Claude for (DECO_CHAT_AGENT_ID=<agent id>:<nonce>, x-deco-chat-agent; a runner
  *  before 1.10.8 gave DECO_CHAT_SEAT=<room row id>:<nonce>, x-deco-chat-seat, the same agent). The env lives as long as
  *  the Claude process, so a new session after /clear presents it and binds the same agent (src/agentEntity.ts). */
@@ -998,8 +1013,7 @@ async function rpc(
         ...myContext(),
         ...roleHeaders(agent),
         ...sessionHeaders(),
-        ...seatHeaders(),
-        ...folderHeaders(),
+        ...bindingHeaders(),
         ...cliVersionHeaders(),
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }),

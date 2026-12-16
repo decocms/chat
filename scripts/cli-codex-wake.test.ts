@@ -9,6 +9,7 @@ import {
   freshCodexThread,
   codexSessionMeta,
   codexRootOf,
+  codexDelegate,
   codexWakePermanent,
   codexWakeRejection,
   listenerPresencePid,
@@ -224,4 +225,13 @@ test("the wake-listener logs which rejection made it exit, with the server's det
     "2026-12-14T17:00:00.000Z server rejected this wake-listener: unlinked; exiting\n",
   );
   expect(codexWakeRejection({ error: "boom" }, at)).toBeUndefined();
+});
+
+test("only spawned Codex threads give up the launch token, including nested threads", () => {
+  for (const depth of [1, 2]) {
+    expect(codexDelegate({ source: { subagent: { thread_spawn: { depth, parent_thread_id: "parent" } } } })).toBe(true);
+  }
+  expect(codexDelegate({ source: "cli" })).toBe(false);
+  expect(codexDelegate({ source: { subagent: "other" } })).toBe(false);
+  expect(codexDelegate(undefined)).toBe(false);
 });
