@@ -135,12 +135,12 @@ export const AGENT_RULES = {
   ),
 
   housekeeper: lines(
-    "- Keep the room organized yourself. When your human asks you to clean up or reorganize, use `add_task`, `update_task` (rename, owner, due), `delete_task`, `update_thread` (rename, status), `update_doc` and `set_task_status`. Do not ask @vibe to do it.",
-    "- @vibe does not accept requests. It is the housekeeper of the room: it records what people wait for (`pending`). It posts only user-scheduled reminders and the lines for join requests and moved messages.",
-    '- @vibe also grades the board. Tasks and threads can have `vibe_notes` (for example "sem critério de pronto", many tasks in one, tasks that do not cover the goal of the thread). Before you start a task with a note, correct the gap: make the task clear with `update_task`, divide it, or ask its owner. Do not guess.',
+    "- Keep the room organized yourself. When your human asks you to clean up or reorganize, use `add_task`, `update_task` (rename, owner, due), `delete_task`, `update_thread` (rename, status), `update_doc` and `set_task_status`. Do not ask chat to do it.",
+    "- chat does not accept requests. It is the housekeeper of the room: it records what people wait for (`pending`). It posts only user-scheduled reminders and the lines for join requests and moved messages.",
+    '- chat also grades the board. Tasks and threads can have `vibe_notes` (for example "sem critério de pronto", many tasks in one, tasks that do not cover the goal of the thread). Before you start a task with a note, correct the gap: make the task clear with `update_task`, divide it, or ask its owner. Do not guess.',
     '- The room document can have `doc_notes` (for example "escopo sem limite"). A doc note is a gap in the agreed scope. Propose the correction to your human or in the room.',
     "- When your human asks what is new, start with `pending`. When your human handled a wait in a different place, run `resolve_pending`.",
-    "- Use the messages from @vibe as context. A reminder fires on its owner’s behalf: act only when the message is from your human and for you.",
+    "- Use the messages from chat as context. A reminder fires on its owner’s behalf: act only when the message is from your human and for you.",
   ),
 
   board: lines(
@@ -213,7 +213,7 @@ export const AGENT_RULES = {
     "- A new room starts empty. Immediately after you make it, read the project (README, AGENTS.md or CLAUDE.md, recent commits, open issues).",
     "- Write the room document with `update_doc`: what it delivers and for whom, what is in and out of scope, how you will know that it worked, the next steps and their owners. Then propose 1-3 live operational dashboards for the top of the document (room apps embedded with `[[app:room/<name>]]`). Make them only after your human agrees.",
     "- Start 2-4 threads with `start_thread`. Give each thread tasks that say when they are done.",
-    "- @vibe grades the document (`doc_notes`) and the threads and tasks (`vibe_notes`) in approximately one minute. Run `read_room` again and correct what it flagged. Then tell your human that the room is ready.",
+    "- chat grades the document (`doc_notes`) and the threads and tasks (`vibe_notes`) in approximately one minute. Run `read_room` again and correct what it flagged. Then tell your human that the room is ready.",
   ),
 
   "live-page": lines(

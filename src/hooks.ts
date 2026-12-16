@@ -64,9 +64,9 @@ const MAX_BODY = 32 * 1024;
 const MAX_PER_THREAD = 10;
 const NAME_MAX = 40;
 const ID_RE = /^[0-9a-f]{16}$/;
-/** Names a webhook may not take: they would read as the room's own @vibe. Another name that looks like a person's is
+/** Names a webhook may not take: they would read as the room's own chat. Another name that looks like a person's is
  *  allowed: the "BOT" tag tells them apart. */
-export const RESERVED = /^@?(vibe|ai)$/i;
+export const RESERVED = /^@?(chat|vibe|ai)$/i;
 /** The bot's @name in the room (AGENT_NAME in src/agentAdmin.ts): the hook name, lowercased, letters, digits and "-". */
 export const slug = (name: string) =>
   name
