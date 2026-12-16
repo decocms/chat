@@ -25,6 +25,8 @@ function listening(pid) {
   } catch {
     return false;
   }
+  // Windows has no `ps -o` (Git Bash's ps has no -o, cmd has no ps): the pid runs, so it counts as listening.
+  if (process.platform === "win32") return true;
   try {
     return /deco-chat.*listen|cli\.mjs.*listen/.test(execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" }));
   } catch {
