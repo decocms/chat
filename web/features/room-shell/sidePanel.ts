@@ -201,12 +201,14 @@ export function launcherTint(pane: DocumentPane): string {
 
 /** A tab's narrowest width and the gap between tabs (px): `min-w-20` and `gap-1` in `SidePanelHeader`. */
 export const TAB_MIN_WIDTH = 80;
+/** The width counted for the open tab (px), which does not shrink (Valls, msg 398): a short name and its ×. */
+export const ACTIVE_TAB_MIN_WIDTH = 112;
 const TAB_GAP = 4;
 /** "+" and the overflow's ⌄: `size-8` icon buttons. */
 const ROW_BUTTON = 32;
 
 /**
- * The tabs that fit in the column's header at their narrowest, and the rest for the ⌄ menu (Valls, msg 224). The open
+ * The tabs that fit in the column's header at their narrowest (the open one wider), and the rest for the ⌄ menu (Valls, msg 224). The open
  * tab always shows: when it would be hidden, it takes the last place that fits. A width of 0 (not measured yet) hides
  * nothing.
  */
@@ -215,8 +217,10 @@ export function splitTabs<T extends { pane: DocumentPane }>(
   current: DocumentPane | null,
   width: number,
 ): { shown: T[]; hidden: T[] } {
+  const open = tabs.find((tab) => tab.pane === current);
   const fits = (count: number, menu: boolean) =>
     count * TAB_MIN_WIDTH +
+      (open ? ACTIVE_TAB_MIN_WIDTH - TAB_MIN_WIDTH : 0) +
       count * TAB_GAP +
       ROW_BUTTON +
       (menu ? ROW_BUTTON + TAB_GAP : 0) <=
@@ -226,7 +230,6 @@ export function splitTabs<T extends { pane: DocumentPane }>(
   let count = tabs.length - 1;
   while (count > 1 && !fits(count, true)) count--;
   const shown = tabs.slice(0, count);
-  const open = tabs.find((tab) => tab.pane === current);
   if (open && !shown.includes(open)) shown[shown.length - 1] = open;
   return { shown, hidden: tabs.filter((tab) => !shown.includes(tab)) };
 }
@@ -253,32 +256,42 @@ export function markOverflow(node: HTMLElement, _label: string) {
   };
 }
 
-/** A tab's width besides its name, with room (px): its icon (14), the gap (6), `px-6` at both sides and the border. */
-const TAB_ROOMY_EXTRA = 14 + 6 + 24 * 2 + 2;
+/** A tab's width besides its name, with room (px): its icon (14), the gap (6), `pl-2.5`, `pr-7` and the border. */
+const TAB_ROOMY_EXTRA = 14 + 6 + 10 + 28 + 2;
 
 /**
  * A tab narrower than its name needs with room gets `data-squeezed` (Valls, msg 289): only then its padding tightens
  * and the × sits over the faded end of the name. The need is measured from the name itself (its `scrollWidth`), not
- * from the tab's padding, so the padding that changes does not flip it back. Sets an attribute, no style.
+ * from the tab's padding, so the padding that changes does not flip it back. Sets an attribute, no style. A new name
+ * or open state reruns it.
  */
-export function markSqueezed(node: HTMLElement, _label: string) {
+export function markSqueezed(
+  node: HTMLElement,
+  tab: { label: string; active: boolean },
+) {
+  let open = tab.active;
   const check = () => {
     const title = node.querySelector<HTMLElement>(
       "[data-side-panel-chip-title]",
     );
     if (!title) return;
     const need = title.scrollWidth + TAB_ROOMY_EXTRA;
-    node.toggleAttribute(
-      "data-squeezed",
-      node.getBoundingClientRect().width + 1 < need,
-    );
+    // The open tab does not shrink (msg 398): only its max width squeezes it. Its width follows its padding, so
+    // measuring it would keep it squeezed once squeezed.
+    const room = open
+      ? Number.parseFloat(getComputedStyle(node).maxWidth)
+      : node.getBoundingClientRect().width;
+    node.toggleAttribute("data-squeezed", room + 1 < need);
   };
   const observer =
     typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
   observer?.observe(node);
   check();
   return {
-    update: check,
+    update(next: { label: string; active: boolean }) {
+      open = next.active;
+      check();
+    },
     destroy() {
       observer?.disconnect();
     },

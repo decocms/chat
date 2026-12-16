@@ -76,16 +76,19 @@
           chip.pane === panel.current}<span
           data-side-panel-chip={chip.pane}
           data-active={active || undefined}
-          use:markSqueezed={chip.label + chip.count}
+          use:markSqueezed={{
+            label: `${chip.label}${chip.count ?? ""}`,
+            active,
+          }}
           class={[
-            // As wide as its name, up to 10rem, with the same padding at both sides (Valls, msg 237). With room, the ×
-            // shows in the right padding, beside the name (msg 289). Squeezed (`data-squeezed`: narrower than its name
-            // needs, many tabs, msg 224), the padding tightens and the × sits over the end of the name, which fades
-            // out under it (msg 274); the overlap only comes when space runs out.
-            "group/chip relative flex h-8 max-w-40 min-w-0 shrink items-center rounded-lg border text-sm font-medium transition-colors duration-150",
+            // As wide as its name, up to 10rem. The icon and name always start at the left padding; with room, the ×
+            // has its slot on the right, beside the name (Valls, msgs 289, 398). Squeezed (`data-squeezed`: narrower
+            // than its name needs, many tabs, msg 224), the right padding tightens and the × sits over the end of the
+            // name, which fades out under it (msg 274). The open tab does not shrink; the others shrink or go to ⌄.
+            "group/chip relative flex h-8 max-w-40 min-w-0 items-center rounded-lg border text-sm font-medium transition-colors duration-150",
             active
-              ? "border-border bg-card text-card-foreground data-squeezed:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))]"
-              : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground data-squeezed:focus-within:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))] data-squeezed:hover:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))]",
+              ? "shrink-0 border-border bg-card text-card-foreground data-squeezed:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))]"
+              : "shrink border-transparent text-muted-foreground hover:bg-accent hover:text-foreground data-squeezed:focus-within:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))] data-squeezed:hover:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))]",
           ].join(" ")}
           ><!-- The tooltip: only on a tab that is not open, after a short delay (Valls, msg 222); the shared provider
                hands it off at once between tabs. --><Tooltip
@@ -98,7 +101,7 @@
                   data-room-pane-button={chip.pane}
                   aria-pressed={active}
                   class={[
-                    "flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-6 font-sans text-inherit outline-none group-data-squeezed/chip:px-2.5 focus-visible:ring-2 focus-visible:ring-ring",
+                    "flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent pr-7 pl-2.5 font-sans text-inherit outline-none group-data-squeezed/chip:pr-2.5 focus-visible:ring-2 focus-visible:ring-ring",
                   ].join(" ")}
                   onclick={(event) => {
                     if (event.currentTarget.isConnected)

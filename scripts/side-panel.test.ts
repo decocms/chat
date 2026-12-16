@@ -126,14 +126,16 @@ test("many tabs: the ones that do not fit at their narrowest go to the ⌄ menu,
   // Not measured yet, or room for all: nothing hidden.
   expect(splitTabs(many, "doc", 0).hidden).toEqual([]);
   expect(splitTabs(many, "doc", 800).hidden).toEqual([]);
-  // A row of 320 px: 3 tabs (80 px and a 4 px gap each), ⌄ and +.
-  const narrow = splitTabs(many, "doc", 320);
+  // A row of 360 px: 3 tabs (80 px and a 4 px gap each, the open one 112 px: it does not shrink, msg 398), ⌄ and +.
+  const narrow = splitTabs(many, "doc", 360);
   expect(panes(narrow.shown)).toEqual(["doc", "files", "apps"]);
   expect(panes(narrow.hidden)).toEqual(["reminders", "people", "view"]);
   // The open tab is never in the menu: it takes the last place.
-  const open = splitTabs(many, "people", 320);
+  const open = splitTabs(many, "people", 360);
   expect(panes(open.shown)).toEqual(["doc", "files", "people"]);
   expect(panes(open.hidden)).toEqual(["apps", "reminders", "view"]);
+  // At 320 px the open tab's room sends one more to the menu.
+  expect(panes(splitTabs(many, "doc", 320).shown)).toEqual(["doc", "files"]);
   // Even a tiny row shows the open tab.
   expect(panes(splitTabs(many, "view", 100).shown)).toEqual(["view"]);
 });
