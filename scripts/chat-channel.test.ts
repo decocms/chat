@@ -28,6 +28,7 @@ const { CHAT_CHANNEL_PEOPLE, chatChannelOn } = await import("../src/flags");
 const { inviteMember, isMember, joinRoom, storeFile } =
   await import("../src/rooms");
 const { roomAccess } = await import("../src/access");
+const { mountAppDocumentFiles } = await import("../src/appDocumentFile");
 const { hookOps } = await import("../src/hooks");
 const { botOps } = await import("../src/channelBot");
 const {
@@ -437,6 +438,12 @@ test("HTTP: every changing route of the room is closed but the owner's own lists
     expect(at(shut)).toBe(true);
   expect(at("", "DELETE")).toBe(true);
   expect(at("files/abc", "GET")).toBe(false);
+  // Opening an HTML file or room app: the viewer's read-only POST (src/appDocumentFile.ts). Nothing past it.
+  expect(at("files/abc")).toBe(false);
+  for (const shut of ["files/abc/more", "files/abc/"])
+    expect(at(shut)).toBe(true);
+  for (const verb of ["PUT", "PATCH", "DELETE"])
+    expect(at("files/abc", verb)).toBe(true);
   expect(at("post", "POST", "0123456789ab")).toBe(false);
   expect(at("post", "POST", "dm" + "0".repeat(20))).toBe(false);
   expect(channelWrite("GET", `/yjs/${room}`)).toBe(true);
@@ -491,4 +498,67 @@ test("only the recipient opens the channel's files, also by a direct link", asyn
     }),
   );
   expect(write.status).toBe(403);
+});
+
+test("the recipient opens an app sent to the channel; nobody else does", async () => {
+  const w = world();
+  const put = await w.post(
+    `/files?email=${OWNER}&name=musica.mp3&key=song-0003`,
+    "mp3",
+    { "content-type": "audio/mpeg" },
+  );
+  const room = put.json.room_id as string;
+  const fid = put.json.file_id as string;
+  // The R2 object the viewer reads: an app's HTML.
+  const env = {
+    ...w.env,
+    FILES: {
+      get: async (key: string) =>
+        key === `${room}/${fid}`
+          ? {
+              text: async () => "<!doctype html><p>Retro 2026</p>",
+              httpMetadata: { contentType: "text/html" },
+              customMetadata: { name: "apps/retro-2026.html" },
+            }
+          : null,
+    },
+  } as unknown as Env;
+  // The Worker's session middleware (src/index.ts): who is asking, then the channel's write guard.
+  const app = new Hono<{ Bindings: Env; Variables: { email: string } }>();
+  let who = OWNER;
+  app.use("*", async (c, next) => {
+    c.set("email", who);
+    if (channelWrite(c.req.method, new URL(c.req.url).pathname))
+      return c.json({ error: CHANNEL_REFUSED }, 403);
+    await next();
+  });
+  mountAppDocumentFiles(
+    app as unknown as Parameters<typeof mountAppDocumentFiles>[0],
+  );
+  const open = (email: string) => {
+    who = email;
+    return app.request(
+      `https://chat.test/api/books/${room}/files/${fid}`,
+      {
+        method: "POST",
+        body: `nonce=${"a".repeat(64)}`,
+        headers: {
+          origin: "https://chat.test",
+          "content-type": "application/x-www-form-urlencoded",
+        },
+      },
+      env,
+    );
+  };
+  const mine = await open(OWNER);
+  expect(mine.status).toBe(200);
+  expect(await mine.text()).toContain("Retro 2026");
+  for (const other of [OTHER, "ai"]) {
+    const r = await open(other);
+    expect(r.status).toBe(403);
+    expect(await r.text()).not.toContain("Retro 2026");
+  }
+  // A stray member row still opens nothing.
+  w.d1.run(`INSERT INTO members (book_id, email) VALUES (?, ?)`, [room, OTHER]);
+  expect((await open(OTHER)).status).toBe(403);
 });
