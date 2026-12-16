@@ -45,6 +45,7 @@ import {
   MUTUAL,
 } from "../shared/dm";
 import { orgDomain, orgDomainsOf } from "./orgDomains";
+import { addCustomEmoji, listCustomEmoji, removeCustomEmoji } from "./customEmoji";
 import {
   answerInvite,
   befriend,
@@ -1018,6 +1019,11 @@ export function services(
       // Everyone who draws you (their rail, DM list, skeleton) carries the version in their own /api/me.
       ctx.waitUntil(pokeRoommates(env, email, { t: "me" }));
       return v;
+    },
+    customEmoji: {
+      list: () => listCustomEmoji(env.DB, email),
+      add: (name, img) => addCustomEmoji(env, email, name, img),
+      remove: (name) => removeCustomEmoji(env, email, name),
     },
     setRoomIcon: (roomId, img) => setRoomIcon(env, roomId, img, en),
     hooks: hookOps(env, email, new URL(req0.url).origin),

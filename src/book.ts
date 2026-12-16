@@ -8,6 +8,7 @@ import {
 import { roomListenAt } from "./agentEntity";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
+import { parseCustomEmoji } from "../shared/customEmoji";
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
 const HTTP_HERE_MS = 75_000;
 /** One person's room open over HTTP (room.here): the thread, until when, and whether it is only a look from the Home. */
@@ -6282,7 +6283,12 @@ export class Book extends DurableObject<Env> {
     | { ok: true; reactions: Record<string, string[]> }
     | { ok: false; error: string } {
     emoji = emoji.trim();
-    if (!emoji || emoji.length > 16 || /[\p{L}\p{N}\s]/u.test(emoji))
+    // One emoji, or a company's custom one (`:deco.cx/hugo:`, shared/customEmoji.ts): only its shape, the picker and
+    // the agent tool give real ones, and a removed one still shows as its `:name:`.
+    if (
+      !parseCustomEmoji(emoji) &&
+      (!emoji || emoji.length > 16 || /[\p{L}\p{N}\s]/u.test(emoji))
+    )
       return { ok: false, error: "emoji: one emoji, like 👍" };
     const row = this.sql
       .exec<{ reactions: string | null }>(

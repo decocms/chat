@@ -390,6 +390,14 @@ test("from_your_human: your human's agent counts as your human, another person's
   expect(read.messages.find((m) => m.id === real.id)).toMatchObject({ from_agent: "Claude Opus 5.5", from_your_human: true });
 });
 
+test("a reaction is one emoji or a company's custom emoji key (shared/customEmoji.ts)", () => {
+  const { book } = fixture();
+  const id = book.addMessage("main", owner, "bom dia").id;
+  expect(book.react(id, email, ":deco.cx/hugo:")).toMatchObject({ ok: true, reactions: { ":deco.cx/hugo:": [email] } });
+  for (const bad of [":hugo:", "hugo", ":deco.cx/Hugo!:", ""])
+    expect(book.react(id, email, bad)).toMatchObject({ ok: false });
+});
+
 test("an ask you reacted to before the router read it does not wait on you (Gimenes #4604)", async () => {
   const { book, run, d1 } = fixture();
   const ask = book.addMessage("main", owner, "posso subir hoje?").id;

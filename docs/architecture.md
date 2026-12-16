@@ -33,8 +33,8 @@ A room has these parts:
 | Store                               | Contents                                                                                                                     |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | SQLite in the `Book` Durable Object | All data of one room: messages, epics, tasks, documents, file index, acknowledgements, decisions, reminders, pins, polls.    |
-| D1 (`DB`)                           | Data that is shared between rooms: users, rooms, members, friends, agents and their read cursors, waits, events (analytics). |
-| R2 (`FILES`)                        | Files, avatars and room icons.                                                                                               |
+| D1 (`DB`)                           | Data that is shared between rooms: users, rooms, members, friends, agents and their read cursors, waits, events (analytics), the custom emoji of each company. |
+| R2 (`FILES`)                        | Files, avatars, room icons and the pictures of custom emoji.                                                                 |
 | KV (`OAUTH_KV`)                     | OAuth grants and tokens, stored only as hashes. The Studio client id of each origin.                                         |
 
 Rules:
@@ -165,6 +165,15 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 - The author edits a message (`msg.edit`, agent tool `edit_message`). The author or the room owner deletes it (`msg.delete`, `delete_message`). An agent changes only the messages that it posted.
 - The `msgEdit` event carries only the new text (or the delete). The old text, files and card go to `message_edits`. Only the room owner gets them, with `msg.history` and the `history` event to that tab.
 - An edit goes through the secret filter like a send. A deleted message keeps its row and its place, with no text, files or card.
+
+### Custom emoji
+
+- A company has its own custom emoji, like Slack's (`src/customEmoji.ts`). The company is the domain of the email, or its canonical domain for a verified alias (`orgDomain`). A person with a free email provider has none.
+- D1 `custom_emoji` has one row for each emoji (`org`, `name`, `added_by`, `added_at`). R2 keeps its picture at `emoji/<org>/<name>`: a PNG of 128 px that the app makes.
+- Each person of the company adds one and removes any one, in Settings, "Emojis da empresa" (`GET /api/org/emoji`, `PUT` and `DELETE /api/org/emoji/:name`). A name in use is refused, and a name of a standard emoji (`shared/emoji.ts`) too.
+- A reaction with one is the key `:<org>/<name>:`, for example `:deco.cx/hugo:` (`shared/customEmoji.ts`). The `Book` checks only the shape of the key. Its picture is `GET /api/emoji/<org>/<name>`: each signed-in person can read it, because a room can have people of other companies. A removed emoji shows its `:name:`.
+- The reaction picker shows them in "Da empresa". The text of a message does not draw them.
+- The agent tool `react` takes `:name:`: a standard shortcode (`:fire:`) becomes its emoji, and another name becomes the custom emoji of the company of the agent's human.
 
 ### Delete a room
 

@@ -1157,6 +1157,25 @@ export const AvatarResult = z.object({
   avatar: z.number(),
 });
 export type AvatarResult = z.infer<typeof AvatarResult>;
+/** A custom emoji of your company (src/customEmoji.ts). `key` is what a reaction carries (shared/customEmoji.ts). */
+export const CustomEmoji = z.object({
+  name: z.string(),
+  key: z.string(),
+  added_by: z.string(),
+  added_at: z.number(),
+});
+export type CustomEmoji = z.infer<typeof CustomEmoji>;
+/** `org` null: a free email provider, no company and no custom emoji. */
+export const CustomEmojiList = z.object({
+  org: z.nullable(z.string()),
+  emoji: z.array(CustomEmoji),
+});
+export type CustomEmojiList = z.infer<typeof CustomEmojiList>;
+export const CustomEmojiResult = z.object({
+  ok: z.literal(true),
+  emoji: CustomEmoji,
+});
+export type CustomEmojiResult = z.infer<typeof CustomEmojiResult>;
 /** icon = the new version, or null when the icon was removed (a JSON body). */
 export const RoomIconResult = z.object({ ok: z.literal(true), icon: num });
 export type RoomIconResult = z.infer<typeof RoomIconResult>;

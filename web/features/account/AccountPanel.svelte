@@ -11,6 +11,7 @@
   import Switch from "../../lib/studio/Switch.svelte";
   import ProfileSettings from "../profile/ProfileSettings.svelte";
   import ReadReceiptsSetting from "./ReadReceiptsSetting.svelte";
+  import CustomEmojiSettings from "./CustomEmojiSettings.svelte";
   import AutoApproveSetting from "./AutoApproveSetting.svelte";
   import MessageViaSetting from "./MessageViaSetting.svelte";
   import ThemeIcon from "../app-navigation/ThemeIcon.svelte";
@@ -350,6 +351,12 @@
             <section id="cloud" class={section}>
               {@render head(text("cloud"))}
               <div class="{card} p-4">{@render cloud()}</div>
+            </section>
+            <section id="emoji" class={section}>
+              {@render head(text("emoji"))}
+              <div class={card}>
+                <CustomEmojiSettings lang={en ? "en" : "pt"} />
+              </div>
             </section>
             <section id="device" class={section}>
               {@render head(text("device"))}

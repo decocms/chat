@@ -183,6 +183,9 @@ import {
   type SmartInboxResult,
   type RoomOrgResult,
   type OrgRoomsResult,
+  type CustomEmoji,
+  type CustomEmojiList,
+  type CustomEmojiResult,
   type UploadFileResult,
   type LoginContext,
   LoginContextQuery,
@@ -494,6 +497,16 @@ export interface ApiServices {
   allowUpload(): Promise<boolean>;
   /** Store your profile picture (R2 avatars/<email>); returns its new version. */
   saveAvatar(type: string, bytes: ArrayBuffer): Promise<number>;
+  /** Your company's custom emoji (src/customEmoji.ts). `add` gets a picture already checked. */
+  customEmoji: {
+    list(): Promise<CustomEmojiList>;
+    add(
+      name: string,
+      img: { type: string; body: ArrayBuffer },
+    ): Promise<CustomEmoji | { error: string; status: 400 | 409 }>;
+    /** false: no such emoji in your company. */
+    remove(name: string): Promise<boolean>;
+  };
   /** Set (or with null remove) a room's icon; returns its version or null. Throws a user-facing Error. */
   setRoomIcon(
     roomId: string,
@@ -1126,6 +1139,35 @@ export const api = roomPosts
   // The grid button's dot: you opened the list, so what it showed is no longer new (per person, every device).
   .post("/api/org/rooms/seen", body(OrgRoomsSeenBody), async (c) => {
     await c.get("svc").seeOrgRooms(c.req.valid("json").until);
+    return c.json(ok, 200);
+  })
+  // Your company's custom emoji (src/customEmoji.ts): the reaction picker's "Da empresa" and Settings › Emoji.
+  .get("/api/org/emoji", async (c) =>
+    c.json((await c.get("svc").customEmoji.list()) satisfies CustomEmojiList, 200),
+  )
+  // Add one: the raw picture (PNG, JPEG or WebP, the app makes it 128 px), the same limits as a bot's picture.
+  .put("/api/org/emoji/:name", async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    const img = await readImage(c.req.raw, svc);
+    if ("error" in img)
+      return c.json({ error: img.error } satisfies ErrorBody, img.status);
+    const bad = avatarProblem(img);
+    if (bad) return c.json({ error: bad.error } satisfies ErrorBody, bad.status);
+    const r = await svc.customEmoji.add(c.req.param("name"), img);
+    if ("error" in r)
+      return c.json({ error: r.error } satisfies ErrorBody, r.status);
+    svc.track("custom_emoji", { action: "add" });
+    return c.json({ ok: true as const, emoji: r } satisfies CustomEmojiResult, 200);
+  })
+  .delete("/api/org/emoji/:name", async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.customEmoji.remove(c.req.param("name"))))
+      return c.json({ error: "not found" } satisfies ErrorBody, 404);
+    svc.track("custom_emoji", { action: "remove" });
     return c.json(ok, 200);
   })
   // The smart Inbox (src/smartInbox.ts): opens your own room, made the first time. Everyone has it.
