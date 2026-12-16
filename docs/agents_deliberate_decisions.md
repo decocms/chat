@@ -6916,3 +6916,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. If the shared request fails, both readers can miss one update.
 - Undo: Revert this commit.
 - Status: open
+
+### 2026-12-16 · codex/thread-agent-refresh-13071 · Keep the agent refresh when the thread changes
+
+- Agent: gpt-6.3-astra
+- Context: A thread change could cancel a scheduled agent refresh while the room kept its connection.
+- Decision: Cancel the timer in `activateRoute` when the app replaces the route. Keep the existing room and account checks.
+- Other options: A new request on every thread change would also run when no agent changed.
+- Risk: low. A pending refresh can now finish after a thread change in the same room.
+- Undo: Revert this commit.
+- Status: open
