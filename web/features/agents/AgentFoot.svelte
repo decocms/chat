@@ -11,6 +11,7 @@
   import { onDestroy, untrack } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
+  import SplitButton from "../../lib/studio/SplitButton.svelte";
   import Collapsible from "../../lib/studio/Collapsible.svelte";
   import CollapsibleContent from "../../lib/studio/CollapsibleContent.svelte";
   import CollapsibleTrigger from "../../lib/studio/CollapsibleTrigger.svelte";
@@ -28,14 +29,24 @@
   import AgentRows from "./AgentRows.svelte";
   import { agentStage } from "../../../shared/agentStage";
   import AgentAddWizard from "./AgentAddWizard.svelte";
-  import { openingClient } from "./wizard";
+  import {
+    KIND_NAME,
+    ligarOptions,
+    machineLabel,
+    openingClient,
+    type LigarOption,
+  } from "./wizard";
+  import { onThisComputer, runnerStateOf } from "./runner";
   import { agentMark as AGENT_MARK_OF } from "../../lib/components/agent";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import type { AgentsResult } from "../../../shared/schemas";
   /**
    * "Seus agents" at the foot of the room's sidebar, in one row: are they answering here. The row opens in place (an
    * accordion, no popover): your agents in this room, each with its switch, and "Adicionar agent", which opens the
-   * wizard (AgentAddWizard). With none yet, the row says so and has one button, "Conectar" (no accordion). The pencil of
+   * wizard (AgentAddWizard). With none yet, the row says so and has one button (no accordion): "Ligar" when a computer
+   * with the deco.chat app open has an agent installed (this computer first, then the first one), which adds it here in
+   * one click, with a chevron for the other agents and the wizard (Gui: one click, not two). Else "Conectar" (the
+   * wizard). The pencil of
    * each agent of yours opens the same dialog to edit it (its picture and name, and the room's repo folder when it
    * runs on this computer).
    */
@@ -257,6 +268,45 @@
     }
     return summary;
   });
+  /** With no agent here yet: the agent that "Ligar" starts, and the others for its chevron (the smart Inbox's rule). */
+  const runner = untrack(() => runnerStateOf(owner));
+  const quick = $derived(
+    empty && data
+      ? ligarOptions(data, (m) => onThisComputer($runner, m), lang)
+      : { options: [], picked: null },
+  );
+  const quickItems = $derived([
+    ...quick.options
+      .filter((o) => o !== quick.picked && !o.here)
+      .map((o) => ({
+        key: `${o.machine.id}:${o.kind}`,
+        label: `${KIND_NAME[o.kind]} · ${machineLabel(o.machine.name, lang)}`,
+        onSelect: () => void quickStart(o),
+      })),
+    { key: "wizard", label: text("footQuickOther"), onSelect: startAdd },
+  ]);
+  let starting = $state(false),
+    startFailed = $state(false);
+  /** One click: the agent is added on in this room (as the wizard's Adicionar, with the name it already has), then
+   *  its row opens in the list and says why if it does not listen in a minute. The folder stays the runner's. */
+  async function quickStart(option: LigarOption) {
+    if (starting || !owner.current()) return;
+    starting = true;
+    startFailed = false;
+    const status = await owner.addAgent({
+      machine: option.machine.id,
+      kind: option.kind,
+      name: option.name,
+    });
+    if (!active) return;
+    starting = false;
+    if (status !== null) {
+      startFailed = true;
+      return;
+    }
+    open = true;
+    watch(option.name);
+  }
   function startAdd() {
     editing = null;
     adding = true;
@@ -336,18 +386,42 @@
       />{/if}{@render addRow(text("connectAgent"))}
   </div>
 {:else if empty}
-  <!-- No agent yet: no accordion, one way in ("Conectar", the wizard). -->
+  <!-- No agent yet: no accordion, one button ("Ligar" in one click, or "Conectar", the wizard). -->
   <div
     data-agent-foot="setup"
     data-agent-status={foot}
-    class="flex min-w-0 animate-in items-center gap-1 duration-150 fade-in motion-reduce:animate-none"
+    class="grid min-w-0 animate-in grid-cols-[minmax(0,1fr)] gap-0.5 duration-150 fade-in motion-reduce:animate-none"
   >
-    <div class={cn(FOOT_ROW, "flex-1")}>
-      {@render face()}
+    <div class="flex min-w-0 items-center gap-1">
+      <div class={cn(FOOT_ROW, "flex-1")}>
+        {@render face()}
+      </div>
+      {#if quick.picked}{@const pick = quick.picked}<span
+          data-agent-quick={pick.name}
+          class="shrink-0"
+          ><SplitButton
+            size="xs"
+            label={text("footQuick")}
+            tooltip={text("footQuickHint", {
+              name: pick.name,
+              machine: machineLabel(pick.machine.name, lang),
+            })}
+            loading={starting}
+            onclick={() => void quickStart(pick)}
+            items={quickItems}
+            menuAriaLabel={text("footQuickMore")}
+          /></span
+        >{:else}<Button size="xs" data-agent-connect onclick={startAdd}
+          >{text("connectShort")}</Button
+        >{/if}
     </div>
-    <Button size="xs" data-agent-connect onclick={startAdd}
-      >{text("connectShort")}</Button
-    >
+    {#if startFailed}<p
+        role="alert"
+        data-agent-quick-failed
+        class="m-0 px-2.5 text-xs text-destructive"
+      >
+        {text("agentFailed")}
+      </p>{/if}
   </div>
 {:else if onsummary}
   <div

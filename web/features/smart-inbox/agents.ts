@@ -1,60 +1,14 @@
 // "Seus agents" of the smart Inbox (approved mock, items 4 and 5): "Ligar como" with the agent of this computer already
 // picked. The list of your agents with their states is today's (AgentFoot inline). Pure, so scripts/smart-inbox.test.ts reads the
 // same rules as the bar.
-import { freeName } from "../../../shared/agentNames";
 import type { AgentKind } from "../../../shared/agentKinds";
-import type { AgentsResult, RoomMachine } from "../../../shared/schemas";
-import { KIND_NAME, machineLabel, wizardCards } from "../agents/wizard";
+import type { AgentsResult } from "../../../shared/schemas";
+import { KIND_NAME } from "../agents/wizard";
+// The options live beside the wizard: the room's "Seu agent" row (AgentFoot) starts the picked one in one click too.
+export { ligarOptions, type LigarOption } from "../agents/wizard";
 
 /** The client's name (Claude Code, Codex) beside its logo. */
 export const clientName = (kind: AgentKind) => KIND_NAME[kind];
-
-export type LigarOption = {
-  machine: RoomMachine;
-  kind: AgentKind;
-  /** The name it joins with: the one that kind has in your rooms (kind, kind-2, … are per room, so here the first). */
-  name: string;
-  label: string;
-  /** This computer (its runner answered): picked first. */
-  local: boolean;
-  /** An agent of this kind on this computer is already in the room: no second one from here. */
-  here: boolean;
-};
-
-/**
- * One option per agent installed on a computer whose app is open, this computer first. The first one that is not here
- * yet is picked, so "Ligar" is one click. A name is asked only for "Novo agent" (the wizard, AgentAddWizard).
- */
-export function ligarOptions(
-  data: AgentsResult,
-  isLocal: (machine: string) => boolean,
-  lang: "pt" | "en",
-): { options: LigarOption[]; picked: LigarOption | null } {
-  const mine = data.mine ?? [];
-  const taken = mine.map((p) => p.name);
-  const options = wizardCards(data.machines ?? [])
-    .filter((card) => card.state === "ready")
-    .flatMap((card) =>
-      card.agents
-        .filter((a) => a.ok)
-        .map((a): LigarOption => {
-          const here = mine.find(
-            (p) => p.kind === a.kind && p.machine === card.machine.id,
-          );
-          const name = here?.name ?? freeName(a.kind, taken);
-          return {
-            machine: card.machine,
-            kind: a.kind,
-            name,
-            label: `${name} · ${machineLabel(card.machine.name, lang)}`,
-            local: isLocal(card.machine.id),
-            here: !!here,
-          };
-        }),
-    )
-    .sort((a, b) => Number(b.local) - Number(a.local));
-  return { options, picked: options.find((o) => !o.here) ?? null };
-}
 
 /** An agent of yours is on in this room: the daily review can wake it (src/smartInbox.ts reviewDue). With none, the
  *  Inbox says "Ligue um agent para receber a revisão do dia" (SmartReviewHint). */

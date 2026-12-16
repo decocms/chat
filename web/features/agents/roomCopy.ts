@@ -258,6 +258,10 @@ const pt = {
   footOpeningCount: "{n} abrindo",
   footListeningCount: "{n} ouvindo",
   copyFailed: "Não deu para copiar",
+  footQuick: "Ligar",
+  footQuickHint: "Liga @{name} em {machine} nesta sala",
+  footQuickMore: "Escolher outro agent",
+  footQuickOther: "Outras formas de conectar",
 } as const;
 export type RoomAgentCopyKey = keyof typeof pt;
 const en: Record<RoomAgentCopyKey, string> = {
@@ -517,6 +521,10 @@ const en: Record<RoomAgentCopyKey, string> = {
   footOpeningCount: "{n} opening",
   footListeningCount: "{n} listening",
   copyFailed: "Couldn't copy",
+  footQuick: "Turn on",
+  footQuickHint: "Turns on @{name} on {machine} in this room",
+  footQuickMore: "Pick another agent",
+  footQuickOther: "Other ways to connect",
 };
 export const roomAgentText = (
   lang: "pt" | "en",

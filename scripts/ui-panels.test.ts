@@ -10296,6 +10296,80 @@ test("Seus agents with no agent yet: no accordion, one button (Conectar) that op
   await tick();
   expect(document.body.querySelector("[data-agent-wizard]")).not.toBeNull();
 });
+test("Seus agents with no agent yet and an open computer: Ligar adds its agent in one click, the chevron keeps the choice", async () => {
+  const calls: unknown[] = [];
+  let answer: number | null = 500;
+  const machine = (id: string, name: string) => ({
+    id,
+    name,
+    kind: "herdr-app" as const,
+    online: true,
+    seen_at: 1,
+    on: true,
+    kinds: { claude: "2.1.0", codex: "0.9.0" },
+  });
+  const owner = {
+    account: "me@test",
+    roomId: "room1",
+    current: () => true,
+    addAgent: async (input: unknown) => {
+      calls.push(input);
+      return answer;
+    },
+    state: writable({
+      data: {
+        sandboxes: [],
+        agents: [],
+        machines: [machine("m1", "Mac da Ana"), machine("m2", "Linux da Ana")],
+        mine: [],
+      },
+      now: 0,
+      askedAt: 0,
+      hasAgent: false,
+    }),
+  } as unknown as ComponentProps<
+    typeof import("../web/features/agents/AgentFoot.svelte").default
+  >["owner"];
+  const target = document.createElement("div");
+  document.body.append(target);
+  const view = mountView("agentFoot", target, {
+    owner,
+    lang: "pt",
+    origin: "https://chat.decocms.com",
+    onopen: () => {},
+  });
+  active.push(view);
+  flushSync();
+  await tick();
+  // One button that starts the first open computer's first agent, and a chevron for the other agents and the wizard.
+  expect(target.querySelector("[data-agent-connect]")).toBeNull();
+  const quick = target.querySelector('[data-agent-quick="claude"]');
+  expect(quick).not.toBeNull();
+  const ligar = [...quick!.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === "Ligar",
+  )!;
+  expect(ligar).toBeDefined();
+  expect(
+    quick!.querySelector('[aria-label="Escolher outro agent"]'),
+  ).not.toBeNull();
+  // A refusal says so in the row and opens nothing.
+  ligar.click();
+  await tick();
+  await tick();
+  flushSync();
+  expect(calls).toEqual([{ machine: "m1", kind: "claude", name: "claude" }]);
+  expect(target.querySelector("[data-agent-quick-failed]")).not.toBeNull();
+  expect(document.body.querySelector("[data-agent-wizard]")).toBeNull();
+  // It worked: no error, still no wizard (one click, not the two steps).
+  answer = null;
+  ligar.click();
+  await tick();
+  await tick();
+  flushSync();
+  expect(calls.length).toBe(2);
+  expect(target.querySelector("[data-agent-quick-failed]")).toBeNull();
+  expect(document.body.querySelector("[data-agent-wizard]")).toBeNull();
+});
 test("Adicionar agent: usable computers first, disabled ones at the end, back and forth, then add", async () => {
   const machine = (
     id: string,
