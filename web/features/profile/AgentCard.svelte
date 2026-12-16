@@ -131,11 +131,33 @@
         aria-hidden="true"
         class="{layer} bg-[radial-gradient(circle_at_var(--mx)_var(--my),var(--color-holo-glare),transparent_43%)] opacity-[calc(var(--active)*.9)] mix-blend-soft-light motion-reduce:hidden"
       ></span>
-      {@render body()}
+      {#if owner === "ai"}{@render systemCard()}{:else}{@render body()}{/if}
     </div>
   </div>{/snippet}
 
-{#await bot ? Promise.resolve(null) : loadProfile(owner)}{#snippet skeleton()}<div
+{#snippet systemCard()}
+  <div
+    data-chat-profile
+    class="relative flex flex-1 flex-col items-center justify-center gap-3 text-center"
+  >
+    <Avatar
+      subject={{ kind: "person", email: "ai" }}
+      size="2xl"
+      class="ring-2 ring-holo-muted"
+    />
+    <div>
+      <div class="text-xl font-semibold tracking-tight">chat</div>
+      <div class="text-sm text-holo-muted">
+        {profileText(lang, "systemRole")}
+      </div>
+    </div>
+    <p class="mx-2 mt-3 border-t border-holo-line pt-4 text-sm leading-5">
+      {profileText(lang, "systemDescription")}
+    </p>
+  </div>
+{/snippet}
+
+{#await bot || owner === "ai" ? Promise.resolve(null) : loadProfile(owner)}{#snippet skeleton()}<div
       data-agent-card-skeleton
       class="relative flex flex-1 animate-pulse flex-col items-center gap-2 pt-2 motion-reduce:animate-none"
     >

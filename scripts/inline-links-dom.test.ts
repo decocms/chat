@@ -782,6 +782,37 @@ test("a channel bot's card has a Manage button that asks the room to manage that
   target.remove();
 });
 
+// Gimenes: chat (author "ai", deco.chat itself) has no person profile; a click on it opens the official chat card,
+// not an empty popover.
+test("a click on chat opens the official chat card, with no DM button and no profile fetch", async () => {
+  const { mount, unmount, createRawSnippet } = await import("svelte");
+  const CardPopover = (
+    await import("../web/features/profile/CardPopover.svelte")
+  ).default;
+  const target = document.createElement("div");
+  document.body.append(target);
+  const view = mount(CardPopover, {
+    target,
+    props: {
+      email: "ai",
+      lang: "en",
+      ondm: () => {},
+      children: createRawSnippet(() => ({ render: () => "<span>chat</span>" })),
+    },
+  });
+  click(target.querySelector("[data-card-trigger='ai']")!);
+  await settle();
+  const official = document.querySelector("[data-chat-profile]");
+  expect(official?.textContent).toContain("chat");
+  expect(official?.textContent).toContain("Official deco.chat profile");
+  expect(official?.querySelector("img")?.getAttribute("src")).toBe(
+    "/icon-192.png",
+  );
+  expect(document.querySelector("[data-card-dm]")).toBeNull();
+  unmount(view);
+  target.remove();
+});
+
 // Gimenes (thread c9941b41): a rename changes every author line at once, in every member's client, with no reload. The
 // app reads the room through rosterRoom (shared/callable.ts): each message's name by its agent id.
 test("a rename shows the new name on every message of that agent, in each member's client, without a reload", async () => {
