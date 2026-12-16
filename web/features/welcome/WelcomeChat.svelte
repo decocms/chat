@@ -1,7 +1,13 @@
 <script lang="ts">
   import { onMount, untrack, type Snippet } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
+  import type { Room } from "../../../shared/room";
   import type { MeData, OrgRoom } from "../../../shared/schemas";
+  import type {
+    ChatActions,
+    ChatBridge,
+    ChatMessage,
+  } from "../../app/chatTypes";
   import { createRoomApi } from "../../app/transport";
   import Avatar from "../../lib/components/Avatar.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
@@ -11,8 +17,13 @@
   import SearchInput from "../../lib/studio/SearchInput.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import { createAccountApi } from "../account/api";
-  import type { ApplicationLanguage } from "../application/copy";
+  import {
+    createApplicationCopy,
+    type ApplicationLanguage,
+  } from "../application/copy";
+  import Message from "../chat/Message.svelte";
   import { createHomeApi } from "../home/api";
+  import { MESSAGE_AVATAR, MESSAGE_ROW } from "../room-shell/shape";
   import { setupPrompt } from "../smart-inbox/agents";
   import { welcomeText, type WelcomeCopyKey } from "./copy";
   import ConnectCard from "./ConnectCard.svelte";
@@ -25,6 +36,8 @@
     roomCards,
     script,
     suggestTitle,
+    waitingStyle,
+    waitingSteps,
     type WelcomeLine,
     type WelcomeReveal,
   } from "./model";
@@ -34,8 +47,9 @@
    * run opens with only this column, at the top of the page; the product comes in around it (AppShell, `onreveal`).
    * Real data where the product has it: your rooms and their last line, the rooms open to your company and joining
    * them, your computers' runner and agents, a first @ to your agent in your own DM, making a room. The guide itself is
-   * a script (model.ts). Quiet on purpose (Rafael, msg 394): room between the speakers, few boxes, a card only where
-   * there is something to do.
+   * a script (model.ts). Quiet on purpose (Rafael, msg 394): few boxes, a card only where there is something to do.
+   * The lines are the chat's own messages (chat/Message.svelte, `still`: no actions), so the face, the name, the time
+   * and the gaps between and inside groups are the room's (Rafael, msg 425). A card sits in a message's body column.
    */
   let {
     session,
@@ -101,9 +115,12 @@
         return item.text;
       case "agent":
         return say("agentHello", { name: first });
+      case "machine":
+        return live.machine
+          ? say("found", { client, machine: live.machine.name })
+          : "";
       case "connect":
       case "prompt":
-      case "machine":
       case "rooms":
       case "org":
       case "how":
@@ -122,18 +139,87 @@
   $effect(() => {
     onreveal?.(reveal);
   });
-  // Who speaks: a line opens a new group (name and face) when its speaker changes; the guide's cards belong to it.
-  const speaker = (line: WelcomeLine | undefined) =>
-    !line
-      ? null
-      : line.kind === "you"
-        ? "you"
-        : line.kind === "agent"
-          ? "agent"
-          : "guide";
+  // The lines as the chat's messages: the guide is the app's own voice (@vibe), "you" is you, your agent speaks as
+  // your agent. One minute apart, so the chat groups one speaker's lines under one face and name.
+  const start = Date.now();
+  const copyApp = $derived(createApplicationCopy(lang));
+  const messageOf = (item: WelcomeLine, i: number): ChatMessage | null => {
+    const text = lineText(item);
+    if (!text) return null;
+    const base = { id: i + 1, thread: "main", text, ts: start + i * 1000 };
+    if (item.kind === "you") return { ...base, author: me.email };
+    if (item.kind === "agent")
+      return {
+        ...base,
+        author: me.email,
+        kind: "agent",
+        agent_name: live.online ?? progress.pick ?? "claude",
+        via: progress.pick ?? "claude",
+      };
+    return { ...base, author: "ai" };
+  };
+  const messages = $derived(visible.map(messageOf));
+  // The message before a line, for the chat's grouping: a card between two of the guide's lines keeps them one group.
+  const before = (i: number): ChatMessage | undefined => {
+    for (let k = i - 1; k >= 0; k--) {
+      const found = messages[k];
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const thinking = $derived<ChatMessage>({
+    id: 10_000,
+    thread: "main",
+    author: "ai",
+    text: "",
+    ts: start + visible.length * 1000,
+  });
+  const chatRoom = $derived({
+    id: me.dm,
+    me: me.email,
+    book: { title: say("row"), owner: me.email },
+    members: [me.email],
+    online: [],
+    messages: [],
+    typing: {},
+    suggestions: [],
+    epics: [],
+  } as unknown as Room);
+  const bridge = $derived<ChatBridge>({
+    t: copyApp,
+    name: (email) => (email === me.email ? me.name || email : email),
+    locale: lang === "en" ? "en-US" : "pt-BR",
+    avatarVersion: (email) => (email === me.email ? me.avatar : null),
+    ago: () => "",
+    hhmm: (ts) =>
+      new Date(ts).toLocaleTimeString(lang === "en" ? "en-US" : "pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }),
+    waiting: () => false,
+  });
+  // Drawn `still`: the chat never asks these for anything.
+  const chatActions = {
+    request: async () => ({ ok: true }),
+    draftReply: () => {},
+    reply: () => {},
+    navigate: () => {},
+    openFile: () => {},
+  } as unknown as ChatActions;
   const rooms = $derived(roomCards(me.books));
   const prompt = setupPrompt(location.origin);
   let copied = $state<"idle" | "done" | "failed">("idle");
+  // How the wait for your agent looks (Rafael, msg 427): `?waiting=a|b|c`, b by default.
+  const style = waitingStyle(location.search);
+  let helpOpen = $state(false);
+  const STEPS: WelcomeCopyKey[] = ["stepCopy", "stepPaste", "stepOnline"];
+  const HELP: WelcomeCopyKey[] = [
+    "helpFolder",
+    "helpLogin",
+    "help",
+    "helpDesktop",
+  ];
   async function copy() {
     try {
       if (!navigator.clipboard) throw Error("unavailable");
@@ -222,37 +308,12 @@
   ];
 </script>
 
-{#snippet guideFace()}<span
-    class="flex size-8 items-center justify-center rounded-lg bg-brand text-brand-foreground"
-    ><Icon icon="cube-01" size={16} /></span
-  >{/snippet}
-{#snippet youFace()}<Avatar
-    subject={{
-      kind: "person",
-      email: me.email,
-      version: me.avatar,
-      name: me.name ?? undefined,
-    }}
-    size="sm"
-  />{/snippet}
 {#snippet agentFace()}<Avatar
     subject={{ kind: "agent", via: progress.pick ?? "claude" }}
     size="sm"
   />{/snippet}
-{#snippet head(face: Snippet, name: string)}
-  <div class="flex items-center gap-3">
-    {@render face()}<span class="text-sm font-medium">{name}</span>
-  </div>
-{/snippet}
-{#snippet text(body: string)}<p
-    class="m-0 pl-11 text-[15px] leading-7 text-foreground/90"
-  >
-    {body}
-  </p>{/snippet}
 {#snippet card(content: Snippet)}
-  <div
-    class="ml-11 flex max-w-xl flex-col gap-3 rounded-2xl bg-card p-4 shadow-edge"
-  >
+  <div class="flex max-w-xl flex-col gap-3 rounded-2xl bg-card p-4 shadow-edge">
     {@render content()}
   </div>
 {/snippet}
@@ -263,7 +324,7 @@
   action: Snippet,
 )}
   <form
-    class="ml-11 flex max-w-xl items-center gap-3 rounded-2xl bg-card py-2 pr-2 pl-3 shadow-edge focus-within:shadow-md"
+    class="flex max-w-xl items-center gap-3 rounded-2xl bg-card py-2 pr-2 pl-3 shadow-edge focus-within:shadow-md"
     onsubmit={submit}
   >
     {@render face()}
@@ -272,15 +333,149 @@
   </form>
 {/snippet}
 
+{#snippet helpList(only?: WelcomeCopyKey)}
+  <ul
+    data-welcome-help
+    class="m-0 flex list-none flex-col gap-1.5 rounded-xl bg-muted/60 p-3 text-sm text-foreground/90 animate-in duration-200 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:-0.25rem] motion-reduce:animate-none"
+  >
+    {#each only ? [only] : HELP as key (key)}<li class="flex items-start gap-2">
+        <Icon
+          icon="arrow-right"
+          size={14}
+          class="mt-1 shrink-0 text-muted-foreground"
+        />{say(key, { client })}
+      </li>{/each}
+    {#if !only}<li class="pt-1 pl-5">
+        <Button size="xs" variant="outline" href="/download" target="_blank"
+          ><Icon icon="download-01" size={12} />{say("getApp")}</Button
+        >
+      </li>{/if}
+  </ul>
+{/snippet}
+{#snippet waitingView()}
+  {#if style === "a"}
+    <!-- A · calm status: a dot that breathes, green when your agent is in; help is a quiet link after a minute. -->
+    <div class="flex flex-col gap-2" data-welcome-waiting="a">
+      <p
+        class="m-0 flex items-center gap-2 text-sm"
+        data-welcome-online={live.online ? "" : undefined}
+      >
+        <span class="relative flex size-2">
+          {#if !live.online}<span
+              class="absolute inset-0 animate-ping rounded-full bg-muted-foreground/40 motion-reduce:animate-none"
+            ></span>{/if}<span
+            class={[
+              "relative size-2 rounded-full transition-colors duration-300",
+              live.online ? "bg-success" : "bg-muted-foreground/60",
+            ]}
+          ></span>
+        </span>
+        {#if live.online}<span class="font-medium text-success"
+            >{say("agentOnline")}</span
+          ><span class="text-muted-foreground">@{live.online}</span>{:else}<span
+            class="text-muted-foreground">{say("waiting", { client })}</span
+          >{/if}
+        {#if !live.online && live.late}<Button
+            size="xs"
+            variant="link"
+            class="ml-auto text-muted-foreground"
+            aria-expanded={helpOpen}
+            onclick={() => (helpOpen = !helpOpen)}>{say("needHelp")}</Button
+          >{/if}
+      </p>
+      {#if helpOpen && !live.online}{@render helpList()}{/if}
+    </div>
+  {:else if style === "b"}
+    <!-- B · live checklist: each step checks itself; help shows at the step where you stopped. -->
+    {@const plan = waitingSteps(copied === "done", !!live.online, live.late)}
+    <ol class="m-0 flex list-none flex-col gap-2 p-0" data-welcome-waiting="b">
+      {#each STEPS as key, n (key)}
+        {@const state = plan.steps[n]}
+        <li class="flex flex-col gap-2">
+          <span
+            class="flex items-center gap-2.5 text-sm"
+            data-welcome-online={n === 2 && live.online ? "" : undefined}
+          >
+            <span
+              class={[
+                "flex size-5 shrink-0 items-center justify-center rounded-full text-[0.6875rem] font-semibold transition-colors duration-300",
+                state === "done"
+                  ? "bg-success text-success-foreground"
+                  : state === "current"
+                    ? "bg-foreground text-background"
+                    : "bg-muted text-muted-foreground",
+              ]}
+              >{#if state === "done"}<Icon icon="check" size={12} />{:else}{n +
+                  1}{/if}</span
+            >
+            <span
+              class={state === "todo"
+                ? "text-muted-foreground"
+                : state === "done"
+                  ? "text-foreground/70"
+                  : "font-medium text-foreground"}>{say(key, { client })}</span
+            >
+            {#if state === "current" && n === 1}<Spinner
+                class="size-3.5 text-muted-foreground"
+              />{/if}
+            {#if n === 2 && live.online}<span class="text-muted-foreground"
+                >@{live.online}</span
+              >{/if}
+          </span>
+          {#if plan.helpAt === n}<div class="pl-7">
+              {@render helpList(n === 0 ? "helpCopy" : undefined)}
+            </div>{/if}
+        </li>
+      {/each}
+    </ol>
+  {:else}
+    <!-- C · presence: your agent's face, dim until it connects, then it lights up. -->
+    <div class="flex flex-col gap-3" data-welcome-waiting="c">
+      <div class="flex items-center gap-3">
+        <span
+          class={[
+            "relative rounded-xl transition-[filter,opacity,scale] duration-500 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
+            live.online ? "scale-100" : "scale-95 opacity-40 grayscale",
+          ]}
+          ><Avatar
+            subject={{ kind: "agent", via: progress.pick ?? "claude" }}
+            size="md"
+          /><span
+            class={[
+              "absolute -right-0.5 -bottom-0.5 size-3 rounded-full ring-2 ring-card transition-colors duration-300",
+              live.online ? "bg-success" : "bg-muted-foreground/50",
+            ]}
+          ></span></span
+        >
+        <span class="flex min-w-0 flex-1 flex-col">
+          <span class="text-sm font-medium"
+            >{live.online ? `@${live.online}` : client}</span
+          >
+          <span
+            class={[
+              "text-xs",
+              live.online ? "text-success" : "text-muted-foreground",
+            ]}
+            data-welcome-online={live.online ? "" : undefined}
+            >{say(live.online ? "agentOnline" : "agentOffline")}</span
+          >
+        </span>
+        {#if !live.online}<Button
+            size="xs"
+            variant="ghost"
+            class="text-muted-foreground"
+            aria-expanded={helpOpen}
+            onclick={() => (helpOpen = !helpOpen)}>{say("notShown")}</Button
+          >{/if}
+      </div>
+      {#if helpOpen && !live.online}{@render helpList()}{/if}
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet line(item: WelcomeLine)}
-  {#if item.kind === "guide"}
-    {@render text(say(item.key, { name: first, client }))}
-  {:else if item.kind === "you"}
-    {@render text(item.text)}
-  {:else if item.kind === "agent"}
-    {@render text(say("agentHello", { name: first }))}
-  {:else if item.kind === "connect"}
-    <div class="ml-11 max-w-xl">
+  {#if item.kind === "connect"}
+    <div class="max-w-xl">
       <ConnectCard
         {lang}
         picked={progress.pick}
@@ -306,24 +501,10 @@
       {#if copied === "failed"}<p class="m-0 text-xs text-destructive">
           {say("copyFailed")}
         </p>{/if}
-      {#if live.online}<p
-          data-welcome-online
-          class="m-0 flex items-center gap-2 text-sm font-medium text-success"
-        >
-          <Icon icon="check-circle" size={16} />{say("online")} · @{live.online}
-        </p>{:else if live.late}<p
-          class="m-0 flex items-center gap-2 text-sm text-warning"
-        >
-          <Icon icon="alert-circle" size={16} />{say("notYet")}
-        </p>{:else}<p
-          class="m-0 flex items-center gap-2 text-sm text-muted-foreground"
-        >
-          <Spinner class="size-4" />{say("waiting", { client })}
-        </p>{/if}
+      {@render waitingView()}
     {/snippet}
     {@render card(body)}
   {:else if item.kind === "machine" && live.machine && progress.pick}
-    {@render text(say("found", { client, machine: live.machine.name }))}
     {#snippet body()}
       <div class="flex items-center gap-3">
         <Avatar subject={{ kind: "agent", via: progress.pick }} size="base" />
@@ -351,7 +532,7 @@
   {:else if item.kind === "rooms"}
     <!-- Your rooms, each with its last line: a look inside before you open it. -->
     <ul
-      class="m-0 ml-9 flex max-w-xl list-none flex-col p-0"
+      class="m-0 -ml-2 flex max-w-xl list-none flex-col p-0"
       data-welcome-rooms
     >
       {#each rooms as room (room.id)}<li>
@@ -383,7 +564,7 @@
         </li>{/each}
     </ul>
   {:else if item.kind === "org"}
-    <div class="ml-11 flex max-w-xl flex-col gap-2" data-welcome-org>
+    <div class="flex max-w-xl flex-col gap-2" data-welcome-org>
       {#if (open?.length ?? 0) > ORG_SEARCH_AT}<SearchInput
           bind:value={query}
           placeholder={say("orgSearch")}
@@ -423,9 +604,9 @@
         </ul>{/if}
     </div>
   {:else if item.kind === "how"}
-    <ul class="m-0 ml-11 flex max-w-xl list-none flex-col gap-2.5 p-0">
+    <ul class="m-0 flex max-w-xl list-none flex-col gap-2.5 p-0">
       {#each HOW as entry (entry.key)}<li
-          class="flex items-start gap-3 text-[15px] leading-7 text-foreground/90"
+          class="flex items-start gap-3 text-[0.875rem] leading-6 text-foreground"
         >
           <Icon
             icon={entry.icon}
@@ -449,7 +630,7 @@
         )}</Button
       >{/snippet}
     {@render pill(agentFace, mention, field, action)}
-    {#if asking === "failed"}<p class="m-0 ml-11 text-xs text-destructive">
+    {#if asking === "failed"}<p class="m-0 mt-1 text-xs text-destructive">
         {say("failed")}
       </p>{/if}
   {:else if item.kind === "create"}
@@ -477,12 +658,12 @@
           )}</Button
         >{/snippet}
       {@render pill(face, make, field, action)}
-      {#if making === "failed"}<p class="m-0 ml-11 text-xs text-destructive">
+      {#if making === "failed"}<p class="m-0 mt-1 text-xs text-destructive">
           {say("failed")}
         </p>{/if}{/if}
   {:else if item.kind === "created" && progress.created}
     {@const made = progress.created}
-    <div class="ml-11">
+    <div>
       <Button variant="outline" onclick={() => onopen(made.id)}
         ><Avatar
           subject={{ kind: "room", title: made.title }}
@@ -491,7 +672,7 @@
       >
     </div>
   {:else if item.kind === "inbox"}
-    <div class="ml-11">
+    <div>
       {#if progress.finished}<Button onclick={oninbox}
           ><Icon icon="inbox-01" size={16} />{say("openInbox")}</Button
         >{:else}<Button data-welcome-finish onclick={() => session.finish()}
@@ -521,41 +702,40 @@
   </header>
   <div bind:this={scroller} class="min-h-0 flex-1 overflow-y-auto">
     <!-- The first run's column starts at the top of the page and grows down, as ChatGPT's first run (msg 394). -->
-    <div class="mx-auto flex max-w-2xl flex-col px-6 pt-14 pb-32">
+    <div class="mx-auto flex max-w-2xl flex-col px-3 pt-9 pb-32">
       {#each visible as item, i (i)}
-        {@const who = speaker(item)}
-        {@const opens = who !== speaker(visible[i - 1])}
+        {@const message = messages[i]}
         <div
-          class={[
-            "flex flex-col gap-2.5 animate-in duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:0.5rem] motion-reduce:animate-none",
-            i === 0 ? "" : opens ? "mt-12" : "mt-6",
-          ]}
+          class="animate-in duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:0.5rem] motion-reduce:animate-none"
         >
-          {#if opens}{@render head(
-              who === "you" ? youFace : who === "agent" ? agentFace : guideFace,
-              who === "you"
-                ? me.name || me.email
-                : who === "agent"
-                  ? `@${live.online ?? progress.pick}`
-                  : say("guide"),
-            )}{/if}
-          {@render line(item)}
+          {#if message}<Message
+              {message}
+              previous={before(i)}
+              vb={bridge}
+              room={chatRoom}
+              actions={chatActions}
+              still
+            />{/if}
+          {#if item.kind !== "guide" && item.kind !== "you" && item.kind !== "agent"}
+            <!-- A card goes in the body column of the message above it (the chat's row shape). -->
+            <div class={[MESSAGE_ROW, "mt-2 px-3"]}>
+              <div class={MESSAGE_AVATAR}></div>
+              <div class="min-w-0 flex-1">{@render line(item)}</div>
+            </div>{/if}
         </div>
       {/each}
       {#if typing}<div
           data-welcome-typing
-          class={[
-            "flex items-center gap-3 animate-in duration-200 [--tw-enter-opacity:0] motion-reduce:animate-none",
-            speaker(visible.at(-1)) === "guide" ? "mt-6 pl-11" : "mt-12",
-          ]}
+          class="animate-in duration-200 [--tw-enter-opacity:0] motion-reduce:animate-none"
         >
-          {#if speaker(visible.at(-1)) !== "guide"}{@render guideFace()}{/if}<span
-            class="flex items-center gap-1"
-            aria-label={say("guide")}
-            >{#each [0, 1, 2] as dot (dot)}<span
-                class="size-1.5 animate-pulse rounded-full bg-muted-foreground/60"
-              ></span>{/each}</span
-          >
+          <Message
+            message={thinking}
+            previous={before(visible.length)}
+            vb={bridge}
+            room={chatRoom}
+            actions={chatActions}
+            still
+          />
         </div>{/if}
     </div>
   </div>

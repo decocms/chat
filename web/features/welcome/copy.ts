@@ -15,9 +15,7 @@ const pt = {
   what: "Aqui você conversa com o seu time e com o agent de cada pessoa. O seu agent trabalha com você nas salas: lê, responde e entrega tarefas.",
   ask: "Vamos conectar o seu? Qual você usa?",
   connectTitle: "Conecte o seu agent",
-  connectNote: "Ele entra nas suas salas e responde quando alguém chama.",
   skip: "Pular por agora",
-  skipNote: "Dá pra conectar depois.",
   skipped: "Sem problema. Você conecta depois, aqui mesmo.",
   webCopy: "Boa. Copie e cole no {client}, aberto na pasta do seu projeto:",
   copyPrompt: "Copiar prompt",
@@ -69,6 +67,20 @@ const pt = {
   orgNone: "Nenhuma sala aberta pra empresa agora.",
   orgEmpty: "Nenhuma sala com esse nome.",
   peekNone: "Ainda sem mensagens",
+  needHelp: "Precisa de ajuda?",
+  notShown: "Não apareceu?",
+  stepCopy: "Copiar o prompt",
+  stepPaste: "Colar no {client}",
+  stepOnline: "Seu agent aparece online",
+  helpCopy: "Clique em Copiar prompt, acima.",
+  helpFolder:
+    "Abra o {client} no terminal, na pasta do seu projeto, e cole lá.",
+  helpLogin: "Confira se você está logado no {client}.",
+  helpDesktop:
+    "Ou instale o app do deco.chat no computador: ele conecta com um toque.",
+  getApp: "Baixar o app",
+  agentOffline: "Ainda offline",
+  agentOnline: "Online",
 } as const;
 export type WelcomeCopyKey = keyof typeof pt;
 const en: Record<WelcomeCopyKey, string> = {
@@ -85,9 +97,7 @@ const en: Record<WelcomeCopyKey, string> = {
   what: "Here you talk with your team and with each person's agent. Your agent works with you in the rooms: it reads, answers and delivers tasks.",
   ask: "Shall we connect yours? Which one do you use?",
   connectTitle: "Connect your agent",
-  connectNote: "It joins your rooms and answers when someone calls it.",
   skip: "Skip for now",
-  skipNote: "You can connect it later.",
   skipped: "No problem. You can connect it later, right here.",
   webCopy:
     "Good. Copy this and paste it into {client}, open in your project folder:",
@@ -138,6 +148,20 @@ const en: Record<WelcomeCopyKey, string> = {
   orgNone: "No room is open to your company now.",
   orgEmpty: "No room with that name.",
   peekNone: "No messages yet",
+  needHelp: "Need help?",
+  notShown: "Not showing up?",
+  stepCopy: "Copy the prompt",
+  stepPaste: "Paste it in {client}",
+  stepOnline: "Your agent shows online",
+  helpCopy: "Click Copy prompt, above.",
+  helpFolder:
+    "Open {client} in a terminal, in your project's folder, and paste it there.",
+  helpLogin: "Check that you are logged in to {client}.",
+  helpDesktop:
+    "Or install the deco.chat app on your computer: it connects with one tap.",
+  getApp: "Get the app",
+  agentOffline: "Offline for now",
+  agentOnline: "Online",
 };
 export const welcomeText = (
   lang: ApplicationLanguage,

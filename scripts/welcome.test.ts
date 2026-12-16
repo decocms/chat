@@ -14,6 +14,8 @@ import {
   roomCards,
   rowState,
   script,
+  waitingStyle,
+  waitingSteps,
   welcomeFlag,
   type WelcomeLine,
   type WelcomeProgress,
@@ -234,4 +236,34 @@ test("the guide waits as if you read the line before", () => {
   expect(lineDelay(guide, "um dois", true)).toBe(0);
   expect(lineDelay({ kind: "you", text: "x" }, "a b c")).toBe(150);
   expect(lineDelay({ kind: "rooms" }, "a b c")).toBe(250);
+});
+
+test("the connect card: a title, the two agents and a small skip (Rafael, msg 423)", () => {
+  expect(welcomeText("pt", "skip")).toBe("Pular por agora");
+  expect(welcomeText("en", "skip")).toBe("Skip for now");
+});
+
+test("the wait for your agent: ?waiting=a|b|c, b by default (Rafael, msg 427)", () => {
+  expect(waitingStyle("?preview=welcome&waiting=a")).toBe("a");
+  expect(waitingStyle("?waiting=c")).toBe("c");
+  expect(waitingStyle("?waiting=z")).toBe("b");
+  expect(waitingStyle("")).toBe("b");
+});
+
+test("the live checklist checks itself and helps where you stopped", () => {
+  expect(waitingSteps(false, false, false)).toEqual({
+    steps: ["current", "todo", "todo"],
+    helpAt: null,
+  });
+  expect(waitingSteps(false, false, true).helpAt).toBe(0);
+  expect(waitingSteps(true, false, false).steps).toEqual([
+    "done",
+    "current",
+    "todo",
+  ]);
+  expect(waitingSteps(true, false, true).helpAt).toBe(1);
+  expect(waitingSteps(false, true, true)).toEqual({
+    steps: ["done", "done", "done"],
+    helpAt: null,
+  });
 });

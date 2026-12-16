@@ -34,10 +34,7 @@
   data-welcome-connect
   class="flex flex-col gap-4 rounded-2xl bg-card p-5 shadow-edge"
 >
-  <div class="flex flex-col gap-1">
-    <h2 class="m-0 text-base font-semibold">{say("connectTitle")}</h2>
-    <p class="m-0 text-sm text-muted-foreground">{say("connectNote")}</p>
-  </div>
+  <h2 class="m-0 text-base font-semibold">{say("connectTitle")}</h2>
   <div class="grid grid-cols-2 gap-3">
     {#each WELCOME_AGENTS as agent (agent)}
       {@const chosen = picked === agent}
@@ -71,13 +68,14 @@
       </button>
     {/each}
   </div>
-  {#if !picked && !online}<div class="flex items-center gap-3">
+  {#if !picked && !online}<div class="-mt-2 -mb-2 flex justify-end">
       <Button
-        size="sm"
+        size="xs"
         variant="ghost"
+        class="text-muted-foreground hover:text-foreground"
         aria-pressed={skipped}
         data-welcome-skip
         onclick={onskip}>{say("skip")}</Button
-      ><span class="text-xs text-muted-foreground">{say("skipNote")}</span>
+      >
     </div>{/if}
 </div>

@@ -93,7 +93,7 @@ export const NO_LIVE: WelcomeLive = {
 };
 
 /** How long the guide waits for the agent before it says "Ainda não vi o seu agent". */
-export const LATE_MS = 45_000;
+export const LATE_MS = 60_000;
 
 /** The live state from the Inbox room's agents and your connected agents (GET /api/agents). */
 export function liveOf(
@@ -149,8 +149,8 @@ export function script(
     lines.push({ kind: "you", text: AGENT_NAME[progress.pick] });
     if (live.machine && !live.online) lines.push({ kind: "machine" });
     else {
+      // Help when it takes long is the card's (Rafael, msg 427), not one more line of the guide.
       lines.push({ kind: "guide", key: "webCopy" }, { kind: "prompt" });
-      if (live.late && !live.online) lines.push({ kind: "guide", key: "help" });
     }
     if (live.online)
       lines.push({ kind: "agent" }, { kind: "guide", key: "showChat" });
@@ -263,3 +263,25 @@ export const filterRooms = <T extends { title: string }>(
     ? rooms.filter((r) => r.title.toLowerCase().includes(q))
     : [...rooms];
 };
+
+/** Three ways to show the wait for your agent (Rafael, msg 427), to try live with `?waiting=a|b|c` on the welcome:
+ *  a, a calm status; b, a live checklist (the default); c, your agent's face that lights up. */
+export type WaitingStyle = "a" | "b" | "c";
+export function waitingStyle(search: string): WaitingStyle {
+  const asked = new URLSearchParams(search).get("waiting");
+  return asked === "a" || asked === "c" ? asked : "b";
+}
+export type StepState = "done" | "current" | "todo";
+/** The live checklist (style b): copy the prompt, paste it in your agent, your agent online. A step checks itself when
+ *  it happens: the copy click, then your agent online (the server cannot see the paste, so step 2 checks with step 3).
+ *  Late, the help shows at the step where you stopped. */
+export function waitingSteps(
+  copied: boolean,
+  online: boolean,
+  late: boolean,
+): { steps: [StepState, StepState, StepState]; helpAt: 0 | 1 | null } {
+  if (online) return { steps: ["done", "done", "done"], helpAt: null };
+  if (!copied)
+    return { steps: ["current", "todo", "todo"], helpAt: late ? 0 : null };
+  return { steps: ["done", "current", "todo"], helpAt: late ? 1 : null };
+}
