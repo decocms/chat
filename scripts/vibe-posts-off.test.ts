@@ -205,21 +205,22 @@ test("vibeSay allows only join_request, move and scheduled reminders by default"
   ]);
 });
 
-test("only vibeSay and callNote write a message with author ai in the Book", () => {
+test("only vibeSay, callNote and channelSend write a message with author ai in the Book", () => {
   const src = readFileSync(join(import.meta.dir, "../src/book.ts"), "utf8");
   // addMessage(<thread>, "ai", …) or addMessage(<thread>, x ?? "ai", …): the author is the second argument.
   const writes = [
     ...src.matchAll(/addMessage\(\s*[^,()]+,\s*(?:[^,()]*\?\?\s*)?"ai"\s*,/g),
   ];
-  expect(writes).toHaveLength(2);
-  // Each is in the body of one of the two writers: the nearest method head above it.
+  // channelSend is the admin's send to a person's own chat channel (src/chatChannel.ts): never an automatic post.
+  expect(writes).toHaveLength(3);
+  // Each is in the body of one of the three writers: the nearest method head above it.
   const owners = writes.map((w) => {
     const head = [
-      ...src.slice(0, w.index).matchAll(/\n  (?:private )?(\w+)\(/g),
+      ...src.slice(0, w.index).matchAll(/\n  (?:private )?(?:async )?(\w+)\(/g),
     ].pop();
     return head?.[1];
   });
-  expect(owners.sort()).toEqual(["callNote", "vibeSay"]);
+  expect(owners.sort()).toEqual(["callNote", "channelSend", "vibeSay"]);
 });
 
 test("presence lines: no join or listen line, and no stop is held for later", async () => {

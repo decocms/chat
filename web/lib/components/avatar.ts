@@ -58,12 +58,22 @@ export type AvatarLook = {
   fallback: AvatarFallback;
 };
 
+/** chat's face: the app's icon (the PWA's, public/icon-192.png). */
+export const CHAT_PICTURE = "/icon-192.png";
+
 const own = (picture: string | null | undefined) => picture || undefined;
 
 /** The one rule: the subject's own uploaded picture first, then the fallback of its kind. */
 export function avatarOf(subject: AvatarSubject): AvatarLook {
   switch (subject.kind) {
     case "person":
+      // chat (author "ai": deco.chat itself, src/chatChannel.ts): the app's icon.
+      if (subject.email === "ai")
+        return {
+          shape: "circle",
+          picture: CHAT_PICTURE,
+          fallback: { kind: "initials", name: "chat" },
+        };
       if (subject.email)
         return {
           shape: "circle",

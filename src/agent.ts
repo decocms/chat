@@ -19,7 +19,7 @@ import { isUnreadWait } from "../shared/threadForYou";
 import { gate, routerOn, routerStats } from "./router";
 import { FEEDBACK_ACTIONS, FEEDBACK_READINGS } from "./routerActions";
 import { ownSession } from "./ownSession";
-import { closedRoom } from "../shared/dm";
+import { CHANNEL_REFUSED, closedRoom, isChatChannelId } from "../shared/dm";
 import { ROLE_NAME } from "../shared/roles";
 import { agentSentVia } from "../shared/sentVia";
 import {
@@ -1679,6 +1679,8 @@ async function call(
   origin: string,
 ): Promise<unknown> {
   const db = env.DB;
+  // A chat channel (src/chatChannel.ts) is between deco.chat and the person: no agent reads, writes or listens there.
+  if (isChatChannelId(str(a.room_id))) throw new Error(CHANNEL_REFUSED);
   // A cloud sandbox's grant (props.room) reaches only its own room: a compromised VM can't read the person's other rooms.
   if (me.room && ROOM_SCOPED_DENY.has(name))
     throw new Error(

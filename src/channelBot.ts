@@ -18,7 +18,12 @@ import {
   CHANNEL_KIND,
   fillBotId,
 } from "../shared/channelBot";
-import { isDmId, isSmartInboxId } from "../shared/dm";
+import {
+  CHANNEL_REFUSED,
+  isChatChannelId,
+  isDmId,
+  isSmartInboxId,
+} from "../shared/dm";
 import * as z from "zod/mini";
 import type { Context } from "hono";
 import { ClientIdSchema } from "../shared/commands";
@@ -236,6 +241,7 @@ export function botOps(env: Env, email: string) {
       // A DM is for two people: nothing outside reads it (the bot gets only public lines of a room).
       if (isDmId(room))
         return { error: "a direct message cannot have a bot", status: 400 };
+      if (isChatChannelId(room)) return { error: CHANNEL_REFUSED, status: 400 };
       if (isSmartInboxId(room))
         return { error: "a smart Inbox cannot have a bot", status: 400 };
       const name = body.name.replace(/\s+/g, " ").trim();

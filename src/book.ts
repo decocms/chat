@@ -191,7 +191,13 @@ import {
   type Retry,
 } from "./channelOut";
 import { dmTitle, isDmId, unarchiveDm } from "./dm";
-import { isSmartInboxId } from "../shared/dm";
+import {
+  CHANNEL_COMMANDS,
+  CHANNEL_NAME,
+  CHANNEL_REFUSED,
+  isChatChannelId,
+  isSmartInboxId,
+} from "../shared/dm";
 import { reviewDay, reviewDue } from "./smartInbox";
 import type { LinkPeek } from "./linkTarget";
 import { dropBlock, parseBlock, reconcile, renderBlock } from "./taskblock";
@@ -3371,9 +3377,14 @@ export class Book extends DurableObject<Env> {
       .all();
     return r.results.map((m) => m.email as string);
   }
-  /** A direct-message room (src/dm.ts): its id says so, no D1 read. */
+  /** A direct-message room (src/dm.ts): its id says so, no D1 read. A chat channel is one, with chat as its other
+   *  side: no threads, no rename, no grade, no presence lines. */
   get isDm() {
-    return isDmId(this.get("book_id") ?? "");
+    return isDmId(this.get("book_id") ?? "") || this.isChannel;
+  }
+  /** A person's chat channel (src/chatChannel.ts): only channelSend writes in it. */
+  get isChannel() {
+    return isChatChannelId(this.get("book_id") ?? "");
   }
   /** A person's smart Inbox (src/smartInbox.ts): its id says so too. */
   get isSmartInbox() {
@@ -4357,6 +4368,72 @@ export class Book extends DurableObject<Env> {
     return on ? app : null;
   }
 
+  private channelSending = false;
+  /** chat's message in a person's channel (src/chatChannel.ts): the one way in. `key` makes a retry answer the first
+   *  message. No agent wakes; the owner gets it unread, with a push, unless they look at it now or archived it. */
+  async channelSend(
+    bookId: string,
+    owner: string,
+    key: string,
+    text: string,
+    fileIds: string[],
+  ): Promise<
+    { ok: true; id: number; repeat?: true } | { ok: false; error: string }
+  > {
+    this.bind(bookId);
+    if (!this.isChannel) return { ok: false, error: "not a chat channel" };
+    const archived = !!(await this.env.DB.prepare(
+      `SELECT 1 FROM members WHERE book_id = ? AND email = ? AND archived_at IS NOT NULL`,
+    )
+      .bind(bookId, owner)
+      .first());
+    const files = this.files().filter((f) => fileIds.includes(f.id));
+    if (files.length < new Set(fileIds).size)
+      return { ok: false, error: "files: a file is not in this channel" };
+    // No wait from here to the insert: two retries at once write one message.
+    const first = this.byClientId("ai", null, key, text);
+    if (first instanceof Refused) return { ok: false, error: first.error };
+    if (first) return { ok: true, id: first.id, repeat: true };
+    this.channelSending = true;
+    let m: Msg;
+    try {
+      m = this.addMessage("main", "ai", text, {
+        files,
+        clientId: key,
+        noWake: true,
+        noPush: true,
+      });
+    } finally {
+      this.channelSending = false;
+    }
+    if (!this.threadViewers("main").includes(owner))
+      await this.pingUnread(
+        [owner],
+        "main",
+        m.id,
+        { topic: "", author: "ai", text, ts: m.ts },
+        {
+          poke: true,
+          push: archived
+            ? undefined
+            : {
+                title: () => CHANNEL_NAME,
+                body: flatText(text).replace(/\s+/g, " "),
+                msg: m.id,
+              },
+        },
+      );
+    return { ok: true, id: m.id };
+  }
+  /** The file that this key put in the channel; with `id`, keeps it under the key (the first one stays). */
+  channelFile(bookId: string, key: string, id?: string): string | null {
+    this.bind(bookId);
+    const kept = this.get(`channel_file:${key}`);
+    if (kept || !id) return kept;
+    this.set(`channel_file:${key}`, id);
+    return id;
+  }
+
   // ---- mutations (shared by humans over WS and by AI tools) ----
   addMessage(
     thread: string,
@@ -4403,6 +4480,9 @@ export class Book extends DurableObject<Env> {
   ): Msg {
     // A deleted room takes no message (src/rooms.ts deleteRoom): every write path ends here.
     if (this.deleted) throw new Error("room deleted");
+    // A chat channel takes messages from channelSend only.
+    if (this.isChannel && !this.channelSending)
+      throw new Error(CHANNEL_REFUSED);
     // Every message is stored with its mentions as links (Gimenes, thread c9941b41): this is the one place they are all
     // written, so no writer can skip it. Idempotent: a writer that linked already gets the same text.
     text = this.linkNow(text, author);
@@ -10579,6 +10659,13 @@ export class Book extends DurableObject<Env> {
     },
   ): Promise<PostMessageResponse> {
     this.bind(bookId);
+    if (this.isChannel)
+      return {
+        ok: false,
+        error: en
+          ? "This conversation is receive-only."
+          : "Esta conversa é só para receber.",
+      };
     const clientId = send?.clientId;
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
     const text = await this.linkText(
@@ -11688,6 +11775,9 @@ export class Book extends DurableObject<Env> {
     // A deleted room takes no file, request, member change or socket.
     if (this.deleted) return new Response("room deleted", { status: 410 });
     if (url.pathname === "/file") {
+      const to = url.searchParams.get("book") ?? "";
+      if (isChatChannelId(to) && req.headers.get("x-chat-channel") !== "true")
+        return Response.json({ error: CHANNEL_REFUSED }, { status: 403 });
       const parsed = AttachmentSchema.safeParse(
         await req.json().catch(() => null),
       );
@@ -11771,6 +11861,7 @@ export class Book extends DurableObject<Env> {
     if (!email || !bookId) return new Response("bad request", { status: 400 });
     if (!this.get("book_id")) this.set("book_id", bookId);
     if (url.searchParams.get("call") === "1") {
+      if (this.isChannel) return new Response(CHANNEL_REFUSED, { status: 403 });
       const { 0: client, 1: server } = new WebSocketPair();
       this.ctx.acceptWebSocket(server, [email, CALL_SOCKET]);
       this.sendTo([server], this.callEvent());
@@ -11948,7 +12039,9 @@ export class Book extends DurableObject<Env> {
             title: await dmTitle(this.env, dm, email, this.en),
             dm: true,
           }
-        : meta,
+        : this.isChannel
+          ? { ...meta, title: CHANNEL_NAME, dm: true }
+          : meta,
       ...(!changed || changed.doc("doc") ? { doc: this.get("doc") ?? "" } : {}),
       docNotes: this.docNotes(),
       // Only the open epic's doc; the app asks for another with "doc.get" when that epic opens (all of them were 70 KB).
@@ -12007,18 +12100,19 @@ export class Book extends DurableObject<Env> {
         email,
         this.forYouThreads(email, handles[email], uids[email]),
       ),
-      members: people.members,
+      // In a chat channel, chat is the other side of the conversation.
+      members: this.isChannel ? [...people.members, "ai"] : people.members,
       invited: people.invited,
       pending: people.pending,
       declined: people.declined,
       requests,
-      names,
+      names: this.isChannel ? { ...names, ai: CHANNEL_NAME } : names,
       handles,
       uids,
       avatars,
       online: this.online(),
       // Present only where calls are set up: the app draws the call button from it.
-      ...(callsOn(this.env)
+      ...(callsOn(this.env) && !this.isChannel
         ? {
             call: this.callPeers(),
             callThread: this.liveCallThread(),
@@ -12142,6 +12236,8 @@ export class Book extends DurableObject<Env> {
     email: string,
     m: RoomCommand,
   ): Promise<unknown> {
+    if (this.isChannel && !CHANNEL_COMMANDS.has(m.t))
+      return new Refused(CHANNEL_REFUSED);
     switch (m.t) {
       case "msg": {
         // The limit counts the text as people read it (shared/inline/flatten.ts clipText): a link is never cut.

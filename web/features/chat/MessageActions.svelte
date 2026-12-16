@@ -31,6 +31,7 @@
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
+  import { isChatChannelId } from "../../../shared/dm";
   import { studioType } from "../../lib/components/type";
   /** Every item of the hover bar: one round 28px button, centred on the bar's axis. */
   const BAR_ITEM = "rounded-full text-muted-foreground hover:text-foreground";
@@ -133,10 +134,12 @@
     data: Record<string, string | number | undefined>;
     run: () => void;
   };
+  /** A chat channel (src/chatChannel.ts): nobody writes there, so no reply and no delete. */
+  const receiveOnly = $derived(isChatChannelId(roomId));
   /** Every action this message has, in the menu's order. */
   const all = $derived.by((): Action[] => {
     const list: (Action | false)[] = [
-      {
+      !receiveOnly && {
         key: "reply",
         icon: "reverse-left",
         label: vb.t("Responder"),
@@ -187,16 +190,17 @@
         data: { "data-message-history": message.id },
         run: openHistory,
       },
-      canDelete && {
-        key: "delete",
-        icon: "trash-01",
-        label: vb.t("Apagar mensagem"),
-        data: { "data-delete-message": message.id },
-        run: () => {
-          error = "";
-          deleting = true;
+      canDelete &&
+        !receiveOnly && {
+          key: "delete",
+          icon: "trash-01",
+          label: vb.t("Apagar mensagem"),
+          data: { "data-delete-message": message.id },
+          run: () => {
+            error = "";
+            deleting = true;
+          },
         },
-      },
     ];
     return list.filter((a): a is Action => !!a);
   });

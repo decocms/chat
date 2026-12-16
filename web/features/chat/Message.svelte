@@ -34,6 +34,7 @@
   } from "./model";
   import { messageById } from "../../../shared/replica/privacy";
   import { isCallNote } from "../../../shared/call";
+  import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
   import { channelBotId } from "../../../shared/channelBot";
   import { sentViaText } from "../../../shared/sentVia";
   import VibeCube from "../home/VibeCube.svelte";
@@ -354,7 +355,11 @@
     const said = words(m.text);
     return said.length > 0 && said.every((word) => inTitle.has(word));
   });
-  const author = (message: ChatMessage) => messageAuthor(message, vb);
+  const channel = $derived(isChatChannelId(room.id));
+  const author = (message: ChatMessage) =>
+    channel && message.author === "ai"
+      ? CHANNEL_NAME
+      : messageAuthor(message, vb);
   /** An agent's message opens the agent's own card (older messages, with no @name, their person's). */
   const agentCard = $derived(
     m.kind === "agent" && m.agent_name
@@ -425,7 +430,7 @@
   use:swipeMessage={{
     enabled: !origin && !outgoing && !editing && !selecting,
     reply: () => {
-      if (active) actions.reply(m.id);
+      if (active && !channel) actions.reply(m.id);
     },
     hold: () => {
       if (!active) return;
@@ -501,7 +506,10 @@
       {#if quote}{#if isCallNote(quote)}{@render callMark(
             "size-4",
             10,
-          )}{:else if quote.author === "ai"}<VibeCube
+          )}{:else if quote.author === "ai" && channel}<Avatar
+            subject={{ kind: "person", email: "ai" }}
+            size="2xs"
+          />{:else if quote.author === "ai"}<VibeCube
             size="2xs"
           />{:else if isBot(quote)}<Avatar
             subject={{ kind: "bot", picture: botAvatarUrl(room.id, quote) }}
@@ -554,7 +562,10 @@
         >{:else if !continuous}{#if isCallNote(m)}{@render callMark(
             "size-10",
             16,
-          )}{:else if m.author === "ai"}<VibeCube
+          )}{:else if m.author === "ai" && channel}<!-- chat's face: the app's icon (avatar.ts). --><Avatar
+            subject={{ kind: "person", email: "ai" }}
+            size="base"
+          />{:else if m.author === "ai"}<VibeCube
             size="base"
             class="text-base"
           />{:else if isBot(m)}<!-- A webhook or a channel bot is a system, not a person's agent: a plain tile, no person in the

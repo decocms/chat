@@ -10,6 +10,30 @@ export const isDmId = (id: string) => /^dm[0-9a-f]{20}$/.test(id);
 /** A person's smart Inbox (src/smartInbox.ts): "si" + 20 hex. One room per person, and only its owner is ever in it. */
 export const isSmartInboxId = (id: string) => /^si[0-9a-f]{20}$/.test(id);
 
+/** A person's chat channel (src/chatChannel.ts): "ch" + 20 hex. Only its owner is in it, and nobody writes in it. */
+export const isChatChannelId = (id: string) => /^ch[0-9a-f]{20}$/.test(id);
+/** The channel's name, and who writes in it (the stored author stays "ai"). */
+export const CHANNEL_NAME = "chat";
+/** Why a write in a chat channel is refused. */
+export const CHANNEL_REFUSED = "this conversation is receive-only";
+/** The room commands that a chat channel takes from its owner: reads, and reactions. Every other one is refused, so a
+ *  new command is closed until somebody adds it here. */
+export const CHANNEL_COMMANDS: ReadonlySet<string> = new Set([
+  "react",
+  "thread.open",
+  "older",
+  "files.get",
+  "doc.get",
+  "doc.versions",
+  "doc.version",
+  "needs.summary",
+  "brief.dismiss",
+]);
+
+/** A room of one person: its owner is its only member, whatever the rows say. */
+export const isOwnerOnlyId = (id: string) =>
+  isSmartInboxId(id) || isChatChannelId(id);
+
 /** Why nobody can be added to (or taken out of) this room, or null for an ordinary room. Each way into a room asks
  *  this: invite, join, access request, company link, @mention, bot, webhook. */
 export const closedRoom = (id: string) =>
@@ -17,7 +41,9 @@ export const closedRoom = (id: string) =>
     ? "a DM is only for its two people"
     : isSmartInboxId(id)
       ? "a smart Inbox is only for its owner"
-      : null;
+      : isChatChannelId(id)
+        ? "a chat channel is only for its owner"
+        : null;
 
 /** The pair as stored on the room row: both emails, lower case, sorted, one per line (the same email twice for "Você"). */
 export const pairKey = (a: string, b: string) =>
