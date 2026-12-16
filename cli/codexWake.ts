@@ -110,7 +110,7 @@ const sameFolder = (a: string, b: string) => {
  *  session_meta. */
 export function codexSessionMeta(
   file: string,
-): { id?: unknown; session_id?: unknown; cwd?: unknown; timestamp?: unknown } | undefined {
+): { id?: unknown; session_id?: unknown; source?: unknown; cwd?: unknown; timestamp?: unknown } | undefined {
   try {
     const fd = openSync(file, "r");
     const buf = Buffer.alloc(META_BYTES);
@@ -121,6 +121,14 @@ export function codexSessionMeta(
   } catch {
     return undefined;
   }
+}
+
+/** A turn can also have a different session_id. Only a spawned thread is a delegate. */
+export function codexDelegate(meta: { source?: unknown } | undefined): boolean {
+  const source = meta?.source;
+  if (!source || typeof source !== "object" || !("subagent" in source)) return false;
+  const child = source.subagent;
+  return !!child && typeof child === "object" && "thread_spawn" in child && !!child.thread_spawn;
 }
 
 /** The durable root thread of a thread whose rollout session_meta is `meta`: payload.session_id when it is present and

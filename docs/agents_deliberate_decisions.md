@@ -6997,3 +6997,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert this commit.
 - Status: open
+
+### 2026-12-16 · fix/codex-delegated-room-reads · Keep Codex subagents separate
+
+- Agent: Codex
+- Context: A spawned thread can inherit the launch token and replace the room listener during a query.
+- Decision: Mark spawned threads as delegates. Keep their connection IDs and omit the launch token and folder. Skip agent binding for these requests.
+- Other options: Sharing the root connection would let a child advance the root read cursor. A different session ID alone can also identify a regular turn.
+- Risk: medium. Older clients and missing rollout metadata keep the previous behavior.
+- Undo: Revert the delegate header and the guard in `selfIn`.
+- Status: open
