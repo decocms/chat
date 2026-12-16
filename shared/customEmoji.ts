@@ -11,7 +11,8 @@ const KEY = /^:([a-z0-9-]+(?:\.[a-z0-9-]+)+)\/([a-z0-9_+-]{1,32}):$/;
 export function customEmojiNameProblem(name: string): string | null {
   if (!CUSTOM_EMOJI_NAME.test(name))
     return "Use 1 to 32 lowercase letters, digits, _, + or -.";
-  if (name in EMOJI) return `:${name}: is already a standard emoji.`;
+  if (Object.hasOwn(EMOJI, name))
+    return `:${name}: is already a standard emoji.`;
   return null;
 }
 
@@ -21,7 +22,8 @@ export const customEmojiKey = (org: string, name: string) => `:${org}/${name}:`;
 export function parseCustomEmoji(
   key: string,
 ): { org: string; name: string } | null {
-  const m = KEY.exec(key);
+  // A domain has at most 253 characters: a longer key is not one (a reaction stays small).
+  const m = key.length <= 3 + 253 + 32 ? KEY.exec(key) : null;
   return m ? { org: m[1]!, name: m[2]! } : null;
 }
 

@@ -7146,8 +7146,8 @@ so the bot needs no state; the first `text` goes with a new thread only.
 
 - Agent: claude-opus-5-5
 - Context: Hugo asked for custom emoji like Slack's, one set for each company. A room can have people of two or more companies, and two companies can each have a `:hugo:`.
-- Decision: A reaction with a custom emoji is the key `:<company domain>/<name>:` (`shared/customEmoji.ts`). Its picture is at a fixed URL, `/api/emoji/<domain>/<name>`, that each signed-in person can read. Thus each client draws each key without a list, and a person of another company sees it. The room checks only the shape of the key. The picker and the agent tool `react` give only keys that exist. A removed emoji shows its `:name:`.
-- Other options: The key `:name:` and a list of the company in each room (two companies collide, and a guest must load the list of another company). A check of each reaction against D1 in the `Book` (an extra D1 read for each reaction, and `react` becomes async, for no gain: a bad key only shows its name).
+- Decision: A reaction with a custom emoji is the key `:<company domain>/<name>:` (`shared/customEmoji.ts`). Its picture is at a fixed URL, `/api/emoji/<domain>/<name>`, that each signed-in person can read. Thus each client draws each key without a list, and a person of another company sees it. The room adds a reaction with a key only when the emoji exists (one D1 read before it reads the message; the review of #1336: a key of any shape would let words be reactions again). A removed emoji shows its `:name:`.
+- Other options: The key `:name:` and a list of the company in each room (two companies collide, and a guest must load the list of another company). A check of the shape only (no D1 read, but any `:a.b/word:` becomes a reaction).
 - Risk: low
 - Undo: Revert the pull request. Reactions with a custom key then show the key as text.
 - Status: open

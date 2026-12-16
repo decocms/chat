@@ -91,14 +91,26 @@ export async function removeCustomEmoji(
 ) {
   const org = await orgDomain(store.DB, email);
   if (!org) return false;
+  // The picture first: while the row is still there, nobody can add the name again, so this never deletes the
+  // picture of a new emoji with the same name. A failed row delete leaves an emoji that shows its :name:; remove again.
+  await store.FILES.delete(customEmojiObject(org, name));
   const gone = await store.DB.prepare(
     `DELETE FROM custom_emoji WHERE org = ? AND name = ?`,
   )
     .bind(org, name)
     .run();
-  if (!gone.meta.changes) return false;
-  await store.FILES.delete(customEmojiObject(org, name));
-  return true;
+  return !!gone.meta.changes;
+}
+
+/** The company still has this custom emoji: a new reaction with it is allowed (src/book.ts react). */
+export async function customEmojiExists(
+  db: D1Database,
+  emoji: { org: string; name: string },
+) {
+  return !!(await db
+    .prepare(`SELECT 1 AS x FROM custom_emoji WHERE org = ? AND name = ?`)
+    .bind(emoji.org, emoji.name)
+    .first());
 }
 
 /** What an agent's `react` sends to the room: an emoji or a custom key as it is, a `:shortcode:` (shared/emoji.ts) as
@@ -111,7 +123,7 @@ export async function reactionOf(
   text = text.trim();
   const name = /^:([a-z0-9_+-]{1,32}):$/.exec(text)?.[1];
   if (!name) return text;
-  if (name in EMOJI) return EMOJI[name as keyof typeof EMOJI];
+  if (Object.hasOwn(EMOJI, name)) return EMOJI[name as keyof typeof EMOJI];
   const found = await findCustomEmoji(db, email, name);
   return found
     ? found.key
