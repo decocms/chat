@@ -1073,9 +1073,9 @@ test("real RoomShell uses genuine loading/terminal states and directly renders c
   expect(h.target.querySelector("[data-composer]")).toBe(null);
   expect(h.target.textContent).not.toContain("Canonical visible message");
 });
-test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui #6295): the card beside the chat, then chips in the top bar", async () => {
+test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui #6295): the card beside the chat, then chips in the panel column", async () => {
   // Rule 14 (Obvious before clean) with the side panel (Valls, mocks 1, 3 and 4): with no pane open, the card beside
-  // the chat lists every pane by name; a pane from it opens with Equipe as the second chip in the top bar.
+  // the chat lists every pane by name; a pane from it opens with Equipe as the second chip in the panel column's header.
   const h = await actualRoomShell();
   h.publish(h.canonical);
   await flush();
@@ -1083,17 +1083,17 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
     h.target.querySelector<HTMLElement>(selector);
   const visible = (pane: string) => {
     const button = at(
-      `:is([data-side-panel-card], [data-room-bar] [data-side-panel-tabs]) [data-room-pane-button="${pane}"]`,
+      `:is([data-side-panel-card], [data-side-panel-header] [data-side-panel-tabs]) [data-room-pane-button="${pane}"]`,
     );
     return button !== null && button.closest('[role="menu"]') === null;
   };
-  const toggle = () => at("[data-room-bar] [data-room-panel-toggle]")!;
+  const toggle = () => at("[data-room-panel-toggle]")!;
   if (toggle().getAttribute("aria-pressed") === "true") toggle().click();
   await flush();
   // No pane open: the card, with its heading and every pane with its name; the bar has no chips and no +.
   expect(toggle().getAttribute("aria-pressed")).toBe("false");
   expect(at("[data-room-bar] [data-room-pane-button]")).toBe(null);
-  expect(at("[data-room-bar] [data-side-panel-add]")).toBe(null);
+  expect(at("[data-side-panel-add]")).toBe(null);
   const card = at("[data-side-panel-card]")!;
   expect(card.textContent).toContain("Open in this room");
   expect(
@@ -1103,25 +1103,32 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
   ).toEqual(["doc", "files", "apps", "reminders", "people"]);
   expect(card.textContent).toContain("Team");
   for (const pane of ["doc", "people"]) expect(visible(pane)).toBe(true);
-  // A click on the card: that pane and Equipe as chips in the top bar, "+" with the rest. The panel has no tab row.
+  // A click on the card: that pane and Equipe as chips in the panel column's header, "+" with the rest.
   at('[data-side-panel-card] [data-room-pane-button="files"]')!.click();
   await flush();
   expect(at("[data-side-panel-card]")).toBe(null);
   expect(toggle().getAttribute("aria-pressed")).toBe("true");
-  expect(at("[data-room-document] [data-side-panel-tabs]")).toBe(null);
+  // The panel is a column with its own header (chips, +, expand, ◫); the room's bar has no chips and no ◫.
+  expect(at("[data-room-document] [data-side-panel-header]") !== null).toBe(
+    true,
+  );
+  expect(at("[data-room-bar] [data-side-panel-tabs]")).toBe(null);
+  expect(at("[data-room-bar] [data-room-panel-toggle]")).toBe(null);
   const chips = () =>
     [
       ...h.target.querySelectorAll(
-        "[data-room-bar] [data-side-panel-tabs] [data-room-pane-button]",
+        "[data-side-panel-header] [data-side-panel-tabs] [data-room-pane-button]",
       ),
     ].map((button) => button.getAttribute("data-room-pane-button"));
   expect(chips()).toEqual(["files", "people"]);
   expect(
-    at('[data-room-bar] [data-room-pane-button="files"]')!.getAttribute(
-      "aria-pressed",
-    ),
+    at(
+      '[data-side-panel-header] [data-room-pane-button="files"]',
+    )!.getAttribute("aria-pressed"),
   ).toBe("true");
-  expect(at("[data-room-bar] [data-side-panel-add]") !== null).toBe(true);
+  expect(at("[data-side-panel-header] [data-side-panel-add]") !== null).toBe(
+    true,
+  );
   expect(visible("people")).toBe(true);
   // Each chip closes, Equipe too; the last one closes the panel and the card comes back.
   at('[data-side-panel-tab-close="people"]')!.click();
@@ -1571,7 +1578,7 @@ test("an image pasted while the panel's + menu is open attaches to the composer 
   h.publish(h.canonical);
   await flush();
   const toggle = h.target.querySelector<HTMLElement>(
-    "[data-room-bar] [data-room-panel-toggle]",
+    "[data-room-panel-toggle]",
   )!;
   if (toggle.getAttribute("aria-pressed") !== "true") toggle.click();
   await flush();
@@ -1579,7 +1586,7 @@ test("an image pasted while the panel's + menu is open attaches to the composer 
     .querySelector<HTMLTextAreaElement>("[data-composer] textarea")!
     .focus();
   const trigger = h.target.querySelector<HTMLElement>(
-    "[data-room-bar] [data-side-panel-add]",
+    "[data-side-panel-header] [data-side-panel-add]",
   )!;
   trigger.dispatchEvent(
     new PointerEvent("pointerdown", {

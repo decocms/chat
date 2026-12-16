@@ -4955,7 +4955,7 @@ async function mainActionsScreens(
     // A clean start: no pane open (before: the chip's ×; now: the bar's panel button).
     const chip = page.locator("[data-header-pane-chip]");
     if (await chip.isVisible()) await chip.getByRole("button").click();
-    const panel = page.locator("[data-room-bar] [data-room-panel-toggle]");
+    const panel = page.locator("[data-room-panel-toggle]");
     if ((await panel.getAttribute("aria-pressed").catch(() => null)) === "true")
       await panel.click();
     await page.mouse.move(700, 600);
@@ -7452,7 +7452,7 @@ async function sidePanelScreens(
       shots.push(file);
     };
     await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-    const toggle = desk.locator("[data-room-bar] [data-room-panel-toggle]");
+    const toggle = desk.locator("[data-room-panel-toggle]");
     await toggle.waitFor();
     if ((await toggle.getAttribute("aria-pressed")) === "true")
       await toggle.click();
@@ -7482,11 +7482,11 @@ async function sidePanelScreens(
       );
     if (chipPanes.join() !== "doc,people")
       throw new Error(`the chips are ${chipPanes.join()}`);
-    if (
-      await desk.locator("[data-room-document] [data-side-panel-tabs]").count()
-    )
-      throw new Error("the panel has its own tab row");
-    await desk.locator("[data-room-bar] [data-side-panel-add]").click();
+    if (await desk.locator("[data-room-bar] [data-side-panel-tabs]").count())
+      throw new Error("the room's top bar has the panel's chips");
+    await desk
+      .locator("[data-side-panel-header] [data-side-panel-add]")
+      .click();
     await desk.locator("[data-side-panel-add-menu]").waitFor();
     await shot(`side-panel-add-${scheme}-1440.png`);
     await desk.locator('[data-side-panel-add-item="files"]').click();
@@ -7496,6 +7496,16 @@ async function sidePanelScreens(
     await tabs.locator('[data-room-pane-button="people"]').click();
     await desk.locator("[data-pane-people]").waitFor();
     await shot(`side-panel-people-${scheme}-1440.png`);
+    // Equipe in a wide column (Valls asked how a member list looks wide): drag the column's border to 760 px.
+    if (scheme === "light") {
+      await desk.locator("[data-room-width]").evaluate((node) => {
+        const input = node as HTMLInputElement;
+        input.value = "760";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await shot("side-panel-people-wide-light-1440.png");
+    }
     // Each chip's × closes it; the last one closes the panel and the card comes back.
     for (const pane of ["doc", "files", "people"]) {
       await desk.locator(`[data-side-panel-tab-close="${pane}"]`).click();
@@ -7513,7 +7523,7 @@ async function sidePanelScreens(
   });
   const small = await narrow.newPage();
   await small.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  const smallToggle = small.locator("[data-room-bar] [data-room-panel-toggle]");
+  const smallToggle = small.locator("[data-room-panel-toggle]");
   await smallToggle.waitFor();
   if ((await smallToggle.getAttribute("aria-pressed")) === "true")
     await smallToggle.click();
@@ -7608,7 +7618,7 @@ async function topbarScreens(
   await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
   await name.waitFor();
   // A clean start: no pane open (the card beside the chat shows).
-  const toggle = desk.locator("[data-room-bar] [data-room-panel-toggle]");
+  const toggle = desk.locator("[data-room-panel-toggle]");
   if ((await toggle.getAttribute("aria-pressed")) === "true")
     await toggle.click();
   await desk.locator("[data-side-panel-card]").waitFor();

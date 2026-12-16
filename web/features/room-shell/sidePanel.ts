@@ -31,6 +31,8 @@ export type SidePanelBar = {
   current: DocumentPane;
   onpick(pane: DocumentPane): void;
   onclose(pane: DocumentPane): void;
+  /** The column header's ◫: the panel closes and the card comes back. */
+  onclosepanel(): void;
 };
 
 /**

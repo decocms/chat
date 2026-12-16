@@ -132,7 +132,7 @@ export async function pickDesktopPane(
   page: Page,
   pane: Exclude<DocumentPane, "view">,
 ) {
-  const toggle = page.locator("[data-room-bar] [data-room-panel-toggle]");
+  const toggle = page.locator("[data-room-panel-toggle]");
   const layout = page.locator("[data-room-layout]");
   if (
     (await toggle.getAttribute("aria-pressed")) === "true" &&
@@ -158,7 +158,7 @@ export async function pickDesktopPane(
     await tab.click();
     return;
   }
-  await page.locator("[data-room-bar] [data-side-panel-add]").click();
+  await page.locator("[data-side-panel-header] [data-side-panel-add]").click();
   await page.locator(`[data-side-panel-add-item="${pane}"]`).click();
 }
 /** Preview-mode AST slot, never a hidden #tasks placeholder. */

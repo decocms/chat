@@ -240,11 +240,13 @@ try {
   await run("c-paste-image-topbar-menu-open", async () => {
     await open(page, room);
     // The top bar has no ⋮ on a computer now: the panel's "+" in the bar is the menu (side panel preview).
-    const toggle = page.locator("[data-room-bar] [data-room-panel-toggle]");
+    const toggle = page.locator("[data-room-panel-toggle]");
     if ((await toggle.getAttribute("aria-pressed")) !== "true")
       await toggle.click();
     await textarea(page).click();
-    await page.locator("[data-room-bar] [data-side-panel-add]").click();
+    await page
+      .locator("[data-side-panel-header] [data-side-panel-add]")
+      .click();
     await expect(page.getByRole("menu")).toBeVisible();
     const result = await pastePng(page);
     assert(result.prevented, "the composer did not take the pasted image");

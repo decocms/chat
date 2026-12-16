@@ -62,8 +62,6 @@
   import Count from "../../lib/components/Count.svelte";
   import { userCenterCount } from "../user-center/count";
   import { countsOf, totalNeedsYou } from "../waits/model";
-  import SidePanelChips from "./SidePanelChips.svelte";
-  import type { SidePanelBar } from "./sidePanel";
   let {
     presentation,
     header,
@@ -81,7 +79,6 @@
     list,
     solo = false,
     agents,
-    panel,
   }: {
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
@@ -111,8 +108,6 @@
     solo?: boolean;
     /** Phone: drawn before the panes (the smart Inbox's "Seus agents" button; a computer has the box over your name). */
     agents?: Snippet;
-    /** Desktop: the open panel's chips and "+" (SidePanelChips), right-aligned before the panel button. */
-    panel?: SidePanelBar;
   } = $props();
   const personal = untrack(() => presentation.services.personal.state),
     geometry = untrack(() => layout.state);
@@ -614,20 +609,18 @@
                 )}</DropdownMenuItem
               ></DropdownMenuContent
             ></DropdownMenu
-          >{/if}{#if split && panel}<SidePanelChips
-            {panel}
-            {t}
-          />{/if}<IconButton
-          label={t(split ? "Fechar painel" : "Abrir painel")}
-          tooltipSide="bottom"
-          data-room-panel-toggle
-          aria-pressed={split}
-          size="icon"
-          class="shrink-0 text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
-          onclick={(event) => {
-            if (live(event)) togglePanel();
-          }}><Icon icon="layout-right" size={18} /></IconButton
-        >
+          >{/if}{#if !split}<!-- The panel closed: ◫ at the bar's end opens it. Open, ◫ is in the panel's own header
+             (SidePanelHeader). --><IconButton
+            label={t("Abrir painel")}
+            tooltipSide="bottom"
+            data-room-panel-toggle
+            aria-pressed="false"
+            size="icon"
+            class="shrink-0 text-muted-foreground hover:text-foreground"
+            onclick={(event) => {
+              if (live(event)) togglePanel();
+            }}><Icon icon="layout-right" size={18} /></IconButton
+          >{/if}
       </div>{/if}
     {#if list}<!-- Beside the Home's list: ✕ closes the thread, the list stays (Esc too, HomeDesk). --><IconButton
         data-inbox-close

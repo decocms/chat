@@ -42,7 +42,6 @@
       !props.overlayOpen &&
       !(!$view.mobile && !!props.stage),
   );
-  const people = $derived($view.pane === "people");
   // Expand: the pane fills the room and the composer floats over its foot.
   const focus = $derived($paneFocus && split);
   // The call's stage takes the left of the chat column; the chat cells keep a fixed column at its right.
@@ -81,10 +80,10 @@
               widthClass,
             ]
           : [
-              "col-start-3 row-start-2 row-end-6 mr-2 mb-2 rounded-br-surface border-l border-border",
+              // A column of its own, from the top of the room to its foot, beside the chat (Valls, mock 6-coluna-ref): its
+              // header (the panel's chips, expand, ◫) lines up with the room's top bar, which ends at its left border.
+              "col-start-3 row-start-1 row-end-6 my-2 mr-2 rounded-r-surface border-l border-border",
               widthClass,
-              // A member list is a column of names: it never needs more than this, whatever width the pane was dragged to (Valls).
-              people && "max-w-[330px]!",
             ],
   );
   function widthInput(node: HTMLInputElement) {
@@ -212,7 +211,9 @@
           ? "max-h-[20cqh] overflow-y-auto overscroll-contain border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3"
           : [
               "mt-2 mr-2 flex h-[52px] items-center rounded-tr-surface border-b border-border pr-3 pl-5",
-              (split || props.overlayOpen || carded) && "col-end-4",
+              // With the panel open the bar ends at the panel's column.
+              (props.overlayOpen || (carded && !split)) && "col-end-4",
+              split && !props.overlayOpen && "mr-0 rounded-tr-none",
               (focus || (staged && props.stageFull)) && "hidden!",
             ],
       ]}
@@ -342,6 +343,7 @@
           : "visible",
       ]}
     >
+      {#if props.panelHeader && !$view.mobile && rightVisible}{@render props.panelHeader()}{/if}
       <div
         class="flex min-h-0 flex-1 flex-col overflow-auto overscroll-contain"
       >
@@ -378,12 +380,8 @@
       disabled={!$view.active || props.overlayOpen}
       aria-label={props.labels.documentWidth}
       data-room-width
-      class={!props.overlayOpen &&
-      !people &&
-      !focus &&
-      !$view.mobile &&
-      rightVisible
-        ? "z-30 col-start-3 row-start-2 row-end-6 mb-2 -ml-1 h-auto w-2 cursor-col-resize touch-none appearance-none rounded-full border-0 bg-transparent bg-clip-content px-[3px] py-0 outline-none transition-colors duration-150 hover:bg-ring/50 focus-visible:bg-ring [&::-moz-range-thumb]:size-0 [&::-moz-range-thumb]:border-0 [&::-webkit-slider-thumb]:size-0 [&::-webkit-slider-thumb]:appearance-none"
+      class={!props.overlayOpen && !focus && !$view.mobile && rightVisible
+        ? "z-30 col-start-3 row-start-1 row-end-6 my-2 -ml-1 h-auto w-2 cursor-col-resize touch-none appearance-none rounded-full border-0 bg-transparent bg-clip-content px-[3px] py-0 outline-none transition-colors duration-150 hover:bg-ring/50 focus-visible:bg-ring [&::-moz-range-thumb]:size-0 [&::-moz-range-thumb]:border-0 [&::-webkit-slider-thumb]:size-0 [&::-webkit-slider-thumb]:appearance-none"
         : "hidden"}
     />
   </div>
