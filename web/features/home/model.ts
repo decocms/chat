@@ -157,6 +157,14 @@ export function switcherDms(me: MeResult | null) {
   const dms = dmEntries(me);
   return dms ? [dms.self, ...dms.talked] : [];
 }
+/** The DMs the Inbox's All lists among the threads (InboxNav): every DM you talked in, and your own ("Você") once
+ *  something was written there, as the phone's chat list (chatList) has it. The never-written stand-in stays out. */
+export function inboxDms(me: MeResult | null) {
+  const dms = dmEntries(me);
+  if (!dms) return [];
+  const self = me?.books.find((room) => room.id === me.dm && room.dm);
+  return [...(self?.last_text ? [dms.self] : []), ...dms.talked];
+}
 /** The DM this room id is, when it's one of yours: whom it's with (its face and name stand for it). */
 export const dmEntry = (me: MeResult | null, roomId: string) =>
   switcherDms(me).find((entry) => entry.room.id === roomId);
