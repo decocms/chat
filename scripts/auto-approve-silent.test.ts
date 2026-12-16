@@ -304,3 +304,18 @@ test("tools/call takes the hook's post with permission, and still refuses a misn
   const schema = TOOLS.find((t) => t.name === "post")!.inputSchema.properties as Record<string, { description?: string }>;
   expect(schema.permission?.description).toContain("Only the plugin's permission hook");
 });
+
+test("ask.dismiss (the x or Esc on the request): only its person closes it, as dismissed, and it stays closed", async () => {
+  const f = fixture();
+  const posted = await ask(f, PERMISSION, false);
+  await f.settle();
+  const id = (posted as { id: number }).id;
+  expect(f.book.closeAsk(room, id, "other@example.test", "dismissed")).toEqual({ ok: false });
+  expect(f.book.closeAsk(room, id, email, "dismissed")).toEqual({ ok: true });
+  const row = f.book.sql.exec(`SELECT choices FROM messages WHERE id = ?`, id).toArray()[0] as { choices: string };
+  expect(JSON.parse(row.choices).closed).toBe("dismissed");
+  // A later close from the hook (it timed out) keeps the person's dismiss.
+  expect(f.book.closeAsk(room, id, email)).toEqual({ ok: true });
+  const again = f.book.sql.exec(`SELECT choices FROM messages WHERE id = ?`, id).toArray()[0] as { choices: string };
+  expect(JSON.parse(again.choices).closed).toBe("dismissed");
+});

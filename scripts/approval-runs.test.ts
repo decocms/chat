@@ -21,6 +21,8 @@ import { windowStart } from "../web/features/chat-viewport/controller";
 const ME = "me@test";
 const permission = (tool: string) =>
   `⏸ Seu Claude pede permissão: **${tool}** · faz algo\n\nSó vale a resposta da sua conta logada aqui.`;
+/** A minute ago: a question older than ASK_LIFE_MS is closed by its age. */
+const T0 = Date.now() - 60_000;
 const ask = (
   id: number,
   tool = "mcp__claude-in-chrome__computer",
@@ -31,7 +33,7 @@ const ask = (
     id,
     thread: "main",
     author: ME,
-    ts: 1_000 * id,
+    ts: T0 + 1_000 * id,
     text: permission(tool),
     kind: "agent",
     agent_name: "claude",
@@ -46,7 +48,7 @@ const reply = (id: number, to: number, text = "Aprovar"): Message => ({
   id,
   thread: "main",
   author: ME,
-  ts: 1_000 * id + 500,
+  ts: T0 + 1_000 * id + 500,
   text,
   kind: null,
   reply_to: to,

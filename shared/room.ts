@@ -367,3 +367,9 @@ export type {
   DocumentInvalidationEvent,
   RoomEvent,
 } from "./events";
+
+/** How long your agent's question (a hook's or the runner's, src/privateAsk.ts) can still be answered in the room. The
+ *  hooks end at 630 s (claude-plugin/hooks/hooks.json), so an answer after that reaches nobody. Past this age the
+ *  composer drops it and the waits list leaves it out (src/rooms.ts hookWaitCutoff): a question whose close never came
+ *  (the session or the runner ended first) does not hold the composer forever. */
+export const ASK_LIFE_MS = 15 * 60e3;

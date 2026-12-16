@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3197,6 +3197,7 @@ try {
   if (flag("ask")) await askScreens(browser, shots);
   if (flag("permission-card")) await permissionCardScreens(browser, shots);
   if (flag("composer-ask")) await composerAskScreens(browser, shots);
+  if (flag("ask-dismiss")) await askDismissScreens(browser, shots);
   if (flag("approval-run")) await approvalRunScreens(browser, shots);
   if (flag("auto-approve")) await autoApproveScreens(browser, shots);
   if (flag("receipts")) await receiptsScreens(browser, shots);
@@ -9468,6 +9469,117 @@ async function choicesScreens(
  * the thread, if "Ainda não" comes back, if the request shows while the question waits, or if the other person sees an
  * ask or a line.
  */
+/** The x (or Esc) on your Claude's question (Valls, Dec 2026): at 1440 px in light and dark, the question with its x,
+ *  the composer back after Esc with the thread's "Fechado sem resposta", the same after a reload (the room keeps the
+ *  dismiss), and a question older than ASK_LIFE_MS (the page's clock moved 16 minutes on) that left by itself. At
+ *  390 px in light, the question and the composer after a tap on the x. The run fails if a step does not happen. */
+async function askDismissScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  // Like the runner's question from a terminal menu: no header, five options.
+  const QUESTION =
+    "❓ Seu Claude pergunta no terminal: Qual é o próximo passo da campanha?";
+  const OPTIONS = [
+    "Abrir a thread da landing e ver quem é o dono",
+    "A landing roda no site atual ou no novo?",
+    "Escopo da vitrine: confirmar com a Ana",
+    "Pedir os dois acessos pro Bruno",
+    "Prioridade de janeiro entre as três frentes",
+  ];
+  const room = async () => {
+    const { room_id } = (await tool("create_room", {
+      title: "Campanha de verão",
+    })) as { room_id: string };
+    await tool.switchOn(room_id);
+    return room_id;
+  };
+  const post = async (room_id: string) =>
+    (
+      (await tool("post", { room_id, text: QUESTION, choices: OPTIONS })) as {
+        id: number;
+      }
+    ).id;
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(out, `${file}.png`) });
+    shots.push(`${file}.png`);
+  };
+  const composerBack = async (page: Page, what: string) => {
+    await page.locator("[data-composer] textarea:visible").first().waitFor();
+    if (await page.locator("[data-composer-ask]").count())
+      throw new Error(`ask-dismiss: the question stayed ${what}`);
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    await context.addCookies([{ name: "dev_as", value: email, url: base }]);
+    const page = await context.newPage();
+    const one = await room();
+    const id = await post(one);
+    await page.goto(`${base}/b/${one}`, { waitUntil: "networkidle" });
+    await page.locator(`[data-composer-ask] [data-ask="${id}"]`).waitFor();
+    await page.locator("[data-ask-close]").waitFor();
+    await shot(page, `ask-dismiss-open-1440-${scheme}`);
+    await page.locator("[data-ask-close]").hover();
+    await shot(page, `ask-dismiss-x-hover-1440-${scheme}`);
+    await page.mouse.move(0, 0);
+    await page.locator('[data-ask-option="0"]').focus();
+    await page.keyboard.press("Escape");
+    await composerBack(page, "after Esc");
+    // Its line folds with the system lines (askLines "group"): the row says it.
+    const line = (p: Page, text: string) =>
+      p.locator("[data-system-row]", { hasText: text }).first().waitFor();
+    await line(page, "Fechado sem resposta");
+    await shot(page, `ask-dismiss-after-esc-1440-${scheme}`);
+    await page.reload({ waitUntil: "networkidle" });
+    await composerBack(page, "after a reload");
+    await line(page, "Fechado sem resposta");
+    await shot(page, `ask-dismiss-after-reload-1440-${scheme}`);
+    await context.close();
+    // Stale: a question whose close never came (the session or the runner ended). The page's clock is 16 minutes on.
+    const later = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    await later.addCookies([{ name: "dev_as", value: email, url: base }]);
+    const old = await later.newPage();
+    const two = await room();
+    await post(two);
+    await old.clock.install({ time: Date.now() + 16 * 60_000 });
+    await old.goto(`${base}/b/${two}`, { waitUntil: "networkidle" });
+    await composerBack(old, "after ASK_LIFE_MS");
+    await line(old, "foi pro terminal");
+    await shot(old, `ask-dismiss-stale-left-1440-${scheme}`);
+    await later.close();
+  }
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "pt-BR",
+  });
+  await phone.addCookies([{ name: "dev_as", value: email, url: base }]);
+  const page = await phone.newPage();
+  const three = await room();
+  const id = await post(three);
+  await page.goto(`${base}/b/${three}`, { waitUntil: "networkidle" });
+  await page.locator(`[data-composer-ask] [data-ask="${id}"]`).waitFor();
+  await shot(page, "ask-dismiss-open-390-light");
+  await page.locator("[data-ask-close]").tap();
+  await composerBack(page, "after a tap on the x");
+  await shot(page, "ask-dismiss-after-x-390-light");
+  await phone.close();
+}
+
 async function composerAskScreens(
   browser: import("playwright").Browser,
   shots: string[],

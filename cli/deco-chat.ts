@@ -136,8 +136,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.150" */
-const VERSION = "1.10.150";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.151" */
+const VERSION = "1.10.151";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1904,9 +1904,20 @@ type Tended = {
   fresh?: boolean;
   /** Its Codex's pid at the last check, while it has no listener: the runner reports it `booting`. */
   codex_pid?: number;
-  ask?: { id: number; sig: string; options: string[] };
+  /** The question that this terminal's menu put in the room (screenAsk), and how to close it there. */
+  ask?: { id: number; sig: string; options: string[]; close?: () => void };
 };
 const tended = new Map<string, Tended>();
+/** Forget a terminal. Its question in the room closes first: once forgotten nobody answers it, and it held the
+ *  person's composer until it was closed (Valls, Dec 2026). A runner that restarts forgets with no close; the app drops
+ *  such a question after ASK_LIFE_MS (shared/room.ts). */
+function forget(address: string) {
+  const ask = tended.get(address)?.ask;
+  try {
+    ask?.close?.();
+  } catch {}
+  tended.delete(address);
+}
 /** hc as this runner's own client: without the HC_* variables of a terminal that it may run in, so a send is not
  *  marked as from that terminal (Claude refused an `/exit` marked `<hc from=…>`) and a new terminal has no parent. */
 function hc(...args: string[]): any {
@@ -2107,7 +2118,12 @@ function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
     choices: menu.options,
   });
   if (!posted.ok || !posted.id) return false;
-  e.ask = { id: posted.id, sig, options: menu.options };
+  e.ask = {
+    id: posted.id,
+    sig,
+    options: menu.options,
+    close: () => call("permission_close", { message_id: posted.id }),
+  };
   log(
     "info",
     "claude",
@@ -2259,7 +2275,7 @@ async function stopTerminal(
     spare: new Set([process.pid]),
     polite: () => hc("kill", t.address),
   });
-  tended.delete(t.address);
+  forget(t.address);
   if (!roots.length) {
     log(
       "warn",
@@ -2931,7 +2947,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
     ) {
       heldElsewhere.add(resumed);
       hc("kill", t.address);
-      tended.delete(t.address);
+      forget(t.address);
       log(
         "warn",
         "reconcile",
@@ -2952,7 +2968,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       if (trustAsked) {
         if (trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind)) {
           hc("kill", t.address);
-          tended.delete(t.address);
+          forget(t.address);
           log(
             "warn",
             "reconcile",
@@ -2985,7 +3001,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
               ? `: it still asks "trust this folder?" with ${claudeProjectKey(t.cwd ?? folderFor(d.room_id, d.title))} trusted in ~/.claude.json`
               : "";
         hc("kill", t.address);
-        tended.delete(t.address);
+        forget(t.address);
         const f = startFails.get(d.agent_id);
         const n = f?.epoch === d.epoch ? f.n + 1 : 1;
         startFails.set(d.agent_id, {
@@ -3013,7 +3029,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
         if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind))
           return;
         hc("kill", t.address);
-        tended.delete(t.address);
+        forget(t.address);
         log(
           "warn",
           "reconcile",
@@ -3351,7 +3367,7 @@ async function runnerPass(agent: string, tools: Tool[]) {
   const live = new Set(mine.map((t) => t.address));
   for (const [address, e] of tended)
     if (!live.has(address) && Date.now() - (e.opened_at ?? 0) > 60_000)
-      tended.delete(address);
+      forget(address);
   writePrivate(HERDR_CORE, map);
   // A removed agent counts as reported killed only once the server got it (else the next pass reports it again).
   if (await sendReport(port, agent, tools, pending))

@@ -61,7 +61,9 @@
               : vb.t("Negado")
             : done.state === "terminal"
               ? vb.t("foi pro terminal")
-              : done.label,
+              : done.state === "dismissed"
+                ? vb.t("Fechado sem resposta")
+                : done.label,
       subject:
         view.header ||
         (view.kind === "plan"

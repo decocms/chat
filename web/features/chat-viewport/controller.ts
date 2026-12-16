@@ -1,4 +1,9 @@
-import type { Room, RoomEvent, Message } from "../../../shared/room";
+import {
+  ASK_LIFE_MS,
+  type Room,
+  type RoomEvent,
+  type Message,
+} from "../../../shared/room";
 import { roomHasThread } from "../../../shared/call";
 import type { RoomCommand } from "../../../shared/commands";
 import { visibleChatMessages } from "../chat/privacy";
@@ -138,23 +143,43 @@ export function createChatViewport(options: {
     replies: ReplyIndex;
     standalone: Standalone;
     asks: (message: Message) => AskLineKind;
+    /** When the first question the composer holds passes ASK_LIFE_MS: it leaves the composer for a line here. */
+    expires: number;
   } | null = null;
+  let expiry: unknown = null;
   function project(shown: Room) {
+    const now = Date.now();
     if (
       !projection ||
       projection.shown !== shown ||
-      projection.thread !== thread
+      projection.thread !== thread ||
+      now > projection.expires
     ) {
-      const replies = replyIndex(shown.messages);
+      const replies = replyIndex(shown.messages),
+        visible = visibleChatMessages(shown, thread);
+      const expires = Math.min(
+        ...visible
+          .filter((message) => heldByComposer(shown, message, replies, now))
+          .map((message) => message.ts + ASK_LIFE_MS),
+      );
       projection = {
         shown,
         thread,
         // Questions that the composer holds and the answers their compact lines say are not drawn.
-        list: threadBody(shown, visibleChatMessages(shown, thread), replies),
+        list: threadBody(shown, visible, replies, now),
         replies,
         standalone: standaloneLines(shown),
         asks: askLines(shown, replies),
+        expires,
       };
+      // The room may not change when a question expires: draw its line at the deadline.
+      if (expiry !== null) {
+        cancel(expiry);
+        deferred.delete(expiry);
+      }
+      expiry = Number.isFinite(expires)
+        ? later(() => options.render("stay"), expires - now + 1)
+        : null;
     }
     return projection;
   }
@@ -272,6 +297,7 @@ export function createChatViewport(options: {
       if (owns(ticket)) callback();
     }, milliseconds);
     deferred.add(value);
+    return value;
   }
   function endJump() {
     if (jump) cancel(jump.timer);

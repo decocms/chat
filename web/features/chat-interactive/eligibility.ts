@@ -3,12 +3,14 @@ import {
   permissionTarget,
   type PermissionTarget,
 } from "../../../shared/approveRules";
-/** auto: closed by "Aprovar tudo" (the server approved it, src/agent.ts permission_wait). */
+/** auto: closed by "Aprovar tudo" (the server approved it, src/agent.ts permission_wait). dismissed: closed by its
+ *  person without an answer (the x or Esc on the request, the ask.dismiss command). */
 export type Choices = {
   options: string[];
   multi: boolean;
   closed: boolean;
   auto?: boolean;
+  dismissed?: boolean;
   /** A permission ask's tool and URL hosts (the hook's, src/book.ts agentPost): "Aprovar sempre" makes its rule. */
   target?: PermissionTarget;
 };
@@ -35,6 +37,9 @@ export function choicesOf(raw: Message["choices"]): Choices | null {
       multi: "multi" in value && value.multi === true,
       closed: "closed" in value && !!value.closed,
       ...("closed" in value && value.closed === "auto" ? { auto: true } : {}),
+      ...("closed" in value && value.closed === "dismissed"
+        ? { dismissed: true }
+        : {}),
       ...(target ? { target } : {}),
     };
   } catch {

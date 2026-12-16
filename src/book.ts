@@ -2664,12 +2664,13 @@ export class Book extends DurableObject<Env> {
   /** A question the plugin's hook asked in the room (permission, AskUserQuestion) that went to the terminal instead:
    *  the hook timed out or Claude Code ended it because the person answered there. Only that person's agent's own
    *  question, only while nobody answered it in the room; the app shows it closed. */
-  /** closed "auto": "Aprovar tudo" approved it (src/agent.ts permission_wait); the app shows it as approved. */
+  /** closed "auto": "Aprovar tudo" approved it (src/agent.ts permission_wait); the app shows it as approved.
+   *  closed "dismissed": the person closed it in the app without an answer (the ask.dismiss command). */
   closeAsk(
     bookId: string,
     msgId: number,
     email: string,
-    how: "terminal" | "auto" = "terminal",
+    how: "terminal" | "auto" | "dismissed" = "terminal",
   ) {
     this.bind(bookId);
     const m = this.sql
@@ -12315,6 +12316,18 @@ export class Book extends DurableObject<Env> {
           m.t === "approveRule.add",
         );
         if (refused) return refused;
+        return;
+      }
+      case "ask.dismiss": {
+        const book = this.get("book_id") ?? "";
+        if (!this.closeAsk(book, Number(m.id), email, "dismissed").ok)
+          return new Refused("not your open question");
+        this.ctx.waitUntil(
+          track(this.env, "ask_dismissed", {
+            user: email,
+            dims: { book },
+          }),
+        );
         return;
       }
       case "brief.dismiss":
