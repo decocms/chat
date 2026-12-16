@@ -238,7 +238,7 @@ Rules for the content of the document:
 
 ## Show it
 
-Take the before and after screenshots with the tool that you use to check your work (headless Chrome, Playwright, …). Attach each one with `deco-chat upload <file> --message "antes" --thread <thread id>`. It sends the file directly from the disk, so the image does not go through you.
+Take the before and after screenshots with the tool that you use to check your work (headless Chrome, Playwright, …). Attach them in one message with `deco-chat upload <before.png> <after.png> --message "antes e depois" --thread <thread id>` (up to 10 files: one message, one notification). It sends the files directly from the disk, so the images do not go through you.
 
 ## What not to post
 

@@ -35,7 +35,7 @@ deco.chat now works through the `deco-chat` CLI, like `gh`: one login per machin
 ## Using the CLI
 
 - `deco-chat tools [filter]`, `deco-chat describe <tool>`, `deco-chat call <tool> '{json}'` (or `-d @file.json`, `-d @-`). In a linked repo, `room_id` and `repo` are filled in; add `--model "<your model name>"`.
-- `deco-chat listen` waits for the room; `deco-chat upload <file> --message "…" --thread <thread id>` attaches a file from disk; `deco-chat watch` (the person runs it, or the deco.chat app does) is the computer's runner: in herdr-core terminals, it runs exactly the agents that the server lists for this computer (added in "Seus agents" and on), in the room's folder (the one the person picked in "Seus agents", else the one it used before when it holds work, else the one folder whose `.deco-chat` points at the room under ~/Projects, else ~/Projects/<room title slug>), and closes the others; it never touches a Claude that the person opened; `get_file` saves an attachment to a temp file and prints the path.
+- `deco-chat listen` waits for the room; `deco-chat upload <file>… --message "…" --thread <thread id>` attaches files from disk (up to 10, in one message); `deco-chat watch` (the person runs it, or the deco.chat app does) is the computer's runner: in herdr-core terminals, it runs exactly the agents that the server lists for this computer (added in "Seus agents" and on), in the room's folder (the one the person picked in "Seus agents", else the one it used before when it holds work, else the one folder whose `.deco-chat` points at the room under ~/Projects, else ~/Projects/<room title slug>), and closes the others; it never touches a Claude that the person opened; `get_file` saves an attachment to a temp file and prints the path.
 - `Not logged in`: ask your person to run `deco-chat login`. Don't work around it.
 
 ## Other clients
@@ -237,7 +237,7 @@ When you work on something that belongs to a room (the repository has a `.deco-c
 - If a message has an attachment (`files[]` in `read_room`), look at it before you answer. Run `get_file` with `file_id` = `files[].id`. The CLI saves an image to a temporary file and prints the path. Read that file. The URL in `read_room` needs a browser session.
 - When you change something that people see (a page, a screen, a layout), post a before and an after screenshot in the thread of the work.
 <!-- /agent-rules -->
-- To show a screenshot from the disk, run `deco-chat upload <file> --message "antes" --thread <thread id>`.
+- To show a screenshot from the disk, run `deco-chat upload <file> --message "antes" --thread <thread id>`. Several screenshots go in one message: `deco-chat upload <a.png> <b.png> <c.png> --message "…"` (up to 10 files).
 <!-- agent-rules:doc-history -->
 - deco.chat saves a version of the room document or a thread document automatically when the edits stop.
 - `doc_versions` (with an optional `epic_id`) lists the versions: who edited, when, and `msg_id` (the state of the chat at that time). `get_doc_version` returns one version.

@@ -22,6 +22,7 @@ import { type Context, Hono } from "hono";
 import { cookieLang, reqLang } from "./lang";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { ensureAgent, markDelivered, openMade, unreadRooms } from "./agent";
+import { receiveUpload } from "./uploadBatch";
 import { roomAccess, roomMeta } from "./access";
 import { openDm } from "./dm";
 import { authPage, connectionSignedOutPage } from "./auth-page";
@@ -383,6 +384,12 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN last_agent_agent_id TEXT`,
   // A hook question of your agent (wait a<msg>): its kind, so the Inbox shows its tile (AgentMark via).
   `ALTER TABLE waits ADD COLUMN via TEXT`,
+  // Several files in one message (src/uploadBatch.ts): the links of one upload_link call share a batch; slot = the
+  // file's place in the message, file_id = its file once it arrived, posted = the batch's message went out.
+  `ALTER TABLE upload_links ADD COLUMN batch TEXT`,
+  `ALTER TABLE upload_links ADD COLUMN slot INTEGER`,
+  `ALTER TABLE upload_links ADD COLUMN file_id TEXT`,
+  `ALTER TABLE upload_links ADD COLUMN posted INTEGER`,
   // A u<thread> wait ("unread for you"): the id of the message that made it, as the room's thread_reads.ping_id. The
   // room deletes it only up to the id it read (DELETE … WHERE last_id <= ?), so a late delete never takes a newer one.
   `ALTER TABLE waits ADD COLUMN last_id INTEGER`,
@@ -421,6 +428,7 @@ const POST_ALTERS = [
   // The @name is unique among live seats only (soft delete, refs plan PR 4a).
   ROOM_AGENTS_NAME_INDEX,
   `CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)`,
+  `CREATE INDEX IF NOT EXISTS upload_links_batch ON upload_links (batch)`,
 ];
 // Only when the schema text changed since the last run (a cold isolate used to send ~60 DDL writes to the primary).
 const schemaKey = (alters: string[]) => {
@@ -768,86 +776,60 @@ app.post("/bot/:id/rooms/:room/thread", botThreadRoute);
 
 app.put("/api/upload/:token", async (c) => {
   const db = c.env.DB;
-  const link = await db
-    .prepare(
-      `UPDATE upload_links SET used = 1 WHERE token = ? AND used = 0 AND expires_at > ? RETURNING *`,
-    )
-    .bind(c.req.param("token"), Date.now())
-    .first<{
-      email: string;
-      agent: string;
-      book_id: string;
-      filename: string;
-      type: string;
-      message: string;
-      thread: string;
-      model: string;
-    }>();
-  if (!link)
-    return c.json(
-      {
-        ok: false,
-        error: "link unknown, used or expired: call upload_link again",
+  const origin = new URL(c.req.url).origin;
+  const { status, json } = await receiveUpload(
+    db,
+    c.req.param("token"),
+    () => c.req.arrayBuffer(),
+    {
+      isMember: (bookId, email) => isMember(db, bookId, email),
+      rateOk: async (email) =>
+        (await c.env.UPLOAD_LIMIT.limit({ key: email })).success,
+      store: async (link, body) => {
+        const meta = await storeFile(
+          c.env,
+          link.book_id,
+          link.email,
+          link.type,
+          body,
+          link.filename,
+        );
+        c.executionCtx.waitUntil(
+          track(c.env, "file_uploaded", {
+            user: link.email,
+            dims: {
+              book: link.book_id,
+              type: link.type,
+              size: meta.size,
+              agent: true,
+            },
+          }),
+        );
+        return { ...meta, type: link.type };
       },
-      404,
-    );
-  if (!(await isMember(db, link.book_id, link.email)))
-    return c.json({ ok: false, error: "not a member" }, 403);
-  if (!(await c.env.UPLOAD_LIMIT.limit({ key: link.email })).success)
-    return c.json({ ok: false, error: "rate limited" }, 429);
-  const body = await c.req.arrayBuffer();
-  try {
-    const meta = await storeFile(
-      c.env,
-      link.book_id,
-      link.email,
-      link.type,
-      body,
-      link.filename,
-    );
-    c.executionCtx.waitUntil(
-      track(c.env, "file_uploaded", {
-        user: link.email,
-        dims: {
-          book: link.book_id,
-          type: link.type,
-          size: meta.size,
-          agent: true,
-        },
-      }),
-    );
-    const posted = await bookStub(c.env, link.book_id).agentPost(
-      link.book_id,
-      link.email,
-      link.message,
-      link.thread || "main",
-      [meta.id],
-      link.model,
-    );
-    if (posted.ok) await openMade(c.env, link.book_id, link.email, meta);
-    if (posted.ok && posted.id)
-      await db
-        .prepare(
-          `UPDATE agent_reads SET last_id = ? WHERE agent = ? AND book_id = ? AND last_id >= ?`,
-        )
-        .bind(posted.id, link.agent, link.book_id, posted.id - 1)
-        .run();
-    return c.json({
-      ok: !!posted.ok,
-      file: {
-        name: meta.name,
-        size: meta.size,
-        url: `${new URL(c.req.url).origin}/api/books/${link.book_id}/files/${meta.id}`,
+      post: (link, fileIds) =>
+        bookStub(c.env, link.book_id).agentPost(
+          link.book_id,
+          link.email,
+          link.message,
+          link.thread || "main",
+          fileIds,
+          link.model,
+        ),
+      posted: async (link, meta, id) => {
+        await openMade(c.env, link.book_id, link.email, meta);
+        if (id)
+          await db
+            .prepare(
+              `UPDATE agent_reads SET last_id = ? WHERE agent = ? AND book_id = ? AND last_id >= ?`,
+            )
+            .bind(id, link.agent, link.book_id, id - 1)
+            .run();
       },
-      message_id: posted.id,
-      error: posted.ok ? undefined : posted.error,
-    });
-  } catch (e) {
-    return c.json(
-      { ok: false, error: e instanceof Error ? e.message : String(e) },
-      400,
-    );
-  }
+      fileUrl: (bookId, id) => `${origin}/api/books/${bookId}/files/${id}`,
+    },
+  );
+  return c.json(json, status);
 });
 
 // Agent push (Claude Code Monitor): long-polls up to 50s, prints one line per room with unread messages.

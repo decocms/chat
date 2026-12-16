@@ -6969,4 +6969,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Name any text that is not empty. Then `a` with a person shows “a”, but the server did not search for `a`.
 - Risk: low
 - Undo: Revert this commit.
+
+### 2026-12-16 · feat/multi-file-upload · Several agent files post one message, at the end
+
+- Agent: claude-opus-5-5
+- Context: Rafael asked that an agent can attach several files to one room message (`upload_link`, `upload_file` and `deco-chat upload`). Each upload posted its own message, so six screenshots made six notifications. He did not say when the message of `upload_link` goes out, or what happens when a file does not arrive.
+- Decision:
+  - `upload_link` with `files[]` makes one link for each file, with the same `batch` in `upload_links` (new columns `batch`, `slot`, `file_id`, `posted`). Each PUT stores its file. The PUT that brings the last file posts the message, once, with the files in the order of the call (`src/uploadBatch.ts`). One `UPDATE … RETURNING` decides which PUT posts, so two PUTs that end together do not post two messages. Before the last file, nothing shows in the room.
+  - If a file never arrives (the link expires after 10 minutes), there is no message. The stored files stay in the room's files. A failed PUT of a batch (too big, a secret, rate limit) frees its link, so the same URL can take the file again before it expires. A single link stays used after a failed PUT, as before.
+  - Limits: at most 10 files (`MESSAGE_FILE_LIMIT`, the same as the composer). `upload_link` keeps the limit of each file (10 MB, audio 50 MB). `upload_file` takes up to 10 MB for all its files together, because the bytes go through the model.
+  - The old fields (`filename`, `content_type`, `text`, `base64`) work as before and return the same result. `files[]` returns `links[]` (`upload_link`) or `files[]` (`upload_file`).
+  - `Book.agentPost` keeps the order of `fileIds` (before, it took the order of the room's file list).
+  - The web view: a message with two images or more shows them as small thumbnails in a row (176 x 112 px, 128 x 80 px on a phone, cropped from the top); a click opens the viewer, as before. Three screenshots fit in one row next to the doc, and two on a phone. Before, each image was 220-320 px wide and up to 260 px high, so three screenshots took two rows (three on a phone). A message with one image does not change. `scripts/attachment-crop-browser.ts` now posts each of its images in its own message, because it pins the geometry of one image. The desktop client (decocms/chat-desktop) does not change: it draws the files of a message in a row that wraps (`horizontal_wrapped`), as the web did before.
+- Other options: post the message at the start with files that fill in later (the message shows with some of its files, and the Book needs a new "pending file" state); post a partial message when the links expire (needs a sweep, so a cron or an alarm); a grid with a "+N" tile after 4 images (more to build, and 10 is the limit).
+- Risk: low
+- Undo: Revert this commit. The new columns of `upload_links` can stay.
 - Status: open

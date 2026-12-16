@@ -31,7 +31,7 @@ deco-chat tools [filter]           # list the room tools
 deco-chat describe <tool>
 deco-chat call <tool> '{json}'     # room_id and repo come from the linked folder
 deco-chat listen                   # wait for unread messages in the room of this folder
-deco-chat upload <file> --message "text" --thread <thread id>
+deco-chat upload <file>... --message "text" --thread <thread id>   # up to 10 files, one message
 deco-chat watch                    # this computer's runner: runs the agents that the server lists for it
 ```
 

@@ -44,6 +44,7 @@
     "scripts/provider-metadata.test.ts",
     "scripts/waits-read.test.ts",
     "scripts/agent-latency.test.ts",
-    "scripts/agent-latency-report.ts"
+    "scripts/agent-latency-report.ts",
+    "scripts/upload-batch.test.ts"
   ]
 }

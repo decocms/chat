@@ -45,6 +45,10 @@
     /\.(md|markdown|txt)$/i.test(file.name)
       ? ("file-06" as const)
       : ("file-02" as const);
+  /** Two images or more (several screenshots in one message): a row of small thumbnails, each opens the viewer. */
+  const thumbs = $derived(
+    files.filter((file) => !file.embed && previewImage(file.type)).length > 1,
+  );
   function open(event: MouseEvent, file: Attachment) {
     if (
       !active ||
@@ -193,13 +197,19 @@
           href={url(file)}
           target="_blank"
           rel="noopener"
+          data-message-thumb={thumbs || undefined}
           onclick={(event) => open(event, file)}
-          class="block min-w-[min(220px,100%)] max-w-[min(320px,100%)] rounded-control focus-visible:outline-2 focus-visible:outline-ring"
+          class={thumbs
+            ? "block w-32 rounded-control focus-visible:outline-2 focus-visible:outline-ring md:w-44"
+            : "block min-w-[min(220px,100%)] max-w-[min(320px,100%)] rounded-control focus-visible:outline-2 focus-visible:outline-ring"}
           ><img
             src={url(file)}
             alt={file.name}
+            title={thumbs ? file.name : undefined}
             loading="lazy"
-            class="box-border block max-h-[260px] min-w-full max-w-full rounded-control border border-border object-cover object-top"
+            class={thumbs
+              ? "box-border block h-20 w-full rounded-control border border-border object-cover object-top md:h-28"
+              : "box-border block max-h-[260px] min-w-full max-w-full rounded-control border border-border object-cover object-top"}
           /></a
         >
       {:else}<!-- Any other file: the same card; the body opens it (the viewer, or the browser for what it can't show). -->
