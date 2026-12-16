@@ -45,6 +45,7 @@ const DESK_Y = 1320;
 const MID_Y = (WEB_Y + DESK_Y) / 2;
 const SKIP_Y = 2160;
 const col = (i: number) => i * (FRAME_W + GAP);
+const shot = (name: string) => `/onboarding-flow/${name}.png`;
 export const FRAMES: readonly FlowFrame[] = [
   {
     id: "login",
@@ -52,17 +53,39 @@ export const FRAMES: readonly FlowFrame[] = [
     y: MID_Y,
     lane: "shared",
     label: "frameLogin",
-    image: "/onboarding-flow/01-login.png",
+    image: shot("01-login"),
   },
-  { id: "welcome", x: col(1), y: MID_Y, lane: "shared", label: "frameWelcome" },
-  { id: "webCopy", x: col(2), y: WEB_Y, lane: "web", label: "frameWebCopy" },
-  { id: "webWait", x: col(3), y: WEB_Y, lane: "web", label: "frameWebWait" },
+  {
+    id: "welcome",
+    x: col(1),
+    y: MID_Y,
+    lane: "shared",
+    label: "frameWelcome",
+    image: shot("02-welcome"),
+  },
+  {
+    id: "webCopy",
+    x: col(2),
+    y: WEB_Y,
+    lane: "web",
+    label: "frameWebCopy",
+    image: shot("03-web-waiting"),
+  },
+  {
+    id: "webWait",
+    x: col(3),
+    y: WEB_Y,
+    lane: "web",
+    label: "frameWebWait",
+    image: shot("04-web-late"),
+  },
   {
     id: "deskFound",
     x: col(2),
     y: DESK_Y,
     lane: "desktop",
     label: "frameDeskFound",
+    image: shot("05-desk-found"),
   },
   {
     id: "deskWait",
@@ -71,10 +94,38 @@ export const FRAMES: readonly FlowFrame[] = [
     lane: "desktop",
     label: "frameDeskWait",
   },
-  { id: "online", x: col(4), y: MID_Y, lane: "shared", label: "frameOnline" },
-  { id: "rooms", x: col(5), y: MID_Y, lane: "shared", label: "frameRooms" },
-  { id: "howTo", x: col(6), y: MID_Y, lane: "shared", label: "frameHowTo" },
-  { id: "skip", x: col(2), y: SKIP_Y, lane: "skip", label: "frameSkip" },
+  {
+    id: "online",
+    x: col(4),
+    y: MID_Y,
+    lane: "shared",
+    label: "frameOnline",
+    image: shot("06-online"),
+  },
+  {
+    id: "rooms",
+    x: col(5),
+    y: MID_Y,
+    lane: "shared",
+    label: "frameRooms",
+    image: shot("07-rooms"),
+  },
+  {
+    id: "howTo",
+    x: col(6),
+    y: MID_Y,
+    lane: "shared",
+    label: "frameHowTo",
+    image: shot("08-created"),
+  },
+  {
+    id: "skip",
+    x: col(2),
+    y: SKIP_Y,
+    lane: "skip",
+    label: "frameSkip",
+    image: shot("09-skip"),
+  },
 ];
 export const ARROWS: readonly FlowArrow[] = [
   { from: "login", to: "welcome", label: "arrowEnter" },

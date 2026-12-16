@@ -21,10 +21,10 @@ test("each arrow joins two frames, left to right, with words in both languages",
   }
 });
 
-test("only the sign-in is a screenshot; the rest are proposals with words in both languages", () => {
+test("only the desktop app's starting state is a proposal; the rest are screenshots", () => {
   expect(
-    FRAMES.filter((frame) => frame.image).map((frame) => frame.id),
-  ).toEqual(["login"]);
+    FRAMES.filter((frame) => !frame.image).map((frame) => frame.id),
+  ).toEqual(["deskWait"]);
   for (const frame of FRAMES) {
     expect(flowText("pt", frame.label).length).toBeGreaterThan(0);
     expect(flowText("en", frame.label).length).toBeGreaterThan(0);

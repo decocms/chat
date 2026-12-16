@@ -7036,5 +7036,6 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - What you did is kept per person in localStorage (`vb:welcome:<email>`), so the conversation is the same when you come back.
 - Other options: A server flag per person (more code for a preview). A model-driven guide (needs an agent before you have one).
 - Risk: low. Only a browser with the flag sees it.
+  - The board (`?preview=onboarding-flow`) now shows screenshots of this preview (`public/onboarding-flow/02-09`, made against a local Worker with test people; the desktop lane fakes a computer whose app is open). Only the desktop app's own state ("Ligando", no CLI found) is still a proposal: chat-desktop has no welcome conversation.
 - Undo: Revert the commit, or open `?preview=welcome-off`.
 - Status: open
