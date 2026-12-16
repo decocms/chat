@@ -1,8 +1,8 @@
 // Reading a message clears the notification it made (PO #5172): the room's read point for you moving past an ask or
 // mention (m<id>) deletes that wait, so every tab and device agrees, and your /api/me is poked. Work stays: a task in
 // review (t<id>) and your Claude's questions (a/b) wait until done. The actual Book over in-memory SQLite; D1 is a
-// second bun:sqlite database with the real waits/human_reads tables. Your own Claude's message is an m<id> for you too
-// (Gimenes #5427): a number until you read it; other people's Claudes make none for you.
+// second bun:sqlite database with the real waits/human_reads tables. Your own Claude's message makes a number for you
+// only when it @mentions you (shared/threadForYou.ts unreadWaitTargets); other people's Claudes make none for you.
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
 mock.module("cloudflare:workers", () => ({
@@ -18,6 +18,7 @@ mock.module("cloudflare:workers", () => ({
   env: {},
 }));
 const { Book } = await import("../src/book");
+const { resolveRefs } = await import("../shared/refs");
 /** The messages that wait on you (m<id>): reading them clears them. */
 const messageWaits = (refs: string[]) =>
   refs.filter((ref) => ref.startsWith("m")).length;
@@ -176,13 +177,32 @@ function quiet(f: ReturnType<typeof fixture>) {
   f.book.markBusy = async () => {};
 }
 
-test("your own Claude's reply makes its conversation unread for you (u) until you read it", async () => {
+/** Who an @handle names, by the room's two people alone (the fixture has no agent seats). */
+function handles(f: ReturnType<typeof fixture>) {
+  f.book.refsOf = async (text: string, author: string) =>
+    resolveRefs(
+      text,
+      {
+        members: [voce, other],
+        names: {},
+        handles: { [voce]: "voce", [other]: "other" },
+        agents: [],
+      },
+      author,
+    );
+}
+
+test("your own Claude's line makes its conversation unread for you (u) only when it mentions you, until you read it", async () => {
   const f = fixture();
   quiet(f);
+  handles(f);
+  await f.book.agentPost("room01", voce, "Gerando o gráfico.");
+  await settle();
+  expect(f.refs()).toEqual([]); // a routine line: bold only
   const r = await f.book.agentPost(
     "room01",
     voce,
-    "Pronto: o gráfico está no doc. Quer que eu publique?",
+    "@voce pronto: o gráfico está no doc. Quer que eu publique?",
   );
   if (!("id" in r) || typeof r.id !== "number") throw Error(JSON.stringify(r));
   await settle();
@@ -219,7 +239,7 @@ test("someone else's Claude talking makes no number for you", async () => {
   if (!("id" in r) || typeof r.id !== "number") throw Error(JSON.stringify(r));
   await settle();
   expect(f.refs()).toEqual([]); // its "você" is its own human
-  expect(f.refs(other)).toEqual(["umain"]);
+  expect(f.refs(other)).toEqual([]); // and no @mention: no number for its human either
 });
 
 test("your Claude's question with buttons stays an a<id> in the Inbox, not a second m<id>", async () => {
@@ -262,8 +282,9 @@ test("the Home Inbox's look at an item (peek) is not being here: what arrives st
   ctx.getWebSockets = () => [tab, look];
   ctx.getTags = (ws: { tags: string[] }) => ws.tags;
   expect(f.book.online()).toEqual([other]);
-  // Your own Claude speaks while you only look at the thread from the Inbox: it is still unread for you.
-  const r = await f.book.agentPost("room01", voce, "Feito, dá uma olhada?");
+  handles(f);
+  // Your own Claude mentions you while you only look at the thread from the Inbox: it is still unread for you.
+  const r = await f.book.agentPost("room01", voce, "@voce feito, dá uma olhada?");
   if (!("id" in r) || typeof r.id !== "number") throw Error(JSON.stringify(r));
   await settle();
   expect(f.refs()).toEqual(["umain"]);
