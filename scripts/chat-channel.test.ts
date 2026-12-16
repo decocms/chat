@@ -24,7 +24,6 @@ mock.module("cloudflare:workers", () => ({
 const { Book } = await import("../src/book");
 const { channelFileRoute, channelSendRoute, channelWrite, chatChannelRoom } =
   await import("../src/chatChannel");
-const { chatChannelOn } = await import("../src/flags");
 const { inviteMember, isMember, joinRoom, storeFile } =
   await import("../src/rooms");
 const { roomAccess } = await import("../src/access");
@@ -56,7 +55,7 @@ function cursor(rows: Record<string, unknown>[]) {
     [Symbol.iterator]: () => rows[Symbol.iterator](),
   };
 }
-function world(people: string | undefined = OWNER) {
+function world() {
   const d1 = new Database(":memory:");
   for (const q of [
     ORG_DOMAINS_SCHEMA,
@@ -108,7 +107,6 @@ function world(people: string | undefined = OWNER) {
   const env = {
     SESSION_SECRET: "test",
     MCP_AUTH_TOKEN: TOKEN,
-    CHAT_CHANNEL: people,
     DB: {
       prepare,
       batch: async (sts: { run(): Promise<unknown> }[]) =>
@@ -216,27 +214,11 @@ const lines = (book: InstanceType<typeof Book>) =>
     .exec(`SELECT author, kind, text, files FROM messages`)
     .toArray();
 
-test("CHAT_CHANNEL: everyone by default; the env var replaces it", () => {
-  expect(chatChannelOn({}, OWNER)).toBe(true);
-  expect(chatChannelOn({}, OTHER)).toBe(true);
-  for (const off of ["", "off", "true"])
-    expect(chatChannelOn({ CHAT_CHANNEL: off }, OWNER)).toBe(false);
-  expect(chatChannelOn({ CHAT_CHANNEL: ` ${OWNER} ` }, OWNER)).toBe(true);
-  expect(chatChannelOn({ CHAT_CHANNEL: OWNER }, OTHER)).toBe(false);
-  expect(chatChannelOn({ CHAT_CHANNEL: "on" }, OTHER)).toBe(true);
-  expect(chatChannelOn({ NATIVE_CALLS: "on" }, OTHER)).toBe(true);
-});
-
-test("a person who is not enabled, or has no account, gets nothing and no room", async () => {
-  const w = world(`${OWNER},nobody@deco.test`);
-  for (const email of [OTHER, "nobody@deco.test"])
-    expect((await w.send({ email })).status).toBe(403);
-  const off = world("off");
-  expect((await off.send()).status).toBe(403);
-  for (const x of [w, off]) {
-    expect(x.count("books")).toBe(0);
-    expect(x.count("members")).toBe(0);
-  }
+test("a person with no account gets nothing and no room", async () => {
+  const w = world();
+  expect((await w.send({ email: "nobody@deco.test" })).status).toBe(403);
+  expect(w.count("books")).toBe(0);
+  expect(w.count("members")).toBe(0);
 });
 
 test("only the admin token sends or puts a file", async () => {

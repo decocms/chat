@@ -1,14 +1,13 @@
 // The chat channel: one private, receive-only room per person, where deco.chat itself writes to them. Modelled on the
 // smart Inbox (src/smartInbox.ts): nobody but its owner is ever in it (shared/dm.ts closedRoom, src/rooms.ts isMember).
 // The owner's app lists it with the DMs. Nobody writes there: not its owner, not an agent, a bot or a webhook
-// (Book.addMessage, shared/dm.ts CHANNEL_COMMANDS, channelWrite below). The one writer is the admin route below, for a
-// person whom the Worker var CHAT_CHANNEL enables (src/flags.ts). The room is made by the first file or message sent.
+// (Book.addMessage, shared/dm.ts CHANNEL_COMMANDS, channelWrite below). The one writer is the admin route below, for any
+// person with an account. The room is made by the first file or message sent.
 import type { Context } from "hono";
 import { z } from "zod";
 import { CLIENT_ID_PATTERN } from "../shared/commands";
 import { CHANNEL_NAME, isChatChannelId } from "../shared/dm";
 import { dmId } from "./dm";
-import { chatChannelOn } from "./flags";
 import type { Env } from "./index";
 import { isAdminMcp } from "./adminToken";
 import { isAppDocumentNavigation } from "./appDocumentFile";
@@ -81,17 +80,16 @@ const SendBody = z.object({
 /** A room app, its songs and its pictures. */
 const FILE_TYPE = /^(text\/html|audio\/[\w.+-]+|image\/(png|jpeg|gif|webp))$/;
 
-/** Who may receive: enabled by CHAT_CHANNEL, and with an account. */
+/** Who may receive: a person with an account. */
 async function recipient(env: Env, raw: string) {
   const email = raw.trim().toLowerCase();
-  if (!chatChannelOn(env, email)) return null;
   return (await env.DB.prepare(`SELECT 1 FROM users WHERE email = ?`)
     .bind(email)
     .first())
     ? email
     : null;
 }
-const NOT_ENABLED = { error: "this person does not have the chat channel" };
+const NO_ACCOUNT = { error: "this person has no account" };
 
 /** POST /api/admin/chat-channel/files?email=&name=&key= with the file as the body: puts one file in the person's channel,
  *  with no message. Answers its id, for the app that reads it (deco_chat_file). The same key answers the same file. */
@@ -106,7 +104,7 @@ export async function channelFileRoute(c: Context<{ Bindings: Env }>) {
       400,
     );
   const email = await recipient(c.env, q.data.email);
-  if (!email) return c.json(NOT_ENABLED, 403);
+  if (!email) return c.json(NO_ACCOUNT, 403);
   const room = await chatChannelRoom(c.env, email);
   const book = bookStub(c.env, room);
   const kept = await book.channelFile(room, q.data.key);
@@ -146,7 +144,7 @@ export async function channelSendRoute(c: Context<{ Bindings: Env }>) {
       400,
     );
   const email = await recipient(c.env, body.data.email);
-  if (!email) return c.json(NOT_ENABLED, 403);
+  if (!email) return c.json(NO_ACCOUNT, 403);
   const room = await chatChannelRoom(c.env, email);
   const { key, text, files = [] } = body.data;
   const sent = await bookStub(c.env, room).channelSend(
