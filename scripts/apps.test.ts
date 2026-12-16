@@ -824,3 +824,79 @@ test("sandbox proxy base: production host, or the local copy on <label>.localhos
     }),
   ).toMatch(/^http:\/\/[a-f0-9]{32}\.localhost:8797$/);
 });
+
+for (const first of ["activate", "open"]) {
+  test(`initial app activation and opening share one pending catalog (${first} first)`, async () => {
+    const signals: AbortSignal[] = [];
+    const response = deferred<{ connections: Connection[] }>();
+    const owner = createAppsSession(
+      api({
+        list: async (signal) => {
+          signals.push(signal);
+          return response.promise;
+        },
+      }),
+      { current: () => true, navigate() {} },
+      manualClock().clock,
+    );
+    owner.sync(room());
+    const open = () =>
+      owner.open(
+        { connection: connection.id, tool: "screen" },
+        { requireOpeningConsent: true },
+      );
+    const activate = () => owner.load("activate");
+    if (first === "open") {
+      open();
+      activate();
+    } else {
+      activate();
+      open();
+    }
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.aborted).toBe(false);
+    expect(get(owner.state).requireOpeningConsent).toBe(true);
+    // A connection event or explicit refresh still replaces the pending read.
+    owner.load();
+    expect(signals).toHaveLength(2);
+    expect(signals[0]!.aborted).toBe(true);
+    expect(signals[1]!.aborted).toBe(false);
+    response.resolve({ connections: [connection] });
+    await settle();
+    expect(get(owner.state).connections).toEqual([connection]);
+    owner.dispose();
+  });
+}
+
+test("a failed initial catalog can be retried and known apps open without a reload", async () => {
+  const signals: AbortSignal[] = [];
+  const owner = createAppsSession(
+    api({
+      list: async (signal) => {
+        signals.push(signal);
+        if (signals.length === 1) throw new Error("offline");
+        return { connections: [connection] };
+      },
+    }),
+    { current: () => true, navigate() {} },
+    manualClock().clock,
+  );
+  owner.sync(room());
+  const target = { connection: connection.id, tool: "screen" };
+  owner.load("activate");
+  owner.open(target);
+  await settle();
+  expect(get(owner.state).error).toBe("offline");
+  owner.open(target);
+  await settle();
+  expect(get(owner.state).connections).toEqual([connection]);
+  owner.open(target);
+  expect(signals).toHaveLength(2);
+  owner.load();
+  owner.sync({ ...room(), members: [] });
+  expect(signals[2]!.aborted).toBe(true);
+  await settle();
+  expect(get(owner.state).connections).toBeNull();
+  expect(get(owner.state).target).toBeNull();
+  owner.dispose();
+});
