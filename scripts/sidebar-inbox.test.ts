@@ -7,7 +7,9 @@ import {
   dmInbox,
   inboxDiff,
   inboxChips,
+  inboxLanding,
   inboxLoading,
+  openThreads,
   markParts,
   keepForYou,
   nextTask,
@@ -461,23 +463,79 @@ test("DM preview: an agent's line falls back to @agent (no name in /api/me)", ()
   ).toEqual({ kind: "agent", name: "agent" });
 });
 
-test("v7 chips: you and done only with threads, all always; the selection falls back to you, then all", () => {
-  expect(inboxChips({ you: 2, all: 5, done: 1 }, "done")).toEqual({
-    chips: ["you", "all", "done"],
-    selected: "done",
+test("chips: Pra você, Todas and Done, always and in this order, with or without threads", () => {
+  expect(inboxChips()).toEqual(["you", "all", "done"]);
+});
+
+test("landing: a room with nothing for you opens on Todas; otherwise on the chip you last picked", () => {
+  expect(inboxLanding("you", { you: 0 })).toBe("all");
+  expect(inboxLanding("you", { you: 2 })).toBe("you");
+  expect(inboxLanding("done", { you: 0 })).toBe("done");
+  expect(inboxLanding("all", { you: 3 })).toBe("all");
+});
+
+test("open threads: counts the threads not done, and the last 3 distinct people and agents who posted in them", () => {
+  const room = {
+    me: ME,
+    epics: [epic("a"), epic("b"), epic("c"), epic("d", { done: true })],
+    messages: [
+      msg("a", "ana@deco.cx", "1"),
+      msg("b", "bia@deco.cx", "2"),
+      msg("a", "ana@deco.cx", "3"),
+      msg("c", "caio@deco.cx", "4", { kind: "agent", agent_name: "bot-1" }),
+      // A done thread's posts do not count.
+      msg("d", "dani@deco.cx", "5"),
+      msg("b", "edu@deco.cx", "6", { deleted: 1 } as Partial<Message>),
+    ],
+  };
+  const rows = inboxRows(room, () => false);
+  const open = openThreads(rows, room.messages);
+  expect(open.count).toBe(3);
+  // Newest first; Ana once; the deleted line and the done thread are left out.
+  expect(open.faces.map((face) => face.key)).toEqual([
+    "agent|caio@deco.cx|bot-1",
+    "person|ana@deco.cx",
+    "person|bia@deco.cx",
+  ]);
+  expect(openThreads(rows, room.messages, () => false, 2).faces.length).toBe(2);
+  // One open thread, one person.
+  const one = { me: ME, epics: [epic("x")], messages: [msg("x", ME, "oi")] };
+  expect(
+    openThreads(
+      inboxRows(one, () => false),
+      one.messages,
+    ),
+  ).toEqual({
+    count: 1,
+    faces: [{ key: `person|${ME}`, author: ME, kind: "person", message: null }],
   });
-  expect(inboxChips({ you: 2, all: 5, done: 0 }, "done")).toEqual({
-    chips: ["you", "all"],
-    selected: "you",
+  // Every thread done: none open, no face.
+  const none = {
+    me: ME,
+    epics: [epic("y", { done: true })],
+    messages: [msg("y", "ana@deco.cx", "fim")],
+  };
+  expect(
+    openThreads(
+      inboxRows(none, () => false),
+      none.messages,
+    ),
+  ).toEqual({
+    count: 0,
+    faces: [],
   });
-  expect(inboxChips({ you: 0, all: 5, done: 1 }, "you")).toEqual({
-    chips: ["all", "done"],
-    selected: "all",
-  });
-  expect(inboxChips({ you: 0, all: 0, done: 0 }, "you")).toEqual({
-    chips: ["all"],
-    selected: "all",
-  });
+  // A thread with no loaded message counts with its creator.
+  const unloaded = {
+    me: ME,
+    epics: [epic("z", { owner: "lia@deco.cx" })],
+    messages: [],
+  };
+  expect(
+    openThreads(
+      inboxRows(unloaded, () => false),
+      [],
+    ).faces.map((f) => f.key),
+  ).toEqual(["person|lia@deco.cx"]);
 });
 
 test("search marks: words found accent- and case-blind", () => {

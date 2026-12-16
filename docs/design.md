@@ -20,6 +20,8 @@ On a computer, ⌘1 to ⌘8 (Ctrl+1 to Ctrl+8) open the first 8 rows of the room
 
 A thread with an unsent draft in its composer on this device shows the draft on its row, in place of the last message: a pencil and "Rascunho: <text>" ("Draft:"), with the pencil and the label in the warning color. The row keeps its time, its badge, its place in the list and its chip. The row of the open thread does not show it, because its composer is on screen. For the main thread, the room's name shows the pencil. Only this browser knows a draft: the server and other devices do not.
 
+The room's inbox always shows its three chips, in this order: Pra você, Todas and Done (Pamela, 2026-12-16). A chip has no count. A room opens on the chip that you picked last, but on Todas when Pra você has nothing for you (`inboxLanding`). A later change in the room does not move you to another chip. When Pra você is empty, the list area shows "Nada esperando você" in its middle (muted, 13px, no icon). Under it, when the room has open threads (not done), a pill shows the faces of the last 3 people and agents who wrote in them (`AvatarStack`, 18px) and "N threads abertas". The pill is filled with the thread row's accent color, and it is a little stronger on hover. A click on it opens Todas. With no open thread, only the line shows.
+
 ## Obvious before clean
 
 Gui decided this (#6295). Being obvious is more important than being clean.

@@ -7087,6 +7087,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Decision: `announceCall` is back, unchanged from main: every member but the caller gets the alert and the push ("<name> started a call"). It makes no u row. A test covers it (`scripts/unread-waits.test.ts`).
 - Other options: None. This is Viktor's decision; the entry records that the branch changed back.
 - Risk: low. It is the behavior on main.
+
+### 2026-12-16 · feat/room-sidebar-for-you-always · Landing chip and pill faces in the room inbox
+
+- Agent: claude-opus-5-5
+- Context: Pamela's spec (2026-12-16) says that a room with nothing in "Pra você" opens on "Todas", and that a per-room chip memory must be kept if one exists. It also says that the pill shows the last 3 people and agents who wrote in the open threads. There is no per-room chip memory: one chip follows you from room to room. The app does not load every message of every thread.
+- Decision:
+  - The chip that you click is kept for the next rooms, as before. A room opens on that chip, but on "Todas" when "Pra você" is empty (`inboxLanding`). The decision is made once per room, when its threads are there. A later change in the room does not move you, so "Pra você" can show its empty state after you close your last thread.
+  - The faces come from the loaded messages of the open threads, newest first, one face for each person, each agent (its person and its name) and each bot. Your own messages count. When fewer than 3 are found, an open thread with no loaded message gives its creator (the row's avatar). No new server call.
+  - `AvatarStack` gets the size `pill` (18px faces, 5px apart), because its sizes are 16px, 20px and 28px.
+  - No new `track()` event: this is an empty state of the room's inbox, not a new surface.
+- Other options: Add a per-room memory of the chip in `localStorage` (not asked for). Leave out your own face (the spec says "people and agents who posted"). Fetch the messages of each open thread (a server call for each thread).
+- Risk: low
 - Undo: Revert this commit.
 - Status: open
 
