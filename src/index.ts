@@ -458,7 +458,7 @@ export const ensureSchema = (db: D1Database) => {
     .catch(() => null)
     .then((row) => (row?.v === schemaKey(ALTERS) ? undefined : migrate(db))));
 };
-async function finishSchema(db: D1Database) {
+async function finishSchema(db: D1Database, indexesReady: boolean) {
   try {
     await db.prepare(STALE_ALERTS_ALTER).run();
   } catch (error) {
@@ -467,11 +467,14 @@ async function finishSchema(db: D1Database) {
       await db.prepare(`SELECT vibe_stale_alerts FROM users LIMIT 0`).first();
     } catch {
       console.error("STALE_ALERTS_ALTER", String(error));
-      schemaRetry = { at: Date.now() + SCHEMA_RETRY_MS, run: finishSchema };
+      schemaRetry = {
+        at: Date.now() + SCHEMA_RETRY_MS,
+        run: (db) => finishSchema(db, indexesReady),
+      };
       return;
     }
   }
-  await markSchema(db);
+  if (indexesReady) await markSchema(db);
 }
 async function markSchema(db: D1Database) {
   try {
@@ -504,15 +507,16 @@ const migrate = (db: D1Database) =>
         )
         .run(),
     )
-    // A POST_ALTERS statement that fails does not stop the request: 'main' stays unmarked, so the next cold isolate tries again.
     .then(async () => {
+      let indexesReady = true;
       try {
         for (const q of POST_ALTERS) await db.prepare(q).run();
       } catch (e) {
         console.error("POST_ALTERS", String(e));
-        return;
+        indexesReady = false;
       }
-      await finishSchema(db);
+      // The setting can work even if an index failed. Leave the schema unmarked so the next cold isolate retries the indexes.
+      await finishSchema(db, indexesReady);
     });
 
 const app = new Hono<Ctx>();

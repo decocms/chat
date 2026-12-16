@@ -209,3 +209,47 @@ test("a failed schema version write retries just that write once the column exis
     sqlite.close();
   }
 });
+
+test("a failed index cannot skip the stalled-alerts column or mark the schema complete", async () => {
+  const sqlite = new Database(":memory:");
+  const writes: string[] = [];
+  const index = "CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)";
+  const alter = "ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER";
+  const mark = "INSERT OR REPLACE INTO schema_v (k, v) VALUES ('main', ?)";
+  let indexUnavailable = true;
+  let columnUnavailable = true;
+  const db = d1(sqlite, writes, (sql) => {
+    if (sql === index && indexUnavailable) throw Error("D1 overloaded");
+    if (sql === alter && columnUnavailable) throw Error("D1 overloaded");
+  });
+  const marked = () =>
+    sqlite.query("SELECT v FROM schema_v WHERE k = 'main'").get();
+  const now = spyOn(Date, "now");
+  const startedAt = Date.now();
+  now.mockReturnValue(startedAt);
+  try {
+    const ensure = await isolate(9);
+    await ensure(db);
+    expect(writes.slice(-2)).toEqual([index, alter]);
+    expect(marked()).toBeNull();
+
+    columnUnavailable = false;
+    writes.length = 0;
+    now.mockReturnValue(startedAt + 60_000);
+    await Promise.all([ensure(db), ensure(db)]);
+    expect(writes).toEqual([alter]);
+    expect(marked()).toBeNull();
+    sqlite.query("SELECT vibe_stale_alerts FROM users LIMIT 0").get();
+
+    indexUnavailable = false;
+    writes.length = 0;
+    await (
+      await isolate(10)
+    )(db);
+    expect(writes.slice(-3)).toEqual([index, alter, mark]);
+    expect(marked()).toBeTruthy();
+  } finally {
+    now.mockRestore();
+    sqlite.close();
+  }
+});
