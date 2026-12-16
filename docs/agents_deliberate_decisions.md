@@ -7059,7 +7059,6 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: keep the state on the server (new storage for one bit); a new route only to count the click (one more route for one number); a closed folder by default (the tiles that people see today go away).
 - Risk: low. One D1 read when the folder opens, at most once in 30 s.
 - Undo: revert the commit.
-||||||| parent of 1d37aab4 (feat(notify): notify a person only when a message @mentions them or replies to them)
 
 ### 2026-12-16 · feat/notify-only-on-mention · What still notifies besides an @mention
 
