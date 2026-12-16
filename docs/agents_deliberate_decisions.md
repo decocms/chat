@@ -7046,7 +7046,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Context: Pamela asked if the welcome is the Inbox's chat or a modal. Rafael (thread 346655ee, msg 349): only a chat, with the UI coming in around it after, as ChatGPT's first run; smooth between the two.
 - Decision:
   - With `?preview=welcome`, until the first run is over the Home shows only the conversation, in the middle of the page (the shell's grid columns of the rail and the sidebar are 0).
-  - The guide's lines come one after another (`lineDelay`: about 650 ms for the guide's text, with a "typing" line), and the product comes in as it talks about it (`revealOf`): the rail with your rooms when it shows your rooms, the conversation's header when it explains how the chat works. At the end ("Ver o deco.chat todo") or on "Pular", the sidebar slides in with the conversation as its "Boas-vindas" row. After that it is the version before this one.
+  - The guide's lines come one after another (`lineDelay`: a pause for the guide's text, with a "typing" line), and the product comes in as it talks about it (`revealOf`): the rail with your rooms when it shows your rooms, the conversation's header when it explains how the chat works. At the end ("Ver o deco.chat todo") or on "Pular", the sidebar slides in with the conversation as its "Boas-vindas" row. After that it is the version before this one.
   - The motion: the grid's columns grow and the pieces fade and slide 1 rem, in 300 ms with `--vb-ease-out-cubic` (docs/design.md: about 200 to 360 ms). None with `prefers-reduced-motion`. A new line fades and rises 0.5 rem in 300 ms.
   - `?preview=welcome-reset` turns the flag on and starts the conversation over, to see the first run again.
   - The conversation does not move into the row as a shared element: the page stays where it is and the sidebar comes in beside it, with the row selected. A shared-element move needs the View Transitions API across two layouts, which is more code for a preview.
@@ -7067,6 +7067,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - When your agent is on, the guide asks you to call it with `@`. The line is filled with `@claude ` (or `@codex `) and sends to your own DM (`postMessage`). The answer shows in your Inbox.
   - Making a room is one line, "Sobre o que é a sala?", with the room's icon and the name it will have (`suggestTitle`: the part before "com" or a comma) under it, and one "Criar".
   - `?preview=welcome-fresh` is the test link: every load starts over.
+  - The guide waits before its next line as if you read the one before (Rafael, msg 409): 600 ms and 25 ms for each word of that line, at most 1.6 s (`lineDelay`), with the "typing" dots. With `prefers-reduced-motion` the lines show at once.
 - Other options: Decide the first run in the boot script (SSR). The shell reads localStorage in its first run of the script, before the first paint, so this is enough.
 - Risk: low. Only a browser with the flag sees it. The `@` sends a real message to your own DM.
 - Undo: Revert the commit.

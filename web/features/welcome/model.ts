@@ -220,8 +220,23 @@ export function revealOf(
   return 0;
 }
 /** How long the guide takes before its next line: a line of the guide reads as typed, a card comes at once after it. */
-export const lineDelay = (line: WelcomeLine) =>
-  line.kind === "guide" ? 650 : line.kind === "you" ? 150 : 250;
+/** The guide's pause before its next line, as if you read the one before (Rafael, msg 409): 600 ms, and 25 ms for each
+ *  word of the line before, at most 1.6 s. Your own lines and cards follow at once (150 or 250 ms). With reduced
+ *  motion nothing waits. */
+export const READ_BASE_MS = 600,
+  READ_WORD_MS = 25,
+  READ_MAX_MS = 1600;
+export function lineDelay(
+  line: WelcomeLine,
+  before = "",
+  reduced = false,
+): number {
+  if (reduced) return 0;
+  if (line.kind === "you") return 150;
+  if (line.kind !== "guide") return 250;
+  const words = before.trim() ? before.trim().split(/\s+/).length : 0;
+  return Math.min(READ_BASE_MS + READ_WORD_MS * words, READ_MAX_MS);
+}
 
 /** The room name the guide suggests while you type what the room is about: the part before "com"/"with" (who it is
  *  with), its first letter up, at most 48 characters. */

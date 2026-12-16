@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack, type Snippet } from "svelte";
+  import { prefersReducedMotion } from "svelte/motion";
   import type { MeData, OrgRoom } from "../../../shared/schemas";
   import { createRoomApi } from "../../app/transport";
   import Avatar from "../../lib/components/Avatar.svelte";
@@ -73,6 +74,7 @@
     ),
   );
   const visible = $derived(lines.slice(0, shown));
+  const reduced = prefersReducedMotion;
   const typing = $derived(
     shown < lines.length && lines[shown]?.kind === "guide",
   );
@@ -83,9 +85,39 @@
     }
     const next = lines[shown];
     if (!next) return;
-    const timer = setTimeout(() => (shown += 1), lineDelay(next));
+    const timer = setTimeout(
+      () => (shown += 1),
+      lineDelay(next, lineText(lines[shown - 1]), reduced.current),
+    );
     return () => clearTimeout(timer);
   });
+  // The words of a line, for the guide's reading pause.
+  function lineText(item: WelcomeLine | undefined): string {
+    if (!item) return "";
+    switch (item.kind) {
+      case "guide":
+        return say(item.key, { name: first, client });
+      case "you":
+        return item.text;
+      case "agent":
+        return say("agentHello", { name: first });
+      case "connect":
+      case "prompt":
+      case "machine":
+      case "rooms":
+      case "org":
+      case "how":
+      case "mention":
+      case "create":
+      case "created":
+      case "inbox":
+        return "";
+      default: {
+        const never: never = item;
+        return never;
+      }
+    }
+  }
   const reveal = $derived(revealOf(progress, visible));
   $effect(() => {
     onreveal?.(reveal);

@@ -5,8 +5,9 @@ import {
   LATE_MS,
   NO_LIVE,
   WELCOME_FLAG_KEY,
-  liveOf,
   filterRooms,
+  lineDelay,
+  liveOf,
   readProgress,
   suggestTitle,
   revealOf,
@@ -14,6 +15,7 @@ import {
   rowState,
   script,
   welcomeFlag,
+  type WelcomeLine,
   type WelcomeProgress,
 } from "../web/features/welcome/model";
 
@@ -222,4 +224,14 @@ test("the company's rooms filter by name", () => {
   const rooms = [{ title: "Infra e custos" }, { title: "Produto" }];
   expect(filterRooms(rooms, "infra")).toEqual([{ title: "Infra e custos" }]);
   expect(filterRooms(rooms, "  ")).toHaveLength(2);
+});
+
+test("the guide waits as if you read the line before", () => {
+  const guide: WelcomeLine = { kind: "guide", key: "what" };
+  expect(lineDelay(guide, "")).toBe(600);
+  expect(lineDelay(guide, "um dois tres quatro")).toBe(700);
+  expect(lineDelay(guide, "w ".repeat(100))).toBe(1600);
+  expect(lineDelay(guide, "um dois", true)).toBe(0);
+  expect(lineDelay({ kind: "you", text: "x" }, "a b c")).toBe(150);
+  expect(lineDelay({ kind: "rooms" }, "a b c")).toBe(250);
 });
