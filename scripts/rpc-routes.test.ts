@@ -1487,6 +1487,31 @@ test("me: the home's one read, typed end to end", async () => {
   expect([r.status, (await r.json()).v]).toEqual([200, "v1"]);
 });
 
+test("me: ETag gives a 304 with no body when nothing changed; a new version is a new ETag", async () => {
+  const f = fixture();
+  const me = f.svc.me;
+  const first = await f.app.request("/api/me");
+  const tag = first.headers.get("etag");
+  expect(tag).toMatch(/^"[0-9a-f]{40}"$/);
+  expect(first.headers.get("cache-control")).toBe("private, no-cache");
+  expect(first.headers.get("vary")).toBe("Cookie, Authorization");
+  const ask = (match: string) =>
+    f.app.request("/api/me", { headers: { "if-none-match": match } });
+  const same = await ask(tag!);
+  expect([same.status, await same.text()]).toEqual([304, ""]);
+  expect(same.headers.get("etag")).toBe(tag);
+  expect(same.headers.get("cache-control")).toBe("private, no-cache");
+  // Cloudflare makes a compressed ETag weak; it still matches.
+  expect((await ask(`W/${tag}`)).status).toBe(304);
+  const other = await ask('"0000"');
+  expect([other.status, (await other.json()).v]).toEqual([200, "v1"]);
+  // A deploy: same person, new v. The old ETag misses and the app sees v2 ("Nova versão").
+  f.svc.me = async () => ({ ...(await me()), v: "v2" });
+  const deployed = await ask(tag!);
+  expect([deployed.status, (await deployed.json()).v]).toEqual([200, "v2"]);
+  expect(deployed.headers.get("etag")).not.toBe(tag);
+});
+
 test("personal query contracts preserve first duplicates, search normalization", async () => {
   const searches: string[] = [];
   const f = fixture({
