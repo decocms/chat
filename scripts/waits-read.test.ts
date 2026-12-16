@@ -328,3 +328,52 @@ test("your reaction in your thread clears its ready-to-close; an agent's reactio
   expect(f.refs()).toEqual([]);
   expect(f.poked).toContain(voce);
 });
+
+test("an ask's orange goes by the purple mention's rule: your reaction, or your line after it in its thread (Gimenes)", async () => {
+  const f = fixture();
+  quiet(f);
+  // Reading does not clear them here: the room is not open for anyone, only acting on them does.
+  f.book.online = () => [];
+  const db = (f.book as unknown as { env: { DB: ReturnType<typeof d1> } }).env
+    .DB;
+  const ask = async (thread: string, text: string) => {
+    const m = f.book.addMessage(thread, other, text, { kind: "agent" });
+    await db
+      .prepare(
+        `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', ?, ?, ?, '', ?, ?, 1)`,
+      )
+      .bind(`m${m.id}`, voce, thread, other, text)
+      .run();
+    return m.id;
+  };
+  const inMain = await ask("main", "@voce posso publicar?");
+  const inThread = await ask("T1", "@voce qual cor?");
+  const reacted = await ask("T2", "@voce aprova o texto?");
+  await settle();
+  const asks = [inMain, inThread, reacted];
+  // The server's waits follow the app's rule (web/features/chat/model.ts answeredByReader, the same steps in
+  // scripts/chat.test.ts): what is left waits on you.
+  const same = (left: number[]) =>
+    expect(f.refs().filter((ref) => ref.startsWith("m"))).toEqual(
+      left.map((id) => `m${id}`).sort(),
+    );
+  same(asks);
+  // Your agent's line is not you answering.
+  f.book.addMessage("main", voce, "Vou ver com ele.", { kind: "agent" });
+  await settle();
+  same(asks);
+  // Your line in a thread answers that thread's ask, not main's.
+  f.book.addMessage("T1", voce, "Azul.");
+  await settle();
+  same([inMain, reacted]);
+  // Your line in main answers main's.
+  f.book.addMessage("main", voce, "Pode publicar.");
+  await settle();
+  same([reacted]);
+  // Your agent's reaction is not yours; yours is (the room's react command).
+  f.book.react(reacted, `${voce}#agent`, "👍");
+  same([reacted]);
+  f.book.react(reacted, voce, "👍");
+  await f.book.reactedHere(voce, reacted);
+  same([]);
+});

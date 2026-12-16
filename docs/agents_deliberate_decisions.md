@@ -6892,3 +6892,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. Anyone with a room webhook's URL can wake the role agents of that room, at most 10 times an hour.
 - Undo: revert the commit. Posts with `mention` then wake no one (the field is ignored by an older server).
 - Status: open
+
+### 2026-12-15 · feat/agent-mention-dismiss · The purple mention and the orange wait go by one rule
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked that the orange row (an agent's message that waits on you) be dismissed like the purple one (#1244): at once in the app, and for good on the server, when you react or reply in the thread (main when the message is in main). On main, #1244's purple had no dismissal at all; the orange already went on the server on a reaction or a reply (`reactedHere`, `answeredHere`) and in the app (`waits/optimistic.ts`).
+- Decision:
+  - One rule for both rows, `answeredByReader` in `web/features/chat/model.ts`: you reacted to the message (your own reaction, not your agent's `#agent` one), or a line of yours (a person's, sent or still sending; not a failed send) comes after it in the same thread. It is the server's rule for the asks (`reactedHere`, `answeredHere`).
+  - The rule reads only the room's rows, with your unsent lines and your reactions in flight. So no new server field: the dismissal is the reaction or the message that the server keeps, and a reload or another device reads the same rows.
+  - The orange row uses the rule too, on top of `vb.waiting`, so it goes with the purple one, before `/api/me` drops the wait.
+  - A line in a thread that started from the message does not answer it, as on the server.
+- Other options: a server field per reader (dismissed mentions) sent with the room or `/api/me` (a new column, API field and desktop follow-up for the same information that the rows already have); stop the room open from clearing the asks (`readWaits`, PO #5172) so the orange stays until you answer it (it changes the Inbox and its numbers, which is out of scope).
+- Risk: low. If you remove your reaction, or the reply is not loaded, the purple row shows again.
+- Undo: revert the commit.
+- Status: open
