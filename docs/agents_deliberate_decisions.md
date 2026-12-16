@@ -7045,3 +7045,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. Older clients and missing rollout metadata keep the previous behavior.
 - Undo: Revert the delegate header and the guard in `selfIn`.
 - Status: open
+
+### 2026-12-16 · feat/star-folder · The pinned rooms go in a folder behind a star
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for a star right after the Inbox's cube. A click opens a folder with one tile per starred room, each with today's hover list. The folder must stay open or closed as he left it. Gui did not say the default, where to keep the state, what the star shows with no starred room, or how to count its use.
+- Decision:
+  - The folder is open when the person never closed it: the rail of a person with stars stays as it is today.
+  - The state is per person on this device (localStorage `vb:pins-open:<email>`), as the rail folders (`openFolders.ts`) and the Fixados toggle. The deco.chat app keeps it in its own storage (`pins_closed`).
+  - With no starred room there is no star (an empty folder has nothing to open).
+  - Open: the star and the tiles on one block, the look of an open rail folder. Closed: only the star, with the selected bar when the open room is in the folder.
+  - The count: opening the folder reads the hover lists ahead (`GET /api/inbox/threads?via=folder`, `pinned_folder_opened`). The read shares the 30 s limit of the hover, so an open within 30 s of a read is not counted. A close is not counted.
+- Other options: keep the state on the server (new storage for one bit); a new route only to count the click (one more route for one number); a closed folder by default (the tiles that people see today go away).
+- Risk: low. One D1 read when the folder opens, at most once in 30 s.
+- Undo: revert the commit.
+- Status: open

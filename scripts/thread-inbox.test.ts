@@ -429,4 +429,9 @@ test("the pinned rooms' hover lists: one whole-list read (via=pins) per 30 s for
   answers.push(() => Promise.reject(new HomeFailure("out", 401)));
   await pinned.read(true);
   expect(lost).toBe(1);
+  // The star opened the folder: the same read, counted as the folder's.
+  now += PINNED_FRESH_MS;
+  answers.push(async () => ({ threads: [] }));
+  await pinned.read(false, "folder");
+  expect(asked.at(-1)).toEqual([undefined, undefined, "folder"]);
 });

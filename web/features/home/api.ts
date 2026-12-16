@@ -58,8 +58,9 @@ export function createHomeApi(fetcher?: FetchLike) {
     inboxThreads: (
       signal?: AbortSignal,
       page?: { limit: number; cursor?: string | null },
-      /** "pins": the whole list, for a pinned room's hover list (counted as its use). */
-      via?: "pins",
+      /** "pins": the whole list, for a pinned room's hover list (counted as its use); "folder": the same, read ahead
+       *  when the star opens the pinned rooms' folder (counted as an open). */
+      via?: "pins" | "folder",
     ) =>
       api.inbox.threads
         .$get(

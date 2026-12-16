@@ -11405,7 +11405,8 @@ async function sentViaScreens(
 }
 
 /** --pinned: the starred rooms on the rail under the cube (PinnedRooms), in the order of the stars, and the hover list
- *  of one of them with only its own threads; a click on a row opens the thread. */
+ *  of one of them with only its own threads; a click on a row opens the thread. The star closes their folder, a reload
+ *  keeps it closed, and a click opens it again. */
 async function pinnedScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -11497,6 +11498,41 @@ async function pinnedScreens(
       .getByText(threads[0]!.title, { exact: true })
       .click();
     await page.waitForURL((url) => url.href.includes(threads[0]!.id));
+    // The star closes the folder (only the star), and it stays closed after a reload; a click opens it again.
+    const starButton = page.locator("[data-pinned-star]");
+    await starButton.click();
+    await page.mouse.move(700, 450);
+    await page.locator("[data-pinned-rooms]").waitFor({ state: "detached" });
+    assert.equal(await starButton.getAttribute("aria-expanded"), "false");
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      await starButton.waitFor();
+      assert.equal(
+        await page.locator("[data-pinned-rooms]").count(),
+        0,
+        "the folder stays closed after a reload",
+      );
+      await page.waitForTimeout(300);
+      await page.screenshot({
+        path: join(out, `pinned-closed-1440-${scheme}.png`),
+      });
+      shots.push(`pinned-closed-1440-${scheme}.png`);
+    }
+    await starButton.click();
+    await page
+      .locator("[data-pinned-rooms] [data-pinned-room]")
+      .nth(2)
+      .waitFor();
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.mouse.move(700, 450);
+      await page.waitForTimeout(300);
+      await page.screenshot({
+        path: join(out, `pinned-open-1440-${scheme}.png`),
+      });
+      shots.push(`pinned-open-1440-${scheme}.png`);
+    }
   } finally {
     await page.close();
     for (const id of [product, room, marketing]) await star(id, false);

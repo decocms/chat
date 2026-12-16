@@ -1322,6 +1322,9 @@ export const accountApi = api
         limit = Number(q.limit);
       // ?via=pins: the hover list of a pinned room on the rail (web PinnedRooms, the deco.chat app's convos.rs) read it.
       if (q.via === "pins") c.get("svc").track("pinned_room_hover", {});
+      // ?via=folder: the star on the rail opened the pinned rooms' folder (web PinnedRooms).
+      else if (q.via === "folder")
+        c.get("svc").track("pinned_folder_opened", {});
       return c.json(
         (await c
           .get("svc")

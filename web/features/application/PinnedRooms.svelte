@@ -5,7 +5,13 @@
   // on a phone. The pointer resting on a tile (150 ms) opens a small list beside it with your threads of that room
   // only (not of every room), and a click goes straight to the thread. → on the focused tile opens it from the
   // keyboard, Esc closes it. Nothing moves under it.
+  // The tiles are in a folder behind a star right after the cube (Gui, 2026-12-16, thread a189b013): a click on the
+  // star opens or closes it, and the folder stays as you left it, per person on this browser (localStorage
+  // "vb:pins-open:<email>"; open when never set). Closed: only the star.
   import { untrack } from "svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import { cn } from "../../lib/studio/utils";
+  import RailButton from "../app-navigation/RailButton.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Popover from "../../lib/studio/Popover.svelte";
@@ -33,6 +39,29 @@
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const rooms = $derived(favoriteRooms($personal.me?.books ?? [], $starred));
+  const pinsKey = $derived(`vb:pins-open:${$personal.me?.email ?? ""}`);
+  let folderOpen = $state(true);
+  $effect(() => {
+    const key = pinsKey;
+    untrack(() => {
+      try {
+        folderOpen = localStorage.getItem(key) !== "0";
+      } catch {
+        folderOpen = true;
+      }
+    });
+  });
+  function toggleFolder() {
+    folderOpen = !folderOpen;
+    open = null;
+    // Opening it reads the hover lists ahead (?via=folder counts it: pinned_folder_opened).
+    if (folderOpen) void pinned.read(false, "folder");
+    try {
+      localStorage.setItem(pinsKey, folderOpen ? "1" : "0");
+    } catch {
+      /* Disabled storage: the folder stays as it is for this page. */
+    }
+  }
   /** The room whose list is open. */
   let open = $state<string | null>(null),
     keyboard = $state(false),
@@ -70,108 +99,131 @@
 <!-- ponytail: no scroll of its own (it would clip the tiles' edge marks); the rail's list under it scrolls. Many stars
   push that list down. -->
 {#if rooms.length}<div
-    data-pinned-rooms
-    role="list"
-    aria-label={t("Salas fixadas")}
-    class="flex shrink-0 flex-col items-center gap-2.5 py-1.5 max-md:hidden"
+    data-pinned-folder
+    data-open={folderOpen || undefined}
+    class={cn(
+      "flex w-12 shrink-0 flex-col items-center rounded-2xl transition-colors duration-200 ease-out max-md:hidden motion-reduce:transition-none",
+      folderOpen ? "bg-sidebar-accent py-1.5" : "bg-transparent",
+    )}
   >
-    {#each rooms as room (room.id)}<div
-        role="listitem"
-        data-pinned-room={room.id}
+    <RailButton
+      label={t("Salas fixadas")}
+      current={!folderOpen && rooms.some((room) => room.id === here?.roomId)}
+      aria-expanded={folderOpen}
+      data-pinned-star
+      onclick={toggleFolder}
+      ><Icon
+        icon="star-01"
+        fill={folderOpen ? "currentColor" : "none"}
+        class="size-5"
+      /></RailButton
+    >
+    {#if folderOpen}<div
+        data-pinned-rooms
+        role="list"
+        aria-label={t("Salas fixadas")}
+        class="mt-2.5 flex flex-col items-center gap-2.5"
       >
-        <Popover
-          bind:open={() => open === room.id, (next) => show(room.id, next)}
-          ><PopoverTrigger openOnHover openDelay={150} closeDelay={150}>
-            {#snippet child({ props })}<div
-                {...props}
-                aria-keyshortcuts="ArrowRight"
-                onclick={() => {
-                  // The tile's own click (its link opens the room), never the list's toggle.
-                  clickedAt = Date.now();
-                  open = null;
+        {#each rooms as room (room.id)}<div
+            role="listitem"
+            data-pinned-room={room.id}
+          >
+            <Popover
+              bind:open={() => open === room.id, (next) => show(room.id, next)}
+              ><PopoverTrigger openOnHover openDelay={150} closeDelay={150}>
+                {#snippet child({ props })}<div
+                    {...props}
+                    aria-keyshortcuts="ArrowRight"
+                    onclick={() => {
+                      // The tile's own click (its link opens the room), never the list's toggle.
+                      clickedAt = Date.now();
+                      open = null;
+                    }}
+                    onkeydown={(event: KeyboardEvent) => {
+                      if (event.key !== "ArrowRight") return;
+                      event.preventDefault();
+                      keyboard = true;
+                      show(room.id, true);
+                    }}
+                  >
+                    <RailRoom
+                      {room}
+                      {lang}
+                      tip={false}
+                      now={$personal.now}
+                      selected={here?.roomId === room.id}
+                      seen={$personal.seen[room.id] ?? 0}
+                      waiting={needsYouHere($personal.me, room.id)}
+                      onnavigate={services.navigation.callbacks.navigate}
+                      onmenu={services.navigation.openMenu}
+                    />
+                  </div>{/snippet}
+              </PopoverTrigger><PopoverContent
+                side="right"
+                align="start"
+                sideOffset={8}
+                collisionPadding={8}
+                aria-label={t("Suas threads em {room}", {
+                  room: room.title ?? "deco.chat",
+                })}
+                data-pinned-room-threads={room.id}
+                class="flex max-h-(--bits-popover-content-available-height) w-80 flex-col p-0"
+                onOpenAutoFocus={(event) => {
+                  // A hover never takes the focus from where you type; → does.
+                  if (!keyboard) event.preventDefault();
                 }}
-                onkeydown={(event: KeyboardEvent) => {
-                  if (event.key !== "ArrowRight") return;
-                  event.preventDefault();
-                  keyboard = true;
-                  show(room.id, true);
+                onCloseAutoFocus={(event) => {
+                  if (!keyboard) event.preventDefault();
+                  keyboard = false;
                 }}
-              >
-                <RailRoom
-                  {room}
-                  {lang}
-                  tip={false}
-                  now={$personal.now}
-                  selected={here?.roomId === room.id}
-                  seen={$personal.seen[room.id] ?? 0}
-                  waiting={needsYouHere($personal.me, room.id)}
-                  onnavigate={services.navigation.callbacks.navigate}
-                  onmenu={services.navigation.openMenu}
-                />
-              </div>{/snippet}
-          </PopoverTrigger><PopoverContent
-            side="right"
-            align="start"
-            sideOffset={8}
-            collisionPadding={8}
-            aria-label={t("Suas threads em {room}", {
-              room: room.title ?? "deco.chat",
-            })}
-            data-pinned-room-threads={room.id}
-            class="flex max-h-(--bits-popover-content-available-height) w-80 flex-col p-0"
-            onOpenAutoFocus={(event) => {
-              // A hover never takes the focus from where you type; → does.
-              if (!keyboard) event.preventDefault();
-            }}
-            onCloseAutoFocus={(event) => {
-              if (!keyboard) event.preventDefault();
-              keyboard = false;
-            }}
-            >{@const rows = rowsOf(room.id)}
-            <h2
-              class="m-0 truncate px-3 pt-2.5 pb-1 text-xs font-medium text-muted-foreground"
+                >{@const rows = rowsOf(room.id)}
+                <h2
+                  class="m-0 truncate px-3 pt-2.5 pb-1 text-xs font-medium text-muted-foreground"
+                >
+                  {room.title ?? "deco.chat"}
+                </h2>
+                <div
+                  class="max-h-128 min-h-0 overflow-y-auto overscroll-contain"
+                >
+                  {#if $list.phase === "error" && !rows.length}<div class="p-2">
+                      <ErrorState
+                        title={t("Não foi possível carregar suas threads.")}
+                        compact
+                        onretry={() => void pinned.read(true)}
+                        retryLabel={t("Tentar de novo")}
+                      />
+                    </div>{:else}<ThreadInbox
+                      {rows}
+                      me={$personal.me?.email ?? ""}
+                      loading={!rows.length &&
+                        ($list.phase === "loading" || $list.phase === "idle")}
+                      {selected}
+                      {t}
+                      {ago}
+                      {lang}
+                      name={(email) => email.split("@")[0] ?? email}
+                      avatarVersion={(email) =>
+                        personVersion($personal.me ?? null, email)}
+                      roomIcon={() => roomIcon(room) || null}
+                      onopen={(row) =>
+                        leave({
+                          roomId: row.item.book_id,
+                          thread: row.item.thread,
+                        })}
+                      empty={t("Nenhuma thread sua nesta sala.")}
+                    />{/if}
+                </div>
+                <div class="border-t border-border p-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="w-full justify-start"
+                    onclick={() => leave({ roomId: room.id })}
+                    >{t("Abrir sala")}</Button
+                  >
+                </div></PopoverContent
+              ></Popover
             >
-              {room.title ?? "deco.chat"}
-            </h2>
-            <div class="max-h-128 min-h-0 overflow-y-auto overscroll-contain">
-              {#if $list.phase === "error" && !rows.length}<div class="p-2">
-                  <ErrorState
-                    title={t("Não foi possível carregar suas threads.")}
-                    compact
-                    onretry={() => void pinned.read(true)}
-                    retryLabel={t("Tentar de novo")}
-                  />
-                </div>{:else}<ThreadInbox
-                  {rows}
-                  me={$personal.me?.email ?? ""}
-                  loading={!rows.length &&
-                    ($list.phase === "loading" || $list.phase === "idle")}
-                  {selected}
-                  {t}
-                  {ago}
-                  {lang}
-                  name={(email) => email.split("@")[0] ?? email}
-                  avatarVersion={(email) =>
-                    personVersion($personal.me ?? null, email)}
-                  roomIcon={() => roomIcon(room) || null}
-                  onopen={(row) =>
-                    leave({
-                      roomId: row.item.book_id,
-                      thread: row.item.thread,
-                    })}
-                  empty={t("Nenhuma thread sua nesta sala.")}
-                />{/if}
-            </div>
-            <div class="border-t border-border p-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                class="w-full justify-start"
-                onclick={() => leave({ roomId: room.id })}
-                >{t("Abrir sala")}</Button
-              >
-            </div></PopoverContent
-          ></Popover
-        >
-      </div>{/each}
+          </div>{/each}
+      </div>{/if}
   </div>{/if}
