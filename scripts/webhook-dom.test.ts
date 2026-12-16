@@ -575,6 +575,7 @@ test("the fake keeps hooks per thread and applies the server's name rule", async
   expect(made.thread).toBe("a");
   expect(await b.list()).toEqual([]);
   await expect(b.revoke(made.id)).rejects.toThrow();
+  await expect(a.create("chat")).rejects.toThrow();
   await expect(a.create("vibe")).rejects.toThrow();
   await expect(a.rename(made.id, "x".repeat(41))).rejects.toThrow();
 });

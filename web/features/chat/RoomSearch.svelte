@@ -2,7 +2,6 @@
   import { AUTH_REQUEST_TIMEOUT } from "../auth/owner";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy } from "svelte";
-  import VibeCube from "../home/VibeCube.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import {
@@ -246,8 +245,9 @@
           data-search-hit={hit.id}
           class="flex w-full cursor-pointer gap-3 rounded-lg border-0 bg-transparent p-2.5 text-left font-sans text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
           onclick={() => onjump(hit.id, hit.thread)}
-          ><!-- Who wrote it, drawn as in the chat: @vibe's ✦, an agent's tile with its person in the corner, or the person. -->
-          {#if hit.author === "ai"}<VibeCube
+          ><!-- Who wrote it, drawn as in the chat: the chat icon, an agent's tile with its person in the corner, or the person. -->
+          {#if hit.author === "ai"}<Avatar
+              subject={{ kind: "chat" }}
               size="sm"
               class="text-sm"
             />{:else if isBot(hit)}<Avatar
@@ -291,7 +291,7 @@
                     AGENT_NAMES[agentProvider(agentVia(hit))],
                 ]}
                 >{hit.author === "ai"
-                  ? "@vibe"
+                  ? "chat"
                   : isBot(hit)
                     ? hit.agent_name || vb.t("Webhook")
                     : hit.kind === "agent"

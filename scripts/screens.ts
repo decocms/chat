@@ -159,6 +159,100 @@ try {
   await desk.waitForTimeout(400);
   await desk.screenshot({ path: join(out, "room-1440.png") });
   shots.push("room-1440.png");
+  if (flag("chat-identity")) {
+    // A historical system mention keeps its original text on the server.
+    const post = async (path: string, data: object, email?: string) => {
+      const response = await fetch(base + path, {
+        method: "POST",
+        headers: {
+          origin: base,
+          "content-type": "application/json",
+          ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+        },
+        body: JSON.stringify(data),
+      });
+      assert(response.ok, `${path} returned ${response.status}`);
+      return response.json() as Promise<{ id: string }>;
+    };
+    const other = "bruno@example.test";
+    const { id } = await post("/api/books", { title: "Identidade do sistema" });
+    console.log(`Preview: ${base}/b/${id}`);
+    const path = `/api/books/${id}`;
+    await post(path + "/members", { email: other });
+    await post(path + "/invite", { yes: true }, other);
+    await post(
+      path + "/post",
+      { thread: "main", text: "Obrigado, @vibe!" },
+      other,
+    );
+    await post(path + "/request", {}, "bia@example.test");
+    const page = await browser.newPage({ locale: "pt-BR" });
+    const owner = ((await me.clone().json()) as { email: string }).email;
+    for (const viewer of [other, owner]) {
+      await page.goto(`${base}/api/dev/as?email=${encodeURIComponent(viewer)}`);
+      await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      const skip = page.getByRole("button", { name: "Pular", exact: true });
+      if (await skip.isVisible()) await skip.click();
+      const row = page
+        .locator("[data-chat-message]")
+        .filter({ hasText: "pediu pra entrar" });
+      await row.waitFor({ timeout: 7000 });
+      assert.equal(
+        (await row.locator("[data-message-author]").innerText()).trim(),
+        "chat",
+      );
+      assert.equal(await row.locator(`[data-avatar="chat"]`).count(), 1);
+      assert(
+        await row
+          .locator('[data-avatar="chat"] img:visible')
+          .evaluate(
+            (img) =>
+              img instanceof HTMLImageElement &&
+              img.naturalWidth > 0 &&
+              img.getAttribute("src") === "/icon-192.png",
+          ),
+      );
+      assert.equal(
+        await page
+          .locator("[data-chat-message]")
+          .filter({ hasText: "Obrigado, chat!" })
+          .count(),
+        1,
+      );
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 850 });
+        await page.waitForTimeout(600);
+        const file = `identity-${viewer === other ? "member" : "chat"}-${width}.png`;
+        await page.screenshot({ path: join(out, file) });
+        shots.push(file);
+        const mention = page.locator('[data-rich-mention="ai"]').first();
+        assert.equal((await mention.innerText()).trim(), "chat");
+        await mention.click();
+        const profile = page.locator("[data-chat-profile]");
+        await profile.waitFor({ timeout: 5000 });
+        await profile
+          .locator('img[src="/icon-192.png"]')
+          .waitFor({ timeout: 5000 });
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(400);
+        const opened = file.replace(".png", "-card.png");
+        await page.screenshot({ path: join(out, opened) });
+        shots.push(opened);
+        await page.keyboard.press("Escape");
+        await profile.waitFor({ state: "hidden", timeout: 5000 });
+        for (const trigger of [
+          "[data-message-author]",
+          '[data-avatar="chat"]',
+        ]) {
+          await row.locator(trigger).click({ timeout: 5000 });
+          await profile.waitFor({ timeout: 5000 });
+          await page.keyboard.press("Escape");
+          await profile.waitFor({ state: "hidden", timeout: 5000 });
+        }
+      }
+    }
+    await page.close();
+  }
   if (flag("hover")) {
     await target.hover();
     await desk.waitForTimeout(400);
@@ -8762,10 +8856,10 @@ async function callNotesScreens(
       "\n",
     );
     if (
-      chat.includes("@vibe") ||
-      (await page.locator('[data-chat-row] [data-avatar="vibe"]').count())
+      chat.includes("@chat") ||
+      (await page.locator('[data-chat-row] [data-avatar="chat"]').count())
     )
-      throw new Error("callnotes: a call line shows as @vibe");
+      throw new Error("callnotes: a call line shows as chat");
     const authors = await page
       .locator("[data-chat-row] [data-message-author]")
       .allTextContents();

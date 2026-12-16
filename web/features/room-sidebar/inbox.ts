@@ -295,7 +295,7 @@ export function dmInbox(
     : room.last_agent
       ? { kind: "agent", name: room.last_agent_name || "agent" }
       : by === "ai"
-        ? { kind: "agent", name: "vibe" }
+        ? { kind: "agent", name: "chat" }
         : by === me
           ? { kind: "you" }
           : group

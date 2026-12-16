@@ -150,7 +150,8 @@
 {:else if look.fallback.kind === "initials"}
   <AvatarTile
     {...passthrough}
-    shape="circle"
+    shape={look.shape}
+    data-avatar={subject.kind === "chat" ? "chat" : undefined}
     {size}
     url={look.picture}
     fallback={look.fallback.name}

@@ -2760,7 +2760,7 @@ export class Book extends DurableObject<Env> {
         const q = reply_to
           ? this.quotes(
               [reply_to],
-              (e) => (e === "ai" ? "@vibe" : e),
+              (e) => (e === "ai" ? "chat" : e),
               email,
             ).get(reply_to)
           : undefined;
@@ -5015,7 +5015,7 @@ export class Book extends DurableObject<Env> {
         const names = await this.names();
         const who = (r: (typeof rows)[number]) =>
           r.author === "ai"
-            ? "@vibe"
+            ? "chat"
             : r.kind === "agent"
               ? viaLabel(r.via, names[r.author] ?? r.author.split("@")[0])
               : (names[r.author] ?? r.author.split("@")[0]);
@@ -5130,7 +5130,7 @@ export class Book extends DurableObject<Env> {
     const started = Date.now();
     const names = await this.names();
     const nm = (e: string) =>
-      e === "ai" ? "@vibe" : (names[e] ?? e.split("@")[0]);
+      e === "ai" ? "chat" : (names[e] ?? e.split("@")[0]);
     const rows = this.sql
       .exec(
         `SELECT * FROM messages WHERE id IN (${msgIds.map(() => "?").join(",")}) ORDER BY id`,
@@ -5900,7 +5900,7 @@ export class Book extends DurableObject<Env> {
         .reverse()
         .map(
           (b) =>
-            `${b.author === "ai" ? "@vibe" : nm(b.author)}: ${flatText(b.text).slice(0, 240)}`,
+            `${b.author === "ai" ? "chat" : nm(b.author)}: ${flatText(b.text).slice(0, 240)}`,
         )
         .join("\n");
     return { members, names, handles, nm, roster, before };
@@ -8435,7 +8435,7 @@ export class Book extends DurableObject<Env> {
     // Display names are typed by people: no brackets, quotes or line breaks, so a name can't pose as someone's address.
     const who = (e: string) =>
       e === "ai"
-        ? "@vibe"
+        ? "chat"
         : names[e]
           ? `${names[e].replace(/[<>"@\p{Cc}]/gu, "").slice(0, 40)} <${e}>`
           : e;

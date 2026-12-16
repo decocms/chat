@@ -158,3 +158,11 @@ test("a group: the first two people", () => {
     fallback: { kind: "group", people: people.slice(0, 2), label: "Grupo" },
   });
 });
+
+test("the chat profile uses the PWA icon", () => {
+  expect(avatarOf({ kind: "chat" })).toEqual({
+    shape: "square",
+    picture: "/icon-192.png",
+    fallback: { kind: "initials", name: "chat" },
+  });
+});
