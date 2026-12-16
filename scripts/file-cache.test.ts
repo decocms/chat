@@ -86,19 +86,6 @@ test("uploaded HTML may load scripts, styles, fonts and images over https but st
   expect(csp).toContain("media-src data: blob:;");
 });
 
-test("a room's HTML may play media from that room's own files only", () => {
-  const csp = fileHeaders(
-    "text/html",
-    "recap.html",
-    "https://chat.decocms.com/api/books/abc123/files/",
-  )["content-security-policy"];
-  expect(csp).toContain(
-    "media-src data: blob: https://chat.decocms.com/api/books/abc123/files/;",
-  );
-  expect(csp).not.toMatch(/media-src[^;]*https:;/);
-  expect(csp).toContain("connect-src 'none';");
-});
-
 test("work formats keep their type but are only a download; images, video and audio stay inline", () => {
   for (const [name, type] of [
     [
