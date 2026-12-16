@@ -306,16 +306,24 @@ test("a thread with an unsent draft shows it on its preview line, with the penci
   view.done();
 });
 
-test("v7: a new room shows only Todas and one muted line", () => {
+const selectedChip = (target: Element) =>
+  target
+    .querySelector("[data-inbox-chip][aria-selected=true]")
+    ?.getAttribute("data-inbox-chip");
+const pill = (target: Element) =>
+  target.querySelector("[data-inbox-open-threads]") as HTMLButtonElement | null;
+
+test("a new room shows the three chips, lands on Todas and says so in one muted line", () => {
   const view = render(baseRoom({ at: 1 }));
-  expect(chipKeys(view.target)).toEqual(["all"]);
+  expect(chipKeys(view.target)).toEqual(["you", "all", "done"]);
+  expect(selectedChip(view.target)).toBe("all");
   expect(
     view.target.querySelector("[data-inbox-empty]")?.textContent?.trim(),
   ).toBe("Nenhuma conversa ainda");
   view.done();
 });
 
-test("v7: Pra você hidden with no threads for me, Done hidden with none done; falls back to Todas", () => {
+test("the chips are always Pra você · Todas · Done, with no count; a room with nothing for you lands on Todas", () => {
   const view = render(
     baseRoom({
       at: 1,
@@ -323,14 +331,16 @@ test("v7: Pra você hidden with no threads for me, Done hidden with none done; f
       messages: [message(1, "a", "oi")],
     }),
   );
-  expect(chipKeys(view.target)).toEqual(["all"]);
+  expect(chipKeys(view.target)).toEqual(["you", "all", "done"]);
   expect(
-    view.target
-      .querySelector("[data-inbox-chip][aria-selected=true]")
-      ?.getAttribute("data-inbox-chip"),
-  ).toBe("all");
+    [...view.target.querySelectorAll("[data-inbox-chip]")].map((el) =>
+      el.textContent?.trim(),
+    ),
+  ).toEqual(["Pra você", "Todas", "Done"]);
+  expect(selectedChip(view.target)).toBe("all");
   expect(view.target.querySelectorAll("[data-inbox-row]").length).toBe(1);
   view.done();
+  // A thread for you: the room opens on Pra você, as before.
   const mine = render(
     baseRoom({
       at: 1,
@@ -342,7 +352,177 @@ test("v7: Pra você hidden with no threads for me, Done hidden with none done; f
     }),
   );
   expect(chipKeys(mine.target)).toEqual(["you", "all", "done"]);
+  expect(selectedChip(mine.target)).toBe("you");
   mine.done();
+});
+
+test("a room still loading lands on Todas once its threads come, when nothing is for you", () => {
+  const target = document.createElement("div");
+  document.body.append(target);
+  let setRoom = (_room: Room) => {};
+  const app = mount(InboxListFixture, {
+    target,
+    props: {
+      room: baseRoom({}),
+      vb: vb as never,
+      expose: () => {},
+      exposeRoom: (set: (room: Room) => void) => (setRoom = set),
+    },
+  });
+  flushSync();
+  expect(target.querySelector("[data-inbox-skeleton]")).not.toBeNull();
+  setRoom(
+    baseRoom({
+      at: 1,
+      epics: [epic("a", "Alpha") as Room["epics"][number]],
+      messages: [message(1, "a", "oi")],
+    }),
+  );
+  flushSync();
+  expect(selectedChip(target)).toBe("all");
+  // A later change in the same room does not move you: a thread for you comes, Todas stays.
+  setRoom(
+    baseRoom({
+      at: 2,
+      epics: [epic("a", "Alpha"), epic("b", "Beta")] as Room["epics"],
+      messages: [message(1, "a", "oi"), message(2, "b", "eu", ME)],
+    }),
+  );
+  flushSync();
+  expect(selectedChip(target)).toBe("all");
+  unmount(app);
+  target.remove();
+});
+
+test("closing your last thread keeps you on Pra você, which shows its empty state", async () => {
+  const target = document.createElement("div");
+  document.body.append(target);
+  let setRoom = (_room: Room) => {};
+  const room = (done: boolean) =>
+    baseRoom({
+      at: 1,
+      epics: [epic("a", "Alpha", { done }), epic("b", "Beta")] as Room["epics"],
+      messages: [message(1, "a", "eu", ME), message(2, "b", "oi")],
+    });
+  const app = mount(InboxListFixture, {
+    target,
+    props: {
+      room: room(false),
+      vb: vb as never,
+      expose: () => {},
+      exposeRoom: (set: (room: Room) => void) => (setRoom = set),
+    },
+  });
+  flushSync();
+  expect(selectedChip(target)).toBe("you");
+  setRoom(room(true));
+  flushSync();
+  expect(selectedChip(target)).toBe("you");
+  // After its row's 200 ms leave.
+  await new Promise((done) => setTimeout(done, 250));
+  flushSync();
+  expect(target.querySelector("[data-inbox-empty=you]")).not.toBeNull();
+  expect(pill(target)?.textContent?.trim()).toBe("1 thread aberta");
+  unmount(app);
+  target.remove();
+});
+
+const openRoom = (people: string[]) =>
+  baseRoom({
+    at: 1,
+    epics: [
+      ...people.map((_, index) => epic(`o${index}`, `Aberta ${index}`)),
+      epic("d", "Feita", { done: true }),
+    ] as Room["epics"],
+    messages: [
+      ...people.map((who, index) => message(index + 1, `o${index}`, "oi", who)),
+      message(50, "d", "fim", "zeca@deco.cx"),
+    ],
+  });
+function emptyForYou(room: Room) {
+  const view = render(room);
+  (view.target.querySelector('[data-inbox-chip="you"]') as HTMLElement).click();
+  flushSync();
+  return view;
+}
+
+test("empty Pra você, 0 open threads: only the phrase, centered, no pill", () => {
+  const view = emptyForYou(
+    baseRoom({
+      at: 1,
+      epics: [epic("d", "Feita", { done: true })] as Room["epics"],
+      messages: [message(1, "d", "fim")],
+    }),
+  );
+  const empty = view.target.querySelector("[data-inbox-empty=you]")!;
+  expect(empty.textContent?.trim()).toBe("Nada esperando você");
+  for (const name of ["flex-1", "items-center", "justify-center"])
+    expect(classes(empty).has(name)).toBe(true);
+  expect(empty.querySelector("svg")).toBeNull();
+  expect(pill(view.target)).toBeNull();
+  view.done();
+});
+
+test("empty Pra você, 1 open thread: the pill says 1 thread aberta, with its one face", () => {
+  const view = emptyForYou(openRoom(["ana@deco.cx"]));
+  const button = pill(view.target)!;
+  expect(button.textContent?.trim()).toBe("1 thread aberta");
+  expect(button.getAttribute("type")).toBe("button");
+  expect(button.getAttribute("aria-label")).toBe(
+    "Ver 1 thread aberta em Todas",
+  );
+  expect(button.querySelectorAll("[data-avatar-stack-item]").length).toBe(1);
+  view.done();
+});
+
+test("empty Pra você, 3 open threads: N threads abertas, 3 faces 18px and 5px apart, the hover look at rest", () => {
+  const view = emptyForYou(
+    openRoom(["ana@deco.cx", "bia@deco.cx", "caio@deco.cx"]),
+  );
+  const empty = view.target.querySelector("[data-inbox-empty=you]")!;
+  expect(empty.querySelector("p")?.textContent?.trim()).toBe(
+    "Nada esperando você",
+  );
+  expect(classes(empty.querySelector("p")).has("text-[13px]")).toBe(true);
+  expect(classes(empty).has("gap-2.5")).toBe(true);
+  const button = pill(view.target)!;
+  expect(button.textContent?.trim()).toBe("3 threads abertas");
+  // At rest: the thread row's accent, filled, with the normal text color; a little stronger on hover; a focus ring.
+  for (const name of [
+    "bg-sidebar-accent/70",
+    "hover:bg-sidebar-accent",
+    "text-foreground",
+    "focus-visible:ring-2",
+    "rounded-full",
+  ])
+    expect(classes(button).has(name)).toBe(true);
+  const items = [...button.querySelectorAll("[data-avatar-stack-item]")];
+  expect(items.length).toBe(3);
+  expect(classes(items[0]).has("-ml-[5px]")).toBe(false);
+  for (const item of items.slice(1))
+    expect(classes(item).has("-ml-[5px]")).toBe(true);
+  for (const item of items) {
+    const face = item.firstElementChild;
+    for (const name of ["size-[18px]", "ring-2", "ring-sidebar-accent"])
+      expect(classes(face).has(name)).toBe(true);
+  }
+  view.done();
+});
+
+test("empty Pra você: more than 3 people show only the last 3; the pill opens Todas", () => {
+  const view = emptyForYou(
+    openRoom(["ana@deco.cx", "bia@deco.cx", "caio@deco.cx", "dani@deco.cx"]),
+  );
+  const button = pill(view.target)!;
+  expect(button.textContent?.trim()).toBe("4 threads abertas");
+  expect(button.querySelectorAll("[data-avatar-stack-item]").length).toBe(3);
+  button.click();
+  flushSync();
+  expect(selectedChip(view.target)).toBe("all");
+  expect(pill(view.target)).toBeNull();
+  // Todas: the 4 open threads, then the done one.
+  expect(view.target.querySelectorAll("[data-inbox-row]").length).toBe(5);
+  view.done();
 });
 
 test("v7: search opens with /, lists thread and message hits inline, Esc closes; no results says so", async () => {
