@@ -348,6 +348,7 @@ import { recentLine } from "./router-jev";
 import { untrusted, withQuote } from "./replyQuote";
 import { formatAppArgs, splitAppRef } from "../shared/appArgs";
 import {
+  staleNudgeRoom,
   type VibePost,
   VIBE_POSTS,
   VIBE_REMINDERS,
@@ -2264,7 +2265,7 @@ export class Book extends DurableObject<Env> {
   }
   async fireReminders() {
     // A paused reminder sweep leaves the rows as they are. When it resumes, skip missed runs (REMINDER_LATE_MS).
-    if (!vibeMayPost("reminder", this.vibePosts, this.vibeReminders)) return;
+    if (!this.mayPostVibe("reminder")) return;
     const now = Date.now();
     const due = this.reminders().filter(
       (r) => r.enabled && r.next_at && r.next_at <= now && r.cron,
@@ -2583,6 +2584,13 @@ export class Book extends DurableObject<Env> {
       .all<{ email: string; avatar: number }>();
     return Object.fromEntries(r.results.map((x) => [x.email, x.avatar]));
   }
+  private mayPostVibe(kind: VibePost) {
+    const pilot =
+      kind === "stale_nudge" &&
+      staleNudgeRoom(this.env.VIBE_STALE_NUDGE_ROOMS, this.get("book_id"));
+    return vibeMayPost(kind, this.vibePosts, this.vibeReminders, pilot);
+  }
+
   /** The one writer of @vibe's messages (author "ai"). Null, and nothing written, when @vibe's posts are off for this
    *  kind (src/vibePosts.ts). */
   vibeSay(
@@ -2591,7 +2599,7 @@ export class Book extends DurableObject<Env> {
     text: string,
     extra: Parameters<Book["addMessage"]>[3] = {},
   ): Msg | null {
-    if (!vibeMayPost(kind, this.vibePosts, this.vibeReminders)) return null;
+    if (!this.mayPostVibe(kind)) return null;
     return this.addMessage(thread, "ai", text, extra);
   }
   /** The other writer with author "ai": a line of the call itself (the recording's summary, the recorder's notices, a
@@ -2631,7 +2639,7 @@ export class Book extends DurableObject<Env> {
     this.bind(bookId);
     if (this.isDm || isRecorder(event.email)) return;
     // @vibe's posts are off (src/vibePosts.ts): no line, and no stop is held for one.
-    if (!vibeMayPost("presence", this.vibePosts)) return;
+    if (!this.mayPostVibe("presence")) return;
     // A stop waits OFF_GRACE (the alarm posts it, presenceOffs); a start in that time cancels it.
     const now = Date.now();
     const { pending, post } = deferOff(this.pendingOffs(), event, now);
@@ -7000,7 +7008,7 @@ export class Book extends DurableObject<Env> {
    *  asked, in the epic. It is in their Claudes' unacked and due_reminders until one acks it, and it wakes a listen. */
   nudgeUnanswered(now = Date.now()) {
     // @vibe's posts are off (src/vibePosts.ts): the sweep does not run.
-    if (!vibeMayPost("answer_nudge", this.vibePosts)) return 0;
+    if (!this.mayPostVibe("answer_nudge")) return 0;
     let next = 0;
     for (const e of this.sql
       .exec<{ id: string; owner: string | null; ts: number }>(
@@ -7039,8 +7047,7 @@ export class Book extends DurableObject<Env> {
    *  threads are skipped. At most STALE_PER_PASS a pass, so a room with many old threads is not flooded at once.
    *  Returns when the next one is due (0 = none). */
   async nudgeStale(now = Date.now()) {
-    // @vibe's posts are off (src/vibePosts.ts): the sweep does not run and marks no thread.
-    if (!vibeMayPost("stale_nudge", this.vibePosts)) return 0;
+    if (!this.mayPostVibe("stale_nudge")) return 0;
     const due: { id: string; owner: string; title: string }[] = [];
     let next = 0;
     const act = this.threadActivity();

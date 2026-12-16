@@ -63,7 +63,7 @@ function d1(db: Database) {
   };
 }
 
-function fixture() {
+function fixture(staleNudgeRooms?: string) {
   const room = new Database(":memory:"),
     db = new Database(":memory:");
   db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT, last_id INTEGER, PRIMARY KEY (book_id, ref, email));
@@ -120,6 +120,7 @@ function fixture() {
     ctx as unknown as ConstructorParameters<typeof Book>[0],
     {
       DB: d1(db),
+      VIBE_STALE_NUDGE_ROOMS: staleNudgeRooms,
       PEOPLE: {
         idFromName: (email: string) => email,
         get: () => ({ fetch: async () => new Response("ok") }),
@@ -259,6 +260,30 @@ test("stale thread nudges: the sweep does not run, nothing is posted and no mark
   f.book.vibePosts = true;
   await f.book.nudgeStale();
   expect(f.said().map((m) => m.thread)).toEqual([id]);
+});
+
+test("the pilot wakes a stale thread only in an exact room on its list", async () => {
+  const pilot = fixture("room02, room01 ");
+  const other = fixture("room012");
+  const pilotThread = await pilot.thread("Pilot", voce);
+  const otherThread = await other.thread("Other room", voce);
+  pilot.age(pilotThread, STALE_THREAD_MS + 60_000);
+  other.age(otherThread, STALE_THREAD_MS + 60_000);
+
+  await other.book.nudgeStale();
+  expect(other.said()).toEqual([]);
+  expect(other.book.get(`stale_nudge:${otherThread}`) ?? null).toBeNull();
+
+  await pilot.book.nudgeStale();
+  await pilot.book.nudgeStale();
+  expect(pilot.said().map((m) => m.thread)).toEqual([pilotThread]);
+  expect(pilot.book.vibeSay("answer_nudge", "main", "Answer")).toBeNull();
+  expect(pilot.book.vibeSay("presence", "main", "Presence")).toBeNull();
+
+  pilot.book.vibeReminders = false;
+  expect(pilot.book.vibeSay("reminder", "main", "Reminder")).toBeNull();
+  await pilot.settle();
+  await other.settle();
 });
 
 test("answer nudges: an empty answer thread gets no reminder line", async () => {

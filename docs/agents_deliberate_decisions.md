@@ -7151,3 +7151,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. Chrome checks the manifest at most once a day per installed app, so the update can still take up to a day; iOS updates only when the app is added again.
 - Undo: Revert this commit.
 - Status: open
+
+### 2026-12-16 · codex/vibe-stale-nudge-372 · Limit stale thread nudges to pilot rooms
+
+- Agent: GPT-6
+- Context: Gimenes wants the chat bot to flag forgotten work again. The old switch also controlled other automatic messages.
+- Decision: Make only stale thread nudges available to an explicit list of pilot rooms. Use the same check before the sweep and before the post.
+- Other options: The global switch also sends notices unrelated to forgotten work.
+- Risk: medium. A pilot room can contain many old threads. The old pass limit and quiet period still apply.
+- Undo: Remove the room from the list and revert this commit if needed.
+- Status: open

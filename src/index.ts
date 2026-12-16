@@ -153,6 +153,8 @@ export type Env = {
   MIN_CLI_VERSION?: string;
   /** The room every report_issue is posted in (the product room). */
   ISSUES_ROOM?: string;
+  /** Comma-separated room IDs for @vibe stale-thread nudges. Unset selects no rooms. */
+  VIBE_STALE_NUDGE_ROOMS?: string;
   AGENT_STREAK_OFF?: string;
   FREESTYLE_API?: string; // local dev only: a mock of api.freestyle.sh
   DATAFLOW_WSME?: string; // src/flags.ts: replaces the ws-me data flow's email list (comma-separated), when set
