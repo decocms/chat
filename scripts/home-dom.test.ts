@@ -2920,6 +2920,28 @@ test("home Inbox: a row opens the room itself beside the list, as a look that re
   expect(typeof room === "function" ? room("") : room).not.toContain("peek=1");
 });
 
+test("home Inbox: the open thread's room shows your agents in the user center, from the room's own view; closing it takes them away", async () => {
+  const h = await inboxShell({
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "e1", title: "Pagamentos", ts: 3 })],
+    }),
+  });
+  // Nothing open: no room, so no agents' block.
+  expect(h.target.querySelector("[data-dm-agents]")).toBe(null);
+  const connections = h.connectionCallbacks.length;
+  await h.open("aaaaaa/e1", inboxRoom([{ id: "e1", title: "Pagamentos" }]));
+  // The look that reads the thread is the only connection: the agents ride on it.
+  expect(h.connectionCallbacks.length).toBe(connections + 1);
+  const section = h.target.querySelector("[data-dm-agents]")!;
+  expect(!!section).toBe(true);
+  expect(!!section.querySelector('[data-document-pane="agents"]')).toBe(true);
+  await waitForView(h.target, "[data-dm-agents] [data-agent-footer]");
+  h.target.querySelector<HTMLButtonElement>("[data-inbox-close]")!.click();
+  await flush();
+  expect(h.href()).toBe("https://deco-chat.test/?inbox");
+  expect(h.target.querySelector("[data-dm-agents]")).toBe(null);
+});
+
 test("home Inbox: the room's name in the header links to the room itself, its main view without the list", async () => {
   const h = await inboxShell({
     inboxThreads: async () => ({

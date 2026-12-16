@@ -551,8 +551,10 @@
   $effect(() => {
     if (conversation) untrack(() => layout.concealDocument());
   });
+  // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
+  // shell's user center the same way, from this view's own connection (no second socket).
   $effect(() => {
-    if (!conversation && !smartRoom) return;
+    if (!conversation && !smartRoom && !beside) return;
     dmFoot.set(dmAgents);
     return () => {
       if (get(dmFoot) === dmAgents) dmFoot.set(null);
