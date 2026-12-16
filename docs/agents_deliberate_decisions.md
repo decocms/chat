@@ -6987,3 +6987,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert this commit.
 - Status: open
+
+### 2026-12-16 · feat/onboarding-flow-preview · Onboarding flow board as a query preview
+
+- Agent: claude-opus-5-5
+- Context: Rafael asked for a Figma-like flow of the proposed agent-led onboarding, with screens, in a pull request preview (deco.chat room b1e9be13fb69, thread 346655ee, msg 173). He did not say where the page lives or how it is drawn.
+- Decision:
+  - `/?preview=onboarding-flow` mounts `web/features/onboarding-flow` in place of the app (`web/main.ts`). It is in `dist/`, so the Worker preview of the branch shows it after the sign-in. `web/dev/` pages are not deployed, so they cannot give a preview link.
+  - The board is one SVG: the frames are `foreignObject`s with the app's components and mock data, the arrows are paths, and pan and zoom are the group's `transform` attribute. Thus no inline style and no new custom property in `scripts/style-policy.ts`.
+  - No `track()` event: it is a design board for the team, not a surface of the product. The real onboarding does not change.
+- Other options: A page in `web/dev/` (no preview URL). Absolute HTML frames placed by custom properties (a new entry in the style policy). A static image (not the app's components).
+- Risk: low. A person who opens the query sees a board, not the app.
+- Undo: Revert the commit.
+- Status: open
