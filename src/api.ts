@@ -2974,7 +2974,9 @@ export const meApi = botsApi
     const svc = c.get("svc");
     if (!svc.sameOrigin)
       return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
-    const result = await svc.setVibeStaleAlerts(c.req.valid("json").on);
+    const { on } = c.req.valid("json");
+    const result = await svc.setVibeStaleAlerts(on);
+    svc.track(on ? "vibe_stale_alerts_on" : "vibe_stale_alerts_off", {});
     return c.json(result, 200, noStore);
   })
   .post("/api/me/read-receipts", body(ReadReceiptsBody), async (c) => {
