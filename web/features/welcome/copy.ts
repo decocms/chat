@@ -53,8 +53,9 @@ const pt = {
   created: "Feito. A sala está pronta.",
   openRoom: "Abrir sala",
   toInbox:
-    "Tudo pronto. A partir de agora, as Boas-vindas viram o seu Inbox: o que é pra você aparece lá.",
+    "Tudo pronto. Agora eu abro o resto do deco.chat pra você, e as Boas-vindas viram o seu Inbox.",
   openInbox: "Abrir o Inbox",
+  seeAll: "Ver o deco.chat todo",
   failed: "Não deu certo. Tente de novo.",
 } as const;
 export type WelcomeCopyKey = keyof typeof pt;
@@ -110,8 +111,9 @@ const en: Record<WelcomeCopyKey, string> = {
   created: "Done. The room is ready.",
   openRoom: "Open room",
   toInbox:
-    "All set. From now on, Welcome becomes your Inbox: what is for you shows up there.",
+    "All set. Now I open the rest of deco.chat for you, and Welcome becomes your Inbox.",
   openInbox: "Open the Inbox",
+  seeAll: "See all of deco.chat",
   failed: "That did not work. Try again.",
 };
 export const welcomeText = (

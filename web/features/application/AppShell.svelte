@@ -44,7 +44,7 @@
   import { createOnboardingSession } from "../onboarding/session";
   import WelcomeChat from "../welcome/WelcomeChat.svelte";
   import WelcomeRow from "../welcome/WelcomeRow.svelte";
-  import { rowState, welcomeFlag } from "../welcome/model";
+  import { rowState, welcomeFlag, type WelcomeReveal } from "../welcome/model";
   import {
     createWelcomeSession,
     type WelcomeSession,
@@ -373,14 +373,17 @@
   });
   // The welcome conversation (web/features/welcome), a preview behind `?preview=welcome` (kept in this browser): a
   // "Boas-vindas" row at the top of the Inbox's sidebar opens the guide's chat in the page, in place of the old
-  // first-run dialog. It opens by itself on the Home until you pick an agent or skip.
-  const welcomeOn = untrack(() => {
+  // first-run dialog. The first run opens clean, with only the conversation; the product comes in around it as the
+  // guide talks about it (WelcomeReveal), and all of it when you skip or reach the end (Rafael, msg 349).
+  // `?preview=welcome-reset` starts it over.
+  const welcomeFlags = untrack(() => {
     try {
       return welcomeFlag(location.search, localStorage);
     } catch {
       return welcomeFlag(location.search, null);
     }
   });
+  const welcomeOn = welcomeFlags.on;
   let welcome = $state<WelcomeSession | null>(null),
     welcomeOpen = $state(false),
     welcomeWanted = false;
@@ -394,10 +397,10 @@
       } catch {
         /* Browser storage may be disabled. */
       }
-      const session = createWelcomeSession(email, storage);
+      const session = createWelcomeSession(email, storage, welcomeFlags.reset);
       const { progress } = get(session.state);
       welcome = session;
-      if (!progress.pick && !progress.skipped) welcomeWanted = true;
+      if (!progress.finished) welcomeWanted = true;
     });
   });
   const welcomeView = $derived(welcome?.state ?? null);
@@ -429,6 +432,14 @@
       $application.route.kind === "home" &&
       !phone.current &&
       !!$personal.me,
+  );
+  // The first run: only the conversation, then the rail (your rooms), then the header; at the end (or Pular) the
+  // sidebar slides in with the conversation as its "Boas-vindas" row, and the product is as usual ("all").
+  let welcomeReveal = $state<WelcomeReveal>(0);
+  const reveal = $derived<WelcomeReveal>(
+    welcomeShown && $welcomeView && !$welcomeView.progress.finished
+      ? welcomeReveal
+      : "all",
   );
   const home = $derived<HomeBridge>({
     pwa: services.pwa,
@@ -532,10 +543,25 @@
       : // Desktop: the same frame as a room, the rail outside it and the page scrolling inside; the home has your DM list beside it.
         [
           "grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] md:h-dvh md:grid-rows-[minmax(0,1fr)] md:overflow-hidden md:bg-sidebar",
-          paged
-            ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
-            : "md:grid-cols-[68px_minmax(0,1fr)]",
+          reveal === 0
+            ? "md:grid-cols-[0px_0px_minmax(0,1fr)]"
+            : reveal === 1 || reveal === 2
+              ? "md:grid-cols-[68px_0px_minmax(0,1fr)]"
+              : paged
+                ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
+                : "md:grid-cols-[68px_minmax(0,1fr)]",
         ],
+    // The welcome's first run (web/features/welcome): the rail and the sidebar come in around the conversation,
+    // sliding and fading in 300 ms (none with reduced motion).
+    welcomeOn && [
+      "md:transition-[grid-template-columns] md:duration-300 md:ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
+      "[&>[data-app-navigation]]:transition-[opacity,translate] [&>[data-app-navigation]]:duration-300 [&>[data-app-navigation]]:ease-(--vb-ease-out-cubic) motion-reduce:[&>[data-app-navigation]]:transition-none",
+      "[&>[data-home-dms]]:transition-[opacity,translate] [&>[data-home-dms]]:delay-75 [&>[data-home-dms]]:duration-300 [&>[data-home-dms]]:ease-(--vb-ease-out-cubic) motion-reduce:[&>[data-home-dms]]:transition-none",
+    ],
+    reveal === 0 &&
+      "md:[&>[data-app-navigation]]:pointer-events-none md:[&>[data-app-navigation]]:-translate-x-4 md:[&>[data-app-navigation]]:opacity-0",
+    reveal !== "all" &&
+      "md:[&>[data-home-dms]]:pointer-events-none md:[&>[data-home-dms]]:-translate-x-4 md:[&>[data-home-dms]]:opacity-0",
     "group/shell bg-background text-sm leading-6 text-foreground",
     // Inter as the rail and a room's sidebar set it (cv08: the capital I with its bars): the Home and Settings too,
     // so "Inbox" reads the same on the Home as in a room (PO #5601).
@@ -686,6 +712,7 @@
           onopen={(room) => {
             if (current()) services.actions.navigate(`/b/${room}`);
           }}
+          onreveal={(next) => (welcomeReveal = next)}
           oninbox={() => {
             welcomeOpen = false;
             void services.navigation.callbacks.smartInbox?.().catch(() => {});

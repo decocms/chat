@@ -14,7 +14,14 @@
   import { setupPrompt } from "../smart-inbox/agents";
   import { welcomeText, type WelcomeCopyKey } from "./copy";
   import ConnectCard from "./ConnectCard.svelte";
-  import { AGENT_NAME, roomCards, script } from "./model";
+  import {
+    AGENT_NAME,
+    lineDelay,
+    revealOf,
+    roomCards,
+    script,
+    type WelcomeReveal,
+  } from "./model";
   import type { WelcomeSession } from "./session";
   /**
    * The welcome conversation (a preview behind `?preview=welcome`): the guide's script in the chat's shape, beside the
@@ -28,6 +35,7 @@
     onopen,
     oninbox,
     onrooms,
+    onreveal,
   }: {
     session: WelcomeSession;
     me: MeData;
@@ -38,6 +46,8 @@
     oninbox: () => void;
     /** A room was made or joined: read your rooms again. */
     onrooms: () => void;
+    /** How much of the product shows around the conversation (AppShell draws it). */
+    onreveal?: (reveal: WelcomeReveal) => void;
   } = $props();
   const view = untrack(() => session.state);
   const say = (key: WelcomeCopyKey, vars?: Record<string, string | number>) =>
@@ -47,6 +57,31 @@
     live = $derived($view.live);
   const client = $derived(progress.pick ? AGENT_NAME[progress.pick] : "");
   const lines = $derived(script(progress, live, say("skip")));
+  // The guide's lines come one after another, as typed (a first run, or a new step); a conversation you come back to
+  // shows at once. Lines that come later (an answer, the agent online) keep that pace.
+  let shown = $state(
+    untrack(() =>
+      progress.pick || progress.skipped ? script(progress, live, "").length : 1,
+    ),
+  );
+  const visible = $derived(lines.slice(0, shown));
+  const typing = $derived(
+    shown < lines.length && lines[shown]?.kind === "guide",
+  );
+  $effect(() => {
+    if (shown >= lines.length) {
+      shown = Math.min(shown, lines.length);
+      return;
+    }
+    const next = lines[shown];
+    if (!next) return;
+    const timer = setTimeout(() => (shown += 1), lineDelay(next));
+    return () => clearTimeout(timer);
+  });
+  const reveal = $derived(revealOf(progress, visible));
+  $effect(() => {
+    onreveal?.(reveal);
+  });
   const rooms = $derived(roomCards(me.books));
   const prompt = setupPrompt(location.origin);
   let copied = $state<"idle" | "done" | "failed">("idle");
@@ -101,7 +136,7 @@
   // The newest line in view: the conversation grows at its foot, as a chat does.
   let scroller = $state<HTMLElement | null>(null);
   $effect(() => {
-    void lines.length;
+    void visible.length;
     scroller?.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
   });
   const HOW: { icon: IconName; key: WelcomeCopyKey }[] = [
@@ -326,9 +361,11 @@
     </div>
   {:else if item.kind === "inbox"}
     <div class="ml-11">
-      <Button onclick={oninbox}
-        ><Icon icon="inbox-01" size={16} />{say("openInbox")}</Button
-      >
+      {#if progress.finished}<Button onclick={oninbox}
+          ><Icon icon="inbox-01" size={16} />{say("openInbox")}</Button
+        >{:else}<Button data-welcome-finish onclick={() => session.finish()}
+          ><Icon icon="arrow-right" size={16} />{say("seeAll")}</Button
+        >{/if}
     </div>
   {/if}
 {/snippet}
@@ -338,7 +375,13 @@
   class="flex h-full min-h-0 flex-col md:my-2 md:mr-2 md:rounded-r-surface md:bg-background"
 >
   <header
-    class="flex h-13 shrink-0 items-center gap-2 border-b border-border px-5"
+    data-welcome-header
+    class={[
+      "flex h-13 shrink-0 items-center gap-2 border-b px-5 transition-[opacity,translate,border-color] duration-300 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
+      reveal === 0 || reveal === 1
+        ? "pointer-events-none -translate-y-2 border-transparent opacity-0"
+        : "border-border",
+    ]}
   >
     <Icon icon="stars-01" size={16} /><span class="text-sm font-semibold"
       >{say("row")}</span
@@ -349,7 +392,20 @@
     <div
       class="mx-auto flex min-h-full max-w-3xl flex-col justify-end gap-4 px-8 py-6"
     >
-      {#each lines as item, i (i)}{@render line(item)}{/each}
+      {#each visible as item, i (i)}<div
+          class="flex flex-col gap-4 animate-in duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:0.5rem] motion-reduce:animate-none"
+        >
+          {@render line(item)}
+        </div>{/each}
+      {#if typing}<div
+          data-welcome-typing
+          class="flex items-center gap-3 animate-in duration-200 [--tw-enter-opacity:0] motion-reduce:animate-none"
+        >
+          {@render guideFace()}<span
+            class="flex items-center gap-2 text-sm text-muted-foreground"
+            ><Spinner class="size-3.5" />{say("guide")}</span
+          >
+        </div>{/if}
     </div>
   </div>
 </section>

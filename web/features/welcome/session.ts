@@ -26,6 +26,8 @@ export type WelcomeSession = {
   state: Readable<WelcomeSnapshot>;
   pick(agent: WelcomeAgent): void;
   skip(): void;
+  /** The guide's last step: the first run is over, the product shows. */
+  finish(): void;
   /** One tap: your computer's app opens the picked agent in your Inbox room. */
   connect(): Promise<void>;
   created(room: { id: string; title: string }): void;
@@ -36,13 +38,15 @@ const POLL_MS = 3000;
 
 export function createWelcomeSession(
   email: string,
-  storage: Pick<Storage, "getItem" | "setItem"> | null,
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null,
+  reset = false,
   agentsApi = createAgentsApi(),
   homeApi = createHomeApi(),
 ): WelcomeSession {
   const key = progressKey(email);
   const kept = (() => {
     try {
+      if (reset) storage?.removeItem(key);
       return readProgress(storage?.getItem(key) ?? null);
     } catch {
       return EMPTY_PROGRESS;
@@ -93,7 +97,10 @@ export function createWelcomeSession(
       save({ ...now, pick: agent, pickedAt: Date.now(), skipped: false });
     },
     skip() {
-      save({ ...get(state).progress, skipped: true });
+      save({ ...get(state).progress, skipped: true, finished: true });
+    },
+    finish() {
+      save({ ...get(state).progress, finished: true });
     },
     async connect() {
       const { progress, live } = get(state);

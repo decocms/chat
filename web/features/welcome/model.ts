@@ -6,19 +6,21 @@ import { isSmartInboxId } from "../../../shared/dm";
 import type { AgentGrant, AgentsResult, MeData } from "../../../shared/schemas";
 import type { WelcomeCopyKey } from "./copy";
 
-/** The flag: `?preview=welcome` turns it on in this browser, `?preview=welcome-off` turns it off. */
+/** The flag: `?preview=welcome` turns it on in this browser, `?preview=welcome-off` turns it off, and
+ *  `?preview=welcome-reset` turns it on and starts the conversation over (to see the first run again). */
 export const WELCOME_FLAG_KEY = "vb:preview-welcome";
 export function welcomeFlag(
   search: string,
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null,
-): boolean {
+): { on: boolean; reset: boolean } {
   const asked = new URLSearchParams(search).get("preview");
+  const reset = asked === "welcome-reset";
   try {
-    if (asked === "welcome") storage?.setItem(WELCOME_FLAG_KEY, "1");
+    if (asked === "welcome" || reset) storage?.setItem(WELCOME_FLAG_KEY, "1");
     if (asked === "welcome-off") storage?.removeItem(WELCOME_FLAG_KEY);
-    return storage?.getItem(WELCOME_FLAG_KEY) === "1";
+    return { on: storage?.getItem(WELCOME_FLAG_KEY) === "1", reset };
   } catch {
-    return asked === "welcome";
+    return { on: asked === "welcome" || reset, reset };
   }
 }
 
@@ -37,12 +39,15 @@ export type WelcomeProgress = {
   pickedAt: number;
   skipped: boolean;
   created: { id: string; title: string } | null;
+  /** The first run is over (you skipped, or the guide's last step): the whole product shows around the conversation. */
+  finished: boolean;
 };
 export const EMPTY_PROGRESS: WelcomeProgress = {
   pick: null,
   pickedAt: 0,
   skipped: false,
   created: null,
+  finished: false,
 };
 export const progressKey = (email: string) => `vb:welcome:${email}`;
 export function readProgress(raw: string | null): WelcomeProgress {
@@ -60,6 +65,7 @@ export function readProgress(raw: string | null): WelcomeProgress {
         typeof v.created.title === "string"
           ? { id: v.created.id, title: v.created.title }
           : null,
+      finished: v.finished === true,
     };
   } catch {
     return EMPTY_PROGRESS;
@@ -181,3 +187,21 @@ export const roomCards = (books: readonly MeData["books"][number][]) =>
     .filter((b) => !b.dm && !b.group && !isSmartInboxId(b.id))
     .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
     .slice(0, 4);
+
+/** How much of the product shows around the conversation in the first run (Rafael, msg 349: it opens clean, with only
+ *  the chat, and the product comes in around it). 0: only the conversation. 1: the rail, with your rooms, when the guide
+ *  shows them. 2: the conversation's header too, when it explains how the chat works. "all": the first run is over, and
+ *  the sidebar comes in with the conversation as its "Boas-vindas" row. */
+export type WelcomeReveal = 0 | 1 | 2 | "all";
+export function revealOf(
+  progress: Pick<WelcomeProgress, "finished">,
+  shown: readonly WelcomeLine[],
+): WelcomeReveal {
+  if (progress.finished) return "all";
+  if (shown.some((l) => l.kind === "how")) return 2;
+  if (shown.some((l) => l.kind === "rooms")) return 1;
+  return 0;
+}
+/** How long the guide takes before its next line: a line of the guide reads as typed, a card comes at once after it. */
+export const lineDelay = (line: WelcomeLine) =>
+  line.kind === "guide" ? 650 : line.kind === "you" ? 150 : 250;

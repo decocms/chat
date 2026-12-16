@@ -7039,3 +7039,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The board (`?preview=onboarding-flow`) now shows screenshots of this preview (`public/onboarding-flow/02-09`, made against a local Worker with test people; the desktop lane fakes a computer whose app is open). Only the desktop app's own state ("Ligando", no CLI found) is still a proposal: chat-desktop has no welcome conversation.
 - Undo: Revert the commit, or open `?preview=welcome-off`.
 - Status: open
+
+### 2026-12-16 · feat/onboarding-flow-preview · The welcome's first run opens clean, and the product comes in around it
+
+- Agent: claude-opus-5-5
+- Context: Pamela asked if the welcome is the Inbox's chat or a modal. Rafael (thread 346655ee, msg 349): only a chat, with the UI coming in around it after, as ChatGPT's first run; smooth between the two.
+- Decision:
+  - With `?preview=welcome`, until the first run is over the Home shows only the conversation, in the middle of the page (the shell's grid columns of the rail and the sidebar are 0).
+  - The guide's lines come one after another (`lineDelay`: about 650 ms for the guide's text, with a "typing" line), and the product comes in as it talks about it (`revealOf`): the rail with your rooms when it shows your rooms, the conversation's header when it explains how the chat works. At the end ("Ver o deco.chat todo") or on "Pular", the sidebar slides in with the conversation as its "Boas-vindas" row. After that it is the version before this one.
+  - The motion: the grid's columns grow and the pieces fade and slide 1 rem, in 300 ms with `--vb-ease-out-cubic` (docs/design.md: about 200 to 360 ms). None with `prefers-reduced-motion`. A new line fades and rises 0.5 rem in 300 ms.
+  - `?preview=welcome-reset` turns the flag on and starts the conversation over, to see the first run again.
+  - The conversation does not move into the row as a shared element: the page stays where it is and the sidebar comes in beside it, with the row selected. A shared-element move needs the View Transitions API across two layouts, which is more code for a preview.
+- Other options: A modal over the Inbox (Pamela's question; Rafael chose the chat). Show the rail and the sidebar at once (no reveal).
+- Risk: low. Only a browser with the flag sees it.
+- Undo: Revert the commit.
+- Status: open

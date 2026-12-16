@@ -7,6 +7,7 @@ import {
   WELCOME_FLAG_KEY,
   liveOf,
   readProgress,
+  revealOf,
   roomCards,
   rowState,
   script,
@@ -24,13 +25,27 @@ const memory = () => {
 };
 const kinds = (lines: ReturnType<typeof script>) => lines.map((l) => l.kind);
 
-test("the flag turns on with ?preview=welcome, stays, and turns off", () => {
+test("the flag turns on with ?preview=welcome, stays, resets and turns off", () => {
   const storage = memory();
-  expect(welcomeFlag("", storage)).toBe(false);
-  expect(welcomeFlag("?preview=welcome", storage)).toBe(true);
+  expect(welcomeFlag("", storage)).toEqual({ on: false, reset: false });
+  expect(welcomeFlag("?preview=welcome", storage).on).toBe(true);
   expect(storage.getItem(WELCOME_FLAG_KEY)).toBe("1");
-  expect(welcomeFlag("", storage)).toBe(true);
-  expect(welcomeFlag("?preview=welcome-off", storage)).toBe(false);
+  expect(welcomeFlag("", storage).on).toBe(true);
+  expect(welcomeFlag("?preview=welcome-reset", storage)).toEqual({
+    on: true,
+    reset: true,
+  });
+  expect(welcomeFlag("?preview=welcome-off", storage).on).toBe(false);
+});
+
+test("the product comes in around the conversation as the guide talks about it", () => {
+  const guide = { kind: "guide", key: "hi" } as const;
+  expect(revealOf(EMPTY_PROGRESS, [guide, { kind: "connect" }])).toBe(0);
+  expect(revealOf(EMPTY_PROGRESS, [guide, { kind: "rooms" }])).toBe(1);
+  expect(revealOf(EMPTY_PROGRESS, [{ kind: "rooms" }, { kind: "how" }])).toBe(
+    2,
+  );
+  expect(revealOf({ finished: true }, [guide])).toBe("all");
 });
 
 test("the guide asks first, and waits for an answer", () => {
@@ -121,6 +136,7 @@ test("progress reads back, and bad data starts over", () => {
     pickedAt: 5,
     skipped: false,
     created: { id: "r", title: "Q1" },
+    finished: true,
   };
   expect(readProgress(JSON.stringify(kept))).toEqual(kept);
   expect(readProgress("{bad")).toEqual(EMPTY_PROGRESS);
