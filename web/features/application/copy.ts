@@ -701,6 +701,7 @@ const EN: Readonly<Record<string, string>> = {
   "{n} resultados": "{n} results",
   "1 resultado": "1 result",
   "Nada encontrado nesta sala": "Nothing found in this room",
+  "Nada encontrado para “{q}”": "Nothing found for “{q}”",
   "{n}+ resultados": "{n}+ results",
   "Mostrar mais": "Show more",
   "Filtrar por pessoa": "Filter by person",
