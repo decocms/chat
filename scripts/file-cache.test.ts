@@ -83,7 +83,19 @@ test("uploaded HTML may load scripts, styles, fonts and images over https but st
   expect(csp).toContain("font-src https: data:;");
   expect(csp).toContain("img-src 'self' data: blob: https:;");
   expect(csp).toContain("connect-src 'none';");
-  expect(csp).toContain("media-src data: blob:;");
+  expect(csp).toContain("media-src data: blob: https://www.decocms.com;");
+});
+
+test("uploaded HTML may play media only from data:, blob: and www.decocms.com, and still fetches nothing", () => {
+  const directives = fileHeaders("text/html", "player.html")
+    ["content-security-policy"].split(";")
+    .map((d) => d.trim());
+  expect(directives.filter((d) => d.startsWith("media-src"))).toEqual([
+    "media-src data: blob: https://www.decocms.com",
+  ]);
+  expect(directives.filter((d) => d.startsWith("connect-src"))).toEqual([
+    "connect-src 'none'",
+  ]);
 });
 
 test("work formats keep their type but are only a download; images, video and audio stay inline", () => {
