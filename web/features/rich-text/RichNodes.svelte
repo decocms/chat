@@ -196,8 +196,10 @@
             class={[tone, "hover:underline"]}>{node.text}</span
           ></CardPopover
         >
-      {:else}<span data-rich-mention={node.who} title="@vibe" class={tone}
-          >{node.text}</span
+      {:else}<CardPopover email="ai"
+          ><span data-rich-mention={node.who} class={[tone, "hover:underline"]}
+            >{node.text}</span
+          ></CardPopover
         >{/if}
     {:else if node.kind === "agent-mention"}<!-- A person's @claude is their agent: "@claude" to them,
            "Gimenes's claude" to everyone else (the name messageAuthor signs its messages with). A click opens the

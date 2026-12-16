@@ -79,6 +79,17 @@ function mentions(text: string, context: RichContext): RichNode[] {
     // An agent only by its full form, `<handle>-<agent>`, anyone's, the author's own
     // too: a bare `@claude` is no agent (Gimenes). A person's tag wins, as on the server.
     const who = mentionTarget(token.raw, context);
+    // The system has no account ID. Even a message with exact person refs can have a plain system tag.
+    // Resolve it for display only, after any stored ref and without changing the source.
+    if (
+      (token.key === "vibe" && who === "ai") ||
+      (token.key === "chat" && !who)
+    ) {
+      if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
+      out.push({ kind: "mention", text: "chat", who: "ai", mine: false });
+      at = token.end;
+      continue;
+    }
     const full = who ? undefined : context.author?.fullForms?.[token.key];
     if (full) {
       if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
@@ -668,8 +679,8 @@ export function projectRichSource(
     for (const child of children) {
       if (child.nodeName === "#text" && "value" in child) {
         out.push(
-          ...(namespace === HTML_NS
-            ? code || plain
+          ...(namespace === HTML_NS && !code
+            ? plain
               ? mentions(child.value, context)
               : references(child.value, context)
             : [{ kind: "text" as const, text: child.value }]),

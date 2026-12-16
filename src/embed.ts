@@ -55,7 +55,7 @@ export async function checkEmbed(env: Env, html: string, who: string) {
   });
   if (hits.length)
     throw new Error(
-      `blocked by @vibe's check: the HTML ${hits.map((k) => REASON[k]).join("; ")}. Rewrite it without that.`,
+      `blocked by chat's check: the HTML ${hits.map((k) => REASON[k]).join("; ")}. Rewrite it without that.`,
     );
 }
 

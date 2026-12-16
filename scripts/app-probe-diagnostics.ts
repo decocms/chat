@@ -33,7 +33,7 @@ export function probeHTTP(phase: ProbePhase, status: number, body?: unknown) {
                 : error ===
                     "blocked: couldn't check this HTML right now (the safety check is down); try again in a minute."
                   ? "html-review-unavailable"
-                  : error?.startsWith("blocked by @vibe's check:")
+                  : error?.startsWith("blocked by chat's check:")
                     ? "html-review-refused"
                     : error?.startsWith("Não subi: o arquivo parece ter ") ||
                         error?.startsWith(

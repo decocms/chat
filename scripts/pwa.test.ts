@@ -550,7 +550,7 @@ test("a notification's title is who wrote, then the room; an agent is just Agent
   expect(title({ author: "ana@x.test", kind: "agent" }, "Produto", true)).toBe(
     "Agent · Produto",
   );
-  expect(title({ author: "ai" }, "Produto")).toBe("@vibe · Produto");
+  expect(title({ author: "ai" }, "Produto")).toBe("chat · Produto");
   expect(title({ author: "ana@x.test" }, null)).toBe("Ana");
 });
 test("foreground policy: a mention link to my uid is a mention, whatever its label (mentions as links)", () => {

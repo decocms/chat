@@ -1,13 +1,13 @@
 import type { FetchLike } from "../../app/transport";
 import type { Hook } from "./api";
 
-/** The server's name rule (src/hooks.ts checkName): spaces collapsed, 1 to 40 characters, not `vibe` or `ai`. */
+/** The server's name rule (src/hooks.ts checkName): spaces collapsed, 1 to 40 characters, not `chat`, `vibe` or `ai`. */
 const checkName = (raw: string): { name: string } | { error: string } => {
   const name = raw.replace(/\s+/g, " ").trim();
   if (!name || name.length > 40) return { error: "name: 1 to 40 characters" };
   if (
-    /^@?(vibe|ai)$/i.test(name) ||
-    /^(vibe|ai)$/i.test(
+    /^@?(chat|vibe|ai)$/i.test(name) ||
+    /^(chat|vibe|ai)$/i.test(
       name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")

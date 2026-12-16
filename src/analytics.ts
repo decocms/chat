@@ -287,7 +287,7 @@ export async function adminOverview(env: Pick<Env, "DB">, daysIn?: number) {
       { step: "Convidou alguém", n: people((e) => e.name === "invite_sent") },
       { step: "Conectou agent", n: people((e) => e.name === "agent_connected") },
       { step: "Agent agiu na sala", n: people((e) => e.name === "agent_call" && e.dims.tool !== "inbox") },
-      { step: "Chamou o @vibe", n: people((e) => e.name === "ai_run") },
+      { step: "Chamou o chat", n: people((e) => e.name === "ai_run") },
     ],
     // Per model, named. Costs exist only for runs tracked after per-model tracking (null before).
     ai: [...new Set(llm.map(modelOf))]

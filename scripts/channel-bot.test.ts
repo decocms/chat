@@ -204,7 +204,7 @@ test("a DM cannot have a bot", async () => {
 
 test("bad input: reserved or long name, empty or oversized room, and every URL that is not a public https name on 443", async () => {
   const f = fixture();
-  for (const name of ["", " ", "vibe", "@AI", "x".repeat(41)])
+  for (const name of ["", " ", "chat", "vibe", "@AI", "x".repeat(41)])
     expect(
       await f.ops.install(room, { name, url: "https://hooks.example.com/" }),
     ).toMatchObject({ status: 400 });

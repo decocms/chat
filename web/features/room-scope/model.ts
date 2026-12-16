@@ -18,9 +18,7 @@ export function roomMessages(room: Room): Message[] {
 }
 export function roomName(room: Room, me: MeResult | null, email: string) {
   return email === "ai"
-    ? isChatChannelId(room.id)
-      ? CHANNEL_NAME
-      : "@vibe"
+    ? "chat"
     : room.names?.[email] ||
         (me?.email === email
           ? me.name

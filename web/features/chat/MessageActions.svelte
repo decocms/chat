@@ -60,7 +60,7 @@
     /** The hover toolbar: on the name row of a message that has one (the row is short), else just above the message,
      * over the one before it, never over the text you point at; status lines stay in the flow. */
     floating?: boolean;
-    /** Offer the suggested reactions (not on @vibe notices, issues or reminders). */
+    /** Offer the suggested reactions (not on chat notices, issues or reminders). */
     canReact?: boolean;
     /** Who is looking, to mark the quick reactions they already gave. */
     me?: string;
