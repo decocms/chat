@@ -49,6 +49,7 @@ import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
 import { codexHasPluginCache, ensureCodexHooks, runHook } from "./codexHooks";
 import { inApp, linkCli, ownerApp, PKG } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
+import { codexListenPrompt, launchPrompt, listenPrompt } from "./listenPrompt";
 import { hubWake } from "./hubWake";
 import {
   codexNewsKey,
@@ -137,8 +138,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.152" */
-const VERSION = "1.10.152";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.153" */
+const VERSION = "1.10.153";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1237,14 +1238,8 @@ const pluginVersion = () => String(installedPlugin(PLUGINS)?.version ?? "");
 /** The installed plugin's listen command, or "". */
 const listenCommand = () => (installedPlugin(PLUGINS) ? "/deco-chat:listen" : "");
 const PROJECTS = join(homedir(), "Projects");
-// What a Claude that's already running gets typed in. Plain words, not /deco-chat:listen: a session that started
-// before the plugin was installed (or with it disabled) answers "Unknown command" to the slash command.
-const LISTEN_PROMPT = (vb = CLI_NAME()) =>
-  `Ouça a sala do deco.chat desta pasta: rode \`${vb} listen --model "<seu modelo>"\` em background (Bash run_in_background); quando ele sair, \`${vb} call read_room\`, aja nas mensagens from_your_human e volte a ouvir. Trabalho longo (código, PR, análise, esperar CI) vai para um subagent em background (Agent com run_in_background): poste o plano na thread e volte a ouvir na hora. Pergunte na sala (com choices), nunca neste terminal: ninguém olha ele. (Com o plugin, é o /deco-chat:listen.)`;
-/** The first prompt of a Claude the runner opens: the slash command when the plugin is installed, else the same in words. */
-// Codex has no run_in_background: its listen detaches by itself and queues a message into the conversation on news.
-const CODEX_LISTEN_PROMPT = (vb = CLI_NAME()) =>
-  `Ouça a sala do deco.chat desta pasta: rode \`${vb} listen --model "<seu modelo>"\` uma vez (no Codex ele fica em segundo plano e manda uma mensagem nesta conversa quando a sala tiver novidade); depois \`${vb} call read_room\` e aja nas mensagens from_your_human. Comando longo (CI, build, publish) roda em background (nohup … &): poste o plano na thread e termine o turno. Não rode listen de novo a cada turno.`;
+const LISTEN_PROMPT = (vb = CLI_NAME()) => listenPrompt(vb);
+const CODEX_LISTEN_PROMPT = (vb = CLI_NAME()) => codexListenPrompt(vb);
 /** The runner's agents run headless: nobody watches their terminal, so any question there stops them (Gimenes #5956,
  *  #5959, #5966). Thus each one starts with its bypass flag, its folder is trusted before the start, and the one-time
  *  "accept bypass mode?" question of Claude Code is accepted in its settings. */
@@ -1394,11 +1389,7 @@ const TRUST_QUESTION =
   /Yes, I trust this folder|Is this a project you created or one you trust|Do you trust the (files|contents) (in|of) this/;
 /** The first prompt of an agent the runner opens: the slash command when the Claude Code plugin is installed, else the same in words. */
 const listenTask = (kind: "claude" | "codex", room: string) =>
-  kind === "codex"
-    ? `${CODEX_LISTEN_PROMPT()} Sala: room_id=${room}.`
-    : listenCommand()
-      ? `${listenCommand()} ${room}`
-      : `${LISTEN_PROMPT()} Sala: room_id=${room}.`;
+  launchPrompt(kind, room, CLI_NAME(), listenCommand());
 // A room's folder name: its first three meaningful words ("Viagem de avião para SP com os dogs" → viagem-aviao-sp).
 const STOP = new Set(
   "a o as os e de da do das dos para pra pro com em no na nos nas um uma por que the of for with and to in on at my our".split(
