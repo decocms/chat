@@ -7489,3 +7489,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. It is local and off by default.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-16 · codex/people-single-room-13159 · Read one shared room by rowid
+
+- Agent: Codex
+- Context: The people query in `meFor` searches memberships again even for a single shared room.
+- Decision: Use the book rowid inside the same statement when exactly one room matches. Keep the existing query for two or more rooms.
+- Other options: Grouping with the title slowed the local test with long titles. Ranking all rooms changed results for equal timestamps.
+- Risk: medium
+- Undo: Restore the original subquery in `src/services.ts`. No migration is necessary.
+- Status: open
