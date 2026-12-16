@@ -2,7 +2,7 @@ import { get } from "svelte/store";
 import type { Room } from "../../../shared/room";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type { Wait } from "../home/model";
-import type { AgentsResult } from "../../../shared/schemas";
+import type { AgentGrantsResult, AgentsResult } from "../../../shared/schemas";
 import type { FetchLike } from "../../app/transport";
 import { createAgentsApi, type AgentsApi } from "./api";
 import { createAgentAccountSession } from "./account";
@@ -133,8 +133,36 @@ export function createAgentsService(options: {
   return {
     identity,
     invalidate,
-    refreshAccount() {
-      return active && personal ? personal.refresh(true) : Promise.resolve();
+    onVisibleGrants(email: string) {
+      if (account === email && !sessionDenied)
+        return personal?.onVisibleGrants();
+    },
+    // One fresh request for the readers of a single socket opening or tab return.
+    // Keep their cancellations separate and never share identity recovery.
+    reconnectRead(email: string) {
+      const owner = personal;
+      if (!owner?.current() || account !== email) return;
+      const controller = new AbortController();
+      let result: Promise<AgentGrantsResult> | undefined;
+      let readers = 0;
+      return (signal: AbortSignal) => {
+        if (owner !== personal || !owner.current() || controller.signal.aborted)
+          return api.grants(signal);
+        readers++;
+        signal.addEventListener(
+          "abort",
+          () => {
+            if (--readers === 0) controller.abort();
+          },
+          { once: true },
+        );
+        return (result ??= api.grants(controller.signal));
+      };
+    },
+    refreshAccount(read?: (signal: AbortSignal) => Promise<AgentGrantsResult>) {
+      return active && personal
+        ? personal.refresh(true, read)
+        : Promise.resolve();
     },
     account(email: string) {
       identity(email);

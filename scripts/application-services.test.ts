@@ -81,11 +81,18 @@ function fixture(
     settled: boolean;
     confirmed: boolean;
   }>();
+  const agentReads: string[] = [];
   const agentsApi: AgentsApi = {
     identity: async () => currentMe.email,
-    grants: async () => ({ agents: [], last_used: null }),
+    grants: async () => {
+      agentReads.push("account");
+      return { agents: [], last_used: null };
+    },
     revoke: async () => ({ ok: true, removed: 0 }),
-    room: async () => ({ claude_on: false, agents: [], sandboxes: [] }),
+    room: async (id) => {
+      agentReads.push(id);
+      return { claude_on: false, agents: [], sandboxes: [] };
+    },
     focus: async () => ({ ok: true }),
     toggle: async (_id, on) => ({ ok: true, claude_on: on }),
     delivery: async () => ({ ok: true }),
@@ -245,6 +252,7 @@ function fixture(
   });
   return {
     services,
+    agentReads,
     visits,
     connections,
     channels,
@@ -512,6 +520,40 @@ test("same services-owned Apps authority evicts immediately and vetoes recache b
   stop();
   h.services.dispose();
 });
+
+for (const sameRoom of [true, false]) {
+  test(`pending agent refresh ${sameRoom ? "survives a thread change" : "stops when leaving the room"}`, async () => {
+    const h = fixture("http://vb.test/b/aaaaaa");
+    h.services.start();
+    await settle();
+    const room = canonical();
+    room.epics = [{ id: "other", title: "Other", tasks: [] }];
+    h.connections[0]!.callbacks.onEvent(event(room));
+    const shell = adapter();
+    h.services.attachRoom(h.services.roomScope()!, shell.owner);
+    h.services.syncAgents();
+    await settle();
+    h.channels[0]!.options.onAgents("aaaaaa");
+    h.advance(200);
+    h.services.actions.navigate(
+      sameRoom ? { roomId: "aaaaaa", thread: "other" } : { roomId: "bbbbbb" },
+    );
+    expect(h.connections.length).toBe(sameRoom ? 1 : 2);
+    if (sameRoom) expect(h.services.rootRoom.read().thread).toBe("other");
+    if (!sameRoom)
+      h.connections[1]!.callbacks.onEvent(event(canonical("bbbbbb")));
+    h.services.syncAgents();
+    await settle();
+    h.agentReads.length = 0;
+    h.advance(399);
+    await settle();
+    expect(h.agentReads).toEqual([]);
+    h.advance(1);
+    await settle();
+    expect(h.agentReads.sort()).toEqual(sameRoom ? ["aaaaaa", "account"] : []);
+    h.services.dispose();
+  });
+}
 
 test("identity replacement resets private services synchronously and old room/channel results cannot repopulate", async () => {
   const h = fixture("http://vb.test/b/aaaaaa");

@@ -6907,6 +6907,36 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-16 · codex/agent-read-13056 · Share agent grants when the socket opens
+
+- Agent: gpt-6.3-astra
+- Context: Home and the agent account requested the same grants when the personal socket opened.
+- Decision: Share a fresh request only for that event and account. Keep separate cancellation signals. Account recovery still checks the identity before and after its own request.
+- Other options: A request from before the event can contain stale grants. Room agents use a different resource.
+- Risk: medium. If the shared request fails, both readers can miss one update.
+- Undo: Revert this commit.
+- Status: open
+
+### 2026-12-16 · codex/thread-agent-refresh-13071 · Keep the agent refresh when the thread changes
+
+- Agent: gpt-6.3-astra
+- Context: A thread change could cancel a scheduled agent refresh while the room kept its connection.
+- Decision: Cancel the timer in `activateRoute` when the app replaces the route. Keep the existing room and account checks.
+- Other options: A new request on every thread change would also run when no agent changed.
+- Risk: low. A pending refresh can now finish after a thread change in the same room.
+- Undo: Revert this commit.
+- Status: open
+
+### 2026-12-16 · codex/agent-return-13085 · Update an empty agent list when the tab returns
+
+- Agent: gpt-6.3-astra
+- Context: A user can connect an agent after the account stops polling. Home then sees the new agent while the room still shows none.
+- Decision: Use a fresh Home result only for a watched empty list after a failed poll or the poll limit. Keep the existing poll schedule.
+- Other options: Pausing the timer can miss a connection. Starting a separate account request adds traffic.
+- Risk: medium. A late result could replace newer data. Check the account and the read version before use.
+- Undo: Revert this commit.
+- Status: open
+
 ### 2026-12-16 · codex/hub-login-13032 · Check the session before a socket retry
 
 - Agent: gpt-6.3-astra
