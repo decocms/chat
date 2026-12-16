@@ -24,7 +24,7 @@ mock.module("cloudflare:workers", () => ({
 const { Book } = await import("../src/book");
 const { channelFileRoute, channelSendRoute, channelWrite, chatChannelRoom } =
   await import("../src/chatChannel");
-const { CHAT_CHANNEL_PEOPLE, chatChannelOn } = await import("../src/flags");
+const { chatChannelOn } = await import("../src/flags");
 const { inviteMember, isMember, joinRoom, storeFile } =
   await import("../src/rooms");
 const { roomAccess } = await import("../src/access");
@@ -216,14 +216,15 @@ const lines = (book: InstanceType<typeof Book>) =>
     .exec(`SELECT author, kind, text, files FROM messages`)
     .toArray();
 
-test("CHAT_CHANNEL: only the people in flags.ts by default; the env var replaces the list", () => {
-  expect(chatChannelOn({}, OWNER)).toBe(CHAT_CHANNEL_PEOPLE.has(OWNER));
+test("CHAT_CHANNEL: everyone by default; the env var replaces it", () => {
+  expect(chatChannelOn({}, OWNER)).toBe(true);
+  expect(chatChannelOn({}, OTHER)).toBe(true);
   for (const off of ["", "off", "true"])
     expect(chatChannelOn({ CHAT_CHANNEL: off }, OWNER)).toBe(false);
   expect(chatChannelOn({ CHAT_CHANNEL: ` ${OWNER} ` }, OWNER)).toBe(true);
   expect(chatChannelOn({ CHAT_CHANNEL: OWNER }, OTHER)).toBe(false);
   expect(chatChannelOn({ CHAT_CHANNEL: "on" }, OTHER)).toBe(true);
-  expect(chatChannelOn({ NATIVE_CALLS: "on" }, OWNER)).toBe(false);
+  expect(chatChannelOn({ NATIVE_CALLS: "on" }, OTHER)).toBe(true);
 });
 
 test("a person who is not enabled, or has no account, gets nothing and no room", async () => {
