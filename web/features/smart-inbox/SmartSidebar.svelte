@@ -6,13 +6,12 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
-  import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
-  import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
+  import FilterChip from "../../lib/components/FilterChip.svelte";
   /**
-   * The home's sidebar on a computer with the smart Inbox (approved mock v5): one selector at its
-   * top, Todas | DMs (Gimenes #12814, #12842; it was Conversas | DMs and a +). The rail's cube is the Inbox (the smart Inbox's room), so the
+   * The home's sidebar on a computer with the smart Inbox (approved mock v5): one row of filter pills at its
+   * top, Pra você | DMs (Gimenes #12814, #12842; it was Conversas | DMs and a +). The rail's cube is the Inbox (the smart Inbox's room), so the
    * sidebar has no Inbox row. Conversas is one flat list, newest first: the threads for you and your rooms
-   * (InboxNav `rooms`). DMs is the DM list (DmNav). From the selector of Pamela's "uma navegação" (#1225), with two
+   * (InboxNav `rooms`). DMs is the DM list (DmNav `flat`: Pra você's pattern, one list by time). From the selector of Pamela's "uma navegação" (#1225), with two
    * tabs. Only the chosen list is drawn: the other has no row in the page (no focus, no j/k, no screen reader).
    */
   let {
@@ -33,11 +32,11 @@
     /** The DM list (DmNav). */
     dms: Snippet;
   } = $props();
-  // Todas | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM
-  // (#12887; Todas is always unread first, then by time). No tab has a summed unread number (Pamela, as the desktop
-  // app, chat-desktop#210): the rows keep their own numbers and the rail's cube its badge. Each tab is as wide as its label, never squeezed (#12792),
-  // in the selector's small size; the + is a square of the selector's height (32px), at the row's end,
-  // never shrinking (#12873).
+  // Pra você | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM
+  // (#12887; Pra você is always unread first, then by time). The tabs are the room sidebar's filter pills (FilterChip,
+  // as InboxList's), with no summed unread number (Pamela, as the desktop app, chat-desktop#210): the rows keep their
+  // own numbers and the rail's cube its badge. Each pill is as wide as its label, never squeezed (#12792); the + is a
+  // 32px square at the row's end, never shrinking (#12873).
   // Where the list comes in from when the tab changes: from the right going to a tab on the right, else the left.
   let enter = $state<"left" | "right" | null>(null);
   let shown: SmartSidebarTab | null = null;
@@ -57,27 +56,21 @@
 
 <div data-home-sidebar={mode} class="flex min-h-0 flex-1 flex-col">
   <SidebarHeader class="md:pr-2 md:pl-2"
-    ><ToggleGroup
-      type="single"
-      variant="segmented"
+    ><div
+      role="tablist"
       aria-label={t("Lista da barra lateral")}
-      size="sm"
       data-home-tabs
-      class="w-fit shrink-0"
-      bind:value={
-        () => mode,
-        (next) => {
-          // A click on the chosen tab sends "": the tab stays.
-          if ((next === "all" || next === "dms") && next !== mode) onpick(next);
-        }
-      }
-      >{#each tabs as tab (tab.id)}<ToggleGroupItem
-          value={tab.id}
+      class="flex w-fit shrink-0 gap-1"
+    >
+      {#each tabs as tab (tab.id)}<FilterChip
+          active={mode === tab.id}
           data-home-tab={tab.id}
-          class="min-w-0 gap-1 px-2.5 text-xs whitespace-nowrap"
-          >{tab.label}</ToggleGroupItem
-        >{/each}</ToggleGroup
-    ><span class="min-w-0 flex-1" aria-hidden="true"></span>{#if action}<span
+          onclick={() => {
+            if (tab.id !== mode) onpick(tab.id);
+          }}>{tab.label}</FilterChip
+        >{/each}
+    </div>
+    <span class="min-w-0 flex-1" aria-hidden="true"></span>{#if action}<span
         data-home-tabs-action
         class="flex size-8 shrink-0 items-center justify-center [&_button]:size-8"
         >{@render action()}</span
@@ -89,8 +82,8 @@
         data-enter={enter ?? undefined}
         class={[
           "flex min-h-0 flex-1 flex-col pt-3",
-          // The list comes in from the side of the tab you went to, fading in (Gimenes #12852); the tabs' pill slides
-          // (ToggleGroup). No motion with prefers-reduced-motion, nor on the first draw.
+          // The list comes in from the side of the tab you went to, fading in (Gimenes #12852). No motion with
+          // prefers-reduced-motion, nor on the first draw.
           enter &&
             "animate-in duration-200 ease-out [--tw-enter-opacity:0] motion-reduce:animate-none",
           enter === "right" && "[--tw-enter-translate-x:0.75rem]",

@@ -3927,9 +3927,68 @@ try {
     await context.close();
   }
   if (flag("inbox-tabs")) {
-    // The Inbox's tabs (Pra você | DMs) have no summed unread number, as the desktop app (Pamela, chat-desktop#210).
-    // 18 unread in a thread of the test room, faked in the page's /api/me (test data only). At 1440 px, light and
-    // dark, Portuguese and English: the home, and the sidebar's top with the tabs.
+    // The Inbox's tabs (Pra você | DMs) are the room sidebar's filter pills, with no summed unread number, and DMs is
+    // Pra você's pattern: one list by time, "Você" among the others (Pamela, as the desktop app, chat-desktop#210).
+    // Test data: 18 unread in a thread of the test room (faked in the page's /api/me), and three DMs by time: Bruno
+    // (newest, unread), "Você", then Caio. At 1440 px, light and dark, Portuguese and English: the home on each tab,
+    // and the sidebar's top.
+    const json = (email?: string) => ({
+      "content-type": "application/json",
+      origin: base,
+      ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+    });
+    const post = async (path: string, body: unknown, email?: string) => {
+      const response = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: json(email),
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(`${path}: ${response.status}`);
+      return (await response.json()) as { id?: string };
+    };
+    const { email: ana, dm: own } = (await me.clone().json()) as {
+      email: string;
+      dm: string;
+    };
+    const secret = (await Bun.file(".dev.vars").text()).match(
+      /^SESSION_SECRET=["']?([^"'\n]+)/m,
+    )?.[1];
+    if (!secret)
+      throw new Error("inbox-tabs: SESSION_SECRET is not in .dev.vars");
+    const dmWith = async (email: string, name: string) => {
+      // A DM needs a shared room; the first open makes it (src/dm.ts, openDm).
+      await post(`/api/books/${room}/members`, { email });
+      await post("/api/me", { name }, email);
+      await post(`/api/books/${room}/invite`, { yes: true }, email);
+      const id = await dmId({ SESSION_SECRET: secret } as never, ana, email);
+      const opener = await browser.newPage();
+      await opener.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      await opener.close();
+      return id;
+    };
+    const caio = await dmWith("caio@example.test", "Caio Teste");
+    const bruno = await dmWith("bruno@example.test", "Bruno Teste");
+    await post(
+      `/api/books/${caio}/post`,
+      { text: "Fechado, obrigado!", thread: "main" },
+      "caio@example.test",
+    );
+    const reader = await browser.newPage();
+    await reader.goto(`${base}/b/${caio}`, { waitUntil: "networkidle" });
+    await reader.waitForTimeout(800);
+    await reader.close();
+    const self = await browser.newPage();
+    await self.goto(`${base}/b/${own}`, { waitUntil: "networkidle" });
+    await self.close();
+    await post(`/api/books/${own}/post`, {
+      text: "Lembrar do deploy",
+      thread: "main",
+    });
+    await post(
+      `/api/books/${bruno}/post`,
+      { text: "Você viu o relatório?", thread: "main" },
+      "bruno@example.test",
+    );
     const fake = (page: Page) =>
       page.route(/\/api\/me(\?|$)/, async (route) => {
         const response = await route.fetch();
@@ -3954,22 +4013,42 @@ try {
       await fake(wide);
       await wide.goto(`${base}/`, { waitUntil: "networkidle" });
       await wide.locator("[data-home-tabs]").waitFor();
-      await wide.waitForTimeout(400);
       const tag = `${locale === "pt-BR" ? "pt" : "en"}-1440-${scheme}`;
-      await wide.screenshot({ path: join(out, `inbox-tabs-${tag}.png`) });
-      shots.push(`inbox-tabs-${tag}.png`);
-      const top = await wide.locator("[data-home-sidebar]").boundingBox();
-      if (top) {
-        await wide.screenshot({
-          path: join(out, `inbox-tabs-top-${tag}.png`),
-          clip: { x: top.x, y: top.y, width: top.width, height: 120 },
-        });
-        shots.push(`inbox-tabs-top-${tag}.png`);
+      for (const tab of ["all", "dms"] as const) {
+        await wide.locator(`[data-home-tab=${tab}]`).click();
+        await wide.locator(`[data-home-pane=${tab}]`).waitFor();
+        await wide.waitForTimeout(500);
+        const name = tab === "all" ? "inbox-tabs" : "inbox-tabs-dms";
+        await wide.screenshot({ path: join(out, `${name}-${tag}.png`) });
+        shots.push(`${name}-${tag}.png`);
+        const top = await wide.locator("[data-home-sidebar]").boundingBox();
+        if (top) {
+          await wide.screenshot({
+            path: join(out, `${name}-top-${tag}.png`),
+            clip: { x: top.x, y: top.y, width: top.width, height: 280 },
+          });
+          shots.push(`${name}-top-${tag}.png`);
+        }
       }
       assert.equal(
         await wide.locator("[data-home-tabs] [data-home-tab-count]").count(),
         0,
         "an Inbox tab shows a summed unread number",
+      );
+      assert.equal(
+        await wide
+          .locator('[data-home-tabs][role="tablist"] [role="tab"]')
+          .count(),
+        2,
+        "the Inbox's tabs are not two filter pills",
+      );
+      const order = await wide
+        .locator("[data-home-pane=dms] li[data-dm]")
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-dm")));
+      assert.deepEqual(
+        order.filter((id) => id === bruno || id === own || id === caio),
+        [bruno, own, caio],
+        "DMs is not one list by time with Você among them",
       );
       await context.close();
     }

@@ -4526,7 +4526,7 @@ test("a phone's chat row in a call: the green speaker on its avatar and who is i
   expect(row("bbbbbb").querySelector('[data-room-badge="call"]')).toBeNull();
   expect(row("bbbbbb").textContent).not.toContain("Na call");
 });
-test("the Inbox's tabs (Pra você | DMs) have no summed unread number; each row keeps its own (Pamela, as the desktop app, chat-desktop#210)", async () => {
+test("the Inbox's tabs (Pra você | DMs) are the room sidebar's filter pills with no summed unread number; each row keeps its own (Pamela, as the desktop app, chat-desktop#210)", async () => {
   const b = `dm${"b".repeat(20)}`;
   let unread = 18;
   const h = await inboxShell({
@@ -4563,6 +4563,30 @@ test("the Inbox's tabs (Pra você | DMs) have no summed unread number; each row 
       "DMs",
     ]);
   };
+  // The room sidebar's filter pills (FilterChip, InboxList's chips): separate round pills in a tablist, the chosen
+  // one filled, the other muted with a border. No segmented control.
+  const pills = () => {
+    const list = h.target.querySelector("[data-home-tabs]")!;
+    expect(list.getAttribute("role")).toBe("tablist");
+    expect(list.querySelector("[data-slot=toggle-group-item]")).toBeNull();
+    return tabs().map((tab) => ({
+      tab: tab.getAttribute("data-home-tab"),
+      role: tab.getAttribute("role"),
+      selected: tab.getAttribute("aria-selected"),
+      round: tab.classList.contains("rounded-full"),
+      bordered: tab.classList.contains("border"),
+      filled: tab.classList.contains("bg-foreground"),
+    }));
+  };
+  const pill = (tab: string, on: boolean) => ({
+    tab,
+    role: "tab",
+    selected: String(on),
+    round: true,
+    bordered: true,
+    filled: on,
+  });
+  expect(pills()).toEqual([pill("all", true), pill("dms", false)]);
   // 18 unread in a thread and an unread DM: no number on Pra você nor on DMs.
   noCount();
   // The thread's row keeps its own red number.
@@ -4574,6 +4598,7 @@ test("the Inbox's tabs (Pra você | DMs) have no summed unread number; each row 
   // Also on DMs, and with more than 99.
   h.target.querySelector<HTMLButtonElement>("[data-home-tab=dms]")!.click();
   await flush();
+  expect(pills()).toEqual([pill("all", false), pill("dms", true)]);
   noCount();
   unread = 150;
   await h.services.personal.refresh();
@@ -4586,6 +4611,55 @@ test("the Inbox's tabs (Pra você | DMs) have no summed unread number; each row 
   // "Só acompanhando" parts.
   expect(h.target.querySelector("[data-conversa-room]")).toBeNull();
   expect(h.target.querySelector("[data-inbox-section]")).toBeNull();
+});
+
+test('the Inbox\'s DMs tab is Pra você\'s pattern: one list by time with the same row, "Você" among them, no "Conversas" header (Pamela, as the desktop app, chat-desktop#210)', async () => {
+  const own = "dm000000000000000000aa";
+  const b = `dm${"b".repeat(20)}`,
+    c = `dm${"c".repeat(20)}`;
+  const h = await inboxShell({
+    me: async () =>
+      me({
+        books: [
+          room("aaaaaa"),
+          room(b, { dm: 1, updated_at: 30, members: "me@test.com,b@test.com" }),
+          room(own, {
+            dm: 1,
+            updated_at: 20,
+            last_by: "me@test.com",
+            last_text: "lembrar do deploy",
+            members: "me@test.com",
+          }),
+          // Unread, but the oldest: DMs is by time only (Gimenes #12851), not unread first.
+          room(c, {
+            dm: 1,
+            updated_at: 5,
+            last_human_id: 5,
+            read_id: 1,
+            members: "me@test.com,c@test.com",
+          }),
+        ],
+      }),
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "e1", title: "Pagamentos", ts: 10 })],
+    }),
+  });
+  await h.services.personal.refresh();
+  await flush();
+  h.target.querySelector<HTMLButtonElement>("[data-home-tab=dms]")!.click();
+  await flush();
+  await waitForView(h.target, "[data-home-pane=dms] li[data-dm]");
+  const pane = h.target.querySelector("[data-home-pane=dms]")!;
+  const rows = [...pane.querySelectorAll<HTMLElement>("li[data-dm]")];
+  expect(rows.map((row) => row.dataset.dm)).toEqual([b, own, c]);
+  // "Você" is a row of the list, not pinned over it.
+  expect(rows[1]!.textContent).toContain(h.services.t("Você"));
+  // The same row as Pra você's DMs (ConversationRow, InboxRow's lines).
+  for (const row of rows)
+    expect(row.querySelector("[data-inbox-title-line]")).not.toBeNull();
+  // No "Conversas" header.
+  expect(pane.textContent).not.toContain("Conversations");
+  expect(pane.textContent).not.toContain("Conversas");
 });
 
 test("Conversas shows a thread's unsent draft as the room's list does, and not on the thread open beside it (Gimenes #12809)", async () => {

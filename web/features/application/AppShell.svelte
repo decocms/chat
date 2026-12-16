@@ -525,7 +525,8 @@
                 controller={services.navigation}
                 lang={services.language}
                 header={false}
-              /><!-- DMs: by time only, whatever the toggle says (Gimenes #12851). -->{/snippet}</SmartSidebar
+                flat
+              /><!-- DMs: by time only (Gimenes #12851), "Você" among them (Pamela, as the desktop app). -->{/snippet}</SmartSidebar
           >{:else}<DmNav
             controller={services.navigation}
             lang={services.language}
