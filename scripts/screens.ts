@@ -209,7 +209,7 @@ try {
             (img) =>
               img instanceof HTMLImageElement &&
               img.naturalWidth > 0 &&
-              img.getAttribute("src") === "/icon-192.png",
+              img.getAttribute("src") === "/icon-192.png?v=deco",
           ),
       );
       assert.equal(
@@ -231,7 +231,7 @@ try {
         const profile = page.locator("[data-chat-profile]");
         await profile.waitFor({ timeout: 5000 });
         await profile
-          .locator('img[src="/icon-192.png"]')
+          .locator('img[src="/icon-192.png?v=deco"]')
           .waitFor({ timeout: 5000 });
         await page.mouse.move(0, 0);
         await page.waitForTimeout(400);

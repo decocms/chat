@@ -60,7 +60,7 @@ export type AvatarLook = {
 };
 
 /** chat's face: the app's icon (the PWA's, public/icon-192.png). */
-export const CHAT_PICTURE = "/icon-192.png";
+export const CHAT_PICTURE = "/icon-192.png?v=deco";
 
 const own = (picture: string | null | undefined) => picture || undefined;
 
@@ -70,7 +70,7 @@ export function avatarOf(subject: AvatarSubject): AvatarLook {
     case "chat":
       return {
         shape: "square",
-        picture: "/icon-192.png",
+        picture: "/icon-192.png?v=deco",
         fallback: { kind: "initials", name: "chat" },
       };
     case "person":

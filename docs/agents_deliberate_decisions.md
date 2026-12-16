@@ -7141,3 +7141,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. iOS updates the icon only when the app is added again; Chrome updates it when the bytes change.
 - Undo: Revert this commit.
 - Status: open
+
+### 2026-12-16 · gimenes/pwa-icon-bust · Icon URLs carry `?v=deco` to bust caches
+
+- Agent: claude-opus-5-5
+- Context: After #1332 the owner's installed desktop app still showed the capybara. The icon URLs had not changed, so `manifest.webmanifest` was the same and Chrome had no reason to update the installed app. The previous entry ("The app icons are the old deco mark again") said the bytes were enough; they were not. The service worker caches nothing (it only handles push), so it needed no change.
+- Decision: Every icon URL gets `?v=deco`: the `src` of each icon in `manifest.webmanifest` and `manifest-android.webmanifest`, the `apple-touch-icon` link in `web/index.html`, the chat avatar (`CHAT_PICTURE` and `avatarOf`), the install card and the notification `icon`/`badge`. The PNG files and their names do not change. The next icon change must change the query value again.
+- Other options: Rename the PNG files (e.g. `icon-deco-192.png`), which also changes the manifest but touches every path and the `og/` docs. A `?v=` value from a build hash (more machinery for a rare change).
+- Risk: low. Chrome checks the manifest at most once a day per installed app, so the update can still take up to a day; iOS updates only when the app is added again.
+- Undo: Revert this commit.
+- Status: open
