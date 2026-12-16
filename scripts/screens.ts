@@ -6358,9 +6358,9 @@ async function threadMenuScreens(
 }
 
 /**
- * "Matar thread" (--kill-thread, shared/threadKill.ts): the test person's agent starts a thread from its own line by
- * mistake. At 1440 px, a right-click on the thread's card in main shows "Matar thread" (danger), then a right-click on
- * its row in the sidebar; "Matar thread" there removes the row at once and the notice says "Thread morta" with
+ * "Deletar thread" (--kill-thread, shared/threadKill.ts): the test person's agent starts a thread from its own line by
+ * mistake. At 1440 px, a right-click on the thread's card in main shows "Deletar thread" (danger), then a right-click on
+ * its row in the sidebar; "Deletar thread" there removes the row at once and the notice says "Thread deletada" with
  * "Desfazer". "Desfazer" brings the row back; a second kill stays. The agent's post into the killed thread is refused
  * with thread_killed and a message for the agent. At 390 px a long press on a row in the drawer shows the same item.
  * The run fails if the row stays after the kill, does not come back after "Desfazer", or the agent's post is not
@@ -6427,7 +6427,7 @@ async function killThreadScreens(
   await shot(desk, "kill-thread-menu-1440.png");
   await menu(desk, wrong).locator("[data-thread-menu-kill]").click();
   const notice = desk.locator("[data-room-notice]", {
-    hasText: "Thread morta",
+    hasText: "Thread deletada",
   });
   await notice.locator("[data-room-notice-action]").waitFor();
   await row(desk, wrong).waitFor({ state: "detached" });

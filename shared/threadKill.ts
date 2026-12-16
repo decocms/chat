@@ -1,6 +1,7 @@
-// "Matar thread" (Viktor, 2026-12-10): a person removes a thread that an agent started by mistake. The thread leaves
-// every list (sidebar, inbox, Done, search, ⌘K, the board) and agents cannot write in it any more. Its messages stay,
-// so "Desfazer" brings it back. Browser-safe, no backend imports: the server (src/book.ts) and the app share it.
+// "Deletar thread" (Viktor, 2026-12-10; Dex renamed it from "Matar thread" on 2026-12-16): a person removes a thread
+// that an agent started by mistake. The thread leaves every list (sidebar, inbox, Done, search, ⌘K, the board) and
+// agents cannot write in it any more. Its messages stay, so "Desfazer" brings it back. Browser-safe, no backend
+// imports: the server (src/book.ts) and the app share it.
 import type { Epic } from "./room";
 
 /** The error code of every agent write into a killed thread. An agent that gets it stops working there. */
@@ -43,7 +44,7 @@ export function wireKillers(
     : [...killers];
 }
 
-/** The app shows "Matar thread" only to these people. The server checks the same list. */
+/** The app shows "Deletar thread" only to these people. The server checks the same list. */
 export function canKillThread(
   epic: Pick<Epic, "owner" | "can_kill">,
   me: string,

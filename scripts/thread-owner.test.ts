@@ -300,7 +300,7 @@ test("update_thread owner (and the thread bar) still reassigns, explicitly", asy
   expect(f.owner(id)).toBeNull();
 });
 
-// "Matar thread" (Viktor, 2026-12-10, shared/threadKill.ts): Gimenes's agent opened a thread from Pedro's message by
+// "Deletar thread" (Viktor, 2026-12-10, shared/threadKill.ts): Gimenes's agent opened a thread from Pedro's message by
 // mistake. Pedro (the message's author) or Gimenes (the human of the agent that made it) kills it; Viktor cannot.
 async function killedSetup() {
   const f = fixture();

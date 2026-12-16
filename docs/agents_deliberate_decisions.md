@@ -6082,6 +6082,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the branch. Rows with `killed` set then show again as normal threads.
 - Status: open
 
+### 2026-12-16 · ab6a2587/deletar-thread · The label is "Deletar thread"
+
+- Agent: claude-opus-5-5
+- Context: Dex decided on 2026-12-16 that a person reads "Deletar thread", not "Matar thread". This entry records his decision next to the entry above.
+- Decision: The text that a person reads changes: "Deletar thread" / "Delete thread", "Thread deletada" / "Thread deleted", "Não deu pra deletar a thread. Tente de novo." / "Couldn't delete the thread. Try again.". The agent rules quote the new label. The ids do not change: `epic.kill`, `epic.restore`, `can_kill`, `thread_killed`, `threadKill.ts`, `--kill-thread`, `room-sidebar.kill-thread`. The thread is still not deleted: "Desfazer" brings it back.
+- Other options: Rename the ids too (a protocol change for the native clients, with no gain for a person).
+- Risk: low. Only text changes.
+- Undo: Revert the PR.
+- Status: open
+
 ### 2026-12-10 · feat/agent-drop-tracking · Server events for why agents stop
 
 - Agent: Claude Opus 5.5

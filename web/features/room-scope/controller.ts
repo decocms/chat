@@ -276,7 +276,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   let chatSurface: ReturnType<typeof createChatSurface> | null = null;
   let chatRevision = 0,
     notice = "";
-  // The notice's button ("Desfazer" after "Matar thread"), gone with its notice.
+  // The notice's button ("Desfazer" after "Deletar thread"), gone with its notice.
   let noticeAction: NoticeAction | null = null;
   let noticeTimer: number | ReturnType<typeof setTimeout> | null = null,
     noticeRevision = 0;
