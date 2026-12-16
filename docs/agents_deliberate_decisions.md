@@ -6956,3 +6956,12 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only the first local read for the automatic connection changes.
 - Undo: Revert this commit.
 - Status: open
+
+## A channel bot opens threads only from its own lines in main (2026-12-15)
+
+`POST /bot/<id>/rooms/<room>/thread` (`botThreadRoute`, `Book.botThread`) lets an outside system give each of its
+requests a thread (the support app: one thread per customer request). It takes only the bot's own public lines in main,
+never another person's line, an old line of someone else or a line inside a thread: with any public line, a leaked token
+could open a thread under every line of the room and hand each to its author. It is also capped at 60 new threads an hour
+for the bot in a room, on top of its own rate key. Calling again for the same line returns that thread and posts nothing,
+so the bot needs no state; the first `text` goes with a new thread only.

@@ -821,3 +821,269 @@ test("the bot marks a public line it works on as doing, then done, under its own
       .status,
   ).toBe(404);
 });
+
+// ---- Opening a thread (POST /bot/:id/rooms/:room/thread) ----
+const threadPath = (id: string, r = room) => `/bot/${id}/rooms/${r}/thread`;
+const epicsOf = (f: ReturnType<typeof fixture>) =>
+  f.store
+    .query(`SELECT id, title, from_msg, owner, done, killed FROM epics ORDER BY ts`)
+    .all() as {
+    id: string;
+    title: string;
+    from_msg: number | null;
+    owner: string | null;
+    done: number | null;
+    killed: unknown;
+  }[];
+/** A line the bot itself posted in main (its request), through its own route. */
+const botLine = async (f: ReturnType<typeof fixture>, token: string, id: string, text = "📥 Novo chamado") => {
+  const res = await f.post(path(id), { text }, token);
+  return ((await res.json()) as { id: number }).id;
+};
+const linesIn = (f: ReturnType<typeof fixture>, thread: string) =>
+  f.lines().filter((l) => l.thread === thread);
+
+test("a bot opens a thread under its own line in main, with its first line inside; nobody owns a task", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = await botLine(f, b.token!, b.id);
+  const res = await f.post(
+    threadPath(b.id),
+    {
+      from_message_id: request,
+      title: "Problema ao acessar o Studio — Gabriel",
+      why: "Investigar e responder o pedido do cliente.",
+      text: "📝 Rascunho pronto",
+      client_id: "draft-0001",
+    },
+    b.token,
+  );
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as {
+    ok: boolean;
+    thread: string;
+    url: string;
+    link: string;
+    created: boolean;
+    id: number;
+  };
+  expect(body).toMatchObject({ ok: true, created: true, link: `#e${body.thread}` });
+  expect(body.url).toContain(`/b/${room}?t=${body.thread}`);
+  expect(epicsOf(f)).toEqual([
+    expect.objectContaining({
+      id: body.thread,
+      title: "Problema ao acessar o Studio — Gabriel",
+      from_msg: request,
+      owner: null,
+    }),
+  ]);
+  expect(f.lines().find((l) => l.id === body.id)).toMatchObject({
+    thread: body.thread,
+    author: channelBotEmail(b.id),
+    agent_kind: CHANNEL_KIND,
+    text: "📝 Rascunho pronto",
+  });
+  // A bot's lines wake no agent and ack nothing.
+  expect(f.acks()).toEqual([]);
+});
+
+test("once per line: calling again returns the same thread and posts no text again, with or without client_id", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = await botLine(f, b.token!, b.id);
+  const first = (await (
+    await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido", text: "rascunho" }, b.token)
+  ).json()) as { thread: string };
+  const before = linesIn(f, first.thread).length;
+  for (const extra of [{}, { client_id: "retry-0001" }]) {
+    const again = await f.post(
+      threadPath(b.id),
+      { from_message_id: request, title: "outra", text: "rascunho", ...extra },
+      b.token,
+    );
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ thread: first.thread, created: false });
+  }
+  expect(linesIn(f, first.thread)).toHaveLength(before);
+  expect(epicsOf(f)).toHaveLength(1);
+});
+
+test("a thread a person closed stays closed (done: true); a thread a person killed is 410 and gets nothing", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = await botLine(f, b.token!, b.id);
+  const { thread } = (await (
+    await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido", text: "primeira" }, b.token)
+  ).json()) as { thread: string };
+  f.book.setDone(thread, true);
+  const again = await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido", text: "primeira" }, b.token);
+  expect(await again.json()).toMatchObject({ thread, created: false, done: true });
+  expect(epicsOf(f)[0]!.done).toBe(1);
+
+  f.store
+    .query(`UPDATE epics SET killed = ?, killed_by = ? WHERE id = ?`)
+    .run(Date.now(), person, thread);
+  const before = f.lines().length;
+  const killed = await f.post(
+    threadPath(b.id),
+    { from_message_id: request, title: "Pedido", text: "não deve entrar" },
+    b.token,
+  );
+  expect(killed.status).toBe(410);
+  expect(await killed.json()).toMatchObject({ code: "killed" });
+  expect(f.lines()).toHaveLength(before);
+});
+
+test("a thread someone else opened from the bot's line (a person's, an answer or auto thread) is never taken: 409 taken, with it", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = await botLine(f, b.token!, b.id);
+  const theirs = f.book.createEpic("Resposta de alguém", ["x"], [person], "", undefined, {
+    from: request,
+    by: { author: person, kind: "person" },
+  });
+  const res = await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido", text: "rascunho" }, b.token);
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({ code: "taken", thread: theirs });
+  expect(f.lines().filter((l) => l.text === "rascunho")).toEqual([]);
+  expect(epicsOf(f)).toHaveLength(1);
+});
+
+test("a first line that couldn't be posted goes on the retry, once; 410 when the thread is gone, 409 otherwise", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = await botLine(f, b.token!, b.id);
+  const real = f.book.agentPost.bind(f.book);
+  let fail: string | null = "busy";
+  f.book.agentPost = (async (...a: Parameters<typeof real>) =>
+    fail ? { ok: false, error: fail } : real(...a)) as typeof real;
+  const first = await f.post(
+    threadPath(b.id),
+    { from_message_id: request, title: "Pedido", text: "rascunho", client_id: "draft-0002" },
+    b.token,
+  );
+  expect(first.status).toBe(409);
+  const body = (await first.json()) as { code: string; thread: string; created: boolean };
+  expect(body).toMatchObject({ code: "text_not_posted", created: true });
+  fail = "unknown thread";
+  const gone = await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido", text: "rascunho" }, b.token);
+  expect(gone.status).toBe(410);
+  expect(await gone.json()).toMatchObject({ code: "text_not_posted", created: false });
+  fail = null;
+  for (let n = 0; n < 2; n++) {
+    const retry = await f.post(
+      threadPath(b.id),
+      { from_message_id: request, title: "Pedido", text: "rascunho", client_id: "draft-0002" },
+      b.token,
+    );
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ thread: body.thread, created: false });
+  }
+  expect(linesIn(f, body.thread).filter((l) => l.text === "rascunho")).toHaveLength(1);
+  f.book.agentPost = real;
+});
+
+test("agentEpic refusing is 409 failed, nothing made", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = await botLine(f, b.token!, b.id);
+  const real = f.book.agentEpic.bind(f.book);
+  f.book.agentEpic = (async () => ({ ok: false, error: "title is required" })) as never;
+  const res = await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido" }, b.token);
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({ code: "failed" });
+  expect(epicsOf(f)).toEqual([]);
+  f.book.agentEpic = real;
+});
+
+test("a seat removed while the thread opens: nothing more is written, the same 404", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = await botLine(f, b.token!, b.id);
+  const real = f.book.botThread.bind(f.book);
+  f.book.botThread = (async (...a: Parameters<typeof real>) => {
+    const out = await real(...a);
+    if (a[6] !== false) await botOpsFor(f).uninstall(room, b.id);
+    return out;
+  }) as typeof real;
+  const res = await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido", text: "rascunho" }, b.token);
+  expect(res.status).toBe(404);
+  expect(f.lines().filter((l) => l.text === "rascunho")).toEqual([]);
+  f.book.botThread = real;
+});
+
+test("asking again for the thread it has spends no rate: only making one does", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = await botLine(f, b.token!, b.id);
+  const other = await botLine(f, b.token!, b.id, "outro pedido");
+  const { thread } = (await (
+    await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido" }, b.token)
+  ).json()) as { thread: string };
+  f.limit(false);
+  const again = await f.post(threadPath(b.id), { from_message_id: request, title: "Pedido" }, b.token);
+  expect(again.status).toBe(200);
+  expect(await again.json()).toMatchObject({ thread, created: false });
+  expect((await f.post(threadPath(b.id), { from_message_id: other, title: "Outro" }, b.token)).status).toBe(429);
+  expect(epicsOf(f)).toHaveLength(1);
+  f.limit(true);
+});
+
+test("only from the bot's own public line in main: another's line 403, a line in a thread 422, private or missing 404", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const someone = f.book.addMessage("main", person, "alguém aí?", {}).id;
+  const priv = f.book.addMessage("main", person, "só eu", { forWho: person }).id;
+  const own = await botLine(f, b.token!, b.id);
+  const { thread } = (await (
+    await f.post(threadPath(b.id), { from_message_id: own, title: "Pedido" }, b.token)
+  ).json()) as { thread: string };
+  const inThread = ((await (await f.post(path(b.id), { text: "dentro", thread }, b.token)).json()) as { id: number }).id;
+  const go = (from_message_id: number) =>
+    f.post(threadPath(b.id), { from_message_id, title: "x" }, b.token);
+  const codes = async (r: Response) => [r.status, ((await r.json()) as { code?: string }).code];
+  expect(await codes(await go(someone))).toEqual([403, "not_own"]);
+  expect(await codes(await go(inThread))).toEqual([422, "not_main"]);
+  expect((await go(priv)).status).toBe(404);
+  expect((await go(99999)).status).toBe(404);
+  expect(epicsOf(f)).toHaveLength(1);
+});
+
+test("same token and seat as its post; title 1-200; no secrets; its own rate limit refuses before anything is made", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const own = await botLine(f, b.token!, b.id);
+  const ok = { from_message_id: own, title: "Pedido" };
+  expect((await f.post(threadPath(b.id), ok)).status).toBe(404);
+  expect((await f.post(threadPath(b.id), ok, "x".repeat(43))).status).toBe(404);
+  expect((await f.post(threadPath(b.id, other), ok, b.token)).status).toBe(404);
+  expect((await f.post(threadPath(b.id), { ...ok, title: "  " }, b.token)).status).toBe(400);
+  expect((await f.post(threadPath(b.id), { ...ok, title: "t".repeat(201) }, b.token)).status).toBe(400);
+  expect(
+    (await f.post(threadPath(b.id), { ...ok, text: "token: sk-ant-api03-" + "a".repeat(80) }, b.token)).status,
+  ).toBe(422);
+  f.limit(false);
+  expect((await f.post(threadPath(b.id), ok, b.token)).status).toBe(429);
+  f.limit(true);
+  expect(epicsOf(f)).toEqual([]);
+  // Uninstalled: the seat goes, and so does the route.
+  await botOpsFor(f).uninstall(room, b.id);
+  expect((await f.post(threadPath(b.id), ok, b.token)).status).toBe(404);
+  expect(epicsOf(f)).toEqual([]);
+});
+
+test("at most BOT_THREADS_PER_HOUR new threads an hour for a bot in a room (429, code limit); an existing one still answers", async () => {
+  const f = fixture();
+  const b = await install(f);
+  const { BOT_THREADS_PER_HOUR } = await import("../src/book");
+  const lines: number[] = [];
+  for (let n = 0; n <= BOT_THREADS_PER_HOUR; n++) lines.push(await botLine(f, b.token!, b.id, `pedido ${n}`));
+  for (const line of lines.slice(0, BOT_THREADS_PER_HOUR))
+    expect((await f.post(threadPath(b.id), { from_message_id: line, title: "x" }, b.token)).status).toBe(200);
+  const over = await f.post(threadPath(b.id), { from_message_id: lines.at(-1), title: "x" }, b.token);
+  expect(over.status).toBe(429);
+  expect(await over.json()).toMatchObject({ code: "limit" });
+  expect(epicsOf(f)).toHaveLength(BOT_THREADS_PER_HOUR);
+  const existing = await f.post(threadPath(b.id), { from_message_id: lines[0], title: "x" }, b.token);
+  expect(existing.status).toBe(200);
+});

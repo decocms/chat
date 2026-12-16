@@ -1,5 +1,5 @@
 import { r2FileResponse } from "./r2FileResponse";
-import { botAckRoute, botAvatar, botPostRoute } from "./channelBot";
+import { botAckRoute, botAvatar, botPostRoute, botThreadRoute } from "./channelBot";
 import { LIVE_SEAT } from "./liveSeat";
 import { pictureResponse } from "./avatarStore";
 import { agentAvatarKey } from "./agentAdmin";
@@ -764,6 +764,7 @@ app.post("/hooks/:id", hookRoute);
 // A channel bot's answer: public, its token (Bearer) is the key (src/channelBot.ts).
 app.post("/bot/:id/rooms/:room/post", botPostRoute);
 app.post("/bot/:id/rooms/:room/ack", botAckRoute);
+app.post("/bot/:id/rooms/:room/thread", botThreadRoute);
 
 app.put("/api/upload/:token", async (c) => {
   const db = c.env.DB;
