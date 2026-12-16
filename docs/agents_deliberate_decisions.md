@@ -6906,3 +6906,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. If you remove your reaction, or the reply is not loaded, the purple row shows again.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-16 · codex/hub-login-13032 · Check the session before a socket retry
+
+- Agent: gpt-6.3-astra
+- Context: The hub tried to open its socket every minute after the CLI reported that login was necessary.
+- Decision: Check the local session file every 15 seconds after exit code 77. Record its state before each connection attempt so a concurrent login can restart the socket.
+- Other options: A change to the shared session function would also affect explicit calls. The hub can still serve those calls during the wait.
+- Risk: medium. A temporary read error can delay the connection for 15 minutes. After 60 checks, the hub tries again.
+- Undo: Revert this commit.
+- Status: open

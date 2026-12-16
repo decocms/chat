@@ -1,6 +1,8 @@
 // The hub as the CLI's one way to deco.chat (cli/hubProxy.ts, docs/machine-hub.md "One way out"): what it forwards,
 // what it keeps (tools/list), and how its own errors differ from deco.chat's answers.
 import { expect, test } from "bun:test";
+import { connectHubSocket } from "../cli/hubReconnect";
+import { NEEDS_LOGIN } from "../cli/runnerExit";
 import {
   forwardHeaders,
   hubProxy,
@@ -169,4 +171,98 @@ test("put: only a one-time URL on the session's deco.chat", async () => {
     await f.proxy.put("https://evil.test/x", "image/png", new Uint8Array([1])),
   ).toMatchObject({ status: 400, error: "fatal" });
   expect(f.calls).toHaveLength(1);
+});
+
+function socketFixture(code = NEEDS_LOGIN) {
+  let attempts = 0,
+    retries = 0,
+    inode = 1,
+    failure = "";
+  const timers: (() => void)[] = [];
+  return {
+    start: (during?: () => void) =>
+      connectHubSocket(
+        async () => {
+          if (++attempts === 1) {
+            during?.();
+            throw Object.assign(new Error("synthetic"), { code });
+          }
+        },
+        () => {
+          if (failure)
+            throw Object.assign(new Error("stat"), { code: failure });
+          return { ino: inode, mtimeMs: 100, ctimeMs: 100 };
+        },
+        () => {
+          retries++;
+        },
+        (callback, ms) => {
+          expect(ms).toBe(15_000);
+          timers.push(callback);
+        },
+      ),
+    tick() {
+      expect(timers).toHaveLength(1);
+      timers.shift()!();
+    },
+    statError(code: string) {
+      failure = code;
+    },
+    login() {
+      failure = "";
+      inode++;
+    },
+    counts: () => [attempts, retries, timers.length],
+  };
+}
+test("the hub socket waits locally after a refused session, then resumes once after login", async () => {
+  const h = socketFixture();
+  await h.start();
+  for (let i = 0; i < 12; i++) h.tick();
+  expect(h.counts()).toEqual([1, 0, 1]);
+  h.login();
+  h.tick();
+  expect(h.counts()).toEqual([2, 0, 0]);
+});
+test("login during a refused socket refresh is not missed even with the same modification time", async () => {
+  const h = socketFixture();
+  await h.start(h.login);
+  h.tick();
+  expect(h.counts()).toEqual([2, 0, 0]);
+});
+test("the hub socket distinguishes an absent session from transient stat failures", async () => {
+  const h = socketFixture();
+  h.statError("ENOENT");
+  await h.start();
+  h.tick();
+  h.statError("EIO");
+  h.tick();
+  expect(h.counts()).toEqual([1, 0, 1]);
+  h.login();
+  h.tick();
+  expect(h.counts()).toEqual([2, 0, 0]);
+  const unknown = socketFixture();
+  unknown.statError("EIO");
+  await unknown.start();
+  unknown.tick();
+  expect(unknown.counts()).toEqual([1, 0, 1]);
+  unknown.statError("");
+  unknown.tick();
+  expect(unknown.counts()).toEqual([2, 0, 0]);
+});
+test("a transient socket failure still uses the existing reconnect backoff", async () => {
+  const h = socketFixture(75);
+  await h.start();
+  expect(h.counts()).toEqual([1, 1, 0]);
+});
+test("a missed file change or persistent stat error still allows a 15-minute recovery attempt", async () => {
+  for (const failure of ["", "EIO"]) {
+    const h = socketFixture();
+    h.statError(failure);
+    await h.start();
+    for (let i = 0; i < 59; i++) h.tick();
+    expect(h.counts()).toEqual([1, 0, 1]);
+    h.tick();
+    expect(h.counts()).toEqual([2, 0, 0]);
+  }
 });

@@ -30,6 +30,7 @@ import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { HUB_GRACE_MS, hubMissing } from "./hubGrace";
+import { connectHubSocket } from "./hubReconnect";
 import {
   hubErrorExit,
   NEEDS_LOGIN,
@@ -136,8 +137,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.149" */
-const VERSION = "1.10.149";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.150" */
+const VERSION = "1.10.150";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -4342,10 +4343,12 @@ async function hub() {
   const retry = () => {
     clearInterval(ping);
     note({ kind: "retry", ms: backoff });
-    setTimeout(() => connect().catch(retry), backoff);
+    setTimeout(connect, backoff);
     backoff = Math.min(backoff * 2, 60_000);
   };
-  const connect = async () => {
+  const connect = () =>
+    connectHubSocket(openSocket, () => statSync(SESSION), retry);
+  const openSocket = async () => {
     const s = await session();
     // Its machine: the server tags the socket with it, and its close or silence makes the machine's agents down.
     const account = loggedInAs(s)?.toLowerCase();
@@ -4488,7 +4491,7 @@ async function hub() {
     ws.onclose = again;
     ws.onerror = again;
   };
-  await connect().catch(retry);
+  await connect();
   void sock;
 }
 

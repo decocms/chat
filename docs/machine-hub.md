@@ -41,6 +41,10 @@ Every CLI process talks only to its machine's hub; only the hub talks to deco.ch
 
 - Any command that needs deco.chat starts the hub if it is not running (`ensureHub`). If it cannot start, the command fails with a clear message. There is no direct path.
 - The hub forwards the caller's `mcp-session-id` and `x-deco-chat-*` headers (agent, seat, session, folder, role, context, CLI version) and sets the machine headers and the session itself. A hub's own error says so in `x-deco-chat-hub-error` (`login`: no session or a refused one, the CLI exits 77 with its message, such as "Not logged in", and `deco-chat watch` waits for a new `session.json`; `fatal`: the CLI exits 1 with its message; `transient`: loops retry). A session refresh that could not reach deco.chat or found the session locked is `transient`, not `fatal`. A listen waits up to 5 minutes (`cli/hubGrace.ts`) for a hub that is not up, trying again, before it exits 75: an update of the deco.chat app stops the hub with the app and the new app starts the next one.
+- If the CLI reports code 77 when the hub opens its socket, the hub checks the local session file every 15 seconds.
+  A change to the file lets the hub try again. After 60 checks (15 minutes), the hub tries again even without a change.
+  Explicit calls still use the session directly.
+  Network errors still use the existing retry delay.
 - `~/.deco-chat/needs-login.json` tells the deco.chat app that the CLI needs a new login. The app reads it and asks its person to log in. It is the contract with decocms/chat-desktop:
   - `deco-chat watch` writes it when its runner exits 77 (`NEEDS_LOGIN`, `cli/runnerExit.ts`): `{"at": <ms>, "reason": "<short text>"}`. It never holds a token.
   - A successful `deco-chat login` deletes it. `watch` deletes it when `session.json` changes, and then starts the runner again.
