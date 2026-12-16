@@ -21,6 +21,23 @@ test("each arrow joins two frames, left to right, with words in both languages",
   }
 });
 
+test("only the sign-in is a screenshot; the rest are proposals with words in both languages", () => {
+  expect(
+    FRAMES.filter((frame) => frame.image).map((frame) => frame.id),
+  ).toEqual(["login"]);
+  for (const frame of FRAMES) {
+    expect(flowText("pt", frame.label).length).toBeGreaterThan(0);
+    expect(flowText("en", frame.label).length).toBeGreaterThan(0);
+  }
+});
+
+test("the welcome chat leads to web, desktop and skip", () => {
+  const next = ARROWS.filter((arrow) => arrow.from === "welcome").map(
+    (arrow) => arrow.to,
+  );
+  expect(next.sort()).toEqual(["deskFound", "skip", "webCopy"]);
+});
+
 test("no two frames overlap", () => {
   for (const a of FRAMES)
     for (const b of FRAMES) {

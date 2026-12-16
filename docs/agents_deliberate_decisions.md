@@ -6988,18 +6988,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert this commit.
 - Status: open
 
-### 2026-12-16 · feat/onboarding-flow-preview · Onboarding flow board of product screenshots
+### 2026-12-16 · feat/onboarding-flow-preview · Onboarding flow board, chat first
 
 - Agent: claude-opus-5-5
-- Context: Rafael asked for a Figma-like flow of the onboarding in a pull request preview (deco.chat room b1e9be13fb69, thread 346655ee, msg 173), then for real screenshots of the product (msg 215), with the direction of msgs 201, 202 and 214: on the web the only setup action is "Copiar prompt"; "Seus agents" only when the local runner is confirmed; on the desktop the app connects by itself. He did not say where the page lives, how the board is drawn or how the screens are made.
+- Context: Rafael asked for a Figma-like flow of the onboarding in a pull request preview (deco.chat room b1e9be13fb69, thread 346655ee, msg 173), then for real screenshots of the product (msg 215), with the direction of msgs 201, 202 and 214: on the web the only setup action is "Copiar prompt"; "Seus agents" only when the local runner is confirmed; on the desktop the app connects by itself. Then (msg 229) he changed the flow: sign-in, then a chat with an agent that asks to connect your agent (Claude Code, Codex), with a skip; then the agent shows your rooms, how the chat works and how to make a room. He did not say where the page lives, how the board is drawn or how the proposed screens are made.
 - Decision:
   - `/?preview=onboarding-flow` mounts `web/features/onboarding-flow` in place of the app (`web/main.ts`). It is in `dist/`, so the Worker preview of the branch shows it after the sign-in. `web/dev/` pages are not deployed, so they cannot give a preview link.
-  - The board is one SVG: each frame is an `<image>` of a PNG in `public/onboarding-flow/`, the arrows are paths, and pan and zoom are the group's `transform` attribute. No inline style and no new custom property.
-  - `scripts/onboarding-flow-screens.ts` makes the PNGs against a local Worker: a new person of a test company, two colleagues' rooms, a test agent that signs in through the consent page and posts. It copies `connectTestAgent` of `scripts/screens.ts`, because that file runs its screens when it is imported.
-  - The desktop lane is the web build at 1440x900 with a faked computer and runner (`machines` of the agents' answer): chat-desktop (Rust) does not run in this setup. "O app liga sozinho" has no screen yet, so its frame says "proposta".
-  - The one product change: the smart Inbox's review hint (`SmartReviewHint`) shows "Copiar prompt" when no computer of the person has the runner online (`runnerOnline`), and "Ligar agent" (which opens "Seus agents") only when one has. The home's copy button says "Copiar prompt" too. The sidebar's "Instale o app" and "Seu agent · Conectar" rows do not change here.
+  - The board is one SVG: the arrows are paths, and pan and zoom are the group's `transform` attribute. No inline style and no new custom property.
+  - A screen that the product has is a screenshot in `public/onboarding-flow/` (only the sign-in now). A screen that does not exist is drawn live by `FlowScreen.svelte` with the app's components (`Avatar`, `Button`, `Badge`, `Icon`, `Spinner`) and mock data, at 1080x675 in a `foreignObject`, and says "proposta" on the board and in its header.
+  - Two lanes (web, desktop) only for the connect step, where they differ. The skip path is a third lane: straight to the rooms, with a "Conectar seu agent" row in the sidebar and "Boas-vindas" kept in the list to open the guide again.
+  - The smart Inbox's review hint (`SmartReviewHint`) of the second version stays: "Copiar prompt" when no computer of the person has the runner online (`runnerOnline`), "Ligar agent" only when one has. The home's copy button says "Copiar prompt" too.
   - No `track()` event: the board is for the team, not a surface of the product.
-- Other options: A page in `web/dev/` (no preview URL). Frames drawn with components and mock data (the first version; Rafael asked for real screens). Gate "Seus agents" itself on the runner (a bigger change to a dialog that other entries open).
+- Other options: A page in `web/dev/` (no preview URL). Real screenshots of the old onboarding (the second version; it asks to join rooms first, which Rafael rejected). Screenshots of a built prototype (more code for screens that may change again).
 - Risk: low. A person who opens the query sees a board. A person with no runner online sees "Copiar prompt" in place of "Ligar agent".
-- Undo: Revert the commit.
+- Undo: Revert the commits.
 - Status: open

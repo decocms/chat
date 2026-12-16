@@ -1,35 +1,32 @@
 import type { FlowCopyKey } from "./copy";
 
-/** The onboarding flow preview (`/?preview=onboarding-flow`): screens of the real product (public/onboarding-flow/,
- *  made by scripts/onboarding-flow-screens.ts) joined by arrows, as in Figma. */
+/** The onboarding flow preview (`/?preview=onboarding-flow`): the chat-first onboarding (Rafael, thread 346655ee, msg
+ *  229) as a Figma-like board. A screen that the product has is its screenshot (public/onboarding-flow/); a proposed
+ *  screen is drawn live with the app's components (FlowScreen.svelte) and says "proposta". */
 export type FrameId =
   | "login"
   | "welcome"
+  | "webCopy"
+  | "webWait"
+  | "deskFound"
+  | "deskWait"
+  | "online"
   | "rooms"
-  | "tour"
-  | "webInbox"
-  | "webCopied"
-  | "webConsent"
-  | "deskInbox"
-  | "deskAgents"
-  | "agentOnline"
-  | "inbox";
-export type Lane = "web" | "desktop" | "shared";
-/** `changed`: this pull request changes that screen. `proposal`: the screen is not the agreed flow yet. */
-export type FrameMark = "changed" | "proposal";
+  | "howTo"
+  | "skip";
+export type Lane = "web" | "desktop" | "skip" | "shared";
 export type FlowFrame = {
   id: FrameId;
   x: number;
   y: number;
   lane: Lane;
-  /** Its screenshot, under public/. */
-  image: string;
   label: FlowCopyKey;
-  mark?: FrameMark;
+  /** A screenshot of the product, under public/. Without it, the frame is a proposal drawn live. */
+  image?: string;
 };
 export type FlowArrow = { from: FrameId; to: FrameId; label: FlowCopyKey };
 export type Band = {
-  lane: "web" | "desktop";
+  lane: "web" | "desktop" | "skip";
   x: number;
   y: number;
   width: number;
@@ -37,143 +34,81 @@ export type Band = {
   title: FlowCopyKey;
   note: FlowCopyKey;
 };
-/** A 1440x900 screenshot at half size. */
+/** A 1080x675 screen at two thirds (a 1440x900 screenshot fits the same frame). */
+export const SCREEN_W = 1080;
+export const SCREEN_H = 675;
 export const FRAME_W = 720;
 export const FRAME_H = 450;
 const GAP = 160;
 const WEB_Y = 120;
 const DESK_Y = 1320;
 const MID_Y = (WEB_Y + DESK_Y) / 2;
+const SKIP_Y = 2160;
 const col = (i: number) => i * (FRAME_W + GAP);
-const shot = (name: string) => `/onboarding-flow/${name}.png`;
 export const FRAMES: readonly FlowFrame[] = [
   {
     id: "login",
     x: col(0),
     y: MID_Y,
     lane: "shared",
-    image: shot("01-login"),
     label: "frameLogin",
+    image: "/onboarding-flow/01-login.png",
   },
+  { id: "welcome", x: col(1), y: MID_Y, lane: "shared", label: "frameWelcome" },
+  { id: "webCopy", x: col(2), y: WEB_Y, lane: "web", label: "frameWebCopy" },
+  { id: "webWait", x: col(3), y: WEB_Y, lane: "web", label: "frameWebWait" },
   {
-    id: "welcome",
-    x: col(1),
-    y: MID_Y,
-    lane: "shared",
-    image: shot("02-welcome"),
-    label: "frameWelcome",
-  },
-  {
-    id: "rooms",
+    id: "deskFound",
     x: col(2),
-    y: MID_Y,
-    lane: "shared",
-    image: shot("03-rooms"),
-    label: "frameRooms",
+    y: DESK_Y,
+    lane: "desktop",
+    label: "frameDeskFound",
   },
   {
-    id: "tour",
+    id: "deskWait",
     x: col(3),
-    y: MID_Y,
-    lane: "shared",
-    image: shot("04-tour"),
-    label: "frameTour",
-  },
-  {
-    id: "webInbox",
-    x: col(4),
-    y: WEB_Y,
-    lane: "web",
-    image: shot("05-web-inbox"),
-    label: "frameWebInbox",
-    mark: "changed",
-  },
-  {
-    id: "webCopied",
-    x: col(5),
-    y: WEB_Y,
-    lane: "web",
-    image: shot("06-web-copied"),
-    label: "frameWebCopied",
-    mark: "changed",
-  },
-  {
-    id: "webConsent",
-    x: col(6),
-    y: WEB_Y,
-    lane: "web",
-    image: shot("07-web-consent"),
-    label: "frameWebConsent",
-  },
-  {
-    id: "deskInbox",
-    x: col(4),
     y: DESK_Y,
     lane: "desktop",
-    image: shot("10-desk-inbox"),
-    label: "frameDeskInbox",
+    label: "frameDeskWait",
   },
-  {
-    id: "deskAgents",
-    x: col(5),
-    y: DESK_Y,
-    lane: "desktop",
-    image: shot("11-desk-agents"),
-    label: "frameDeskAgents",
-    mark: "proposal",
-  },
-  {
-    id: "agentOnline",
-    x: col(7),
-    y: MID_Y,
-    lane: "shared",
-    image: shot("08-agent-online"),
-    label: "frameAgentOnline",
-  },
-  {
-    id: "inbox",
-    x: col(8),
-    y: MID_Y,
-    lane: "shared",
-    image: shot("09-inbox"),
-    label: "frameInbox",
-  },
+  { id: "online", x: col(4), y: MID_Y, lane: "shared", label: "frameOnline" },
+  { id: "rooms", x: col(5), y: MID_Y, lane: "shared", label: "frameRooms" },
+  { id: "howTo", x: col(6), y: MID_Y, lane: "shared", label: "frameHowTo" },
+  { id: "skip", x: col(2), y: SKIP_Y, lane: "skip", label: "frameSkip" },
 ];
 export const ARROWS: readonly FlowArrow[] = [
   { from: "login", to: "welcome", label: "arrowEnter" },
-  { from: "welcome", to: "rooms", label: "arrowContinue" },
-  { from: "rooms", to: "tour", label: "arrowContinue" },
-  { from: "tour", to: "webInbox", label: "arrowWeb" },
-  { from: "tour", to: "deskInbox", label: "arrowDesk" },
-  { from: "webInbox", to: "webCopied", label: "arrowCopy" },
-  { from: "webCopied", to: "webConsent", label: "arrowPasted" },
-  { from: "webConsent", to: "agentOnline", label: "arrowAllow" },
-  { from: "deskInbox", to: "deskAgents", label: "arrowLigar" },
-  { from: "deskAgents", to: "agentOnline", label: "arrowOnline" },
-  { from: "agentOnline", to: "inbox", label: "arrowInbox" },
+  { from: "welcome", to: "webCopy", label: "arrowWeb" },
+  { from: "welcome", to: "deskFound", label: "arrowDesk" },
+  { from: "welcome", to: "skip", label: "arrowSkip" },
+  { from: "webCopy", to: "webWait", label: "arrowPasted" },
+  { from: "webWait", to: "online", label: "arrowAllowed" },
+  { from: "deskFound", to: "deskWait", label: "arrowConnect" },
+  { from: "deskWait", to: "online", label: "arrowOnline" },
+  { from: "online", to: "rooms", label: "arrowNext" },
+  { from: "rooms", to: "howTo", label: "arrowNext" },
 ];
 const BAND_PAD = 80;
-const bandX = col(4) - BAND_PAD;
-const bandW = col(7) - GAP / 2 - bandX;
+const bandX = col(2) - BAND_PAD;
+const bandW = col(4) - GAP / 2 - bandX;
+const band = (
+  lane: Band["lane"],
+  y: number,
+  title: FlowCopyKey,
+  note: FlowCopyKey,
+): Band => ({
+  lane,
+  x: bandX,
+  y: y - 150,
+  width: bandW,
+  height: FRAME_H + 300,
+  title,
+  note,
+});
 export const BANDS: readonly Band[] = [
-  {
-    lane: "web",
-    x: bandX,
-    y: WEB_Y - 150,
-    width: bandW,
-    height: FRAME_H + 230,
-    title: "laneWeb",
-    note: "laneWebNote",
-  },
-  {
-    lane: "desktop",
-    x: bandX,
-    y: DESK_Y - 150,
-    width: bandW,
-    height: FRAME_H + 230,
-    title: "laneDesk",
-    note: "laneDeskNote",
-  },
+  band("web", WEB_Y, "laneWeb", "laneWebNote"),
+  band("desktop", DESK_Y, "laneDesk", "laneDeskNote"),
+  band("skip", SKIP_Y, "laneSkip", "laneSkipNote"),
 ];
 export type Box = { x: number; y: number; width: number; height: number };
 /** Everything on the board, with a margin. */

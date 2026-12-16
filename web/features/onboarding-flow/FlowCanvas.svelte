@@ -4,12 +4,15 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { flowText, type FlowCopyKey } from "./copy";
+  import FlowScreen from "./FlowScreen.svelte";
   import {
     ARROWS,
     BANDS,
     FRAMES,
     FRAME_H,
     FRAME_W,
+    SCREEN_H,
+    SCREEN_W,
     arrowGeometry,
     boardBox,
     fitView,
@@ -122,13 +125,13 @@
         <text
           x={band.x + band.width - 40}
           text-anchor="end"
-          y={band.lane === "web" ? band.y + 60 : band.y + band.height - 64}
+          y={band.lane === "desktop" ? band.y + band.height - 64 : band.y + 60}
           class="fill-foreground text-4xl font-semibold">{say(band.title)}</text
         >
         <text
           x={band.x + band.width - 40}
           text-anchor="end"
-          y={band.lane === "web" ? band.y + 94 : band.y + band.height - 30}
+          y={band.lane === "desktop" ? band.y + band.height - 30 : band.y + 94}
           class="fill-muted-foreground text-xl">{say(band.note)}</text
         >
       {/each}
@@ -141,62 +144,66 @@
           marker-end="url(#flow-head)"
         />
         <foreignObject
-          x={geometry.mid.x - 110}
+          x={geometry.mid.x - 170}
           y={geometry.mid.y - 20}
-          width="220"
+          width="340"
           height="40"
         >
           <div class="flex size-full items-center justify-center">
             <span
-              class="rounded-full bg-card px-3 py-1 text-base font-medium text-foreground shadow-edge"
+              class="rounded-full bg-card px-3 py-1 text-base font-medium whitespace-nowrap text-foreground shadow-edge"
               >{say(arrow.label)}</span
             >
           </div>
         </foreignObject>
       {/each}
       {#each FRAMES as frame (frame.id)}
-        {#if frame.mark}<foreignObject
-            x={frame.x}
-            y={frame.y - 76}
-            width={FRAME_W}
-            height="34"
-          >
-            <div class="flex h-full items-center">
-              <span
-                class={[
-                  "rounded-full px-3 py-1 text-base font-semibold",
-                  frame.mark === "proposal"
-                    ? "bg-warning text-warning-foreground"
-                    : "bg-brand text-brand-foreground",
-                ]}
-                >{say(frame.mark === "proposal" ? "proposal" : "changed")}</span
-              >
-            </div>
-          </foreignObject>{/if}
+        <foreignObject x={frame.x} y={frame.y - 76} width={FRAME_W} height="34">
+          <div class="flex h-full items-center">
+            <span
+              class={[
+                "rounded-full px-3 py-1 text-base font-semibold",
+                frame.image
+                  ? "bg-card text-foreground shadow-edge"
+                  : "bg-warning text-warning-foreground",
+              ]}>{say(frame.image ? "real" : "proposal")}</span
+            >
+          </div>
+        </foreignObject>
         <text
           x={frame.x}
           y={frame.y - 14}
           class="fill-muted-foreground text-lg font-medium"
           >{say(frame.label)}</text
         >
-        <clipPath id={`flow-clip-${frame.id}`}>
-          <rect
+        {#if frame.image}
+          <clipPath id={`flow-clip-${frame.id}`}>
+            <rect
+              x={frame.x}
+              y={frame.y}
+              width={FRAME_W}
+              height={FRAME_H}
+              rx="12"
+            />
+          </clipPath>
+          <image
+            href={frame.image}
             x={frame.x}
             y={frame.y}
             width={FRAME_W}
             height={FRAME_H}
-            rx="12"
+            clip-path={`url(#flow-clip-${frame.id})`}
+            class="pointer-events-none"
           />
-        </clipPath>
-        <image
-          href={frame.image}
-          x={frame.x}
-          y={frame.y}
-          width={FRAME_W}
-          height={FRAME_H}
-          clip-path={`url(#flow-clip-${frame.id})`}
-          class="pointer-events-none"
-        />
+        {:else}
+          <g
+            transform={`translate(${frame.x} ${frame.y}) scale(${FRAME_W / SCREEN_W})`}
+          >
+            <foreignObject width={SCREEN_W} height={SCREEN_H}>
+              <FlowScreen id={frame.id} {lang} />
+            </foreignObject>
+          </g>
+        {/if}
         <rect
           x={frame.x}
           y={frame.y}
