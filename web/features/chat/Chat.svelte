@@ -40,6 +40,7 @@
     prettyModel,
     messageAuthor,
     agentOfPerson,
+    answeredByReader,
   } from "./model";
   import { selectedMessages, transcriptText } from "./clipboard";
   import Button from "../../lib/studio/Button.svelte";
@@ -116,6 +117,20 @@
   $effect(() => {
     optimisticReactions.sync(room.id, list, room.me);
   });
+  // What you answered (a reaction, or your line after it in its thread, sending included): its purple mention and its
+  // orange wait go (model.ts answeredByReader). Read from the thread's own rows, not the folded ones: your answer to
+  // your Claude's question is a line of yours there too.
+  const answered = $derived(
+    answeredByReader(
+      optimisticReactions.apply(
+        room.id,
+        withOutbox(list, $unsent, room.me),
+        room.me,
+        $optimisticReactions.pending,
+      ),
+      room.me,
+    ),
+  );
   // Browser RUM: the first messages drawn of the room the page opened on (only the first call counts), and the
   // switches of room and thread until their messages are drawn.
   // The room's own messages, not your unsent ones: an empty thread with a draft is not painted.
@@ -455,6 +470,7 @@
                 chipMotion={arrived.chips.get(message.id)}
                 quiet={message.outgoing?.status === "sending" &&
                   rows[i + 1]?.outgoing?.status === "sending"}
+                answered={answered.has(message.id)}
                 onretry={outbox?.retry}
                 ondiscard={outbox?.discard}
               />{/if}
