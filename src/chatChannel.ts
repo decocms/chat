@@ -10,7 +10,7 @@ import { CHANNEL_NAME, isChatChannelId } from "../shared/dm";
 import { dmId } from "./dm";
 import { chatChannelOn } from "./flags";
 import type { Env } from "./index";
-import { isAdminMcp } from "./mcp";
+import { isAdminMcp } from "./adminToken";
 import { bookStub, storeFile } from "./rooms";
 import { track } from "./track";
 
