@@ -11,6 +11,7 @@ import { dmId } from "./dm";
 import { chatChannelOn } from "./flags";
 import type { Env } from "./index";
 import { isAdminMcp } from "./adminToken";
+import { isAppDocumentNavigation } from "./appDocumentFile";
 import { bookStub, storeFile } from "./rooms";
 import { track } from "./track";
 
@@ -59,6 +60,9 @@ export function channelWrite(method: string, pathname: string): boolean {
   if (root !== "api" || books !== "books" || !isChatChannelId(room))
     return false;
   if (method === "GET" || method === "HEAD") return false;
+  // Opening an HTML file or room app is a read: the viewer loads it with a POST of a nonce (src/appDocumentFile.ts).
+  if (isAppDocumentNavigation({ method, url: `http://x${pathname}` }))
+    return false;
   return more !== undefined || !OWN_ROUTES.has(action);
 }
 
