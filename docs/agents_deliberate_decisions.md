@@ -7022,3 +7022,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A person who opens the query sees a board. A person with no runner online sees "Copiar prompt" in place of "Ligar agent".
 - Undo: Revert the commits.
 - Status: open
+
+### 2026-12-16 · feat/onboarding-flow-preview · Welcome conversation in the product, behind a flag
+
+- Agent: claude-opus-5-5
+- Context: Rafael (deco.chat room b1e9be13fb69, thread 346655ee, msg 265) asked to see the chat-first onboarding in the product, with the new Inbox sidebar: "Boas-vindas" on the left that later becomes the Inbox, the Claude Code and Codex buttons in each agent's color, and a nicer connect card. He did not say how to gate it or what data to use.
+- Decision:
+  - `?preview=welcome` turns the preview on in this browser (`vb:preview-welcome` in localStorage); `?preview=welcome-off` turns it off. The repo has no other flag system for the web.
+  - With the flag, a "Boas-vindas" row is at the top of the Inbox's sidebar (`SmartSidebar`'s new `top` snippet). It opens `web/features/welcome/WelcomeChat.svelte` in the Home's page, and it opens by itself on the Home until you pick an agent or skip. The old first-run dialog (`Onboarding`) does not show with the flag.
+  - The guide is a script, not a model (`web/features/welcome/model.ts`). Real data: your rooms (`/api/me`), the rooms open to your company and joining them, your computers' runner and agents in your Inbox room (`/api/books/<inbox>/agents`), your connected agents (`/api/agents`), and making a room (`/api/books/start`). "Conectar" on a computer with the picked agent adds it to your Inbox room (`room-agents`). Online means an agent of the picked kind online there, or an agent connected after you picked.
+  - Once your agent is online, the row is the Inbox's row and opens the Inbox.
+  - The connect buttons use the agent tile tokens (`AGENT_TILES`: Claude's orange, Codex black or white by theme) and the agent avatar glyphs that the app already has. No third-party logo is added.
+  - What you did is kept per person in localStorage (`vb:welcome:<email>`), so the conversation is the same when you come back.
+- Other options: A server flag per person (more code for a preview). A model-driven guide (needs an agent before you have one).
+- Risk: low. Only a browser with the flag sees it.
+- Undo: Revert the commit, or open `?preview=welcome-off`.
+- Status: open

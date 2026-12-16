@@ -21,6 +21,7 @@
     t,
     onpick,
     action,
+    top,
     chats,
     dms,
   }: {
@@ -31,6 +32,8 @@
     onpick: (tab: SmartSidebarTab) => void;
     /** The + of a new DM (NewMessage), at the row's end on both tabs, never squeezed (Gimenes #12887). */
     action?: Snippet;
+    /** A row above the lists (the welcome preview's "Boas-vindas", web/features/welcome). */
+    top?: Snippet;
     /** The threads you follow and your DMs (InboxNav). */
     chats: Snippet;
     /** The DM list (DmNav). */
@@ -89,7 +92,7 @@
         class="flex size-8 shrink-0 items-center justify-center [&_button]:size-8"
         >{@render action()}</span
       >{/if}</SidebarHeader
-  >
+  >{#if top}{@render top()}{/if}
   {#each tabs as tab (tab.id)}{#if mode === tab.id}<div
         data-home-pane={tab.id}
         data-active

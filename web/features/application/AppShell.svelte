@@ -42,6 +42,13 @@
   import { tour } from "../onboarding/tour";
   import { createOnboardingApi } from "../onboarding/api";
   import { createOnboardingSession } from "../onboarding/session";
+  import WelcomeChat from "../welcome/WelcomeChat.svelte";
+  import WelcomeRow from "../welcome/WelcomeRow.svelte";
+  import { rowState, welcomeFlag } from "../welcome/model";
+  import {
+    createWelcomeSession,
+    type WelcomeSession,
+  } from "../welcome/session";
   import { createDeferredModule } from "../deferred-view/module";
   import DeferredRouteStatus from "../deferred-view/DeferredRouteStatus.svelte";
   import HomeSkeleton from "../home/HomeSkeleton.svelte";
@@ -364,6 +371,65 @@
       },
     );
   });
+  // The welcome conversation (web/features/welcome), a preview behind `?preview=welcome` (kept in this browser): a
+  // "Boas-vindas" row at the top of the Inbox's sidebar opens the guide's chat in the page, in place of the old
+  // first-run dialog. It opens by itself on the Home until you pick an agent or skip.
+  const welcomeOn = untrack(() => {
+    try {
+      return welcomeFlag(location.search, localStorage);
+    } catch {
+      return welcomeFlag(location.search, null);
+    }
+  });
+  let welcome = $state<WelcomeSession | null>(null),
+    welcomeOpen = $state(false),
+    welcomeWanted = false;
+  $effect(() => {
+    const email = $personal.me?.email;
+    if (!welcomeOn || !email || welcome) return;
+    untrack(() => {
+      let storage: Storage | null = null;
+      try {
+        storage = localStorage;
+      } catch {
+        /* Browser storage may be disabled. */
+      }
+      const session = createWelcomeSession(email, storage);
+      const { progress } = get(session.state);
+      welcome = session;
+      if (!progress.pick && !progress.skipped) welcomeWanted = true;
+    });
+  });
+  const welcomeView = $derived(welcome?.state ?? null);
+  $effect(() => {
+    const onHome = $application.route.kind === "home";
+    untrack(() => {
+      if (onHome && welcomeWanted) {
+        welcomeOpen = true;
+        welcomeWanted = false;
+      } else if (!onHome && !welcomeWanted) welcomeOpen = false;
+    });
+  });
+  function openWelcome() {
+    if (!current()) return;
+    if ($welcomeView?.live.online) {
+      welcomeOpen = false;
+      void services.navigation.callbacks.smartInbox?.().catch(() => {});
+      return;
+    }
+    if ($application.route.kind === "home") welcomeOpen = true;
+    else {
+      welcomeWanted = true;
+      services.actions.home();
+    }
+  }
+  const welcomeShown = $derived(
+    !!welcome &&
+      welcomeOpen &&
+      $application.route.kind === "home" &&
+      !phone.current &&
+      !!$personal.me,
+  );
   const home = $derived<HomeBridge>({
     pwa: services.pwa,
     personal: services.personal,
@@ -442,6 +508,12 @@
   });
 </script>
 
+{#snippet welcomeTop()}{#if $welcomeView}<WelcomeRow
+      lang={services.language}
+      state={rowState($welcomeView.progress, $welcomeView.live)}
+      current={welcomeShown}
+      onopen={openWelcome}
+    />{/if}{/snippet}
 <!-- The room the Inbox opened, beside its list (HomeDesk): the same room view as a room route. -->
 {#snippet listRoomView(list: ApplicationRoomList)}{@render roomSnippet({
     services,
@@ -516,6 +588,7 @@
             allCount={inboxNeedsYou($personal.me).count + smartDmsUnread}
             t={services.t}
             onpick={pickSmart}
+            top={welcome && $welcomeView ? welcomeTop : undefined}
             >{#snippet action()}{#if $personal.me}<NewMessage
                   me={$personal.me}
                   lang={services.language}
@@ -606,7 +679,22 @@
                 : "md:col-start-2 md:ml-px md:rounded-surface md:bg-background md:shadow-edge",
             ]}
     >
-      {#if homeInbox}{#if HomeInbox}<HomeInbox
+      {#if welcomeShown && welcome && $personal.me}<WelcomeChat
+          session={welcome}
+          me={$personal.me}
+          lang={services.language}
+          onopen={(room) => {
+            if (current()) services.actions.navigate(`/b/${room}`);
+          }}
+          oninbox={() => {
+            welcomeOpen = false;
+            void services.navigation.callbacks.smartInbox?.().catch(() => {});
+          }}
+          onrooms={() => {
+            services.personal.invalidate();
+            void services.personal.refresh();
+          }}
+        />{:else if homeInbox}{#if HomeInbox}<HomeInbox
             owner={inbox}
             {services}
             room={listRoomView}
@@ -702,7 +790,7 @@
   <DeviceLockScreen owner={services.device} lang={services.language} />
   <!-- The first run is a dialog over the Home (Valls), then its tour (and "Ver o tour" in the guide's menu): over
     the page, wherever you are. -->
-  {#if !$application.sessionDenied}<Onboarding
+  {#if !$application.sessionDenied && !welcomeOn}<Onboarding
       owner={onboarding}
       lang={services.language === "en" ? "en" : "pt"}
     />{/if}
