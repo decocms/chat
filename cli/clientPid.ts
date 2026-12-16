@@ -1,8 +1,9 @@
 // The pid of the Claude Code or Codex that runs a listen: the hub keeps the session live while that pid runs
 // (src/agentPresence.ts applyLiveSessions). A wrong pid ends the agent: on Windows (Circulei, Dec 2026, Git Bash)
 // `ps -o` failed, the listen sent its parent shell, the shell ended with the listen, and the agent went off and then
-// unlinked. Windows reads the process table once with PowerShell (CIM). If it can't tell, a long-lived ancestor wins
-// over the short-lived shell: "can't tell" must never read as "the Claude exited".
+// unlinked. Windows reads the process table once with PowerShell (CIM). When no claude or codex is found (or the table
+// can't be read), the answer is the listen's parent, as before: never a far ancestor (Windows Terminal, explorer) that
+// outlives the Claude and would keep a dead agent listening.
 import { execFileSync } from "node:child_process";
 
 /** A process: its parent, and its executable (macOS/Linux: `ps -o comm=`; Windows: Name and CommandLine). */
@@ -11,37 +12,23 @@ export type Proc = { ppid: number; exe: string; command?: string };
 const CLIENT = /(^|[\\/])(claude|codex)(\.exe)?$/i;
 /** Claude Code or Codex run as a script (npm install: node.exe …\@anthropic-ai\claude-code\cli.js). */
 const CLIENT_SCRIPT = /@anthropic-ai[\\/]claude-code[\\/]|@openai[\\/]codex[\\/]/i;
-/** What sits between a client and its listen and ends with the listen: shells, shims, runtimes. */
-const SHIM = /(^|[\\/])(bash|sh|zsh|dash|cmd|powershell|pwsh|conhost|env|node|bun|winpty|mintty)(\.exe)?$/i;
-
-/** Walk up from `start`: the first claude or codex (`client`), and on Windows the first ancestor that is not a shell
- *  or shim (`fallback`). `parent` returns null (or throws) when it can't read a pid: the walk stops there. */
-function walk(start: number, parent: (pid: number) => Proc | null, windows: boolean): { client?: number; fallback?: number } {
+/** Walk up from `start` to the first claude or codex, else undefined. `parent` returns null (or throws) when it can't
+ *  read a pid: the walk stops there. */
+export function agentPid(start: number, parent: (pid: number) => Proc | null): number | undefined {
   let pid = start;
-  let fallback: number | undefined;
   try {
     for (let i = 0; i < 8 && pid > 1; i++) {
       const p = parent(pid);
       if (!p) break;
-      if (CLIENT.test(p.exe) || CLIENT_SCRIPT.test(p.command ?? "")) return { client: pid, fallback };
-      if (windows && fallback === undefined && !SHIM.test(p.exe)) fallback = pid;
+      if (CLIENT.test(p.exe) || CLIENT_SCRIPT.test(p.command ?? "")) return pid;
       pid = p.ppid;
     }
   } catch {}
-  return { fallback };
+  return undefined;
 }
 
-/** Walk up from `start` to a claude or codex. Not found: on Windows the first ancestor that is not a shell or shim,
- *  else `start`. */
-export function clientPid(start: number, parent: (pid: number) => Proc | null, windows: boolean): number {
-  const w = walk(start, parent, windows);
-  return w.client ?? w.fallback ?? start;
-}
-
-/** Only a claude or codex found by the walk, else undefined (a pid that must be the client itself). */
-export function agentPid(start: number, parent: (pid: number) => Proc | null, windows: boolean): number | undefined {
-  return walk(start, parent, windows).client;
-}
+/** The claude or codex above `start`, else `start` itself. */
+export const clientPid = (start: number, parent: (pid: number) => Proc | null): number => agentPid(start, parent) ?? start;
 
 /** Windows' process table (Get-CimInstance Win32_Process) by pid; null when PowerShell can't read it. */
 export function winProcesses(run = (): string =>
@@ -90,7 +77,7 @@ function systemParent(): (pid: number) => Proc | null {
 }
 
 /** This process's client (see clientPid), with the real system. */
-export const ownClientPid = (): number => clientPid(process.ppid, systemParent(), process.platform === "win32");
+export const ownClientPid = (): number => clientPid(process.ppid, systemParent());
 
 /** This process's claude or codex (see agentPid), with the real system; undefined when none runs it. */
-export const ownAgentPid = (): number | undefined => agentPid(process.ppid, systemParent(), process.platform === "win32");
+export const ownAgentPid = (): number | undefined => agentPid(process.ppid, systemParent());
