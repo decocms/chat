@@ -386,25 +386,99 @@ export function waitKinds(waits: readonly { ref: string }[]): WaitKind[] {
 export const nextTask = (epic: Pick<Epic, "tasks">) =>
   epic.tasks.find((task) => !task.done && task.status !== "done") ?? null;
 
-/** The chips shown (v7): "Pra você" and "Done" only when they have threads, "Todas" always. A chip that went away
- *  hands its place to "Pra você", then "Todas". */
-export function inboxChips(
-  counts: { you: number; all: number; done: number },
-  selected: InboxFilter,
-): { chips: InboxFilter[]; selected: InboxFilter } {
-  const chips: InboxFilter[] = [
-    ...(counts.you ? (["you"] as const) : []),
-    "all",
-    ...(counts.done ? (["done"] as const) : []),
-  ];
+/** The chips (Pamela, 2026-12-16): "Pra você", "Todas" and "Done", always, in this order, with no count. An empty
+ *  chip shows its empty state (InboxList), so the bar never changes its shape from room to room. */
+export const INBOX_CHIPS: readonly InboxFilter[] = ["you", "all", "done"];
+export const inboxChips = (): readonly InboxFilter[] => INBOX_CHIPS;
+/** The chip a room opens on: the chip you last picked, but "Todas" when "Pra você" has nothing (Pamela, 2026-12-16).
+ *  There is no per-room memory of the chip: the last pick follows you from room to room, as before. */
+export const inboxLanding = (
+  picked: InboxFilter,
+  counts: { you: number },
+): InboxFilter => (picked === "you" && !counts.you ? "all" : picked);
+
+/** One face of the open-threads pill: a person, an agent (by its person and its name) or a bot. */
+export type InboxFace = {
+  key: string;
+  author: string;
+  kind: "person" | "agent" | "vibe" | "bot";
+  message: Pick<Message, "agent_kind" | "via"> | null;
+};
+const faceOf = (
+  message: Pick<Message, "author" | "kind" | "agent_kind" | "via"> &
+    Partial<Pick<Message, "agent_name">>,
+  bot: (m: { agent_kind?: string | null }) => boolean,
+): InboxFace => {
+  if (message.author === "ai")
+    return { key: "ai", author: "ai", kind: "vibe", message: null };
+  if (bot(message))
+    return {
+      key: `bot|${message.author}`,
+      author: message.author,
+      kind: "bot",
+      message,
+    };
+  if (message.kind === "agent")
+    return {
+      key: `agent|${message.author}|${message.agent_name ?? ""}`,
+      author: message.author,
+      kind: "agent",
+      message,
+    };
   return {
-    chips,
-    selected: chips.includes(selected)
-      ? selected
-      : chips.includes("you")
-        ? "you"
-        : "all",
+    key: `person|${message.author}`,
+    author: message.author,
+    kind: "person",
+    message: null,
   };
+};
+/** The empty "Pra você" pill (Pamela, 2026-12-16): how many threads of the room are open (not done; the rows "Todas"
+ *  shows above "Done"), and the last `max` distinct people and agents who posted in them, newest first. It reads only
+ *  the messages the app has loaded; a thread with none loaded counts with its creator (its row's avatar). */
+export function openThreads(
+  rows: readonly Pick<InboxRow, "epic" | "done" | "at" | "creator">[],
+  messages: readonly Pick<
+    Message,
+    | "id"
+    | "thread"
+    | "author"
+    | "ts"
+    | "kind"
+    | "agent_kind"
+    | "via"
+    | "agent_name"
+    | "deleted"
+  >[],
+  bot: (m: { agent_kind?: string | null }) => boolean = () => false,
+  max = 3,
+): { count: number; faces: InboxFace[] } {
+  const open = rows.filter((row) => !row.done);
+  const ids = new Set(open.map((row) => row.epic.id));
+  const posts = messages
+    .filter((m) => ids.has(m.thread) && !m.deleted && m.author)
+    .sort((a, b) => b.ts - a.ts || b.id - a.id);
+  const faces = new Map<string, InboxFace>();
+  const add = (face: InboxFace) => {
+    if (faces.size < max && !faces.has(face.key)) faces.set(face.key, face);
+  };
+  for (const m of posts) add(faceOf(m, bot));
+  if (faces.size < max) {
+    const loaded = new Set(posts.map((m) => m.thread));
+    for (const row of [...open].sort((a, b) => b.at - a.at))
+      if (!loaded.has(row.epic.id) && row.creator.author)
+        add(
+          faceOf(
+            {
+              author: row.creator.author,
+              kind: row.creator.agent ? "agent" : null,
+              agent_kind: row.creator.agent?.agent_kind,
+              via: row.creator.agent?.via,
+            },
+            bot,
+          ),
+        );
+  }
+  return { count: open.length, faces: [...faces.values()] };
 }
 /** The search's words in a line, marked (accents and case ignored, like roomSearch's matchesQuery). */
 export function markParts(value: string, query: string) {
