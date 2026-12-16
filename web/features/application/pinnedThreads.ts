@@ -25,8 +25,8 @@ export function createPinnedThreads(
     ticket = 0;
   return {
     state,
-    /** A list opened (`again`: the person asked to try again). */
-    async read(again = false) {
+    /** A list opened (`again`: the person asked to try again; `via` "folder": the star opened the folder). */
+    async read(again = false, via: "pins" | "folder" = "pins") {
       if (!services.active()) return;
       const revision = get(services.personal.state).identityRevision;
       if (revision !== account) {
@@ -46,7 +46,7 @@ export function createPinnedThreads(
         const { threads } = await services.personal.api.inboxThreads(
           undefined,
           undefined,
-          "pins",
+          via,
         );
         if (owns()) state.set({ threads, phase: "ready" });
       } catch (error) {
