@@ -7,14 +7,15 @@ import type { AgentGrant, AgentsResult, MeData } from "../../../shared/schemas";
 import type { WelcomeCopyKey } from "./copy";
 
 /** The flag: `?preview=welcome` turns it on in this browser, `?preview=welcome-off` turns it off, and
- *  `?preview=welcome-reset` turns it on and starts the conversation over (to see the first run again). */
+ *  `?preview=welcome-reset` or `?preview=welcome-fresh` turn it on and start the conversation over (fresh is the test
+ *  link: every load of it is a first run). */
 export const WELCOME_FLAG_KEY = "vb:preview-welcome";
 export function welcomeFlag(
   search: string,
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null,
 ): { on: boolean; reset: boolean } {
   const asked = new URLSearchParams(search).get("preview");
-  const reset = asked === "welcome-reset";
+  const reset = asked === "welcome-reset" || asked === "welcome-fresh";
   try {
     if (asked === "welcome" || reset) storage?.setItem(WELCOME_FLAG_KEY, "1");
     if (asked === "welcome-off") storage?.removeItem(WELCOME_FLAG_KEY);
@@ -39,6 +40,8 @@ export type WelcomeProgress = {
   pickedAt: number;
   skipped: boolean;
   created: { id: string; title: string } | null;
+  /** What you sent your agent when the guide asked you to try an @ (in your own DM). */
+  mentioned: string | null;
   /** The first run is over (you skipped, or the guide's last step): the whole product shows around the conversation. */
   finished: boolean;
 };
@@ -47,6 +50,7 @@ export const EMPTY_PROGRESS: WelcomeProgress = {
   pickedAt: 0,
   skipped: false,
   created: null,
+  mentioned: null,
   finished: false,
 };
 export const progressKey = (email: string) => `vb:welcome:${email}`;
@@ -65,6 +69,7 @@ export function readProgress(raw: string | null): WelcomeProgress {
         typeof v.created.title === "string"
           ? { id: v.created.id, title: v.created.title }
           : null,
+      mentioned: typeof v.mentioned === "string" ? v.mentioned : null,
       finished: v.finished === true,
     };
   } catch {
@@ -121,7 +126,9 @@ export type WelcomeLine =
   | { kind: "machine" }
   | { kind: "agent" }
   | { kind: "rooms" }
+  | { kind: "org" }
   | { kind: "how" }
+  | { kind: "mention" }
   | { kind: "create" }
   | { kind: "created" }
   | { kind: "inbox" };
@@ -157,11 +164,21 @@ export function script(
   lines.push(
     { kind: "guide", key: "roomsIn" },
     { kind: "rooms" },
+    { kind: "guide", key: "roomsOpen" },
+    { kind: "org" },
     { kind: "guide", key: "how" },
     { kind: "how" },
-    { kind: "guide", key: "createAsk" },
-    { kind: "create" },
   );
+  if (live.online) {
+    lines.push({ kind: "guide", key: "tryMention" });
+    if (progress.mentioned)
+      lines.push(
+        { kind: "you", text: progress.mentioned },
+        { kind: "guide", key: "mentionSent" },
+      );
+    else lines.push({ kind: "mention" });
+  }
+  lines.push({ kind: "guide", key: "createAsk" }, { kind: "create" });
   if (progress.created)
     lines.push(
       { kind: "you", text: progress.created.title },
@@ -205,3 +222,29 @@ export function revealOf(
 /** How long the guide takes before its next line: a line of the guide reads as typed, a card comes at once after it. */
 export const lineDelay = (line: WelcomeLine) =>
   line.kind === "guide" ? 650 : line.kind === "you" ? 150 : 250;
+
+/** The room name the guide suggests while you type what the room is about: the part before "com"/"with" (who it is
+ *  with), its first letter up, at most 48 characters. */
+export function suggestTitle(text: string): string {
+  const what = text
+    .split(/[,;]|\s(?:com|with)\s/i)[0]
+    ?.replace(/\s+/g, " ")
+    .trim();
+  if (!what) return "";
+  const title = what.charAt(0).toUpperCase() + what.slice(1);
+  return title.length > 48 ? `${title.slice(0, 47).trimEnd()}…` : title;
+}
+/** The first run was over in this browser (`WELCOME_DONE_KEY`): the shell draws the product at once, so a returning
+ *  person never sees the rail and the sidebar hide; a first run draws only the conversation from the first paint. */
+export const WELCOME_DONE_KEY = "vb:welcome-done";
+/** With the company's open rooms past this many, the list has a search. */
+export const ORG_SEARCH_AT = 6;
+export const filterRooms = <T extends { title: string }>(
+  rooms: readonly T[],
+  query: string,
+) => {
+  const q = query.trim().toLowerCase();
+  return q
+    ? rooms.filter((r) => r.title.toLowerCase().includes(q))
+    : [...rooms];
+};

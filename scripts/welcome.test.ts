@@ -6,7 +6,9 @@ import {
   NO_LIVE,
   WELCOME_FLAG_KEY,
   liveOf,
+  filterRooms,
   readProgress,
+  suggestTitle,
   revealOf,
   roomCards,
   rowState,
@@ -136,6 +138,7 @@ test("progress reads back, and bad data starts over", () => {
     pickedAt: 5,
     skipped: false,
     created: { id: "r", title: "Q1" },
+    mentioned: null,
     finished: true,
   };
   expect(readProgress(JSON.stringify(kept))).toEqual(kept);
@@ -165,4 +168,58 @@ test("the guide's words fill their names", () => {
   expect(welcomeText("en", "waiting", { client: "Codex" })).toBe(
     "Waiting for your Codex…",
   );
+});
+
+test("welcome-fresh starts over on every load", () => {
+  expect(welcomeFlag("?preview=welcome-fresh", memory())).toEqual({
+    on: true,
+    reset: true,
+  });
+});
+
+test("online: the company's rooms, a first @, then a room to make", () => {
+  const online = { ...NO_LIVE, online: "claude" };
+  const picked: WelcomeProgress = {
+    ...EMPTY_PROGRESS,
+    pick: "claude",
+    pickedAt: 1,
+  };
+  const order = kinds(script(picked, online, "skip")).filter(
+    (k) => k !== "guide",
+  );
+  expect(order).toEqual([
+    "connect",
+    "you",
+    "prompt",
+    "agent",
+    "rooms",
+    "org",
+    "how",
+    "mention",
+    "create",
+    "inbox",
+  ]);
+  const sent = script({ ...picked, mentioned: "@claude oi" }, online, "skip");
+  expect(kinds(sent)).not.toContain("mention");
+  expect(sent).toContainEqual({ kind: "you", text: "@claude oi" });
+  expect(
+    kinds(script({ ...EMPTY_PROGRESS, skipped: true }, NO_LIVE, "Pular")),
+  ).not.toContain("mention");
+});
+
+test("the room's name from what it is about", () => {
+  expect(suggestTitle("lançamento do Q1, com a bia@x.com")).toBe(
+    "Lançamento do Q1",
+  );
+  expect(suggestTitle("roadmap de produto com o Rui")).toBe(
+    "Roadmap de produto",
+  );
+  expect(suggestTitle("   ")).toBe("");
+  expect(suggestTitle("a".repeat(60)).length).toBe(48);
+});
+
+test("the company's rooms filter by name", () => {
+  const rooms = [{ title: "Infra e custos" }, { title: "Produto" }];
+  expect(filterRooms(rooms, "infra")).toEqual([{ title: "Infra e custos" }]);
+  expect(filterRooms(rooms, "  ")).toHaveLength(2);
 });

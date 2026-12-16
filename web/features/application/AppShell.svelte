@@ -44,7 +44,12 @@
   import { createOnboardingSession } from "../onboarding/session";
   import WelcomeChat from "../welcome/WelcomeChat.svelte";
   import WelcomeRow from "../welcome/WelcomeRow.svelte";
-  import { rowState, welcomeFlag, type WelcomeReveal } from "../welcome/model";
+  import {
+    WELCOME_DONE_KEY,
+    rowState,
+    welcomeFlag,
+    type WelcomeReveal,
+  } from "../welcome/model";
   import {
     createWelcomeSession,
     type WelcomeSession,
@@ -384,6 +389,17 @@
     }
   });
   const welcomeOn = welcomeFlags.on;
+  // Known before the first paint (no effect): a first run draws only the conversation from the start, so the rail and
+  // the sidebar never show and then hide (Rafael, msg 394).
+  const welcomeFirst = untrack(() => {
+    if (!welcomeOn) return false;
+    if (welcomeFlags.reset) return true;
+    try {
+      return !localStorage.getItem(WELCOME_DONE_KEY);
+    } catch {
+      return true;
+    }
+  });
   let welcome = $state<WelcomeSession | null>(null),
     welcomeOpen = $state(false),
     welcomeWanted = false;
@@ -400,7 +416,10 @@
       const session = createWelcomeSession(email, storage, welcomeFlags.reset);
       const { progress } = get(session.state);
       welcome = session;
-      if (!progress.finished) welcomeWanted = true;
+      if (!progress.finished) {
+        if ($application.route.kind === "home") welcomeOpen = true;
+        else welcomeWanted = true;
+      }
     });
   });
   const welcomeView = $derived(welcome?.state ?? null);
@@ -436,10 +455,20 @@
   // The first run: only the conversation, then the rail (your rooms), then the header; at the end (or Pular) the
   // sidebar slides in with the conversation as its "Boas-vindas" row, and the product is as usual ("all").
   let welcomeReveal = $state<WelcomeReveal>(0);
+  const welcomeFirstRun = $derived(
+    welcomeFirst &&
+      !phone.current &&
+      $application.route.kind === "home" &&
+      !$welcomeView?.progress.finished,
+  );
   const reveal = $derived<WelcomeReveal>(
-    welcomeShown && $welcomeView && !$welcomeView.progress.finished
-      ? welcomeReveal
-      : "all",
+    welcomeFirstRun
+      ? welcomeShown
+        ? welcomeReveal
+        : 0
+      : welcomeShown && $welcomeView && !$welcomeView.progress.finished
+        ? welcomeReveal
+        : "all",
   );
   const home = $derived<HomeBridge>({
     pwa: services.pwa,
@@ -721,7 +750,11 @@
             services.personal.invalidate();
             void services.personal.refresh();
           }}
-        />{:else if homeInbox}{#if HomeInbox}<HomeInbox
+        />{:else if welcomeFirstRun}<!-- The first run, until its conversation is ready: nothing (no Inbox to flash). -->
+        <div
+          data-welcome-pending
+          class="h-full"
+        ></div>{:else if homeInbox}{#if HomeInbox}<HomeInbox
             owner={inbox}
             {services}
             room={listRoomView}

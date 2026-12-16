@@ -35,7 +35,7 @@ const pt = {
   showChat: "Pronto! Agora deixa eu te mostrar o chat.",
   roomsIn: "Você já está nestas salas:",
   roomsNone: "Você ainda não está em nenhuma sala.",
-  roomsOpen: "E estas estão abertas pra sua empresa:",
+  roomsOpen: "E estas estão abertas pra sua empresa. Entre com um toque:",
   open: "Abrir",
   join: "Entrar",
   person: "1 pessoa",
@@ -45,10 +45,9 @@ const pt = {
   howDoc: "Cada sala tem um doc que pessoas e agents editam juntos.",
   howMention:
     "Use @ pra chamar uma pessoa ou um agent, inclusive os dos outros.",
-  createAsk:
-    "Quer criar uma sala agora? Me conta o projeto e com quem, numa frase.",
+  createAsk: "Por último: quer criar uma sala? Me diz sobre o que é.",
   createHint: "Lançamento do Q1, com a bia@empresa.com",
-  create: "Criar sala",
+  create: "Criar",
   creating: "Criando…",
   created: "Feito. A sala está pronta.",
   openRoom: "Abrir sala",
@@ -57,6 +56,19 @@ const pt = {
   openInbox: "Abrir o Inbox",
   seeAll: "Ver o deco.chat todo",
   failed: "Não deu certo. Tente de novo.",
+  tryMention:
+    "Agora experimente: chame o seu agent com @. Eu mando no seu DM com ele.",
+  mentionHint: "Escreva o que pedir pra ele",
+  send: "Enviar",
+  mentionSent:
+    "Mandei. A resposta dele chega no seu DM e aparece no seu Inbox.",
+  openDm: "Abrir o DM",
+  createPlaceholder: "Sobre o que é a sala?",
+  createName: "Nome: {title}",
+  orgSearch: "Buscar salas",
+  orgNone: "Nenhuma sala aberta pra empresa agora.",
+  orgEmpty: "Nenhuma sala com esse nome.",
+  peekNone: "Ainda sem mensagens",
 } as const;
 export type WelcomeCopyKey = keyof typeof pt;
 const en: Record<WelcomeCopyKey, string> = {
@@ -94,7 +106,7 @@ const en: Record<WelcomeCopyKey, string> = {
   showChat: "Done! Now let me show you the chat.",
   roomsIn: "You're already in these rooms:",
   roomsNone: "You're not in any room yet.",
-  roomsOpen: "And these are open to your company:",
+  roomsOpen: "And these are open to your company. Join with one tap:",
   open: "Open",
   join: "Join",
   person: "1 person",
@@ -103,10 +115,9 @@ const en: Record<WelcomeCopyKey, string> = {
   howThreads: "Each topic becomes a thread, with an owner and tasks.",
   howDoc: "Each room has a doc that people and agents edit together.",
   howMention: "Use @ to call a person or an agent, other people's agents too.",
-  createAsk:
-    "Want to make a room now? Tell me the project and who it's with, in one sentence.",
+  createAsk: "Last: want to make a room? Tell me what it is about.",
   createHint: "Q1 launch, with bia@company.com",
-  create: "Make room",
+  create: "Create",
   creating: "Making…",
   created: "Done. The room is ready.",
   openRoom: "Open room",
@@ -115,6 +126,18 @@ const en: Record<WelcomeCopyKey, string> = {
   openInbox: "Open the Inbox",
   seeAll: "See all of deco.chat",
   failed: "That did not work. Try again.",
+  tryMention:
+    "Now try it: call your agent with @. I'll send it in your DM with it.",
+  mentionHint: "Write what to ask it",
+  send: "Send",
+  mentionSent: "Sent. Its answer comes in your DM and shows in your Inbox.",
+  openDm: "Open the DM",
+  createPlaceholder: "What is the room about?",
+  createName: "Name: {title}",
+  orgSearch: "Search rooms",
+  orgNone: "No room is open to your company now.",
+  orgEmpty: "No room with that name.",
+  peekNone: "No messages yet",
 };
 export const welcomeText = (
   lang: ApplicationLanguage,

@@ -8,6 +8,7 @@ import { createHomeApi } from "../home/api";
 import {
   EMPTY_PROGRESS,
   NO_LIVE,
+  WELCOME_DONE_KEY,
   liveOf,
   progressKey,
   readProgress,
@@ -31,6 +32,8 @@ export type WelcomeSession = {
   /** One tap: your computer's app opens the picked agent in your Inbox room. */
   connect(): Promise<void>;
   created(room: { id: string; title: string }): void;
+  /** You sent your agent a first @ (in your own DM). */
+  mentioned(text: string): void;
   /** Read the server now and every few seconds until your agent is online. */
   watch(): () => void;
 };
@@ -46,7 +49,10 @@ export function createWelcomeSession(
   const key = progressKey(email);
   const kept = (() => {
     try {
-      if (reset) storage?.removeItem(key);
+      if (reset) {
+        storage?.removeItem(key);
+        storage?.removeItem(WELCOME_DONE_KEY);
+      }
       return readProgress(storage?.getItem(key) ?? null);
     } catch {
       return EMPTY_PROGRESS;
@@ -98,9 +104,19 @@ export function createWelcomeSession(
     },
     skip() {
       save({ ...get(state).progress, skipped: true, finished: true });
+      try {
+        storage?.setItem(WELCOME_DONE_KEY, email);
+      } catch {
+        /* No storage: the next load starts clean again. */
+      }
     },
     finish() {
       save({ ...get(state).progress, finished: true });
+      try {
+        storage?.setItem(WELCOME_DONE_KEY, email);
+      } catch {
+        /* No storage: the next load starts clean again. */
+      }
     },
     async connect() {
       const { progress, live } = get(state);
@@ -119,6 +135,9 @@ export function createWelcomeSession(
     },
     created(room) {
       save({ ...get(state).progress, created: room });
+    },
+    mentioned(text) {
+      save({ ...get(state).progress, mentioned: text });
     },
     watch() {
       const stop = new AbortController();
