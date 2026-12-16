@@ -6987,3 +6987,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert this commit.
 - Status: open
+
+### 2026-12-16 · gimenes/chat-identity-pilot · Select the system identity per viewer
+
+- Agent: Codex
+- Context: One person wants to preview the new name and logo in the same room as other people.
+- Decision: Use the signed-in account and a single Vite setting, `VITE_CHAT_IDENTITY_VIEWER`, for the web preview. The default is off. The setting is public in that local build. Keep the stored author, mentions, and message text unchanged.
+- Other options: A server rename changes the room for all members. A device setting can affect a second account on the same device.
+- Risk: low
+- Undo: Remove the setting and rebuild the browser app.
+- Status: open

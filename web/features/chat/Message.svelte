@@ -502,6 +502,7 @@
             "size-4",
             10,
           )}{:else if quote.author === "ai"}<VibeCube
+            chat={vb.t("@vibe") === "@chat"}
             size="2xs"
           />{:else if isBot(quote)}<Avatar
             subject={{ kind: "bot", picture: botAvatarUrl(room.id, quote) }}
@@ -555,6 +556,7 @@
             "size-10",
             16,
           )}{:else if m.author === "ai"}<VibeCube
+            chat={vb.t("@vibe") === "@chat"}
             size="base"
             class="text-base"
           />{:else if isBot(m)}<!-- A webhook or a channel bot is a system, not a person's agent: a plain tile, no person in the

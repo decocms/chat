@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { systemHandle } from "../application/systemIdentity";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { onMount, onDestroy, untrack, tick } from "svelte";
@@ -255,7 +256,7 @@
     claudeWait(wait)
       ? text("yourClaude")
       : wait.author === "ai"
-        ? "@vibe"
+        ? systemHandle($account.me?.email)
         : wait.author_name || wait.author.split("@")[0] || "";
   const plainClick = (event: MouseEvent) =>
     !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey);
@@ -730,6 +731,7 @@
                         class="min-w-0 flex-1 truncate font-medium text-destructive"
                         >{who(wait)} · {text("needsYou")}</span
                       >{:else if wait.author === "ai"}<VibeCube
+                        chat={systemHandle($account.me?.email) === "@chat"}
                         size="2xs"
                         class="text-[10px]"
                       /><span class="min-w-0 flex-1 truncate">{who(wait)}</span

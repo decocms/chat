@@ -883,7 +883,7 @@ export function messageAuthor(
     ? // A line of the call itself (shared/call.ts) is the call's, not @vibe's.
       isCallNote(message)
       ? vb.t("Call")
-      : "@vibe"
+      : vb.t("@vibe")
     : isBot(message) || isBotOwner(message.author)
       ? // Its own name, not its creator's: a webhook is not a person's agent.
         message.agent_name || vb.t("Webhook")

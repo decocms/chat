@@ -1,3 +1,4 @@
+import { systemHandle } from "./systemIdentity";
 import type { InboxResult, MeResult } from "../../../shared/schemas";
 import { threadWait, type ThreadWait } from "../../../shared/threadWait";
 import type { InboxTask, Wait } from "../../app/types";
@@ -287,7 +288,7 @@ export const homeInboxWho = (
     : card.kind === "review"
       ? t("Sua tarefa")
       : card.author === "ai"
-        ? "@vibe"
+        ? systemHandle(me?.email)
         : card.authorName ||
           (me?.email === card.author
             ? me.name

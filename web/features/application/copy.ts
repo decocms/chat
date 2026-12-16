@@ -1,3 +1,4 @@
+import type { systemHandle } from "./systemIdentity";
 // Browser-independent application copy. The caller owns document/cookie effects.
 export type ApplicationLanguage = "pt" | "en";
 export type ApplicationLocale = "pt-BR" | "en-US";
@@ -18,6 +19,7 @@ export const applicationLocale = (
   language: ApplicationLanguage,
 ): ApplicationLocale => (language === "en" ? "en-US" : "pt-BR");
 const EN: Readonly<Record<string, string>> = {
+  "@vibe": "@vibe",
   direto: "direct",
   "Buscar em tudo": "Search everything",
   "via deco.chat": "via deco.chat",
@@ -1819,11 +1821,19 @@ const EN: Readonly<Record<string, string>> = {
     "Your new messages show the app, like “via Decochat for iOS”.",
   "Não deu para salvar. Tente de novo.": "Could not save. Try again.",
 };
-export function createApplicationCopy(language: ApplicationLanguage) {
+export function createApplicationCopy(
+  language: ApplicationLanguage,
+  handle?: () => ReturnType<typeof systemHandle>,
+) {
   return (pt: string, vars?: CopyVars): string => {
     const translated = Object.hasOwn(EN, pt) ? EN[pt] : undefined;
-    const text =
+    const template =
       language === "en" && translated !== undefined ? translated : pt;
+    // Change only known product labels, before inserting any text from a person.
+    const text =
+      translated !== undefined && template.includes("@vibe")
+        ? template.replaceAll("@vibe", handle?.() ?? "@vibe")
+        : template;
     return vars
       ? text.replace(/\{(\w+)\}/g, (match: string, key: string) =>
           Object.hasOwn(vars, key) ? String(vars[key]) : match,

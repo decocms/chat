@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { systemHandle } from "../application/systemIdentity";
   import Avatar from "../../lib/components/Avatar.svelte";
   import VibeCube from "./VibeCube.svelte";
   import type { MeResult } from "../../../shared/schemas";
@@ -44,7 +45,7 @@
       : isThreadWait(wait) && !wait.author
         ? text("you")
         : wait.author === "ai"
-          ? "@vibe"
+          ? systemHandle(people.email)
           : ((wait.author_name || wait.author.split("@")[0] || "").split(
               " ",
             )[0] ?? "");
@@ -73,6 +74,7 @@
           size="sm"
           class="mt-0.5 text-sm font-normal"
         />{:else if wait.author === "ai"}<VibeCube
+          chat={systemHandle(people.email) === "@chat"}
           class="mt-0.5 text-sm font-normal text-primary"
         />{:else}<Avatar
           subject={{

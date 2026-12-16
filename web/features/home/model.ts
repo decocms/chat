@@ -1,3 +1,4 @@
+import { systemHandle } from "../application/systemIdentity";
 import type {
   ArchivedResult,
   MeResult,
@@ -552,7 +553,7 @@ export function lastLine(
   const who = room.last_agent
     ? "Claude"
     : by === "ai"
-      ? "@vibe"
+      ? systemHandle(me?.email)
       : by && by === me?.email
         ? homeText(lang, "you")
         : dm

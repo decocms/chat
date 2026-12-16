@@ -159,6 +159,80 @@ try {
   await desk.waitForTimeout(400);
   await desk.screenshot({ path: join(out, "room-1440.png") });
   shots.push("room-1440.png");
+  if (flag("chat-identity")) {
+    // Run with DEV_EMAIL and VITE_CHAT_IDENTITY_VIEWER set to ana@example.test.
+    const post = async (path: string, data: object, email?: string) => {
+      const response = await fetch(base + path, {
+        method: "POST",
+        headers: {
+          origin: base,
+          "content-type": "application/json",
+          ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+        },
+        body: JSON.stringify(data),
+      });
+      assert(response.ok, `${path} returned ${response.status}`);
+      return response.json() as Promise<{ id: string }>;
+    };
+    const other = "bruno@example.test";
+    const { id } = await post("/api/books", { title: "Identidade do sistema" });
+    console.log(`Preview: ${base}/b/${id}`);
+    const path = `/api/books/${id}`;
+    await post(path + "/members", { email: other });
+    await post(path + "/invite", { yes: true }, other);
+    await post(
+      path + "/post",
+      { thread: "main", text: "Escrevi @vibe na mensagem." },
+      other,
+    );
+    await post(path + "/request", {}, "bia@example.test");
+    const page = await browser.newPage({ locale: "pt-BR" });
+    for (const [viewer, expected] of [
+      [other, "vibe"],
+      ["ana@example.test", "chat"],
+      [other, "vibe"],
+    ] as const) {
+      await page.goto(`${base}/api/dev/as?email=${encodeURIComponent(viewer)}`);
+      await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      const row = page
+        .locator("[data-chat-message]")
+        .filter({ hasText: "pediu pra entrar" });
+      await row.waitFor({ timeout: 7000 });
+      assert.equal(
+        (await row.locator("[data-message-author]").innerText()).trim(),
+        "@" + expected,
+      );
+      assert.equal(await row.locator(`[data-avatar="${expected}"]`).count(), 1);
+      if (expected === "chat")
+        assert(
+          await row
+            .locator('[data-avatar="chat"] img:visible')
+            .evaluate(
+              (img) =>
+                img instanceof HTMLImageElement &&
+                img.naturalWidth > 0 &&
+                /^\/onboarding\/logo(-negative)?\.png$/.test(
+                  img.getAttribute("src") ?? "",
+                ),
+            ),
+        );
+      assert.equal(
+        await page
+          .locator("[data-chat-message]")
+          .filter({ hasText: "Escrevi @vibe" })
+          .count(),
+        1,
+      );
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 850 });
+        await page.waitForTimeout(600);
+        const file = `identity-${expected}-${width}.png`;
+        await page.screenshot({ path: join(out, file) });
+        if (!shots.includes(file)) shots.push(file);
+      }
+    }
+    await page.close();
+  }
   if (flag("hover")) {
     await target.hover();
     await desk.waitForTimeout(400);

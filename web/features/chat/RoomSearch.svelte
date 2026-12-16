@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { systemHandle } from "../application/systemIdentity";
   import { AUTH_REQUEST_TIMEOUT } from "../auth/owner";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy } from "svelte";
@@ -248,6 +249,7 @@
           onclick={() => onjump(hit.id, hit.thread)}
           ><!-- Who wrote it, drawn as in the chat: @vibe's ✦, an agent's tile with its person in the corner, or the person. -->
           {#if hit.author === "ai"}<VibeCube
+              chat={systemHandle(me) === "@chat"}
               size="sm"
               class="text-sm"
             />{:else if isBot(hit)}<Avatar
@@ -291,7 +293,7 @@
                     AGENT_NAMES[agentProvider(agentVia(hit))],
                 ]}
                 >{hit.author === "ai"
-                  ? "@vibe"
+                  ? systemHandle(me)
                   : isBot(hit)
                     ? hit.agent_name || vb.t("Webhook")
                     : hit.kind === "agent"
