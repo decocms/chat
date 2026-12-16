@@ -153,8 +153,6 @@ export type Env = {
   MIN_CLI_VERSION?: string;
   /** The room every report_issue is posted in (the product room). */
   ISSUES_ROOM?: string;
-  /** Comma-separated room IDs for @vibe stale-thread nudges. Unset selects no rooms. */
-  VIBE_STALE_NUDGE_ROOMS?: string;
   AGENT_STREAK_OFF?: string;
   FREESTYLE_API?: string; // local dev only: a mock of api.freestyle.sh
   DATAFLOW_WSME?: string; // src/flags.ts: replaces the ws-me data flow's email list (comma-separated), when set
@@ -380,6 +378,7 @@ const ALTERS = [
   // Settings → Account "Mostrar de onde envio minhas mensagens" (shared/sentVia.ts): on unless 0 (the owner, Dec 2026).
   // Production's column was added with DEFAULT 0 and SQLite cannot change a default, so each INSERT INTO users sets 1.
   `ALTER TABLE users ADD COLUMN show_message_via INTEGER DEFAULT 1`,
+  `ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER`,
   ...AGENT_ENTITY_ALTERS,
   `ALTER TABLE router_log ADD COLUMN to_ids TEXT`,
   `ALTER TABLE router_log ADD COLUMN to_names TEXT`,

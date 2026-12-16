@@ -1828,6 +1828,9 @@ const EN: Readonly<Record<string, string>> = {
   "Mostrar de onde envio minhas mensagens": "Show where I send messages from",
   "Suas mensagens novas mostram o app, como “via Decochat for iOS”.":
     "Your new messages show the app, like “via Decochat for iOS”.",
+  "Avisos de threads paradas": "Stalled thread alerts",
+  "O @vibe avisa na Caixa de entrada quando uma thread sua fica parada por 3 dias.":
+    "@vibe alerts you in the Inbox when a thread you own has been idle for 3 days.",
   "Não deu para salvar. Tente de novo.": "Could not save. Try again.",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {

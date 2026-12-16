@@ -270,7 +270,7 @@ export async function meFor(
       }>(),
     db
       .prepare(
-        `SELECT name, avatar, lang, read_receipts, auto_approve, show_message_via, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`,
+        `SELECT name, avatar, lang, read_receipts, auto_approve, show_message_via, vibe_stale_alerts, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`,
       )
       .bind(email)
       .first<Record<string, unknown>>(),
@@ -373,6 +373,7 @@ export async function meFor(
     read_receipts: me?.read_receipts !== 0,
     auto_approve: autoApproveOn(me?.auto_approve as number | null | undefined),
     show_message_via: me?.show_message_via !== 0,
+    vibe_stale_alerts: me?.vibe_stale_alerts === 1,
     archived_dms: Number(me?.archived_dms ?? 0),
     counts,
     waits: keep(
@@ -1064,6 +1065,33 @@ export function services(
         .run();
       // The rooms read it when you post, kept for SENT_VIA_TTL_MS (src/book.ts sentViaFor): no poke reaches them.
       ctx.waitUntil(poke(env, [email], { t: "me" }));
+      return { on };
+    },
+    setVibeStaleAlerts: async (on) => {
+      const rooms = await env.DB.prepare(
+        `SELECT DISTINCT w.book_id FROM waits w
+         JOIN members m ON m.book_id = w.book_id AND m.email = w.email
+         WHERE w.email = ? AND w.ref LIKE 'e%'`,
+      )
+        .bind(email)
+        .all<{ book_id: string }>();
+      await env.DB.prepare(
+        `UPDATE users SET vibe_stale_alerts = ? WHERE email = ?`,
+      )
+        .bind(on ? 1 : 0, email)
+        .run();
+      ctx.waitUntil(poke(env, [email], { t: "me" }));
+      await Promise.all(
+        rooms.results.map(async ({ book_id }) => {
+          const sync = () =>
+            bookStub(env, book_id).syncStaleAlertPreference(email);
+          await sync()
+            .catch(sync)
+            .catch((error) =>
+              console.error("sync stale alerts", book_id, String(error)),
+            );
+        }),
+      );
       return { on };
     },
     setHandle: (handle) => setHandle(env.DB, email, handle),

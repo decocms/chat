@@ -348,7 +348,6 @@ import { recentLine } from "./router-jev";
 import { untrusted, withQuote } from "./replyQuote";
 import { formatAppArgs, splitAppRef } from "../shared/appArgs";
 import {
-  staleNudgeRoom,
   type VibePost,
   VIBE_POSTS,
   VIBE_REMINDERS,
@@ -1216,7 +1215,7 @@ export class Book extends DurableObject<Env> {
     const DB = this.env.DB;
     const act = this.threadActivity();
     const rows = this.ownedThreads(epics).map((e) => {
-      const nudged = Number(this.get(`stale_nudge:${e.id}`) ?? 0);
+      const nudged = Math.max(0, this.staleNudgeAt(e.id, e.owner));
       const text = threadWaitText(
         e.status === "done" ? "review" : e.status,
         e.tasks.filter((t) => t.status === "done").length,
@@ -1270,7 +1269,7 @@ export class Book extends DurableObject<Env> {
     ];
   }
   /** The thread waits alone (a nudge, or new activity after one): written now, and the owners' apps refetch. */
-  async syncThreadWaits() {
+  async syncThreadWaits(owners?: string[]) {
     const id = this.get("book_id");
     if (!id) return;
     await this.env.DB.batch(this.threadWaitStatements(id, this.epics())).catch(
@@ -1279,7 +1278,8 @@ export class Book extends DurableObject<Env> {
         throw e;
       },
     );
-    this.pokeMembers();
+    if (owners) this.ctx.waitUntil(poke(this.env, owners, { t: "me" }));
+    else this.pokeMembers();
   }
   /** A sync that failed: the next one writes every row again. */
   forgetThreadWaits() {
@@ -2265,7 +2265,7 @@ export class Book extends DurableObject<Env> {
   }
   async fireReminders() {
     // A paused reminder sweep leaves the rows as they are. When it resumes, skip missed runs (REMINDER_LATE_MS).
-    if (!this.mayPostVibe("reminder")) return;
+    if (!vibeMayPost("reminder", this.vibePosts, this.vibeReminders)) return;
     const now = Date.now();
     const due = this.reminders().filter(
       (r) => r.enabled && r.next_at && r.next_at <= now && r.cron,
@@ -2584,13 +2584,6 @@ export class Book extends DurableObject<Env> {
       .all<{ email: string; avatar: number }>();
     return Object.fromEntries(r.results.map((x) => [x.email, x.avatar]));
   }
-  private mayPostVibe(kind: VibePost) {
-    const pilot =
-      kind === "stale_nudge" &&
-      staleNudgeRoom(this.env.VIBE_STALE_NUDGE_ROOMS, this.get("book_id"));
-    return vibeMayPost(kind, this.vibePosts, this.vibeReminders, pilot);
-  }
-
   /** The one writer of @vibe's messages (author "ai"). Null, and nothing written, when @vibe's posts are off for this
    *  kind (src/vibePosts.ts). */
   vibeSay(
@@ -2599,7 +2592,10 @@ export class Book extends DurableObject<Env> {
     text: string,
     extra: Parameters<Book["addMessage"]>[3] = {},
   ): Msg | null {
-    if (!this.mayPostVibe(kind)) return null;
+    if (
+      !vibeMayPost(kind, this.vibePosts, this.vibeReminders, !!extra.privateTo)
+    )
+      return null;
     return this.addMessage(thread, "ai", text, extra);
   }
   /** The other writer with author "ai": a line of the call itself (the recording's summary, the recorder's notices, a
@@ -2639,7 +2635,7 @@ export class Book extends DurableObject<Env> {
     this.bind(bookId);
     if (this.isDm || isRecorder(event.email)) return;
     // @vibe's posts are off (src/vibePosts.ts): no line, and no stop is held for one.
-    if (!this.mayPostVibe("presence")) return;
+    if (!vibeMayPost("presence", this.vibePosts)) return;
     // A stop waits OFF_GRACE (the alarm posts it, presenceOffs); a start in that time cancels it.
     const now = Date.now();
     const { pending, post } = deferOff(this.pendingOffs(), event, now);
@@ -4470,6 +4466,8 @@ export class Book extends DurableObject<Env> {
         target?: PermissionTarget;
       };
       forWho?: string;
+      /** A product notice addressed to a single person, using the private message path. */
+      privateTo?: string;
       card?: Card;
       quiet?: boolean;
       /** No agent wakes for it (an incoming webhook's line): the members' poke names no agent (`to: []`). */
@@ -4511,10 +4509,12 @@ export class Book extends DurableObject<Env> {
       : undefined;
     const replyTo = replied ? extra.replyTo! : null;
     // A hook's question, or its human's answer to it: theirs alone (src/privateAsk.ts).
-    const privateTo = privateOwner(
-      { kind: extra.kind ?? null, author, text, choices: extra.choices },
-      replied,
-    );
+    const privateTo =
+      extra.privateTo ??
+      privateOwner(
+        { kind: extra.kind ?? null, author, text, choices: extra.choices },
+        replied,
+      );
     const ts = Date.now();
     const files = extra.files ?? [];
     const id = this.sql
@@ -7008,7 +7008,7 @@ export class Book extends DurableObject<Env> {
    *  asked, in the epic. It is in their Claudes' unacked and due_reminders until one acks it, and it wakes a listen. */
   nudgeUnanswered(now = Date.now()) {
     // @vibe's posts are off (src/vibePosts.ts): the sweep does not run.
-    if (!this.mayPostVibe("answer_nudge")) return 0;
+    if (!vibeMayPost("answer_nudge", this.vibePosts)) return 0;
     let next = 0;
     for (const e of this.sql
       .exec<{ id: string; owner: string | null; ts: number }>(
@@ -7041,47 +7041,102 @@ export class Book extends DurableObject<Env> {
     }
     return next;
   }
-  /** Open threads of an owner that stood still STALE_THREAD_MS (Gimenes #5242, PO #5257): @vibe calls the owner once,
-   *  in the thread, and their Inbox wait moves to "Para você" (author "ai"). Once per quiet period: a message there
-   *  from a person or an agent clears the mark (addMessage), so the next quiet period calls again. Answer and done
-   *  threads are skipped. At most STALE_PER_PASS a pass, so a room with many old threads is not flooded at once.
-   *  Returns when the next one is due (0 = none). */
-  async nudgeStale(now = Date.now()) {
-    if (!this.mayPostVibe("stale_nudge")) return 0;
-    const due: { id: string; owner: string; title: string }[] = [];
-    let next = 0;
-    const act = this.threadActivity();
-    for (const e of this.ownedThreads(this.epics())) {
-      if (this.get(`stale_nudge:${e.id}`)) continue;
-      const at = (act.get(e.id) ?? 0) + STALE_THREAD_MS;
-      if (at > now) {
-        next = next ? Math.min(next, at) : at;
-        continue;
+  /** A negative timestamp keeps deduplication after opt-out without highlighting the wait. */
+  private staleNudgeAt(id: string, owner: string) {
+    const mark = this.get(`stale_nudge:${id}`);
+    const separator = mark?.indexOf(":") ?? -1;
+    return mark && separator !== -1 && mark.slice(separator + 1) === owner
+      ? Number(mark.slice(0, separator))
+      : 0;
+  }
+  private staleAlertRevision = 0;
+  private staleAlertSyncs = new Map<string, number>();
+
+  /** A preference change also reaches quiet rooms without an alarm already scheduled. */
+  async syncStaleAlertPreference(owner: string) {
+    if (this.deleted) return;
+    const revision = ++this.staleAlertRevision;
+    this.staleAlertSyncs.set(owner, revision);
+    try {
+      const preference = await this.env.DB.prepare(
+        `SELECT vibe_stale_alerts FROM users WHERE email = ?`,
+      )
+        .bind(owner)
+        .first<{ vibe_stale_alerts: number | null }>();
+      if (this.staleAlertSyncs.get(owner) !== revision) return;
+      const threads = this.ownedThreads(this.epics()).filter(
+        (e) => e.owner === owner,
+      );
+      if (!threads.length) return;
+      if (preference?.vibe_stale_alerts === 1) {
+        await this.wakeAt(Date.now() + 1_000);
+        return;
       }
-      due.push({ id: e.id, owner: e.owner, title: e.title });
+      const nudged = threads.filter((e) => this.staleNudgeAt(e.id, owner));
+      if (!nudged.length) return;
+      for (const e of nudged) {
+        const at = this.staleNudgeAt(e.id, owner);
+        if (at > 0) this.set(`stale_nudge:${e.id}`, `${-at}:${owner}`);
+      }
+      await this.syncThreadWaits([owner]);
+    } finally {
+      if (this.staleAlertSyncs.get(owner) === revision)
+        this.staleAlertSyncs.delete(owner);
     }
+  }
+  /** One private @vibe notice and Inbox wait per quiet period for an opted-in owner.
+   * At most STALE_PER_PASS per pass. Returns the next deadline (0 = none). */
+  async nudgeStale(now = Date.now()) {
+    const id = this.get("book_id");
+    if (!id || this.isChannel || this.isDm) return 0;
+    const threads = () =>
+      this.ownedThreads(this.epics()).filter(
+        (e) => !this.staleNudgeAt(e.id, e.owner),
+      );
+    const owners = [...new Set(threads().map((e) => e.owner))];
+    if (!owners.length) return 0;
+    const revision = this.staleAlertRevision;
+    const { results } = await this.env.DB.prepare(
+      `SELECT u.email, u.handle FROM json_each(?) owner
+       JOIN members m ON m.email = owner.value AND m.book_id = ?
+       JOIN users u ON u.email = m.email WHERE u.vibe_stale_alerts = 1`,
+    )
+      .bind(JSON.stringify(owners), id)
+      .all<{ email: string; handle: string | null }>();
+    if (revision !== this.staleAlertRevision || this.staleAlertSyncs.size)
+      return now + 1_000;
+    if (!results.length) return 0;
+    const optedIn = new Map(results.map((r) => [r.email, r.handle]));
+    // Activity, ownership and another pass can change while loading the preference from D1.
+    const activity = this.threadActivity();
+    let next = 0;
+    const due = threads().filter((thread) => {
+      if (!optedIn.has(thread.owner)) return false;
+      const at = (activity.get(thread.id) ?? 0) + STALE_THREAD_MS;
+      if (at <= now) return true;
+      next = next ? Math.min(next, at) : at;
+      return false;
+    });
     if (!due.length) return next;
-    // The alarm runs for many reasons (a message, a board change): the pass gap holds however often it fires.
-    const passed = Number(this.get("stale_pass_at") ?? 0);
-    if (now - passed < STALE_PASS_GAP_MS) return passed + STALE_PASS_GAP_MS;
-    this.set("stale_pass_at", String(now));
-    const names = await this.names(),
-      handles = await this.handles();
-    for (const e of due.slice(0, STALE_PER_PASS)) {
-      this.set(`stale_nudge:${e.id}`, String(now));
-      const who =
-        handles[e.owner] ??
-        (names[e.owner] ?? e.owner.split("@")[0]).split(/\s+/)[0];
+    // The pass gap holds even when the alarm runs for other reasons.
+    const pass = Number(this.get("stale_pass_at") ?? 0) + STALE_PASS_GAP_MS;
+    if (pass > now) return pass;
+    const batch = due.slice(0, STALE_PER_PASS);
+    for (const e of batch) {
+      const who = ownerHandle(e.owner, optedIn.get(e.owner));
       this.vibeSay(
         "stale_nudge",
         e.id,
         this.en
           ? `@${who} this thread has been stalled for 3 days: mark it done, cancel it, or keep going?`
           : `@${who} essa thread está parada há 3 dias: marcar como feita, cancelar ou continuar?`,
+        { quiet: true, privateTo: e.owner },
       );
+      this.set(`stale_nudge:${e.id}`, `${now}:${e.owner}`);
     }
-    await this.syncThreadWaits().catch((e) =>
-      console.error("thread waits", String(e)),
+    this.set("stale_pass_at", String(now));
+    await this.syncThreadWaits([...new Set(batch.map((e) => e.owner))]).catch(
+      (e) => console.error("thread waits", String(e)),
     );
     return due.length > STALE_PER_PASS ? now + STALE_PASS_GAP_MS : next;
   }
@@ -7793,7 +7848,7 @@ export class Book extends DurableObject<Env> {
         deleted: number | null;
         private_to: string | null;
       }>(
-        `SELECT author, kind, for_who, card, agent_kind, tag, deleted, private_to FROM messages WHERE thread = ? AND id > ? ORDER BY id`,
+        `SELECT author, kind, for_who, card, agent_kind, tag, deleted, private_to FROM messages WHERE thread = ? AND id > ? AND quiet_line IS NULL ORDER BY id`,
         thread,
         Math.max(start, reads.get(thread) ?? 0),
       ))
@@ -10744,6 +10799,12 @@ export class Book extends DurableObject<Env> {
     )
       return { ok: false as const, error: "epic not found" };
     this.epicsChanged();
+    if (o)
+      this.ctx.waitUntil(
+        this.syncStaleAlertPreference(o).catch((error) =>
+          console.error("sync stale alerts", String(error)),
+        ),
+      );
     return { ok: true as const };
   }
   /** The message a new thread starts from. Threads nest (Gui #6781): a thread always starts from the message that

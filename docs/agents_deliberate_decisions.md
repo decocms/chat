@@ -7152,12 +7152,12 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert this commit.
 - Status: open
 
-### 2026-12-16 · codex/vibe-stale-nudge-372 · Limit stale thread nudges to pilot rooms
+### 2026-12-16 · codex/vibe-stale-nudge-372 · Opt in to stale thread alerts
 
 - Agent: GPT-6
-- Context: Gimenes wants the chat bot to flag forgotten work again. The old switch also controlled other automatic messages.
-- Decision: Make only stale thread nudges available to an explicit list of pilot rooms. Use the same check before the sweep and before the post.
-- Other options: The global switch also sends notices unrelated to forgotten work.
-- Risk: medium. A pilot room can contain many old threads. The old pass limit and quiet period still apply.
-- Undo: Remove the room from the list and revert this commit if needed.
+- Context: Gimenes wants @vibe to flag forgotten threads for people who turn it on in personal settings.
+- Decision: Store the preference on the account, off by default. The existing Book alarm posts a private notice to the current owner after three quiet days and marks the owner's Inbox wait. The notice is prewritten. The alarm rechecks thread activity and ownership after fetching preferences.
+- Other options: A room-level switch gives room owners control over everyone's alerts. The old global switch also controls unrelated automatic posts.
+- Risk: medium. People can own many already-stalled threads. The existing limit of three notices per room per hour still applies.
+- Undo: Turn the setting off for the account. Existing notices stay in the owner's history.
 - Status: open
