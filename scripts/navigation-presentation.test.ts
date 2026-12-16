@@ -453,7 +453,8 @@ for (const first of ["personal", "company"]) {
           archived() {},
           orgRooms: async (signal) => {
             signals.push(signal);
-            if (signals.length === 4) throw new Error("offline");
+            if (signals.length === 4 || signals.length === 7)
+              throw new Error("offline");
             return signals.length === 1
               ? { domain: "deco.cx", rooms: [] }
               : pending.promise;
@@ -488,13 +489,28 @@ for (const first of ["personal", "company"]) {
       await settle();
       expect(signals).toHaveLength(6);
       expect(signals[4]!.aborted).toBe(true);
+      // A focus read that covers an expired timer must not consume it on failure.
       doc.removeEventListener("visibilitychange", personalBack);
+      time += 301_000;
+      doc.dispatchEvent(new Event("visibilitychange"));
+      await settle();
+      expect(signals).toHaveLength(7);
+      time += 1_000;
+      doc.dispatchEvent(new Event("visibilitychange"));
+      await settle();
+      expect(signals).toHaveLength(7);
+      await personal.refresh();
+      await settle();
+      expect(signals).toHaveLength(8);
+      await personal.refresh();
+      await settle();
+      expect(signals).toHaveLength(8);
       controller.dispose();
       controller = undefined;
       time += 301_000;
       doc.dispatchEvent(new Event("visibilitychange"));
       await settle();
-      expect(signals).toHaveLength(6);
+      expect(signals).toHaveLength(8);
     } finally {
       controller?.dispose();
       rooms.dispose();

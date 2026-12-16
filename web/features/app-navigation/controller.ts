@@ -164,7 +164,7 @@ export function createAppNavigationSession(
   let companyKey = "",
     companyKeyAt = 0,
     companyLoad: AbortController | null = null;
-  function loadCompany(email: string): Promise<void> {
+  function loadCompany(email: string, expiredAt?: number): Promise<void> {
     const load = callbacks.orgRooms;
     if (!load) return Promise.resolve();
     companyLoad?.abort();
@@ -177,7 +177,15 @@ export function createAppNavigationSession(
         (result) => {
           if (companyLoad === abort) company.set(result.rooms);
         },
-        () => {},
+        () => {
+          // Only the focus read that reserved this timer may release it.
+          if (
+            expiredAt !== undefined &&
+            companyLoad === abort &&
+            !abort.signal.aborted
+          )
+            companyKeyAt = expiredAt;
+        },
       );
   }
   const stopCompany = personal.state.subscribe((value) => {
@@ -227,9 +235,12 @@ export function createAppNavigationSession(
     // Run before the personal session publishes its loading state. This
     // focus read also covers an expired timer for the same membership.
     // A different email or set of rooms still triggers its own read.
-    if (companyAt - companyKeyAt >= companyTTL && get(personal.state).me)
-      companyKeyAt = companyAt;
-    void refreshCompany();
+    const me = get(personal.state).me;
+    if (!me) return;
+    const expiredAt =
+      companyAt - companyKeyAt >= companyTTL ? companyKeyAt : undefined;
+    if (expiredAt !== undefined) companyKeyAt = companyAt;
+    void loadCompany(me.email, expiredAt);
   };
   if (typeof document !== "undefined")
     document.addEventListener("visibilitychange", companyBack, true);
