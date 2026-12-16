@@ -1,7 +1,8 @@
-// Is a thread "for you"? One rule for the room sidebar's "Pra você" chip (web/features/room-sidebar/inbox.ts) and for
-// the server's u<thread> wait (src/book.ts unreadWaits), "unread for you" (Gimenes): an open thread where you wrote,
-// where you were mentioned, where your agent wrote (a reaction is not taking part, Gimenes #12773), or where something waits on you; in a room's main, a
-// mention, a DM or your agent's message. Browser-safe.
+// Is a thread "for you"? One rule for the room sidebar's "Pra você" chip (web/features/room-sidebar/inbox.ts) and the
+// Inbox (src/book.ts forYouThreads): an open thread where you wrote, where you were mentioned, where your agent wrote (a
+// reaction is not taking part, Gimenes #12773), or where something waits on you; in a room's main, a mention, a DM or
+// your agent's message. Who a new message notifies (the u<thread> wait, src/book.ts unreadWaits) is a narrower rule:
+// unreadWaitTargets. Browser-safe.
 import { mentionTags } from "./refs";
 import { mentionLinks } from "./inline/mention";
 import { WEBHOOK_KIND } from "./webhookBot";
@@ -124,41 +125,39 @@ export function forYou(row: {
 export const unreadWaitRef = (thread: string) => `u${thread}`;
 export const isUnreadWait = (wait: { ref: string }) => wait.ref.startsWith("u");
 
-/** Who gets the conversation's u wait for a new message (the last of `lines`):
- *  - in a thread: the `people` the thread is for (forYou, from its messages and `mentions`, the emails each message's
- *    refs name), and the owner of the agent that wrote it;
- *  - in the room's main: who the message mentions, the owner of the agent that wrote it, and in a DM (`dm`) the other
- *    person, when a person wrote it. Other main messages are bold only, never a number.
- *  Never its author for their own message, nor who is looking at the conversation now (`seen`). `need` is not a reason
- *  here: a task or a question counts once, when it arrives (src/book.ts actionUnread). */
+/** Who gets the conversation's u wait for a new message: the red number, the push and the chime. Only the people
+ *  it is addressed to (Viktor, 2026-12-16: "notify me only when I am @mentioned"):
+ *  - who it @mentions (`mentions`, the emails its refs name: a mention link or an @handle), also when your own agent
+ *    wrote it;
+ *  - everyone, when it calls the room (`room`: @room, @sala, @todos; Viktor's exception, whoever wrote it);
+ *  - the author of the message it replies to (`repliedTo`: a person's own message, not an agent's);
+ *  - in a DM (`dm`), the other person, when a person wrote it.
+ *  Taking part in a thread, an older mention there, or your agent's line is not a reason: such a conversation is
+ *  still bold and still in the Inbox (forYou), with no number and no push. Never its author for their own message,
+ *  nor who looks at the conversation now (`seen`), nor a done thread. A task or a question counts once, when it
+ *  arrives (src/book.ts actionUnread), and a reminder goes to its for_who (src/book.ts unreadWaits). */
 export function unreadWaitTargets(input: {
-  thread: string;
   done: boolean;
-  author: string;
+  /** The new message. */
+  last: ThreadLine & { mentions?: readonly string[] };
   people: readonly string[];
-  lines: readonly (ThreadLine & { mentions?: readonly string[] })[];
+  repliedTo?: string | null;
+  /** It calls everyone (MessageRefs.room). */
+  room?: boolean;
   seen?: Iterable<string>;
   dm?: boolean;
 }): string[] {
   if (input.done) return [];
   const seen = new Set(input.seen ?? []);
-  const last = input.lines.at(-1);
-  if (!last) return [];
+  const { last } = input;
   const byAgent = isAgentLine(last);
-  return input.people.filter((me) => {
-    if (seen.has(me)) return false;
-    // Your agent wrote it: for you, wherever it is.
-    if (myAgents(last, me)) return true;
-    if (me === input.author) return false;
-    if (input.thread === "main")
-      return (
+  return input.people.filter(
+    (me) =>
+      !seen.has(me) &&
+      !mine(last, me) &&
+      (!!input.room ||
         !!last.mentions?.includes(me) ||
-        (!!input.dm && !byAgent && last.author !== "ai")
-      );
-    return forYou({
-      ...threadReasons(input.lines, me),
-      done: false,
-      need: false,
-    });
-  });
+        input.repliedTo === me ||
+        (!!input.dm && !byAgent)),
+  );
 }

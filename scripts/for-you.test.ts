@@ -355,8 +355,8 @@ test("a failing for_you write never stops the u wait (its own queue)", async () 
   const f = fixture();
   f.db.exec(`DROP TABLE for_you`);
   const t = await f.thread("Falha");
-  await f.say(t, voce, "Oi");
-  await f.say(t, ana, "Oi!");
+  const hi = await f.say(t, voce, "Oi");
+  await f.say(t, ana, "Oi!", { replyTo: hi.id }); // a reply to you: a u wait for you
   expect(f.news()).toEqual([`voce:u${t}`]);
 });
 
@@ -401,19 +401,19 @@ test("the room open repairs a thread the projection missed; it writes nothing wh
 test("the Inbox's open thread reads: it clears its u wait, reads what arrives, and pings no u for it", async () => {
   const f = fixture();
   const t = await f.thread("Leitura");
-  await f.say(t, voce, "Escrevi");
-  await f.say(t, ana, "Respondi");
+  const wrote = await f.say(t, voce, "Escrevi");
+  await f.say(t, ana, "Respondi", { replyTo: wrote.id });
   expect(f.news()).toEqual([`voce:u${t}`]);
   f.book.roomHere("room01", voce, t, true, true, true); // a look that reads
   await f.settle();
   expect(f.news()).toEqual([]);
-  await f.say(t, ana, "Mais uma");
+  await f.say(t, ana, "Mais uma", { replyTo: wrote.id });
   expect(f.news()).toEqual([]); // read as it arrives
   expect(rows(f, t).map((r) => r.who)).toContain("voce"); // the row stays
   // A plain look (peek, no reads) still reads nothing.
   f.book.roomHere("room01", voce, t, false, true);
   await f.settle();
-  await f.say(t, ana, "E outra");
+  await f.say(t, ana, "E outra", { replyTo: wrote.id });
   expect(f.news()).toEqual([`voce:u${t}`]);
 });
 
@@ -424,8 +424,8 @@ test("the Inbox reads its open thread when another tab has the room open", async
   f.book.roomHere("room01", voce, "main", true);
   await f.settle();
   for (const thread of [inbox, untouched]) {
-    await f.say(thread, voce, "Escrevi");
-    await f.say(thread, ana, "Respondi");
+    const wrote = await f.say(thread, voce, "Escrevi");
+    await f.say(thread, ana, "Respondi", { replyTo: wrote.id });
   }
   expect(f.news().sort()).toEqual(
     [`voce:u${inbox}`, `voce:u${untouched}`].sort(),
@@ -481,8 +481,8 @@ function workerDb(db: Database) {
 test("a thread that waits on you with no row (an older wait the room never projected) is in the Inbox, and its room writes the row", async () => {
   const f = fixture();
   const t = await f.thread("Canais no Studio");
-  await f.say(t, voce, "Escrevi aqui");
-  await f.say(t, ana, "Respondi");
+  const wrote = await f.say(t, voce, "Escrevi aqui");
+  await f.say(t, ana, "Respondi", { replyTo: wrote.id });
   await f.settle();
   expect(f.news()).toEqual([`voce:u${t}`]);
   // As before the deploy: the u wait is there, the projection is not.
@@ -519,8 +519,8 @@ test("a thread that waits on you with no row (an older wait the room never proje
 test("pages: 10 open threads at a time with a cursor, every waiting thread on the first page, no done one; no ?limit= is the old whole list", async () => {
   const f = fixture();
   const waiting = await f.thread("Antiga com novidade");
-  await f.say(waiting, voce, "Escrevi");
-  await f.say(waiting, ana, "Respondi"); // a u wait for Você
+  const wrote = await f.say(waiting, voce, "Escrevi");
+  await f.say(waiting, ana, "Respondi", { replyTo: wrote.id }); // a u wait for Você
   const done = await f.thread("Concluída");
   await f.say(done, voce, "Feito");
   f.book.setEpicStatus(done, "done");

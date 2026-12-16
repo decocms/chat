@@ -30,6 +30,10 @@ export type MessageRefs = {
 
 /** @room, @sala, @todos: everyone (src/mentionmail.ts ROOM_TAGS). */
 const ROOM_TAGS = new Set(["room", "sala", "todos"]);
+/** Does this text call everyone (@room, @sala, @todos)? The open tab's check (web/features/notifications/policy.ts);
+ *  the server reads MessageRefs.room. */
+export const mentionsRoom = (text: string) =>
+  parseRefs(text).some((t) => ROOM_TAGS.has(t.key));
 
 /** Who `text` mentions. `author`: the human the message is from (an agent's message is from its human). A token can
  *  hit a person and an agent at once, as today; a tie between people reaches no one (shared/mention.ts). An agent is

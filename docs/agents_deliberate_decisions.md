@@ -7059,4 +7059,33 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: keep the state on the server (new storage for one bit); a new route only to count the click (one more route for one number); a closed folder by default (the tiles that people see today go away).
 - Risk: low. One D1 read when the folder opens, at most once in 30 s.
 - Undo: revert the commit.
+
+### 2026-12-16 · feat/notify-only-on-mention · What still notifies besides an @mention
+
+- Agent: claude-opus-5-5
+- Context: Viktor: notify a person only when a message @mentions them, and (his later decision) when it replies to one of their messages. Other paths that notify were not named.
+- Decision: A person's message in a DM still notifies the other person (a DM is addressed to them, and nobody @mentions in a DM). A reminder still notifies its `for_who`. An ask (❓, ⏸) of your own agent and a DM's ring still notify. A reply notifies only the author of a person's message, not the owner of an agent whose message gets the reply. `@room` / `@todos` notifies every member (Viktor's decision, below). A call that starts in a room still pushes every other member (`announceCall`; Viktor's decision, below). A webhook line at `unread` or `push` follows the same rule, so it notifies only the people it mentions (its `mentions` list).
+- Other options: Remove the DM, reminder and ask notifications too (stricter, but a DM would never notify). Count `@room` as a mention of everyone. Count a reply to your agent's message as a reply to you.
+- Risk: medium. People who relied on thread participation to get a push now get only the bold thread.
+- Undo: Revert this commit.
+- Status: open
+
+### 2026-12-16 · feat/notify-only-on-mention · `@room` notifies every member, whoever wrote it
+
+- Agent: claude-opus-5-5
+- Context: Viktor: `@room` / `@todos` notifies every member of the room, as an exception to the mention-or-reply rule. He did not say whose `@room` counts. The mention mail counts `@room` only in a person's message (`src/mentionmail.ts`).
+- Decision: `@room`, `@sala` and `@todos` (`MessageRefs.room`, `mentionsRoom` in the open tab) notify every member but the author, also when an agent or a channel bot wrote it. The agent rules tell agents that `@room` alerts everyone and to use it only for an announcement. A webhook cannot send it (`hookText` breaks it). The mention mail does not change.
+- Other options: Count `@room` only in a person's message, as the mention mail does (then the agent rule about `@room` would be wrong for agents).
+- Risk: medium. An agent that uses `@room` often notifies the whole room each time.
+- Undo: Pass `room` only when the author is a person (`unreadWaits`, `notificationPolicy`).
+- Status: open
+
+### 2026-12-16 · feat/notify-only-on-mention · A room's call still pushes its members
+
+- Agent: claude-opus-5-5
+- Context: The first version of this branch removed the push when a call starts in a room (`Book.announceCall`). Viktor decided that it stays.
+- Decision: `announceCall` is back, unchanged from main: every member but the caller gets the alert and the push ("<name> started a call"). It makes no u row. A test covers it (`scripts/unread-waits.test.ts`).
+- Other options: None. This is Viktor's decision; the entry records that the branch changed back.
+- Risk: low. It is the behavior on main.
+- Undo: Revert this commit.
 - Status: open
