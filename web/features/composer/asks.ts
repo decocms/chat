@@ -238,10 +238,11 @@ export const threadBody = <M extends Message>(
   room: Room,
   list: readonly M[],
   replies: ReplyIndex = replyIndex(room.messages),
+  now = Date.now(),
 ) =>
   list.filter(
     (message) =>
-      !heldByComposer(room, message, replies) &&
+      !heldByComposer(room, message, replies, now) &&
       !askAnswer(room, message, replies),
   );
 
