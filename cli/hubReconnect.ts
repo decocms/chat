@@ -1,5 +1,27 @@
 import { NEEDS_LOGIN } from "./runnerExit";
 
+/** Only the socket's initial local read. A temporary I/O error follows the
+ * reconnect backoff. Invalid JSON keeps the existing login-required behavior. */
+export function readHubSession<T>(read: () => string): T | null {
+  let text: string;
+  try {
+    text = read();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT")
+      throw new MissingSession();
+    throw error;
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+class MissingSession extends Error {
+  readonly code = NEEDS_LOGIN;
+}
+
 type SessionStat = () => { ino: number; mtimeMs: number; ctimeMs: number };
 
 function stamp(stat: SessionStat) {
@@ -28,12 +50,12 @@ export async function connectHubSocket(
     await open();
   } catch (error) {
     if ((error as { code?: unknown })?.code !== NEEDS_LOGIN) return retry();
-    // A temporary read failure can look like a missing login even with unchanged
-    // metadata. Try again after 15 minutes at most, including if stat keeps failing.
+    // If a file change goes undetected or stat keeps failing, try again after 15 minutes.
+    const baseline = error instanceof MissingSession ? "missing" : before;
     let remaining = 60;
     const check = () => {
       const now = stamp(stat);
-      if (--remaining && (now === undefined || now === before))
+      if (--remaining && (now === undefined || now === baseline))
         schedule(check, 15_000);
       else void connectHubSocket(open, stat, retry, schedule);
     };

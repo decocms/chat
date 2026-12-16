@@ -1,7 +1,7 @@
 // The hub as the CLI's one way to deco.chat (cli/hubProxy.ts, docs/machine-hub.md "One way out"): what it forwards,
 // what it keeps (tools/list), and how its own errors differ from deco.chat's answers.
 import { expect, test } from "bun:test";
-import { connectHubSocket } from "../cli/hubReconnect";
+import { connectHubSocket, readHubSession } from "../cli/hubReconnect";
 import { NEEDS_LOGIN } from "../cli/runnerExit";
 import {
   forwardHeaders,
@@ -265,4 +265,61 @@ test("a missed file change or persistent stat error still allows a 15-minute rec
     h.tick();
     expect(h.counts()).toEqual([2, 0, 0]);
   }
+});
+
+test("a transient initial read of an unchanged session retries before the login wait", async () => {
+  let reads = 0,
+    attempts = 0,
+    retries = 0;
+  const timers: Array<() => void> = [];
+  const start = () =>
+    connectHubSocket(
+      async () => {
+        const record = readHubSession(() => {
+          if (++reads === 1)
+            throw Object.assign(new Error("read"), { code: "EIO" });
+          return "{}";
+        });
+        if (!record)
+          throw Object.assign(new Error("login"), { code: NEEDS_LOGIN });
+        attempts++;
+      },
+      () => ({ ino: 1, mtimeMs: 100, ctimeMs: 100 }),
+      () => {
+        retries++;
+      },
+      (fn) => {
+        timers.push(fn);
+      },
+    );
+  await start();
+  expect([reads, retries, timers.length]).toEqual([1, 1, 0]);
+  await start();
+  expect([reads, attempts, retries, timers.length]).toEqual([2, 1, 1, 0]);
+});
+
+test("the socket retries a missing file once it appears, even if the stat before the read saw it", async () => {
+  let reads = 0;
+  const timers: Array<() => void> = [];
+  await connectHubSocket(
+    async () => {
+      readHubSession(() => {
+        if (++reads === 1)
+          throw Object.assign(new Error("absent"), { code: "ENOENT" });
+        return "{}";
+      });
+    },
+    () => ({ ino: 1, mtimeMs: 100, ctimeMs: 100 }),
+    () => {
+      throw new Error("missing file should wait for login");
+    },
+    (fn) => {
+      timers.push(fn);
+    },
+  );
+  expect(reads).toBe(1);
+  timers.shift()!();
+  expect(reads).toBe(2);
+  expect(timers).toHaveLength(0);
+  expect(readHubSession(() => "{")).toBeNull();
 });

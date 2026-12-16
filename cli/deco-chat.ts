@@ -30,7 +30,7 @@ import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { HUB_GRACE_MS, hubMissing } from "./hubGrace";
-import { connectHubSocket } from "./hubReconnect";
+import { connectHubSocket, readHubSession } from "./hubReconnect";
 import {
   hubErrorExit,
   NEEDS_LOGIN,
@@ -501,8 +501,10 @@ async function exchange(
 // Several deco-chat processes share one session (listen, herdr, every call): only one may spend the refresh token,
 // or the others' copies die with it. A lock dir serializes the refresh; whoever waited re-reads the fresh tokens.
 const fresh = (s: Session | null) => !!s && Date.now() < s.expires_at - 60_000;
-async function session(): Promise<Session> {
-  let s = readJson<Session | null>(SESSION, null);
+async function session(source?: "socket"): Promise<Session> {
+  let s = source === "socket"
+    ? readHubSession<Session>(() => readFileSync(SESSION, "utf8"))
+    : readJson<Session | null>(SESSION, null);
   if (!s)
     return die(
       "Not logged in. Ask your human to run, in their own terminal: deco-chat login",
@@ -4349,7 +4351,7 @@ async function hub() {
   const connect = () =>
     connectHubSocket(openSocket, () => statSync(SESSION), retry);
   const openSocket = async () => {
-    const s = await session();
+    const s = await session("socket");
     // Its machine: the server tags the socket with it, and its close or silence makes the machine's agents down.
     const account = loggedInAs(s)?.toLowerCase();
     if (replicaMode && !replica && account)

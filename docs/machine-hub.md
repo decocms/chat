@@ -44,7 +44,9 @@ Every CLI process talks only to its machine's hub; only the hub talks to deco.ch
 - If the CLI reports code 77 when the hub opens its socket, the hub checks the local session file every 15 seconds.
   A change to the file lets the hub try again. After 60 checks (15 minutes), the hub tries again even without a change.
   Explicit calls still use the session directly.
-  Network errors still use the existing retry delay.
+  If the session file is missing, the next check can detect its return.
+  Invalid JSON still requires a login or a file change until the scheduled retry.
+  Other initial file read errors and network errors use the existing retry delay.
 - `~/.deco-chat/needs-login.json` tells the deco.chat app that the CLI needs a new login. The app reads it and asks its person to log in. It is the contract with decocms/chat-desktop:
   - `deco-chat watch` writes it when its runner exits 77 (`NEEDS_LOGIN`, `cli/runnerExit.ts`): `{"at": <ms>, "reason": "<short text>"}`. It never holds a token.
   - A successful `deco-chat login` deletes it. `watch` deletes it when `session.json` changes, and then starts the runner again.

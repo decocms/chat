@@ -6916,3 +6916,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. A temporary read error can delay the connection for 15 minutes. After 60 checks, the hub tries again.
 - Undo: Revert this commit.
 - Status: open
+
+### 2026-12-16 · codex/hub-read-13036 · Retry local socket read errors
+
+- Agent: gpt-6.3-astra
+- Context: The first socket read returned the same result for an absent file and a temporary read error.
+- Decision: Use the existing retry delay for local I/O errors. Check for a missing file every 15 seconds.
+- Other options: A retry for every login error would repeat requests after a refused login.
+- Risk: low. Only the first local read for the automatic connection changes.
+- Undo: Revert this commit.
+- Status: open
