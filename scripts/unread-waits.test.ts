@@ -660,6 +660,22 @@ test("a push for a DM from a person; an agent pushes only when it mentions you",
   expect(sent).toEqual(["voce:main", "voce:main"]); // a person's DM
 });
 
+test("a call that starts in a room pushes every other member (not a message: no u row)", async () => {
+  const f = fixture();
+  const sent = pushes(f);
+  (f.book as unknown as { callStarted: (email: string) => void }).callStarted(
+    ana,
+  );
+  await f.settle();
+  expect(sent.sort()).toEqual([
+    "bia:main",
+    "carla:main",
+    "dani:main",
+    "voce:main",
+  ]);
+  expect(f.news()).toEqual([]);
+});
+
 test("your agent's question pushes once, when it makes the conversation unread; its block after it does not", async () => {
   const f = fixture();
   const t = await f.thread("Deploy");
