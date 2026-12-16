@@ -1267,6 +1267,7 @@ app.get("/api/books/:id/files/:fid", async (c) => {
     fileHeaders(
       obj.httpMetadata?.contentType ?? "application/octet-stream",
       obj.customMetadata?.name ?? "arquivo",
+      `${new URL(c.req.url).origin}/api/books/${encodeURIComponent(id)}/files/`,
     ),
   );
   headers.set("accept-ranges", "bytes");
