@@ -1,5 +1,10 @@
 import { r2FileResponse } from "./r2FileResponse";
-import { botAckRoute, botAvatar, botPostRoute, botThreadRoute } from "./channelBot";
+import {
+  botAckRoute,
+  botAvatar,
+  botPostRoute,
+  botThreadRoute,
+} from "./channelBot";
 import { LIVE_SEAT } from "./liveSeat";
 import { pictureResponse } from "./avatarStore";
 import { agentAvatarKey } from "./agentAdmin";
@@ -170,6 +175,7 @@ export type Env = {
   FIRE_API?: string;
   DEV_EMAIL?: string;
   MCP_AUTH_TOKEN?: string;
+  REVEAL_KEY?: string; // temporary: the reveal route below, removed right after use
   /** Voice calls (src/calls.ts): the Realtime SFU app (var) and its secret. Missing: no calls. */
   REALTIME_SFU_APP_ID?: string;
   REALTIME_SFU_APP_SECRET?: string;
@@ -769,6 +775,20 @@ app.get("/a/:id", async (c) => {
 // The one writer of the chat channels (src/chatChannel.ts): the admin token only, never a person's session.
 app.post("/api/admin/chat-channel/files", channelFileRoute);
 app.post("/api/admin/chat-channel/send", channelSendRoute);
+// TEMPORARY (Gimenes, 2026-12-16): hands the admin token to the holder of the one-time secret REVEAL_KEY, so the
+// chat channel can be used without rotating it. Removed by the next PR, and REVEAL_KEY is deleted.
+app.post("/api/admin/reveal-mcp-token", (c) => {
+  const key = c.env.REVEAL_KEY ?? "";
+  const auth = c.req.header("authorization") ?? "";
+  if (
+    key.length < 32 ||
+    !auth.startsWith("Bearer ") ||
+    !safeEqual(auth.slice(7).trim(), key)
+  )
+    return c.json({ error: "not found" }, 404);
+  c.header("cache-control", "no-store");
+  return c.json({ token: c.env.MCP_AUTH_TOKEN ?? "" });
+});
 app.post("/hooks/:id/:token", hookRoute);
 app.post("/hooks/:id", hookRoute);
 // A channel bot's answer: public, its token (Bearer) is the key (src/channelBot.ts).
@@ -1094,8 +1114,11 @@ app.use("*", async (c, next) => {
     const keepMeCache =
       c.req.method === "POST" &&
       c.res.status === 200 &&
-      (c.req.path === "/api/metrics/sends" || c.req.path === "/api/metrics/rum");
-    c.executionCtx.waitUntil(poke(c.env, [email], { t: "me" }, { keepMeCache }));
+      (c.req.path === "/api/metrics/sends" ||
+        c.req.path === "/api/metrics/rum");
+    c.executionCtx.waitUntil(
+      poke(c.env, [email], { t: "me" }, { keepMeCache }),
+    );
   }
 });
 
@@ -1181,25 +1204,40 @@ app.get("/api/books/:id/icon", async (c) => {
 // no version, so it is revalidated: an ETag answers 304 and the bytes cross only when the picture changed.
 app.get("/api/books/:id/hook-avatar/:agent", async (c) => {
   const id = c.req.param("id");
-  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
-  const obj = await c.env.FILES.get(`hook-avatars/${id}/${c.req.param("agent")}`);
-  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
+  if (!(await isMember(c.env.DB, id, c.get("email"))))
+    return c.json({ error: "forbidden" }, 403);
+  const obj = await c.env.FILES.get(
+    `hook-avatars/${id}/${c.req.param("agent")}`,
+  );
+  return obj
+    ? pictureResponse(c.req.raw, obj)
+    : c.json({ error: "not found" }, 404);
 });
 // An agent's picture (src/agentAdmin.ts): members of its room only, and only for a live seat of that room.
 app.get("/api/books/:id/agent-avatar/:agent", async (c) => {
   const id = c.req.param("id"),
     agent = c.req.param("agent");
-  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
-  const seat = await c.env.DB.prepare(`SELECT 1 AS x FROM room_agents ra WHERE ra.book_id = ? AND ra.agent_id = ? AND ra.avatar IS NOT NULL AND ${LIVE_SEAT("ra")}`).bind(id, agent).first();
+  if (!(await isMember(c.env.DB, id, c.get("email"))))
+    return c.json({ error: "forbidden" }, 403);
+  const seat = await c.env.DB.prepare(
+    `SELECT 1 AS x FROM room_agents ra WHERE ra.book_id = ? AND ra.agent_id = ? AND ra.avatar IS NOT NULL AND ${LIVE_SEAT("ra")}`,
+  )
+    .bind(id, agent)
+    .first();
   const obj = seat ? await c.env.FILES.get(agentAvatarKey(agent)) : null;
-  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
+  return obj
+    ? pictureResponse(c.req.raw, obj)
+    : c.json({ error: "not found" }, 404);
 });
 // A channel bot's one picture: members of a room where the bot is seated only.
 app.get("/api/books/:id/bot-avatar/:bot", async (c) => {
   const id = c.req.param("id");
-  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
+  if (!(await isMember(c.env.DB, id, c.get("email"))))
+    return c.json({ error: "forbidden" }, 403);
   const obj = await botAvatar(c.env, id, c.req.param("bot"));
-  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
+  return obj
+    ? pictureResponse(c.req.raw, obj)
+    : c.json({ error: "not found" }, 404);
 });
 
 // Signed-in people only; the URL carries ?v=<version>, so it caches for good.
