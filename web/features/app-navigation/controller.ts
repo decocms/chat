@@ -160,10 +160,11 @@ export function createAppNavigationSession(
   // when the list opens or the app regains focus. Not on every /api/me: that changes with every message, and this
   // read followed it one for one (40k a day, Dec 2026, epic fd428278).
   const company = writable<readonly OrgRoom[]>([]);
+  const companyTTL = 5 * 60_000;
   let companyKey = "",
     companyKeyAt = 0,
     companyLoad: AbortController | null = null;
-  function loadCompany(email: string): Promise<void> {
+  function loadCompany(email: string, expiredAt?: number): Promise<void> {
     const load = callbacks.orgRooms;
     if (!load) return Promise.resolve();
     companyLoad?.abort();
@@ -176,7 +177,15 @@ export function createAppNavigationSession(
         (result) => {
           if (companyLoad === abort) company.set(result.rooms);
         },
-        () => {},
+        () => {
+          // Only the focus read that reserved this timer may release it.
+          if (
+            expiredAt !== undefined &&
+            companyLoad === abort &&
+            !abort.signal.aborted
+          )
+            companyKeyAt = expiredAt;
+        },
       );
   }
   const stopCompany = personal.state.subscribe((value) => {
@@ -185,7 +194,7 @@ export function createAppNavigationSession(
       .map((room) => room.id)
       .sort()
       .join(",")}`;
-    if (key === companyKey && Date.now() - companyKeyAt < 5 * 60_000) return;
+    if (key === companyKey && Date.now() - companyKeyAt < companyTTL) return;
     companyKey = key;
     companyKeyAt = Date.now();
     loadCompany(value.me.email);
@@ -223,10 +232,18 @@ export function createAppNavigationSession(
     )
       return;
     companyAt = Date.now();
-    void refreshCompany();
+    // Run before the personal session publishes its loading state. This
+    // focus read also covers an expired timer for the same membership.
+    // A different email or set of rooms still triggers its own read.
+    const me = get(personal.state).me;
+    if (!me) return;
+    const expiredAt =
+      companyAt - companyKeyAt >= companyTTL ? companyKeyAt : undefined;
+    if (expiredAt !== undefined) companyKeyAt = companyAt;
+    void loadCompany(me.email, expiredAt);
   };
   if (typeof document !== "undefined")
-    document.addEventListener("visibilitychange", companyBack);
+    document.addEventListener("visibilitychange", companyBack, true);
   // "Instale o app" (Gimenes #5843): null until known, read once per signed-in person; a failed read stays null.
   const appInstalled = writable<boolean | null>(null);
   let appEmail = "",
@@ -485,7 +502,7 @@ export function createAppNavigationSession(
       stopIdentity();
       stopCompany();
       if (typeof document !== "undefined")
-        document.removeEventListener("visibilitychange", companyBack);
+        document.removeEventListener("visibilitychange", companyBack, true);
       companyLoad?.abort();
       stopApp();
       appLoad?.abort();

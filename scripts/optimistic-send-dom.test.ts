@@ -94,6 +94,8 @@ plugin({
 const { flushSync, mount, tick, unmount } = await import("svelte");
 const { mountView } = await import("./ui-panel-mount");
 
+/** The messages /api/me says wait on you (the orange row): vb.waiting reads them. */
+const waitingOn = new Set<number>();
 const vb: ChatBridge = {
   t: (s, vars) =>
     s.replace(/\{(\w+)\}/g, (_, key) => String(vars?.[key] ?? "")),
@@ -101,7 +103,7 @@ const vb: ChatBridge = {
   avatarVersion: () => undefined,
   ago: () => "agora",
   hhmm: () => "15:36",
-  waiting: () => false,
+  waiting: (id) => waitingOn.has(id),
   locale: "pt-BR",
 };
 const said = (
@@ -134,6 +136,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   localStorage.clear();
   optimisticReactions.clear();
+  waitingOn.clear();
 });
 async function settle() {
   for (let i = 0; i < 6; i++) {
@@ -561,5 +564,80 @@ describe("optimistic reactions", () => {
       chip.querySelector("[data-reaction-number] span:last-child")?.textContent,
     ).toBe("2");
     expect(get(optimisticReactions).pending.size).toBe(0);
+  });
+});
+
+describe("answered: the purple mention and the orange wait go by one rule", () => {
+  const mention = (id: number, extra: Partial<Message> = {}) =>
+    said(id, "@me olha isso", { author: "you@test", ...extra });
+  const purple = (h: ReturnType<typeof renderRoom>, id: number) =>
+    h.q(`[data-chat-message='${id}']`)!.hasAttribute("data-mentions-me");
+  const orange = (h: ReturnType<typeof renderRoom>, id: number) =>
+    h.q(`[data-chat-message='${id}']`)!.getAttribute("data-waiting") === "true";
+
+  test("your reaction takes the purple off at once; a refused one puts it back", async () => {
+    const wait = hold();
+    const h = renderRoom(
+      roomWith([mention(10, { reactions: { "👍": ["you@test"] } })]),
+      wait.respond,
+    );
+    await settle();
+    expect(purple(h, 10)).toBe(true);
+    h.q<HTMLButtonElement>(
+      "[data-message-reactions] button[aria-pressed]",
+    )!.click();
+    await settle();
+    expect(purple(h, 10)).toBe(false);
+    wait.replies[0]({ ok: false, error: "nope" });
+    await settle();
+    expect(purple(h, 10)).toBe(true);
+  });
+
+  test("your line in the thread takes off the purple and the orange above it at once, and they stay off with the room's copy", async () => {
+    const wait = hold();
+    waitingOn.add(11);
+    const agentAsk = said(11, "@me posso publicar?", {
+      author: "you@test",
+      kind: "agent",
+      agent_name: "claude",
+    });
+    const h = renderRoom(roomWith([mention(10), agentAsk]), wait.respond);
+    await settle();
+    expect(purple(h, 10)).toBe(true);
+    expect(orange(h, 11)).toBe(true);
+    await typeAndSend(h.target, "pode sim");
+    // Still sending: both are answered already.
+    expect(h.q("[data-outgoing='sending']")).not.toBeNull();
+    expect(purple(h, 10)).toBe(false);
+    expect(orange(h, 11)).toBe(false);
+    // The room's copy (a reload, another device) has your line: still off, even before /api/me drops the wait.
+    const id = h.msgs()[0].client_id!;
+    h.update(
+      roomWith([
+        mention(10),
+        agentAsk,
+        said(12, "pode sim", { client_id: id }),
+      ]),
+    );
+    wait.replies[0]({ ok: true });
+    await settle();
+    expect(purple(h, 10)).toBe(false);
+    expect(orange(h, 11)).toBe(false);
+  });
+
+  test("a send that failed answers nothing; your agent's line and another thread's line neither", async () => {
+    const h = renderRoom(
+      roomWith([
+        mention(10),
+        said(11, "vou ver", { kind: "agent", agent_name: "claude" }),
+        said(12, "noutra thread", { thread: "t1" }),
+      ]),
+      async () => ({ ok: false, error: "offline" }),
+    );
+    await settle();
+    expect(purple(h, 10)).toBe(true);
+    await typeAndSend(h.target, "oi");
+    expect(h.q("[data-outgoing='failed']")).not.toBeNull();
+    expect(purple(h, 10)).toBe(true);
   });
 });

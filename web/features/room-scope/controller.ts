@@ -938,7 +938,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (!current()) return;
     if (!appsStarted) {
       appsStarted = true;
-      apps.load();
+      apps.load("activate");
     }
     if (!room()?.filesAll) apps.loadFiles(request);
   }

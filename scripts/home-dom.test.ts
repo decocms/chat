@@ -1,5 +1,5 @@
 // Component-level Happy DOM fixtures only. No Worker, real browser, auth or room is represented.
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { plugin } from "bun";
 import { readFileSync } from "node:fs";
 import { compile, compileModule } from "svelte/compiler";
@@ -12,7 +12,7 @@ import { createAccountSession } from "../web/features/account/session";
 import { createApplicationInbox } from "../web/features/application/inbox";
 import { createComposerDrafts } from "../web/features/composer/drafts";
 import type { HomeApi } from "../web/features/home/api";
-import type { MeResult } from "../shared/schemas";
+import type { MeResult, RoomSearchResult } from "../shared/schemas";
 import type { AccountApi } from "../web/features/account/api";
 import type { RoomTarget } from "../web/features/home/model";
 import type { OnboardingApi } from "../web/features/onboarding/api";
@@ -2741,7 +2741,7 @@ test("home Inbox: what waits on you is on top, with its priority, reason, reques
     (head) => head.getAttribute("data-inbox-section"),
   );
   expect(sections).toEqual([]);
-  // In the row, not in a tooltip: the priority, who asks, the request's words and what to do.
+  // In the row: the priority and who asks.
   const waiting = row("aaaaaa/e2");
   expect(waiting.getAttribute("data-inbox-waiting")).toBe("ask");
   expect(
@@ -2752,12 +2752,14 @@ test("home Inbox: what waits on you is on top, with its priority, reason, reques
   expect(waiting.querySelector("[data-inbox-reason]")?.textContent).toBe(
     h.services.t("{name} pede algo a você", { name: "Friend" }),
   );
-  expect(waiting.querySelector("[data-inbox-ask-text]")?.textContent).toBe(
-    "Pode revisar a cláusula 3 até amanhã?",
-  );
-  expect(waiting.querySelector("[data-inbox-next]")?.textContent).toContain(
-    h.services.t("Responder a {name}", { name: "Friend" }),
-  );
+  // Two lines like every row (Gimenes #12975): the priority is a pill on the title line; the request's words and
+  // the next action are in the tooltip, not in the row.
+  expect(
+    waiting.querySelector("[data-inbox-title-line] [data-inbox-priority]"),
+  ).not.toBe(null);
+  expect(waiting.querySelector("[data-inbox-ask-text]")).toBe(null);
+  expect(waiting.querySelector("[data-inbox-next]")).toBe(null);
+  expect(waiting.textContent).not.toContain("Pode revisar a cláusula 3");
   // The report: only followed, and its line names whose agent wrote it.
   const report = row("aaaaaa/e1");
   expect(report.hasAttribute("data-inbox-waiting")).toBe(false);
@@ -2918,6 +2920,28 @@ test("home Inbox: a row opens the room itself beside the list, as a look that re
   expect(h.target.querySelector("[data-home-sidebar]")).toBe(null);
   const room = h.connectionCallbacks.at(-1)!.url;
   expect(typeof room === "function" ? room("") : room).not.toContain("peek=1");
+});
+
+test("home Inbox: the open thread's room shows your agents in the user center, from the room's own view; closing it takes them away", async () => {
+  const h = await inboxShell({
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "e1", title: "Pagamentos", ts: 3 })],
+    }),
+  });
+  // Nothing open: no room, so no agents' block.
+  expect(h.target.querySelector("[data-dm-agents]")).toBe(null);
+  const connections = h.connectionCallbacks.length;
+  await h.open("aaaaaa/e1", inboxRoom([{ id: "e1", title: "Pagamentos" }]));
+  // The look that reads the thread is the only connection: the agents ride on it.
+  expect(h.connectionCallbacks.length).toBe(connections + 1);
+  const section = h.target.querySelector("[data-dm-agents]")!;
+  expect(!!section).toBe(true);
+  expect(!!section.querySelector('[data-document-pane="agents"]')).toBe(true);
+  await waitForView(h.target, "[data-dm-agents] [data-agent-footer]");
+  h.target.querySelector<HTMLButtonElement>("[data-inbox-close]")!.click();
+  await flush();
+  expect(h.href()).toBe("https://deco-chat.test/?inbox");
+  expect(h.target.querySelector("[data-dm-agents]")).toBe(null);
 });
 
 test("home Inbox: the room's name in the header links to the room itself, its main view without the list", async () => {
@@ -4649,6 +4673,58 @@ test("the Inbox's sidebar is Todas | DMs: Todas mixes the followed threads and t
   ).toBe("all");
 });
 
+test('Todas lists your own DM ("Você") among the threads and DMs by time, with the DM list\'s row and number (Gimenes)', async () => {
+  const own = "dm000000000000000000aa";
+  const b = `dm${"b".repeat(20)}`;
+  const h = await inboxShell({
+    me: async () =>
+      me({
+        books: [
+          room("aaaaaa"),
+          room(b, {
+            dm: 1,
+            updated_at: 5,
+            members: "me@test.com,b@test.com",
+          }),
+          room(own, {
+            dm: 1,
+            updated_at: 20,
+            last_human_id: 3,
+            read_id: 1,
+            last_by: "me@test.com",
+            last_text: "lembrar do deploy",
+            members: "me@test.com",
+          }),
+        ],
+      }),
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "e1", title: "Pagamentos", ts: 10 })],
+    }),
+  });
+  await h.services.personal.refresh();
+  await flush();
+  await waitForView(h.target, `[data-inbox-conversation="${own}"]`);
+  const order = [
+    ...h.target.querySelectorAll(
+      "[data-home-pane][data-active] :is([data-thread-inbox-row], [data-inbox-conversation])",
+    ),
+  ].map(
+    (row) =>
+      row.getAttribute("data-thread-inbox-row") ??
+      row.getAttribute("data-inbox-conversation"),
+  );
+  // Unread first (yours has 2 new), then by time.
+  expect(order).toEqual([own, "aaaaaa/e1", b]);
+  const row = h.target.querySelector(`[data-inbox-conversation="${own}"]`)!;
+  expect(row.textContent).toContain(h.services.t("Você"));
+  expect(row.textContent).toContain("lembrar do deploy");
+  h.target
+    .querySelector<HTMLElement>(`[data-inbox-conversation="${own}"] a`)!
+    .click();
+  await flush();
+  expect(new URL(h.href()).pathname).toBe(`/b/${own}`);
+});
+
 test("Todas has the unread pill and is always unread first, then by time; no sort toggle; the + for a new DM sits on both tabs; DMs by time (Gimenes #12837, #12851, #12887)", async () => {
   const dm = (letter: string, updated_at: number, last_human_id: number) =>
     room(`dm${letter.repeat(20)}`, {
@@ -4778,4 +4854,121 @@ test("switching Todas ↔ DMs slides the list in from the side of the tab you we
   expect(pane().getAttribute("data-enter")).toBe("left");
   // One pane in the page at a time: no old list left behind while the new one comes in.
   expect(h.target.querySelectorAll("[data-home-pane]").length).toBe(1);
+});
+
+test("room search shares only a recent first page across outer whitespace edits", async () => {
+  const { default: RoomSearch } =
+    await import("../web/features/chat/RoomSearch.svelte");
+  const { roomSearch, NO_SEARCH } =
+    await import("../web/features/chat/roomSearch");
+  const target = document.createElement("div");
+  document.body.append(target);
+  const reads: {
+    text: string;
+    person: string;
+    before?: number;
+    signal: AbortSignal;
+    page: ReturnType<typeof deferred<RoomSearchResult>>;
+  }[] = [];
+  const component = flushSync(() =>
+    mount(RoomSearch, {
+      target,
+      props: {
+        roomId: "aaaaaa",
+        messages: [],
+        members: ["a@test.com"],
+        me: "a@test.com",
+        placeholder: "Search",
+        phone: true,
+        epicTitle: () => null,
+        vb: {
+          name: (x: string) => x,
+          ago: () => "",
+          t: (x: string) => x,
+          avatarVersion: () => null,
+        },
+        search: (
+          filter: import("../web/features/chat/roomSearch").SearchFilter & {
+            before?: number;
+          },
+          signal: AbortSignal,
+        ) => {
+          const page = deferred<RoomSearchResult>();
+          reads.push({ ...filter, signal, page });
+          return page.promise;
+        },
+        onjump: () => {},
+      },
+    }),
+  );
+  cleanups.push(() => {
+    flushSync(() => {
+      void unmount(component);
+    });
+    roomSearch.set({ room: "", ...NO_SEARCH });
+  });
+  const answer = (id: number, more = false): RoomSearchResult => ({
+    messages: [
+      {
+        id,
+        thread: "main",
+        topic: null,
+        author: "a@test.com",
+        by_agent: false,
+        via: null,
+        ts: 1,
+        files: [],
+        snippet: "sample",
+      },
+    ],
+    more,
+  });
+  const input = target.querySelector("input")!;
+  const edit = async (text: string) => {
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+  };
+  const debounce = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await flush();
+  };
+  await edit("sample");
+  await debounce();
+  expect(reads).toHaveLength(1);
+  await edit(" sample ");
+  expect(input.value).toBe(" sample ");
+  expect(reads[0]!.signal.aborted).toBe(false);
+  await debounce();
+  expect(reads).toHaveLength(1);
+  reads[0]!.page.resolve(answer(5, true));
+  await flush();
+  target.querySelector<HTMLButtonElement>("[data-search-more]")!.click();
+  await edit("sample  ");
+  expect(reads[1]!.before).toBe(5);
+  expect(reads[1]!.signal.aborted).toBe(true);
+  reads[1]!.page.resolve(answer(3));
+  await debounce();
+  expect(reads).toHaveLength(3);
+  expect(reads[2]!.before).toBeUndefined();
+  const now = spyOn(performance, "now").mockReturnValue(
+    performance.now() + 21_000,
+  );
+  try {
+    await edit("sample");
+    expect(reads[2]!.signal.aborted).toBe(true);
+  } finally {
+    now.mockRestore();
+  }
+  await debounce();
+  roomSearch.set({ room: "aaaaaa", text: "sample", person: "a@test.com" });
+  await flush();
+  expect(reads[3]!.signal.aborted).toBe(true);
+  await debounce();
+  expect(reads[4]!.person).toBe("a@test.com");
+  await edit("sample x");
+  expect(reads[4]!.signal.aborted).toBe(true);
+  reads[4]!.page.resolve(answer(9));
+  await flush();
+  expect(target.querySelector("[data-search-hit]")).toBeNull();
 });

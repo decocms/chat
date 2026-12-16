@@ -83,8 +83,19 @@ export function createAppsSession(
     });
     options.denied?.();
   }
-  function load() {
+  // A link opens its target and activates the pane synchronously, in either order.
+  // Share only that pair, never a refresh, a connection event or a later retry.
+  type Opening = "activate" | "open";
+  let initialRead: Opening | undefined;
+  function load(source?: Opening) {
     if (!current()) return;
+    if (source && initialRead && source !== initialRead) {
+      initialRead = undefined;
+      return;
+    }
+    initialRead =
+      source && get(state).connections === null ? source : undefined;
+    if (initialRead) queueMicrotask(() => (initialRead = undefined));
     reads.cancel();
     const ticket = generation;
     state.update((s) => ({ ...s, loading: true, error: "" }));
@@ -263,7 +274,7 @@ export function createAppsSession(
           options?.requireOpeningConsent === true,
         frameRevision: s.frameRevision + 1,
       }));
-      if (!known) load();
+      if (!known) load("open");
     },
     back() {
       if (current())

@@ -37,7 +37,7 @@ import {
   runnerRestart,
 } from "./runnerExit";
 import { menuOf, screenTail } from "./menu";
-import { agentCallEnv, agentCallSession } from "./agentEnv";
+import { agentCallEnv, agentCallSession, claudeSettings } from "./agentEnv";
 import {
   codexDaemonArgs,
   codexResumeHelp,
@@ -136,8 +136,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.148" */
-const VERSION = "1.10.148";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.150" */
+const VERSION = "1.10.150";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1241,9 +1241,6 @@ const BYPASS = {
 /** Claude Code asks once "Make auto mode your default permission mode?" in a bypass session, and the runner's Claude
  *  waited there for an answer nobody could give (Gimenes #6125). With auto mode off for that session, the question does
  *  not come. Only these sessions: the person's own settings do not change. */
-const NO_AUTO_MODE = JSON.stringify({
-  permissions: { disableAutoMode: "disable" },
-});
 /** The agent's arguments before the first prompt: the bypass flag, Claude's session settings, and the conversation to
  *  resume (`claude --resume <id>`, `codex resume <id>`; Codex takes its flags after the subcommand). `fresh`: a new
  *  Claude conversation with that id (`--session-id`), so the runner knows its session without looking for its pid.
@@ -1270,9 +1267,18 @@ const agentArgs = (
     : [
         BYPASS.claude,
         "--settings",
-        NO_AUTO_MODE,
+        agentSettings(vars),
         ...(session ? [fresh ? "--session-id" : "--resume", session] : []),
       ];
+/** Claude's `--settings` for an agent: with a launch token, a private file (0600) per agent id, so the token is never on
+ *  a command line (`ps` and /proc/<pid>/cmdline are readable by others; EDR logs command lines); else the inline JSON. */
+function agentSettings(vars: Record<string, string>): string {
+  const id = vars.DECO_CHAT_AGENT_ID?.split(":")[0];
+  if (!id) return JSON.stringify(claudeSettings(vars));
+  const f = join(HOME, "agent-settings", `${id}.json`);
+  writePrivate(f, claudeSettings(vars));
+  return f;
+}
 /** What a running agent gets typed in to listen again. */
 const listenWords = (kind: "claude" | "codex") =>
   kind === "codex" ? CODEX_LISTEN_PROMPT() : LISTEN_PROMPT();

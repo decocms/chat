@@ -8919,7 +8919,8 @@ async function agentGroupsScreens(
  *  "Seus agents" open; at 1440 px and 390 px (English) the card, with a close-up of the card. The run fails if the
  *  card has no account line under the kind (or has it in the "Usage" section), no "Usage" section with both meters,
  *  no "Context" section after it with 31%, or a row of "Seus agents" shows usage (`--before` takes the same screens
- *  without the checks). */
+ *  without the checks). Then, at each size, in light and dark, a close-up of the card for each state of the pace:
+ *  what will be left, on pace, what will run out, and no projection. The run fails if a card has another state. */
 async function agentUsageScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -8946,7 +8947,7 @@ async function agentUsageScreens(
     });
     const page = await context.newPage();
     const now = Date.now();
-    const usage = {
+    let usage = {
       five_hour: { pct: 42, resets_at: Math.round(now / 1000) + 2 * 3600 },
       seven_day: { pct: 17, resets_at: Math.round(now / 1000) + 3 * 86400 },
       at: now - 4 * 60_000,
@@ -9045,6 +9046,52 @@ async function agentUsageScreens(
       path: join(out, `agent-usage-card-close-${tag}.png`),
     });
     shots.push(`agent-usage-card-close-${tag}.png`);
+    // The pace and the projection (web/features/agents/planPace.ts): [5 hours, week] as [% used, hours to the reset].
+    for (const [state, five, week, age] of before
+      ? []
+      : ([
+          ["left", [42, 2], [21, 8], 4],
+          ["on", [60, 2], [57, 72], 4],
+          ["out", [84, 2], [78, 72], 4],
+          ["none", [8, 4.5], [2, 160], 4],
+          ["stale", [42, 2], [21, 8], 90],
+        ] as const)) {
+      const at = (hours: number) =>
+        Math.round(Date.now() / 1000 + hours * 3600);
+      usage = {
+        ...usage,
+        five_hour: { pct: five[0], resets_at: at(five[1]) },
+        seven_day: { pct: week[0], resets_at: at(week[1]) },
+        at: Date.now() - age * 60_000,
+      };
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await page.reload({ waitUntil: "networkidle" });
+        await page
+          .locator("[data-message-avatar] [data-card-trigger]")
+          .first()
+          .click();
+        await card.locator("[data-agent-usage-meter]").first().waitFor();
+        await page.waitForTimeout(500);
+        const states = await card
+          .locator("[data-agent-usage-projection]")
+          .evaluateAll((els) =>
+            els.map((el) => el.getAttribute("data-agent-usage-projection")),
+          );
+        const expected =
+          state === "none" || state === "stale" ? "" : `${state},${state}`;
+        if (states.join() !== expected)
+          throw new Error(`agent-usage: ${state} shows "${states}"`);
+        // The card has a fixed shape: nothing in it may be cut.
+        const cut = await card.evaluate(
+          (el) => el.scrollHeight - el.clientHeight,
+        );
+        if (cut > 1) throw new Error(`agent-usage: ${state} cuts ${cut}px`);
+        const file = `agent-usage-pace-${state}-${colorScheme}-${tag}.png`;
+        await card.screenshot({ path: join(out, file) });
+        shots.push(file);
+      }
+    }
     await context.close();
   }
 }

@@ -80,6 +80,7 @@
     onretry,
     ondiscard,
     quiet = false,
+    answered = false,
   }: {
     message: ChatMessage;
     previous?: ChatMessage;
@@ -98,6 +99,9 @@
     ondiscard?: (clientId: string) => void;
     /** An unsent message right before another one that is sending: only the last says "enviando…". */
     quiet?: boolean;
+    /** You reacted to it or wrote after it in its thread (model.ts answeredByReader): its purple mention and its
+     *  orange wait go, at once and for good. */
+    answered?: boolean;
   } = $props();
   // Your message before the room's copy of it (optimistic send, composer/outbox.ts): dimmed while it goes, "Não
   // enviada" when it failed. It has no actions, reactions or footer: it is not in the room yet.
@@ -201,7 +205,9 @@
   onDestroy(() => {
     active = false;
   });
-  const waiting = $derived(vb.waiting(m.id));
+  // A wait on you (the orange row) goes once you answered it, like a mention (answeredByReader): at once, before the
+  // server's copy of your waits drops it (src/book.ts reactedHere, answeredHere).
+  const waiting = $derived(!answered && vb.waiting(m.id));
   const fireHot = $derived(
     !origin &&
       m.kind === "agent" &&
@@ -292,10 +298,16 @@
   // Reminders, issues, deploy banners and notices are one small line that opens on a click (Gui #6969): no avatar,
   // no name, smaller than what people say, and a run of them stacks tight.
   const compact = $derived(kind !== "regular");
-  // A message that @mentions you keeps a tinted row (Bahia, 10/12): the line that called you stands out in a busy thread.
-  // A wait on you has its own warning row, which wins.
+  // A message that @mentions you keeps a tinted row (Bahia, 10/12): the line that called you stands out in a busy thread,
+  // until you answer it: a reaction, or a line of yours after it in its thread (answeredByReader), the same rule as the
+  // orange of a wait. A wait on you has its own warning row, which wins.
   const mentionsMe = $derived(
-    !origin && !outgoing && !compact && !waiting && mentionsReader(m, room),
+    !origin &&
+      !outgoing &&
+      !compact &&
+      !waiting &&
+      !answered &&
+      mentionsReader(m, room),
   );
   // One line, cut with an ellipsis; the whole line opens it. Its icon is the row's mark, at the avatar's place.
   const SUMMARY =

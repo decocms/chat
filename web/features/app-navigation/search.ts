@@ -118,10 +118,22 @@ export function createSearchSession(
       state.update((s) => ({ ...s, open: false, loading: false }));
     },
     edit(query: string) {
-      if (!active || !get(state).open) return;
-      cancel();
+      const current = get(state);
+      if (!active || !current.open) return;
       const submitted = query.trim(),
         searches = submitted.length >= 2 && !link(query);
+      // Only reuse a request already sent. Keep the typed text for local
+      // matches, the original deadline, and normal retries after completion.
+      if (
+        searches &&
+        current.loading &&
+        timer === null &&
+        current.query.trim() === submitted
+      ) {
+        state.set({ ...current, query, selected: 0 });
+        return;
+      }
+      cancel();
       state.update((s) => ({
         ...s,
         query,

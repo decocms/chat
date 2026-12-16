@@ -52,7 +52,7 @@
     shown = next;
   });
   const tabs = $derived([
-    { id: "all" as const, label: t("Todas"), count: allCount },
+    { id: "all" as const, label: t("Pra você"), count: allCount },
     // No number on DMs: the DMs are in Todas, with its number (Gimenes #12860).
     { id: "dms" as const, label: t("DMs"), count: 0 },
   ]);
@@ -84,8 +84,7 @@
               >{tab.count > 99 ? "99+" : tab.count}</span
             >{/if}</ToggleGroupItem
         >{/each}</ToggleGroup
-    ><span class="min-w-0 flex-1" aria-hidden="true"
-    ></span>{#if action}<span
+    ><span class="min-w-0 flex-1" aria-hidden="true"></span>{#if action}<span
         data-home-tabs-action
         class="flex size-8 shrink-0 items-center justify-center [&_button]:size-8"
         >{@render action()}</span

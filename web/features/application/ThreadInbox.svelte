@@ -302,6 +302,7 @@
       return [
         row.item.title,
         `${t("Prioridade {level}", { level: view.priority.label })} · ${view.reason}`,
+        ...(view.text ? [`“${view.text.replace(/\s+/g, " ").trim()}”`] : []),
         `${view.nextLabel}: ${view.next}`,
       ];
     }

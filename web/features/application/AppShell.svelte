@@ -568,7 +568,7 @@
                 services.personal.invalidate();
                 void services.personal.refresh();
               }}
-            />{/if}{#if dmRoute}<!-- One node for the whole DM visit, DM → DM too: the open DM's agents (dmFoot.ts), or their
+            />{/if}{#if dmRoute || listRoute}<!-- One node for the whole DM visit (and for a thread the Inbox opened beside its list), DM → DM too: the open DM's agents (dmFoot.ts), or their
               skeleton while the next DM's land, never nothing (Gimenes: the section blinked). -->
             <div data-dm-agents>
               {#if $dmFoot}{@render $dmFoot()}{:else}<div

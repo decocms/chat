@@ -10,6 +10,7 @@ import {
 import { expect, test } from "bun:test";
 import { visibleChatMessages } from "../web/features/chat/privacy";
 import type { Room, Message } from "../shared/room";
+import type { ChatMessage } from "../web/app/chatTypes";
 import {
   canStartThread,
   continues,
@@ -26,6 +27,7 @@ import {
   messageKind,
   mentionAuthor,
   mentionsReader,
+  answeredByReader,
   threadFrom,
   agentOfPerson,
   isBotOwner,
@@ -1472,4 +1474,47 @@ test("a message that @mentions the reader stands out; their own lines and their 
     mentionsReader(from("@eu", { author: "me@test", kind: "agent" }), reader),
   ).toBe(false);
   expect(mentionsReader(from("@eu", { deleted: 5 }), reader)).toBe(false);
+});
+
+test("what the reader answered (a reaction, or a line after it in its thread) loses its purple and its orange", () => {
+  const me = "me@test";
+  const from = (
+    id: number,
+    thread: string,
+    more: Partial<ChatMessage> = {},
+  ): ChatMessage => ({
+    ...message(id, "@eu olha", thread),
+    author: "bia@test",
+    ...more,
+  });
+  const mine = (id: number, thread: string, more: Partial<ChatMessage> = {}) =>
+    ({ ...message(id, "ok", thread), ...more }) as ChatMessage;
+  const ids = (rows: ChatMessage[]) => [...answeredByReader(rows, me)].sort();
+  // Your line answers what came before it in its own thread only; main is a thread like the others.
+  expect(
+    ids([from(1, "main"), from(2, "t1"), mine(3, "t1"), from(4, "t1")]),
+  ).toEqual([2]);
+  expect(ids([from(1, "main"), mine(2, "main"), from(3, "main")])).toEqual([1]);
+  // Your reaction answers it; your agent's (#agent) and someone else's do not.
+  expect(ids([from(1, "main", { reactions: { "👍": [me] } })])).toEqual([1]);
+  expect(
+    ids([
+      from(1, "main", { reactions: { "👍": [`${me}#agent`, "bia@test"] } }),
+    ]),
+  ).toEqual([]);
+  // Your agent's line is not you answering.
+  expect(ids([from(1, "main"), mine(2, "main", { kind: "agent" })])).toEqual(
+    [],
+  );
+  // Your line still sending answers it at once; one that failed does not.
+  const unsent = (status: "sending" | "failed") =>
+    mine(-1, "main", {
+      outgoing: { clientId: "c", status, baseline: 1 },
+    } as Partial<ChatMessage>);
+  expect(ids([from(1, "main"), unsent("sending")])).toEqual([1]);
+  expect(ids([from(1, "main"), unsent("failed")])).toEqual([]);
+  // No reader, nothing answered.
+  expect([
+    ...answeredByReader([from(1, "main", { reactions: { "👍": [""] } })], ""),
+  ]).toEqual([]);
 });

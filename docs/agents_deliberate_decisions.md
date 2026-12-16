@@ -6833,6 +6833,110 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-14 · feat/plan-pace · The plan's pace and projection on the agent's card
+
+- Agent: claude-opus-5-5
+- Context: The owner approved the first step of "Limites do plano": the agent's card shows the pace of each plan window and what it leads to. He did not say how exact the numbers must be, or where the sentence goes.
+- Decision:
+  - The calculation is `web/features/agents/planPace.ts`, next to `usageMeters`, because only the web uses it. The pace and the mark are of the time of the reading, not of now. After 1 hour, the 5-hour window moves 20 points, and the percent does not move with it.
+  - "On pace" is a projection from 95% to 105%. The rounded percent can move a projection by 3.5 points at most, so it cannot change "will be left" into "will run out".
+  - What is left has steps of 5 before half of the window, and steps of 1 after it. The end time has steps of 1 hour in the week and 10 minutes in the 5 hours.
+  - Each bar has its own sentence, because the two windows can have different results.
+  - A plan at 100% has no projection. It is already used up.
+  - If the 5-hour window had already reset at the time of the reading, the week has no projection. An idle Claude Code session sends its last percents again with a new time.
+  - A clock that is more than 1 hour ahead counts as an old reading.
+  - The mark is an SVG `rect`, because `Progress` hides what is outside its bar and inline styles are not allowed. Its words are in the label of the bar and in a tooltip.
+  - The card uses `overflow-clip`, not `overflow-hidden`. With `overflow-hidden` the 5:7 shape cut the owner's line. Now a card with more content is taller.
+- Other options: one sentence for the two windows (it must name the window, and it hides the other result); the pace of now (it makes an old percent look better than it is); a warning color (the sentence already says it).
+- Risk: low
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-15 · feat/pr-feed-single-org · The PR feed template serves one org
+
+- Agent: claude-opus-5-5
+- Context: Gui chose one webhook and one Action for each org, each with its own fine-grained token. The template searched up to 5 orgs with one token.
+- Decision:
+  - The template serves one org and reads three secrets: `PR_FEED_ORG`, `DECO_CHAT_HOOK_URL` and `PR_FEED_GH_TOKEN`. A copy can rename them or write the org in the file.
+  - A failed search fails the run (there is no other org that can still work).
+  - The concurrency group is `pr-feed-<workflow name>`, so copies in one repo do not cancel each other's pending runs.
+- Other options: one secret with one `org=token` line for each org (Gui did not want it); one shared group for all copies.
+- Risk: low. Only the template and its document change.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-15 · fix/webhook-agent-streak · A webhook's line is left out of the agent loop guard
+
+- Agent: claude-opus-5-5
+- Context: The PR feed's first real runs (decocms/platform-infra) paused the room: two room webhooks posted in main, each webhook bot counted as a different agent, and `agentStreak` saw 6 agent lines of 2 agents (409 "room paused"). Gui chose to fix the guard.
+- Decision:
+  - `agentStreak` reads no line with `agent_kind = 'webhook'` (in its SQL, before the LIMIT). A webhook line does not add to the run and is not an agent of the run.
+  - It does not end the run either. Only a person ends it. Else a webhook that posts between two looping agents would hide their loop.
+- Other options: a webhook line ends the run like a person's (a webhook could then reset a real loop); skip it in the loop after the query (the LIMIT of 6 would then count fewer real lines); leave the guard and use one room for each org.
+- Risk: low. The guard for real agents is the same; only webhook lines leave it. A channel bot still counts.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-15 · feat/role-mentions · A room webhook mentions roles; a role is a group of the room's agents
+
+- Agent: claude-opus-5-5
+- Context: Agents that run `--role reviewer` did not wake for the PR feed's threads. Gui: "a webhook could MENTION a role, and a role works like a group"; mentions only through an explicit field, with caps and no loops. People in roles come later.
+- Decision:
+  - A room webhook post takes `mention` (at most 5 role names). Only this field mentions a role; an `@` in the title or text stays inert. A thread webhook answers 400 to it.
+  - An unknown role (no `agents/<name>.md` in the room) is left out and listed in the answer (`unknown_mentions`), not 400: a feed whose room has no such role still opens its threads, and the answer tells the caller.
+  - The wake reuses the path of `hookWakeAll`: `Book.hookWakeRoles` writes one `router_log` "wake" row for each person with such agents, addressed to those seats (`to_ids`), then moves `books.last_msg_id` and pokes them. The gate and `roleWake` already read these rows, so no router file changes (rule 15).
+  - An agent's role is its live connection's (`agents.role`, from `x-deco-chat-role`, the one `roleWake` reads), else its seat's: a seat is made in the app and can have no role.
+  - A post that mentions a known role spends the hook's wake budget (10 an hour), shared with `wake`.
+  - The caller of the URL chooses the roles (not a member, unlike `wake`). The roles are the room's own files, and the wakes stay capped; README says so.
+- Other options: parse `@role` in the text (breaks the "an @ in a PR title mentions no one" rule); 400 for an unknown role (a missing role file would stop the feed); a member setting for the roles of a hook (more UI; Gui asked for the field); role mentions in people's messages (the router decides those, rule 15: not in this change).
+- Risk: medium. Anyone with a room webhook's URL can wake the role agents of that room, at most 10 times an hour.
+- Undo: revert the commit. Posts with `mention` then wake no one (the field is ignored by an older server).
+- Status: open
+
+### 2026-12-15 · feat/agent-mention-dismiss · The purple mention and the orange wait go by one rule
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked that the orange row (an agent's message that waits on you) be dismissed like the purple one (#1244): at once in the app, and for good on the server, when you react or reply in the thread (main when the message is in main). On main, #1244's purple had no dismissal at all; the orange already went on the server on a reaction or a reply (`reactedHere`, `answeredHere`) and in the app (`waits/optimistic.ts`).
+- Decision:
+  - One rule for both rows, `answeredByReader` in `web/features/chat/model.ts`: you reacted to the message (your own reaction, not your agent's `#agent` one), or a line of yours (a person's, sent or still sending; not a failed send) comes after it in the same thread. It is the server's rule for the asks (`reactedHere`, `answeredHere`).
+  - The rule reads only the room's rows, with your unsent lines and your reactions in flight. So no new server field: the dismissal is the reaction or the message that the server keeps, and a reload or another device reads the same rows.
+  - The orange row uses the rule too, on top of `vb.waiting`, so it goes with the purple one, before `/api/me` drops the wait.
+  - A line in a thread that started from the message does not answer it, as on the server.
+- Other options: a server field per reader (dismissed mentions) sent with the room or `/api/me` (a new column, API field and desktop follow-up for the same information that the rows already have); stop the room open from clearing the asks (`readWaits`, PO #5172) so the orange stays until you answer it (it changes the Inbox and its numbers, which is out of scope).
+- Risk: low. If you remove your reaction, or the reply is not loaded, the purple row shows again.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-16 · codex/agent-read-13056 · Share agent grants when the socket opens
+
+- Agent: gpt-6.3-astra
+- Context: Home and the agent account requested the same grants when the personal socket opened.
+- Decision: Share a fresh request only for that event and account. Keep separate cancellation signals. Account recovery still checks the identity before and after its own request.
+- Other options: A request from before the event can contain stale grants. Room agents use a different resource.
+- Risk: medium. If the shared request fails, both readers can miss one update.
+- Undo: Revert this commit.
+- Status: open
+
+### 2026-12-16 · codex/thread-agent-refresh-13071 · Keep the agent refresh when the thread changes
+
+- Agent: gpt-6.3-astra
+- Context: A thread change could cancel a scheduled agent refresh while the room kept its connection.
+- Decision: Cancel the timer in `activateRoute` when the app replaces the route. Keep the existing room and account checks.
+- Other options: A new request on every thread change would also run when no agent changed.
+- Risk: low. A pending refresh can now finish after a thread change in the same room.
+- Undo: Revert this commit.
+- Status: open
+
+### 2026-12-16 · codex/agent-return-13085 · Update an empty agent list when the tab returns
+
+- Agent: gpt-6.3-astra
+- Context: A user can connect an agent after the account stops polling. Home then sees the new agent while the room still shows none.
+- Decision: Use a fresh Home result only for a watched empty list after a failed poll or the poll limit. Keep the existing poll schedule.
+- Other options: Pausing the timer can miss a connection. Starting a separate account request adds traffic.
+- Risk: medium. A late result could replace newer data. Check the account and the read version before use.
+- Undo: Revert this commit.
+- Status: open
+
 ### 2026-12-15 · feat/dismiss-agent-question · Close your Claude's question without answering
 
 - Agent: claude-opus-5-5

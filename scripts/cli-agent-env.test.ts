@@ -1,6 +1,6 @@
 // The environment of the runner's calls for an agent (cli/agentEnv.ts): the agent's own session, never another one.
 import { expect, test } from "bun:test";
-import { agentCallEnv, agentCallSession } from "../cli/agentEnv";
+import { agentCallEnv, agentCallSession, claudeSettings } from "../cli/agentEnv";
 
 const token = "a_00000000000000000000000000000000:11111111111111111111111111111111";
 
@@ -46,4 +46,11 @@ test("room calls follow the server's current session after /clear", () => {
 test("room calls wait rather than use the runner identity when no agent session is known", () => {
   expect(agentCallSession("claude", undefined, undefined)).toBeUndefined();
   expect(agentCallSession("codex", undefined, undefined)).toBeUndefined();
+});
+
+test("the agent's Claude gets its launch token and room in its settings env (Windows has no other way)", () => {
+  const s = claudeSettings({ DECO_CHAT_ROOM: "3b397ec35510", DECO_CHAT_AGENT_ID: token });
+  expect(s.env).toEqual({ DECO_CHAT_ROOM: "3b397ec35510", DECO_CHAT_AGENT_ID: token });
+  expect(s.permissions).toEqual({ disableAutoMode: "disable" });
+  expect(claudeSettings({})).toEqual({ permissions: { disableAutoMode: "disable" } });
 });

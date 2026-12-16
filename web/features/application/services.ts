@@ -450,7 +450,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     document: browser.navigateDocument,
     beforeChange() {
       epoch++;
-      channel.routeChanged();
       currentLease()?.adapter.beforeNavigation();
       account.close();
       options.device?.cancel();

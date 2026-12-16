@@ -50,6 +50,7 @@ export function createAgentAccountSession(
     identityRequired = false,
     watchers = 0,
     polls = 0,
+    transientFailure = false,
     readTicket = 0,
     readPromise: Promise<void> | null = null,
     timer: unknown | null = null;
@@ -112,7 +113,10 @@ export function createAgentAccountSession(
         void refresh();
       }, CONNECT_POLL);
   }
-  function refresh(force = false): Promise<void> {
+  function refresh(
+    force = false,
+    read?: (signal: AbortSignal) => Promise<AgentGrantsResult>,
+  ): Promise<void> {
     if (!active) return Promise.resolve();
     if (readPromise && !force) return readPromise;
     if (force) {
@@ -121,6 +125,7 @@ export function createAgentAccountSession(
       readPromise = null;
     }
     clearTimer();
+    transientFailure = false;
     const ticket = ++readTicket,
       provingIdentity = identityRequired;
     state.update((value) => ({ ...value, loading: true, readError: "" }));
@@ -128,7 +133,7 @@ export function createAgentAccountSession(
       .run(
         (signal) =>
           agentIdentityRead(api, account, signal, identityRequired, () =>
-            api.grants(signal),
+            read && !identityRequired ? read(signal) : api.grants(signal),
           ),
         AGENT_REQUEST_TIMEOUT,
       )
@@ -149,6 +154,9 @@ export function createAgentAccountSession(
         },
         (error: unknown) => {
           if (!active || ticket !== readTicket) return;
+          transientFailure =
+            error instanceof TypeError ||
+            (error instanceof AgentLeaseFailure && error.code === "timeout");
           if (agentsUnauthenticated(error)) {
             deny();
             options.onUnauthorized?.();
@@ -175,6 +183,32 @@ export function createAgentAccountSession(
     current,
     deny,
     refresh,
+    // A visibility read can discover the first grant after polling stopped.
+    // Capture the ticket before Home starts. Never resume polling or replace a newer read.
+    onVisibleGrants() {
+      const eligible = () => {
+        const value = get(state);
+        return (
+          current() &&
+          !identityRequired &&
+          watchers > 0 &&
+          !readPromise &&
+          timer === null &&
+          !action.busy() &&
+          value.grants?.agents.length === 0 &&
+          (transientFailure ||
+            (!value.readError && polls >= CONNECT_POLL_LIMIT))
+        );
+      };
+      if (!eligible()) return;
+      const ticket = readTicket;
+      return (grants: AgentGrantsResult) => {
+        if (ticket !== readTicket || !grants.agents.length || !eligible())
+          return;
+        transientFailure = false;
+        state.update((value) => ({ ...value, grants, readError: "" }));
+      };
+    },
     watch() {
       if (!active) return () => {};
       if (!watchers) polls = 0;

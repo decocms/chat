@@ -892,3 +892,103 @@ test("a rename: a writer with no linkText of its own (@vibe's post) still stores
   );
   expect(await f.book.linkText("@revisor", OTHER)).toBe("@revisor");
 });
+
+test("a room webhook that mentions @reviewer wakes every reviewer agent of the room, whoever its person, and no other agent", async () => {
+  const f = fixture();
+  const pokes: string[] = [];
+  Object.assign(f.env, {
+    PEOPLE: {
+      idFromName: (e: string) => e,
+      get: (e: string) => ({
+        fetch: async () => void pokes.push(e),
+      }),
+    },
+  });
+  f.db.run(`CREATE TABLE books (id TEXT PRIMARY KEY, last_msg_id INTEGER)`);
+  f.db.run(`INSERT INTO books VALUES (?, 0)`, [ROOM]);
+  f.book.set(
+    "roles",
+    JSON.stringify([
+      {
+        name: "reviewer",
+        display_name: "Reviewer",
+        mentions: true,
+        keywords: [],
+        model: null,
+        context: "",
+        file: "agents/reviewer.md",
+      },
+    ]),
+  );
+  // ME: a reviewer (the role on its seat) and a plain agent. OTHER: a reviewer whose seat has no role, but whose live
+  // connection runs `deco-chat listen --role reviewer` (agents.role, from x-deco-chat-role).
+  f.seat("rev");
+  f.seat("claude");
+  f.db.run(`UPDATE room_agents SET role = 'reviewer' WHERE id = 'id-rev'`);
+  f.db.run(
+    `INSERT INTO agents (id, email, client, machine_id, seen_at, role) VALUES ('s_orev', ?, 'claude-code', ?, ?, 'reviewer')`,
+    [OTHER, MAC, Date.now()],
+  );
+  f.db.run(
+    `INSERT INTO room_agents (id, email, book_id, agent_id, name, kind, on_) VALUES ('id-orev', ?, ?, 's_orev', 'orev', 'claude', 1)`,
+    [OTHER, ROOM],
+  );
+  toEntities(f.db);
+  const before = f.post("main", "antes@test.local", "antes");
+  const line = f.post("main", "hook-x@webhook.invalid", "**acme/app#1 Fix**", {
+    agent: "PR feed",
+  });
+  await f.book.hookWakeRoles(ROOM, { id: line, text: "**acme/app#1 Fix**" }, [
+    "reviewer",
+  ]);
+  const rows = f.db
+    .query(
+      `SELECT email, decision, to_ids, to_by FROM router_log WHERE msg_id = ? ORDER BY email`,
+    )
+    .all(line);
+  expect(rows).toEqual([
+    { email: ME, decision: "wake", to_ids: '["id-rev"]', to_by: "at" },
+    { email: OTHER, decision: "wake", to_ids: '["id-orev"]', to_by: "at" },
+  ]);
+  expect(
+    (
+      f.db.query(`SELECT last_msg_id FROM books`).get() as {
+        last_msg_id: number;
+      }
+    ).last_msg_id,
+  ).toBe(line);
+  expect(pokes.sort()).toEqual([ME, OTHER].sort());
+  // Each reviewer wakes; ME's plain agent does not.
+  expect(
+    await f.book.roleWake(ROOM, before, ME, "reviewer", { name: "rev" }),
+  ).toBe(true);
+  expect(
+    await f.book.roleWake(ROOM, before, OTHER, "reviewer", { name: "orev" }),
+  ).toBe(true);
+  expect(
+    await f.book.roleWake(ROOM, before, ME, null, { name: "claude" }),
+  ).toBe(false);
+  // No loop: a reviewer's own post in the thread does not wake it again (the webhook line is behind its cursor).
+  // Another person's agent's post is left to the router and the room's anti-loop pause, as before.
+  const claim = f.post("t1", OTHER, "Revisando / Reviewing", { agent: "orev" });
+  expect(
+    await f.book.roleWake(ROOM, line, OTHER, "reviewer", { name: "orev" }),
+  ).toBe(false);
+  const done = f.post("t1", ME, "OK para merge", { agent: "rev" });
+  expect(
+    await f.book.roleWake(ROOM, claim, ME, "reviewer", { name: "rev" }),
+  ).toBe(false);
+  expect(done).toBeGreaterThan(claim);
+});
+
+test("a webhook mention of a role with no agent running it writes nothing and pokes no one", async () => {
+  const f = fixture();
+  f.seat("claude");
+  const line = f.post("main", "hook-x@webhook.invalid", "**x**", {
+    agent: "PR feed",
+  });
+  await f.book.hookWakeRoles(ROOM, { id: line, text: "**x**" }, ["reviewer"]);
+  expect(f.db.query(`SELECT count(*) AS n FROM router_log`).get()).toEqual({
+    n: 0,
+  });
+});

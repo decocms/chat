@@ -54,6 +54,10 @@ const pt = {
   agentUsageAccount: "Conta {client} deste agent em {machine}",
   agentUsage5h: "5h",
   agentUsageWeek: "Semana",
+  agentPace: "Ritmo: {pace}% do tempo já passou",
+  agentPaceLeft: "No ritmo atual, sobra cerca de {left}%",
+  agentPaceOn: "No ritmo",
+  agentPaceOut: "No ritmo atual, acaba {when}",
   agentUsageTitle:
     "Uso do plano {client} desta conta em {machine} (todos os agents da conta), há {ago}",
 } as const;
@@ -113,6 +117,10 @@ const en: Record<keyof typeof pt, string> = {
   agentUsageAccount: "This agent's {client} account on {machine}",
   agentUsage5h: "5h",
   agentUsageWeek: "Week",
+  agentPace: "Pace: {pace}% of the time has passed",
+  agentPaceLeft: "At this pace, about {left}% will be left",
+  agentPaceOn: "On pace",
+  agentPaceOut: "At this pace, it runs out {when}",
   agentUsageTitle:
     "{client} plan usage of this account on {machine} (all of the account's agents), {ago} ago",
 };

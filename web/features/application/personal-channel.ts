@@ -28,7 +28,8 @@ export function createApplicationPersonalChannel(options: {
     | "presence"
     | "alerted"
   >;
-  agents: Pick<AgentsService, "refreshAccount">;
+  agents: Pick<AgentsService, "refreshAccount"> &
+    Partial<Pick<AgentsService, "reconnectRead" | "onVisibleGrants">>;
   listenIdentity(
     callback: (identity: PersonalChannelIdentity) => void,
   ): () => void;
@@ -100,9 +101,24 @@ export function createApplicationPersonalChannel(options: {
       if (!owns()) return;
       void options.personal.refresh();
       if (!owns()) return;
-      void options.personal.refreshAgents();
+      const accept =
+        !connected && captured.account
+          ? options.agents.onVisibleGrants?.(captured.account)
+          : undefined;
+      const read =
+        (connected || accept) && captured.account
+          ? options.agents.reconnectRead?.(captured.account)
+          : undefined;
+      void options.personal.refreshAgents(
+        read,
+        read &&
+          accept &&
+          ((value) => {
+            if (owns()) accept(value);
+          }),
+      );
       if (!owns()) return;
-      if (connected) void options.agents.refreshAccount();
+      if (connected) void options.agents.refreshAccount(read);
       if (!owns()) return;
       if (room()) options.refreshRoom();
     }
