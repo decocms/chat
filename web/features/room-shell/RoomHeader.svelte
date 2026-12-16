@@ -19,6 +19,7 @@
   import type { RoomLayoutController } from "../room-layout/types";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Button from "../../lib/studio/Button.svelte";
+  import { buttonVariants } from "../../lib/studio/button";
   import Icon from "../../lib/studio/Icon.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import {
@@ -30,6 +31,7 @@
   import type { SidebarProps } from "../../app/sidebar";
   import { dmPeer, roomAvatarVersion } from "../room-scope/model";
   import { isPanelToggleKey, phoneMenuPanes } from "./panelViews";
+  import { sidePanelLauncher } from "./sidePanel";
   import {
     canRenameThread,
     killThread,
@@ -279,6 +281,11 @@
       ? (header.room.names?.[peer] ?? peer.split("@")[0] ?? "").split(" ")[0]
       : "",
   );
+  const callLabel = $derived(
+    peerName
+      ? t("Ligar para {name}", { name: peerName })
+      : t("Iniciar chamada"),
+  );
   // Phone: never hide the room's main actions in ⋮ (Gui #6295): Doc and Pessoas are always buttons in the bar. A
   // computer shows every pane on the card beside the chat (SidePanelCard).
   const BAR_PANES: readonly DocumentPane[] = ["doc", "people"];
@@ -334,8 +341,11 @@
   // the chat lists them all (SidePanelCard); with one open, its tabs are at the panel's top (SidePanelTabs). The bar
   // keeps one button that opens and closes the panel (Valls, side panel preview).
   const split = $derived(!$geometry.mobile && $geometry.documentVisible);
+  // ◫ (or ⌥⌘B) opens the panel with no item picked: on a computer the column shows the launcher (Valls).
   function togglePanel() {
     if (!current()) return;
+    if (!layout.read().documentVisible && !$geometry.mobile)
+      sidePanelLauncher.set(true);
     layout.toggleDocument();
   }
   // The room's search (like Discord's): typing or picking a person opens the Search pane beside the chat, which
@@ -390,7 +400,7 @@
     }
     if (!isPanelToggleKey(event, mac)) return;
     event.preventDefault();
-    layout.toggleDocument();
+    togglePanel();
   }
 </script>
 
@@ -561,26 +571,47 @@
             onclick={(event) => {
               if (live(event)) oninvite(event.currentTarget);
             }}><Icon icon="user-plus-01" size={18} /></IconButton
-          >{/if}{#if onstartcall && !list}<IconButton
-            label={peerName
-              ? t("Ligar para {name}", { name: peerName })
-              : t("Iniciar chamada")}
-            tooltipSide="bottom"
-            data-room-call-button
-            size="icon"
-            class="shrink-0 text-muted-foreground hover:text-foreground"
-            onclick={(event) => {
-              if (live(event) && current()) onstartcall();
-            }}><Icon icon="phone" size={18} /></IconButton
-          >{#if onstartcallplain}<IconButton
-              label={t("Call sem gravar")}
-              tooltipSide="bottom"
-              data-room-call-plain-button
-              size="icon"
+          >{/if}{#if onstartcall && !list}<!-- One labelled "Ligar" button (Valls): with a call without recording, it opens a menu with the two
+             calls; without it, it starts the call. Visible with its name, not in ⋮ (AGENTS.md, rule 14). -->{#if onstartcallplain}<DropdownMenu
+              ><DropdownMenuTrigger
+                data-room-call-button
+                class={[
+                  buttonVariants({ variant: "ghost", size: "sm" }),
+                  "shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
+                ].join(" ")}
+                ><Icon icon="phone" />{t("Call")}<Icon
+                  icon="chevron-down"
+                  class="size-3.5 opacity-70"
+                /></DropdownMenuTrigger
+              ><DropdownMenuContent
+                align="end"
+                sideOffset={6}
+                data-room-call-menu
+                class={[studioType, "w-56"].join(" ")}
+                ><DropdownMenuItem
+                  data-room-call-item="record"
+                  onSelect={() => {
+                    if (current()) onstartcall();
+                  }}><Icon icon="phone" />{callLabel}</DropdownMenuItem
+                ><DropdownMenuItem
+                  data-room-call-item="plain"
+                  onSelect={() => {
+                    if (current()) onstartcallplain();
+                  }}
+                  ><Icon icon="video-recorder-off" />{t(
+                    "Call sem gravar",
+                  )}</DropdownMenuItem
+                ></DropdownMenuContent
+              ></DropdownMenu
+            >{:else}<Button
+              variant="ghost"
+              size="sm"
+              data-room-call-button
+              aria-label={callLabel}
               class="shrink-0 text-muted-foreground hover:text-foreground"
               onclick={(event) => {
-                if (live(event) && current()) onstartcallplain();
-              }}><Icon icon="video-recorder-off" size={18} /></IconButton
+                if (live(event) && current()) onstartcall();
+              }}><Icon icon="phone" />{t("Call")}</Button
             >{/if}{/if}{#if phoneRenamable}<!-- No hover (a tablet), so no pencil after the title: rename in ⋮, as on
              the phone. With hover, there is no ⋮: the panes are on the card and in the panel's tabs. --><DropdownMenu
             ><DropdownMenuTrigger
@@ -685,10 +716,7 @@
               data-phone-more-item="call"
               onSelect={() => {
                 if (current()) onstartcall();
-              }}
-              ><Icon icon="phone" />{peerName
-                ? t("Ligar para {name}", { name: peerName })
-                : t("Iniciar chamada")}</DropdownMenuItem
+              }}><Icon icon="phone" />{callLabel}</DropdownMenuItem
             >{#if onstartcallplain}<DropdownMenuItem
                 data-phone-more-item="call-plain"
                 onSelect={() => {

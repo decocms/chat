@@ -45,7 +45,8 @@
   );
   // Expand: the pane fills the room and the composer floats over its foot.
   const focus = $derived($paneFocus && split);
-  // Preview option A (`?team=a`): Equipe narrows the column; the stored width stays, so the Doc gets it back.
+  // Preview option A (the default, `?team=a`): Equipe narrows the column (geometry.ts slides its width); the stored
+  // width stays, so the Doc gets it back. No resize handle meanwhile.
   const teamNarrow = $derived($teamWide === "a" && $view.pane === "people");
   // The call's stage takes the left of the chat column; the chat cells keep a fixed column at its right.
   const staged = $derived(!$view.mobile && !!props.stage);
@@ -87,7 +88,6 @@
               // header (the panel's chips, expand, ◫) lines up with the room's top bar, which ends at its left border.
               "col-start-3 row-start-1 row-end-6 my-2 mr-2 rounded-r-surface border-l border-border",
               widthClass,
-              teamNarrow && "max-w-[360px]!",
             ],
   );
   function widthInput(node: HTMLInputElement) {
@@ -348,8 +348,17 @@
       ]}
     >
       {#if props.panelHeader && !$view.mobile && rightVisible}{@render props.panelHeader()}{/if}
+      {#if props.launcher && !$view.mobile && rightVisible}<div
+          class="flex min-h-0 flex-1 flex-col overflow-auto overscroll-contain"
+        >
+          {@render props.launcher()}
+        </div>{/if}
+      <!-- The pane stays mounted under the launcher, so its state is kept for the next pick. -->
       <div
-        class="flex min-h-0 flex-1 flex-col overflow-auto overscroll-contain"
+        class={[
+          "min-h-0 flex-1 flex-col overflow-auto overscroll-contain",
+          props.launcher && !$view.mobile && rightVisible ? "hidden" : "flex",
+        ]}
       >
         {@render props.document()}
       </div>

@@ -5,29 +5,39 @@ import { readable } from "svelte/store";
  * - "a": while Equipe is on screen the column narrows to 360 px; the Doc gets its width back.
  * - "b": the column keeps its width and the people are a grid of cards when it is wide.
  * - null: the column keeps its width and Equipe is the list.
- * Pick one with `?team=a`, `?team=b` or `?team=off` in the address; it is kept in this browser (localStorage).
+ * "a" is the default of the preview (Valls), with the width sliding between Equipe and the Doc. Pick another with
+ * `?team=b` or `?team=off` in the address (`?team=a` goes back); it is kept in this browser (localStorage).
  */
 export type TeamWide = "a" | "b" | null;
 
 const KEY = "side-panel-team";
 
+/** Option A: the column's width while Equipe is on screen (px). */
+export const TEAM_NARROW_WIDTH = 360;
+
 export function parseTeamWide(value: string | null): TeamWide {
   return value === "a" || value === "b" ? value : null;
 }
 
+const DEFAULT: TeamWide = "a";
+
+/** A stored or asked pick: "a", "b", "off" (null); anything else is the default. */
+function picked(value: string | null): TeamWide {
+  return value === "off" ? null : (parseTeamWide(value) ?? DEFAULT);
+}
+
 function initial(): TeamWide {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined") return DEFAULT;
   const asked = new URLSearchParams(window.location.search).get("team");
   try {
     if (asked !== null) {
-      const picked = parseTeamWide(asked);
-      if (picked) window.localStorage.setItem(KEY, picked);
-      else window.localStorage.removeItem(KEY);
-      return picked;
+      const pick = picked(asked);
+      window.localStorage.setItem(KEY, pick ?? "off");
+      return pick;
     }
-    return parseTeamWide(window.localStorage.getItem(KEY));
+    return picked(window.localStorage.getItem(KEY));
   } catch {
-    return parseTeamWide(asked);
+    return picked(asked);
   }
 }
 

@@ -6,6 +6,10 @@
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import { studioType } from "../../lib/components/type";
+  import Tooltip from "../../lib/studio/Tooltip.svelte";
+  import TooltipContent from "../../lib/studio/TooltipContent.svelte";
+  import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
+  import type { DocumentPane } from "../documents/types";
   import { paneFocus } from "../room-layout/focus";
   import type { SidePanelBar } from "./sidePanel";
   let {
@@ -15,6 +19,31 @@
     panel: SidePanelBar;
     t(text: string, vars?: Record<string, string | number>): string;
   } = $props();
+  /** The tab's tooltip: its full title, then what it is. */
+  function kind(pane: DocumentPane): string {
+    switch (pane) {
+      case "doc":
+        return t("Documento da sala");
+      case "files":
+        return t("Arquivos da sala");
+      case "apps":
+        return t("Apps da sala");
+      case "decisions":
+        return t("Decisões da sala");
+      case "reminders":
+        return t("Lembretes da sala");
+      case "people":
+        return t("Pessoas e agents da sala");
+      case "search":
+        return t("Busca na sala");
+      case "view":
+        return t("Arquivo ao lado do chat");
+      default: {
+        const unknown: never = pane;
+        return unknown;
+      }
+    }
+  }
 </script>
 
 <!-- Desktop, the panel open: the column's own header, as high as the room's top bar (Valls, mock 6-coluna-ref). At its
@@ -30,32 +59,53 @@
     aria-label={t("Painel da sala")}
     class="flex min-w-0 shrink items-center gap-1 overflow-x-auto [scrollbar-width:none]"
   >
-    {#each panel.chips as chip (chip.pane)}<span
+    {#each panel.chips as chip (chip.pane)}{@const active =
+        chip.pane === panel.current}<span
         data-side-panel-chip={chip.pane}
+        data-active={active || undefined}
         class={[
-          "inline-flex h-8 shrink-0 items-center rounded-lg pr-0.5 text-sm font-medium transition-colors duration-150",
-          chip.pane === panel.current
-            ? "bg-accent text-foreground"
-            : "text-muted-foreground hover:bg-accent hover:text-foreground",
+          "group/chip inline-flex h-8 min-w-0 shrink-0 items-center rounded-lg border pr-0.5 text-sm font-medium transition-colors duration-150",
+          active
+            ? "border-border bg-card text-card-foreground shadow-edge"
+            : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
         ].join(" ")}
-        ><button
-          type="button"
-          data-room-pane-button={chip.pane}
-          aria-pressed={chip.pane === panel.current}
-          class="inline-flex h-full max-w-40 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent pl-2.5 font-sans text-inherit outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          onclick={(event) => {
-            if (event.currentTarget.isConnected) panel.onpick(chip.pane);
-          }}
-          ><span class="truncate">{chip.label}</span>{#if chip.count}<span
-              class="text-xs text-muted-foreground tabular-nums"
-              >{chip.count}</span
-            >{/if}</button
-        ><IconButton
+        ><Tooltip
+          ><TooltipTrigger
+            >{#snippet child({ props })}<button
+                {...props}
+                type="button"
+                data-room-pane-button={chip.pane}
+                aria-pressed={active}
+                class="inline-flex h-full max-w-44 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent pl-2.5 font-sans text-inherit outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onclick={(event) => {
+                  if (event.currentTarget.isConnected) panel.onpick(chip.pane);
+                }}
+                ><Icon
+                  icon={chip.icon}
+                  size={14}
+                  class={active ? "text-foreground" : "text-muted-foreground"}
+                /><span class="min-w-0 truncate">{chip.label}</span
+                >{#if chip.count}<span
+                    class="text-xs text-muted-foreground tabular-nums"
+                    >{chip.count}</span
+                  >{/if}</button
+              >{/snippet}</TooltipTrigger
+          ><TooltipContent side="bottom" data-side-panel-chip-hint
+            ><span class="block max-w-72 break-words">{chip.label}</span><span
+              class="block opacity-70">{kind(chip.pane)}</span
+            ></TooltipContent
+          ></Tooltip
+        ><!-- The × shows on the active tab, on hover and on keyboard focus (Valls); it stays in the tab order. --><IconButton
           label={t("Fechar {pane}", { pane: chip.label })}
           tooltipSide="bottom"
           size="icon-xs"
           data-side-panel-tab-close={chip.pane}
-          class="text-muted-foreground hover:bg-background hover:text-foreground"
+          class={[
+            "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
+            active
+              ? ""
+              : "opacity-0 group-hover/chip:opacity-100 group-focus-within/chip:opacity-100",
+          ].join(" ")}
           onclick={(event) => {
             if (event.currentTarget.isConnected) panel.onclose(chip.pane);
           }}><Icon icon="x" size={14} /></IconButton

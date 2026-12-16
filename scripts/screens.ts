@@ -7411,7 +7411,8 @@ async function draftScreens(
  * px phone (Valls, mocks 1, 3 and 4). No pane open: the card "Abrir nesta sala" with every pane, and the bar has only
  * the search, the invite, the call and the panel button. A pane from the card: its chip and Equipe's in the top bar,
  * "+" with the other panes, and no tab row in the panel. The run fails if the card misses a pane, the bar has a chip
- * with no pane open, Equipe is not the second chip, a chip's × does not close it, or the card does not come back.
+ * with no pane open, Equipe is not the second chip, a chip's × does not close it, or the card does not come back. It
+ * also saves the top bar's "Call" menu, and the launcher that ◫ opens with no item picked (it fails on a missing tile).
  */
 async function sidePanelScreens(
   browser: import("playwright").Browser,
@@ -7468,6 +7469,15 @@ async function sidePanelScreens(
     if (await desk.locator("[data-room-bar] [data-room-pane-button]").count())
       throw new Error("the top bar still has pane buttons");
     await shot(`side-panel-card-${scheme}-1440.png`);
+    // One labelled "Call" button; with a call without recording it opens a menu with the two calls (Valls).
+    const callButton = desk.locator("[data-room-bar] [data-room-call-button]");
+    if (await callButton.count()) {
+      await callButton.click();
+      if (await desk.locator("[data-room-call-menu]").count()) {
+        await shot(`side-panel-call-menu-${scheme}-1440.png`);
+        await desk.keyboard.press("Escape");
+      }
+    }
     await card.locator('[data-room-pane-button="doc"]').click();
     const tabs = desk.locator("[data-side-panel-tabs]");
     await tabs
@@ -7513,6 +7523,27 @@ async function sidePanelScreens(
         .locator(`[data-side-panel-chip="${pane}"]`)
         .waitFor({ state: "detached" });
     }
+    await card.waitFor();
+    // ◫ with no item picked: the column shows the launcher, with every pane as a tile (Valls).
+    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
+    const launcher = desk.locator("[data-side-panel-launcher]");
+    await launcher.waitFor();
+    const tiles = await launcher
+      .locator("[data-side-panel-launcher-item]")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-side-panel-launcher-item")),
+      );
+    if (tiles.join() !== panes.join())
+      throw new Error(`the launcher lists ${tiles.join()}`);
+    await shot(`side-panel-launcher-${scheme}-1440.png`);
+    await launcher.locator('[data-side-panel-launcher-item="files"]').click();
+    await desk
+      .locator(
+        '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
+      )
+      .waitFor();
+    await desk.locator('[data-side-panel-tab-close="files"]').click();
+    await desk.locator('[data-side-panel-tab-close="people"]').click();
     await card.waitFor();
     await context.close();
   }
@@ -7606,7 +7637,7 @@ async function sidePanelScreens(
     await desk.goto(`${base}/b/${id}?team=off`, { waitUntil: "networkidle" });
     await context.close();
   }
-  // A narrow window: no card, the bar's button opens the panel with its chips.
+  // A narrow window: no card, the bar's button opens the panel with the launcher.
   const narrow = await browser.newContext({
     viewport: { width: 1100, height: 800 },
     locale: "pt-BR",
@@ -7621,7 +7652,7 @@ async function sidePanelScreens(
   await small.screenshot({ path: join(out, "side-panel-narrow-1100.png") });
   shots.push("side-panel-narrow-1100.png");
   await smallToggle.click();
-  await small.locator("[data-side-panel-tabs]").waitFor();
+  await small.locator("[data-side-panel-launcher]").waitFor();
   await small.waitForTimeout(400);
   await small.screenshot({
     path: join(out, "side-panel-narrow-open-1100.png"),

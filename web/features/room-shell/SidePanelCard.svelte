@@ -20,15 +20,14 @@
 <nav
   data-side-panel-card
   aria-label={label}
-  class="flex w-full flex-col gap-0.5 rounded-xl border border-border bg-background p-1.5"
+  class="flex w-full flex-col gap-1 rounded-xl border border-border bg-background p-2"
 >
-  <span class="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">{label}</span>
+  <span class="px-2.5 pt-1.5 pb-2 text-xs text-muted-foreground">{label}</span>
   {#each items as item (item.pane)}<Button
       variant="menu"
-      size="sm"
       data-room-pane-button={item.pane}
       aria-pressed="false"
-      class="min-w-0 gap-2 px-2 text-foreground has-[>svg]:px-2"
+      class="h-8 min-w-0 gap-2.5 px-2.5 text-foreground has-[>svg]:px-2.5"
       onclick={(event) => {
         if (event.currentTarget.isConnected) onpick(item.pane);
       }}

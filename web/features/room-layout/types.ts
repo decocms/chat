@@ -92,6 +92,8 @@ export type RoomLayoutProps = {
   idle?: Snippet;
   /** Desktop, the panel open: the column's own header (its chips, expand, ◫), at its top. */
   panelHeader?: Snippet;
+  /** Desktop, the panel opened with no item picked: the launcher, in the column's place of the pane. */
+  launcher?: Snippet;
   overlay?: Snippet;
   overlayOpen?: boolean;
   /** Exact scroller attachment; cleanup must detach only this same node. */

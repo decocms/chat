@@ -64,9 +64,11 @@
     openTab,
     sidePanelExtra,
     sidePanelItems,
+    sidePanelLauncher,
     sidePanelOpened,
     sidePanelTabs,
   } from "./sidePanel";
+  import SidePanelLauncher from "./SidePanelLauncher.svelte";
   import PhoneRoomSection from "./PhoneRoomSection.svelte";
   import InviteDialog from "../people/InviteDialog.svelte";
   import type { DocumentPane } from "../documents/types";
@@ -585,28 +587,68 @@
       reminders: Number.isFinite(reminders) ? reminders : 0,
     });
   });
+  // ◫ opened the panel with no item picked: the column shows the launcher, and no chip is active (Valls).
+  const launching = $derived(
+    $sidePanelLauncher &&
+      !$geometry.mobile &&
+      $geometry.documentVisible &&
+      panelItems.length > 0,
+  );
+  const shownPane = $derived($geometry.pane);
+  const panelShown = $derived($geometry.documentVisible);
+  // Another pane (a link, the search) or the panel closing ends the launcher.
+  let launcherPane: DocumentPane | null = null;
+  let wasShown = false;
+  $effect(() => {
+    const pane = shownPane;
+    const shown = panelShown;
+    const on = $sidePanelLauncher;
+    const closed = wasShown && !shown;
+    wasShown = shown;
+    if (!on) launcherPane = null;
+    else if (closed || (launcherPane !== null && launcherPane !== pane)) {
+      launcherPane = null;
+      untrack(() => sidePanelLauncher.set(false));
+    } else if (shown) launcherPane = pane;
+  });
   const panelTabs = $derived(
-    sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane),
+    launching
+      ? sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane).filter(
+          (tab) => $sidePanelOpened.includes(tab.pane),
+        )
+      : sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane),
   );
   const panelExtra = $derived(sidePanelExtra(panelItems, panelTabs));
   // A pane that opens (a click, a link, a bot's row, the panel button) stays a tab. Not the search: it goes away when
   // its words are cleared.
   $effect(() => {
     const pane = $geometry.pane;
-    if ($geometry.mobile || !$geometry.documentVisible || pane === "search")
+    if (
+      $geometry.mobile ||
+      !$geometry.documentVisible ||
+      pane === "search" ||
+      launching
+    )
       return;
     untrack(() => sidePanelOpened.update((opened) => openTab(opened, pane)));
   });
   function pickPanel(pane: DocumentPane) {
     if (!current()) return;
+    sidePanelLauncher.set(false);
     sidePanelOpened.update((opened) => openTab(opened, pane));
     owner.actions.setPane(pane, { open: true });
   }
   // The card: that pane, with Equipe as the second chip (Valls).
   function pickFromCard(pane: DocumentPane) {
     if (!current()) return;
+    sidePanelLauncher.set(false);
     sidePanelOpened.set(openFromCard(panelItems, pane));
     owner.actions.setPane(pane, { open: true });
+  }
+  // The launcher: with no chip yet it acts as the card (that pane, then Equipe); else the pane becomes one more chip.
+  function pickFromLauncher(pane: DocumentPane) {
+    if ($sidePanelOpened.length) pickPanel(pane);
+    else pickFromCard(pane);
   }
   function closePanelTab(pane: DocumentPane) {
     if (!current()) return;
@@ -760,11 +802,19 @@
     label={services.t("Abrir nesta sala")}
     onpick={pickFromCard}
   />{/snippet}
+{#snippet launcher()}<SidePanelLauncher
+    items={panelItems}
+    label={services.t("Abrir nesta sala")}
+    hint={services.t(
+      "Escolha um item, ou abra um arquivo do chat, para ver aqui.",
+    )}
+    onpick={pickFromLauncher}
+  />{/snippet}
 {#snippet panelHeader()}<SidePanelHeader
     panel={{
       chips: panelTabs,
       extra: panelExtra,
-      current: $geometry.pane,
+      current: launching ? null : $geometry.pane,
       onpick: pickPanel,
       onclose: closePanelTab,
       onclosepanel: () => {
@@ -781,6 +831,7 @@
   noSidebar={conversation || beside || smartRoom}
   idle={$view && panelItems.length ? idle : undefined}
   panelHeader={$view && panelItems.length ? panelHeader : undefined}
+  launcher={$view && launching ? launcher : undefined}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
 >

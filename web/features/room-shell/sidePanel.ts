@@ -28,7 +28,8 @@ export const TEAM_PANE = "people" satisfies DocumentPane;
 export type SidePanelBar = {
   chips: readonly SidePanelItem[];
   extra: readonly SidePanelItem[];
-  current: DocumentPane;
+  /** The pane on screen; null while the launcher shows (no chip is active). */
+  current: DocumentPane | null;
   onpick(pane: DocumentPane): void;
   onclose(pane: DocumentPane): void;
   /** The column header's ◫: the panel closes and the card comes back. */
@@ -155,3 +156,33 @@ export function nextAfterClose(
 
 /** The chips you opened, for every room of this tab of the browser (not saved): rooms open the same way. */
 export const sidePanelOpened = writable<DocumentPane[]>([]);
+
+/**
+ * The panel opened with ◫, no item picked (Valls): the column shows the launcher (`SidePanelLauncher`) instead of the
+ * last pane, until a pick, another pane (a link, the search) or the panel closes. For this tab of the browser.
+ */
+export const sidePanelLauncher = writable(false);
+
+/** The launcher's tile: a tint of the theme for each pane, so the tiles are told apart at a glance. */
+export function launcherTint(pane: DocumentPane): string {
+  switch (pane) {
+    case "doc":
+    case "decisions":
+      return "bg-project-purple/15 text-project-purple";
+    case "files":
+    case "view":
+      return "bg-project-blue/15 text-project-blue";
+    case "apps":
+      return "bg-project-green/15 text-project-green";
+    case "reminders":
+      return "bg-project-amber/15 text-project-amber";
+    case "people":
+      return "bg-project-red/15 text-project-red";
+    case "search":
+      return "bg-muted text-muted-foreground";
+    default: {
+      const unknown: never = pane;
+      return unknown;
+    }
+  }
+}

@@ -6823,6 +6823,22 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commits.
 - Status: open
 
+### 2026-12-16 · feat/room-side-panel · Round 5: one Call button, the launcher, raised tabs, Equipe slides
+
+- Agent: claude-opus-5-5
+- Context: Valls asked (deco.chat room, thread e29d6c87) for one call button with a menu of the two calls, bigger rows on the card, a launcher when ◫ opens the panel with no item picked (from a reference screenshot), tabs like his reference (a raised active tab, × on hover), and option A for Equipe on by default with a smooth width change.
+- Decision:
+  - The call button's name is "Call" in both languages (the room already says "Iniciar call", "Call sem gravar"; "Ligar" is "Turn on" in the copy). Without a call without recording (a room that does not record), the same button with no chevron starts the call.
+  - The launcher replaces the last pane only when ◫ or ⌥⌘B opens the panel. The pane stays mounted under it. It has no "Recentes" yet: the room's recent files need their own read and an "open beside" action from the panel.
+  - "+" in the column's header keeps its menu (the tests and the paste check use it); the launcher is not behind it.
+  - The tiles are tinted with the project colors (`project-purple`, `-blue`, `-green`, `-amber`, `-red`).
+  - The slide of Equipe's width is in `geometry.ts` (a seek of the width each frame, as a drag), because the room layout has no authored animation in JavaScript (`scripts/room-layout.test.ts`). 220 ms, ease-out cubic.
+  - New component `SidePanelLauncher`: no existing component lists panes as tiles in the column.
+- Other options: "+" opens the launcher. A "Ligar" key with a context. A CSS transition of `max-width` (it cannot slide from the column's own width).
+- Risk: low. A preview for the team.
+- Undo: Revert the commit.
+- Status: open
+
 ### 2026-12-15 · feat/room-webhook · A room webhook opens one thread per post
 
 - Agent: claude-opus-5-5

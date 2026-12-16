@@ -1138,6 +1138,24 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
   await flush();
   expect(toggle().getAttribute("aria-pressed")).toBe("false");
   expect(at("[data-side-panel-card]") !== null).toBe(true);
+  // ◫ with no item picked: the column shows the launcher with every pane by name (Valls), no chip is active, and a
+  // tile opens its pane with Equipe as the second chip, as the card does.
+  toggle().click();
+  await flush();
+  const launcher = at("[data-room-document] [data-side-panel-launcher]")!;
+  expect(
+    [...launcher.querySelectorAll("[data-side-panel-launcher-item]")].map(
+      (button) => button.getAttribute("data-side-panel-launcher-item"),
+    ),
+  ).toEqual(["doc", "files", "apps", "reminders", "people"]);
+  expect(launcher.textContent).toContain("Team");
+  expect(
+    at('[data-side-panel-header] [data-room-pane-button][aria-pressed="true"]'),
+  ).toBe(null);
+  at('[data-side-panel-launcher-item="doc"]')!.click();
+  await flush();
+  expect(at("[data-side-panel-launcher]")).toBe(null);
+  expect(chips()).toEqual(["doc", "people"]);
 });
 test("on a phone the open doc's button closes the doc, and the composer stays usable under it (Gui #11950)", async () => {
   environment.happyDOM.setViewport({ width: 390 });
