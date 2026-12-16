@@ -6988,15 +6988,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert this commit.
 - Status: open
 
-### 2026-12-16 · feat/onboarding-flow-preview · Onboarding flow board as a query preview
+### 2026-12-16 · feat/onboarding-flow-preview · Onboarding flow board of product screenshots
 
 - Agent: claude-opus-5-5
-- Context: Rafael asked for a Figma-like flow of the proposed agent-led onboarding, with screens, in a pull request preview (deco.chat room b1e9be13fb69, thread 346655ee, msg 173). He did not say where the page lives or how it is drawn.
+- Context: Rafael asked for a Figma-like flow of the onboarding in a pull request preview (deco.chat room b1e9be13fb69, thread 346655ee, msg 173), then for real screenshots of the product (msg 215), with the direction of msgs 201, 202 and 214: on the web the only setup action is "Copiar prompt"; "Seus agents" only when the local runner is confirmed; on the desktop the app connects by itself. He did not say where the page lives, how the board is drawn or how the screens are made.
 - Decision:
   - `/?preview=onboarding-flow` mounts `web/features/onboarding-flow` in place of the app (`web/main.ts`). It is in `dist/`, so the Worker preview of the branch shows it after the sign-in. `web/dev/` pages are not deployed, so they cannot give a preview link.
-  - The board is one SVG: the frames are `foreignObject`s with the app's components and mock data, the arrows are paths, and pan and zoom are the group's `transform` attribute. Thus no inline style and no new custom property in `scripts/style-policy.ts`.
-  - No `track()` event: it is a design board for the team, not a surface of the product. The real onboarding does not change.
-- Other options: A page in `web/dev/` (no preview URL). Absolute HTML frames placed by custom properties (a new entry in the style policy). A static image (not the app's components).
-- Risk: low. A person who opens the query sees a board, not the app.
+  - The board is one SVG: each frame is an `<image>` of a PNG in `public/onboarding-flow/`, the arrows are paths, and pan and zoom are the group's `transform` attribute. No inline style and no new custom property.
+  - `scripts/onboarding-flow-screens.ts` makes the PNGs against a local Worker: a new person of a test company, two colleagues' rooms, a test agent that signs in through the consent page and posts. It copies `connectTestAgent` of `scripts/screens.ts`, because that file runs its screens when it is imported.
+  - The desktop lane is the web build at 1440x900 with a faked computer and runner (`machines` of the agents' answer): chat-desktop (Rust) does not run in this setup. "O app liga sozinho" has no screen yet, so its frame says "proposta".
+  - The one product change: the smart Inbox's review hint (`SmartReviewHint`) shows "Copiar prompt" when no computer of the person has the runner online (`runnerOnline`), and "Ligar agent" (which opens "Seus agents") only when one has. The home's copy button says "Copiar prompt" too. The sidebar's "Instale o app" and "Seu agent · Conectar" rows do not change here.
+  - No `track()` event: the board is for the team, not a surface of the product.
+- Other options: A page in `web/dev/` (no preview URL). Frames drawn with components and mock data (the first version; Rafael asked for real screens). Gate "Seus agents" itself on the runner (a bigger change to a dialog that other entries open).
+- Risk: low. A person who opens the query sees a board. A person with no runner online sees "Copiar prompt" in place of "Ligar agent".
 - Undo: Revert the commit.
 - Status: open

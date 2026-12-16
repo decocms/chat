@@ -1,25 +1,31 @@
 import type { FlowCopyKey } from "./copy";
 
-/** The onboarding flow preview (`/?preview=onboarding-flow`): a board of screens joined by arrows, as in Figma. */
+/** The onboarding flow preview (`/?preview=onboarding-flow`): screens of the real product (public/onboarding-flow/,
+ *  made by scripts/onboarding-flow-screens.ts) joined by arrows, as in Figma. */
 export type FrameId =
-  | "start"
-  | "webPath"
-  | "webTerminal"
-  | "webWait"
-  | "deskOn"
-  | "deskStarting"
-  | "takeover"
-  | "steps";
-/** The window a frame draws around its screen. */
-export type FrameChrome = "browser" | "app" | "computer";
+  | "login"
+  | "welcome"
+  | "rooms"
+  | "tour"
+  | "webInbox"
+  | "webCopied"
+  | "webConsent"
+  | "deskInbox"
+  | "deskAgents"
+  | "agentOnline"
+  | "inbox";
 export type Lane = "web" | "desktop" | "shared";
+/** `changed`: this pull request changes that screen. `proposal`: the screen is not the agreed flow yet. */
+export type FrameMark = "changed" | "proposal";
 export type FlowFrame = {
   id: FrameId;
   x: number;
   y: number;
   lane: Lane;
-  chrome: FrameChrome;
+  /** Its screenshot, under public/. */
+  image: string;
   label: FlowCopyKey;
+  mark?: FrameMark;
 };
 export type FlowArrow = { from: FrameId; to: FrameId; label: FlowCopyKey };
 export type Band = {
@@ -31,6 +37,7 @@ export type Band = {
   title: FlowCopyKey;
   note: FlowCopyKey;
 };
+/** A 1440x900 screenshot at half size. */
 export const FRAME_W = 720;
 export const FRAME_H = 450;
 const GAP = 160;
@@ -38,85 +45,116 @@ const WEB_Y = 120;
 const DESK_Y = 1320;
 const MID_Y = (WEB_Y + DESK_Y) / 2;
 const col = (i: number) => i * (FRAME_W + GAP);
+const shot = (name: string) => `/onboarding-flow/${name}.png`;
 export const FRAMES: readonly FlowFrame[] = [
   {
-    id: "start",
+    id: "login",
     x: col(0),
     y: MID_Y,
     lane: "shared",
-    chrome: "app",
-    label: "frameStart",
+    image: shot("01-login"),
+    label: "frameLogin",
   },
   {
-    id: "webPath",
+    id: "welcome",
     x: col(1),
-    y: WEB_Y,
-    lane: "web",
-    chrome: "browser",
-    label: "frameWebPath",
+    y: MID_Y,
+    lane: "shared",
+    image: shot("02-welcome"),
+    label: "frameWelcome",
   },
   {
-    id: "webTerminal",
+    id: "rooms",
     x: col(2),
-    y: WEB_Y,
-    lane: "web",
-    chrome: "computer",
-    label: "frameWebTerminal",
+    y: MID_Y,
+    lane: "shared",
+    image: shot("03-rooms"),
+    label: "frameRooms",
   },
   {
-    id: "webWait",
+    id: "tour",
     x: col(3),
+    y: MID_Y,
+    lane: "shared",
+    image: shot("04-tour"),
+    label: "frameTour",
+  },
+  {
+    id: "webInbox",
+    x: col(4),
     y: WEB_Y,
     lane: "web",
-    chrome: "browser",
-    label: "frameWebWait",
+    image: shot("05-web-inbox"),
+    label: "frameWebInbox",
+    mark: "changed",
   },
   {
-    id: "deskOn",
-    x: col(1),
-    y: DESK_Y,
-    lane: "desktop",
-    chrome: "app",
-    label: "frameDeskOn",
-  },
-  {
-    id: "deskStarting",
-    x: col(2),
-    y: DESK_Y,
-    lane: "desktop",
-    chrome: "app",
-    label: "frameDeskStarting",
-  },
-  {
-    id: "takeover",
-    x: col(4),
-    y: MID_Y,
-    lane: "shared",
-    chrome: "app",
-    label: "frameTakeover",
-  },
-  {
-    id: "steps",
+    id: "webCopied",
     x: col(5),
+    y: WEB_Y,
+    lane: "web",
+    image: shot("06-web-copied"),
+    label: "frameWebCopied",
+    mark: "changed",
+  },
+  {
+    id: "webConsent",
+    x: col(6),
+    y: WEB_Y,
+    lane: "web",
+    image: shot("07-web-consent"),
+    label: "frameWebConsent",
+  },
+  {
+    id: "deskInbox",
+    x: col(4),
+    y: DESK_Y,
+    lane: "desktop",
+    image: shot("10-desk-inbox"),
+    label: "frameDeskInbox",
+  },
+  {
+    id: "deskAgents",
+    x: col(5),
+    y: DESK_Y,
+    lane: "desktop",
+    image: shot("11-desk-agents"),
+    label: "frameDeskAgents",
+    mark: "proposal",
+  },
+  {
+    id: "agentOnline",
+    x: col(7),
     y: MID_Y,
     lane: "shared",
-    chrome: "app",
-    label: "frameSteps",
+    image: shot("08-agent-online"),
+    label: "frameAgentOnline",
+  },
+  {
+    id: "inbox",
+    x: col(8),
+    y: MID_Y,
+    lane: "shared",
+    image: shot("09-inbox"),
+    label: "frameInbox",
   },
 ];
 export const ARROWS: readonly FlowArrow[] = [
-  { from: "start", to: "webPath", label: "arrowWeb" },
-  { from: "start", to: "deskOn", label: "arrowDesk" },
-  { from: "webPath", to: "webTerminal", label: "arrowCopied" },
-  { from: "webTerminal", to: "webWait", label: "arrowAllowed" },
-  { from: "webWait", to: "takeover", label: "arrowOnline" },
-  { from: "deskOn", to: "deskStarting", label: "arrowLigar" },
-  { from: "deskStarting", to: "takeover", label: "arrowOnline" },
-  { from: "takeover", to: "steps", label: "arrowTry" },
+  { from: "login", to: "welcome", label: "arrowEnter" },
+  { from: "welcome", to: "rooms", label: "arrowContinue" },
+  { from: "rooms", to: "tour", label: "arrowContinue" },
+  { from: "tour", to: "webInbox", label: "arrowWeb" },
+  { from: "tour", to: "deskInbox", label: "arrowDesk" },
+  { from: "webInbox", to: "webCopied", label: "arrowCopy" },
+  { from: "webCopied", to: "webConsent", label: "arrowPasted" },
+  { from: "webConsent", to: "agentOnline", label: "arrowAllow" },
+  { from: "deskInbox", to: "deskAgents", label: "arrowLigar" },
+  { from: "deskAgents", to: "agentOnline", label: "arrowOnline" },
+  { from: "agentOnline", to: "inbox", label: "arrowInbox" },
 ];
 const BAND_PAD = 80;
-const bandX = col(1) - BAND_PAD;
-const bandW = col(4) - GAP / 2 - bandX;
+const bandX = col(4) - BAND_PAD;
+const bandW = col(7) - GAP / 2 - bandX;
 export const BANDS: readonly Band[] = [
   {
     lane: "web",

@@ -7,6 +7,7 @@ import type { Env } from "../src/index";
 import { ORG_DOMAINS_SCHEMA } from "../src/orgDomains";
 import type { Wait } from "../web/features/home/model";
 import { waitsByAction } from "../web/features/smart-inbox/groups";
+import { runnerOnline, setupPrompt } from "../web/features/smart-inbox/agents";
 import { paceTone, usageLines } from "../web/features/smart-inbox/usage";
 import { usagePace, WEEK_MS } from "../shared/usagePace";
 import { conversaRooms } from "../web/features/application/threadInbox";
@@ -97,7 +98,9 @@ async function opened() {
 
 test("everyone has it: /api/me says smart_inbox to each person (the clients that read the flag), and nothing is made before the first open", async () => {
   expect(meFlags({}, OTHER).smart_inbox).toBe(true);
-  expect(meFlags({ DATAFLOW_WSME: "off" }, OWNER)).toEqual({ smart_inbox: true });
+  expect(meFlags({ DATAFLOW_WSME: "off" }, OWNER)).toEqual({
+    smart_inbox: true,
+  });
   const w = world();
   expect(w.rows("books")).toEqual([]);
   expect(await openSmartInbox(w.env, OTHER, false)).toMatch(/^si[0-9a-f]{20}$/);
@@ -350,4 +353,25 @@ test("Conversas: rooms among the threads, no DM or group, a room once when its m
     room("grupo", 9, true),
   ]);
   expect(rows.map((r) => r.id)).toEqual(["site", "cafe"]);
+});
+
+test("the review hint offers Ligar agent only with a runner online; else Copiar prompt", () => {
+  const machine = (
+    kind: "herdr" | "herdr-app" | "sandbox",
+    online: boolean,
+  ) => ({
+    id: "m",
+    name: "Mac",
+    kind,
+    online,
+    seen_at: 0,
+    on: true,
+  });
+  expect(runnerOnline({})).toBe(false);
+  expect(runnerOnline({ machines: [machine("herdr-app", false)] })).toBe(false);
+  expect(runnerOnline({ machines: [machine("sandbox", true)] })).toBe(false);
+  expect(runnerOnline({ machines: [machine("herdr", true)] })).toBe(true);
+  expect(setupPrompt("https://chat.decocms.com")).toBe(
+    "Read https://chat.decocms.com/llms.txt and set up deco.chat for this project.",
+  );
 });

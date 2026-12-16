@@ -4,7 +4,6 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { flowText, type FlowCopyKey } from "./copy";
-  import FlowScreen from "./FlowScreen.svelte";
   import {
     ARROWS,
     BANDS,
@@ -123,13 +122,13 @@
         <text
           x={band.x + band.width - 40}
           text-anchor="end"
-          y={band.y + 60}
+          y={band.lane === "web" ? band.y + 60 : band.y + band.height - 64}
           class="fill-foreground text-4xl font-semibold">{say(band.title)}</text
         >
         <text
           x={band.x + band.width - 40}
           text-anchor="end"
-          y={band.y + 94}
+          y={band.lane === "web" ? band.y + 94 : band.y + band.height - 30}
           class="fill-muted-foreground text-xl">{say(band.note)}</text
         >
       {/each}
@@ -156,15 +155,57 @@
         </foreignObject>
       {/each}
       {#each FRAMES as frame (frame.id)}
+        {#if frame.mark}<foreignObject
+            x={frame.x}
+            y={frame.y - 76}
+            width={FRAME_W}
+            height="34"
+          >
+            <div class="flex h-full items-center">
+              <span
+                class={[
+                  "rounded-full px-3 py-1 text-base font-semibold",
+                  frame.mark === "proposal"
+                    ? "bg-warning text-warning-foreground"
+                    : "bg-brand text-brand-foreground",
+                ]}
+                >{say(frame.mark === "proposal" ? "proposal" : "changed")}</span
+              >
+            </div>
+          </foreignObject>{/if}
         <text
           x={frame.x}
           y={frame.y - 14}
           class="fill-muted-foreground text-lg font-medium"
           >{say(frame.label)}</text
         >
-        <foreignObject x={frame.x} y={frame.y} width={FRAME_W} height={FRAME_H}>
-          <FlowScreen {frame} {lang} />
-        </foreignObject>
+        <clipPath id={`flow-clip-${frame.id}`}>
+          <rect
+            x={frame.x}
+            y={frame.y}
+            width={FRAME_W}
+            height={FRAME_H}
+            rx="12"
+          />
+        </clipPath>
+        <image
+          href={frame.image}
+          x={frame.x}
+          y={frame.y}
+          width={FRAME_W}
+          height={FRAME_H}
+          clip-path={`url(#flow-clip-${frame.id})`}
+          class="pointer-events-none"
+        />
+        <rect
+          x={frame.x}
+          y={frame.y}
+          width={FRAME_W}
+          height={FRAME_H}
+          rx="12"
+          class="fill-none stroke-border"
+          stroke-width="2"
+        />
       {/each}
     </g>
   </svg>
