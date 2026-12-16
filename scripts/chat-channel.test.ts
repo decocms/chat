@@ -24,7 +24,7 @@ mock.module("cloudflare:workers", () => ({
 const { Book } = await import("../src/book");
 const { channelFileRoute, channelSendRoute, channelWrite, chatChannelRoom } =
   await import("../src/chatChannel");
-const { chatChannelOn } = await import("../src/flags");
+const { CHAT_CHANNEL_PEOPLE, chatChannelOn } = await import("../src/flags");
 const { inviteMember, isMember, joinRoom, storeFile } =
   await import("../src/rooms");
 const { roomAccess } = await import("../src/access");
@@ -215,8 +215,9 @@ const lines = (book: InstanceType<typeof Book>) =>
     .exec(`SELECT author, kind, text, files FROM messages`)
     .toArray();
 
-test("CHAT_CHANNEL: nobody by default, a list, or on", () => {
-  for (const off of [undefined, "", "off", "true"])
+test("CHAT_CHANNEL: only the people in flags.ts by default; the env var replaces the list", () => {
+  expect(chatChannelOn({}, OWNER)).toBe(CHAT_CHANNEL_PEOPLE.has(OWNER));
+  for (const off of ["", "off", "true"])
     expect(chatChannelOn({ CHAT_CHANNEL: off }, OWNER)).toBe(false);
   expect(chatChannelOn({ CHAT_CHANNEL: ` ${OWNER} ` }, OWNER)).toBe(true);
   expect(chatChannelOn({ CHAT_CHANNEL: OWNER }, OTHER)).toBe(false);
@@ -483,13 +484,11 @@ test("only the recipient opens the channel's files, also by a direct link", asyn
   w.d1.run(`INSERT INTO members (book_id, email) VALUES (?, ?)`, [room, OTHER]);
   expect(await isMember(w.env.DB, room, OTHER)).toBe(false);
   // The Book's own file door also refuses a write there.
-  const write = await w
-    .bookOf(room)
-    .fetch(
-      new Request(`https://book/file?book=${room}`, {
-        method: "POST",
-        body: "{}",
-      }),
-    );
+  const write = await w.bookOf(room).fetch(
+    new Request(`https://book/file?book=${room}`, {
+      method: "POST",
+      body: "{}",
+    }),
+  );
   expect(write.status).toBe(403);
 });

@@ -63,10 +63,14 @@ function peopleOf(value: string | undefined): (email: string) => boolean {
   lists.set(raw, has);
   return has;
 }
-/** Who has the chat channel (src/chatChannel.ts). Off by default. The Worker var `CHAT_CHANNEL`: the same values as
- *  `NATIVE_CALLS`. A person who is not in it receives nothing there, and their app lists no channel. */
+/** Who has the chat channel (src/chatChannel.ts): these emails, lower case. Anyone else receives nothing there, and
+ *  their app lists no channel. To add a person, add their email here. `CHAT_CHANNEL` in the env replaces the list
+ *  (the tests use it; production sets none). */
+export const CHAT_CHANNEL_PEOPLE: ReadonlySet<string> = new Set(["gimenes@deco.cx"]);
 export const chatChannelOn = (env: FlagEnv, email: string) =>
-  peopleOf(env.CHAT_CHANNEL)(email);
+  env.CHAT_CHANNEL === undefined
+    ? CHAT_CHANNEL_PEOPLE.has(email.trim().toLowerCase())
+    : peopleOf(env.CHAT_CHANNEL)(email);
 /** The flags the app reads from /api/me. `smart_inbox` is on for everyone since 2026-12-15 (Pamela, "Inbox novo para
  *  todos"): it stays in the answer for the native clients and the app versions still open that read it. */
 export function meFlags(env: FlagEnv, email: string) {

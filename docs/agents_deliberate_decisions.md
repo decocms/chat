@@ -6990,11 +6990,11 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The server refuses each write by default. A short list says what still works: reactions, reads, read state, archive, favorite and tint.
   - Only the admin token sends, as author `ai`. A key from the caller makes a retry safe.
   - A send wakes no agent. It marks the room as unread and sends one push with the title "chat".
-  - The Worker var `CHAT_CHANNEL` says who has it. With no value, nobody has it and nothing changes.
+  - `CHAT_CHANNEL_PEOPLE` in `src/flags.ts` (a `Set` of emails) says who has it; the env var `CHAT_CHANNEL` replaces it in tests.
   - The name @vibe stays in all other places, also in `shared/agentRules.ts`. A second change renames it.
 - Other options: a DM with a bot user (a bot account could then be in other rooms); a message in the smart Inbox (its agents would read it and answer); a list of refused writes (a new route would be open by default).
 - Risk: medium. The operator can write to a person's private room. With the gate off again, the room leaves the list, but its owner can still open its link.
-- Undo: clear `CHAT_CHANNEL`, or revert the commit.
+- Undo: empty `CHAT_CHANNEL_PEOPLE`, or revert the commit.
 - Status: open
 
 ## A channel bot opens threads only from its own lines in main (2026-12-15)

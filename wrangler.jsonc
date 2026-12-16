@@ -36,8 +36,6 @@
     { "name": "RPC_LIMIT", "namespace_id": "8218", "simple": { "limit": 600, "period": 60 } }
   ],
   "vars": {
-    // The receive-only chat channel (src/chatChannel.ts): comma-separated emails, "on" for everyone, "off" or empty for nobody.
-    "CHAT_CHANNEL": "gimenes@deco.cx",
     // Runaway machines refused on /mcp before auth (src/index.ts): sha256 (16 hex) of the IPv6 /64 or IPv4, comma-separated.
     "MCP_BLOCK": "",
     // Cost first: a cheap model routes the home box and does the background classify; Haiku writes mention emails;
