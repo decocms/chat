@@ -8479,8 +8479,11 @@ export class Book extends DurableObject<Env> {
       );
     };
     // The claim on each message of its human (msg 7268, PR 4): the agent of theirs that took it first.
+    // A webhook's line is claimed room-wide (agentAck): every agent sees who took it.
+    const hook = (m: { agent_kind?: string | null }) => m.agent_kind === WEBHOOK_KIND;
+    const hooked = new Set(rows.filter(hook).map((m) => m.id));
     const claims = email
-      ? this.claimsOf(own.map((m) => m.id))
+      ? this.claimsOf([...own.map((m) => m.id), ...hooked])
       : new Map<
           number,
           {
@@ -8490,14 +8493,16 @@ export class Book extends DurableObject<Env> {
             agent_id: string | null;
           }
         >();
-    const claimedById = (id: number) => {
+    // The claim that counts here: by an agent of this human, or any agent's on a webhook's line.
+    const claimOn = (id: number) => {
       const c = claims.get(id);
-      return c && c.email === email ? (c.agent_id ?? undefined) : undefined;
+      return c && (c.email === email || hooked.has(id)) ? c : undefined;
     };
+    const claimedById = (id: number) => claimOn(id)?.agent_id ?? undefined;
     // The claimer's current @name by its id; a claim from before ids keeps its stored name.
     const claimedBy = (id: number) => {
-      const c = claims.get(id);
-      if (!c || c.email !== email) return undefined;
+      const c = claimOn(id);
+      if (!c) return undefined;
       const now = c.agent_id
         ? seatsNow.find((s) => s.agent_id === c.agent_id)?.name
         : undefined;
@@ -8505,8 +8510,9 @@ export class Book extends DurableObject<Env> {
     };
     // Another agent of this human claimed it: by id; a claim from before ids (no agent_id) by name.
     const claimedByOther = (id: number) => {
-      const c = claims.get(id);
-      if (!c || c.email !== email) return false;
+      const c = claimOn(id);
+      if (!c) return false;
+      if (c.email !== email) return true;
       return c.agent_id && to.meId
         ? c.agent_id !== to.meId
         : (c.name ?? "agent") !== to.me;
@@ -8560,7 +8566,7 @@ export class Book extends DurableObject<Env> {
               ) || undefined
             : undefined,
         claimed_by:
-          m.author === email && !m.kind && claimedBy(m.id)
+          ((m.author === email && !m.kind) || hook(m)) && claimedBy(m.id)
             ? agentLabel(claimedBy(m.id)!)
             : undefined,
         // The same as ids (refs plan, item 6). to_agent and claimed_by are these agents' current @names.
@@ -8575,7 +8581,7 @@ export class Book extends DurableObject<Env> {
               )
             : undefined,
         claimed_by_id:
-          m.author === email && !m.kind ? claimedById(m.id) : undefined,
+          (m.author === email && !m.kind) || hook(m) ? claimedById(m.id) : undefined,
         agent_id: m.agent_id || undefined,
         refs: m.refs,
         // It is for agents of the human that are offline (msg 7268 2.4): it waits in their queue until they come back.
@@ -8587,6 +8593,7 @@ export class Book extends DurableObject<Env> {
                 .join(", ")} offline: queued until it is back`
             : undefined,
         not_for_you:
+          (hook(m) && claimedByOther(m.id)) ||
           (m.author === email &&
             !m.kind &&
             (claimedByOther(m.id) ||
@@ -9646,7 +9653,14 @@ export class Book extends DurableObject<Env> {
     // The hard claim (msg 7268, PR 4): of the person's agents that got the same message, the first doing owns it.
     // One INSERT: the DO runs one call at a time, and ON CONFLICT keeps the first. The others get claimed: false and
     // write no ack, so the room shows only the owner under the message, and the thread's owner (addrInput) is it.
-    if (shared && status === "doing")
+    // A room webhook's line (src/hooks.ts: a PR of the review feed) is nobody's request: the first doing of any agent
+    // of the room claims it, whoever its person, so one reviewer takes each PR (decentralized code review, Dec 2026:
+    // two people's reviewers raced on decocms/editor#194 with a wait-and-reread claim).
+    const hook =
+      this.sql
+        .exec<{ k: string | null }>(`SELECT agent_kind AS k FROM messages WHERE id = ?`, id)
+        .toArray()[0]?.k === WEBHOOK_KIND;
+    if ((shared || hook) && status === "doing")
       this.sql.exec(
         `INSERT INTO claims (msg_id, agent, email, name, ts, agent_id) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
         id,
@@ -9661,16 +9675,17 @@ export class Book extends DurableObject<Env> {
     // The same seat with a new session (/clear, a reconnect) still owns its claim: by agent id, or by @name on a row
     // written before ids (refs plan, item 8).
     const sameSeat =
-      self?.id && claim?.agent_id
+      own &&
+      (self?.id && claim.agent_id
         ? claim.agent_id === self.id
-        : !!name && claim?.name === name;
-    if (own && claim.agent !== agent && !sameSeat)
+        : !!name && claim.name === name);
+    if (claim && (own || hook) && claim.agent !== agent && !sameSeat)
       return {
         ok: true,
         message_id: id,
         claimed: false,
         by: agentLabel(claim.name ?? "agent"),
-        how: `${agentLabel(claim.name ?? "another agent")} of your human took this message first. Do not act on it and do not reply to it.`,
+        how: `${agentLabel(claim.name ?? "another agent")}${own ? " of your human" : ""} took this message first. Do not act on it and do not reply to it.`,
       };
     const claimed = own ? { claimed: true } : {};
     // The same seat after a /mcp reconnect or /clear is a new session: one ack per seat (@name) per message. Two

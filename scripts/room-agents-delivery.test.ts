@@ -542,6 +542,72 @@ test("claim: read_room gives claimed_by, and not_for_you to the other agents", a
   expect(await read("claude-2")).toEqual(["@claude-2", undefined]);
 });
 
+test("claim: a webhook's line is claimed room-wide, the first doing of any person's agent wins (one reviewer per PR)", async () => {
+  const f = fixture();
+  for (const q of [
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
+    `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
+  ])
+    f.db.run(q);
+  f.db.run(`INSERT INTO books VALUES (?, 'Room')`, [ROOM]);
+  f.seat("claude");
+  const line = f.post("main", "hook-x@webhook.invalid", "**acme/app#1 Fix**", {
+    agent: "PR feed",
+  });
+  f.book.sql.exec(
+    `UPDATE messages SET agent_kind = 'webhook' WHERE id = ?`,
+    line,
+  );
+  // Two people's reviewers, both named @claude: the name is no seat across people.
+  const ack = (agent: string, email: string, status = "doing") =>
+    f.book.agentAckClaim(
+      ROOM,
+      agent,
+      email,
+      "Claude Opus 5.5",
+      line,
+      status,
+      "",
+      {
+        name: "claude",
+        kind: "claude",
+        id: `a_${agent}`,
+      },
+    );
+  const [a, b] = await Promise.all([ack("s_claude", ME), ack("s_orev", OTHER)]);
+  expect(
+    [a, b].map((r) => (r as { claimed?: boolean }).claimed).sort(),
+  ).toEqual([false, true]);
+  const [win, winEmail, lose, loseEmail] = a.claimed
+    ? ["s_claude", ME, "s_orev", OTHER]
+    : ["s_orev", OTHER, "s_claude", ME];
+  expect(a.claimed ? b : a).toMatchObject({ claimed: false, by: "@claude" });
+  // A later try of the loser (a new session too) still loses; the winner keeps it.
+  expect(await ack(lose, loseEmail)).toMatchObject({ claimed: false });
+  expect(await ack(`${lose}-new`, loseEmail)).toMatchObject({ claimed: false });
+  expect(await ack(win, winEmail)).toMatchObject({ claimed: true });
+  // read_room shows the claim on the line to every agent, and not_for_you to the others.
+  const read = async (email: string, meId: string) => {
+    const out = await f.book.agentRead(ROOM, 0, email, {
+      agents: ["claude"],
+      me: "claude",
+      meId,
+    });
+    const m = out.messages.find((x) => x.id === line)!;
+    return [m.claimed_by, m.claimed_by_id, m.not_for_you];
+  };
+  expect(await read(winEmail, `a_${win}`)).toEqual([
+    "@claude",
+    `a_${win}`,
+    undefined,
+  ]);
+  expect(await read(loseEmail, `a_${lose}`)).toEqual([
+    "@claude",
+    `a_${win}`,
+    true,
+  ]);
+});
+
 test("offline (msg 7268 2.4): @name to an offline agent waits in its queue, and read_room says so", async () => {
   const f = fixture();
   for (const q of [
