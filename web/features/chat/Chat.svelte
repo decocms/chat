@@ -412,7 +412,7 @@
                 {room}
                 {replies}
                 {vb}
-              />{:else if message.system}<!-- System lines (presence lines, @vibe's reminders, deploy banners and your
+              />{:else if message.system}<!-- System lines (presence lines, chat's reminders, deploy banners and your
                    Claude's answered questions) in a row are one small centered line with the faces of the agents they
                    woke; a hover or a tap opens each line (SystemLine). -->
               <SystemLine

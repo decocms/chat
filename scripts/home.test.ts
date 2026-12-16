@@ -2254,7 +2254,7 @@ test("the phone's chat list: newest first, and who wrote last before the line", 
   expect(lastLine(a, account, "pt")).toBe("Você: Oi site");
   expect(lastLine(b, account, "en")).toBe("Ana: Pronto");
   expect(lastLine(c, account, "pt")).toBe("Claude: Subi o PR");
-  expect(lastLine(d, account, "pt")).toBe("@vibe: Lembrete");
+  expect(lastLine(d, account, "pt")).toBe("chat: Lembrete");
   // No stored line yet (a room from before): its summary.
   expect(lastLine(e, account, "pt")).toBe("Sobre o site");
   // A DM leaves out the other person's name: the row is theirs.

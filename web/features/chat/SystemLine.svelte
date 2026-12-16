@@ -20,7 +20,7 @@
     type MessageStatus,
   } from "./model";
 
-  /** A run of system lines (presence lines, @vibe's reminders, deploy banners and your Claude's answered questions, model.ts isSystemLine) as one small centered line
+  /** A run of system lines (presence lines, chat's reminders, deploy banners and your Claude's answered questions, model.ts isSystemLine) as one small centered line
    *  (Gimenes, "C + B" with a popover): a summary, the time span and the faces of the agents the lines woke. A hover,
    *  a tap, or Enter opens a popover with each line, its time and, for a reminder, who ran it and how it ended, one flat
    *  row per line (Gimenes: a list, no accordion). A reminder's own text is the tooltip of its row. A single presence line with no faces stays plain text. */

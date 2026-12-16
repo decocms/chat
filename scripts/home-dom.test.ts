@@ -643,7 +643,7 @@ test("connected old creator controls cannot edit or submit a replacement opening
   expect(creates).toBe(1);
   expect(h.href()).toContain("/b/bbbbbb");
 });
-test("Home waits use one avatar language: people circles, agents and @vibe squares", async () => {
+test("Home waits use one avatar language: people circles, agents and chat squares", async () => {
   const wait = (ref: string, author: string, author_name: string) => ({
     book_id: "aaaaaa",
     room: "Room",
@@ -657,21 +657,21 @@ test("Home waits use one avatar language: people circles, agents and @vibe squar
   });
   const waits = [
     wait("m1", "friend@test", "Friend"),
-    wait("m2", "ai", "@vibe"),
+    wait("m2", "ai", "chat"),
     wait("a3", "me@test", "Me"),
   ];
   const expected = [
     ["person", ""],
-    ["vibe", ""],
+    ["chat", ""],
     ["agent", "✻"],
   ];
-  // Agent marks say so (data-avatar), @vibe is its cube; any other Studio avatar is a person only when round.
+  // Agent marks say so (data-avatar), chat uses the app icon; any other Studio avatar is a person only when round.
   const shapes = (root: ParentNode) =>
     [...root.querySelectorAll("[data-avatar], [data-slot=avatar]")].map((el) =>
       el.getAttribute("data-avatar") === "agent"
         ? ["agent", el.textContent?.trim()]
-        : el.getAttribute("data-avatar") === "vibe"
-          ? ["vibe", ""]
+        : el.getAttribute("data-avatar") === "chat"
+          ? ["chat", ""]
           : [el.classList.contains("rounded-full") ? "person" : "", ""],
     );
   const home = document.createElement("div");

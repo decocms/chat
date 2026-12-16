@@ -101,7 +101,7 @@
     count={list.length}
     description={list.length
       ? vb.t(
-          "Quando o lembrete roda, o @vibe publica o texto aqui para seu agent.",
+          "Quando o lembrete roda, o chat publica o texto aqui para seu agent.",
         )
       : undefined}
     action={list.length && !$view.draft ? newButton : undefined}
@@ -263,7 +263,7 @@
           icon={paneIcons.reminders}
           title={vb.t("Nenhum lembrete ainda")}
           description={vb.t(
-            "Algo que roda num horário. Na hora, o @vibe posta o texto na sala e seu Claude faz.",
+            "Algo que roda num horário. Na hora, o chat posta o texto na sala e seu Claude faz.",
           )}
           action={newButton}
           ask={vb.t(

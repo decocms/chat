@@ -1,4 +1,3 @@
-import type { systemHandle } from "./systemIdentity";
 // Browser-independent application copy. The caller owns document/cookie effects.
 export type ApplicationLanguage = "pt" | "en";
 export type ApplicationLocale = "pt-BR" | "en-US";
@@ -19,7 +18,6 @@ export const applicationLocale = (
   language: ApplicationLanguage,
 ): ApplicationLocale => (language === "en" ? "en-US" : "pt-BR");
 const EN: Readonly<Record<string, string>> = {
-  "@vibe": "@vibe",
   direto: "direct",
   "Buscar em tudo": "Search everything",
   "via deco.chat": "via deco.chat",
@@ -573,8 +571,8 @@ const EN: Readonly<Record<string, string>> = {
   "Sair da sala": "Leave room",
   "Apagar sala": "Delete room",
   "Arquivar {title}": "Archive {title}",
-  "Ainda sem resumo. O @vibe escreve um quando a conversa andar.":
-    "No summary yet. @vibe writes one once the conversation gets going.",
+  "Ainda sem resumo. O chat escreve um quando a conversa andar.":
+    "No summary yet. chat writes one once the conversation gets going.",
   Amigos: "Friends",
   "sala em comum": "shared room",
   "salas em comum": "shared rooms",
@@ -985,8 +983,8 @@ const EN: Readonly<Record<string, string>> = {
   "Seu agent espera você": "Your agent is waiting for you",
   "em {where}": "in {where}",
   Editar: "Edit",
-  "O documento da sala. Todo mundo edita; o @vibe mantém atualizado com as decisões.":
-    "The room's doc. Everyone edits it; @vibe keeps it up to date with the decisions.",
+  "O documento da sala. Todo mundo edita; o chat mantém atualizado com as decisões.":
+    "The room's doc. Everyone edits it; chat keeps it up to date with the decisions.",
   "Nova votação": "New poll",
   "Pergunta (ex.: Qual cruzeiro?)": "Question (e.g. Which cruise?)",
   Opções: "Options",
@@ -1022,7 +1020,7 @@ const EN: Readonly<Record<string, string>> = {
   "Não consegui ler essa imagem.": "Couldn't read that image.",
   "Abrir menu": "Open menu",
   "{n} pedindo pra entrar": "{n} asking to join",
-  "O @vibe sugere uma thread": "@vibe suggests a thread",
+  "O chat sugere uma thread": "chat suggests a thread",
   "Ele viu isso na conversa e acha que vale virar uma thread, com as tarefas abaixo.":
     "It saw this in the conversation and thinks it's worth a thread, with the tasks below.",
   "Tarefas propostas": "Proposed tasks",
@@ -1137,9 +1135,9 @@ const EN: Readonly<Record<string, string>> = {
   "Falta o agent verificar em prod.": "Agent hasn't verified it in prod yet.",
   Dispensar: "Dismiss",
   "Agent fez": "Agent did it",
-  "@vibe sugere": "@vibe suggests",
-  "sugestão do @vibe, clique para ver": "suggested by @vibe, click to see",
-  "Sugestões do @vibe": "@vibe's suggestions",
+  "chat sugere": "chat suggests",
+  "sugestão do chat, clique para ver": "suggested by chat, click to see",
+  "Sugestões do chat": "chat's suggestions",
   "Pedindo pra entrar": "Asking to join",
   "Aberta pra @{domain}": "Open to @{domain}",
   "pediu {ago}": "asked {ago} ago",
@@ -1249,7 +1247,7 @@ const EN: Readonly<Record<string, string>> = {
   Thread: "Thread",
   "Ainda não tem thread nem tarefa. Crie uma thread na barra ao lado, ou peça pro seu agent organizar o projeto em threads e tarefas.":
     "No threads or tasks yet. Create a thread in the sidebar, or ask your agent to organize the project into threads and tasks.",
-  "sugestão do @vibe": "suggested by @vibe",
+  "sugestão do chat": "suggested by chat",
   "Clique para renomear": "Click to rename",
   "Apagar thread": "Delete thread",
   esperando: "waiting on",
@@ -1526,8 +1524,8 @@ const EN: Readonly<Record<string, string>> = {
     "An upload of this reminder is still in progress. Wait before saving again.",
   "Não recebi a confirmação do agendamento. Confira antes de tentar de novo.":
     "Scheduling confirmation has not arrived. Check before trying again.",
-  "Quando o lembrete roda, o @vibe publica o texto aqui para seu agent.":
-    "When the reminder runs, @vibe posts its text here for your agent.",
+  "Quando o lembrete roda, o chat publica o texto aqui para seu agent.":
+    "When the reminder runs, chat posts its text here for your agent.",
   "Aguardando confirmação…": "Waiting for confirmation…",
   "Ainda não recebi a confirmação. Confira antes de tentar de novo.":
     "Confirmation has not arrived yet. Check before trying again.",
@@ -1578,8 +1576,8 @@ const EN: Readonly<Record<string, string>> = {
   "nome, ex.: relatorio-diario": "name, e.g. daily-report",
   "Diga quando e o quê. Ex.: Todo dia às 8h: puxe os números de ontem e poste aqui o que mudou.":
     "Say when and what. E.g.: Every day at 8am: pull yesterday's numbers and post here what changed.",
-  "Cada lembrete é um arquivo <code>reminders/&lt;nome&gt;.md</code>: o texto diz quando rodar e o que fazer. Na hora, o @vibe posta o texto aqui e o agent de quem salvou faz.":
-    "Each reminder is a file <code>reminders/&lt;name&gt;.md</code>: the text says when to run and what to do. At that time @vibe posts the text here and the agent of whoever saved it does it.",
+  "Cada lembrete é um arquivo <code>reminders/&lt;nome&gt;.md</code>: o texto diz quando rodar e o que fazer. Na hora, o chat posta o texto aqui e o agent de quem salvou faz.":
+    "Each reminder is a file <code>reminders/&lt;name&gt;.md</code>: the text says when to run and what to do. At that time chat posts the text here and the agent of whoever saved it does it.",
   "Novo lembrete": "New reminder",
   "O sandbox roda na sua conta do freestyle.sh. Crie uma conta lá e, no seu terminal, gere uma API key:":
     "The sandbox runs on your freestyle.sh account. Create one there and make an API key in your terminal:",
@@ -1688,8 +1686,8 @@ const EN: Readonly<Record<string, string>> = {
   "Lê a conversa desta sala e registra as decisões que a gente já tomou.":
     "Read this room's conversation and log the decisions we've already made.",
   "Nenhum lembrete ainda": "No reminders yet",
-  "Algo que roda num horário. Na hora, o @vibe posta o texto na sala e seu Claude faz.":
-    "Something that runs on a schedule. When it's due, @vibe posts it in the room and your Claude does it.",
+  "Algo que roda num horário. Na hora, o chat posta o texto na sala e seu Claude faz.":
+    "Something that runs on a schedule. When it's due, chat posts it in the room and your Claude does it.",
   "Todo dia útil às 8h, posta um resumo do que mudou nesta sala.":
     "Every weekday at 8am, post a summary of what changed in this room.",
   "Nenhum arquivo ainda": "No files yet",
@@ -1727,8 +1725,8 @@ const EN: Readonly<Record<string, string>> = {
   "na linha {n}": "on line {n}",
   "Documento vazio. Clique em <b>Editar</b> ou peça pro seu agent resumir as decisões aqui.":
     "Empty doc. Click <b>Edit</b> or ask your agent to summarize the decisions here.",
-  "@vibe avaliou este doc. O agent de cada um também recebe isso (doc_notes).":
-    "@vibe reviewed this doc. Everyone's agent gets this too (doc_notes).", // "Encaminhar" (web/features/forward).
+  "chat avaliou este doc. O agent de cada um também recebe isso (doc_notes).":
+    "chat reviewed this doc. Everyone's agent gets this too (doc_notes).", // "Encaminhar" (web/features/forward).
   Encaminhar: "Forward",
   "Encaminhar mensagens": "Forward messages",
   "Selecionar mensagem": "Select message",
@@ -1821,19 +1819,11 @@ const EN: Readonly<Record<string, string>> = {
     "Your new messages show the app, like “via Decochat for iOS”.",
   "Não deu para salvar. Tente de novo.": "Could not save. Try again.",
 };
-export function createApplicationCopy(
-  language: ApplicationLanguage,
-  handle?: () => ReturnType<typeof systemHandle>,
-) {
+export function createApplicationCopy(language: ApplicationLanguage) {
   return (pt: string, vars?: CopyVars): string => {
     const translated = Object.hasOwn(EN, pt) ? EN[pt] : undefined;
-    const template =
-      language === "en" && translated !== undefined ? translated : pt;
-    // Change only known product labels, before inserting any text from a person.
     const text =
-      translated !== undefined && template.includes("@vibe")
-        ? template.replaceAll("@vibe", handle?.() ?? "@vibe")
-        : template;
+      language === "en" && translated !== undefined ? translated : pt;
     return vars
       ? text.replace(/\{(\w+)\}/g, (match: string, key: string) =>
           Object.hasOwn(vars, key) ? String(vars[key]) : match,

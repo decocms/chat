@@ -1,6 +1,4 @@
-import { systemHandle } from "./systemIdentity";
 import { roomsCovered } from "../rum/browser";
-import { fromStore } from "svelte/store";
 import { tick } from "svelte";
 import { createApplicationServices } from "./services";
 import type { ApplicationBrowser } from "./types";
@@ -44,6 +42,7 @@ export function createBrowserApplicationServices(options: {
     doc.cookie,
     win.navigator.language,
   );
+  const t = createApplicationCopy(language);
   let storage: Storage | null = null;
   try {
     storage = win.localStorage;
@@ -172,10 +171,6 @@ export function createBrowserApplicationServices(options: {
     onIdentityReset: options.onIdentityReset,
     visits: roomVisits,
   });
-  const account = fromStore(services.personal.state);
-  const t = createApplicationCopy(language, () =>
-    systemHandle(account.current.me?.email),
-  );
   return {
     ...services,
     device,

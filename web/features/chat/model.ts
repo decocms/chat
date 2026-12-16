@@ -175,7 +175,7 @@ export type FoldAsks = {
   /** An answered (or closed) question that folds with the system lines (composer/asks.ts askLines). */
   line?(m: ChatMessage): AskLineKind;
 };
-/** A reminder that @vibe posted for its owner (src/book.ts fireReminders: `⏰ **name** · lembrete de X`). Older rows
+/** A reminder that chat posted for its owner (src/book.ts fireReminders: `⏰ **name** · lembrete de X`). Older rows
  *  that the person posted themselves stay ordinary reminder rows. */
 const vibeReminder = (m: ChatMessage) =>
   m.tag === "reminder" && m.author === "ai";
@@ -195,7 +195,7 @@ export function standaloneLines(room: Room): Standalone {
     (vibeReminder(m) || deployBanner(m)) &&
     (replied.has(`${m.thread}|${m.id}`) || !!threadFrom(room, m));
 }
-/** A system line of the timeline: a presence line (shared/presenceLine.ts), a reminder of @vibe or a deploy banner
+/** A system line of the timeline: a presence line (shared/presenceLine.ts), a reminder of chat or a deploy banner
  *  ("🚀 No ar", Gimenes) that is not `standalone`. A moved message's trace (a presence line with reply_to = the
  *  message) keeps its own row, so its link stays. */
 export const isSystemLine = (m: ChatMessage, standalone?: Standalone) =>
@@ -285,7 +285,7 @@ export function systemSummary(lines: readonly ChatMessage[]) {
  *  the approved permissions of one agent in a row (`approvals`, owner's pick "B", Dec 2026). The folded row is the
  *  first message of the run, so its key does not change while the run grows. Any other row breaks a run of
  *  approvals: a denied one, a question, a message, and a question that still waits in the composer (it is not drawn
- *  here, but it is not approved). System lines (presence lines and @vibe's reminders, `isSystemLine`) in a row fold
+ *  here, but it is not approved). System lines (presence lines and chat's reminders, `isSystemLine`) in a row fold
  *  into one row the same way (`system`); a single one is a row with `system` of one line. */
 export function foldMessages(
   list: readonly ChatMessage[],
@@ -296,7 +296,7 @@ export function foldMessages(
   let run: ChatMessage[] | null = null,
     system: ChatMessage[] | null = null;
   for (const m of list) {
-    if (isNotice(m)) continue; // @vibe's routine lines are gone (Gui #3317); old ones stay in the DB, hidden here
+    if (isNotice(m)) continue; // chat's routine lines are gone (Gui #3317); old ones stay in the DB, hidden here
     if (system && systemJoins(system.at(-1)!, m, standalone, asks?.line)) {
       system.push(m);
       out[out.length - 1] = { ...system[0], system: [...system] };
@@ -526,7 +526,7 @@ export function messageFooters(
   for (const receipt of readers.values()) {
     // Your own read point is not news to you; a person's face never sits on their own message (an agent's never on
     // its own reply either): it goes to the last message of someone else they saw. A person's face also skips the
-    // system lines (presence, @vibe's reminders): it stays on the conversation. An agent's face on a system line is
+    // system lines (presence, chat's reminders): it stays on the conversation. An agent's face on a system line is
     // who the line woke, and the chat draws it on that line's row (systemFooter).
     if (receipt.person && receipt.email === room.me) continue;
     const message = lastWhere(
@@ -880,10 +880,10 @@ export function messageAuthor(
   vb: Pick<ChatBridge, "t" | "name">,
 ) {
   return message.author === "ai"
-    ? // A line of the call itself (shared/call.ts) is the call's, not @vibe's.
+    ? // A line of the call itself (shared/call.ts) is the call's, not chat's.
       isCallNote(message)
       ? vb.t("Call")
-      : vb.t("@vibe")
+      : "chat"
     : isBot(message) || isBotOwner(message.author)
       ? // Its own name, not its creator's: a webhook is not a person's agent.
         message.agent_name || vb.t("Webhook")
@@ -944,7 +944,7 @@ export function answeredByReader(
   return answered;
 }
 
-/** Who wrote a message, for the chips in it (an agent's message is its person's too). Undefined for @vibe's. Its mention
+/** Who wrote a message, for the chips in it (an agent's message is its person's too). Undefined for chat's. Its mention
  *  links by id, else its refs (an old message: refs and no links, kept since there is no backfill); only a legacy
  *  message with neither (from before the refs plan) is read by the full forms its text names (PR 3). */
 export function mentionAuthor(

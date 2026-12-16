@@ -169,7 +169,7 @@ export function messageHint(
     message.author.split("@")[0]!;
   const who =
     message.author === "ai"
-      ? t("@vibe")
+      ? "chat"
       : message.agent_kind === WEBHOOK_KIND
         ? // A webhook's own name: its bot's address is not a person.
           message.agent_name || t("Webhook")

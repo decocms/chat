@@ -1,4 +1,4 @@
-// Automatic @vibe posts are off; user-scheduled reminders have their own switch (src/vibePosts.ts). The actual
+// Automatic chat posts are off; user-scheduled reminders have their own switch (src/vibePosts.ts). The actual
 // Book over in-memory SQLite; D1 is a second bun:sqlite database with the rows the Book reads.
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
@@ -283,13 +283,13 @@ test("report_issue echo: no issue line in the room", () => {
   expect(f.said().map((m) => m.tag)).toEqual(["issue"]);
 });
 
-test("the router's done guess still marks done, without its @vibe line", () => {
+test("the router's done guess still marks done, without its chat line", () => {
   const f = fixture();
   expect(f.book.vibeSay("done_guess", "main", "✓ marked")).toBeNull();
   expect(f.said()).toEqual([]);
 });
 
-test("calls still post while the switch is off, as the call's own lines (tag recorder), not as @vibe", async () => {
+test("calls still post while the switch is off, as the call's own lines (tag recorder), not as chat", async () => {
   const f = fixture();
   expect(f.book.vibePosts).toBe(false);
   await f.book.callRecorded("room01", {
@@ -318,20 +318,20 @@ test("calls still post while the switch is off, as the call's own lines (tag rec
   expect(lines[0]!.text).toContain("https://recording.example/r/1");
   expect(lines[1]!.text).toContain("40");
   expect(lines[3]!.text).toBe("**Somebody**: a line nobody in the call said");
-  // An agent reads them as the call's, not @vibe's.
+  // An agent reads them as the call's, not chat's.
   const read = await f.book.agentRead("room01", 0, voce);
   const fromOf = (needle: string) =>
     read.messages.find((m) => m.text.includes(needle))?.from;
   expect(fromOf("recording.example")).toBe("call");
   expect(fromOf("nobody in the call said")).toBe("call");
-  expect(read.messages.some((m) => m.from === "@vibe")).toBe(false);
+  expect(read.messages.some((m) => m.from === "chat")).toBe(false);
   // The call's track event still goes out.
   expect(
     f.db.query(`SELECT name FROM events WHERE name = 'call_recorded'`).all(),
   ).toHaveLength(1);
 });
 
-test("a call line's notification is titled Call, not @vibe", () => {
+test("a call line's notification is titled Call, not chat", () => {
   const call = { author: "ai", kind: null, tag: CALL_NOTE_TAG };
   expect(notificationFrom(call)).toBe("call");
   expect(

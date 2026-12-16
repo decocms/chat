@@ -178,7 +178,7 @@ export function roomRead(
       .slice(-limit)
       .map((message) => ({
         id: message.id,
-        from: message.author === "ai" ? "@vibe" : name(message.author),
+        from: message.author === "ai" ? "chat" : name(message.author),
         agent: message.kind === "agent",
         text: message.text,
         at: new Date(message.ts).toISOString(),

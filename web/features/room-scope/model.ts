@@ -1,4 +1,3 @@
-import { systemHandle } from "../application/systemIdentity";
 import type { Room, Message } from "../../../shared/room";
 import type { MeResult } from "../../../shared/schemas";
 import { fold } from "../composer/model";
@@ -15,7 +14,7 @@ export function roomMessages(room: Room): Message[] {
 }
 export function roomName(room: Room, me: MeResult | null, email: string) {
   return email === "ai"
-    ? systemHandle(room.me)
+    ? "chat"
     : room.names?.[email] ||
         (me?.email === email
           ? me.name

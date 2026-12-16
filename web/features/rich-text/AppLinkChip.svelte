@@ -1,5 +1,4 @@
 <script lang="ts">
-  import VibeCube from "../home/VibeCube.svelte";
   import { roomIconUrl } from "../../../shared/avatar";
   import Avatar from "../../lib/components/Avatar.svelte";
   import type { Snippet } from "svelte";
@@ -49,8 +48,8 @@
 </script>
 
 {#snippet label(value: Exclude<LinkResolution, { kind: "private" }>)}
-  {#if value.kind === "message"}{#if value.author === "ai" && t("@vibe") === "chat"}<VibeCube
-        chat
+  {#if value.kind === "message"}{#if value.author === "ai"}<Avatar
+        subject={{ kind: "chat" }}
         size="2xs"
       /><span class="shrink-0 font-medium">chat</span>{:else}<Avatar
         subject={{ kind: "person", email: value.author, version: value.avatar }}

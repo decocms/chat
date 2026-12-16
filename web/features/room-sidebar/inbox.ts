@@ -1,4 +1,3 @@
-import { systemHandle } from "../application/systemIdentity";
 // The room sidebar as an in-room inbox: one row per thread (thread = epic), with the
 // chips "Pra você" / "Todas" / "Done". Pure: it reads the room the app already has (epics, loaded messages, receipts,
 // unread ids) and the waits on you (with the optimistic overlay), nothing from the server of its own.
@@ -296,7 +295,7 @@ export function dmInbox(
     : room.last_agent
       ? { kind: "agent", name: room.last_agent_name || "agent" }
       : by === "ai"
-        ? { kind: "agent", name: systemHandle(me).replace(/^@/, "") }
+        ? { kind: "agent", name: "chat" }
         : by === me
           ? { kind: "you" }
           : group

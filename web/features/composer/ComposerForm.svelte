@@ -4,7 +4,6 @@
 </script>
 
 <script lang="ts">
-  import { systemHandle } from "../application/systemIdentity";
   import { roomIconUrl } from "../../../shared/avatar";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { visibleMessage } from "../chat/privacy";
@@ -657,7 +656,7 @@
                   >{vb.t("Respondendo a")}&nbsp;</span
                 ><b class="font-semibold text-foreground"
                   >{reply.author === "ai"
-                    ? systemHandle(room.me)
+                    ? "chat"
                     : isBot(reply)
                       ? reply.agent_name || vb.t("Webhook")
                       : reply.kind === "agent"

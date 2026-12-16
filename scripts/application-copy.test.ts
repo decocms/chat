@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { systemHandle } from "../web/features/application/systemIdentity";
 import {
   applicationLocale,
   createApplicationCopy,
@@ -32,28 +31,13 @@ test("application copy preserves exact translations, Portuguese fallback and int
     "{name-with-dash}",
   );
 });
-
-test("the chat pilot follows the viewer and leaves human text alone", () => {
-  const pilot = "ana@example.test";
-  let viewer: string | undefined;
-  const identity = () => systemHandle(viewer, pilot);
-  const pt = createApplicationCopy("pt", identity);
-  const en = createApplicationCopy("en", identity);
-  expect(pt("@vibe")).toBe("@vibe");
-  viewer = pilot.toUpperCase();
-  expect(pt("@vibe")).toBe("chat");
-  expect(en("@vibe")).toBe("chat");
-  expect(`@${identity()}`).toBe("@chat");
-  expect(pt("Sugestões do @vibe")).toBe("Sugestões do chat");
-  expect(en("Sugestões do @vibe")).toBe("chat's suggestions");
+test("system copy names chat without changing a person's text", () => {
+  const pt = createApplicationCopy("pt");
+  const en = createApplicationCopy("en");
+  expect(pt("Sugestões do chat")).toBe("Sugestões do chat");
+  expect(en("Sugestões do chat")).toBe("chat's suggestions");
   expect(
-    en("Quando o lembrete roda, o @vibe publica o texto aqui para seu agent."),
-  ).toContain("chat");
-  expect(pt("Mensagem para @vibe")).toBe("Mensagem para @vibe");
+    en("Quando o lembrete roda, o chat publica o texto aqui para seu agent."),
+  ).toContain("chat posts");
   expect(en("lido por {who}", { who: "@vibe" })).toBe("read by @vibe");
-  expect(systemHandle(viewer, "")).toBe("@vibe");
-  viewer = "ana@example.test.invalid";
-  expect(pt("@vibe")).toBe("@vibe");
-  viewer = undefined;
-  expect(en("@vibe")).toBe("@vibe");
 });

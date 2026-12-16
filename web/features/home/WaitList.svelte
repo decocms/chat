@@ -1,7 +1,5 @@
 <script lang="ts">
-  import { systemHandle } from "../application/systemIdentity";
   import Avatar from "../../lib/components/Avatar.svelte";
-  import VibeCube from "./VibeCube.svelte";
   import type { MeResult } from "../../../shared/schemas";
   import Badge from "../../lib/studio/Badge.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -38,14 +36,14 @@
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
   ) => homeText(lang, key, vars);
-  // An open thread of yours has no author (@vibe once it stood still): it is yours.
+  // An open thread of yours has no author (chat once it stood still): it is yours.
   const who = (wait: Wait) =>
     claudeWait(wait)
       ? text("yourClaude")
       : isThreadWait(wait) && !wait.author
         ? text("you")
         : wait.author === "ai"
-          ? systemHandle(people.email)
+          ? "chat"
           : ((wait.author_name || wait.author.split("@")[0] || "").split(
               " ",
             )[0] ?? "");
@@ -68,13 +66,14 @@
           class="absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-r-full bg-destructive"
         ></span>{/if}
       <!-- Same shapes as the Inbox: an agent waiting on you (a/b refs) and an
-           @vibe ask are agent squares; people asking are circles. -->
+           chat ask are agent squares; people asking are circles. -->
       {#if urgent}<Avatar
           subject={{ kind: "agent" }}
           size="sm"
           class="mt-0.5 text-sm font-normal"
-        />{:else if wait.author === "ai"}<VibeCube
-          chat={systemHandle(people.email) === "chat"}
+        />{:else if wait.author === "ai"}<Avatar
+          subject={{ kind: "chat" }}
+          size="sm"
           class="mt-0.5 text-sm font-normal text-primary"
         />{:else}<Avatar
           subject={{
