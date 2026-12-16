@@ -7007,3 +7007,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. Older clients and missing rollout metadata keep the previous behavior.
 - Undo: Revert the delegate header and the guard in `selfIn`.
 - Status: open
+
+### 2026-12-16 · perf/api-me-etag · ETag on /api/me, from the body
+
+- Agent: claude-opus-5-5
+- Context: Gui approved an ETag and 304 for `GET /api/me` (about 25% of the Worker's bandwidth). #1158 stopped because it removed the reads that show "Nova versão".
+- Decision: Use Hono's `etag()` middleware on the route: a SHA-1 of the whole body, compared with `If-None-Match` (a weak `W/` tag from Cloudflare's compression also matches). The response has `private, no-cache` and `Vary: Cookie, Authorization`. The app does not change: it uses the browser's `fetch`, and the browser cache sends `If-None-Match` and gives the cached body on a 304. The ETag covers `v`, so a deploy gives a new ETag. The hash also covers `cached`, so a fresh body and the same body from the Person DO have two ETags.
+- Other options: Send `If-None-Match` from the app and keep the last body in memory (more code; the browser cache does it). Leave `cached` out of the hash (more 304s, but the app can then see a `cached` value that is not the one of this read). A cheaper hash than SHA-1 (the body is made on each request, and the hash is small next to the D1 or Person DO read).
+- Risk: low. A 304 comes only when the body for this person is the same, byte for byte. `private` keeps it out of shared caches.
+- Undo: Revert this commit.
+- Status: open

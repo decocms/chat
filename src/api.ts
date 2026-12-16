@@ -1,3 +1,4 @@
+import { etag } from "hono/etag";
 import { avatarProblem, PERSON_AVATAR_MAX } from "./avatarStore";
 import { handleContentRpc, type ContentPorts } from "./contentRpc";
 import type { ContentMethod } from "../shared/contentRpc";
@@ -2928,8 +2929,13 @@ export const meApi = botsApi
   .get("/api/me/bots", async (c) =>
     c.json(MyBotsResult.parse(await c.get("svc").bots.mine()), 200, noStore),
   )
-  .get("/api/me", async (c) =>
-    c.json((await c.get("svc").me()) satisfies MeResult, 200),
+  // ETag = SHA-1 of the body (hono/etag); the browser's cache sends If-None-Match and gets a 304 with no body when
+  // nothing changed. The body has v (the app's version), so a deploy changes the ETag and "Nova versão" still shows.
+  .get("/api/me", etag(), async (c) =>
+    c.json((await c.get("svc").me()) satisfies MeResult, 200, {
+      "cache-control": "private, no-cache",
+      vary: "Cookie, Authorization",
+    }),
   )
   .post("/api/me/profile", body(ProfileSettingsBody), async (c) => {
     const svc = c.get("svc"),
