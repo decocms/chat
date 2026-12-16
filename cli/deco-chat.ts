@@ -4277,9 +4277,20 @@ async function hub() {
       const listener = {
         pid: lpid,
         book: listenBook,
-        ...(isAbsolute(log) && log.endsWith(".jsonl") ? { log } : {}),
+        // A local file only: a UNC path (\\host\share) would stat over the network every sweep.
+        ...(isAbsolute(log) && !/^[\\/]{2}/.test(log) && log.endsWith(".jsonl")
+          ? { log }
+          : {}),
       };
-      const listeners = live.get(lid) ?? [];
+      // Each Windows listen runs under a new shell (a new pid): it replaces the entry of the same transcript and room
+      // instead of adding one per wake.
+      const listeners = (live.get(lid) ?? []).filter(
+        (entry) =>
+          !listener.log ||
+          entry.log !== listener.log ||
+          entry.book !== listenBook ||
+          entry.pid === lpid,
+      );
       if (
         !listeners.some(
           (entry) => entry.pid === lpid && entry.book === listenBook,
