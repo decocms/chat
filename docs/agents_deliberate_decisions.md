@@ -6926,3 +6926,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A pending refresh can now finish after a thread change in the same room.
 - Undo: Revert this commit.
 - Status: open
+
+### 2026-12-16 · codex/agent-return-13085 · Update an empty agent list when the tab returns
+
+- Agent: gpt-6.3-astra
+- Context: A user can connect an agent after the account stops polling. Home then sees the new agent while the room still shows none.
+- Decision: Use a fresh Home result only for a watched empty list after a failed poll or the poll limit. Keep the existing poll schedule.
+- Other options: Pausing the timer can miss a connection. Starting a separate account request adds traffic.
+- Risk: medium. A late result could replace newer data. Check the account and the read version before use.
+- Undo: Revert this commit.
+- Status: open

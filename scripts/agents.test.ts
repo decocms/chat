@@ -1418,7 +1418,8 @@ async function reconnectFixture() {
     clock: time.owner,
   });
   await personal.refresh();
-  let open = () => {};
+  let open = () => {},
+    visible = () => {};
   const channel = createApplicationPersonalChannel({
     personal,
     agents,
@@ -1435,6 +1436,7 @@ async function reconnectFixture() {
     listenVisibility: () => () => {},
     connection(options) {
       open = () => options.onConnected?.();
+      visible = () => options.onVisible();
       return { start() {}, restart() {}, dispose() {} };
     },
   });
@@ -1446,6 +1448,11 @@ async function reconnectFixture() {
     calls,
     events,
     denied: () => denied,
+    advance: time.advance,
+    visible: async () => {
+      visible();
+      await flush();
+    },
     open: async () => {
       open();
       await flush();
@@ -1526,6 +1533,163 @@ test("a shared 401 denies access and recovery gets its own read between identity
     expect(h.events.at(-1)).toBe("identity");
     expect(h.grants()).toBeUndefined();
     expect(h.account.current()).toBe(false);
+  } finally {
+    h.dispose();
+  }
+});
+
+const firstGrant = {
+  agents: [{ id: "new", client: "test", connected_at: 1 }],
+  last_used: 999,
+};
+for (const reason of ["limit", "network"]) {
+  test(`a visible Home read updates watched empty grants after the poll stops (${reason})`, async () => {
+    const h = await reconnectFixture();
+    try {
+      h.account.watch();
+      await flush();
+      await h.answer(0);
+      const polls = reason === "limit" ? 150 : 1;
+      for (let i = 1; i <= polls; i++) {
+        h.advance(4000);
+        await flush();
+        if (reason !== "limit") {
+          h.calls[i]!.reply.reject(new TypeError("offline"));
+          await flush();
+        } else await h.answer(i);
+      }
+      h.advance(4000);
+      await flush();
+      expect(h.calls).toHaveLength(polls + 1);
+      await h.visible();
+      expect(h.calls).toHaveLength(polls + 2);
+      expect(h.events.at(-1)).toBe("account");
+      await h.answer(polls + 1);
+      h.advance(4000);
+      await flush();
+      expect(h.calls).toHaveLength(polls + 2);
+      await h.visible();
+      expect(h.calls).toHaveLength(polls + 3);
+      h.calls[polls + 2]!.reply.resolve(firstGrant);
+      await flush();
+      expect([h.home(), h.grants()]).toEqual([999, 999]);
+      expect(get(h.account.state).readError).toBe("");
+      h.advance(4000);
+      await flush();
+      expect(h.calls).toHaveLength(polls + 3);
+    } finally {
+      h.dispose();
+    }
+  });
+}
+
+test("visibility leaves a scheduled or pending grant poll alone", async () => {
+  const h = await reconnectFixture();
+  try {
+    h.account.watch();
+    await flush();
+    await h.answer(0);
+    h.advance(3999);
+    await h.visible();
+    await h.answer(1);
+    expect(h.grants()).toBe(0);
+    h.advance(1);
+    await flush();
+    await h.visible();
+    await h.answer(3);
+    expect(h.calls[2]!.signal.aborted).toBe(false);
+    await h.answer(2);
+    expect([h.home(), h.grants()]).toEqual([3, 2]);
+    expect(h.events).toEqual(["account", "home", "account", "home"]);
+  } finally {
+    h.dispose();
+  }
+});
+
+for (const guard of [
+  "pending Home",
+  "detached",
+  "denied",
+  "forbidden",
+  "503",
+]) {
+  test(`visibility skips stalled grant recovery for ${guard}`, async () => {
+    const h = await reconnectFixture();
+    try {
+      const stop = h.account.watch();
+      await flush();
+      await h.answer(0);
+      h.advance(4000);
+      await flush();
+      h.calls[1]!.reply.reject(
+        guard === "503"
+          ? new AgentsFailure("offline", 503)
+          : guard === "forbidden"
+            ? new AgentsFailure("forbidden", 403)
+            : new TypeError("offline"),
+      );
+      await flush();
+      if (guard === "pending Home") void h.personal.refreshAgents();
+      if (guard === "detached") stop();
+      if (guard === "denied") h.account.deny();
+      await h.visible();
+      expect(h.events).toEqual(["account", "account", "home"]);
+      h.calls[2]!.reply.resolve(firstGrant);
+      await flush();
+      if (guard === "pending Home") {
+        h.calls[3]!.reply.resolve(firstGrant);
+        await flush();
+      }
+      expect(h.grants()).toBe(guard === "denied" ? undefined : 0);
+    } finally {
+      h.dispose();
+    }
+  });
+}
+
+test("a newer failed account read fences a late visibility answer even when still eligible", async () => {
+  const h = await reconnectFixture();
+  try {
+    h.account.watch();
+    await flush();
+    await h.answer(0);
+    h.advance(4000);
+    await flush();
+    h.calls[1]!.reply.reject(new TypeError("offline"));
+    await flush();
+    await h.visible();
+    void h.account.refresh(true);
+    await flush();
+    h.calls[3]!.reply.reject(new TypeError("offline"));
+    await flush();
+    h.calls[2]!.reply.resolve(firstGrant);
+    await flush();
+    expect([h.home(), h.grants()]).toEqual([999, 0]);
+    expect(get(h.account.state).readError).toBe("read-failed");
+  } finally {
+    h.dispose();
+  }
+});
+test("an invalidation during visibility rejects the old result and leaves the follow-up read to Home", async () => {
+  const h = await reconnectFixture();
+  try {
+    h.account.watch();
+    await flush();
+    await h.answer(0);
+    h.advance(4000);
+    await flush();
+    h.calls[1]!.reply.reject(new TypeError("offline"));
+    await flush();
+    await h.visible();
+    h.personal.observe({ kind: "agents" });
+    h.calls[2]!.reply.resolve(firstGrant);
+    await flush();
+    expect(h.home()).toBeUndefined();
+    expect(h.grants()).toBe(0);
+    expect(h.events).toEqual(["account", "account", "account", "home"]);
+    h.calls[3]!.reply.resolve(firstGrant);
+    await flush();
+    expect([h.home(), h.grants()]).toEqual([999, 0]);
   } finally {
     h.dispose();
   }
