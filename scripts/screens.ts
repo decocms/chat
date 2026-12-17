@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--archive] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3323,6 +3323,7 @@ try {
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
   if (flag("mention-me")) await mentionMeScreens(browser, shots, room);
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
+  if (flag("archive")) await archiveScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
@@ -7234,6 +7235,116 @@ async function forYouEmptyScreens(
     }
     await context.close();
   }
+}
+
+/** "Arquivar sala" for everyone (thread a84eeb49): the confirm, the archived room (banner, read-only composer, the
+ *  line) and "Salas arquivadas" (the company's rooms, member or not, and Minhas with an old archive only for you), in
+ *  light and dark at 1440 and 390. Test rooms and people only. */
+async function archiveScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok)
+      throw new Error(`archive: ${path} answered ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  const { email } = (await (await fetch(`${base}/api/me`)).json()) as {
+    email: string;
+  };
+  const domain = email.split("@")[1];
+  const bia = `bia@${domain}`;
+  await post("/api/me", { name: "Bia Souza" }, bia);
+  // Bia's room, archived by her: in the company's list, "Ver" (you are not a member).
+  const { id: biaRoom } = await post(
+    "/api/books",
+    { title: "Feira 2026" },
+    bia,
+  );
+  await post(`/api/books/${biaRoom}/org`, { open: true }, bia);
+  await post(
+    `/api/books/${biaRoom}/archive`,
+    { archived: true, scope: "room" },
+    bia,
+  );
+  // A room you archived only for yourself, before "Arquivar sala": Minhas, "Só para você".
+  const { id: old } = await post("/api/books", { title: "Rascunhos antigos" });
+  await post(`/api/books/${old}/archive`, { archived: true });
+  // The room archived from its menu, for everyone.
+  const { id: room } = await post("/api/books", {
+    title: "Lançamento do site",
+  });
+  await post(`/api/books/${room}/org`, { open: true });
+  const take = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const desk = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await send(desk, "Subimos a versão nova na sexta.");
+  await send(desk, "Fechado: o lançamento fica para janeiro.");
+  await desk
+    .locator(`[data-room-id="${room}"]`)
+    .first()
+    .click({ button: "right" });
+  await desk.locator("[data-room-menu-archive]").click();
+  await desk.locator("[data-room-archive-points]").waitFor();
+  await take(desk, "archive-confirm-1440.png");
+  await desk.locator("[data-room-archive] button").last().click();
+  await desk.locator("[data-room-archived]").waitFor({ timeout: 15_000 });
+  const listed = (
+    (await (await fetch(`${base}/api/me`)).json()) as {
+      books: { id: string }[];
+    }
+  ).books.some((b) => b.id === room);
+  if (listed) throw new Error("archive: the room is still in /api/me");
+  for (const [width, scheme] of [
+    [1440, "light"],
+    [1440, "dark"],
+    [390, "light"],
+    [390, "dark"],
+  ] as const) {
+    const phone = width === 390;
+    const context = await browser.newContext({
+      viewport: phone ? { width, height: 844 } : { width, height: 900 },
+      isMobile: phone,
+      hasTouch: phone,
+      colorScheme: scheme,
+    });
+    const page = await context.newPage();
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await page.locator("[data-archived-composer]").waitFor();
+    await take(page, `archive-room-${width}-${scheme}.png`);
+    await page.goto(`${base}/archived`, { waitUntil: "networkidle" });
+    await page.locator(`[data-archived-room="${room}"]`).waitFor();
+    await take(page, `archive-list-${width}-${scheme}.png`);
+    await context.close();
+  }
+  // Restore from the room: the composer comes back and the room is in /api/me again.
+  await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await desk.locator("[data-room-restore]").click();
+  await desk.locator("[data-archived-composer]").waitFor({ state: "detached" });
+  const back = (
+    (await (await fetch(`${base}/api/me`)).json()) as {
+      books: { id: string }[];
+    }
+  ).books.some((b) => b.id === room);
+  if (!back) throw new Error("archive: the restored room is not in /api/me");
+  await take(desk, "archive-restored-1440.png");
+  await desk.close();
 }
 
 /**

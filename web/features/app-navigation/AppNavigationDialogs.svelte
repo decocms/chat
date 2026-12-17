@@ -12,6 +12,7 @@
   import { homeText, homeIssue, type HomeLanguage } from "../home/copy";
   import { dmEntry, roomIcon, type RoomSummary } from "../home/model";
   import { roomIconPng } from "../rooms/images";
+  import { archiveScopeOf } from "../../../shared/roomArchive";
   import SearchPalette from "./SearchPalette.svelte";
   import TintPicker from "./TintPicker.svelte";
   import { knownTint } from "./tints";
@@ -54,6 +55,10 @@
   const renameIdentity = $derived($bindings.rename);
   const archiveRoom = $derived(
     $personal.me?.books.find((room) => room.id === $nav.archiveId),
+  );
+  // A room (not a DM or a group) is archived for everyone (shared/roomArchive.ts).
+  const archiveForAll = $derived(
+    !!archiveRoom && archiveScopeOf(archiveRoom) === "room",
   );
   const leaveRoom = $derived(
     $personal.me?.books.find((room) => room.id === $nav.leaveId),
@@ -325,7 +330,13 @@
                 title: dmEntry($personal.me, archiveRoom.id)?.name ?? "",
               })
             : text("archiveTitle", { title: archiveRoom?.title ?? "" })}
-          description={text(archiveRoom?.dm ? "archiveDmHelp" : "archiveHelp")}
+          description={text(
+            archiveRoom?.dm
+              ? "archiveDmHelp"
+              : archiveForAll
+                ? "archiveRoomHelp"
+                : "archiveHelp",
+          )}
           closeLabel={text("close")}
           onOpenChange={(open) => {
             if (!open && current(intent)) controller.closeSettings();
@@ -333,7 +344,17 @@
           initialFocus={() => archiveCancel}
           returnFocus={() => focusBack(intent)}
         >
-          {#if archiveRoom}<div class="flex flex-wrap gap-2">
+          {#if archiveRoom}{#if archiveForAll}<!-- A room is archived for everyone (shared/roomArchive.ts): what that changes, before the click. -->
+              <ul
+                data-room-archive-points
+                class="m-0 list-disc space-y-1 pl-5 text-sm text-muted-foreground"
+              >
+                <li>{text("archiveRoomOut")}</li>
+                <li>{text("archiveRoomAgents")}</li>
+                <li>{text("archiveRoomStays")}</li>
+                <li>{text("archiveRoomRestore")}</li>
+              </ul>{/if}
+            <div class="flex flex-wrap gap-2" data-room-archive>
               <Button
                 bind:ref={archiveCancel}
                 variant="outline"
@@ -352,7 +373,9 @@
                 }}
                 >{#if $mutations.pending[`archive:${archiveRoom.id}`]}<Spinner
                     size="xs"
-                  />{/if}{text("archiveAction")}</Button
+                  />{/if}{text(
+                  archiveForAll ? "archiveRoomAction" : "archiveAction",
+                )}</Button
               >
             </div>
             {#if $mutations.issues[`archive:${archiveRoom.id}`]}<p

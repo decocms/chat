@@ -1111,7 +1111,12 @@ test("restore waits for canonical Archived absence and exposes bounded explicit 
   };
   const personal = createPersonalSession(
       homeApi({
-        archived: async () => ({ books: archived ? [archivedRoom] : [] }),
+        archived: async () => ({
+          books: archived ? [archivedRoom] : [],
+          org: [],
+          rooms: [],
+          domain: null,
+        }),
         archive: async () => {
           writes++;
           return { ok: true };
@@ -1277,7 +1282,12 @@ test("remote restoration before HTTP rejection is authoritative and obsoletes it
   };
   const personal = createPersonalSession(
       homeApi({
-        archived: async () => ({ books: archived ? [archivedRoom] : [] }),
+        archived: async () => ({
+          books: archived ? [archivedRoom] : [],
+          org: [],
+          rooms: [],
+          domain: null,
+        }),
         archive: () => ack.promise,
       }),
       { clock: timer.clock },
@@ -1373,7 +1383,7 @@ test("account revision clears Archived cache and fences late restore before page
       me: async () => current,
       archived: async () => {
         reads++;
-        return { books: [book] };
+        return { books: [book], org: [], rooms: [], domain: null };
       },
       archive: () => restored.promise,
     }),

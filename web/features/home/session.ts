@@ -148,6 +148,10 @@ export function createArchivedSession(
 ) {
   const state = writable({
     books: [] as ArchivedResult["books"],
+    /** Rooms archived for everyone (shared/roomArchive.ts): your company's, and the other rooms you are in. */
+    org: [] as ArchivedResult["org"],
+    rooms: [] as ArchivedResult["rooms"],
+    domain: null as string | null,
     loaded: false,
     loading: false,
     pending: null as string | null,
@@ -172,6 +176,9 @@ export function createArchivedSession(
     writer.dispose();
     state.set({
       books: [],
+      org: [],
+      rooms: [],
+      domain: null,
       loaded: false,
       loading: false,
       pending: null,
@@ -182,7 +189,11 @@ export function createArchivedSession(
     state.update((s) => ({ ...s, loading: false, error: issue(error) }));
   function accept(result: ArchivedResult) {
     const pending = get(state).pending,
-      complete = !!pending && !result.books.some((room) => room.id === pending);
+      complete =
+        !!pending &&
+        ![...result.books, ...result.org, ...result.rooms].some(
+          (room) => room.id === pending,
+        );
     if (complete) {
       sequence++;
       cancelTimers();
@@ -191,6 +202,9 @@ export function createArchivedSession(
     state.update((s) => ({
       ...s,
       books: result.books,
+      org: result.org,
+      rooms: result.rooms,
+      domain: result.domain,
       loaded: true,
       loading: false,
       ...(complete ? { pending: null, error: "" } : {}),
@@ -210,17 +224,22 @@ export function createArchivedSession(
     state,
     load,
     restore(id: string) {
+      const now = get(state),
+        forAll = [...now.org, ...now.rooms].find((room) => room.id === id);
+      // A room archived for everyone is restored for everyone, by a member; the rest only for you.
       if (
         !active ||
-        get(state).pending ||
-        !get(state).books.some((room) => room.id === id)
+        now.pending ||
+        (!forAll && !now.books.some((room) => room.id === id)) ||
+        (forAll && !forAll.member)
       )
         return;
       const ticket = ++sequence;
       cancelTimers();
       state.update((s) => ({ ...s, pending: id, error: "" }));
       return writer.run(
-        (signal) => personal.api.archive(id, false, signal),
+        (signal) =>
+          personal.api.archive(id, false, signal, forAll ? "room" : undefined),
         () => {
           void personal.refresh();
           const check = async () => {

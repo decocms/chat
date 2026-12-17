@@ -119,9 +119,18 @@ export function createHomeApi(fetcher?: FetchLike) {
       createRoomApi(id, (url, init) =>
         (fetcher ?? fetch)(url, { ...init, signal }),
       ).uploadFile({ name: file.name, type: mediaType(file.type), body: file }),
-    archive: (id: string, archived: boolean, signal?: AbortSignal) =>
+    /** scope "room": for everyone (shared/roomArchive.ts); none: only for you (a DM, a group, an old archive). */
+    archive: (
+      id: string,
+      archived: boolean,
+      signal?: AbortSignal,
+      scope?: "room" | "me",
+    ) =>
       room.archive
-        .$post({ param: param(id), json: { archived } }, { init: { signal } })
+        .$post(
+          { param: param(id), json: { archived, ...(scope ? { scope } : {}) } },
+          { init: { signal } },
+        )
         .then((response) => read(response, OkResult)),
     /** "Sair da sala": you take yourself out of the room (POST /api/books/:id/leave). */
     leave: (id: string, signal?: AbortSignal) =>
