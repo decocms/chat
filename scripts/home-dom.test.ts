@@ -1006,9 +1006,29 @@ test("real RoomShell uses genuine loading/terminal states and directly renders c
   expect(h.target.querySelector("[data-composer]")).toBe(null);
   expect(h.target.textContent).not.toContain("Canonical visible message");
 });
+/** prefers-reduced-motion for this test: the room column opens and shuts at once (geometry.ts). */
+function reduceMotion() {
+  const media = window.matchMedia;
+  window.matchMedia = ((query: string) => {
+    const list = media.call(window, query);
+    if (!query.includes("prefers-reduced-motion")) return list;
+    return new Proxy(list, {
+      get: (target, key) => {
+        if (key === "matches") return true;
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }) as typeof window.matchMedia;
+  cleanups.push(() => {
+    window.matchMedia = media;
+  });
+}
 test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui #6295): the card beside the chat, then chips in the panel column", async () => {
   // Rule 14 (Obvious before clean) with the side panel (Valls, mocks 1, 3 and 4): with no pane open, the card beside
   // the chat lists every pane by name; a pane from it opens with Equipe as the second chip in the panel column's header.
+  // The column's slide is its own test (below): here it opens and shuts at once.
+  reduceMotion();
   const h = await actualRoomShell();
   h.publish(h.canonical);
   await flush();
@@ -1073,9 +1093,16 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
   expect(at("[data-room-document] [data-side-panel-launcher]") !== null).toBe(
     true,
   );
-  // The launcher floats: no column header, the chat keeps the room's width; the top bar's ◫ shows pressed and
-  // closes it, and the card comes back.
-  expect(at("[data-side-panel-header]")).toBe(null);
+  // State 3 (Valls): the column stays open with its header (+, ◫ pressed) and the colored tiles in its middle; the
+  // card beside the chat is hidden meanwhile (one launcher at a time). Its ◫ closes the column, and the card is back.
+  expect(at("[data-room-document] [data-side-panel-header]") !== null).toBe(
+    true,
+  );
+  expect(at("[data-side-panel-header] [data-side-panel-add]") !== null).toBe(
+    true,
+  );
+  expect(at("[data-side-panel-card]")).toBe(null);
+  expect(at("[data-room-bar] [data-room-panel-toggle]")).toBe(null);
   expect(toggle().getAttribute("aria-pressed")).toBe("true");
   toggle().click();
   await flush();
@@ -1086,6 +1113,14 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
   toggle().click();
   await flush();
   const launcher = at("[data-room-document] [data-side-panel-launcher]")!;
+  // ◫ from state 1 opens the column (state 3), not a second floating card.
+  expect(at("[data-side-panel-header]") !== null).toBe(true);
+  expect(at("[data-side-panel-card]")).toBe(null);
+  expect(
+    [...launcher.querySelectorAll("[data-side-panel-launcher-item] span")].some(
+      (tile) => /bg-project-/.test(tile.className),
+    ),
+  ).toBe(true);
   expect(
     [...launcher.querySelectorAll("[data-side-panel-launcher-item]")].map(
       (button) => button.getAttribute("data-side-panel-launcher-item"),
@@ -1216,6 +1251,43 @@ test("the recorded Call has one named trigger and opens its menu by keyboard", a
   const menu = document.querySelector("[data-room-call-menu]");
   expect(menu?.querySelector('[data-room-call-item="record"]')).toBeTruthy();
   expect(menu?.querySelector('[data-room-call-item="plain"]')).toBeTruthy();
+});
+
+test("◫ slides the column open and shut: the column stays drawn while it shuts, then the card comes back", async () => {
+  const h = await actualRoomShell();
+  h.publish(h.canonical);
+  await flush();
+  const at = (selector: string) =>
+    h.target.querySelector<HTMLElement>(selector);
+  const toggle = () => at("[data-room-panel-toggle]")!;
+  const column = () => at("[data-room-document]")!;
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await flush();
+  };
+  if (toggle().getAttribute("aria-pressed") === "true") {
+    toggle().click();
+    await settle();
+  }
+  expect(column().classList.contains("hidden")).toBe(true);
+  expect(at("[data-side-panel-card]") !== null).toBe(true);
+  // ◫: the column opens with its header (the room had its Doc tab: it comes back); the card is gone at once.
+  toggle().click();
+  await flush();
+  expect(column().classList.contains("hidden")).toBe(false);
+  expect(at("[data-side-panel-card]")).toBe(null);
+  expect(at("[data-room-document] [data-side-panel-header]") !== null).toBe(
+    true,
+  );
+  await settle();
+  // ◫ again: right after it the column is still drawn (it slides shut), with no card yet; then it is gone, the card back.
+  at("[data-side-panel-header] [data-room-panel-toggle]")!.click();
+  await flush();
+  expect(column().classList.contains("hidden")).toBe(false);
+  expect(at("[data-side-panel-card]")).toBe(null);
+  await settle();
+  expect(column().classList.contains("hidden")).toBe(true);
+  expect(at("[data-side-panel-card]") !== null).toBe(true);
 });
 
 test("on a phone the open doc's button closes the doc, and the composer stays usable under it (Gui #11950)", async () => {
