@@ -44,6 +44,7 @@ export function homeApi(overrides: Partial<HomeApi> = {}): HomeApi {
     inbox: async () => ({ waits: [], mentions: [], tasks: [] }),
     inboxThreads: async () => ({ threads: [] }),
     threadDone: async () => ({ ok: true as const }),
+    smartSnooze: async () => ({ ok: true as const }),
     agents: async () => ({ agents: [], last_used: null }),
     archived: async () => ({ books: [] }),
     search: async () => ({ rooms: 1, epics: [], messages: [] }),

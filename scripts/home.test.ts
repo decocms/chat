@@ -2218,7 +2218,7 @@ test('the Inbox lists your own DM ("Você") like any other DM once something was
   expect(inboxDms(null)).toEqual([]);
 });
 
-test("the phone's chat list: newest first, and who wrote last before the line", async () => {
+test("the phone's chat list: unread first, then newest, and who wrote the preview", async () => {
   const { chatList, lastLine } = await import("../web/features/home/model");
   const a = room("aaaaaa", {
     updated_at: 100,
@@ -2240,11 +2240,19 @@ test("the phone's chat list: newest first, and who wrote last before the line", 
   const d = room("dddddd", {
     updated_at: 50,
     last_by: "ai",
+    last_agent_id: 7,
     last_text: "Lembrete",
   });
   const e = room("eeeeee", { updated_at: 80, summary: "Sobre o site" });
   const account = me({ books: [a, b, c, d, e] });
   expect(chatList(account).map((row) => row.room.id)).toEqual([
+    "dddddd",
+    "bbbbbb",
+    "cccccc",
+    "aaaaaa",
+    "eeeeee",
+  ]);
+  expect(chatList(account, { dddddd: 7 }).map((row) => row.room.id)).toEqual([
     "bbbbbb",
     "cccccc",
     "aaaaaa",

@@ -3,7 +3,7 @@
   // The Inbox's list (Gimenes, Inbox v3): one row per thread that is for you, across your rooms, in the DM list's row
   // (InboxRow, the same height, avatar and type): who spoke last with the room's tile in the corner, the title and
   // the time, then "room · Name: preview" and the red number. Open threads only (Gimenes: no done section), in one
-  // list, newest first (Gimenes #12773): the threads where you wrote, were mentioned or your agent spoke; one that
+  // list, unread first and newest first within each group: the threads where you wrote, were mentioned or your agent spoke; one that
   // asks something of you (threadInbox.ts inboxAsk) carries its reason, request, priority and next action on its row. An agent's line names whose agent it
   // is ("Claude de Ana: … você …": that "você" is Ana). The next page loads when the list's foot comes into view
   // (`onmore`). A click opens it at the message that asks you (reading it, as in the room: threadInbox.ts
@@ -12,7 +12,7 @@
   import { cn } from "../../lib/studio/utils";
   import { untrack, type Snippet } from "svelte";
   import { inboxDiff } from "../room-sidebar/inbox";
-  import { anchorOf, holdOpen, type OpenAnchor } from "./holdOpen";
+  import { conversationOrder } from "../../lib/conversationOrder";
   import { createFlipList } from "../../lib/components/flipList";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
@@ -64,13 +64,11 @@
     onmenu?: (row: ThreadInboxRow) => OpenRoomMenu;
     /** The row whose menu is open (its key). */
     menuKey?: string | null;
-    /** The DMs and group conversations among the threads, by time (the Inbox's All and Unread, Gimenes #12814):
-     *  each drawn by `conversation` (ConversationRow, the DM list's row). */
+    /** DMs and groups share the threads' order. Each one is drawn by `conversation`. */
     conversations?: readonly {
       key: string;
-      ts: number;
-      strong: boolean;
-      open?: boolean;
+      at: number;
+      unread: boolean;
     }[];
     conversation?: Snippet<[string]>;
     /** The rows with an unsent draft on this device, by row key (InboxNav, composer/drafts.ts `unsent`). */
@@ -149,67 +147,21 @@
       out.splice(Math.min(index, out.length), 0, row);
     return out;
   });
-  // One list, newest first (Gimenes #12773): every thread you follow (you wrote, were mentioned, or your agent
-  // spoke), what waits on you marked on its own row (InboxRow `ask`). No rooms among them: being in a room is not
-  // following its threads.
-  // With All / Unread, the DMs go among them by time (Gimenes #12814).
-  type Line =
-    | {
-        kind: "thread";
-        key: string;
-        row: ThreadInboxRow;
-        ts: number;
-        strong: boolean;
-      }
-    | { kind: "conversation"; key: string; ts: number; strong: boolean };
-  const sortedLines = $derived.by(() => {
-    const threads = shown.map((row): Line => ({
-      kind: "thread",
+  const lines = $derived.by(() => {
+    const threads = shown.map((row) => ({
+      kind: "thread" as const,
       key: row.key,
       row,
-      ts: row.item.ts,
-      strong: row.strong,
+      at: row.item.ts,
+      unread: row.strong,
     }));
-    const all = conversations.length
-      ? [
-          ...threads,
-          ...conversations.map((item): Line => ({
-            kind: "conversation",
-            key: item.key,
-            ts: item.ts,
-            strong: item.strong,
-          })),
-        ].sort((a, b) => b.ts - a.ts)
-      : threads;
-    // The one order (Gimenes #12887): the unread ones on top, each part in its time order (a stable sort).
-    return [...all].sort((a, b) => Number(b.strong) - Number(a.strong));
-  });
-  // The row open beside the list keeps its place while it is open (Gimenes #12846, holdOpen.ts).
-  const openKey = $derived(
-    selected ?? conversations.find((item) => item.open)?.key ?? null,
-  );
-  let anchor = $state<OpenAnchor>(null);
-  let drawnLines: Line[] = [];
-  $effect.pre(() => {
-    const key = openKey;
-    untrack(() => {
-      if (anchor?.key === key) return;
-      anchor = anchorOf(
-        drawnLines.length ? drawnLines : sortedLines,
-        (line) => line.key,
-        key,
-      );
-    });
-  });
-  const lines = $derived(
-    holdOpen(
-      sortedLines,
-      (line) => line.key,
-      anchor && anchor.key === openKey ? anchor : null,
-    ),
-  );
-  $effect(() => {
-    drawnLines = lines;
+    return [
+      ...threads,
+      ...conversations.map((item) => ({
+        kind: "conversation" as const,
+        ...item,
+      })),
+    ].sort(conversationOrder);
   });
   let list = $state<HTMLElement | null>(null);
   const order = $derived(lines.map((line) => line.key).join());
@@ -259,13 +211,8 @@
   /** Who asks, by name: the wait's, else the address book's. */
   const asker = (ask: InboxAsk) =>
     ask.from ? ask.from.name || name(ask.from.email) : null;
-  const priorityView = (priority: InboxAsk["priority"]) =>
-    priority === "high"
-      ? { id: priority, label: t("Alta"), tone: "destructive" as const }
-      : priority === "medium"
-        ? { id: priority, label: t("Média"), tone: "warning" as const }
-        : { id: priority, label: t("Baixa"), tone: "muted" as const };
-  /** A row that waits on you, in words: its priority, why (who asks what), the request, and what you do next. */
+  /** A row that waits on you, in words: why (who asks what), the request, and what you do next. No priority pill:
+   *  the priority shows only in chat's summary of the day (Pamela, 2026-12-17); it still orders the rows. */
   function askView(ask: InboxAsk) {
     const who = asker(ask);
     const [reason, next] =
@@ -289,7 +236,6 @@
                 ? [t("Parada há 3 dias"), t("Decidir o próximo passo")]
                 : [t("Pronta pra fechar"), t("Marcar como feita")];
     return {
-      priority: priorityView(ask.priority),
       reason,
       text: ask.text,
       next: ask.more ? `${next} · ${t("e mais {n}", { n: ask.more })}` : next,
@@ -301,7 +247,7 @@
       const view = askView(row.ask);
       return [
         row.item.title,
-        `${t("Prioridade {level}", { level: view.priority.label })} · ${view.reason}`,
+        view.reason,
         ...(view.text ? [`“${view.text.replace(/\s+/g, " ").trim()}”`] : []),
         `${view.nextLabel}: ${view.next}`,
       ];

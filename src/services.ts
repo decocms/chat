@@ -950,6 +950,15 @@ export function services(
     },
     createRoom: (title) => createBook(env, email, title),
     openSmartInbox: () => openSmartInbox(env, email, en, ctx),
+    snoozeBrief: async (book, thread, until) => {
+      const id = await openSmartInbox(env, email, en);
+      return bookStub(env, id).briefSnooze(
+        id,
+        email,
+        `${book}/${thread}`,
+        until,
+      );
+    },
     openGroup: async (emails) => {
       const out = await openGroup(
         env,

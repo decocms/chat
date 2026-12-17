@@ -3,7 +3,6 @@
   // progress and status tooltip; a DM is the simple variant, with neither. A thread of the Inbox that waits on you
   // (`ask`) says why and how urgent in the row; what is asked and what to do next are in its tooltip.
   import type { Snippet } from "svelte";
-  import Badge from "../../lib/studio/Badge.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import Tooltip from "../../lib/studio/Tooltip.svelte";
@@ -91,15 +90,10 @@
      *  the row), its keys for `aria-keyshortcuts`, and the tooltip's line. The modifier with the digit opens the row
      *  (InboxList). */
     shortcut?: { hint: string; aria: string; tip: string } | null;
-    /** What waits on you here (the Inbox's "Esperam por você"): the reason takes the preview's place after the room,
-     *  and Alta / Média is a pill on the title line. The request's words and the next action are in the tooltip: the
-     *  row keeps two lines (Gimenes #12975). */
+    /** What waits on you here (the Inbox's "Esperam por você"): the reason takes the preview's place after the room.
+     *  No priority pill (Pamela, 2026-12-17: the priority shows only in chat's summary). The request's words and the
+     *  next action are in the tooltip: the row keeps two lines (Gimenes #12975). */
     ask?: {
-      priority: {
-        id: string;
-        label: string;
-        tone: "destructive" | "warning" | "muted";
-      };
       reason: string;
       text: string;
       next: string;
@@ -155,12 +149,6 @@
           title={tip?.length ? undefined : count.label}
           class="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-destructive-foreground tabular-nums"
           >{count.n > 99 ? "99+" : count.n}</span
-        >{/if}
-      {#if ask && ask.priority.tone !== "muted"}<!-- Not clickable, so a small pill in the corner (Gimenes #12975): only Alta and Média. The request and the next action are in the tooltip. --><Badge
-          variant={ask.priority.tone}
-          size="sm"
-          class="shrink-0"
-          data-inbox-priority={ask.priority.id}>{ask.priority.label}</Badge
         >{/if}
       {#if time}<span
           class={cn(

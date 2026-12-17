@@ -16,12 +16,12 @@
     KBD_CLASS as KBD,
   } from "../app-navigation/shortcut";
   import ThreadInbox from "./ThreadInbox.svelte";
-  import ConversationRow, {
-    conversationRow,
-  } from "../app-navigation/ConversationRow.svelte";
+  import { countsOf } from "../waits/model";
+  import ConversationRow from "../app-navigation/ConversationRow.svelte";
   import {
     groupEntries,
     inboxDms,
+    roomHasUnread,
     type DmEntry,
     type GroupEntry,
   } from "../home/model";
@@ -63,11 +63,12 @@
       ? $application.route.target.roomId
       : null,
   );
-  // Todas (Gimenes #12814): the threads you follow and your DMs, by time.
+  // Todas: the threads you follow, DMs and groups in one list.
   const rows = $derived(followed);
   // Your DMs and group conversations (the DM list's, home/model.ts), each with its row (ConversationRow).
   const conversationItems = $derived.by(() => {
     const me = $personal.me ?? null;
+    const counts = countsOf(me);
     // Your own DM ("Você") too, like any other (Gimenes), once something was written there.
     const all: ({ dm: DmEntry } | { group: GroupEntry })[] = [
       ...inboxDms(me).map((dm) => ({ dm })),
@@ -79,16 +80,10 @@
       const open = openRoom === room.id;
       return {
         key: `dm:${room.id}`,
-        ts: room.updated_at ?? 0,
+        at: room.updated_at ?? 0,
         conversation,
         open,
-        strong: conversationRow(
-          me,
-          $personal.seen,
-          conversation,
-          open,
-          room.title ?? "",
-        ).strong,
+        unread: roomHasUnread(room, counts, $personal.seen[room.id] ?? 0, open),
       };
     });
   });

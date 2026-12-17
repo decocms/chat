@@ -5,6 +5,10 @@ import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
 import { WEBHOOK_KIND } from "../../../shared/webhookBot";
 import { roomIconUrl } from "../../../shared/avatar";
+import { isSmartInboxId } from "../../../shared/dm";
+import { sendRoomCommandOnceHttp } from "../../app/roomReact";
+import { HomeFailure } from "../home/api";
+import type { InboxBriefPort } from "../smart-inbox/brief";
 import { classify } from "../optimistic";
 import { derived, get, readonly, writable } from "svelte/store";
 import type { Attachment, Room, RoomEvent } from "../../../shared/room";
@@ -629,6 +633,68 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       richNavigate({ kind: "thread", id: captured.thread });
     else if (selected() !== "main") pickThread("main");
   }
+  /** chat's summary of the day, only in your smart Inbox (web/features/smart-inbox/SmartBrief): it opens, concludes,
+   *  snoozes and reminds in your other rooms, through the Inbox's own routes. */
+  const briefPort:
+    (InboxBriefPort & { icon(book: string): string | null }) | null =
+    isSmartInboxId(scope.roomId)
+      ? {
+          icon: (book) =>
+            roomIconUrl(book, me()?.books.find((b) => b.id === book)?.icon) ??
+            null,
+          open: ({ book, thread, msg }) => {
+            const t = thread !== "main" ? thread : undefined;
+            openAppLink({
+              room: book,
+              ...(t ? { thread: t } : {}),
+              ...(msg ? { message: msg } : {}),
+              path: `/b/${encodeURIComponent(book)}${t ? `?t=${encodeURIComponent(t)}` : ""}${msg ? `#m${msg}` : ""}`,
+            });
+          },
+          done: async (rows) => {
+            const api = services.personal.api;
+            const threads = await Promise.all(
+              rows
+                .filter((r) => r.thread !== "main")
+                .map((r) =>
+                  api.threadDone(r.book, r.thread).then(
+                    () => true,
+                    // Done already (elsewhere, or by someone else): nothing left to do there.
+                    (e: unknown) =>
+                      e instanceof HomeFailure && e.status === 404,
+                  ),
+                ),
+            );
+            const refs = rows.flatMap((r) =>
+              (r.refs ?? []).map((ref) => ({
+                book_id: r.book,
+                ref,
+                ...(r.thread !== "main" ? { thread: r.thread } : {}),
+              })),
+            );
+            const cleared = refs.length
+              ? await api.resolveMany(refs).then(
+                  () => true,
+                  () => false,
+                )
+              : true;
+            if (threads.length || refs.length) void services.personal.refresh();
+            return cleared && threads.every(Boolean);
+          },
+          snooze: (row, until) =>
+            services.personal.api.smartSnooze(row.book, row.thread, until).then(
+              () => true,
+              () => false,
+            ),
+          remind: (row, text) =>
+            sendRoomCommandOnceHttp(row.book, row.thread, {
+              t: "msg",
+              thread: row.thread,
+              text,
+              client_id: crypto.randomUUID(),
+            }),
+        }
+      : null;
   const rich: RichActions = {
     navigate: navigateMessage,
     openAppLink,
@@ -1322,6 +1388,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 );
             },
           }),
+          ...(briefPort ? { inboxBrief: briefPort } : {}),
           openFile: (file) => {
             if (owned()) openFile(file);
           },
@@ -1709,9 +1776,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           agents: agent
             ? {
                 owner: agent,
-                origin: browser.origin,
                 vb: { t, ago },
-                name,
                 onnavigate: navigateMessage,
                 lang,
               }

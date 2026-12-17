@@ -599,6 +599,12 @@
             {vb.t("Falta o agent verificar em prod.")}
           </p>{/if}
       </div>{/if}
+    <!-- Room at the end for the smart Inbox's agent banner (SmartReviewHint), which floats over the chat's foot: the last
+         line scrolls clear of it. Only while it is on screen. -->
+    <div
+      aria-hidden="true"
+      class="hidden h-12 [body:has([data-smart-review-hint])_&]:block"
+    ></div>
   </section>
 {/key}
 <!-- The bar of selection mode is in the composer's place (RoomScene); its Encaminhar opens this picker. -->

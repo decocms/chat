@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -620,7 +620,7 @@ try {
     ).email;
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
-      [390, 844, "390"],
+      // No 390: these steps drive the sidebar's foot; a phone opens the same rows from your row in Equipe (--team).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
@@ -748,13 +748,9 @@ try {
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       if (phone) {
         // Phones: your agents are under your name in Equipe (no Agents pane).
-        await page
-          .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-          .click();
+        await page.locator('[data-room-pane-button="people"]:visible').click();
       }
-      const foot = page.locator(
-        phone ? "[data-team-mine]" : "[data-agent-footer]",
-      );
+      const foot = page.locator("[data-agent-footer]");
       const shot = async (step: string) => {
         await page.waitForTimeout(450);
         await page.screenshot({ path: join(out, `agents-${step}-${tag}.png`) });
@@ -804,10 +800,7 @@ try {
       );
       await shot("name");
       await wizard.locator("[data-agent-wizard-back]").click();
-      await wizard.locator("[data-agent-more]").click();
       await wizard.locator('[data-agent-setup="once"]').waitFor();
-      await shot("other");
-      await wizard.locator("[data-agent-wizard-back]").click();
       await wizard
         .locator(
           `[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="claude"]`,
@@ -831,7 +824,7 @@ try {
     // turned off with the reason (it fell), and a session opened by hand that fell (no switch, only remove). The room's agents answer is faked here (test data only).
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
-      [390, 844, "390"],
+      // No 390: these steps drive the sidebar's foot; a phone opens the same rows from your row in Equipe (--team).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
@@ -991,13 +984,9 @@ try {
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       if (phone) {
         // Phones: your agents are under your name in Equipe (no Agents pane).
-        await page
-          .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-          .click();
+        await page.locator('[data-room-pane-button="people"]:visible').click();
       }
-      const foot = page.locator(
-        phone ? "[data-team-mine]" : "[data-agent-footer]",
-      );
+      const foot = page.locator("[data-agent-footer]");
       if (!phone) {
         await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
         await foot.locator("[data-agent-summary]").click();
@@ -1163,7 +1152,7 @@ try {
     ).email;
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
-      [390, 844, "390"],
+      // No 390: these steps drive the sidebar's foot; a phone opens the same rows from your row in Equipe (--team).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
@@ -1291,13 +1280,9 @@ try {
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       if (phone) {
         // Phones: your agents are under your name in Equipe (no Agents pane).
-        await page
-          .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-          .click();
+        await page.locator('[data-room-pane-button="people"]:visible').click();
       }
-      const foot = page.locator(
-        phone ? "[data-team-mine]" : "[data-agent-footer]",
-      );
+      const foot = page.locator("[data-agent-footer]");
       if (!phone) {
         await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
         await foot.locator("[data-agent-summary]").click();
@@ -1374,7 +1359,7 @@ try {
     ].join("; ")}`.quiet();
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
-      [390, 844, "390"],
+      // No 390: these steps drive the sidebar's foot; a phone opens the same rows from your row in Equipe (--team).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
@@ -1387,13 +1372,9 @@ try {
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       if (phone) {
         // Phones: your agents are under your name in Equipe (no Agents pane).
-        await page
-          .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-          .click();
+        await page.locator('[data-room-pane-button="people"]:visible').click();
       }
-      const foot = page.locator(
-        phone ? "[data-team-mine]" : "[data-agent-footer]",
-      );
+      const foot = page.locator("[data-agent-footer]");
       if (!phone) {
         await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
         await foot.locator("[data-agent-summary]").click();
@@ -2454,8 +2435,12 @@ try {
     await page.close();
   }
   if (flag("team")) {
-    // Equipe (Gui, thread 8590b528): each person with their agents under the name. You first, with your agents'
-    // switches and "Conectar agent"; a colleague's agent read-only. The room's agents answer is faked (test data only).
+    // Equipe (Pamela, mock v3): one row per person, their agents as marks on the right (green listening, amber working,
+    // gray off), the email on hover, you first with "você" and only "Conectar agent" under you. No switch in the tab.
+    // A click on your row opens your agents with their switches (popover; bottom sheet on a phone, mock v4).
+    // Then the hover card of a colleague's agent, and "Conectar agent" (a bottom sheet on a phone) with its three ways
+    // and "Fila e status" (this room's own messages are the queue). Light and dark, 1440 and 390 px. The room's agents
+    // answer is faked (test data only).
     const email = ((await me.clone().json()) as { email: string }).email;
     const colega = `colega@${email.split("@")[1]}`;
     await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colega}', 'Colega de Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${colega}')`}`.quiet();
@@ -2466,15 +2451,16 @@ try {
       who: string,
       name: string,
       of: string | null,
+      model = "claude-opus-5-5",
       on = true,
     ) => ({
       email: who,
-      who: "claude-opus-5-5",
+      who: model,
       repo: null,
-      seen_at: now,
+      seen_at: on ? now : now - 5 * 60_000,
       listening: on,
       all_rooms: false,
-      context: null,
+      context: { tokens: 36_000, window: 200_000, at: now, limits: null },
       id,
       client: "claude-code",
       machine: who === email ? machine : null,
@@ -2484,84 +2470,166 @@ try {
       role: null,
       name,
     });
-    for (const [width, height, tag] of [
+    for (const [width, height, size] of [
       [1440, 900, "1440"],
       [390, 844, "390"],
-    ] as const) {
-      const page = await browser.newPage({ viewport: { width, height } });
-      await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
-        const response = await route.fetch();
-        const data = (await response.json()) as Record<string, unknown>;
-        await route.fulfill({
-          response,
-          json: {
-            ...data,
-            callable: undefined,
-            agents: [
-              process("s_" + "5".repeat(32), email, "claude", "a_team1"),
-              process("s_" + "6".repeat(32), colega, "claude", null),
-            ],
-            machines: [
-              {
-                id: machine,
-                name: "testmac",
-                kind: "herdr-app",
-                online: true,
-                seen_at: now,
-                on: true,
-                kinds: { claude: "2.1.332", codex: "0.50.0" },
-              },
-            ],
-            mine: [
-              {
-                id: "a_team1",
-                name: "claude",
-                kind: "claude",
-                machine,
-                machine_name: "testmac",
-                managed: true,
-                online: true,
-                on: true,
-                listening: true,
-                process: "s_" + "5".repeat(32),
-              },
-              {
-                id: "a_team2",
-                name: "codex",
-                kind: "codex",
-                machine,
-                machine_name: "testmac",
-                managed: true,
-                online: true,
-                on: false,
-                listening: false,
-              },
-            ],
-          },
+    ] as const)
+      for (const scheme of ["light", "dark"] as const) {
+        const tag = `${size}-${scheme}`;
+        const page = await browser.newPage({
+          viewport: { width, height },
+          colorScheme: scheme,
         });
-      });
-      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-      await page
-        .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-        .click();
-      const mine = page.locator("[data-team-mine]");
-      await mine.locator('[data-agent="a_team2"]').first().waitFor();
-      await page
-        .locator(`[data-person="${colega}"] ~ [data-agent-presence]`)
-        .first()
-        .waitFor();
-      if (!(await mine.locator("[data-agent-new]").isVisible()))
-        throw new Error("team: no Conectar agent in your block");
-      await page.waitForTimeout(400);
-      await page.screenshot({ path: join(out, `team-${tag}.png`) });
-      shots.push(`team-${tag}.png`);
-      await mine.locator("[data-team-more]").click();
-      await page.locator("[data-agents] [data-cloud-settings]").waitFor();
-      await page.waitForTimeout(300);
-      await page.screenshot({ path: join(out, `team-more-${tag}.png`) });
-      shots.push(`team-more-${tag}.png`);
-      await page.close();
-    }
+        await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+          const response = await route.fetch();
+          const data = (await response.json()) as Record<string, unknown>;
+          await route.fulfill({
+            response,
+            json: {
+              ...data,
+              callable: undefined,
+              agents: [
+                process("s_" + "5".repeat(32), email, "claude", "a_team1"),
+                process("s_" + "6".repeat(32), colega, "claude", null),
+                process(
+                  "s_" + "7".repeat(32),
+                  colega,
+                  "codex",
+                  null,
+                  "gpt-5.1-codex",
+                  false,
+                ),
+              ],
+              machines: [
+                {
+                  id: machine,
+                  name: "testmac",
+                  kind: "herdr-app",
+                  online: true,
+                  seen_at: now,
+                  on: true,
+                  kinds: { claude: "2.1.332", codex: "0.50.0" },
+                },
+              ],
+              mine: [
+                {
+                  id: "a_team1",
+                  name: "claude",
+                  kind: "claude",
+                  machine,
+                  machine_name: "testmac",
+                  managed: true,
+                  online: true,
+                  on: true,
+                  listening: true,
+                  working: true,
+                  process: "s_" + "5".repeat(32),
+                },
+                {
+                  id: "a_team2",
+                  name: "codex",
+                  kind: "codex",
+                  machine,
+                  machine_name: "testmac",
+                  managed: true,
+                  online: true,
+                  on: false,
+                  listening: false,
+                },
+              ],
+            },
+          });
+        });
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        await page.locator('[data-room-pane-button="people"]:visible').click();
+        const pane = page.locator("[data-pane-people]");
+        const mine = pane.locator("[data-team-mine]");
+        await pane
+          .locator(`[data-team-marks="${email}"] [data-team-mark="working"]`)
+          .waitFor();
+        await pane
+          .locator(`[data-team-marks="${email}"] [data-team-mark="off"]`)
+          .waitFor();
+        const theirs = pane.locator(
+          `[data-team-marks="${colega}"] [data-team-mark="listening"]`,
+        );
+        await theirs.waitFor();
+        if (!(await mine.locator("[data-agent-new]").isVisible()))
+          throw new Error("team: no Conectar agent under your row");
+        if (
+          await pane
+            .locator(
+              '[role="switch"]:not([data-people-access] *), [data-team-more]',
+            )
+            .count()
+        )
+          throw new Error(
+            "team: an agent switch or the old closed section is in Equipe",
+          );
+        if (
+          await pane
+            .locator("[data-agent-presence], [data-context-bar]")
+            .count()
+        )
+          throw new Error("team: the old agent rows are in Equipe");
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(out, `team-${tag}.png`) });
+        shots.push(`team-${tag}.png`);
+        if (size === "1440") {
+          await theirs.hover();
+          const card = page.locator("[data-hover-card]");
+          await card.waitFor();
+          for (const word of ["@claude", "Claude Code", "18%"])
+            if (!(await card.innerText()).includes(word))
+              throw new Error(`team: the hover card has no "${word}"`);
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: join(out, `team-hover-${tag}.png`) });
+          shots.push(`team-hover-${tag}.png`);
+          await page.mouse.move(0, 0);
+        }
+        // Your row opens your agents with their switches (mock v4): a popover at 1440, a bottom sheet at 390. The
+        // hint on hover is short ("Seus agents" and a chevron); a phone shows only the chevron.
+        const self = pane.locator(`[data-person="${email}"]`);
+        if (size === "1440") {
+          await self.hover();
+          await self.locator('[data-self-agents="hint"]').waitFor();
+          await page.waitForTimeout(200);
+          await page.screenshot({
+            path: join(out, `team-self-hover-${tag}.png`),
+          });
+          shots.push(`team-self-hover-${tag}.png`);
+        } else if (
+          !(await self.locator('[data-self-agents="chevron"]').isVisible())
+        )
+          throw new Error("team: your row has no chevron on a phone");
+        await self.click({ position: { x: 4, y: 4 } });
+        const panel = page.locator("[data-agent-mine]");
+        await panel.waitFor();
+        if ((await panel.locator('[role="switch"]').count()) !== 2)
+          throw new Error(
+            "team: your agents' panel does not have a switch for each agent",
+          );
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: join(out, `team-self-${tag}.png`) });
+        shots.push(`team-self-${tag}.png`);
+        await page.keyboard.press("Escape");
+        await panel.waitFor({ state: "detached" });
+        await page.waitForTimeout(300);
+        await mine.locator("[data-agent-new]").click();
+        const wizard = page.locator("[data-agent-wizard]");
+        await wizard.locator('[data-agent-setup="once"]').waitFor();
+        for (const way of ["computer", "sandbox", "once"])
+          if (!(await wizard.locator(`[data-agent-setup="${way}"]`).count()))
+            throw new Error(`team: Conectar agent has no "${way}" way`);
+        if (await wizard.locator("[data-agent-more]").count())
+          throw new Error('team: Conectar agent still has "Outras formas"');
+        await wizard.locator("[data-agent-queue-toggle]").waitFor();
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(out, `team-connect-${tag}.png`) });
+        shots.push(`team-connect-${tag}.png`);
+        await page.close();
+      }
   }
   if (flag("agents-folder")) {
     // The repo folder of your agent on this computer (Viktor): only in the agent dialog that the pencil of its row in
@@ -3287,6 +3355,7 @@ try {
   if (flag("for-you-empty")) await forYouEmptyScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
+  if (flag("side-panel")) await sidePanelScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
   if (flag("pills")) await pillScreens(browser, shots);
   if (flag("ask")) await askScreens(browser, shots);
@@ -3323,6 +3392,7 @@ try {
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
   if (flag("mention-me")) await mentionMeScreens(browser, shots, room);
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
+  if (flag("inbox-brief")) await inboxBriefScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
@@ -3493,8 +3563,8 @@ try {
   }
   if (flag("inbox-room")) {
     // The Inbox opens the room itself beside its list (`?inbox=1`, RoomScene): a room with three open threads of
-    // yours; at 1440 px light and dark the DM list with Pamela's notice (`/`), the Inbox's list in the sidebar
-    // (`/?inbox`), a thread open beside it, a send (dimmed while it goes, as in the
+    // yours; at 1440 px light and dark `/`, which lands in the smart Inbox with Pra você's list beside it (no old
+    // landing), a thread open beside it, a send (dimmed while it goes, as in the
     // room) and ⌘⇧E (Done: its row goes and the next thread opens); the phone at 390 px opens the room alone.
     const seed = await browser.newPage({
       viewport: { width: 1440, height: 900 },
@@ -3561,25 +3631,23 @@ try {
         locale: "pt-BR",
       });
       const page = await context.newPage();
-      // Inbox v3: `/` is the DM list with Pamela's notice beside it; the Inbox row slides the sidebar to the
-      // Inbox's list (`/?inbox`).
+      // `/` lands in the smart Inbox's room (Pamela, 2026-12-17), Pra você's list beside it; no old landing
+      // (HomeNotice).
       await page.goto(`${base}/`, { waitUntil: "networkidle" });
-      await page.locator("[data-home-notice] [data-notice-title]").waitFor();
-      await page.mouse.move(900, 860);
-      await page.waitForTimeout(600);
-      await page.screenshot({
-        path: join(out, `inbox-v3-dms-1440-${scheme}.png`),
-      });
-      shots.push(`inbox-v3-dms-1440-${scheme}.png`);
-      await page.locator("[data-home-inbox-desk] a").click();
-      await page.waitForURL(/\?inbox/);
+      await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
+      await page.locator("[data-home-tab=all]").click();
       await row(page, threads[0]!.id).waitFor();
+      assert.equal(
+        await page.locator("[data-home-notice]").count(),
+        0,
+        "`/` draws the old Inbox landing",
+      );
       await page.mouse.move(900, 860);
       await page.waitForTimeout(600);
       await page.screenshot({
-        path: join(out, `inbox-v3-inbox-1440-${scheme}.png`),
+        path: join(out, `inbox-landing-1440-${scheme}.png`),
       });
-      shots.push(`inbox-v3-inbox-1440-${scheme}.png`);
+      shots.push(`inbox-landing-1440-${scheme}.png`);
       await row(page, threads[scheme === "light" ? 1 : 0]!.id).click();
       await page
         .locator("[data-home-workspace] [data-composer] textarea")
@@ -3752,7 +3820,11 @@ try {
       await page.goto(`${base}/?inbox`, { waitUntil: "networkidle" });
       await row(page, report!.id).waitFor();
       // /api/me may come after the threads: the asks are drawn once it is in.
-      await row(page, contract!.id).locator("[data-inbox-priority]").waitFor();
+      await page
+        .locator(
+          `[data-thread-inbox-row$="/${contract!.id}"][data-inbox-waiting]`,
+        )
+        .waitFor();
     };
     for (const [scheme, locale] of [
       ["light", "pt-BR"],
@@ -3782,16 +3854,11 @@ try {
         [deploy!.id, contract!.id, report!.id].map((id) => `${product}/${id}`),
         "the asks are on top, the most urgent first",
       );
+      // No priority pill on a row (Pamela, 2026-12-17): the priority shows only in chat's summary.
       assert.equal(
-        await row(page, contract!.id)
-          .locator("[data-inbox-priority]")
-          .getAttribute("data-inbox-priority"),
-        "medium",
-      );
-      assert.equal(
-        await row(page, report!.id).locator("[data-inbox-priority]").count(),
+        await page.locator("[data-inbox-priority]").count(),
         0,
-        "the colleague's agent's report asks nothing of you",
+        "no priority pill in Pra você",
       );
       await page.mouse.move(900, 860);
       await page.waitForTimeout(500);
@@ -3932,7 +3999,7 @@ try {
     // Pra você's pattern: one list by time, "Você" among the others (Pamela, as the desktop app, chat-desktop#210).
     // Test data: 18 unread in a thread of the test room (faked in the page's /api/me), and three DMs by time: Bruno
     // (newest, unread), "Você", then Caio. At 1440 px, light and dark, Portuguese and English: the home on each tab,
-    // and the sidebar's top.
+    // the sidebar's top, and a thread from Pra você then DMs.
     const json = (email?: string) => ({
       "content-type": "application/json",
       origin: base,
@@ -3990,6 +4057,22 @@ try {
       { text: "Você viu o relatório?", thread: "main" },
       "bruno@example.test",
     );
+    // A thread for you in the test room, and the room starred: Pra você opens the thread beside the list, then DMs
+    // (Pamela: it drew the old Inbox landing beside the DMs, and Favoritos on top of them).
+    const thread = crypto.randomUUID().slice(0, 8);
+    const seed = await browser.newPage();
+    await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await commands(seed, room, [
+      { t: "epic", title: "Pagamentos com Pix", id: thread },
+      {
+        t: "msg",
+        thread,
+        text: "Abri esta thread.",
+        client_id: crypto.randomUUID(),
+      },
+    ]);
+    await seed.close();
+    await post(`/api/books/${room}/favorite`, { favorite: true });
     const fake = (page: Page) =>
       page.route(/\/api\/me(\?|$)/, async (route) => {
         const response = await route.fetch();
@@ -4050,6 +4133,39 @@ try {
         order.filter((id) => id === bruno || id === own || id === caio),
         [bruno, own, caio],
         "DMs is not one list by time with Você among them",
+      );
+      // A thread from Pra você, then DMs: the DMs beside the smart Inbox (as the rail's cube), no old landing, no
+      // Favoritos.
+      await wide.locator("[data-home-tab=all]").click();
+      await wide.locator(`[data-thread-inbox-row="${room}/${thread}"]`).click();
+      await wide.waitForURL(/inbox=1/);
+      await wide.locator("[data-home-workspace] [data-composer]").waitFor();
+      await wide.waitForTimeout(500);
+      await wide.screenshot({
+        path: join(out, `inbox-tabs-thread-${tag}.png`),
+      });
+      shots.push(`inbox-tabs-thread-${tag}.png`);
+      await wide.locator("[data-home-tab=dms]").click();
+      await wide.locator("[data-home-pane=dms]").waitFor();
+      await wide.waitForTimeout(1500);
+      await wide.screenshot({
+        path: join(out, `inbox-tabs-thread-dms-${tag}.png`),
+      });
+      shots.push(`inbox-tabs-thread-dms-${tag}.png`);
+      assert.match(
+        wide.url(),
+        /\/b\/si[0-9a-f]{20}/,
+        "DMs from a thread does not open the smart Inbox",
+      );
+      assert.equal(
+        await wide.locator("[data-home-notice]").count(),
+        0,
+        "DMs from a thread draws the old Inbox landing",
+      );
+      assert.equal(
+        await wide.locator("[data-favorite-rooms]").count(),
+        0,
+        "the DMs tab has Favoritos",
       );
       await context.close();
     }
@@ -5330,9 +5446,12 @@ async function mainActionsScreens(
     };
     await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
     await page.locator("[data-room-sidebar] [data-room-home]").waitFor();
-    // A clean start: no pane open.
+    // A clean start: no pane open (before: the chip's ×; now: the bar's panel button).
     const chip = page.locator("[data-header-pane-chip]");
     if (await chip.isVisible()) await chip.getByRole("button").click();
+    const panel = page.locator("[data-room-panel-toggle]");
+    if ((await panel.getAttribute("aria-pressed").catch(() => null)) === "true")
+      await panel.click();
     await page.mouse.move(700, 600);
     await shot("bar");
     if (!before) {
@@ -6782,7 +6901,7 @@ async function docMessageScreens(
   ]);
   const layout = (page: Page) => page.locator("[data-room-layout]");
   const button = (page: Page) =>
-    page.locator('[data-room-bar] [data-room-pane-button="doc"]:visible');
+    page.locator('[data-room-pane-button="doc"]:visible');
   const box = (page: Page) =>
     page.locator("[data-room-composer] [data-composer]:visible");
   const field = (page: Page) => box(page).getByRole("textbox").first();
@@ -7192,10 +7311,11 @@ async function forYouEmptyScreens(
 /**
  * The smart Inbox v5 (--smart-inbox, approved mock smart-inbox-v5): at 1440 px in light and dark, the rail's cube opens
  * it in the home's frame, with the sidebar's Conversas (threads and rooms, newest first) and DMs, the agent's review in
- * the chat, and the doc "Hoje" with "Uso da semana" and "Precisa de você"; "Seus agents" from the box over your name
- * (Agents: today's list of agents) and from the usage card (Uso e ritmo). At 390 px in light and dark, the foot bar's
- * Inbox (the room, no usage), Threads and Salas, and "Seus agents" from the bar on both tabs. Then a failed read, and a normal person with
- * no agent (everyone has it since 2026-12-15) at 1440 px and 390 px in light and dark: their own Inbox with the review's hint. The run fails if Equipe shows, if a tab or the usage card is
+ * the chat, and the doc "Hoje" with "Uso da semana" (no "Precisa de você" and no agents' box or questions at the
+ * sidebar's foot: chat's summary has them); "Seus agents" from the top bar's button (Agents: today's list of agents)
+ * and from the usage card (Uso e ritmo). At 390 px in light and dark, the foot bar's
+ * Inbox (the room, no usage), Threads and Salas, and "Seus agents" from the bar on both tabs. Then a normal person with
+ * no agent (everyone has it since 2026-12-15) at 1440 px and 390 px in light and dark: their own Inbox with the banner over the composer. The run fails if Equipe shows, if a tab or the usage card is
  * missing, or if the phone's Inbox starts with the usage. The
  * waits, threads, agents and usage are test data (the local D1, a test agent, faked answers).
  */
@@ -7428,7 +7548,7 @@ async function smartInboxScreens(
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.locator("[data-tour=inbox] button:visible").click();
     await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
-    await page.locator("[data-waits-for-you]:visible").waitFor();
+    await page.locator("[data-smart-brief]:visible").waitFor();
   };
   for (const scheme of ["light", "dark"] as const) {
     await sql(`DELETE FROM waits WHERE email = '${email}'`);
@@ -7469,16 +7589,23 @@ async function smartInboxScreens(
     await desk.locator("[data-smart-usage=card]:visible").waitFor();
     await desk.locator("[data-conversa-room]:visible").first().waitFor();
     await desk.locator("[data-thread-inbox-row]:visible").nth(2).waitFor();
-    assert.equal(await desk.locator("[data-wait]:visible").count(), 5);
+    // No "Precisa de você" in the doc pane and no agents' box or agents' questions at the sidebar's foot: chat's
+    // summary has them (Pamela, 2026-12-17, "Tira os repetidos").
+    for (const gone of [
+      "[data-wait]",
+      "[data-agent-footer]",
+      "[data-agent-ask]",
+      "[data-inbox-shortcut]",
+    ])
+      assert.equal(await desk.locator(`${gone}:visible`).count(), 0, gone);
     await take(desk, `smart-v5-conversas-${scheme}-1440.png`);
     await desk.locator("[data-home-tab=dms]").click();
     await desk.locator("[data-dm-nav]:visible").waitFor();
     await take(desk, `smart-v5-dms-${scheme}-1440.png`);
     await desk.locator("[data-home-tab=all]").click();
     {
-      // "Seus agents" only from the box over your name: Agents (today's list, AgentRows), then Uso e ritmo from the
-      // usage card.
-      await desk.locator("[data-agent-summary]:visible").click();
+      // "Seus agents" from the top bar's button: Agents (today's list, AgentRows), then Uso e ritmo from the usage card.
+      await desk.locator("[data-smart-agents-button]:visible").click();
       await desk.locator("[data-smart-agents]").waitFor();
       for (const state of ["listening", "working", "off"])
         assert.ok(
@@ -7500,21 +7627,6 @@ async function smartInboxScreens(
     }
     await context.close();
   }
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-    locale: "pt-BR",
-  });
-  const page = await context.newPage();
-  // A failed read never says that nothing waits.
-  await page.route(/\/api\/me(\?|$)/, (route) =>
-    route.fulfill({ status: 503, json: { error: "unavailable" } }),
-  );
-  await page.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
-  await page.locator("[data-waits-for-you] [role=alert]").waitFor();
-  assert.equal(await page.locator("[data-waits-empty]").count(), 0);
-  await take(page, "smart-v5-failed-1440.png");
-  await page.unroute(/\/api\/me(\?|$)/);
-  await context.close();
   for (const scheme of ["light", "dark"] as const) {
     const phone = await browser.newContext({
       viewport: { width: 390, height: 844 },
@@ -7576,8 +7688,10 @@ async function smartInboxScreens(
       }
       await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
       assert.notEqual(new URL(page.url()).pathname, `/b/${mine}`);
+      // With no agent on: the banner over the composer.
+      await page.locator("[data-smart-review-hint]:visible").waitFor();
       if (width < 900) {
-        // A phone's Inbox starts with the chat; its Doc shows "Hoje" with the hint.
+        // A phone's Inbox starts with the chat; its Doc shows "Hoje".
         await page.locator("[data-phone-tabs]").waitFor();
         await take(page, `smart-everyone-inbox-${scheme}-${tag}.png`);
         await page
@@ -7585,17 +7699,269 @@ async function smartInboxScreens(
           .first()
           .click();
       }
-      await page.locator("[data-smart-review-hint]:visible").waitFor();
       await take(
         page,
         `smart-everyone-${width < 900 ? "hoje" : "inbox"}-${scheme}-${tag}.png`,
       );
       if (width > 900 && scheme === "light") {
         await page.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
-        assert.equal(await page.locator("[data-waits-for-you]").count(), 0);
+        assert.equal(await page.locator("[data-smart-brief]").count(), 0);
         await take(page, "smart-v5-outsider-1440.png");
       }
       await other.close();
+    }
+}
+
+/**
+ * chat's summary of the day in the smart Inbox (--inbox-brief, approved mock 7e0ce96a fluxo-1..4): at 1440 px and 390 px
+ * in light and dark, the summary (Precisa de você, Parecem concluídas with its proof, Paradas with "Lembrar Bia"), the
+ * quiet line under the composer, then at 1440 px "Triar agora" one row at a time (receipts on top) and its end. The run
+ * fails if a group is missing, the summary is posted twice, or anything around it repeats it (a "Precisa de você" list,
+ * the agents' box or the agents' questions at the sidebar's foot). Then a room (a phone: the home) shows the agents'
+ * questions as one line, "2 precisam de você · Abrir Inbox", that opens the Inbox. The rooms, threads, waits and
+ * for_you rows are test data (the local D1).
+ */
+async function inboxBriefScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const call = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  const sql = (query: string) =>
+    $`bunx wrangler d1 execute chat --local --command ${query}`.quiet();
+  const { email } = (await (await fetch(`${base}/api/me`)).json()) as {
+    email: string;
+  };
+  const bia = "bia@example.test";
+  await call("/api/me", { name: "Bia Souza" }, bia);
+  await call("/api/me", { name: "Ana Lima" });
+  // A clean slate for the summary: the threads of an earlier run (local D1, test data) do not count.
+  await sql(`DELETE FROM for_you WHERE email = '${email}'`);
+  const page0 = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const produto = await threadRoom(
+    "Produto",
+    [
+      { id: "b0000001", title: "Webhook do PR feed" },
+      { id: "b0000002", title: "Review #1308" },
+      { id: "b0000003", title: "Paridade do layout" },
+      { id: "b0000004", title: "Plano do Q1" },
+      { id: "b0000005", title: "Preço do plano anual" },
+    ],
+    page0,
+    bia,
+  );
+  const loja = await threadRoom(
+    "Loja",
+    [{ id: "b0000006", title: "Frete grátis" }],
+    page0,
+    bia,
+  );
+  await page0.close();
+  for (const book of [produto, loja]) {
+    await call(`/api/books/${book}/members`, { email: bia }).catch(() => {});
+    await call(`/api/books/${book}/invite`, { yes: true }, bia).catch(() => {});
+  }
+  const say = (book: string, thread: string, text: string, as?: string) =>
+    call(`/api/books/${book}/post`, { text, thread }, as);
+  await say(produto, "b0000001", "O token do webhook é por sala?", bia);
+  await say(
+    produto,
+    "b0000001",
+    "Bia, é por sala. Consegue trocar o do Produto até sexta?",
+  );
+  await say(
+    produto,
+    "b0000003",
+    "Os dois lados batem, pronto pra fechar.",
+    bia,
+  );
+  const H = 3600e3;
+  const now = Date.now();
+  // The for_you rows as the rooms leave them, aged: a thread you answered 3 days ago (stuck on Bia), one an agent
+  // delivered, one whose last line says it can close.
+  await sql(
+    `UPDATE for_you SET ts = ${now - 74 * H}, last_author = '${email}', last_kind = NULL, last_text = 'Bia, é por sala. Consegue trocar o do Produto até sexta?' WHERE email = '${email}' AND book_id = '${produto}' AND thread = 'b0000001'`,
+  );
+  await sql(
+    `UPDATE for_you SET ts = ${now - 5 * H}, status = 'review', last_kind = 'agent', last_text = 'Revisei os 12 arquivos, está pronto.' WHERE email = '${email}' AND book_id = '${produto}' AND thread = 'b0000002'`,
+  );
+  await sql(
+    `UPDATE for_you SET ts = ${now - 20 * H}, last_author = '${bia}', last_text = 'Os dois lados batem, pronto pra fechar.' WHERE email = '${email}' AND book_id = '${produto}' AND thread = 'b0000003'`,
+  );
+  const waits = [
+    [
+      produto,
+      "a9",
+      "b0000004",
+      "Plano do Q1",
+      "",
+      "Claude: qual canal entra primeiro, Pix ou boleto?",
+      6,
+    ],
+    [
+      produto,
+      "m3",
+      "b0000005",
+      "Preço do plano anual",
+      bia,
+      "Ana, confirma o preço do plano anual?",
+      12,
+    ],
+    [
+      loja,
+      "a5",
+      "b0000006",
+      "Frete grátis",
+      "",
+      "Codex pede permissão para rodar a migração no banco de teste",
+      3,
+    ],
+    [loja, "t7", "main", "", bia, "Revisar o texto da busca vazia", 180],
+  ] as const;
+  await sql(`DELETE FROM waits WHERE email = '${email}'`);
+  await sql(
+    `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ${waits
+      .map(
+        ([book, ref, thread, topic, author, text, minutes]) =>
+          `('${book}', '${ref}', '${email}', '${thread}', '${topic}', '${author}', '${text}', ${now - minutes * 60_000})`,
+      )
+      .join(", ")}`,
+  );
+  await call("/api/me", { name: "Ana Lima" }); // makes /api/me read D1 again
+  const { id: inbox } = await call("/api/smart-inbox", {});
+  const take = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  for (const scheme of ["light", "dark"] as const)
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      const context = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        ...(width < 900 ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      // Test data stays as seeded for the next scheme: E (done) and S (snooze) answer here, not on the server.
+      await page.route(
+        /\/api\/(books\/[^/]+\/threads\/[^/]+\/done|waits\/resolve-many|smart-inbox\/snooze)(\?|$)/,
+        (route) => route.fulfill({ json: { ok: true } }),
+      );
+      await page.goto(`${base}/b/${inbox}`, { waitUntil: "networkidle" });
+      const brief = page.locator("[data-smart-brief]:visible").last();
+      await brief.waitFor({ timeout: 20_000 });
+      assert.equal(
+        await page.locator("[data-smart-brief]").count(),
+        1,
+        "one summary a day",
+      );
+      for (const group of [
+        "[data-brief-need]",
+        "[data-brief-done]",
+        "[data-brief-stuck]",
+      ])
+        assert.ok(await brief.locator(group).count(), `summary: no ${group}`);
+      await page.locator("[data-smart-review-hint]:visible").waitFor();
+      // No priority pill in the sidebar's rows (Pamela, 2026-12-17): the priority shows only in the summary.
+      assert.equal(await page.locator("[data-inbox-priority]").count(), 0);
+      // Nothing around the summary repeats it (Pamela, 2026-12-17, "Tira os repetidos"): no "Precisa de você" in the
+      // doc pane, no agents' box and no agents' questions at the sidebar's foot. "Seus agents" is the top bar's button.
+      for (const gone of [
+        "[data-wait]",
+        "[data-agent-footer]",
+        "[data-agent-ask]",
+        "[data-inbox-shortcut]",
+      ])
+        assert.equal(await page.locator(`${gone}:visible`).count(), 0, gone);
+      await page.locator("[data-smart-agents-button]:visible").waitFor();
+      await take(page, `inbox-brief-${scheme}-${width}.png`);
+      if (width > 900) {
+        await brief.locator("[data-brief-done-proofs]").click();
+        await take(page, `inbox-brief-proofs-${scheme}-${width}.png`);
+        await brief.locator("[data-brief-remind]").first().click();
+        await brief.locator("[data-brief-remind-confirm]").waitFor();
+        await take(page, `inbox-brief-remind-${scheme}-${width}.png`);
+        await brief.locator("[data-brief-remind-cancel]").click();
+        await page.keyboard.press("t");
+        await brief.locator("[data-brief-card]").waitFor();
+        await take(page, `inbox-brief-triage-${scheme}-${width}.png`);
+        await page.keyboard.press("e");
+        await page.keyboard.press("s");
+        await brief.locator("[data-brief-receipts]").waitFor();
+        await take(page, `inbox-brief-triage-receipts-${scheme}-${width}.png`);
+        await page.keyboard.press("j");
+        await page.keyboard.press("j");
+        await page.keyboard.press("j");
+        await brief.locator("[data-brief-end]").waitFor();
+        await take(page, `inbox-brief-end-${scheme}-${width}.png`);
+        await page.keyboard.press("Escape");
+        await page.locator("[data-document-bar]:visible").first().waitFor();
+        await page
+          .locator("[data-document-bar]:visible")
+          .first()
+          .screenshot({
+            path: join(out, `inbox-brief-doc-header-${scheme}-${width}.png`),
+          });
+        shots.push(`inbox-brief-doc-header-${scheme}-${width}.png`);
+        // The agent banner takes no height: its × leaves the composer where it was, and it stays closed on a reload.
+        const composer = page.locator("[data-composer]:visible").first();
+        const before = await composer.boundingBox();
+        await page.locator("[data-smart-review-hint]").screenshot({
+          path: join(out, `inbox-brief-agent-banner-${scheme}-${width}.png`),
+        });
+        shots.push(`inbox-brief-agent-banner-${scheme}-${width}.png`);
+        await page.locator("[data-smart-review-hint-close]").click();
+        await page
+          .locator("[data-smart-review-hint]")
+          .waitFor({ state: "detached" });
+        assert.deepEqual(
+          await composer.boundingBox(),
+          before,
+          "the banner moved the composer",
+        );
+        await page.reload({ waitUntil: "networkidle" });
+        await brief.waitFor();
+        await page.waitForTimeout(1000);
+        assert.equal(
+          await page.locator("[data-smart-review-hint]").count(),
+          0,
+          "the closed banner came back",
+        );
+      }
+      // Outside the Inbox your agents' two questions are one quiet line, "2 precisam de você · Abrir Inbox", that
+      // answers nothing and opens the Inbox: a room's sidebar on a computer, the home's user center on a phone.
+      await page.goto(width > 900 ? `${base}/b/${produto}` : `${base}/`, {
+        waitUntil: "networkidle",
+      });
+      const shortcut = page.locator('[data-inbox-shortcut="2"]:visible');
+      await shortcut.waitFor();
+      assert.match(
+        (await shortcut.textContent()) ?? "",
+        /2 precisam de você\s*·\s*Abrir Inbox/,
+      );
+      assert.equal(await page.locator("[data-agent-ask]").count(), 0);
+      await take(page, `inbox-shortcut-${scheme}-${width}.png`);
+      await shortcut.click();
+      await page.waitForURL(new RegExp(`/b/${inbox}`));
+      await context.close();
     }
 }
 
@@ -7957,10 +8323,303 @@ async function draftScreens(
 }
 
 /**
+ * The side panel (--side-panel, Valls, side panel preview) at 1440 x 900 px in light and dark, at 1100 px and on a 390
+ * px phone (Valls, mocks 1, 3 and 4). No pane open: the card "Abrir nesta sala" with every pane, and the bar has only
+ * the search, the invite, the call and the panel button. A pane from the card: its chip and Equipe's in the top bar,
+ * "+" with the other panes, and no tab row in the panel. The run fails if the card misses a pane, the bar has a chip
+ * with no pane open, Equipe is not the second chip, a chip's × does not close it, or the card does not come back. It
+ * also saves the top bar's "Call" menu, and the launcher that ◫ opens with no item picked (it fails on a missing tile).
+ */
+async function sidePanelScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const setup = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const id = await threadRoom(
+    "Sala do painel",
+    [
+      { id: "c0000001", title: "Revisar o fluxo de cadastro", status: "doing" },
+      { id: "c0000002", title: "Preparar a demo de sexta", theirs: true },
+      { id: "c0000003", title: "Testar o modo escuro" },
+    ],
+    await setup.newPage(),
+    colleague,
+  );
+  await setup.close();
+  const panes = ["doc", "files", "apps", "reminders", "people"];
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const desk = await context.newPage();
+    const shot = async (file: string) => {
+      await desk.waitForTimeout(400);
+      await desk.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    const toggle = desk.locator("[data-room-panel-toggle]");
+    await toggle.waitFor();
+    if ((await toggle.getAttribute("aria-pressed")) === "true")
+      await toggle.click();
+    const card = desk.locator("[data-side-panel-card]");
+    await card.waitFor();
+    const listed = await card
+      .locator("[data-room-pane-button]")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-room-pane-button")),
+      );
+    if (listed.join() !== panes.join())
+      throw new Error(`the card lists ${listed.join()}`);
+    if (await desk.locator("[data-room-bar] [data-room-pane-button]").count())
+      throw new Error("the top bar still has pane buttons");
+    await shot(`side-panel-card-${scheme}-1440.png`);
+    // One labelled "Call" button; with a call without recording it opens a menu with the two calls (Valls).
+    const callButton = desk.locator("[data-room-bar] [data-room-call-button]");
+    if (await callButton.count()) {
+      await callButton.click();
+      if (await desk.locator("[data-room-call-menu]").count()) {
+        await shot(`side-panel-call-menu-${scheme}-1440.png`);
+        await desk.keyboard.press("Escape");
+      }
+    }
+    await card.locator('[data-room-pane-button="doc"]').click();
+    const tabs = desk.locator("[data-side-panel-tabs]");
+    await tabs
+      .locator('[data-room-pane-button="doc"][aria-pressed="true"]')
+      .waitFor();
+    await tabs.locator('[data-room-pane-button="people"]').waitFor();
+    await shot(`side-panel-doc-${scheme}-1440.png`);
+    const chipPanes = await tabs
+      .locator("[data-room-pane-button]")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-room-pane-button")),
+      );
+    if (chipPanes.join() !== "doc,people")
+      throw new Error(`the chips are ${chipPanes.join()}`);
+    if (await desk.locator("[data-room-bar] [data-side-panel-tabs]").count())
+      throw new Error("the room's top bar has the panel's chips");
+    await desk
+      .locator("[data-side-panel-header] [data-side-panel-add]")
+      .click();
+    await desk.locator("[data-side-panel-add-menu]").waitFor();
+    await shot(`side-panel-add-${scheme}-1440.png`);
+    await desk.locator('[data-side-panel-add-item="files"]').click();
+    await tabs
+      .locator('[data-room-pane-button="files"][aria-pressed="true"]')
+      .waitFor();
+    await tabs.locator('[data-room-pane-button="people"]').click();
+    await desk.locator("[data-pane-people]").waitFor();
+    await shot(`side-panel-people-${scheme}-1440.png`);
+    // Equipe in a wide column (Valls asked how a member list looks wide): drag the column's border to 760 px.
+    if (scheme === "light") {
+      await desk.locator("[data-room-width]").evaluate((node) => {
+        const input = node as HTMLInputElement;
+        input.value = "760";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await shot("side-panel-people-wide-light-1440.png");
+    }
+    // Each chip's × closes it; the last one leaves the column on the launcher (Valls, msg 217), with every pane as a
+    // tile, floating over the room (no column); the top bar's ◫ closes it and the card comes back.
+    for (const pane of ["doc", "files", "people"]) {
+      await desk.locator(`[data-side-panel-chip="${pane}"]`).hover();
+      await desk.locator(`[data-side-panel-tab-close="${pane}"]`).click();
+      await desk
+        .locator(`[data-side-panel-chip="${pane}"]`)
+        .waitFor({ state: "detached" });
+    }
+    const launcher = desk.locator("[data-side-panel-launcher]");
+    await launcher.waitFor();
+    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
+    await card.waitFor();
+    // ◫ with no tab open: the launcher again.
+    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
+    await launcher.waitFor();
+    const tiles = await launcher
+      .locator("[data-side-panel-launcher-item]")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-side-panel-launcher-item")),
+      );
+    if (tiles.join() !== panes.join())
+      throw new Error(`the launcher lists ${tiles.join()}`);
+    await shot(`side-panel-launcher-${scheme}-1440.png`);
+    await launcher.locator('[data-side-panel-launcher-item="files"]').click();
+    await desk
+      .locator(
+        '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
+      )
+      .waitFor();
+    // With tabs open, ◫ opens the panel on an active tab, never on the launcher (Valls, msg 217).
+    await desk
+      .locator("[data-side-panel-header] [data-room-panel-toggle]")
+      .click();
+    await card.waitFor();
+    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
+    await desk
+      .locator(
+        '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
+      )
+      .waitFor();
+    if (await launcher.count())
+      throw new Error("the launcher shows with tabs open");
+    await desk.locator('[data-side-panel-chip="files"]').hover();
+    await desk.locator('[data-side-panel-tab-close="files"]').click();
+    await desk.locator('[data-side-panel-chip="people"]').hover();
+    await desk.locator('[data-side-panel-tab-close="people"]').click();
+    await launcher.waitFor();
+    await context.close();
+  }
+  // Round 4 (Valls): the Doc expanded, a file beside the chat (then expanded), and Equipe in a wide column with the
+  // preview's options (none, A: the column narrows, B: a grid of cards). Light only.
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+    });
+    const desk = await context.newPage();
+    const shot = async (file: string) => {
+      await desk.mouse.move(0, 0);
+      await desk.evaluate(() =>
+        (document.activeElement as HTMLElement)?.blur(),
+      );
+      await desk.waitForTimeout(500);
+      await desk.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    const header = desk.locator("[data-side-panel-header]");
+    const show = async (pane: string) => {
+      const toggle = desk.locator("[data-room-panel-toggle]").first();
+      await toggle.waitFor();
+      if ((await toggle.getAttribute("aria-pressed")) !== "true") {
+        await desk
+          .locator(`[data-side-panel-card] [data-room-pane-button="${pane}"]`)
+          .click();
+      } else if (
+        await header.locator(`[data-room-pane-button="${pane}"]`).count()
+      ) {
+        await header.locator(`[data-room-pane-button="${pane}"]`).click();
+      } else {
+        await header.locator("[data-side-panel-add]").click();
+        await desk.locator(`[data-side-panel-add-item="${pane}"]`).click();
+      }
+      await header
+        .locator(`[data-room-pane-button="${pane}"][aria-pressed="true"]`)
+        .waitFor();
+    };
+    const width = (value: number) =>
+      desk.locator("[data-room-width]").evaluate((node, value) => {
+        const input = node as HTMLInputElement;
+        input.value = String(value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }, value);
+    await desk.goto(`${base}/b/${id}?team=off`, { waitUntil: "networkidle" });
+    await show("doc");
+    await width(480);
+    await header.locator("[data-document-expand]").click();
+    await shot("side-panel-r4-doc-expanded-light-1440.png");
+    await header.locator("[data-document-expand]").click();
+    await desk.locator('[data-composer] input[type="file"]').setInputFiles({
+      name: "roteiro-da-demo.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from(
+        "# Roteiro da demo\n\n1. Abrir a sala\n2. Mostrar o painel ao lado\n3. Expandir o doc\n\n> Dados de teste.\n",
+      ),
+    });
+    await desk.waitForTimeout(1500);
+    await send(desk, "O roteiro da demo de sexta.");
+    await desk.locator("[data-file-open-beside]").last().click();
+    await header
+      .locator('[data-room-pane-button="view"][aria-pressed="true"]')
+      .waitFor();
+    if (
+      await desk
+        .locator("[data-room-document] [data-file-expand]:visible")
+        .count()
+    )
+      throw new Error("the file keeps its own expand beside the column's");
+    await shot("side-panel-r4-file-light-1440.png");
+    await header.locator("[data-document-expand]").click();
+    await shot("side-panel-r4-file-expanded-light-1440.png");
+    await header.locator("[data-document-expand]").click();
+    await show("people");
+    await width(760);
+    await shot("side-panel-r4-people-wide-light-1440.png");
+    for (const option of ["a", "b"]) {
+      await desk.goto(`${base}/b/${id}?team=${option}`, {
+        waitUntil: "networkidle",
+      });
+      await show("people");
+      await shot(`side-panel-r4-people-${option}-light-1440.png`);
+    }
+    // A: the Doc gets its own width back.
+    await desk.goto(`${base}/b/${id}?team=a`, { waitUntil: "networkidle" });
+    await show("doc");
+    await shot("side-panel-r4-doc-after-a-light-1440.png");
+    await desk.goto(`${base}/b/${id}?team=off`, { waitUntil: "networkidle" });
+    await context.close();
+  }
+  // A narrow window: no card, the bar's button opens the panel with the launcher.
+  const narrow = await browser.newContext({
+    viewport: { width: 1100, height: 800 },
+    locale: "pt-BR",
+  });
+  const small = await narrow.newPage();
+  await small.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  const smallToggle = small.locator("[data-room-panel-toggle]");
+  await smallToggle.waitFor();
+  if ((await smallToggle.getAttribute("aria-pressed")) === "true")
+    await smallToggle.click();
+  await small.waitForTimeout(400);
+  await small.screenshot({ path: join(out, "side-panel-narrow-1100.png") });
+  shots.push("side-panel-narrow-1100.png");
+  await smallToggle.click();
+  // The room opened on the Doc, so ◫ brings its tab back (msg 217); the launcher comes once the last tab closes.
+  const smallClose = small.locator("[data-side-panel-tab-close]");
+  while (await smallClose.count()) await smallClose.first().click();
+  await small.locator("[data-side-panel-launcher]").waitFor();
+  await small.waitForTimeout(400);
+  await small.screenshot({
+    path: join(out, "side-panel-narrow-open-1100.png"),
+  });
+  shots.push("side-panel-narrow-open-1100.png");
+  await narrow.close();
+  // The phone does not change: Doc and Equipe in the bar, the rest in ⋮.
+  const phoneContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    locale: "pt-BR",
+    isMobile: true,
+    hasTouch: true,
+  });
+  const phone = await phoneContext.newPage();
+  await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  await phone.locator('[data-room-pane-button="people"]:visible').waitFor();
+  if (await phone.locator("[data-side-panel-card]:visible").count())
+    throw new Error("the phone shows the side panel's card");
+  await phone.waitForTimeout(400);
+  await phone.screenshot({ path: join(out, "side-panel-phone-390.png") });
+  shots.push("side-panel-phone-390.png");
+  await phoneContext.close();
+}
+
+/**
  * The top bar (--topbar, Gimenes #6099, #6122, Gui #6295) at 1440 x 700 px and on a 390 px phone: the room's name
- * stays on top while the sidebar scrolls, Doc and Pessoas are buttons in the bar (a second click closes the pane), ⋮
- * holds the other panes, and in a thread ← goes back to the main thread.
- * The run fails if the name scrolls away, a button does not open or close its pane, or ← does not open the main thread.
+ * stays on top while the sidebar scrolls, the panes are on the card beside the chat (no pane buttons in the bar), the
+ * bar's panel button closes the panel, and in a thread ← goes back to the main thread.
+ * The run fails if the name scrolls away, a pane does not open or close, or ← does not open the main thread.
  */
 async function topbarScreens(
   browser: import("playwright").Browser,
@@ -8017,9 +8676,11 @@ async function topbarScreens(
   const name = desk.locator("[data-room-sidebar] [data-room-home]");
   await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
   await name.waitFor();
-  // A clean start: no pane open.
-  const chip = desk.locator("[data-header-pane-chip]");
-  if (await chip.isVisible()) await chip.getByRole("button").click();
+  // A clean start: no pane open (the card beside the chat shows).
+  const toggle = desk.locator("[data-room-panel-toggle]");
+  if ((await toggle.getAttribute("aria-pressed")) === "true")
+    await toggle.click();
+  await desk.locator("[data-side-panel-card]").waitFor();
   await shot("topbar-main-1440.png");
   const top = (await name.boundingBox())?.y ?? -1;
   await desk
@@ -8030,33 +8691,25 @@ async function topbarScreens(
   if (Math.abs(after - top) > 1)
     throw new Error(`the room's name scrolled from ${top} to ${after}`);
   await shot("topbar-sidebar-scrolled-1440.png");
-  // Doc and Pessoas are buttons in the bar (Gui #6295); ⋮ keeps only the other panes.
-  const doc = desk.locator(
-    '[data-room-bar] [data-room-pane-button="doc"]:visible',
-  );
-  const people = desk.locator(
-    '[data-room-bar] [data-room-pane-button="people"]:visible',
-  );
-  await desk.locator("[data-desktop-more]").click();
-  await desk.locator("[data-desktop-more-menu]").waitFor();
-  await shot("topbar-more-open-1440.png");
-  await desk.keyboard.press("Escape");
-  await people.click();
+  // The panes are on the card beside the chat (rule 14: visible, with their names); the bar has the panel's button.
+  if (await desk.locator("[data-room-bar] [data-room-pane-button]").count())
+    throw new Error("the top bar still has pane buttons");
   await desk
-    .locator(
-      '[data-room-bar] [data-room-pane-button="people"][aria-pressed="true"]:visible',
-    )
-    .waitFor();
+    .locator('[data-side-panel-card] [data-room-pane-button="people"]')
+    .click();
   await desk.locator("[data-pane-people]").waitFor();
   await shot("topbar-people-open-1440.png");
-  // A second click on the open pane's button closes the pane.
-  await people.click();
+  // The bar's button closes the panel: the card comes back.
+  await toggle.click();
   await desk.locator("[data-pane-people]").waitFor({ state: "hidden" });
+  await desk.locator("[data-side-panel-card]").waitFor();
   await shot("topbar-no-pane-1440.png");
-  await doc.click();
+  await desk
+    .locator('[data-side-panel-card] [data-room-pane-button="doc"]')
+    .click();
   await desk
     .locator(
-      '[data-room-bar] [data-room-pane-button="doc"][aria-pressed="true"]:visible',
+      '[data-side-panel-tabs] [data-room-pane-button="doc"][aria-pressed="true"]',
     )
     .waitFor();
   await desk.locator("[data-threads-tab=open]").click();
@@ -8078,15 +8731,11 @@ async function topbarScreens(
   });
   const phone = await phoneContext.newPage();
   await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  await phone
-    .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-    .waitFor();
+  await phone.locator('[data-room-pane-button="people"]:visible').waitFor();
   await phone.waitForTimeout(400);
   await phone.screenshot({ path: join(out, "topbar-phone-390.png") });
   shots.push("topbar-phone-390.png");
-  await phone
-    .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-    .click();
+  await phone.locator('[data-room-pane-button="people"]:visible').click();
   await phone.locator("[data-pane-people]").waitFor();
   await phone.waitForTimeout(400);
   await phone.screenshot({ path: join(out, "topbar-phone-people-390.png") });
@@ -10475,19 +11124,18 @@ async function autoApproveScreens(
     await page.waitForTimeout(800);
     if (await page.locator("[data-composer-ask] [data-ask]").count())
       throw new Error("auto-approve: a request is still in the composer");
-    await page
-      .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-      .click();
-    await page.locator("[data-team-mine] [data-team-more]").click();
+    await page.locator('[data-room-pane-button="people"]:visible').click();
+    // The rules are in "Fila e status" at the foot of "Conectar agent" (mock v3).
+    await page.locator("[data-team-mine] [data-agent-new]").click();
+    await page.locator("[data-agent-wizard] [data-agent-queue-toggle]").click();
     const rule = page.locator(
       `[data-approve-rules] [data-approve-rule="${NAVIGATE} ${HOST}"]`,
     );
     await rule.waitFor();
     if (!(await rule.innerText()).includes(en ? "approved 1" : "aprovou 1"))
       throw new Error("auto-approve: the rule list does not count the ask");
-    // The list is low in the Equipe pane's own scroll box: let the pane settle (its sections load and can reset the
-    // scroll), then scroll the box so the section is in view, check that the rule is on screen, and save at once.
-    await page.locator("[data-agents] [data-cloud-settings]").waitFor();
+    // The list is low in the dialog's own scroll box: let it settle, then scroll the box so the section is in view,
+    // check that the rule is on screen, and save at once.
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(600);
     const viewport = page.viewportSize()!;

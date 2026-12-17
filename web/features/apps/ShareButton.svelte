@@ -132,13 +132,6 @@
           class="h-8 cursor-pointer rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground"
           onclick={() => void copyChatText(link.url)}>{t("Copiar")}</button
         >
-      </div>
-      <button
-        type="button"
-        data-app-share-off
-        disabled={busy}
-        class="mt-2 cursor-pointer text-xs text-destructive hover:underline"
-        onclick={() => void set("private")}>{t("Desativar link")}</button
-      >{/if}
+      </div>{/if}
   </PopoverContent></Popover
 >

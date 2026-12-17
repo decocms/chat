@@ -101,7 +101,7 @@
       kept,
     );
   });
-  // Every row in one order (inboxOrder) and each chip's count.
+  // Unread threads first, then newest activity and each chip's count.
   const whole = $derived(inboxView(allRows, "all"));
   // The three chips always show (inboxChips). A room opens on the chip you last picked, or on "Todas" when "Pra você"
   // has nothing (inboxLanding): once per room, when its threads are there. Later changes in the room (you close its
