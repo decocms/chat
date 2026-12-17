@@ -512,6 +512,56 @@ test("dismissing a thread removes its notification and Inbox row until a new men
   expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
 });
 
+test("the Inbox can dismiss a read thread when its row has no message preview", async () => {
+  const f = fixture();
+  const thread = await f.thread("Deploy");
+  await f.say(thread, voce, "Escrevi o plano.");
+  await f.say(thread, ana, "@voce Pode começar.");
+  await f.book.readThreadFor("room01", voce, thread);
+  expect(f.news()).toEqual([]);
+
+  expect(
+    await f.book.httpCommand("room01", voce, {
+      t: "thread.dismiss",
+      id: thread,
+      client_id: "dismiss-read-without-preview",
+      seen_id: 0,
+    }),
+  ).toEqual({ ok: true, events: [] });
+  expect(inbox(f, voce)).toEqual([]);
+});
+
+test("dismissing without a preview checks new mentions against the caller's own thread read", async () => {
+  const f = fixture();
+  const thread = await f.thread("Deploy");
+  const other = await f.thread("Outra conversa");
+  await f.say(thread, voce, "Escrevi o plano.");
+  await f.book.readThreadFor("room01", voce, thread);
+  const newer = await f.say(thread, ana, "@voce Pode começar.");
+  await f.book.readThreadFor("room01", bia, thread);
+  await f.say(other, bia, "Outra conversa.");
+  await f.book.readThreadFor("room01", voce, other);
+  f.book.unreadThreads(voce, "");
+
+  const dismiss = () =>
+    f.book.httpCommand("room01", voce, {
+      t: "thread.dismiss",
+      id: thread,
+      client_id: "dismiss-with-new-mention",
+      seen_id: 0,
+    });
+  expect(await dismiss()).toEqual({ ok: false, error: "thread changed" });
+  expect(f.news()).toEqual([`voce:u${thread}`]);
+  expect(inbox(f, voce).find((item) => item.thread === thread)?.last?.id).toBe(
+    newer.id,
+  );
+
+  await f.book.readThreadFor("room01", voce, thread);
+  expect(await dismiss()).toEqual({ ok: true, events: [] });
+  expect(f.news()).toEqual([]);
+  expect(inbox(f, voce).some((item) => item.thread === thread)).toBe(false);
+});
+
 test("a stale Inbox menu preserves a mention while its resolution is still pending", async () => {
   const f = fixture();
   const thread = await f.thread("Deploy");

@@ -2964,10 +2964,16 @@ export class Book extends DurableObject<Env> {
       )
       .toArray().length;
     if (!recent && !this.dismissedThreads(email).includes(thread)) {
+      // The Inbox may show a draft or a task instead of a post. Count messages
+      // the caller already read in this thread too, without the room's baseline.
       const seen = this.sql.exec<{ id: number | null }>(
-        `SELECT max(id) AS id FROM messages WHERE thread = ? AND id <= ? AND ${VISIBLE_SQL()}`,
+        `SELECT max(id) AS id FROM messages
+         WHERE thread = ?1 AND id <= max(?2, coalesce((
+           SELECT last_id FROM thread_reads WHERE email = ?3 AND thread = ?1
+         ), 0)) AND ${VISIBLE_SQL()}`,
         thread,
         seenId ?? Number.MAX_SAFE_INTEGER,
+        email,
         email,
       ).one().id ?? 0;
       // A newer post for this person may have resolved its mention with an older ping still in the unread slot.
