@@ -699,7 +699,7 @@ export class Book extends DurableObject<Env> {
       // arrived) that made the conversation unread for this person; NULL = read. -1 = moved from unread_waits.
       ["thread_reads", "ping_id INTEGER"],
       ["thread_dismissals", "revision INTEGER"],
-      // The app a message was sent from (shared/sentVia.ts), only when its author shows it. Written once, at the insert.
+      // The sender's app (shared/sentVia.ts). Written once at insert when known.
       ["messages", "sent_via TEXT"],
       // A quiet line (addMessage extra.quiet): never the room list's last line (relast). Not `quiet`: the wire's boolean.
       ["messages", "quiet_line INTEGER"],
@@ -9592,7 +9592,7 @@ export class Book extends DurableObject<Env> {
     autoApproved = false,
     shipped = false,
     agentId?: string,
-    /** The app the agent posts from (shared/sentVia.ts agentSentVia): kept only when its person shows it. */
+    /** The app the agent posts from (shared/sentVia.ts agentSentVia). The room stores it when known. */
     sentVia?: SentVia,
     /** An incoming webhook's bot (src/hooks.ts): nothing after the insert runs (busy mark, stat, event, classify wake)
      *  and no agent wakes for the line, whatever `notify` is. `notify` (the hook's member setting, shared/webhookBot.ts):

@@ -259,7 +259,7 @@ export interface ApiServices {
       routed?: boolean;
       files?: string[];
       poll?: PostMessageBody["poll"];
-      /** The app it was sent from (shared/sentVia.ts); the room keeps it only when you show it. */
+      /** The sender's app (shared/sentVia.ts). The room stores it when known. */
       sentVia?: SentVia | null;
     },
   ): Promise<PostMessageResult>;
