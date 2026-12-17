@@ -262,8 +262,8 @@ export function markOverflow(node: HTMLElement, _label: string) {
   };
 }
 
-/** A tab's width besides its name, with room (px): its icon (14), the gap (6), `pl-2.5`, `pr-7` and the border. */
-const TAB_ROOMY_EXTRA = 14 + 6 + 10 + 28 + 2;
+/** A tab's width besides its name, with room (px): its icon (14), the gap (6), `pl-2`, `pr-6.5` and the border. */
+const TAB_ROOMY_EXTRA = 14 + 6 + 8 + 26 + 2;
 
 /**
  * A tab narrower than its name needs with room gets `data-squeezed` (Valls, msg 289): only then its padding tightens

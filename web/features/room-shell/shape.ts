@@ -15,7 +15,13 @@ export const HEADER_ICON_BUTTON = "icon-sm";
 export const HEADER_ROOM_SEARCH = "mr-2 h-7 w-80 min-w-36 shrink! px-2.5";
 export const HEADER_CONVERSATION_SEARCH = "mr-1 h-7 px-2.5";
 export const HEADER_PANEL_TAB = "h-7 rounded-lg border";
-export const HEADER_PANEL_TAB_CONTENT = "gap-1.5 pr-7 pl-2.5";
+/** The tab's padding is set to what the eye sees, not to the boxes (Valls): the 14px icon's glyph sits ~2px inside its
+ *  box and the × glyph ~6.5px inside its 20px box, so pl-2 and the × at right-1 both put the ink ~11.5px from the
+ *  tab's edge, and pr-6.5 leaves as much air between the name and the × as between the icon and the name (~8.5px). */
+export const HEADER_PANEL_TAB_CONTENT = "gap-1.5 pr-6.5 pl-2";
+/** The tab's ×: one place for the real tab (SidePanelHeader) and its loading state (RoomSkeleton). */
+export const HEADER_PANEL_TAB_CLOSE =
+  "absolute inset-y-0 right-1 my-auto size-5";
 export const HEADER_PHONE_ICON = "size-10 shrink-0 rounded-full";
 
 /** A message (chat/Message.svelte): the avatar column, then the body. */

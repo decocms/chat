@@ -29,6 +29,7 @@
     HEADER_CONVERSATION_SEARCH,
     HEADER_ICON_BUTTON,
     HEADER_PANEL_TAB,
+    HEADER_PANEL_TAB_CLOSE,
     HEADER_PANEL_TAB_CONTENT,
     HEADER_PHONE_ICON,
     HEADER_ROOM_SEARCH,
@@ -435,8 +436,10 @@
               documentPane,
               en,
             )}<span
-              class="absolute inset-y-0 right-0.5 my-auto grid size-5 place-items-center text-muted-foreground"
-              ><Icon icon="x" size={14} /></span
+              class={[
+                HEADER_PANEL_TAB_CLOSE,
+                "grid place-items-center text-muted-foreground",
+              ]}><Icon icon="x" size={14} /></span
             ></span
           >
           {@render desktopIcon("plus", "w-8")}

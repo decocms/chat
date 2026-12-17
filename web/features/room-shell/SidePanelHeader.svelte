@@ -16,6 +16,7 @@
     HEADER_BUTTON,
     HEADER_ICON_BUTTON,
     HEADER_PANEL_TAB,
+    HEADER_PANEL_TAB_CLOSE,
     HEADER_PANEL_TAB_CONTENT,
   } from "./shape";
   import {
@@ -165,7 +166,8 @@
             size="icon-xs"
             data-side-panel-tab-close={chip.pane}
             class={[
-              "absolute inset-y-0 right-0.5 z-10 my-auto size-5 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
+              HEADER_PANEL_TAB_CLOSE,
+              "z-10 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
               active
                 ? ""
                 : "pointer-events-none opacity-0 group-focus-within/chip:pointer-events-auto group-focus-within/chip:opacity-100 group-hover/chip:pointer-events-auto group-hover/chip:opacity-100",
