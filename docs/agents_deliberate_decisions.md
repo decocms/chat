@@ -7150,6 +7150,15 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Rename the PNG files (e.g. `icon-deco-192.png`), which also changes the manifest but touches every path and the `og/` docs. A `?v=` value from a build hash (more machinery for a rare change).
 - Risk: low. Chrome checks the manifest at most once a day per installed app, so the update can still take up to a day; iOS updates only when the app is added again.
 - Undo: Revert this commit.
+
+### 2026-12-16 · fix/dms-new-list-from-thread · DMs from a thread opens the smart Inbox, and the DMs tab has no Favoritos
+
+- Agent: claude-opus-5-5
+- Context: Pamela opened a thread from Pra você and clicked DMs. The click went to `/`, and the main area showed the old Inbox landing (`HomeNotice`: "Quarta-feira com 2 novidades", the J/K hints). The DMs tab also showed "Favoritos" on top, which the desktop app's DMs tab (`dm_tab`) does not have.
+- Decision: Out of a thread that the list opened (`?inbox=1`), or out of `/?inbox`, the DMs tab opens the smart Inbox's room, as the rail's cube does. When the smart Inbox cannot open, it goes to the home, as the cube does. The Inbox's DMs tab (`DmNav flat`) does not show Favoritos. At Pamela's request, this overrides #831 (Pedro: Favoritos on top of the list with the Inbox open) for this tab only. The other DM lists (`DmNav` without `flat`) keep Favoritos.
+- Other options: Keep `/` and change its landing. Not done: `/` is also the first page after a load, and that change is larger than the bug.
+- Risk: low
+- Undo: In AppShell `pickSmart`, call `services.actions.home()` again. In DmNav, remove `&& !flat` from the Favoritos condition.
 - Status: open
 
 ### 2026-12-16 · codex/vibe-stale-nudge-372 · Opt in to stale thread alerts

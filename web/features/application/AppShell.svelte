@@ -247,14 +247,19 @@
     } catch {
       /* No storage: the tab resets on the next load. */
     }
-    // Out of a thread that a list opened, or `/?inbox`: the home, with the DMs.
+    // Out of a thread that a list opened, or `/?inbox`: the DMs beside the smart Inbox, as the rail's cube opens it
+    // (Pamela: `/` drew the old Inbox landing, "Quarta-feira com 2 novidades", beside the new DMs). If the smart
+    // Inbox can't open, the home, as the cube does.
     if (
       tab === "dms" &&
       smartMode !== "dms" &&
       (listRoute ||
         ($application.route.kind === "home" && !!$application.route.inbox))
-    )
-      services.actions.home();
+    ) {
+      const smartInbox = services.navigation.callbacks.smartInbox;
+      if (smartInbox) void smartInbox().catch(() => services.actions.home());
+      else services.actions.home();
+    }
   }
   // The smart Inbox on a phone (approved mock v5, from Pamela's "uma navegação", #1225): one bar at the foot of the home
   // and of the smart Inbox, Inbox · Threads · Salas. Inbox is the smart Inbox's room; Threads and Salas are the home's

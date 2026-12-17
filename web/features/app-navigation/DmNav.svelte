@@ -223,7 +223,8 @@
         />{/if}</SidebarHeader
     >{/if}
   <!-- Favoritos only with the Inbox open (Pedro, #831): not in a room, a DM or Você. -->
-  {#if !current}<FavoriteRooms {controller} {lang} />{/if}
+  <!-- Not in the Inbox's DMs tab (`flat`): only the conversations, as the desktop app's dm_tab (Pamela, over #831 for this tab). -->
+  {#if !current && !flat}<FavoriteRooms {controller} {lang} />{/if}
   <!-- The DM rows go edge to edge (their own padding inside): the list reaches the sidebar's
        edges and the other rows keep their inset. -->
   <ul
