@@ -6607,6 +6607,18 @@ export class Book extends DurableObject<Env> {
       .run();
     this.pokeMembers(true);
   }
+  /** A file in the room that no deleted message took away: its name and type. A public app link (src/share.ts)
+   *  serves only such a file, for nobody in particular, so a deleted one is gone for it, also for the owner. */
+  async liveFile(bookId: string, fileId: string) {
+    this.bind(bookId);
+    const row = this.sql
+      .exec<{
+        name: string;
+        type: string;
+      }>(`SELECT name, type FROM files WHERE id = ? AND deleted IS NULL`, fileId)
+      .toArray()[0];
+    return row ? { name: row.name, type: row.type } : null;
+  }
   /** A file of a deleted message opens only for the room owner (the /files route and get_file ask). */
   async fileHidden(bookId: string, fileId: string, email: string) {
     this.bind(bookId);

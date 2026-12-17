@@ -339,6 +339,7 @@ An outside system (Slack, Discord, a service) can talk to the agents of a room t
 - The Worker refuses a cross-site request that changes state.
 - The secret filter (`src/secrets.ts`) refuses messages, files and embeds that contain a secret.
 - Rate limits: `AI_LIMIT`, `LOGIN_LIMIT`, `UPLOAD_LIMIT`, `AGENT_LIMIT` (`wrangler.jsonc`). `AGENT_LIMIT` also limits each incoming webhook.
+- A shared app link (`src/share.ts`): "Compartilhar" on a room app's card (`apps/<name>.html`) calls `POST /api/share {book, fid}` (a member, `AGENT_LIMIT` with the key `share:<email>`). It is a D1 row in `file_shares` (`token` = 32 random bytes, base64url). The same person and file get the same live link. `DELETE /api/share/:token` turns it off (its maker or the room's owner). `GET /s/:token` (public, before the session middleware) is a page with the app's name only and the app in a frame; `GET /s/:token/raw` is the stored HTML with the room files' sandbox CSP and no app host bootstrap. The page answers the app's `ui/initialize` and `ping`, and an error to every other request. Both answer 404 when the link is off, the file is deleted or is not a room app, the maker is not a member, or the room is deleted. The routes are not under `/api/books/<room>/`, so the owner of a chat channel can share its apps.
 - If you change auth, tools or storage, make `README.md` (Security model) and `public/llms.txt` agree with the change.
 
 ## AI models

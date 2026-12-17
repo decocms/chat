@@ -1,0 +1,96 @@
+// "Compartilhar" on a room app's card: a public link to the app (src/share.ts), copied, with what it means and a way to
+// turn it off again. Only room apps (apps/<name>.html); an MCP connection's app has no such link.
+import { client } from "../../lib/client/api";
+import type { FetchLike } from "../../app/transport";
+import { ErrorBody, OkResult, ShareResult } from "../../../shared/schemas";
+import { copyChatText } from "../chat/clipboard";
+import type { NoticeAction } from "../room-sidebar/threadActions";
+
+/** How long the notice stays: long enough to read it and reach "Desativar link". */
+export const SHARE_NOTICE_MS = 8000;
+
+async function answer<T>(
+  response: { ok: boolean; status: number; json(): Promise<unknown> },
+  schema: { parse(input: unknown): T },
+): Promise<T> {
+  const value: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const failure = ErrorBody.safeParse(value);
+    throw Error(
+      failure.success ? failure.data.error : `HTTP ${response.status}`,
+    );
+  }
+  return schema.parse(value);
+}
+
+export const createShareApi = (fetcher?: FetchLike) => {
+  const share = client("/", fetcher).api.share;
+  return {
+    share: async (roomId: string, fileId: string) =>
+      answer(
+        await share.$post({ json: { book: roomId, fid: fileId } }),
+        ShareResult,
+      ),
+    revoke: async (token: string) =>
+      answer(
+        await share[":token"].$delete({
+          param: { token: encodeURIComponent(token) },
+        }),
+        OkResult,
+      ),
+  };
+};
+
+/** Makes (or gets again) the link, copies it and says so. A browser that refuses the copy after the request (Safari
+ *  wants a fresh click) gets "Copiar link" on the notice instead. */
+export async function shareRoomApp(
+  roomId: string,
+  fileId: string,
+  ports: {
+    fetcher?: FetchLike;
+    t: (text: string, vars?: Record<string, string | number>) => string;
+    say: (text: string, action?: NoticeAction) => void;
+    copy?: (text: string) => Promise<void>;
+  },
+): Promise<boolean> {
+  const { t, say, copy = copyChatText } = ports;
+  const api = createShareApi(ports.fetcher);
+  let link: ShareResult;
+  try {
+    link = await api.share(roomId, fileId);
+  } catch (error) {
+    say(
+      t("Não consegui criar o link: {error}", {
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    return false;
+  }
+  const off: NoticeAction = {
+    label: t("Desativar link"),
+    run: () =>
+      void api.revoke(link.token).then(
+        () => say(t("Link desativado")),
+        () => say(t("Não consegui desativar o link.")),
+      ),
+  };
+  try {
+    await copy(link.url);
+    say(t("Link copiado. Qualquer pessoa com o link vê este app."), off);
+    return true;
+  } catch {
+    say(t("Link criado. Qualquer pessoa com o link vê este app."), {
+      label: t("Copiar link"),
+      run: () =>
+        void copy(link.url).then(
+          () =>
+            say(
+              t("Link copiado. Qualquer pessoa com o link vê este app."),
+              off,
+            ),
+          () => say(t("Não consegui copiar o link.")),
+        ),
+    });
+    return false;
+  }
+}

@@ -235,6 +235,12 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     pokeListeners: () => {},
     requestAccess: async () => "asked",
     roomOrg: async () => ({ domain: "example.com", org: null }),
+    shareApp: async (room, fid) =>
+      fid === "ff"
+        ? { error: "not found", status: 404 }
+        : { url: `https://chat.test/s/${room}-${fid}`, token: "t" },
+    unshareApp: async (token) =>
+      token === "t" ? { book: "aaaaaa" } : { error: "not found", status: 404 },
     setRoomOrg: async (_room, open) => ({ org: open ? "example.com" : null }),
     saveRail: async (items) =>
       items.some((item) => "room" in item && item.room === "not-mine")
@@ -1187,6 +1193,40 @@ test("Renderizado | Código sends the chosen mode only, from a member of the roo
       .status,
   ).toBe(403);
   expect(events).toHaveLength(2);
+});
+
+test("Compartilhar: a room app's public link, its errors as they come, and its revoke", async () => {
+  const events: { name: string; dims?: Record<string, unknown> }[] = [];
+  const track: ApiServices["track"] = (name, dims) => {
+    events.push({ name, dims });
+  };
+  const f = fixture({ track });
+  const made = await f.json("/api/share", { book: "aaaaaa", fid: "ab12" });
+  expect(made.status).toBe(200);
+  expect(await made.json()).toEqual({
+    url: "https://chat.test/s/aaaaaa-ab12",
+    token: "t",
+  });
+  expect(
+    (await f.json("/api/share", { book: "aaaaaa", fid: "ff" })).status,
+  ).toBe(404);
+  for (const bad of [
+    {},
+    { book: "aaaaaa" },
+    { book: "AA", fid: "ab12" },
+    { book: "aaaaaa", fid: "../x" },
+  ])
+    expect((await f.json("/api/share", bad)).status).toBe(400);
+  expect(
+    (await f.app.request("/api/share/t", { method: "DELETE" })).status,
+  ).toBe(200);
+  expect(
+    (await f.app.request("/api/share/other", { method: "DELETE" })).status,
+  ).toBe(404);
+  expect(events).toEqual([
+    { name: "app_shared", dims: { book: "aaaaaa", file: "ab12" } },
+    { name: "app_unshared", dims: { book: "aaaaaa" } },
+  ]);
 });
 
 test("a forward sends counts only, from a member of the room", async () => {

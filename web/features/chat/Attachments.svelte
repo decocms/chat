@@ -109,7 +109,16 @@
             actions.openApp?.({ connection: "room", tool });
           }}
         >
-          {#snippet trailing()}<IconButton
+          {#snippet trailing()}{#if actions.shareApp}<IconButton
+                label={vb.t("Compartilhar")}
+                data-room-app-share
+                size="icon"
+                class={cardIconClass}
+                onclick={(event) => {
+                  if (!active || !event.currentTarget.isConnected) return;
+                  actions.shareApp?.(file);
+                }}><Icon icon="share-06" size={18} /></IconButton
+              >{/if}<IconButton
               label={vb.t("Abrir ao lado")}
               data-room-app-beside
               size="icon"

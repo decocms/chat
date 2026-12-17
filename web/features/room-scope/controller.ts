@@ -39,6 +39,7 @@ import type { AppsAuthority } from "../apps/authority";
 import { createFilesSession } from "../files/session";
 import { createFileChipIndex } from "../rich-text/fileIndex";
 import { createSideFileSession, type SideFileInput } from "../file-viewer/side";
+import { SHARE_NOTICE_MS, shareRoomApp } from "../apps/share";
 import { createFileViewer } from "../file-viewer/session";
 import {
   createFileReadApi,
@@ -1296,6 +1297,21 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           },
           openApp: (target) => {
             if (owned()) openApp(target);
+          },
+          shareApp: (file) => {
+            if (!owned()) return;
+            void shareRoomApp(value.id, file.id, {
+              fetcher: browser.fetcher,
+              t,
+              say: (text, action) => {
+                if (current())
+                  showNotice(
+                    text,
+                    action ? SHARE_NOTICE_MS : 2500,
+                    action ?? null,
+                  );
+              },
+            });
           },
           openFile: (file) => {
             if (owned()) openFile(file);

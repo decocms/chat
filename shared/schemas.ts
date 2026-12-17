@@ -163,6 +163,15 @@ export const ForwardedBody = z.object({
  *  Worker writes it as the `file_source_mode` event of the file's room. */
 export const FileSourceBody = z.object({ mode: z.enum(["rendered", "code"]) });
 
+/** "Compartilhar" on a room app's card (src/share.ts): a public, read-only link to that app's HTML. */
+export const ShareBody = z.object({
+  book: z.string().check(z.regex(/^[a-z0-9]{6,40}$/)),
+  fid: z.string().check(z.regex(/^[0-9a-f]{1,64}$/)),
+});
+/** The public link (`<origin>/s/<token>`) and its token, for DELETE /api/share/:token. */
+export const ShareResult = z.object({ url: z.string(), token: z.string() });
+export type ShareResult = z.infer<typeof ShareResult>;
+
 export const OkResult = z.object({ ok: z.literal(true) });
 export type OkResult = z.infer<typeof OkResult>;
 /** `key`: the VAPID public key for web push (null = off). `fcm`: the server can send to the Android app (FCM). */

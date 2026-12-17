@@ -110,6 +110,7 @@ import {
 import { railFolders, saveRail, setRailFolder } from "./railFolders";
 import type { HubSocket } from "./agentPresence";
 import { autoApproveOn } from "./privateAsk";
+import { createShare, revokeShare } from "./share";
 
 // The app shell's version, per isolate (a deploy is a new isolate): open tabs compare it to reload.
 let appVersion: string | undefined;
@@ -900,6 +901,9 @@ export function services(
         email,
       ),
     roomOrg: (roomId) => roomOrg(env.DB, roomId, email),
+    shareApp: (roomId, fileId) =>
+      createShare(env, email, new URL(req0.url).origin, roomId, fileId, en),
+    unshareApp: (token) => revokeShare(env, email, token),
     setRoomOrg: (roomId, open) => setRoomOrg(env.DB, roomId, email, open),
     saveRail: (items) => saveRail(env.DB, email, items),
     setRailFolder: (id, patch) => setRailFolder(env.DB, email, id, patch),
