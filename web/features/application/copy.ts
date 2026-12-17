@@ -979,6 +979,7 @@ const EN: Readonly<Record<string, string>> = {
   "Mais abas": "More tabs",
   "Painel da sala": "Room panel",
   "Abrir nesta sala": "Open in this room",
+  "Abrir nesta conversa": "Open in this conversation",
   "Documento da sala": "Room document",
   "Arquivos da sala": "Room files",
   "Apps da sala": "Room apps",

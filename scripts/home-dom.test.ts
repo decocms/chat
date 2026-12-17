@@ -1191,6 +1191,42 @@ test("a room panel tab remeasures when its label, active state or font changes",
   expect(reads).toBe(4);
 });
 
+test("a conversation (DM or group) on a computer uses the same side panel as a room: card and launcher titled for a conversation, no Doc, no Equipe", async () => {
+  // A group conversation: drawn as a DM is (isConversationRoom), on the room id the harness opens.
+  const conversation = me({
+    books: [room("aaaaaa", { group: 1, owner: "other@test.com" })],
+  });
+  const h = await actualRoomShell({ me: async () => conversation });
+  h.publish({ ...h.canonical, members: ["me@test.com", "other@test.com"] });
+  await flush();
+  const at = (selector: string) =>
+    h.target.querySelector<HTMLElement>(selector);
+  // The old pane buttons are gone from the bar: only the search and ◫.
+  expect(at("[data-room-bar] [data-room-pane-button]")).toBe(null);
+  expect(at("[data-side-panel-card]")!.textContent).toContain(
+    "Open in this conversation",
+  );
+  const toggle = () => at("[data-room-panel-toggle]")!;
+  toggle().click();
+  await flush();
+  const launcher = at("[data-side-panel-launcher]")!;
+  expect(launcher.getAttribute("aria-label")).toBe("Open in this conversation");
+  expect(
+    [...launcher.querySelectorAll("[data-side-panel-launcher-item]")].map(
+      (button) => button.getAttribute("data-side-panel-launcher-item"),
+    ),
+  ).toEqual(["files", "apps", "reminders"]);
+  // A pick: its tab in the column header, no Equipe as a second tab.
+  at('[data-side-panel-launcher-item="files"]')!.click();
+  await flush();
+  expect(
+    [
+      ...h.target.querySelectorAll(
+        "[data-side-panel-header] [data-side-panel-tabs] [data-room-pane-button]",
+      ),
+    ].map((button) => button.getAttribute("data-room-pane-button")),
+  ).toEqual(["files"]);
+});
 test("on a phone the open doc's button closes the doc, and the composer stays usable under it (Gui #11950)", async () => {
   environment.happyDOM.setViewport({ width: 390 });
   cleanups.push(() => environment.happyDOM.setViewport({ width: 1024 }));
