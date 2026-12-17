@@ -3751,7 +3751,11 @@ try {
       await page.goto(`${base}/?inbox`, { waitUntil: "networkidle" });
       await row(page, report!.id).waitFor();
       // /api/me may come after the threads: the asks are drawn once it is in.
-      await row(page, contract!.id).locator("[data-inbox-priority]").waitFor();
+      await page
+        .locator(
+          `[data-thread-inbox-row$="/${contract!.id}"][data-inbox-waiting]`,
+        )
+        .waitFor();
     };
     for (const [scheme, locale] of [
       ["light", "pt-BR"],
@@ -3781,16 +3785,11 @@ try {
         [deploy!.id, contract!.id, report!.id].map((id) => `${product}/${id}`),
         "the asks are on top, the most urgent first",
       );
+      // No priority pill on a row (Pamela, 2026-12-17): the priority shows only in chat's summary.
       assert.equal(
-        await row(page, contract!.id)
-          .locator("[data-inbox-priority]")
-          .getAttribute("data-inbox-priority"),
-        "medium",
-      );
-      assert.equal(
-        await row(page, report!.id).locator("[data-inbox-priority]").count(),
+        await page.locator("[data-inbox-priority]").count(),
         0,
-        "the colleague's agent's report asks nothing of you",
+        "no priority pill in Pra você",
       );
       await page.mouse.move(900, 860);
       await page.waitForTimeout(500);
@@ -7813,6 +7812,8 @@ async function inboxBriefScreens(
       ])
         assert.ok(await brief.locator(group).count(), `summary: no ${group}`);
       await page.locator("[data-smart-review-hint]:visible").waitFor();
+      // No priority pill in the sidebar's rows (Pamela, 2026-12-17): the priority shows only in the summary.
+      assert.equal(await page.locator("[data-inbox-priority]").count(), 0);
       await take(page, `inbox-brief-${scheme}-${width}.png`);
       if (width > 900) {
         await brief.locator("[data-brief-done-proofs]").click();
@@ -7834,6 +7835,38 @@ async function inboxBriefScreens(
         await brief.locator("[data-brief-end]").waitFor();
         await take(page, `inbox-brief-end-${scheme}-${width}.png`);
         await page.keyboard.press("Escape");
+        await page.locator("[data-document-bar]:visible").first().waitFor();
+        await page
+          .locator("[data-document-bar]:visible")
+          .first()
+          .screenshot({
+            path: join(out, `inbox-brief-doc-header-${scheme}-${width}.png`),
+          });
+        shots.push(`inbox-brief-doc-header-${scheme}-${width}.png`);
+        // The agent banner takes no height: its × leaves the composer where it was, and it stays closed on a reload.
+        const composer = page.locator("[data-composer]:visible").first();
+        const before = await composer.boundingBox();
+        await page.locator("[data-smart-review-hint]").screenshot({
+          path: join(out, `inbox-brief-agent-banner-${scheme}-${width}.png`),
+        });
+        shots.push(`inbox-brief-agent-banner-${scheme}-${width}.png`);
+        await page.locator("[data-smart-review-hint-close]").click();
+        await page
+          .locator("[data-smart-review-hint]")
+          .waitFor({ state: "detached" });
+        assert.deepEqual(
+          await composer.boundingBox(),
+          before,
+          "the banner moved the composer",
+        );
+        await page.reload({ waitUntil: "networkidle" });
+        await brief.waitFor();
+        await page.waitForTimeout(1000);
+        assert.equal(
+          await page.locator("[data-smart-review-hint]").count(),
+          0,
+          "the closed banner came back",
+        );
       }
       await context.close();
     }

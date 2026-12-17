@@ -306,6 +306,38 @@
   }
   const counts = $derived(receiptCounts(local.receipts));
   const ended = $derived(!!local.triage && !current);
+  /** The end's receipt: what was done, what is left, and when the next summary comes. */
+  const endLine = $derived(
+    [
+      [
+        counts.done === 1
+          ? t("1 concluída")
+          : counts.done
+            ? t("{n} concluídas", { n: counts.done })
+            : "",
+        counts.snoozed === 1
+          ? t("1 adiada")
+          : counts.snoozed
+            ? t("{n} adiadas", { n: counts.snoozed })
+            : "",
+        counts.replied === 1
+          ? t("1 respondida")
+          : counts.replied
+            ? t("{n} respondidas", { n: counts.replied })
+            : "",
+        queue.length === 1
+          ? t("1 para depois")
+          : queue.length
+            ? t("{n} para depois", { n: queue.length })
+            : "",
+      ]
+        .filter(Boolean)
+        .join(", "),
+      t("próximo resumo amanhã"),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
 
   onMount(() => claimKeys(message.id));
   function onkey(event: KeyboardEvent) {
@@ -458,36 +490,20 @@
           <span class="flex-1"></span>
           {@render key("esc", t("Parar"), stopTriage)}
         </footer>
-      </section>{:else}<section data-brief-end class="flex flex-col gap-3">
-        <h3 class="m-0 flex items-center gap-2 text-lg font-semibold">
-          <span
-            class="flex size-7 items-center justify-center rounded-full bg-success/15 text-success"
-            ><Icon icon="check" size={16} /></span
-          >{queue.length ? t("Fim da triagem") : t("Tudo em dia")}
-        </h3>
-        <div class="grid grid-cols-3 gap-2">
-          {#each [{ n: counts.done, label: t("concluídas") }, { n: counts.snoozed, label: t("adiadas") }, { n: counts.replied, label: t("respondidas") }] as stat (stat.label)}<div
-              class="rounded-surface border border-border bg-card px-3 py-2.5"
-            >
-              <p class="m-0 text-xl font-semibold tabular-nums">{stat.n}</p>
-              <p class="m-0 text-xs text-muted-foreground">{stat.label}</p>
-            </div>{/each}
-        </div>
-        <p class="m-0 text-muted-foreground">
-          {queue.length
-            ? queue.length === 1
-              ? t("1 ficou para depois.")
-              : t("{n} ficaram para depois.", { n: queue.length })
-            : t(
-                "Te aviso se algo novo precisar de você. Próximo resumo amanhã, quando você abrir o Inbox.",
-              )}
-        </p>
-        <div>
-          <Button variant="outline" size="sm" onclick={stopTriage}
-            >{t("Voltar ao resumo")}</Button
-          >
-        </div>
-      </section>{/if}
+      </section>{:else}<!-- The end: one quiet line in the chat's flow, as a receipt (Pamela: no big card). -->
+      <p
+        data-brief-end
+        class="m-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground"
+      >
+        <Icon icon="check" size={14} class="shrink-0 text-success" /><span
+          class="font-medium text-foreground"
+          >{queue.length ? t("Fim da triagem") : t("Tudo em dia")}</span
+        ><span>· {endLine}</span><button
+          type="button"
+          class="cursor-pointer underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          onclick={stopTriage}>{t("voltar ao resumo")}</button
+        >
+      </p>{/if}
   {:else}
     {#if groups.needs.length}<section
         data-brief-needs

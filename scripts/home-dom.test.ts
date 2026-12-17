@@ -2760,22 +2760,16 @@ test("home Inbox: what waits on you is on top, with its priority, reason, reques
     (head) => head.getAttribute("data-inbox-section"),
   );
   expect(sections).toEqual([]);
-  // In the row: the priority and who asks.
+  // In the row: who asks. No priority pill (Pamela, 2026-12-17: the priority shows only in chat's summary).
   const waiting = row("aaaaaa/e2");
   expect(waiting.getAttribute("data-inbox-waiting")).toBe("ask");
-  expect(
-    waiting
-      .querySelector("[data-inbox-priority]")
-      ?.getAttribute("data-inbox-priority"),
-  ).toBe("medium");
+  expect(waiting.querySelector("[data-inbox-priority]")).toBe(null);
+  expect(waiting.textContent).not.toContain("Média");
   expect(waiting.querySelector("[data-inbox-reason]")?.textContent).toBe(
     h.services.t("{name} pede algo a você", { name: "Friend" }),
   );
-  // Two lines like every row (Gimenes #12975): the priority is a pill on the title line; the request's words and
-  // the next action are in the tooltip, not in the row.
-  expect(
-    waiting.querySelector("[data-inbox-title-line] [data-inbox-priority]"),
-  ).not.toBe(null);
+  // Two lines like every row (Gimenes #12975): the request's words and the next action are in the tooltip, not in
+  // the row.
   expect(waiting.querySelector("[data-inbox-ask-text]")).toBe(null);
   expect(waiting.querySelector("[data-inbox-next]")).toBe(null);
   expect(waiting.textContent).not.toContain("Pode revisar a cláusula 3");

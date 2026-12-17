@@ -10,7 +10,6 @@
   import SelectContent from "../../lib/studio/SelectContent.svelte";
   import SelectItem from "../../lib/studio/SelectItem.svelte";
   import SelectTrigger from "../../lib/studio/SelectTrigger.svelte";
-  import SelectValue from "../../lib/studio/SelectValue.svelte";
   import type { DocumentSession } from "./session";
   import { docVersionList, docVersionOpen } from "./versions";
   let {
@@ -103,9 +102,10 @@
   }
 </script>
 
-{#if part === "picker" && list.length}<label
+{#if part === "picker" && list.length}<!-- Compact in the pane's header (Pamela: the doc's name came out cramped by "Atual (ao vivo)"): the trigger
+  says only "Ao vivo" or "v3"; the list keeps each version's full line. --><label
     data-doc-versions
-    class="flex max-w-[55%] min-w-0 shrink items-center text-sm"
+    class="flex shrink-0 items-center text-sm"
     ><span class="sr-only">{label}</span>
     <Select
       items={versions}
@@ -122,10 +122,16 @@
       <SelectTrigger
         bind:ref={trigger}
         aria-label={label}
-        size="sm"
-        class="w-auto max-w-full min-w-0"
+        size="xs"
+        variant="filled"
+        class="w-auto"
+        title={open
+          ? versions.find((v) => v.value === String(open.id))?.label
+          : versions[0]!.label}
       >
-        <SelectValue />
+        <span data-slot="select-value"
+          >{open ? `v${number}` : props.taskProps.vb.t("Ao vivo")}</span
+        >
       </SelectTrigger>
       <SelectContent class="font-sans">
         {#each versions as version (version.value)}<SelectItem

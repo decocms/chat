@@ -840,6 +840,12 @@
             $view?.chat?.actions.forward
               ? copyForward($view.chat.actions.forward)
               : Promise.resolve(false)}
+        />{/if}{#if smartRoom && $view.trigger && $view.header.thread === "main" && !forwarding && !channelRoom}<!-- With no agent of yours on here: a slim banner over the box; it takes no height. --><SmartReviewHint
+          owner={$view.trigger.owner}
+          account={$personal.me?.email}
+          room={$view.composer.room.id}
+          lang={services.language === "en" ? "en" : "pt"}
+          onopen={() => openAgents("agents")}
         />{/if}{#if channelRoom}{#if !forwarding}<p
             data-receive-only
             class="px-4 py-3 text-center text-sm text-muted-foreground"
@@ -849,11 +855,7 @@
           {...$view.composer}
           hidden={$view.composer.hidden || forwarding}
           onsend={() => services.pwa.offerOnSend()}
-        />{#if smartRoom && $view.trigger && $view.header.thread === "main" && !forwarding}<!-- With no agent of yours on here: one quiet line under the box (approved mock fluxo-1). --><SmartReviewHint
-            owner={$view.trigger.owner}
-            lang={services.language === "en" ? "en" : "pt"}
-            onopen={() => openAgents("agents")}
-          />{/if}{/if}{/if}{/snippet}
+        />{/if}{/if}{/snippet}
   <!-- Desktop pane tabs live in the room header now (one top bar). -->
   {#snippet documentToolbar()}{/snippet}
   {#snippet document()}{#if $view}

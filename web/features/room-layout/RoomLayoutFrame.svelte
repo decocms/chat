@@ -273,6 +273,7 @@
           !!$view.sheet &&
           !(overComposer && $view.sheet === "doc"))}
       data-room-composer
+      data-composer-floating={focus && !props.overlayOpen ? "" : undefined}
       class={props.overlayOpen
         ? "hidden"
         : focus

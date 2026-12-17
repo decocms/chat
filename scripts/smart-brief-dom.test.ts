@@ -276,9 +276,13 @@ test("Triar agora: one row at a time with its progress, E and S fold into receip
   expect(sidebar).toBe(0);
   window.removeEventListener("keydown", list);
   // One was skipped: not "Tudo em dia" yet.
-  expect(q(target, "[data-brief-end]")?.textContent).toContain(
-    "Fim da triagem",
+  // One quiet line, as a receipt (Pamela): what was done, what is left, the next summary.
+  expect(
+    q(target, "[data-brief-end]")?.textContent?.replace(/\s+/g, " ").trim(),
+  ).toBe(
+    "Fim da triagem· 1 concluída, 1 adiada, 1 para depois · próximo resumo amanhãvoltar ao resumo",
   );
+  expect(q(target, "[data-brief-end]")?.tagName).toBe("P");
   key("Escape");
   expect(q(target, "[data-triage]")).toBeNull();
   // The summary without what left: the stuck thread is still there.
@@ -306,6 +310,6 @@ test("a key while typing is not the summary's, and Tudo em dia when nothing is l
   key("e");
   expect(q(target, "[data-brief-end]")?.textContent).toContain("Tudo em dia");
   expect(q(target, "[data-brief-end]")?.textContent).toContain(
-    "Próximo resumo amanhã",
+    "1 concluída · próximo resumo amanhã",
   );
 });
