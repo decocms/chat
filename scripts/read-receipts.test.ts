@@ -1,7 +1,4 @@
-// People's read receipts (Valls): each person's read point in a room is a "seen" face under the messages, like an
-// agent's. In a DM it is reciprocal, like WhatsApp: when either person turned "Read receipts" off, neither sees the
-// other's; rooms always show them, and agents' reads are never hidden. The server enforces it: the list a DM sends
-// carries no person's read point then. The actual Book over in-memory SQLite; D1 is a second bun:sqlite database.
+// Test the room's read points against an in-memory Durable Object and D1.
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
 mock.module("cloudflare:workers", () => ({
@@ -53,7 +50,10 @@ function fixture(bookId: string) {
     CREATE TABLE users (email TEXT PRIMARY KEY, read_receipts INTEGER);
     CREATE TABLE events (name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER);`);
   for (const e of [ana, bia]) {
-    db.query(`INSERT INTO members (book_id, email) VALUES (?, ?)`).run(bookId, e);
+    db.query(`INSERT INTO members (book_id, email) VALUES (?, ?)`).run(
+      bookId,
+      e,
+    );
     db.query(`INSERT INTO users (email) VALUES (?)`).run(e);
   }
   const sql = {
@@ -61,13 +61,23 @@ function fixture(bookId: string) {
       const text = query.trim();
       if (!params.length && /;\s*\S/.test(text)) {
         room.exec(text);
-        return { toArray: () => [], one: () => ({}), rowsWritten: 0, [Symbol.iterator]: () => [][Symbol.iterator]() };
+        return {
+          toArray: () => [],
+          one: () => ({}),
+          rowsWritten: 0,
+          [Symbol.iterator]: () => [][Symbol.iterator](),
+        };
       }
       const statement = room.query(text);
       const rows = statement.columnNames.length
         ? (statement.all(...params) as Record<string, unknown>[])
         : (statement.run(...params), []);
-      return { toArray: () => rows, one: () => rows[0], rowsWritten: 0, [Symbol.iterator]: () => rows[Symbol.iterator]() };
+      return {
+        toArray: () => rows,
+        one: () => rows[0],
+        rowsWritten: 0,
+        [Symbol.iterator]: () => rows[Symbol.iterator](),
+      };
     },
   };
   const ctx = {
@@ -88,11 +98,19 @@ function fixture(bookId: string) {
     } as unknown as ConstructorParameters<typeof Book>[1],
   );
   book.set("book_id", bookId);
-  const off = (email: string) => db.query(`UPDATE users SET read_receipts = 0 WHERE email = ?`).run(email);
-  const on = (email: string) => db.query(`UPDATE users SET read_receipts = 1 WHERE email = ?`).run(email);
-  const people = async () =>
-    (await book.receiptsFor()).filter((r) => r.person).map((r) => `${r.email}:${r.read}`).sort();
-  const agents = async () => (await book.receiptsFor()).filter((r) => !r.person).map((r) => r.email);
+  const off = (email: string) =>
+    db.query(`UPDATE users SET read_receipts = 0 WHERE email = ?`).run(email);
+  const people = () =>
+    book
+      .receiptsFor()
+      .filter((r) => r.person)
+      .map((r) => `${r.email}:${r.read}`)
+      .sort();
+  const agents = () =>
+    book
+      .receiptsFor()
+      .filter((r) => !r.person)
+      .map((r) => r.email);
   return { book, off, on, people, agents };
 }
 
@@ -101,8 +119,10 @@ test("a person's read point is a receipt for the room, read and delivered alike,
   await f.book.markRead([ana, "ai"], 7);
   await f.book.markRead([ana], 5); // never goes back
   await f.book.markRead([bia], 9);
-  const list = await f.book.receiptsFor();
-  expect(list.map((r) => [r.agent, r.email, r.read, r.delivered, r.person])).toEqual(
+  const list = f.book.receiptsFor();
+  expect(
+    list.map((r) => [r.agent, r.email, r.read, r.delivered, r.person]),
+  ).toEqual(
     expect.arrayContaining([
       [`p:${ana}`, ana, 7, 7, true],
       [`p:${bia}`, bia, 9, 9, true],
@@ -116,20 +136,21 @@ test("rooms ignore the setting: people's reads always show", async () => {
   f.off(ana);
   f.off(bia);
   await f.book.markRead([ana, bia], 3);
-  expect(await f.people()).toEqual([`${ana}:3`, `${bia}:3`]);
+  expect(f.people()).toEqual([`${ana}:3`, `${bia}:3`]);
 });
 
-test("a DM is reciprocal: either person off hides both read points; agents stay; both on shows them", async () => {
+test("a DM shows people's and agents' reads even with both legacy flags off", async () => {
   const f = fixture(DM);
-  await f.book.markRead([ana, bia], 4);
-  f.book.receipt({ agent: "a1", email: ana, who: "claude-opus-5-5", read: 4, delivered: 4 });
-  expect(await f.people()).toEqual([`${ana}:4`, `${bia}:4`]);
-  f.off(bia); // Bia turned it off: Ana does not see Bia's, and Bia does not see Ana's
-  expect(await f.people()).toEqual([]);
-  expect(await f.agents()).toEqual([ana]); // Ana's Claude still shows it read
-  f.on(bia);
   f.off(ana);
-  expect(await f.people()).toEqual([]);
-  f.on(ana);
-  expect(await f.people()).toEqual([`${ana}:4`, `${bia}:4`]);
+  f.off(bia);
+  await f.book.markRead([ana, bia], 4);
+  f.book.receipt({
+    agent: "a1",
+    email: ana,
+    who: "claude-opus-5-5",
+    read: 4,
+    delivered: 4,
+  });
+  expect(f.people()).toEqual([`${ana}:4`, `${bia}:4`]);
+  expect(f.agents()).toEqual([ana]);
 });

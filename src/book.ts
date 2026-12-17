@@ -181,8 +181,7 @@ class Refused {
 const REPEAT_WINDOW_MS = 10_000;
 /** How many of the thread's newest rows that fallback looks at: a bounded scan, not the whole thread. */
 const REPEAT_SCAN_ROWS = 50;
-/** How long a room keeps an author's "show where I send from" (Book.sentViaFor) before it reads D1 again. */
-export const SENT_VIA_TTL_MS = 30_000;
+
 /** How recent an agent's "doing" ack must be to count as the request of a thread it opens without from_message_id. */
 const ACK_REQUEST_MS = 10 * 60_000;
 /** The error of the triggers that keep one thread per message (Book.requireOneThreadPerMessage). */
@@ -4737,35 +4736,6 @@ export class Book extends DurableObject<Env> {
     );
   }
 
-  /** Who shows where they send from (users.show_message_via), per author, for SENT_VIA_TTL_MS: one D1 read per author
-   *  and room in that time, not one per message. The setting's change pokes only the person's apps, so a room can keep
-   *  the old value until the entry is old. */
-  private showsVia = new Map<string, { on: boolean; at: number }>();
-  /** The app to store on a message of `email` (a person, or one of their agents: the person's setting): the app that
-   *  the client said, when they show it, else null. No client app: no read. */
-  async sentViaFor(
-    email: string,
-    app: SentVia | null | undefined,
-  ): Promise<SentVia | null> {
-    if (!app) return null;
-    const now = Date.now();
-    const kept = this.showsVia.get(email);
-    if (kept && now - kept.at < SENT_VIA_TTL_MS) return kept.on ? app : null;
-    const row = await this.env.DB.prepare(
-      `SELECT show_message_via FROM users WHERE email = ?`,
-    )
-      .bind(email)
-      .first<{ show_message_via: number | null }>()
-      .catch(() => undefined);
-    // D1 did not answer: nothing is stored, and the next message reads again.
-    if (row === undefined) return null;
-    // On unless turned off (0): a person with no row yet, or NULL, shows it.
-    const on = row?.show_message_via !== 0;
-    if (this.showsVia.size > 1000) this.showsVia.clear();
-    this.showsVia.set(email, { on, at: now });
-    return on ? app : null;
-  }
-
   private channelSending = false;
   /** chat's message in a person's channel (src/chatChannel.ts): the one way in. `key` makes a retry answer the first
    *  message. No agent wakes; the owner gets it unread, with a push, unless they look at it now or archived it. */
@@ -4874,7 +4844,7 @@ export class Book extends DurableObject<Env> {
       shipped?: boolean;
       /** The agent (`a_` id) that wrote it (refs plan, item 5). */
       agentId?: string;
-      /** The app it was sent from, already checked against its author's setting (sentViaFor). */
+      /** The app it was sent from, if known. */
       sentVia?: SentVia | null;
     } = {},
   ): Msg {
@@ -9671,8 +9641,6 @@ export class Book extends DurableObject<Env> {
         ...(rule ? { by_rule: true as const } : {}),
       };
     }
-    // Read before the repeat checks, so no wait comes between them and the insert.
-    const app = await this.sentViaFor(email, sentVia);
     // embed: the file is HTML the agent posted inline (checked by checkEmbed); the app draws it inside the message.
     const files = (
       fileIds.length ? this.files().filter((f) => fileIds.includes(f.id)) : []
@@ -9794,7 +9762,7 @@ export class Book extends DurableObject<Env> {
       agentKind: agentKind?.slice(0, 20) || undefined,
       shipped: (shipped && done) || undefined,
       agentId: agentId || undefined,
-      sentVia: app,
+      sentVia,
     });
     if (notify) {
       if (notify !== "silent") this.hookBudget(email);
@@ -10637,7 +10605,7 @@ export class Book extends DurableObject<Env> {
   // "Delivered to / read by": each connected agent's cursor in this room (written by src/agent.ts from D1), and each
   // person's read point (markRead: the room open, or a post while it is open), keyed p:<email>. People have no
   // "delivered": what reached their open room is what they saw. Only the room's members get this list (its sockets).
-  async receiptsFor(): Promise<NonNullable<Room["receipts"]>> {
+  receiptsFor(): NonNullable<Room["receipts"]> {
     type Row = {
       agent: string;
       email: string;
@@ -10662,28 +10630,10 @@ export class Book extends DurableObject<Env> {
         since,
       )
       .toArray();
-    // A DM is reciprocal, like WhatsApp: when either person turned read receipts off, neither sees the other's. Rooms
-    // always show them. Agents' reads are not a person's and always go.
-    return [
-      ...agents,
-      ...((await this.peopleReceiptsHidden())
-        ? []
-        : people.map((r) => ({ ...r, person: true }))),
-    ];
+    return [...agents, ...people.map((r) => ({ ...r, person: true }))];
   }
-  async peopleReceiptsHidden() {
-    const id = this.get("book_id");
-    if (!id || !this.isDm) return false;
-    const off = await this.env.DB.prepare(
-      `SELECT 1 FROM members m JOIN users u ON u.email = m.email WHERE m.book_id = ? AND u.read_receipts = 0 LIMIT 1`,
-    )
-      .bind(id)
-      .first();
-    return !!off;
-  }
-  /** The list again to every tab: a ✓ moved, or someone in this DM turned read receipts on or off (/api/me/read-receipts). */
   async pushReceipts() {
-    this.broadcast({ t: "receipts", receipts: await this.receiptsFor() });
+    this.broadcast({ t: "receipts", receipts: this.receiptsFor() });
   }
   /** name, kind: the agent's @name here and its kind (src/agentNames.ts), when the caller knows them; kept otherwise. */
   receipt(r: {
@@ -11109,7 +11059,7 @@ export class Book extends DurableObject<Env> {
       routed?: boolean;
       files?: string[];
       poll?: { question: string; options: string[]; multi?: boolean };
-      /** The app it was sent from (shared/sentVia.ts): kept only when the author shows it (sentViaFor). */
+      /** The app it was sent from (shared/sentVia.ts), if known. */
       sentVia?: SentVia | null;
     },
   ): Promise<PostMessageResponse> {
@@ -11127,8 +11077,7 @@ export class Book extends DurableObject<Env> {
       clipText(raw.trim(), MESSAGE_TEXT_LIMIT),
       email,
     );
-    // Read before the repeat check, so no wait comes between it and the insert.
-    const sentVia = await this.sentViaFor(email, send?.sentVia);
+    const sentVia = send?.sentVia;
     // Files must already be this room's (uploaded here by a member); a poll needs a question and two options.
     const ids = (send?.files ?? []).slice(0, MESSAGE_FILE_LIMIT);
     const files = ids.length
@@ -12586,7 +12535,7 @@ export class Book extends DurableObject<Env> {
             ...(this.isDm ? { consent: this.callConsent() } : {}),
           }
         : {}),
-      receipts: await this.receiptsFor(),
+      receipts: this.receiptsFor(),
       acks: this.acksList([...win.messages, ...win.origins].map((m) => m.id)),
     };
     return { state, resume: resume && { ...resume, delta: !!delta }, win };
@@ -12709,11 +12658,7 @@ export class Book extends DurableObject<Env> {
           clipText(String(m.text ?? "").trim(), MESSAGE_TEXT_LIMIT),
           email,
         );
-        // Read before the repeat check, so no wait comes between it and the insert.
-        const sentVia = await this.sentViaFor(
-          email,
-          humanSentVia(m.sent_via, m.via),
-        );
+        const sentVia = humanSentVia(m.sent_via, m.via);
         const thread = this.knownThread(String(m.thread)) ? m.thread : null;
         const ids = Array.isArray(m.files)
           ? m.files.map(String).slice(0, MESSAGE_FILE_LIMIT)

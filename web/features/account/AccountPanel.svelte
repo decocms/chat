@@ -10,9 +10,7 @@
   import Heading from "../../lib/ui/Heading.svelte";
   import Switch from "../../lib/studio/Switch.svelte";
   import ProfileSettings from "../profile/ProfileSettings.svelte";
-  import ReadReceiptsSetting from "./ReadReceiptsSetting.svelte";
   import AutoApproveSetting from "./AutoApproveSetting.svelte";
-  import MessageViaSetting from "./MessageViaSetting.svelte";
   import VibeStaleAlertsSetting from "./VibeStaleAlertsSetting.svelte";
   import ThemeIcon from "../app-navigation/ThemeIcon.svelte";
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
@@ -444,16 +442,8 @@
             <section class={section} aria-label={en ? "Account" : "Conta"}>
               {@render head(en ? "Account" : "Conta")}
               <div class={card}>
-                {#key $view.me.email}<ReadReceiptsSetting
-                    on={$view.me.read_receipts !== false}
-                    lang={en ? "en" : "pt"}
-                  />{/key}
                 {#key $view.me.email}<AutoApproveSetting
                     on={$view.me.auto_approve !== false}
-                    lang={en ? "en" : "pt"}
-                  />{/key}
-                {#key $view.me.email}<MessageViaSetting
-                    on={$view.me.show_message_via !== false}
                     lang={en ? "en" : "pt"}
                   />{/key}
                 {#key $view.me.email}<VibeStaleAlertsSetting
