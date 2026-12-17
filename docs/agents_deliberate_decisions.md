@@ -7196,3 +7196,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. The first load of `/` makes one request more before the page shows (the smart Inbox's id, as the cube does). The DOM tests of the list page (`inboxShell`) now give a smart Inbox that never answers, so they stay on the list page.
 - Undo: Revert this commit.
 - Status: open
+
+### 2026-12-17 · fix/application-home-after-1352 · The browser suite follows `/` to the smart Inbox; the selected Search row's detail is readable in dark
+
+- Agent: claude-opus-5-5
+- Context: After #1352, `browser-app` failed on main. The phase "Home → room/thread/Back" opened `/` and waited for `[data-view="home"]`, but a computer's `/` now goes to the smart Inbox's room. The profile audit had the same wait at 1440. With the smart Inbox in Search's "Recent", the selected row's detail (`text-muted-foreground` on `bg-accent`) was 4.27:1 in dark, and axe failed it.
+- Decision: The suite waits for `/b/si…` and the Inbox tabs (`[data-home-tabs]`, `[data-home-dms]`) on a computer. Phones keep `[data-view="home"]`. The selected Search row's detail uses `text-accent-foreground/75` (8.4:1 in dark).
+- Other options: Hide the smart Inbox from Search's "Recent". Not done: you can go back to it from Search, as to any room.
+- Risk: low. Tests and one class.
+- Undo: Revert this commit.
+- Status: open
