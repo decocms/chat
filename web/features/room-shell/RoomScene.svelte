@@ -901,6 +901,7 @@
         {current}
         {back}
         tabs={$view.toolbar}
+        panelFloating={launching}
         list={beside ? presentation.list : undefined}
         viewControls={callReady && !callIdle ? callControls : undefined}
         agentsOnline={$view.sidebar.presence?.agents.filter(

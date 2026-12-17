@@ -1140,8 +1140,11 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
   expect(at("[data-room-document] [data-side-panel-launcher]") !== null).toBe(
     true,
   );
-  // The column's ◫ closes it and the card comes back.
-  at("[data-side-panel-header] [data-room-panel-toggle]")!.click();
+  // The launcher floats: no column header, the chat keeps the room's width; the top bar's ◫ shows pressed and
+  // closes it, and the card comes back.
+  expect(at("[data-side-panel-header]")).toBe(null);
+  expect(toggle().getAttribute("aria-pressed")).toBe("true");
+  toggle().click();
   await flush();
   expect(toggle().getAttribute("aria-pressed")).toBe("false");
   expect(at("[data-side-panel-card]") !== null).toBe(true);

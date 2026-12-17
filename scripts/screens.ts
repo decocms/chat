@@ -7517,7 +7517,7 @@ async function sidePanelScreens(
       await shot("side-panel-people-wide-light-1440.png");
     }
     // Each chip's × closes it; the last one leaves the column on the launcher (Valls, msg 217), with every pane as a
-    // tile; the column's ◫ closes it and the card comes back.
+    // tile, floating over the room (no column); the top bar's ◫ closes it and the card comes back.
     for (const pane of ["doc", "files", "people"]) {
       await desk.locator(`[data-side-panel-chip="${pane}"]`).hover();
       await desk.locator(`[data-side-panel-tab-close="${pane}"]`).click();
@@ -7527,9 +7527,7 @@ async function sidePanelScreens(
     }
     const launcher = desk.locator("[data-side-panel-launcher]");
     await launcher.waitFor();
-    await desk
-      .locator("[data-side-panel-header] [data-room-panel-toggle]")
-      .click();
+    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
     await card.waitFor();
     // ◫ with no tab open: the launcher again.
     await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();

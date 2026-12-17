@@ -14,16 +14,21 @@
   } = $props();
 </script>
 
-<!-- Desktop, the panel opened with ◫ and no item picked (Valls): the column shows the room's items as tiles, each with
-     its icon and its name, instead of the last pane. A pick opens that pane in the column. -->
+<!-- Desktop, the panel opened with ◫ and no tab open (Valls): a card floating at the room's top right (RoomLayoutFrame)
+     with the room's items as tiles, each with its icon and its name. It takes no column, so the chat and the composer
+     keep the room's width. A pick opens that pane in the column. -->
 <nav
   data-side-panel-launcher
   aria-label={label}
-  class="flex min-h-full w-full items-center justify-center px-6 py-10"
+  class="flex w-full flex-col p-2"
 >
-  <div class="flex w-full max-w-sm flex-col gap-6">
-    <section class="flex flex-col gap-2">
-      <h2 class="px-1 text-xs font-medium text-muted-foreground">{label}</h2>
+  <div class="flex w-full flex-col">
+    <section class="flex flex-col">
+      <h2
+        class="m-0 px-2.5 pt-1.5 pb-2 text-xs font-normal text-muted-foreground"
+      >
+        {label}
+      </h2>
       <div class="grid grid-cols-2 gap-1">
         {#each items as item (item.pane)}<button
             type="button"
