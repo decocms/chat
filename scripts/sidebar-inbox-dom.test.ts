@@ -755,13 +755,9 @@ test("scrolling moves the window; the open thread scrolls into view when it chan
   });
   flushSync();
   const { scroller, restore } = layout(target);
-  // Todas: the open threads (newest first), then the done ones (every third, newest first).
-  const newest = Array.from({ length: 600 }, (_, i) => 599 - i);
-  const order = [
-    ...newest.filter((i) => i % 3 !== 0),
-    ...newest.filter((i) => i % 3 === 0),
-  ].map((i) => `e${i}`);
-  // Row 500 and the row under it: two done threads.
+  // Todas: this fixture has no unread threads, so every row is sorted by recency.
+  const order = Array.from({ length: 600 }, (_, i) => `e${599 - i}`);
+  // Open a thread far from the current window, then the one below it.
   const [far, next] = [order[500]!, order[501]!];
   try {
     (target.querySelector('[data-inbox-chip="all"]') as HTMLElement).click();

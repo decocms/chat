@@ -111,7 +111,7 @@ export type ThreadInboxRow = {
 export const threadKey = (item: Pick<InboxThread, "book_id" | "thread">) =>
   `${item.book_id}/${item.thread}`;
 
-/** The rows, in the room's order (room-sidebar/inbox.ts inboxOrder): open first, then done; the latest first.
+/** The rows, newest activity first, before the inbox groups them by unread status.
  *  `activity`: what an alert told of a moment ago, by thread key (personal.ts `state.activity`): that thread sorts as
  *  at least that new, with its red number, before the Inbox's next read has it. */
 export function threadInboxRows(

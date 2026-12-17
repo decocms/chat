@@ -3015,7 +3015,7 @@ test("home Inbox: a message sent in the open thread is in it at once, dimmed wit
   expect(row?.textContent).toContain("Revisei, está certo.");
 });
 
-test("home Inbox: a message you send in the open thread leaves its row where it is while it is open (Gimenes #12846), with no red number", async () => {
+test("home Inbox: a message you send moves the open thread to the top of read threads, with no red number", async () => {
   const [a, b, c] = ["11111111", "22222222", "33333333"];
   const threads = [
     { id: a, title: "A" },
@@ -3090,10 +3090,13 @@ test("home Inbox: a message you send in the open thread leaves its row where it 
     h.target.querySelector("[data-home-workspace] [data-outgoing='sending']")
       ?.textContent,
   ).toContain("Respondi.");
-  // The open thread does not move while you read it: the same rows, in the same order, nothing slides.
-  expect(h.rows()).toEqual([`aaaaaa/${a}`, `aaaaaa/${b}`, `aaaaaa/${c}`]);
+  // The same rows slide to their new order while the thread stays open.
+  expect(h.rows()).toEqual([`aaaaaa/${c}`, `aaaaaa/${a}`, `aaaaaa/${b}`]);
   expect(new Set(wraps())).toEqual(new Set(before));
-  expect(slides).toEqual([]);
+  expect(slides).toContainEqual({
+    key: `aaaaaa/${c}`,
+    from: "translateY(80px)",
+  });
   // Yours: no red number on it, and nothing unread for you.
   expect(
     h.target.querySelector(
@@ -3101,6 +3104,11 @@ test("home Inbox: a message you send in the open thread leaves its row where it 
     ),
   ).toBeNull();
   expect(get(h.services.personal.state).me?.counts?.aaaaaa).toBeUndefined();
+
+  // A mention or an agent alert joins the unread group above the message I sent.
+  h.services.personal.alerted("aaaaaa", b);
+  await flush();
+  expect(h.rows()).toEqual([`aaaaaa/${b}`, `aaaaaa/${c}`, `aaaaaa/${a}`]);
 });
 
 test("home Inbox: Done in the open thread's status lets its row go and opens the next thread (the one above when it was the last, the smart Inbox when none is left)", async () => {
@@ -4632,7 +4640,7 @@ test("the Inbox's tabs (Pra você | DMs) are the room sidebar's filter pills wit
   expect(h.target.querySelector("[data-inbox-section]")).toBeNull();
 });
 
-test('the Inbox\'s DMs tab is Pra você\'s pattern: one list by time with the same row, "Você" among them, no "Conversas" header (Pamela, as the desktop app, chat-desktop#210)', async () => {
+test('the Inbox\'s DMs tab is Pra você\'s pattern: one list with unread first and the same row, "Você" among them, no "Conversas" header (Pamela, as the desktop app, chat-desktop#210)', async () => {
   const own = "dm000000000000000000aa";
   const b = `dm${"b".repeat(20)}`,
     c = `dm${"c".repeat(20)}`;
@@ -4649,7 +4657,7 @@ test('the Inbox\'s DMs tab is Pra você\'s pattern: one list by time with the sa
             last_text: "lembrar do deploy",
             members: "me@test.com",
           }),
-          // Unread, but the oldest: DMs is by time only (Gimenes #12851), not unread first.
+          // This unread DM is older than every read DM.
           room(c, {
             dm: 1,
             updated_at: 5,
@@ -4670,9 +4678,9 @@ test('the Inbox\'s DMs tab is Pra você\'s pattern: one list by time with the sa
   await waitForView(h.target, "[data-home-pane=dms] li[data-dm]");
   const pane = h.target.querySelector("[data-home-pane=dms]")!;
   const rows = [...pane.querySelectorAll<HTMLElement>("li[data-dm]")];
-  expect(rows.map((row) => row.dataset.dm)).toEqual([b, own, c]);
+  expect(rows.map((row) => row.dataset.dm)).toEqual([c, b, own]);
   // "Você" is a row of the list, not pinned over it.
-  expect(rows[1]!.textContent).toContain(h.services.t("Você"));
+  expect(rows[2]!.textContent).toContain(h.services.t("Você"));
   // The same row as Pra você's DMs (ConversationRow, InboxRow's lines).
   for (const row of rows)
     expect(row.querySelector("[data-inbox-title-line]")).not.toBeNull();
@@ -4834,7 +4842,7 @@ test('Todas lists your own DM ("Você") among the threads and DMs by time, with 
   expect(new URL(h.href()).pathname).toBe(`/b/${own}`);
 });
 
-test("Todas has no unread pill and is always unread first, then by time; no sort toggle; the + for a new DM sits on both tabs; DMs by time (Gimenes #12837, #12851, #12887)", async () => {
+test("Todas has no unread pill and is always unread first, then by time; no sort toggle; the + for a new DM sits on both tabs; DMs use the same order", async () => {
   const dm = (letter: string, updated_at: number, last_human_id: number) =>
     room(`dm${letter.repeat(20)}`, {
       dm: 1,
@@ -4890,13 +4898,13 @@ test("Todas has no unread pill and is always unread first, then by time; no sort
   expect(
     h.target.querySelector("[data-home-tabs-action] [data-new-message]"),
   ).not.toBeNull();
-  // DMs stays by time (Gimenes #12851).
+  // DMs use the same unread group.
   await waitForView(h.target, "[data-home-pane=dms] li[data-dm]");
   const dms = order().filter((key) => key === b || key === c);
-  expect(dms).toEqual([c, b]);
+  expect(dms).toEqual([b, c]);
 });
 
-test("the conversation open beside the list keeps its place when the list re-sorts, until another one opens (Gimenes #12846)", async () => {
+test("the open conversation follows activity order without losing selection", async () => {
   const dm = (letter: string, updated_at: number) =>
     room(`dm${letter.repeat(20)}`, {
       dm: 1,
@@ -4926,7 +4934,7 @@ test("the conversation open beside the list keeps its place when the list re-sor
         row.getAttribute("data-inbox-conversation"),
     );
   expect(order()).toEqual(["aaaaaa/e1", B, C]);
-  // Open C (third); then C gets the newest message: it stays third while open.
+  // Open C (third); when it gets the newest message, its row moves first.
   h.target
     .querySelector<HTMLElement>(`[data-inbox-conversation="${C}"] a`)!
     .click();
@@ -4934,13 +4942,18 @@ test("the conversation open beside the list keeps its place when the list re-sor
   c = 50;
   await h.services.personal.refresh();
   await flush();
-  expect(order()).toEqual(["aaaaaa/e1", B, C]);
-  // Another one opens: C takes its place on top; B, now open, stays where it was (second).
+  expect(order()).toEqual([C, "aaaaaa/e1", B]);
+  expect(
+    h.target
+      .querySelector(`[data-inbox-conversation="${C}"] a`)
+      ?.getAttribute("aria-current"),
+  ).toBe("page");
+  // Opening B does not alter the recency of either conversation.
   h.target
     .querySelector<HTMLElement>(`[data-inbox-conversation="${B}"] a`)!
     .click();
   await flush();
-  expect(order()).toEqual([C, B, "aaaaaa/e1"]);
+  expect(order()).toEqual([C, "aaaaaa/e1", B]);
 });
 
 test("switching Todas ↔ DMs slides the list in from the side of the tab you went to, with no motion on the first draw (Gimenes #12852)", async () => {

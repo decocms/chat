@@ -15,7 +15,6 @@ import {
   nextTask,
   waitKinds,
   withLeaving,
-  inboxOrder,
   inboxProgress,
   inboxRows,
   inboxView,
@@ -102,7 +101,10 @@ test("rows: who wrote, mentions, my agent's reactions, waits, done", () => {
   expect(by.m!.mentioned).toBe(true);
   expect(by.own!.mentioned).toBe(false); // my own agent mentioning me is not a mention
   const view = inboxView(rows, "you");
-  expect(view.rows[0]!.epic.id).toBe("own"); // the newest message first; needs me does not pin
+  expect(view.rows.slice(0, 2).map((row) => row.epic.id)).toEqual([
+    "m", // Unread mention.
+    "own", // Most recent read thread.
+  ]);
   expect(view.counts).toEqual({ you: 5, all: 8, done: 1 });
   expect(inboxView(rows, "done").rows.map((r) => r.epic.id)).toEqual(["d"]);
 });
@@ -211,48 +213,29 @@ test("mentions", () => {
   expect(mentionsMe("@gimenesx", ME)).toBe(false);
 });
 
-test("sort: the latest interaction first, like a messenger; needs me does not pin", () => {
-  const rows = [
-    { id: "old", need: false, done: false, at: 1 },
-    { id: "new", need: false, done: false, at: 9 },
-    { id: "need", need: true, done: false, at: 0 },
-  ];
-  expect(rows.sort(inboxOrder).map((r) => r.id)).toEqual([
-    "new",
-    "old",
-    "need",
-  ]);
-});
-
-test("sort: open threads first in their order, then done threads, the latest done first", () => {
-  const rows = [
-    { id: "doneOld", need: false, done: true, at: 2 },
-    { id: "open1", need: false, done: false, at: 3 },
-    { id: "doneNew", need: true, done: true, at: 9 },
-    { id: "open2", need: false, done: false, at: 1 },
-  ];
-  expect(rows.sort(inboxOrder).map((r) => r.id)).toEqual([
-    "open1",
-    "open2",
-    "doneNew",
-    "doneOld",
-  ]);
-  // In "Todas": a done thread that spoke last is still under every open one.
+test("room threads group by unread, then recency within each filter", () => {
   const room = {
     me: ME,
     epics: [
-      epic("open", { created: 1 }),
-      epic("closed", { created: 2, done: true, last: 50 }),
-      epic("fresh", { created: 3 }),
+      epic("unreadOpen", { created: 1 }),
+      epic("unreadDone", { created: 2, done: true }),
+      epic("readOpen", { created: 3 }),
+      epic("readDone", { created: 4, done: true }),
     ],
+    unread: ["unreadOpen", "unreadDone"],
     messages: [] as Message[],
   };
-  expect(
-    inboxView(
-      inboxRows(room, () => false),
-      "all",
-    ).rows.map((r) => r.epic.id),
-  ).toEqual(["fresh", "open", "closed"]);
+  const rows = inboxRows(room, (id) => id === "readOpen");
+  expect(inboxView(rows, "all").rows.map((r) => r.epic.id)).toEqual([
+    "unreadDone",
+    "unreadOpen",
+    "readDone",
+    "readOpen",
+  ]);
+  expect(inboxView(rows, "done").rows.map((r) => r.epic.id)).toEqual([
+    "unreadDone",
+    "readDone",
+  ]);
 });
 
 test("order: a thread goes up on a message from anyone, on the server's newer `last`, and on my send before its echo", () => {
