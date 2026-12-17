@@ -11,12 +11,9 @@ if (document.querySelector('meta[name="vb-page"]')) {
 } else if (
   new URLSearchParams(location.search).get("preview") === "onboarding-flow"
 ) {
-  // A design preview of the onboarding flow (web/features/onboarding-flow): a board, not the app.
-  const target = document.getElementById("app");
-  if (!target) throw new Error("Missing application root");
-  const { mountOnboardingFlow } =
-    await import("./features/onboarding-flow/mount");
-  mountOnboardingFlow(target, document);
+  // The onboarding board moved to a static page that needs no session (public/onboarding-flow/; the Worker sends
+  // `/?preview=onboarding-flow` there before the sign-in too).
+  location.replace("/onboarding-flow/");
 } else {
   const target = document.getElementById("app");
   if (!target) throw new Error("Missing application root");

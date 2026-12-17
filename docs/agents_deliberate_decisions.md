@@ -7045,6 +7045,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. Older clients and missing rollout metadata keep the previous behavior.
 - Undo: Revert the delegate header and the guard in `selfIn`.
 
+### 2026-12-17 · feat/onboarding-flow-preview · The onboarding board is a static page, open without a session
+
+- Agent: claude-opus-5-5
+- Context: Rafael could not see the board in the preview ("da pra ver nada no preview"): `/?preview=onboarding-flow` was behind the sign-in, and its frames were old. He asked for a Figma-like board of the whole flow and of each step's states, for the web and the desktop app.
+- Decision:
+  - The board is `public/onboarding-flow/` (`index.html`, `board.js`, `img/`). It is in `dist/` and not in `run_worker_first`, so the assets serve it with no Worker and no session. `/?preview=onboarding-flow` redirects there before the sign-in (`src/index.ts`) and in the app (`web/main.ts`). The page has no data: screenshots of test people only.
+  - The Svelte board (`web/features/onboarding-flow`, its test) and its old frames are removed.
+  - Three lanes, the flow from left to right with an arrow between steps, and each step's states stacked under it: web (1440 × 900), web on a phone (390 × 844) and desktop (1360 × 860). Light and dark, PT and EN. Drag pans; a pinch, ctrl or ⌘ + wheel, or a mouse wheel's notch zooms; F fits.
+  - Web and phone frames: this branch, Playwright against a local Worker. Desktop frames: chat-desktop #224 (`fix/onboarding-paper-cuts`), its `bench/onboarding.sh` (a mock server, a temp HOME, fake claude and codex). The login frame of the web is the deco Studio sign-in that `/login` opens.
+  - The images are WebP, 1280 px wide at most, 3.2 MB in all, committed in `public/` so the page does not depend on another host.
+  - The page is plain HTML with its own style block and script, as `public/sandbox.html`: it is not the app, so the app's Tailwind and Svelte rules do not apply to it.
+- Other options: Keep the Svelte board behind the sign-in (Rafael cannot open it). Host the images on the assets branch (one more host to depend on; the images are small).
+- Risk: low. The page is public and shows only test data.
+- Undo: Revert the commit.
+
 ### 2026-12-16 · feat/onboarding-flow-preview · Onboarding flow board, chat first
 
 - Agent: claude-opus-5-5
@@ -7059,7 +7074,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A page in `web/dev/` (no preview URL). Real screenshots of the old onboarding (the second version; it asks to join rooms first, which Rafael rejected). Screenshots of a built prototype (more code for screens that may change again).
 - Risk: low. A person who opens the query sees a board. A person with no runner online sees "Copiar prompt" in place of "Ligar agent".
 - Undo: Revert the commits.
-- Status: open
+- Status: superseded by "The onboarding board is a static page, open without a session" (2026-12-17)
 
 ### 2026-12-16 · feat/onboarding-flow-preview · Welcome conversation in the product, behind a flag
 
