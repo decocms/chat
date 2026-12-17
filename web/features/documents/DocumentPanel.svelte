@@ -154,7 +154,7 @@
         }}><Icon icon="arrow-left" size={18} /></IconButton
       >{/if}
     <h2
-      class="m-0 min-w-16 flex-1 truncate font-sans text-sm font-semibold tracking-normal"
+      class="m-0 min-w-0 flex-1 truncate font-sans text-sm font-semibold tracking-normal"
       title={name}
     >
       {name}

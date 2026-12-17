@@ -180,7 +180,7 @@ export const SENT_VIA_TTL_MS = 30_000;
 const ACK_REQUEST_MS = 10 * 60_000;
 /** The error of the triggers that keep one thread per message (Book.requireOneThreadPerMessage). */
 export const ONE_THREAD_PER_MESSAGE = "this message already has a thread";
-import { type Card, cardText } from "./card";
+import { type Card, cardOf, cardText } from "./card";
 import { poke, pokeBatch } from "./person";
 import { channelBotId } from "../shared/channelBot";
 import {
@@ -199,6 +199,13 @@ import {
   isSmartInboxId,
 } from "../shared/dm";
 import { reviewDay, reviewDue } from "./smartInbox";
+import { buildBrief, type WhoCache } from "./inboxBrief";
+import {
+  briefCardSpec,
+  briefDay,
+  briefSig,
+  briefText,
+} from "../shared/inboxBrief";
 import type { LinkPeek } from "./linkTarget";
 import { dropBlock, parseBlock, reconcile, renderBlock } from "./taskblock";
 import { asLang, type Lang } from "./lang";
@@ -430,8 +437,14 @@ const FILES_PATCH_MAX = 200;
 const EPICS_KEPT = 20;
 
 const CLASSIFY_DELAY_MS = 30_000;
-/** The day (UTC) this smart Inbox last asked for the daily review (Book.smartReview). */
+/** The day (São Paulo) this smart Inbox last asked its agents for the daily review (Book.smartReview). */
 const SMART_REVIEW_KEY = "smart_review_day";
+/** The smart Inbox's summary of the day (Book.inboxBrief): {day, id, sig} of the one posted today. */
+const BRIEF_KEY = "inbox_brief";
+/** What the summary hides until a time ("Adiar"): key (book/thread) → until (ms). */
+const BRIEF_SNOOZE_KEY = "inbox_brief_snooze";
+/** Who each stuck thread waits on, as found before (src/inboxBrief.ts WhoCache). */
+const BRIEF_WHO_KEY = "inbox_brief_who";
 /** A poll's options as stored: trimmed, cut to their limit, the empty ones dropped, at most POLL_MAX_OPTIONS. */
 const pollOptions = (options: string[]) =>
   options
@@ -3421,8 +3434,9 @@ export class Book extends DurableObject<Env> {
   get isSmartInbox() {
     return isSmartInboxId(this.get("book_id") ?? "");
   }
-  /** Opening a smart Inbox asks its owner's agents for the day's review (src/smartInbox.ts reviewDue): once a day (UTC)
-   *  a room, and not when an agent already posted here today. The owner's "Revisão do dia" @-names each agent of theirs
+  /** Opening a smart Inbox: chat's summary of the day first (inboxBrief, no agent), then the owner's agents for the
+   *  day's review (src/smartInbox.ts reviewDue): once a day (São Paulo) a room, and not when an agent already posted
+   *  here today. The owner's "Revisão do dia" @-names each agent of theirs
    *  that is on here, so the router wakes them by a fixed rule (no model), as when the owner calls them by name. */
   async smartReview(
     bookId: string,
@@ -3432,12 +3446,17 @@ export class Book extends DurableObject<Env> {
   ): Promise<ReturnType<typeof reviewDue> | "skip"> {
     this.bind(bookId);
     if (!this.isSmartInbox || this.deleted) return "skip";
+    // chat's summary of the day first: it needs no agent (Pamela, 2026-12-17). A failure leaves the agents' part.
+    if ((await this.members()).includes(owner))
+      await this.inboxBrief(bookId, owner, en, now).catch((e) =>
+        console.error("inbox brief", String(e)),
+      );
     const day = reviewDay(now);
     const reviewed =
       this.sql
         .exec(
           `SELECT 1 FROM messages WHERE kind = 'agent' AND ts >= ? LIMIT 1`,
-          Date.parse(`${day}T00:00:00Z`),
+          Date.parse(`${day}T00:00:00-03:00`),
         )
         .toArray().length > 0;
     const quick = reviewDue({
@@ -3474,6 +3493,149 @@ export class Book extends DurableObject<Env> {
     );
     await this.wakeAt(now + CLASSIFY_DELAY_MS);
     return due;
+  }
+  private briefing: Promise<unknown> | null = null;
+  /** chat's summary of the day in a smart Inbox (shared/inboxBrief.ts), on each open by its owner: posted once a day
+   *  (São Paulo's day), then, on a later open the same day, its card is replaced in place when its rows changed (a new
+   *  ask, a thread done elsewhere), so the room keeps one summary a day. One at a time: two tabs that open together
+   *  post one. "posted" | "updated" | "same". */
+  async inboxBrief(
+    bookId: string,
+    owner: string,
+    en: boolean,
+    now = Date.now(),
+  ): Promise<"posted" | "updated" | "same" | "skip"> {
+    this.bind(bookId);
+    if (!this.isSmartInbox || this.deleted) return "skip";
+    while (this.briefing) await this.briefing.catch(() => {});
+    const run = this.briefNow(bookId, owner, en, now);
+    this.briefing = run;
+    try {
+      return await run;
+    } finally {
+      if (this.briefing === run) this.briefing = null;
+    }
+  }
+  private async briefNow(
+    bookId: string,
+    owner: string,
+    en: boolean,
+    now: number,
+  ): Promise<"posted" | "updated" | "same"> {
+    const day = briefDay(now);
+    const snoozed = this.briefSnoozes(now);
+    const { brief, cache } = await buildBrief(
+      this.env,
+      owner,
+      now,
+      snoozed,
+      this.jsonMeta<WhoCache>(BRIEF_WHO_KEY) ?? {},
+    );
+    this.set(BRIEF_WHO_KEY, JSON.stringify(cache));
+    const sig = briefSig(brief);
+    const card = cardOf(
+      briefCardSpec(brief, publicOrigin(this.env), en),
+      bookId,
+    );
+    const text = briefText(brief, en, now);
+    const kept = this.jsonMeta<{ day: string; id: number; sig: string }>(
+      BRIEF_KEY,
+    );
+    const there =
+      kept?.day === day &&
+      this.sql
+        .exec(
+          `SELECT 1 FROM messages WHERE id = ? AND author = 'ai' AND deleted IS NULL`,
+          kept.id,
+        )
+        .toArray().length > 0;
+    if (kept && there) {
+      if (kept.sig === sig) return "same";
+      const json = JSON.stringify(card);
+      this.sql.exec(
+        `UPDATE messages SET card = ?, text = ? WHERE id = ?`,
+        json,
+        text,
+        kept.id,
+      );
+      this.broadcast({ t: "msgCard", id: kept.id, card: json });
+      this.roomEvent("edit", kept.id);
+      this.set(BRIEF_KEY, JSON.stringify({ day, id: kept.id, sig }));
+      return "updated";
+    }
+    // Quiet: its owner is opening the room now. No agent wakes for it, no push.
+    const m = this.vibeSay("inbox_brief", "main", text, {
+      card,
+      quiet: true,
+      noWake: true,
+      noPush: true,
+    });
+    if (!m) return "same";
+    this.set(BRIEF_KEY, JSON.stringify({ day, id: m.id, sig }));
+    this.ctx.waitUntil(
+      track(this.env, "inbox_brief_posted", {
+        user: owner,
+        dims: {
+          needs: brief.total.needs,
+          done: brief.total.done,
+          stuck: brief.total.stuck,
+        },
+      }),
+    );
+    return "posted";
+  }
+  /** A meta value as JSON, or null. */
+  private jsonMeta<T>(key: string): T | null {
+    try {
+      return JSON.parse(this.get(key) ?? "null") as T | null;
+    } catch {
+      return null;
+    }
+  }
+  /** What "Adiar" hides from the summary now: key → until. Past ones are dropped. */
+  private briefSnoozes(now: number): Record<string, number> {
+    const all = this.jsonMeta<Record<string, number>>(BRIEF_SNOOZE_KEY) ?? {};
+    return Object.fromEntries(
+      Object.entries(all).filter(
+        ([, until]) => typeof until === "number" && until > now,
+      ),
+    );
+  }
+  /** "Adiar" (S) in the summary's triage: hide a row (book/thread) until `until` (at most 7 days), for the owner of
+   *  this smart Inbox only. */
+  async briefSnooze(
+    bookId: string,
+    owner: string,
+    key: string,
+    until: number,
+    now = Date.now(),
+  ): Promise<boolean> {
+    this.bind(bookId);
+    if (!this.isSmartInbox || this.deleted) return false;
+    if (!(await this.members()).includes(owner)) return false;
+    const all = this.briefSnoozes(now);
+    all[key] = Math.min(until, now + 7 * 864e5);
+    // At most 200 rows: the oldest go first.
+    const kept = Object.entries(all)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 200);
+    this.set(BRIEF_SNOOZE_KEY, JSON.stringify(Object.fromEntries(kept)));
+    return true;
+  }
+  /** The person a stuck thread of `me` waits on (src/inboxBrief.ts): the last other person who wrote in it (not an
+   *  agent, not chat, not a line private to someone else). Null: only `me` wrote there. */
+  briefWho(bookId: string, thread: string, me: string): string | null {
+    this.bind(bookId);
+    const row = this.sql
+      .exec<{ author: string }>(
+        `SELECT author FROM messages WHERE thread = ? AND author != ? AND author LIKE '%@%' AND kind IS NULL
+           AND deleted IS NULL AND ${VISIBLE_SQL()} ORDER BY id DESC LIMIT 1`,
+        thread,
+        me,
+        me,
+      )
+      .toArray()[0];
+    return row?.author ?? null;
   }
   online() {
     // The call's recorder has the room open, and is not a person.

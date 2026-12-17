@@ -20,13 +20,23 @@ function world() {
   const sqlite = new Database(":memory:");
   for (const q of [
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT)`,
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, owner TEXT, updated_at INTEGER)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, owner TEXT, updated_at INTEGER, deleted_at INTEGER)`,
     `CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER, opened_at INTEGER, PRIMARY KEY (book_id, email))`,
     `CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER,
        about TEXT, via TEXT, PRIMARY KEY (book_id, ref, email))`,
     `CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER,
        PRIMARY KEY (email, book_id, msg_id))`,
     `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, usage TEXT)`,
+    // The Inbox's threads (src/forYou.ts): Ana's in Produto (one of them done), and one of Bia's in Segredo.
+    `CREATE TABLE for_you (book_id TEXT, thread TEXT, email TEXT, why TEXT, topic TEXT, creator TEXT,
+       creator_agent INTEGER, creator_via TEXT, last_id INTEGER, last_author TEXT, last_kind TEXT, last_name TEXT,
+       last_via TEXT, last_text TEXT, ts INTEGER, done INTEGER, status TEXT, tasks_done INTEGER, tasks_total INTEGER,
+       PRIMARY KEY (book_id, thread, email))`,
+    `INSERT INTO for_you VALUES
+       ('prod', 'e1', '${ANA}', '["need","wrote"]', 'Pagamentos com Pix', '${ANA}', 0, NULL, 10, '${BIA}', NULL, NULL, NULL, 'Pix parcelado entra?', 1000, 0, 'doing', 0, 0),
+       ('prod', 'e5', '${ANA}', '["agent"]', 'Review #1308', NULL, 0, NULL, 30, '${ANA}', 'agent', 'claude', NULL, 'Aprovado, pode fechar', 3000, 0, 'review', 0, 0),
+       ('prod', 'e6', '${ANA}', '["wrote"]', 'Antigo', '${ANA}', 0, NULL, 31, '${ANA}', NULL, NULL, NULL, 'feito', 500, 1, 'done', 0, 0),
+       ('seg', 'e7', '${BIA}', '["wrote"]', 'Segredo da Bia', '${BIA}', 0, NULL, 40, '${BIA}', NULL, NULL, NULL, 'not hers', 4000, 0, 'doing', 0, 0)`,
     // Ana's Mac: Claude Code at 10% with 46% of the week gone (sobra 78%), its account's email never in the answer.
     `INSERT INTO machines VALUES ('m1', '${ANA}', 'MacBook', '${JSON.stringify({
       claude: {
@@ -41,7 +51,7 @@ function world() {
     })}'), ('m2', '${BIA}', 'Bia Mac', '${JSON.stringify({ codex: { at: 1, seven_day: { pct: 90, resets_at: 0 } } })}')`,
     `INSERT INTO users VALUES ('${BIA}', 'Bia Souza')`,
     // Ana is in "Produto" only. "Segredo" is Bia's room; Ana left "Antiga" (her rows there stayed behind).
-    `INSERT INTO books VALUES ('prod', 'Produto', '${ANA}', 1), ('seg', 'Segredo', '${BIA}', 1), ('old', 'Antiga', '${BIA}', 1)`,
+    `INSERT INTO books (id, title, owner, updated_at) VALUES ('prod', 'Produto', '${ANA}', 1), ('seg', 'Segredo', '${BIA}', 1), ('old', 'Antiga', '${BIA}', 1)`,
     `INSERT INTO members (book_id, email) VALUES ('prod', '${ANA}'), ('prod', '${BIA}'), ('seg', '${BIA}'), ('old', '${BIA}')`,
     `INSERT INTO waits VALUES
        ('prod', 'm10', '${ANA}', 'e1', 'Pagamentos com Pix', '${BIA}', 'Pix parcelado entra?', 1000, NULL, NULL),
@@ -134,6 +144,22 @@ test("my_work: waits, mentions and tasks of the agent's human, each with room, t
       url: `${ORIGIN}/b/prod#m20`,
     },
   ]);
+  // The Inbox's "Pra você", as the human sees it, with the summary's state: open ones only, newest first.
+  expect(out?.threads).toMatchObject([
+    {
+      state: "looks_done:delivered",
+      room: "Produto",
+      thread: "Review #1308",
+      last: "you (agent): Aprovado, pode fechar",
+      url: `${ORIGIN}/b/prod?t=e5`,
+    },
+    {
+      state: "needs_you:reply",
+      thread: "Pagamentos com Pix",
+      why: "need,wrote",
+      last: "Bia Souza: Pix parcelado entra?",
+    },
+  ]);
   expect(out?.tasks).toMatchObject([
     {
       status: "review",
@@ -148,7 +174,7 @@ test("my_work: waits, mentions and tasks of the agent's human, each with room, t
 test("my_work never returns a room that the human is not a member of, and writes nothing", async () => {
   const w = world();
   const out = JSON.stringify(await myWork(w.env, ANA, ORIGIN));
-  for (const room of ["seg", "old", "Segredo", "Antiga"])
+  for (const room of ["seg", "old", "Segredo", "Antiga", "Segredo da Bia"])
     expect(out).not.toContain(room);
   expect(out).not.toContain("not hers");
   expect(out).not.toContain("Bia only");
@@ -161,6 +187,8 @@ test("my_work: everyone has it (Inbox for everyone, 2026-12-15); no argument nam
   const w = world();
   expect(await myWork(w.env, BIA, ORIGIN)).not.toBeNull();
   const tool = TOOLS.find((t) => t.name === "my_work");
+  // Off in a room means "do not act there", not "cannot see it" (the agent that said "I only see 1 of 32 rooms").
+  expect(tool?.description).toContain("not that you cannot see it");
   expect(Object.keys(tool?.inputSchema.properties ?? {})).toEqual(["model"]);
 });
 

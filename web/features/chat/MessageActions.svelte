@@ -284,6 +284,11 @@
         !menuOpen &&
         !picking &&
         "group-has-[[data-readers-popover]]:pointer-events-none! group-has-[[data-readers-popover]]:opacity-0!",
+      // The same while chat's summary triages one row at a time (SmartBrief): its keys and its card are the focus.
+      floating &&
+        !menuOpen &&
+        !picking &&
+        "group-has-[[data-triage]]:pointer-events-none! group-has-[[data-triage]]:opacity-0!",
     )}
   >
     <TooltipProvider>

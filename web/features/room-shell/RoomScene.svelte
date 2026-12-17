@@ -36,7 +36,7 @@
   import ThreadFiles from "../file-viewer/ThreadFiles.svelte";
   import NotifyOffer from "../notifications/NotifyOffer.svelte";
   import AppOffer from "../user-center/AppOffer.svelte";
-  import AskRow from "../user-center/AskRow.svelte";
+  import InboxShortcut from "../user-center/InboxShortcut.svelte";
   import Requests from "../app-navigation/Requests.svelte";
   import { roomAvatarVersion } from "../room-scope/model";
   import CallControls from "../call/CallControls.svelte";
@@ -47,7 +47,6 @@
   import CallPanel from "../call/CallPanel.svelte";
   import { callHub } from "../call/hub";
   import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
-  import WaitsForYou from "../smart-inbox/WaitsForYou.svelte";
   import SmartAgents from "../smart-inbox/SmartAgents.svelte";
   import SmartUsage from "../smart-inbox/SmartUsage.svelte";
   import SmartReviewHint from "../smart-inbox/SmartReviewHint.svelte";
@@ -678,7 +677,8 @@
   // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
   // shell's user center the same way, from this view's own connection (no second socket).
   $effect(() => {
-    if (!conversation && !smartRoom && !beside) return;
+    // Not the smart Inbox: no agents' box there (the shell draws none).
+    if (smartRoom || (!conversation && !beside)) return;
     dmFoot.set(dmAgents);
     return () => {
       if (get(dmFoot) === dmAgents) dmFoot.set(null);
@@ -787,7 +787,6 @@
         queue={$view.trigger.queue}
         ago={$view.sidebar.vb.ago}
         phone={$geometry.mobile}
-        onsummary={smartRoom ? () => openAgents("agents") : undefined}
       />
     </div>{:else if $view}<div class="px-1.5 empty:hidden">
       <AgentPresenceRows
@@ -892,13 +891,14 @@
                 lang={services.language === "en" ? "en" : "pt"}
                 onjoin={services.navigation.callbacks.answerInvite}
                 onanswer={services.navigation.callbacks.answerRequest}
-              /><AskRow
+              /><InboxShortcut
                 waits={$personal.me.waits}
                 lang={services.language === "en" ? "en" : "pt"}
-                onopen={(target) => services.actions.navigate(target)}
-                onanswered={() => {
-                  services.personal.invalidate();
-                  void services.personal.refresh();
+                onopen={() => {
+                  if (current())
+                    void services.navigation.callbacks
+                      .smartInbox?.()
+                      .catch(() => {});
                 }}
               />{/if}{/if}{#if $view?.trigger}<!-- Your agents, at the foot of the sidebar: machines and one-off agents with their delivery switches, or the ways to get one (collapsed rail: the ✻ alone). -->
             <div
@@ -1002,6 +1002,12 @@
             $view?.chat?.actions.forward
               ? copyForward($view.chat.actions.forward)
               : Promise.resolve(false)}
+        />{/if}{#if smartRoom && $view.trigger && $view.header.thread === "main" && !forwarding && !channelRoom}<!-- With no agent of yours on here: a slim banner over the box; it takes no height. --><SmartReviewHint
+          owner={$view.trigger.owner}
+          account={$personal.me?.email}
+          room={$view.composer.room.id}
+          lang={services.language === "en" ? "en" : "pt"}
+          onopen={() => openAgents("agents")}
         />{/if}{#if channelRoom}{#if !forwarding}<p
             data-receive-only
             class="px-4 py-3 text-center text-sm text-muted-foreground"
@@ -1022,28 +1028,17 @@
           : "hidden"}
         hidden={$geometry.pane !== "doc"}
       >
-        {#if smartRoom && $view.header.thread === "main"}<!-- The doc "Hoje" (approved mock v5): the week's usage (desktop), what needs you, then the
-             doc the agent keeps ("Andando sem você", "O que ele leu"). -->
+        {#if smartRoom && $view.header.thread === "main" && !$geometry.mobile && $view.trigger}<!-- The doc "Hoje" (approved mock v5): the week's usage on a
+             computer, then the doc the agent keeps. No "Precisa de você" here: chat's summary in the chat has it (Pamela,
+             2026-12-17, "Tira os repetidos"). -->
           <div
             data-smart-today
             class="flex max-h-[55%] shrink-0 flex-col gap-4 overflow-y-auto border-b border-border p-4"
           >
-            {#if $view.trigger}<SmartReviewHint
-                owner={$view.trigger.owner}
-                lang={services.language === "en" ? "en" : "pt"}
-                onopen={() => openAgents("agents")}
-              />{/if}
-            {#if !$geometry.mobile && $view.trigger}<SmartUsage
-                owner={$view.trigger.owner}
-                lang={services.language === "en" ? "en" : "pt"}
-                onopen={() => openAgents("usage")}
-              />{/if}<WaitsForYou
-              personal={services.personal}
-              lang={services.language}
-              ago={$view.sidebar.vb.ago}
-              onnavigate={(target) => {
-                if (current()) services.actions.navigate(target);
-              }}
+            <SmartUsage
+              owner={$view.trigger.owner}
+              lang={services.language === "en" ? "en" : "pt"}
+              onopen={() => openAgents("usage")}
             />
           </div>{/if}
         <DocumentPanel {...$view.document} decisions={decisionLog} />
@@ -1259,13 +1254,14 @@
     lang={services.language === "en" ? "en" : "pt"}
     phone={$geometry.mobile}
   />{/if}
-<!-- Phone: the bar's button for "Seus agents" (a computer has the box over your name). -->
+<!-- The top bar's button for "Seus agents", on a phone and on a computer: the smart Inbox's sidebar has no agents' box
+     (Pamela, 2026-12-17: it duplicated the banner over the composer). -->
 {#snippet smartAgentsButton()}<IconButton
     label={homeText(services.language, "smartAgentButton")}
     tooltipSide="bottom"
     data-smart-agents-button
     size="icon"
-    class="size-10 shrink-0 rounded-full md:hidden"
+    class="size-10 shrink-0 rounded-full text-muted-foreground hover:text-foreground md:size-9"
     onclick={() => openAgents("agents")}
     ><Icon icon="cpu-chip-01" size={20} /></IconButton
   >{/snippet}

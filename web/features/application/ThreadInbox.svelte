@@ -211,13 +211,8 @@
   /** Who asks, by name: the wait's, else the address book's. */
   const asker = (ask: InboxAsk) =>
     ask.from ? ask.from.name || name(ask.from.email) : null;
-  const priorityView = (priority: InboxAsk["priority"]) =>
-    priority === "high"
-      ? { id: priority, label: t("Alta"), tone: "destructive" as const }
-      : priority === "medium"
-        ? { id: priority, label: t("Média"), tone: "warning" as const }
-        : { id: priority, label: t("Baixa"), tone: "muted" as const };
-  /** A row that waits on you, in words: its priority, why (who asks what), the request, and what you do next. */
+  /** A row that waits on you, in words: why (who asks what), the request, and what you do next. No priority pill:
+   *  the priority shows only in chat's summary of the day (Pamela, 2026-12-17); it still orders the rows. */
   function askView(ask: InboxAsk) {
     const who = asker(ask);
     const [reason, next] =
@@ -241,7 +236,6 @@
                 ? [t("Parada há 3 dias"), t("Decidir o próximo passo")]
                 : [t("Pronta pra fechar"), t("Marcar como feita")];
     return {
-      priority: priorityView(ask.priority),
       reason,
       text: ask.text,
       next: ask.more ? `${next} · ${t("e mais {n}", { n: ask.more })}` : next,
@@ -253,7 +247,7 @@
       const view = askView(row.ask);
       return [
         row.item.title,
-        `${t("Prioridade {level}", { level: view.priority.label })} · ${view.reason}`,
+        view.reason,
         ...(view.text ? [`“${view.text.replace(/\s+/g, " ").trim()}”`] : []),
         `${view.nextLabel}: ${view.next}`,
       ];

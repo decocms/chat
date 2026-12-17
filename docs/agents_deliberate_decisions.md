@@ -7242,6 +7242,27 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Hide the smart Inbox from Search's "Recent". Not done: you can go back to it from Search, as to any room.
 - Risk: low. Tests and one class.
 - Undo: Revert this commit.
+
+### 2026-12-17 · feat/proactive-inbox · chat's daily summary in the smart Inbox
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the mocks "fluxo" 1 to 4: chat, not an agent, posts a summary of the day in the smart Inbox, with "Precisa de você", "Parecem concluídas", "Paradas" and a triage. The mocks left some details open.
+- Decision:
+  - The day is the day in São Paulo (UTC-3), for the summary and for the agents' "Revisão do dia" (it was UTC). Thus the summary of a person in Brazil does not change at 21:00.
+  - chat posts it with `vibeSay` and a new kind `inbox_brief` that is always on (`VIBE_POSTS_ALWAYS`), quiet (no push, no wake). A later open on the same day changes the same message in place when the data changed; it does not post a second message.
+  - The message is a native card (sections of links) with the data in its state. The web app draws its own component (`SmartBrief`) from that state. Other clients draw the card. Thus the native clients get a summary now, with no change.
+  - "Adiar" is kept in the smart Inbox Book's meta, not in a D1 table: no migration, and only the owner reads it.
+  - A proof that a thread is done is only: the thread is in review (an agent delivered it, or its tasks are all done), or its last line says that it can close. The server does not know the state of a pull request (the PR feed is only a webhook), so a merged pull request is not a proof yet.
+  - A thread is stuck when your own words (not your agent's) are its last line for 2 days or more. The person it waits on is the last other person who wrote in it. A stuck thread with no such person is not shown, because "Lembrar" needs a person.
+  - "Lembrar" posts "@handle consegue dar uma olhada aqui?" in the thread from the person, after a confirm in the summary. There is no nudge feature to reuse.
+  - The triage has the rows of "Precisa de você" and "Paradas". The rows of "Parecem concluídas" have their own button "Concluir N".
+  - "Concluir" and "Adiar" wait 5 seconds with "Desfazer" before they go to the server (docs/design.md, "Feedback").
+  - DMs are not in the summary: the sidebar's DMs tab has them.
+  - The agents' "Revisão do dia" stays when an agent is on. Its rules now tell the agent not to repeat the summary.
+  - The hint "Ligar meu agent aqui" moved from the doc "Hoje" to a quiet line under the composer, as in the mock. The doc "Hoje" stays open as before; the mock shows it closed, which is a separate change.
+- Other options: An agent writes the summary (Pamela asked for none). A new D1 table for snoozes (a migration for a small, private list). The summary as Markdown text only (no buttons, no triage). One message for each day (more noise in the room when the data changes).
+- Risk: low
+- Undo: Remove `inbox_brief` from `VIBE_POSTS_ALWAYS` and the call in `Book.smartReview`. The posted messages stay as normal chat messages with a card.
 - Status: open
 
 ### 2026-12-17 · fix/inbox-unread-recency-897 · Share the Inbox conversation order
@@ -7252,4 +7273,31 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Keep the previous fixed position of the open row or the separate done group in Todas. Either option can put an older conversation above a newer one in the same read group.
 - Risk: low
 - Undo: Revert this change.
+- Status: open
+
+### 2026-12-17 · feat/proactive-inbox · Pamela's review: no priority pills, a quieter summary
+
+- Agent: claude-opus-5-5
+- Context: Pamela saw the screens of #1355 and asked for these changes: a lighter end of the triage, no label by chat's name, no "Alta" / "Média" pills in the "Pra você" list (on main since Gimenes #12975), a banner over the composer in place of the line under it, and a doc header that fits. She did not choose the details below.
+- Decision:
+  - The priority pill goes from every row that `InboxRow` draws with an ask (the sidebar's Pra você and Conversas, `ThreadInbox`). The room sidebar's own list has no pill. The priority still orders the rows, and the tooltip keeps the reason, the request and the next action, without "Prioridade …".
+  - The end of the triage is one muted line: "Tudo em dia · 1 concluída, 1 adiada · próximo resumo amanhã". It does not say "9h": the next summary comes when the person opens the Inbox the next day, not at a time.
+  - The banner floats over the end of the chat, in a wrapper with no height, so it never moves the composer. Its × is kept per account and room in localStorage (`hintDismiss.ts`, the same pattern as the deploy card's ×). "Ligar" opens "Seus agents", as before; it does not pick an agent by itself.
+  - The doc's version picker in the pane header shows only "Ao vivo" or "v3" (the full line is in its list and its tooltip), and the doc's name can shrink to any width. This is the one header of every doc (`DocumentPanel`), so other docs get the same.
+- Other options: Hide the pills only in the smart Inbox (two looks for the same row). Move the version picker into ⋯ (a click more for a thing people use). A banner that pushes the chat up (it moves the layout when it comes and goes).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-17 · feat/proactive-inbox · Pamela: "Tira os repetidos" around chat's summary
+
+- Agent: claude-opus-5-5
+- Context: Pamela saw round 2 of #1355 and asked to remove what repeats chat's summary or the banner over the composer: "Precisa de você" in the doc pane, the "Seu agent · não conectado · Conectar" box at the sidebar's foot, and the "N agents precisam de você" card at the sidebar's foot. She then said the summary is the one place to act, and that the card's inline answers repeat the Inbox in other rooms too: there it becomes one quiet line that opens the Inbox. She did not choose the details below.
+- Decision:
+  - The doc pane keeps "Uso da semana" (a computer) and the doc. `WaitsForYou` and its DOM test are deleted, since nothing else drew it.
+  - The smart Inbox's sidebar has no agents' box (`AgentFoot`). It was also the computer's way into "Seus agents" while an agent is on (the banner then hides). To keep that way, the top bar's agent button, until now phone only, also shows on a computer. "Uso da semana" still opens the same dialog, and the banner's "Ligar" too. Other rooms and DMs keep their agents' box as it was (the same component, kept out of the Inbox only); the dead `onsummary` mode of `AgentFoot` goes.
+  - `AskRow` goes everywhere: the smart Inbox shows nothing in its place, and a room, a DM and the phone's home show `InboxShortcut`, "N precisam de você · Abrir Inbox", which opens the smart Inbox and answers nothing. The question can still be answered in its room (its card in the chat and the composer; the summary's row opens it there). The user center's helpers that only `AskRow` used (`answerAsk`, `approveAsks`, the request parser) and their tests are deleted; `agentAsks` and the phone's count stay. "Aprovar os N pedidos" from the user center goes with it: approving many at once is now only in each room, or "Aprovar tudo" in Settings → Account.
+- Other options: Keep `AskRow` outside the Inbox (Pamela: it repeats the Inbox). Keep the agents' box in the Inbox with an agent on (a second place for the same state as the banner). Keep the bulk approve in the shortcut (an action outside the one place to act).
+- Risk: medium. A person who approved permissions from the sidebar's card now takes one more click (the Inbox, or the room).
+- Undo: Revert the commit.
 - Status: open

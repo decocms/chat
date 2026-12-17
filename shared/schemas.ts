@@ -1006,6 +1006,13 @@ export type ConnectResult = z.infer<typeof ConnectResult>;
 /** POST /api/smart-inbox: the id of your smart Inbox's room (src/smartInbox.ts). */
 export const SmartInboxResult = z.object({ id: z.string() });
 export type SmartInboxResult = z.infer<typeof SmartInboxResult>;
+/** POST /api/smart-inbox/snooze: "Adiar" in the summary's triage (shared/inboxBrief.ts) hides one of its rows (a
+ *  thread of a room) until `until` (ms; the server keeps at most 7 days). Only in your own smart Inbox. */
+export const BriefSnoozeBody = z.object({
+  book_id: z.string().check(z.minLength(1), z.maxLength(64)),
+  thread: z.string().check(z.minLength(1), z.maxLength(128)),
+  until: z.number(),
+});
 export const InviteAnswerBody = z.object({ yes: z.boolean() });
 export type MeFriendRequest = z.infer<typeof MeFriendRequest>;
 export const MeWait = z.object({

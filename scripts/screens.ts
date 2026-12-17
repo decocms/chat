@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3314,6 +3314,7 @@ try {
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
   if (flag("mention-me")) await mentionMeScreens(browser, shots, room);
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
+  if (flag("inbox-brief")) await inboxBriefScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
@@ -3741,7 +3742,11 @@ try {
       await page.goto(`${base}/?inbox`, { waitUntil: "networkidle" });
       await row(page, report!.id).waitFor();
       // /api/me may come after the threads: the asks are drawn once it is in.
-      await row(page, contract!.id).locator("[data-inbox-priority]").waitFor();
+      await page
+        .locator(
+          `[data-thread-inbox-row$="/${contract!.id}"][data-inbox-waiting]`,
+        )
+        .waitFor();
     };
     for (const [scheme, locale] of [
       ["light", "pt-BR"],
@@ -3771,16 +3776,11 @@ try {
         [deploy!.id, contract!.id, report!.id].map((id) => `${product}/${id}`),
         "the asks are on top, the most urgent first",
       );
+      // No priority pill on a row (Pamela, 2026-12-17): the priority shows only in chat's summary.
       assert.equal(
-        await row(page, contract!.id)
-          .locator("[data-inbox-priority]")
-          .getAttribute("data-inbox-priority"),
-        "medium",
-      );
-      assert.equal(
-        await row(page, report!.id).locator("[data-inbox-priority]").count(),
+        await page.locator("[data-inbox-priority]").count(),
         0,
-        "the colleague's agent's report asks nothing of you",
+        "no priority pill in Pra você",
       );
       await page.mouse.move(900, 860);
       await page.waitForTimeout(500);
@@ -7233,10 +7233,11 @@ async function forYouEmptyScreens(
 /**
  * The smart Inbox v5 (--smart-inbox, approved mock smart-inbox-v5): at 1440 px in light and dark, the rail's cube opens
  * it in the home's frame, with the sidebar's Conversas (threads and rooms, newest first) and DMs, the agent's review in
- * the chat, and the doc "Hoje" with "Uso da semana" and "Precisa de você"; "Seus agents" from the box over your name
- * (Agents: today's list of agents) and from the usage card (Uso e ritmo). At 390 px in light and dark, the foot bar's
- * Inbox (the room, no usage), Threads and Salas, and "Seus agents" from the bar on both tabs. Then a failed read, and a normal person with
- * no agent (everyone has it since 2026-12-15) at 1440 px and 390 px in light and dark: their own Inbox with the review's hint. The run fails if Equipe shows, if a tab or the usage card is
+ * the chat, and the doc "Hoje" with "Uso da semana" (no "Precisa de você" and no agents' box or questions at the
+ * sidebar's foot: chat's summary has them); "Seus agents" from the top bar's button (Agents: today's list of agents)
+ * and from the usage card (Uso e ritmo). At 390 px in light and dark, the foot bar's
+ * Inbox (the room, no usage), Threads and Salas, and "Seus agents" from the bar on both tabs. Then a normal person with
+ * no agent (everyone has it since 2026-12-15) at 1440 px and 390 px in light and dark: their own Inbox with the banner over the composer. The run fails if Equipe shows, if a tab or the usage card is
  * missing, or if the phone's Inbox starts with the usage. The
  * waits, threads, agents and usage are test data (the local D1, a test agent, faked answers).
  */
@@ -7469,7 +7470,7 @@ async function smartInboxScreens(
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.locator("[data-tour=inbox] button:visible").click();
     await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
-    await page.locator("[data-waits-for-you]:visible").waitFor();
+    await page.locator("[data-smart-brief]:visible").waitFor();
   };
   for (const scheme of ["light", "dark"] as const) {
     await sql(`DELETE FROM waits WHERE email = '${email}'`);
@@ -7510,16 +7511,23 @@ async function smartInboxScreens(
     await desk.locator("[data-smart-usage=card]:visible").waitFor();
     await desk.locator("[data-conversa-room]:visible").first().waitFor();
     await desk.locator("[data-thread-inbox-row]:visible").nth(2).waitFor();
-    assert.equal(await desk.locator("[data-wait]:visible").count(), 5);
+    // No "Precisa de você" in the doc pane and no agents' box or agents' questions at the sidebar's foot: chat's
+    // summary has them (Pamela, 2026-12-17, "Tira os repetidos").
+    for (const gone of [
+      "[data-wait]",
+      "[data-agent-footer]",
+      "[data-agent-ask]",
+      "[data-inbox-shortcut]",
+    ])
+      assert.equal(await desk.locator(`${gone}:visible`).count(), 0, gone);
     await take(desk, `smart-v5-conversas-${scheme}-1440.png`);
     await desk.locator("[data-home-tab=dms]").click();
     await desk.locator("[data-dm-nav]:visible").waitFor();
     await take(desk, `smart-v5-dms-${scheme}-1440.png`);
     await desk.locator("[data-home-tab=all]").click();
     {
-      // "Seus agents" only from the box over your name: Agents (today's list, AgentRows), then Uso e ritmo from the
-      // usage card.
-      await desk.locator("[data-agent-summary]:visible").click();
+      // "Seus agents" from the top bar's button: Agents (today's list, AgentRows), then Uso e ritmo from the usage card.
+      await desk.locator("[data-smart-agents-button]:visible").click();
       await desk.locator("[data-smart-agents]").waitFor();
       for (const state of ["listening", "working", "off"])
         assert.ok(
@@ -7541,21 +7549,6 @@ async function smartInboxScreens(
     }
     await context.close();
   }
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-    locale: "pt-BR",
-  });
-  const page = await context.newPage();
-  // A failed read never says that nothing waits.
-  await page.route(/\/api\/me(\?|$)/, (route) =>
-    route.fulfill({ status: 503, json: { error: "unavailable" } }),
-  );
-  await page.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
-  await page.locator("[data-waits-for-you] [role=alert]").waitFor();
-  assert.equal(await page.locator("[data-waits-empty]").count(), 0);
-  await take(page, "smart-v5-failed-1440.png");
-  await page.unroute(/\/api\/me(\?|$)/);
-  await context.close();
   for (const scheme of ["light", "dark"] as const) {
     const phone = await browser.newContext({
       viewport: { width: 390, height: 844 },
@@ -7617,8 +7610,10 @@ async function smartInboxScreens(
       }
       await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
       assert.notEqual(new URL(page.url()).pathname, `/b/${mine}`);
+      // With no agent on: the banner over the composer.
+      await page.locator("[data-smart-review-hint]:visible").waitFor();
       if (width < 900) {
-        // A phone's Inbox starts with the chat; its Doc shows "Hoje" with the hint.
+        // A phone's Inbox starts with the chat; its Doc shows "Hoje".
         await page.locator("[data-phone-tabs]").waitFor();
         await take(page, `smart-everyone-inbox-${scheme}-${tag}.png`);
         await page
@@ -7626,17 +7621,269 @@ async function smartInboxScreens(
           .first()
           .click();
       }
-      await page.locator("[data-smart-review-hint]:visible").waitFor();
       await take(
         page,
         `smart-everyone-${width < 900 ? "hoje" : "inbox"}-${scheme}-${tag}.png`,
       );
       if (width > 900 && scheme === "light") {
         await page.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
-        assert.equal(await page.locator("[data-waits-for-you]").count(), 0);
+        assert.equal(await page.locator("[data-smart-brief]").count(), 0);
         await take(page, "smart-v5-outsider-1440.png");
       }
       await other.close();
+    }
+}
+
+/**
+ * chat's summary of the day in the smart Inbox (--inbox-brief, approved mock 7e0ce96a fluxo-1..4): at 1440 px and 390 px
+ * in light and dark, the summary (Precisa de você, Parecem concluídas with its proof, Paradas with "Lembrar Bia"), the
+ * quiet line under the composer, then at 1440 px "Triar agora" one row at a time (receipts on top) and its end. The run
+ * fails if a group is missing, the summary is posted twice, or anything around it repeats it (a "Precisa de você" list,
+ * the agents' box or the agents' questions at the sidebar's foot). Then a room (a phone: the home) shows the agents'
+ * questions as one line, "2 precisam de você · Abrir Inbox", that opens the Inbox. The rooms, threads, waits and
+ * for_you rows are test data (the local D1).
+ */
+async function inboxBriefScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const call = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  const sql = (query: string) =>
+    $`bunx wrangler d1 execute chat --local --command ${query}`.quiet();
+  const { email } = (await (await fetch(`${base}/api/me`)).json()) as {
+    email: string;
+  };
+  const bia = "bia@example.test";
+  await call("/api/me", { name: "Bia Souza" }, bia);
+  await call("/api/me", { name: "Ana Lima" });
+  // A clean slate for the summary: the threads of an earlier run (local D1, test data) do not count.
+  await sql(`DELETE FROM for_you WHERE email = '${email}'`);
+  const page0 = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const produto = await threadRoom(
+    "Produto",
+    [
+      { id: "b0000001", title: "Webhook do PR feed" },
+      { id: "b0000002", title: "Review #1308" },
+      { id: "b0000003", title: "Paridade do layout" },
+      { id: "b0000004", title: "Plano do Q1" },
+      { id: "b0000005", title: "Preço do plano anual" },
+    ],
+    page0,
+    bia,
+  );
+  const loja = await threadRoom(
+    "Loja",
+    [{ id: "b0000006", title: "Frete grátis" }],
+    page0,
+    bia,
+  );
+  await page0.close();
+  for (const book of [produto, loja]) {
+    await call(`/api/books/${book}/members`, { email: bia }).catch(() => {});
+    await call(`/api/books/${book}/invite`, { yes: true }, bia).catch(() => {});
+  }
+  const say = (book: string, thread: string, text: string, as?: string) =>
+    call(`/api/books/${book}/post`, { text, thread }, as);
+  await say(produto, "b0000001", "O token do webhook é por sala?", bia);
+  await say(
+    produto,
+    "b0000001",
+    "Bia, é por sala. Consegue trocar o do Produto até sexta?",
+  );
+  await say(
+    produto,
+    "b0000003",
+    "Os dois lados batem, pronto pra fechar.",
+    bia,
+  );
+  const H = 3600e3;
+  const now = Date.now();
+  // The for_you rows as the rooms leave them, aged: a thread you answered 3 days ago (stuck on Bia), one an agent
+  // delivered, one whose last line says it can close.
+  await sql(
+    `UPDATE for_you SET ts = ${now - 74 * H}, last_author = '${email}', last_kind = NULL, last_text = 'Bia, é por sala. Consegue trocar o do Produto até sexta?' WHERE email = '${email}' AND book_id = '${produto}' AND thread = 'b0000001'`,
+  );
+  await sql(
+    `UPDATE for_you SET ts = ${now - 5 * H}, status = 'review', last_kind = 'agent', last_text = 'Revisei os 12 arquivos, está pronto.' WHERE email = '${email}' AND book_id = '${produto}' AND thread = 'b0000002'`,
+  );
+  await sql(
+    `UPDATE for_you SET ts = ${now - 20 * H}, last_author = '${bia}', last_text = 'Os dois lados batem, pronto pra fechar.' WHERE email = '${email}' AND book_id = '${produto}' AND thread = 'b0000003'`,
+  );
+  const waits = [
+    [
+      produto,
+      "a9",
+      "b0000004",
+      "Plano do Q1",
+      "",
+      "Claude: qual canal entra primeiro, Pix ou boleto?",
+      6,
+    ],
+    [
+      produto,
+      "m3",
+      "b0000005",
+      "Preço do plano anual",
+      bia,
+      "Ana, confirma o preço do plano anual?",
+      12,
+    ],
+    [
+      loja,
+      "a5",
+      "b0000006",
+      "Frete grátis",
+      "",
+      "Codex pede permissão para rodar a migração no banco de teste",
+      3,
+    ],
+    [loja, "t7", "main", "", bia, "Revisar o texto da busca vazia", 180],
+  ] as const;
+  await sql(`DELETE FROM waits WHERE email = '${email}'`);
+  await sql(
+    `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ${waits
+      .map(
+        ([book, ref, thread, topic, author, text, minutes]) =>
+          `('${book}', '${ref}', '${email}', '${thread}', '${topic}', '${author}', '${text}', ${now - minutes * 60_000})`,
+      )
+      .join(", ")}`,
+  );
+  await call("/api/me", { name: "Ana Lima" }); // makes /api/me read D1 again
+  const { id: inbox } = await call("/api/smart-inbox", {});
+  const take = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  for (const scheme of ["light", "dark"] as const)
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      const context = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        ...(width < 900 ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      // Test data stays as seeded for the next scheme: E (done) and S (snooze) answer here, not on the server.
+      await page.route(
+        /\/api\/(books\/[^/]+\/threads\/[^/]+\/done|waits\/resolve-many|smart-inbox\/snooze)(\?|$)/,
+        (route) => route.fulfill({ json: { ok: true } }),
+      );
+      await page.goto(`${base}/b/${inbox}`, { waitUntil: "networkidle" });
+      const brief = page.locator("[data-smart-brief]:visible").last();
+      await brief.waitFor({ timeout: 20_000 });
+      assert.equal(
+        await page.locator("[data-smart-brief]").count(),
+        1,
+        "one summary a day",
+      );
+      for (const group of [
+        "[data-brief-need]",
+        "[data-brief-done]",
+        "[data-brief-stuck]",
+      ])
+        assert.ok(await brief.locator(group).count(), `summary: no ${group}`);
+      await page.locator("[data-smart-review-hint]:visible").waitFor();
+      // No priority pill in the sidebar's rows (Pamela, 2026-12-17): the priority shows only in the summary.
+      assert.equal(await page.locator("[data-inbox-priority]").count(), 0);
+      // Nothing around the summary repeats it (Pamela, 2026-12-17, "Tira os repetidos"): no "Precisa de você" in the
+      // doc pane, no agents' box and no agents' questions at the sidebar's foot. "Seus agents" is the top bar's button.
+      for (const gone of [
+        "[data-wait]",
+        "[data-agent-footer]",
+        "[data-agent-ask]",
+        "[data-inbox-shortcut]",
+      ])
+        assert.equal(await page.locator(`${gone}:visible`).count(), 0, gone);
+      await page.locator("[data-smart-agents-button]:visible").waitFor();
+      await take(page, `inbox-brief-${scheme}-${width}.png`);
+      if (width > 900) {
+        await brief.locator("[data-brief-done-proofs]").click();
+        await take(page, `inbox-brief-proofs-${scheme}-${width}.png`);
+        await brief.locator("[data-brief-remind]").first().click();
+        await brief.locator("[data-brief-remind-confirm]").waitFor();
+        await take(page, `inbox-brief-remind-${scheme}-${width}.png`);
+        await brief.locator("[data-brief-remind-cancel]").click();
+        await page.keyboard.press("t");
+        await brief.locator("[data-brief-card]").waitFor();
+        await take(page, `inbox-brief-triage-${scheme}-${width}.png`);
+        await page.keyboard.press("e");
+        await page.keyboard.press("s");
+        await brief.locator("[data-brief-receipts]").waitFor();
+        await take(page, `inbox-brief-triage-receipts-${scheme}-${width}.png`);
+        await page.keyboard.press("j");
+        await page.keyboard.press("j");
+        await page.keyboard.press("j");
+        await brief.locator("[data-brief-end]").waitFor();
+        await take(page, `inbox-brief-end-${scheme}-${width}.png`);
+        await page.keyboard.press("Escape");
+        await page.locator("[data-document-bar]:visible").first().waitFor();
+        await page
+          .locator("[data-document-bar]:visible")
+          .first()
+          .screenshot({
+            path: join(out, `inbox-brief-doc-header-${scheme}-${width}.png`),
+          });
+        shots.push(`inbox-brief-doc-header-${scheme}-${width}.png`);
+        // The agent banner takes no height: its × leaves the composer where it was, and it stays closed on a reload.
+        const composer = page.locator("[data-composer]:visible").first();
+        const before = await composer.boundingBox();
+        await page.locator("[data-smart-review-hint]").screenshot({
+          path: join(out, `inbox-brief-agent-banner-${scheme}-${width}.png`),
+        });
+        shots.push(`inbox-brief-agent-banner-${scheme}-${width}.png`);
+        await page.locator("[data-smart-review-hint-close]").click();
+        await page
+          .locator("[data-smart-review-hint]")
+          .waitFor({ state: "detached" });
+        assert.deepEqual(
+          await composer.boundingBox(),
+          before,
+          "the banner moved the composer",
+        );
+        await page.reload({ waitUntil: "networkidle" });
+        await brief.waitFor();
+        await page.waitForTimeout(1000);
+        assert.equal(
+          await page.locator("[data-smart-review-hint]").count(),
+          0,
+          "the closed banner came back",
+        );
+      }
+      // Outside the Inbox your agents' two questions are one quiet line, "2 precisam de você · Abrir Inbox", that
+      // answers nothing and opens the Inbox: a room's sidebar on a computer, the home's user center on a phone.
+      await page.goto(width > 900 ? `${base}/b/${produto}` : `${base}/`, {
+        waitUntil: "networkidle",
+      });
+      const shortcut = page.locator('[data-inbox-shortcut="2"]:visible');
+      await shortcut.waitFor();
+      assert.match(
+        (await shortcut.textContent()) ?? "",
+        /2 precisam de você\s*·\s*Abrir Inbox/,
+      );
+      assert.equal(await page.locator("[data-agent-ask]").count(), 0);
+      await take(page, `inbox-shortcut-${scheme}-${width}.png`);
+      await shortcut.click();
+      await page.waitForURL(new RegExp(`/b/${inbox}`));
+      await context.close();
     }
 }
 
