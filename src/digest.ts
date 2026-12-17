@@ -9,6 +9,7 @@ import { DIGEST_LAST_SQL } from "./eventTotals";
 import { unsubscribeUrl } from "./mentionmail";
 import { waitsFor } from "./rooms";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
+import { broadcastWait, broadcastWaitLine } from "../shared/broadcast";
 import { isUnreadWait } from "../shared/threadForYou";
 import { track } from "./track";
 import { DIGEST_MENTIONS_SQL } from "./digestItems";
@@ -85,7 +86,8 @@ async function digestMail(env: Env, to: string, lang: "pt" | "en", morning: bool
   // A wait in the main thread is stored with the topic "sala principal" (src/book.ts): named in the reader's language.
   const topic = (w: Wait) => (w.thread === "main" && w.topic ? t.main : w.topic);
   // An open thread of yours (e<epic>) reads as its state ("Pronta pra fechar · 3/3 tarefas"), not its stored line.
-  const said = (w: Wait) => { const tw = threadWait(w); return tw ? threadWaitLine(tw, lang === "en") : w.text; }; // raw-text: waits.text, flattened when written (src/book.ts saveWaits, routedReply, ownAgentWait)
+  // A broadcast (c<task>) reads as what to do and who sent it, not its stored mode|due.
+  const said = (w: Wait) => { const tw = threadWait(w); const bw = broadcastWait(w); return tw ? threadWaitLine(tw, lang === "en") : bw ? broadcastWaitLine(bw, w.author_name || w.author, lang === "en") : w.text; }; // raw-text: waits.text, flattened when written (src/book.ts saveWaits, routedReply, ownAgentWait)
   const wl = waits.slice(0, 15).map((w) => row(`${w.room}${topic(w) ? ` › ${topic(w)}` : ""}`, said(w), link(w.book_id, w.thread, /^m\d/.test(w.ref) ? Number(w.ref.slice(1)) : undefined)));
   const il = items.map((i) => row(`${i.room} · ${i.author}`, i.text, link(i.book_id, i.thread, i.msg_id))); // raw-text: digest_items.text, flattened when written (src/book.ts queueDigest)
   const unsub = await unsubscribeUrl(env.SESSION_SECRET, origin, to);

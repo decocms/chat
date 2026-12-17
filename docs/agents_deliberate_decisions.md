@@ -7416,3 +7416,25 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. People get more alerts, only for messages that name them.
 - Undo: Do not pass `again` from `Book.unreadWaits`.
 - Status: open
+
+### 2026-12-17 · feat/broadcasts-server · Broadcasts: the server's open details
+
+- Agent: claude-opus-5-5
+- Context: Viktor approved broadcasts ("Comunicados") as option B: one thread for each recipient in the DM with the sender, one task the recipient owns, private replies, anyone may send to people they can DM, 200 people and 10 broadcasts a day. He told the agent to follow the proposal's recommendations for its other questions. This pull request is the server only. He did not choose the details below.
+- Decision:
+  - From the proposal: a domain rule takes only the sender's own company domains (each one named, the canonical one or a verified alias). There is no pattern rule (no regex, no glob). The list is frozen at send. "Feito" and "Ciente" are two labels of one state (`mode` done or ack). The recipient's agent cannot mark it done. Up to 20 recipients each reply alerts the sender; above 20 the replies are grouped in the broadcast's thread of the sender's smart Inbox.
+  - Done is the task done or the thread done. A new line in a done thread opens the thread again (the rule of every thread), but the task stays done, so the person stays done.
+  - A ✓ on the `c` wait in the Inbox marks the thread done (as "Marcar como feito"). It does not only hide the wait, because the wait is "until done".
+  - The day cap counts the last 24 hours, not the day in São Paulo. A nudge with nobody pending does nothing and does not start its 24 hours.
+  - The first line and the nudge are in the recipient's language (`users.lang`). The task's title is the broadcast's title in both modes.
+  - The broadcast's thread in the sender's smart Inbox is made at send in this pull request, because the grouped replies need it. Its card comes in the tracking pull request. A grouped line is a `for_who` line of chat, changed in place while it is unread for the sender.
+  - The DM leaves the sender's `/api/me` list while it has only the sender's broadcast lines (`dm_quiet`). Any other line of a person (a reply, or a line in main by either person) brings it back. A DM that had a conversation before is never hidden.
+  - Read is the recipient reading the DM past the first line, or opening the thread.
+  - The first line is an ordinary person's line in a DM for the router. The recipient's agents wake as for any DM line.
+  - A room rule takes any room the sender is in that is not a DM, a smart Inbox or a chat channel. A group conversation counts.
+  - A delivery that fails 3 times is `failed` (`delivery`). A person whom the sender cannot DM at delivery is `failed` (`out_of_reach`). A queued person of a closed broadcast shows as `cancelled`.
+  - New files: `shared/broadcast.ts` (rules for the Worker, the rooms and the clients) and `src/broadcasts.ts` (D1 and routes), because no existing module holds one message to many people. New `@vibe` kind `broadcast`, always on, only in the sender's own smart Inbox.
+- Other options: A ✓ that only hides the wait (it comes back on the next board change, as a task in review does). A day in São Paulo for the cap. Reopening the task when the thread opens again (the proposal's text): a follow-up question would count as not done. A pattern rule (Viktor: no regex). A tracking thread only in the next pull request (the grouped replies would have no place).
+- Risk: medium. People and agents cannot start a thread in a DM today (the web's `canStartThread`, the agents' `start_thread`), so broadcasts make the first threads in DMs. The web opens a thread from its message, but the DM's sidebar lists no threads: the next pull request must check the web and the native clients. Until then, the web's thread Inbox ignores a `c` wait (`waitAsk`), and its older wait lists (`home/model.ts`, `roomInboxModel.ts`) show it as an ask.
+- Undo: Revert the commit. The D1 tables and the rooms' `broadcast_threads` stay, unused.
+- Status: open

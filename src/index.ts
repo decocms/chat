@@ -48,6 +48,7 @@ import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
 import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
+import { BROADCAST_SCHEMA } from "./broadcasts";
 import { mountConnections } from "./mcpconn";
 import { validUnsub } from "./mentionmail";
 import { sendDigests } from "./digest";
@@ -308,6 +309,8 @@ const SCHEMA = [
   ...FOR_YOU_SCHEMA,
   // Public links to a room app (src/share.ts).
   ...FILE_SHARES_SCHEMA,
+  // Broadcasts ("Comunicados") and their recipients (src/broadcasts.ts).
+  ...BROADCAST_SCHEMA,
 ];
 let schemaReady: Promise<unknown> | undefined;
 let schemaRetry:

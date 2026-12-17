@@ -366,6 +366,34 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       signout: async () => ({ ok: true }),
     },
     studio: { disconnect: async () => {}, projects: async () => [] },
+    broadcasts: {
+      preview: async (audience) =>
+        audience.rooms?.length
+          ? { error: "bad_room", items: audience.rooms }
+          : {
+              count: 0,
+              max: 200,
+              over: false,
+              recipients: [],
+              excluded: [],
+              excluded_count: {},
+            },
+      create: async (input) =>
+        input.client_id === "full-client-id"
+          ? { error: "daily" }
+          : { id: "bc1", total: 2, repeat: false },
+      list: async () => ({ broadcasts: [] }),
+      get: async () => null,
+      nudge: async (id) =>
+        id === "soon"
+          ? { error: "too_soon", next_at: 5 }
+          : { nudged: 1, next_at: 9 },
+      close: async (id) => (id === "bc1" ? "ok" : "not_found"),
+      check: async (room, task) => {
+        saved.push({ table: "broadcast_check", value: `${room}:${task}` });
+        return true;
+      },
+    },
     checkFreestyleKey: async (key) =>
       key.startsWith("good") ? null : "401 unauthorized",
     grants: {
@@ -3356,4 +3384,48 @@ test("smart Inbox summary: Adiar goes to the person's own Inbox, is tracked with
     (await f.json("/api/smart-inbox/snooze", { ...body, until: "amanhã" }))
       .status,
   ).toBe(400);
+});
+
+test("broadcasts: refusals in the person's language, the day cap is 429, and a ✓ on a broadcast's wait marks it done", async () => {
+  const f = fixture();
+  const preview = await f.json("/api/broadcasts/preview", {
+    audience: { rooms: ["room9"] },
+  });
+  expect(preview.status).toBe(400);
+  expect(await preview.json()).toEqual({
+    error: "Só salas de que você é membro (room9).",
+  });
+  const send = {
+    client_id: "client-0001",
+    title: "Ligar o 2FA",
+    body: "Até sexta.",
+    mode: "done",
+    audience: { people: ["ana@example.com"] },
+  };
+  expect((await f.json("/api/broadcasts", send)).status).toBe(200);
+  expect(
+    (await f.json("/api/broadcasts", { ...send, client_id: "full-client-id" }))
+      .status,
+  ).toBe(429);
+  expect(
+    (await f.json("/api/broadcasts", { ...send, mode: "maybe" })).status,
+  ).toBe(400);
+  expect(
+    (await f.json("/api/broadcasts", { ...send, due: "sexta" })).status,
+  ).toBe(400);
+  const soon = await f.json("/api/broadcasts/soon/nudge", {});
+  expect(soon.status).toBe(429);
+  expect(await soon.json()).toEqual({ nudged: 0, next_at: 5 });
+  expect((await f.json("/api/broadcasts/bc1/close", {})).status).toBe(200);
+  expect((await f.json("/api/broadcasts/bc2/close", {})).status).toBe(404);
+  // A broadcast's wait goes only when it is done: the ✓ asks its room, and the Worker deletes nothing.
+  const before = f.writes.length;
+  expect(
+    (await f.json("/api/waits/resolve", { book_id: "dm1", ref: "cab12cd34" }))
+      .status,
+  ).toBe(200);
+  expect(f.writes.length).toBe(before);
+  expect(f.saved.filter((x) => x.table === "broadcast_check")).toEqual([
+    { table: "broadcast_check", value: "dm1:ab12cd34" },
+  ]);
 });

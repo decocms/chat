@@ -3,6 +3,14 @@
 import * as z from "zod/mini";
 import { AGENT_KINDS } from "./agentKinds";
 import { GROUP_MAX } from "./dm";
+import {
+  BROADCAST_BODY_MAX,
+  BROADCAST_EXCLUDED,
+  BROADCAST_MODES,
+  BROADCAST_PICK_MAX,
+  BROADCAST_RULE_MAX,
+  BROADCAST_TITLE_MAX,
+} from "./broadcast";
 import { AGENT_STAGE_REASONS } from "./agentStage";
 import { ClientIdSchema } from "./commands";
 import { HOOK_NOTIFY, HOOK_SCOPE } from "./webhookBot";
@@ -109,9 +117,9 @@ export const PushUnsubscribeBody = z.object({
 });
 export const ResolveWaitBody = z.object({
   book_id: z.string().check(z.minLength(1)),
-  /** A wait (m, a, b, r a message; t a task in review; u a thread's news) or, as d<message id>, a held @mention
-   *  (digest_items). */
-  ref: z.string().check(z.regex(/^(?:[mabrd]\d+|[tu][\w-]+)$/)),
+  /** A wait (m, a, b, r a message; t a task in review; u a thread's news; c a broadcast's task, which the ✓ marks
+   *  done) or, as d<message id>, a held @mention (digest_items). */
+  ref: z.string().check(z.regex(/^(?:[mabrd]\d+|[tuc][\w-]+)$/)),
   /** The Inbox's row is the whole thread (one row per thread): with a message ref (m, r, d), what is older in that
    *  thread goes too, also what the app never loaded (the waits list is capped), so it cannot surface next. */
   thread: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
@@ -470,6 +478,132 @@ export const GroupResult = z.object({
   invited: z.array(z.string()),
 });
 export type GroupResult = z.infer<typeof GroupResult>;
+/** Who a broadcast goes to (src/broadcasts.ts resolveAudience). `people`: emails picked by hand. `domains`: every
+ *  account on these domains, each one of your own company's (the canonical one or a verified alias). `rooms`: the
+ *  members of rooms you are in (not a DM, a smart Inbox or a chat channel). `exclude`: people you took out. The list
+ *  is resolved on the server and frozen when it is sent. */
+export const BroadcastAudience = z.object({
+  people: z.optional(
+    z
+      .array(z.string().check(z.maxLength(320)))
+      .check(z.maxLength(BROADCAST_PICK_MAX)),
+  ),
+  domains: z.optional(
+    z
+      .array(z.string().check(z.maxLength(255)))
+      .check(z.maxLength(BROADCAST_RULE_MAX)),
+  ),
+  rooms: z.optional(
+    z
+      .array(z.string().check(z.maxLength(64)))
+      .check(z.maxLength(BROADCAST_RULE_MAX)),
+  ),
+  exclude: z.optional(
+    z
+      .array(z.string().check(z.maxLength(320)))
+      .check(z.maxLength(BROADCAST_PICK_MAX)),
+  ),
+});
+export type BroadcastAudience = z.infer<typeof BroadcastAudience>;
+export const BroadcastPreviewBody = z.object({ audience: BroadcastAudience });
+/** One person of a resolved audience. `via`: what put them in (a manual pick, a domain, a room id). */
+export const BroadcastPerson = z.object({
+  email: z.string(),
+  name: z.nullable(z.string()),
+  avatar: z.nullable(z.number()),
+  via: z.array(z.string()),
+});
+export const BroadcastExcludedPerson = z.object({
+  email: z.string(),
+  name: z.nullable(z.string()),
+  reason: z.enum(BROADCAST_EXCLUDED),
+});
+/** POST /api/broadcasts/preview. `count` is the whole list; `recipients` the first 500 by name. `over`: more than
+ *  `max` people, so it cannot be sent. `excluded`: the first 200, `excluded_count` all of them, by reason. */
+export const BroadcastPreviewResult = z.object({
+  count: z.number(),
+  max: z.number(),
+  over: z.boolean(),
+  recipients: z.array(BroadcastPerson),
+  excluded: z.array(BroadcastExcludedPerson),
+  excluded_count: z.record(z.string(), z.number()),
+});
+export type BroadcastPreviewResult = z.infer<typeof BroadcastPreviewResult>;
+/** POST /api/broadcasts. `client_id`: the send's random id, the same on each retry: a retry gets the first broadcast.
+ *  `due`: a day (YYYY-MM-DD) or nothing. */
+export const BroadcastCreateBody = z.object({
+  client_id: ClientIdSchema,
+  title: z.string().check(z.minLength(1), z.maxLength(BROADCAST_TITLE_MAX)),
+  body: z.string().check(z.minLength(1), z.maxLength(BROADCAST_BODY_MAX)),
+  mode: z.enum(BROADCAST_MODES),
+  due: z.optional(z.nullable(z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/)))),
+  audience: BroadcastAudience,
+});
+export type BroadcastCreateBody = z.infer<typeof BroadcastCreateBody>;
+/** `repeat`: this client_id was sent before; the answer is that broadcast. */
+export const BroadcastCreateResult = z.object({
+  id: z.string(),
+  total: z.number(),
+  repeat: z.boolean(),
+});
+export type BroadcastCreateResult = z.infer<typeof BroadcastCreateResult>;
+/** One broadcast you sent, with its counts. `tracker`: its thread in your smart Inbox (book and thread). */
+export const BroadcastSummary = z.object({
+  id: z.string(),
+  title: z.string(),
+  mode: z.enum(BROADCAST_MODES),
+  due: z.nullable(z.string()),
+  total: z.number(),
+  created_at: z.number(),
+  sent_at: z.nullable(z.number()),
+  closed_at: z.nullable(z.number()),
+  nudged_at: z.nullable(z.number()),
+  /** When "Lembrar pendentes" works again; null = now. */
+  nudge_next_at: z.nullable(z.number()),
+  tracker: z.nullable(z.object({ book_id: z.string(), thread: z.string() })),
+  counts: z.object({
+    queued: z.number(),
+    failed: z.number(),
+    pending: z.number(),
+    done: z.number(),
+    read: z.number(),
+    replied: z.number(),
+  }),
+});
+export type BroadcastSummary = z.infer<typeof BroadcastSummary>;
+export const BroadcastsResult = z.object({
+  broadcasts: z.array(BroadcastSummary),
+});
+export type BroadcastsResult = z.infer<typeof BroadcastsResult>;
+/** One recipient as the sender sees them. `book_id` and `thread`: their thread in your DM, once delivered. */
+export const BroadcastRecipient = z.object({
+  email: z.string(),
+  name: z.nullable(z.string()),
+  avatar: z.nullable(z.number()),
+  status: z.enum(["queued", "cancelled", "failed", "pending", "done"]),
+  error: z.nullable(z.string()),
+  book_id: z.nullable(z.string()),
+  thread: z.nullable(z.string()),
+  read_at: z.nullable(z.number()),
+  replied_at: z.nullable(z.number()),
+  last_reply: z.nullable(z.string()),
+  done_at: z.nullable(z.number()),
+  nudged_at: z.nullable(z.number()),
+});
+export type BroadcastRecipient = z.infer<typeof BroadcastRecipient>;
+/** GET /api/broadcasts/:id: the broadcast, its text, and every recipient. */
+export const BroadcastResult = z.object({
+  broadcast: BroadcastSummary,
+  body: z.string(),
+  recipients: z.array(BroadcastRecipient),
+});
+export type BroadcastResult = z.infer<typeof BroadcastResult>;
+/** POST /api/broadcasts/:id/nudge: how many pending people get a reminder. 429 with `next_at` when it is too soon. */
+export const BroadcastNudgeResult = z.object({
+  nudged: z.number(),
+  next_at: z.nullable(z.number()),
+});
+export type BroadcastNudgeResult = z.infer<typeof BroadcastNudgeResult>;
 export const TextBody = z.object({ text: z.optional(z.string()) });
 export const StartRoomResult = z.object({
   id: z.string(),
@@ -1023,7 +1157,8 @@ export const MeWait = z.object({
   room: z.string(),
   /** m<msg> an ask to you, t<task> your task in review, a/b<msg> your Claude waiting on you, e<epic> an open thread
    *  you own (text status|done/total, author "ai" once @vibe called you about it: shared/threadWait.ts), r<msg> an
-   *  answer to what you sent from the Home's ask box (msg = your request; text = the answer, about = your request).
+   *  answer to what you sent from the Home's ask box (msg = your request; text = the answer, about = your request),
+   *  c<task> a broadcast to mark done (text mode|due, author its sender: shared/broadcast.ts broadcastWait).
    *  An a<msg> wait's about is the question's choices (the message's JSON: {options, multi}). */
   ref: z.string(),
   thread: z.string(),

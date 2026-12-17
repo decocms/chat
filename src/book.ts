@@ -173,6 +173,28 @@ import {
 } from "../shared/jsonRpc";
 import type { RoomCommand } from "../shared/commands";
 
+/** Why an agent cannot close a broadcast's task or thread (Book.agentTask, Book.agentEdit). */
+const BROADCAST_AGENT_REFUSED =
+  "this is a broadcast for your human: only they mark it done (Feito/Ciente) or remove it. Help with the task, then tell them it is ready.";
+/** A broadcast's thread in a DM (broadcast_threads): the local mirror of its row in D1 (src/broadcasts.ts). */
+type BroadcastThread = {
+  thread: string;
+  broadcast: string;
+  origin: number;
+  task: string | null;
+  sender: string;
+  recipient: string;
+  title: string;
+  mode: string;
+  due: string | null;
+  total: number;
+  tracker: string | null;
+  en: number | null;
+  sent: number | null;
+  read_at: number | null;
+  replied_at: number | null;
+  done_at: number | null;
+};
 /** A room command the server turned down: its reason goes back to a correlated sender (see webSocketMessage). */
 class Refused {
   constructor(readonly error: string) {}
@@ -248,7 +270,17 @@ import {
   tagsOf,
   unsubscribeUrl,
 } from "./mentionmail";
-import { DECLINE_HOLD_MS, docRoomStub, logSlowBook } from "./rooms";
+import { bookStub, DECLINE_HOLD_MS, docRoomStub, logSlowBook } from "./rooms";
+import { broadcastFanout, type BroadcastDelivery } from "./broadcasts";
+import {
+  BROADCAST_REPLY_ALERT_MAX,
+  broadcastLine,
+  broadcastNudgeLine,
+  broadcastRepliesLine,
+  broadcastTrackLine,
+  broadcastWaitRef,
+  broadcastWaitText,
+} from "../shared/broadcast";
 import { mentionInvites } from "./mentionInvite";
 import { dismissReviews, reviewWaits } from "./reviewWaits";
 import { sendInviteEmail } from "./invite-mail";
@@ -632,6 +664,8 @@ export class Book extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS latency_seen (msg_id INTEGER, email TEXT, stage TEXT, PRIMARY KEY (msg_id, email, stage));
       CREATE TABLE IF NOT EXISTS claims (msg_id INTEGER PRIMARY KEY, agent TEXT, email TEXT, name TEXT, ts INTEGER);
       CREATE TABLE IF NOT EXISTS approve_rules (email TEXT, tool TEXT, host TEXT, hits INTEGER DEFAULT 0, last_at INTEGER, ts INTEGER, PRIMARY KEY (email, tool, host));
+      CREATE TABLE IF NOT EXISTS broadcast_threads (thread TEXT PRIMARY KEY, broadcast TEXT UNIQUE, origin INTEGER, task TEXT, sender TEXT, recipient TEXT, title TEXT, mode TEXT, due TEXT, total INTEGER, tracker TEXT, en INTEGER, sent INTEGER, read_at INTEGER, replied_at INTEGER, done_at INTEGER);
+      CREATE TABLE IF NOT EXISTS broadcast_tracks (broadcast TEXT PRIMARY KEY, thread TEXT, owner TEXT, en INTEGER, note_id INTEGER, note_n INTEGER, note_who TEXT);
     `);
     // A thread's done state was the column `archived` (Gimenes #4466, #4505: there is no archive, only done). It is
     // renamed before the loop below, which would else add an empty `done` and open every done thread again.
@@ -1123,6 +1157,8 @@ export class Book extends DurableObject<Env> {
       JSON.stringify(gone),
     );
     const DB = this.env.DB;
+    // A broadcast's thread in this DM waits on its recipient (c<task>) until it is done (Book.broadcastWaits).
+    const bc = this.broadcastWaits(id, epics);
     this.ctx.waitUntil(
       this.writeThreadWaits(
         id,
@@ -1152,10 +1188,12 @@ export class Book extends DurableObject<Env> {
               ).bind(id, `t${t.id}`, t.owner, e.id, e.title, t.title, Date.now()),
             ),
             ...threadWaits,
+            ...bc.statements,
           ]),
         epics,
       )
         .then((out) => {
+          bc.after();
           // A task that arrived in review (a new t row; again after it left review) makes its thread unread for its
           // owner, once (D2: a thread wait e never does).
           review.forEach(({ t, e }, i) => {
@@ -1877,6 +1915,8 @@ export class Book extends DurableObject<Env> {
         : new Map<string, InboxThreadReason[]>();
       const people: { email: string; why: string }[] = [];
       for (const email of new Set([...found.keys(), ...add.keys()])) {
+        // A broadcast's sender has none of its threads in the Inbox until the recipient replies (broadcastQuiet).
+        if (!local.has(email) && this.broadcastQuiet(thread, email)) continue;
         const why = whyText([
           ...whyOf(local.get(email)),
           ...(found.get(email) ?? []),
@@ -1973,6 +2013,7 @@ export class Book extends DurableObject<Env> {
     );
     let n = 0;
     for (const [thread, why] of Object.entries(forYou)) {
+      if (this.broadcastQuiet(thread, email)) continue;
       const has = local.get(thread) ?? [];
       const missing = why.filter((w) => !has.includes(w));
       if (!missing.length) continue;
@@ -4842,6 +4883,8 @@ export class Book extends DurableObject<Env> {
       noWake?: boolean;
       /** Unread, but no push and no mention mail (a webhook at notify "unread"). */
       noPush?: boolean;
+      /** Unread and pushed, but no mention mail (a broadcast's lines: shared/broadcast.ts). */
+      noMail?: boolean;
       clientId?: string;
       agentName?: string;
       agentKind?: string;
@@ -5010,6 +5053,8 @@ export class Book extends DurableObject<Env> {
       }
     }
     if (privateTo) return m;
+    // A line in a DM with broadcasts: a reply, or the first line that is not a broadcast's (Book.broadcastSaw).
+    if (byPerson && !extra.quiet) this.broadcastSaw(m);
     // The channel bots of the room that this public line is for (src/channelOut.ts). Not a DM, not for one person.
     if (!extra.quiet && !extra.forWho && !this.isDm)
       this.ctx.waitUntil(this.channelOut(m, extra.agentId));
@@ -5032,7 +5077,8 @@ export class Book extends DurableObject<Env> {
     if (
       (text.includes("@") || (byPerson && this.isDm)) &&
       !extra.quiet &&
-      !extra.noPush
+      !extra.noPush &&
+      !extra.noMail
     )
       this.ctx.waitUntil(this.queueMentions(m));
     // A person named one of their own Studio agents: nothing listens there, so the message is sent to its Studio chat.
@@ -5259,6 +5305,482 @@ export class Book extends DurableObject<Env> {
         .run(),
     );
     if (r.meta.changes) await poke(this.env, [email], { t: "me" });
+  }
+  // ---- broadcasts (src/broadcasts.ts, shared/broadcast.ts) ----
+  // In a DM: each broadcast is one thread from a line of its sender in main, with one task its recipient owns. The
+  // room keeps its row (broadcast_threads) and writes the recipient's state to D1 (broadcast_recipients): delivered,
+  // read, replied, done. In the sender's smart Inbox: the broadcast's own thread (broadcast_tracks), the delivery in
+  // batches on the alarm, and the grouped replies.
+  /** True while broadcastDeliver writes its own lines: they are not "somebody wrote in this DM". */
+  private bcWriting = false;
+  /** The room's D1 writes about broadcasts, in order: a later write never lands before an earlier one. */
+  private bcQ: Promise<unknown> = Promise.resolve();
+  private bcD1(write: () => Promise<unknown>): Promise<void> {
+    const next = this.bcQ
+      .then(write)
+      .then(() => {})
+      .catch((e) => console.error("broadcast d1", String(e)));
+    this.bcQ = next;
+    this.ctx.waitUntil(next);
+    return next;
+  }
+  /** The broadcast of a thread in this DM. */
+  broadcastOf(thread: string | null | undefined): BroadcastThread | undefined {
+    if (!thread || thread === "main" || !this.isDm) return undefined;
+    return this.sql
+      .exec<BroadcastThread>(
+        `SELECT * FROM broadcast_threads WHERE thread = ?`,
+        thread,
+      )
+      .toArray()[0];
+  }
+  /** The sender of the broadcast in `thread`, while its recipient has not replied: the thread is not in the sender's
+   *  Inbox (for_you) yet. Their DM leaves their list too (src/broadcasts.ts QUIET_BROADCAST_DM_SQL). */
+  broadcastQuiet(thread: string, email: string) {
+    return (
+      this.isDm &&
+      this.sql
+        .exec(
+          `SELECT 1 FROM broadcast_threads WHERE thread = ? AND sender = ? AND replied_at IS NULL`,
+          thread,
+          email,
+        )
+        .toArray().length > 0
+    );
+  }
+  /** Has anyone written in this DM, other than the broadcasts' own lines (their first line, and their sender's lines
+   *  in their threads)? Kept once true (meta bc_live). */
+  private dmLive() {
+    if (this.get("bc_live") === "1") return true;
+    const live =
+      this.sql
+        .exec(
+          `SELECT 1 FROM messages m WHERE m.kind IS NULL AND m.author != 'ai' AND m.deleted IS NULL
+             AND NOT EXISTS (SELECT 1 FROM broadcast_threads b WHERE b.origin = m.id OR (b.thread = m.thread AND b.sender = m.author))
+           LIMIT 1`,
+        )
+        .toArray().length > 0;
+    if (live) this.set("bc_live", "1");
+    return live;
+  }
+  /** One person's broadcast (the sender's smart Inbox calls it, src/broadcasts.ts broadcastFanout): the sender's line
+   *  in main, which alerts the recipient once (a person's line in a DM, never a mention mail), and the thread from it,
+   *  with no owner and one task the recipient owns. Idempotent per broadcast: a second call writes nothing new. Then
+   *  the D1 row says where it went. */
+  async broadcastDeliver(bookId: string, d: BroadcastDelivery) {
+    // Two calls at once for one broadcast (a retry while the first still runs) share the first.
+    const running = this.bcDelivering.get(d.id);
+    if (running) return running;
+    const run = this.broadcastDeliverNow(bookId, d).finally(() =>
+      this.bcDelivering.delete(d.id),
+    );
+    this.bcDelivering.set(d.id, run);
+    return run;
+  }
+  private bcDelivering = new Map<
+    string,
+    Promise<{ thread: string; task: string | null; msg: number }>
+  >();
+  private async broadcastDeliverNow(bookId: string, d: BroadcastDelivery) {
+    this.bind(bookId);
+    if (!isDmId(bookId) || this.deleted) throw new Error("not a DM");
+    let row = this.sql
+      .exec<BroadcastThread>(
+        `SELECT * FROM broadcast_threads WHERE broadcast = ?`,
+        d.id,
+      )
+      .toArray()[0];
+    if (!row) {
+      await this.linkContext().catch(() => {});
+      const text = await this.linkText(
+        clipText(broadcastLine(d), MESSAGE_TEXT_LIMIT),
+        d.sender,
+      );
+      // After the awaits: a line that came meanwhile counts.
+      const quiet = !this.dmLive();
+      const thread = rid();
+      this.bcWriting = true;
+      try {
+        const m = this.addMessage("main", d.sender, text, { noMail: true });
+        this.sql.exec(
+          `INSERT INTO broadcast_threads (thread, broadcast, origin, sender, recipient, title, mode, due, total, tracker, en, sent)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          thread,
+          d.id,
+          m.id,
+          d.sender,
+          d.recipient,
+          d.title.slice(0, 200),
+          d.mode,
+          d.due,
+          d.total,
+          d.tracker,
+          d.en ? 1 : 0,
+          m.ts,
+        );
+        this.createEpic(
+          d.title,
+          [{ title: d.title, owner: d.recipient, due: d.due ?? undefined }],
+          [d.recipient],
+          "",
+          thread,
+          { from: m.id, by: { author: d.sender }, unowned: true },
+        );
+      } finally {
+        this.bcWriting = false;
+      }
+      const task =
+        this.sql
+          .exec<{ id: string }>(
+            `SELECT id FROM tasks WHERE epic_id = ? ORDER BY ts LIMIT 1`,
+            thread,
+          )
+          .toArray()[0]?.id ?? null;
+      this.sql.exec(
+        `UPDATE broadcast_threads SET task = ? WHERE thread = ?`,
+        task,
+        thread,
+      );
+      // The task waits on its recipient (c<task>, epicsChanged), and the thread is in their Inbox from now.
+      this.epicsChanged();
+      void this.forYouDirty(thread, { add: [[d.recipient, "need"]] });
+      if (quiet) this.set("bc_quiet", "1");
+      row = this.broadcastOf(thread)!;
+    }
+    const r = row;
+    await this.bcD1(async () => {
+      await this.env.DB.prepare(
+        `UPDATE broadcast_recipients SET state = 'sent', error = NULL, book_id = ?, thread = ?, task_id = ?, msg_id = ?,
+           sent_at = coalesce(sent_at, ?), dm_quiet = ? WHERE broadcast_id = ? AND email = ?`,
+      )
+        .bind(
+          bookId,
+          r.thread,
+          r.task,
+          r.origin,
+          r.sent,
+          this.get("bc_quiet") === "1" ? 1 : null,
+          r.broadcast,
+          r.recipient,
+        )
+        .run();
+    });
+    return { thread: r.thread, task: r.task, msg: r.origin };
+  }
+  /** The recipient's task (or the whole thread) is done. */
+  private broadcastDone(r: BroadcastThread, epics?: ReturnType<Book["epics"]>) {
+    const e = (epics ?? this.epics()).find((x) => x.id === r.thread);
+    if (!e) return null;
+    return e.done || !!e.tasks.find((t) => t.id === r.task && t.status === "done");
+  }
+  /** epicsChanged's part for broadcasts: the c<task> wait of each open broadcast thread for its recipient (never
+   *  after its sender closed it: the insert reads broadcasts.closed_at), and done_at in D1 when done changed. Nothing
+   *  when the room has no broadcast or nothing changed (meta bc_waits). */
+  broadcastWaits(bookId: string, epics: ReturnType<Book["epics"]>) {
+    const none = { statements: [] as D1PreparedStatement[], after: () => {} };
+    if (!this.isDm) return none;
+    const rows = this.sql
+      .exec<BroadcastThread>(`SELECT * FROM broadcast_threads WHERE task IS NOT NULL`)
+      .toArray();
+    if (!rows.length) return none;
+    const DB = this.env.DB;
+    const byId = new Map(epics.map((e) => [e.id, e]));
+    const want: { r: BroadcastThread; topic: string }[] = [];
+    const changed: { r: BroadcastThread; done: boolean }[] = [];
+    for (const r of rows) {
+      const done = this.broadcastDone(r, epics);
+      if (done === null) continue; // deleted or killed: no wait, the D1 row stays as it was
+      if (!done) want.push({ r, topic: byId.get(r.thread)!.title });
+      if (done !== !!r.done_at) changed.push({ r, done });
+    }
+    const sig = JSON.stringify(want.map((w) => [w.r.task, w.topic]));
+    const statements: D1PreparedStatement[] = [];
+    if (sig !== this.get("bc_waits"))
+      statements.push(
+        DB.prepare(
+          `DELETE FROM waits WHERE book_id = ? AND ref LIKE 'c%' AND ref NOT IN (SELECT value FROM json_each(?))`,
+        ).bind(bookId, JSON.stringify(want.map((w) => broadcastWaitRef(w.r.task!)))),
+        ...want.map(({ r, topic }) =>
+          DB.prepare(
+            // raw-text: a c wait's own text (mode|due), not a message
+            `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE NOT EXISTS (SELECT 1 FROM broadcasts WHERE id = ?9 AND closed_at IS NOT NULL)
+             ON CONFLICT (book_id, ref, email) DO UPDATE SET thread = excluded.thread, topic = excluded.topic`,
+          ).bind(
+            bookId,
+            broadcastWaitRef(r.task!),
+            r.recipient,
+            r.thread,
+            topic,
+            r.sender,
+            broadcastWaitText(r.mode === "ack" ? "ack" : "done", r.due),
+            r.sent ?? Date.now(),
+            r.broadcast,
+          ),
+        ),
+      );
+    const now = Date.now();
+    for (const { r, done } of changed)
+      statements.push(
+        DB.prepare(
+          `UPDATE broadcast_recipients SET done_at = ? WHERE broadcast_id = ? AND email = ?`,
+        ).bind(done ? now : null, r.broadcast, r.recipient),
+      );
+    return {
+      statements,
+      after: () => {
+        this.set("bc_waits", sig);
+        for (const { r, done } of changed)
+          this.sql.exec(
+            `UPDATE broadcast_threads SET done_at = ? WHERE thread = ?`,
+            done ? now : null,
+            r.thread,
+          );
+      },
+    };
+  }
+  /** A person's line in this DM (addMessage). The first line that is not a broadcast's own shows the DM in its
+   *  sender's list again (dm_quiet). The recipient's line in their broadcast's thread is a reply: replied_at and
+   *  last_reply in D1, and, for a broadcast of more than BROADCAST_REPLY_ALERT_MAX people, a grouped line in the
+   *  sender's smart Inbox. */
+  broadcastSaw(m: Msg) {
+    if (this.bcWriting || !this.isDm || this.isChannel) return;
+    const bookId = this.get("book_id");
+    if (!bookId) return;
+    const bc = this.broadcastOf(m.thread);
+    const live = !(bc && bc.sender === m.author);
+    if (live && this.get("bc_live") !== "1") this.set("bc_live", "1");
+    if (live && this.get("bc_quiet") === "1") {
+      this.sql.exec(`DELETE FROM meta WHERE k = 'bc_quiet'`);
+      void this.bcD1(() =>
+        this.env.DB.prepare(
+          `UPDATE broadcast_recipients SET dm_quiet = NULL WHERE book_id = ? AND dm_quiet = 1`,
+        )
+          .bind(bookId)
+          .run(),
+      );
+    }
+    if (!bc || m.author !== bc.recipient) return;
+    const now = Date.now();
+    // The sender's Inbox has the thread from now (forYouFlush reads replied_at).
+    if (!bc.replied_at)
+      this.sql.exec(
+        `UPDATE broadcast_threads SET replied_at = ? WHERE thread = ?`,
+        now,
+        bc.thread,
+      );
+    const last = flatText(m.text ?? "", this.namesNow()).replace(/\s+/g, " ").slice(0, 200);
+    void this.bcD1(() =>
+      this.env.DB.prepare(
+        // raw-text: flattened above (flatText)
+        `UPDATE broadcast_recipients SET replied_at = coalesce(replied_at, ?), last_reply = ? WHERE broadcast_id = ? AND email = ?`,
+      )
+        .bind(now, last, bc.broadcast, bc.recipient)
+        .run(),
+    );
+    if (bc.total > BROADCAST_REPLY_ALERT_MAX && bc.tracker)
+      this.ctx.waitUntil(
+        bookStub(this.env, bc.tracker)
+          .broadcastReplied(bc.tracker, bc.broadcast, bc.recipient)
+          .catch((e) => console.error("broadcast replied", String(e))),
+      );
+  }
+  /** The sender of a big broadcast, when `m` is its recipient's reply: their u wait and push are left out
+   *  (unreadWaits), as the smart Inbox groups the replies. */
+  broadcastGrouped(m: { thread: string; author: string }) {
+    const bc = this.broadcastOf(m.thread);
+    return bc &&
+      bc.total > BROADCAST_REPLY_ALERT_MAX &&
+      m.author === bc.recipient
+      ? bc.sender
+      : null;
+  }
+  /** These people read the DM up to `upto` (markRead), or opened one thread (readThread, which shows its first line
+   *  even when it has no message yet): a broadcast they got is read. */
+  broadcastRead(emails: readonly string[], thread: string | null, upto: number) {
+    if (!this.isDm || (!thread && !upto)) return;
+    const rows = thread
+      ? [this.broadcastOf(thread)].filter(
+          (r): r is BroadcastThread =>
+            !!r && !r.read_at && emails.includes(r.recipient),
+        )
+      : this.sql
+          .exec<BroadcastThread>(
+            `SELECT * FROM broadcast_threads WHERE read_at IS NULL AND origin <= ? AND recipient IN (SELECT value FROM json_each(?))`,
+            upto,
+            JSON.stringify(emails),
+          )
+          .toArray();
+    if (!rows.length) return;
+    const now = Date.now();
+    for (const r of rows)
+      this.sql.exec(
+        `UPDATE broadcast_threads SET read_at = ? WHERE thread = ?`,
+        now,
+        r.thread,
+      );
+    void this.bcD1(() =>
+      this.env.DB.batch(
+        rows.map((r) =>
+          this.env.DB.prepare(
+            `UPDATE broadcast_recipients SET read_at = coalesce(read_at, ?) WHERE broadcast_id = ? AND email = ?`,
+          ).bind(now, r.broadcast, r.recipient),
+        ),
+      ),
+    );
+  }
+  /** "Lembrar pendentes" for one person (src/broadcasts.ts broadcastFanout): a line of the sender in the thread that
+   *  @mentions its recipient, so it alerts them again (the mention rule), with no mention mail. Nothing when the
+   *  broadcast is done. */
+  async broadcastNudge(bookId: string, id: string) {
+    this.bind(bookId);
+    const r = this.sql
+      .exec<BroadcastThread>(
+        `SELECT * FROM broadcast_threads WHERE broadcast = ?`,
+        id,
+      )
+      .toArray()[0];
+    if (!r) return "missing" as const;
+    if (this.broadcastDone(r) !== false) return "done" as const;
+    const tag =
+      (await this.handles())[r.recipient] ?? r.recipient.split("@")[0]!;
+    const text = await this.linkText(
+      broadcastNudgeLine(tag, r.title, !!r.en),
+      r.sender,
+    );
+    this.addMessage(r.thread, r.sender, text, { noMail: true });
+    return "nudged" as const;
+  }
+  /** ✓ on a c wait in the recipient's Inbox: the same as "Marcar como feito" (the thread and its task are done). Only
+   *  for the recipient; false otherwise. */
+  broadcastCheck(bookId: string, email: string, task: string) {
+    this.bind(bookId);
+    const r = this.isDm
+      ? this.sql
+          .exec<BroadcastThread>(
+            `SELECT * FROM broadcast_threads WHERE task = ? AND recipient = ?`,
+            task,
+            email.toLowerCase(),
+          )
+          .toArray()[0]
+      : undefined;
+    if (!r) return false;
+    this.setEpicStatus(r.thread, "done");
+    return true;
+  }
+  /** A new broadcast, in its sender's smart Inbox (src/broadcasts.ts createBroadcast): its own thread here (once),
+   *  then the delivery on the alarm. */
+  async broadcastKick(
+    bookId: string,
+    b: { id: string; title: string; total: number; owner: string; en: boolean },
+  ) {
+    this.bind(bookId);
+    if (!this.isSmartInbox) throw new Error("not a smart Inbox");
+    const known = this.sql
+      .exec(`SELECT 1 FROM broadcast_tracks WHERE broadcast = ?`, b.id)
+      .toArray().length;
+    if (!known) {
+      const m = this.vibeSay(
+        "broadcast",
+        "main",
+        broadcastTrackLine(b.title, b.total, b.en),
+        { quiet: true, noWake: true, noPush: true },
+      );
+      const thread = m
+        ? this.createEpic(b.title, [], [], "", undefined, {
+            from: m.id,
+            by: { author: "ai", kind: "agent" },
+            unowned: true,
+          })
+        : null;
+      this.sql.exec(
+        `INSERT OR IGNORE INTO broadcast_tracks (broadcast, thread, owner, en) VALUES (?, ?, ?, ?)`,
+        b.id,
+        thread,
+        b.owner.toLowerCase(),
+        b.en ? 1 : 0,
+      );
+      if (thread)
+        await this.env.DB.prepare(
+          `UPDATE broadcasts SET tracker_thread = ? WHERE id = ?`,
+        )
+          .bind(thread, b.id)
+          .run();
+    }
+    await this.broadcastWake(bookId);
+  }
+  /** Deliveries or reminders wait in D1 for this smart Inbox: its alarm runs now (broadcastRun). */
+  async broadcastWake(bookId: string) {
+    this.bind(bookId);
+    if (!this.isSmartInbox) throw new Error("not a smart Inbox");
+    this.set("bc_fanout", String(Date.now()));
+    await this.wakeAt(Date.now());
+  }
+  /** The alarm's part in a smart Inbox: one batch of deliveries and reminders, again soon while more wait. */
+  private async broadcastRun() {
+    const mark = this.get("bc_fanout");
+    const bookId = this.get("book_id");
+    if (!mark || !bookId || !this.isSmartInbox) return;
+    try {
+      if (await broadcastFanout(this.env, bookId))
+        await this.wakeAt(Date.now() + 500);
+      else if (this.get("bc_fanout") === mark)
+        this.sql.exec(`DELETE FROM meta WHERE k = 'bc_fanout'`);
+    } catch (e) {
+      console.error("broadcast fanout", String(e));
+      await this.wakeAt(Date.now() + 30_000);
+    }
+  }
+  /** A recipient replied to a broadcast of more than BROADCAST_REPLY_ALERT_MAX people (Book.broadcastSaw in their
+   *  DM): one line for the owner in the broadcast's thread here ("3 respostas novas: Ana, Bruno, Caio"). While that
+   *  line is still unread for them it changes in place, so many replies alert once. */
+  async broadcastReplied(bookId: string, id: string, who: string) {
+    this.bind(bookId);
+    const t = this.sql
+      .exec<{
+        thread: string | null;
+        owner: string;
+        en: number | null;
+        note_id: number | null;
+        note_n: number | null;
+        note_who: string | null;
+      }>(`SELECT * FROM broadcast_tracks WHERE broadcast = ?`, id)
+      .toArray()[0];
+    if (!t?.thread) return false;
+    const u = await this.env.DB.prepare(`SELECT name FROM users WHERE email = ?`)
+      .bind(who.toLowerCase())
+      .first<{ name: string | null }>();
+    const name = (u?.name?.trim() || who.split("@")[0]!).split(/\s+/)[0]!;
+    const unread =
+      !!t.note_id &&
+      this.sql
+        .exec(
+          `SELECT 1 FROM thread_reads WHERE email = ? AND thread = ? AND ping_id IS NOT NULL`,
+          t.owner,
+          t.thread,
+        )
+        .toArray().length > 0 &&
+      this.sql
+        .exec(`SELECT 1 FROM messages WHERE id = ? AND deleted IS NULL`, t.note_id)
+        .toArray().length > 0;
+    let names: string[] = [];
+    try {
+      names = unread ? (JSON.parse(t.note_who ?? "[]") as string[]) : [];
+    } catch {}
+    if (!names.includes(name)) names.push(name);
+    const n = unread ? (t.note_n ?? 0) + 1 : 1;
+    const text = broadcastRepliesLine(names, n, !!t.en);
+    let note = t.note_id;
+    if (unread && note) await this.changeMessage(note, { email: "ai", agent: false }, text);
+    else note = this.vibeSay("broadcast", t.thread, text, { forWho: t.owner })?.id ?? null;
+    this.sql.exec(
+      `UPDATE broadcast_tracks SET note_id = ?, note_n = ?, note_who = ? WHERE broadcast = ?`,
+      note,
+      n,
+      JSON.stringify(names.slice(0, 50)),
+      id,
+    );
+    return true;
   }
   // ---- mention emails (src/mentionmail.ts) ----
   /** Someone was @mentioned: email them in MAIL_DELAY_MS unless they read it first. */
@@ -7857,6 +8379,7 @@ export class Book extends DurableObject<Env> {
           read: upto,
           delivered: upto,
         });
+    this.broadcastRead(emails, null, upto);
     if (waits) await this.readWaits(emails, upto);
   }
   /** Per person and thread, the newest message they saw there: the room sidebar's bold thread names (Valls). The
@@ -7871,6 +8394,7 @@ export class Book extends DurableObject<Env> {
         .one().id as number | null) ??
       0;
     const unreadThrough = clearThrough ?? id;
+    if (thread !== "main") this.broadcastRead([email], thread, id);
     if (id)
       this.sql.exec(
         `INSERT INTO thread_reads (email, thread, last_id) VALUES (?, ?, ?)
@@ -8256,12 +8780,16 @@ export class Book extends DurableObject<Env> {
       room: !!refs?.room,
       dm: this.isDm,
     });
+    // A reply in a broadcast of more than BROADCAST_REPLY_ALERT_MAX people does not alert its sender one by one: the
+    // sender's smart Inbox groups them (broadcastSaw, Book.broadcastReplied).
+    const grouped = this.broadcastGrouped(m);
     // Written after the refs await: a read that came first wins (pingUnread only changes a row not read past m.id).
     // An @mention, @room or a reply alerts again when the conversation is already unread (Viktor, 2026-12-17); a
     // DM's line alerts only when it makes the conversation unread.
-    return this.pingUnread(to, m.thread, m.id, row, {
+    const targets = grouped ? to.filter((e) => e !== grouped) : to;
+    return this.pingUnread(targets, m.thread, m.id, row, {
       push: withPush ? push : undefined,
-      again: to.filter(
+      again: targets.filter(
         (e) => !!refs?.room || mentions.includes(e) || e === repliedTo,
       ),
     });
@@ -11761,6 +12289,21 @@ export class Book extends DurableObject<Env> {
       const killed = this.killedRefusal(thread, email);
       if (killed) return killed;
     }
+    // A broadcast's thread: an agent may help with its task, but never closes or removes it (shared/broadcast.ts).
+    if (this.broadcastOf(touched[0])) {
+      const status = s("status");
+      if (
+        op === "delete_task" ||
+        op === "delete_thread" ||
+        (op === "update_task" && s("owner") !== undefined) ||
+        (op === "update_thread" &&
+          (a.done === true ||
+            a.archived === true ||
+            status === "done" ||
+            status === "dismissed"))
+      )
+        return { ok: false, error: BROADCAST_AGENT_REFUSED };
+    }
     const out = await (async () => {
       switch (op) {
         case "add_task": {
@@ -12206,6 +12749,9 @@ export class Book extends DurableObject<Env> {
     this.bind(bookId);
     const killed = this.killedRefusal(this.taskEpic(taskId), email);
     if (killed) return killed;
+    // Only the recipient marks a broadcast done, never an agent (shared/broadcast.ts).
+    if (status === "done" && this.broadcastOf(this.taskEpic(taskId)))
+      return { ok: false, error: BROADCAST_AGENT_REFUSED };
     // An agent moving an unowned task took it: its human becomes the owner.
     this.sql.exec(
       `UPDATE tasks SET owner = ? WHERE id = ? AND owner IS NULL`,
@@ -13670,6 +14216,7 @@ export class Book extends DurableObject<Env> {
       console.error("presence offs", String(e)),
     );
     await this.refreshLang().catch(() => {});
+    await this.broadcastRun();
     await retryDue(this.env, this.get("book_id") ?? "", this.botRetry());
     await this.fireReminders().catch((e) =>
       console.error("reminders", String(e)),

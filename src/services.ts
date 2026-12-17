@@ -36,6 +36,16 @@ import { startRoom } from "./start-room";
 import { ARCHIVED_DMS_SQL } from "./archived";
 import { canDm, dmIds, openDm, openDmWith } from "./dm";
 import { openSmartInbox } from "./smartInbox";
+import {
+  broadcastDetail,
+  closeBroadcast,
+  createBroadcast,
+  listBroadcasts,
+  nudgeBroadcast,
+  previewOf,
+  QUIET_BROADCAST_DM_SQL,
+  resolveAudience,
+} from "./broadcasts";
 import { findSecret } from "./secrets";
 import {
   CHANNEL_NAME,
@@ -231,7 +241,8 @@ export async function meFor(
        FROM books b JOIN members m ON m.book_id = b.id
        LEFT JOIN human_reads r ON r.email = m.email AND r.book_id = b.id
        -- A smart Inbox (src/smartInbox.ts) opens from its own button: it is in no list of rooms.
-       WHERE m.email = ? AND m.archived_at IS NULL AND b.id NOT GLOB 'si*' AND (b.id NOT GLOB 'ch*' OR b.last_by IS NOT NULL) AND (b.dm IS NULL OR b.last_msg_id IS NOT NULL) ORDER BY b.updated_at DESC`,
+       -- A DM that has only your own broadcasts' lines (src/broadcasts.ts) stays out of your list until someone writes there.
+       WHERE m.email = ? AND m.archived_at IS NULL AND b.id NOT GLOB 'si*' AND (b.id NOT GLOB 'ch*' OR b.last_by IS NOT NULL) AND (b.dm IS NULL OR (b.last_msg_id IS NOT NULL AND NOT ${QUIET_BROADCAST_DM_SQL})) ORDER BY b.updated_at DESC`,
       )
       .bind(email)
       .all(),
@@ -966,6 +977,31 @@ export function services(
         `${book}/${thread}`,
         until,
       );
+    },
+    broadcasts: {
+      preview: async (audience) => {
+        const r = await resolveAudience(env.DB, email, audience);
+        return "error" in r ? r : previewOf(r);
+      },
+      create: (input) =>
+        createBroadcast(env, email, input, {
+          tracker: () => openSmartInbox(env, email, en),
+          kick: (trackerId, b) =>
+            bookStub(env, trackerId).broadcastKick(trackerId, {
+              ...b,
+              owner: email,
+              en,
+            }),
+        }),
+      list: async () => ({ broadcasts: await listBroadcasts(env.DB, email) }),
+      get: (id) => broadcastDetail(env.DB, email, id),
+      nudge: (id) =>
+        nudgeBroadcast(env, email, id, async (trackerId) => {
+          await bookStub(env, trackerId).broadcastWake(trackerId);
+        }),
+      close: (id) => closeBroadcast(env, email, id),
+      check: (roomId, task) =>
+        bookStub(env, roomId).broadcastCheck(roomId, email, task),
     },
     openGroup: async (emails) => {
       const out = await openGroup(

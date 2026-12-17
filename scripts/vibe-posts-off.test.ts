@@ -189,8 +189,15 @@ function fixture(
   };
 }
 
-// inbox_brief: chat's summary of the day, only in a person's own smart Inbox (Pamela, 2026-12-17).
-const ALWAYS = new Set(["join_request", "move", "inbox_brief", "thread_dismiss"]);
+// inbox_brief: chat's summary of the day, only in a person's own smart Inbox (Pamela, 2026-12-17). broadcast: a
+// broadcast's own thread in its sender's smart Inbox.
+const ALWAYS = new Set([
+  "join_request",
+  "move",
+  "inbox_brief",
+  "thread_dismiss",
+  "broadcast",
+]);
 
 test("automatic posts stay off independently of user-scheduled reminders", () => {
   expect(VIBE_POSTS).toBe(false);
@@ -199,6 +206,7 @@ test("automatic posts stay off independently of user-scheduled reminders", () =>
     "move",
     "inbox_brief",
     "thread_dismiss",
+    "broadcast",
   ]);
   expect(VIBE_REMINDERS).toBe(true);
   for (const kind of VIBE_POST_KINDS) {
@@ -227,6 +235,7 @@ test("vibeSay allows explicit actions, the Inbox summary and scheduled reminders
     "a move line",
     "a inbox_brief line",
     "a thread_dismiss line",
+    "a broadcast line",
   ]);
 });
 
