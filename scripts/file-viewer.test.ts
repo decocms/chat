@@ -116,6 +116,12 @@ test("exact URL validation and response MIME determine executable preview kind",
   expect(viewerKind("text/plain", "file.html")).toBe("text");
   expect(viewerKind("image/svg+xml", "file.svg")).toBe("download");
   expect(viewerKind("text/html", "file.txt")).toBe("html");
+  // An .html stored as octet-stream (an older upload) opens as HTML in the viewer, not as a download.
+  expect(viewerKind("application/octet-stream", "apps_share.html")).toBe(
+    "html",
+  );
+  expect(viewerKind("application/octet-stream", "page.HTM")).toBe("html");
+  expect(viewerKind("application/octet-stream", "file.bin")).toBe("download");
 });
 test("version order follows immutable upload timestamps and full index is authoritative", () => {
   const old = attachment("aa", 1),
