@@ -691,7 +691,7 @@
           data-room-pane-button={item.pane}
           aria-pressed={sheetPane === item.pane}
           size="icon"
-          class={HEADER_PHONE_ICON + " aria-pressed:bg-accent md:hidden"}
+          class={[HEADER_PHONE_ICON, "aria-pressed:bg-accent md:hidden"]}
           onclick={(event) => {
             if (live(event) && current()) onPane?.(item.pane);
           }}><Icon icon={item.icon} size={20} /></IconButton
@@ -701,7 +701,7 @@
         tooltipSide="bottom"
         data-phone-search
         size="icon"
-        class={HEADER_PHONE_ICON + " md:hidden"}
+        class={[HEADER_PHONE_ICON, "md:hidden"]}
         onclick={(event) => {
           if (live(event)) onPane?.("search");
         }}><Icon icon="search-md" size={20} /></IconButton
@@ -714,9 +714,10 @@
               tooltipSide="bottom"
               data-phone-more
               size="icon"
-              class={HEADER_PHONE_ICON +
-                " data-[state=open]:bg-accent md:hidden"}
-              ><Icon icon="dots-vertical" size={20} /></IconButton
+              class={[
+                HEADER_PHONE_ICON,
+                "data-[state=open]:bg-accent md:hidden",
+              ]}><Icon icon="dots-vertical" size={20} /></IconButton
             >{/snippet}</DropdownMenuTrigger
         ><DropdownMenuContent
           align="end"

@@ -66,7 +66,7 @@
   const icon = $derived(room ? roomIcon(room) : undefined);
   const me = $derived($personal.me);
   const member = $derived(
-    !!me && !!room?.members.split(",").includes(me.email),
+    !!me && !!room?.members?.split(",").includes(me.email),
   );
   // A DM: the other person's face (you in "Você"), the same entry your DM list draws.
   const peer = $derived(
@@ -135,7 +135,7 @@
 {/snippet}
 
 {#snippet phoneIcon(icon: IconName)}
-  <span class={HEADER_PHONE_ICON + " grid place-items-center"}
+  <span class={[HEADER_PHONE_ICON, "grid place-items-center"]}
     ><Icon {icon} size={20} class="size-4" /></span
   >
 {/snippet}

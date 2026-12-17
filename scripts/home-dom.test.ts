@@ -1145,6 +1145,32 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
     expect(active()).toEqual(["doc"]);
   }
 });
+test("a room panel tab measures only when its label or active state changes", async () => {
+  const { markSqueezed } = await import("../web/features/room-shell/sidePanel");
+  const tab = document.createElement("span");
+  const title = document.createElement("span");
+  title.setAttribute("data-side-panel-chip-title", "");
+  tab.append(title);
+  let reads = 0;
+  Object.defineProperty(title, "scrollWidth", {
+    get: () => {
+      reads++;
+      return 80;
+    },
+  });
+  tab.getBoundingClientRect = () => ({ width: 100 }) as DOMRect;
+  const action = markSqueezed(tab, { label: "Files", active: false });
+  cleanups.push(() => action.destroy());
+  expect(reads).toBe(1);
+  expect(tab.hasAttribute("data-squeezed")).toBe(true);
+  action.update({ label: "Files", active: false });
+  expect(reads).toBe(1);
+  action.update({ label: "Files 3", active: false });
+  expect(reads).toBe(2);
+  action.update({ label: "Files 3", active: true });
+  expect(reads).toBe(3);
+});
+
 test("on a phone the open doc's button closes the doc, and the composer stays usable under it (Gui #11950)", async () => {
   environment.happyDOM.setViewport({ width: 390 });
   cleanups.push(() => environment.happyDOM.setViewport({ width: 1024 }));
