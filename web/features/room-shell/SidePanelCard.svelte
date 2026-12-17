@@ -26,7 +26,6 @@
   {#each items as item (item.pane)}<Button
       variant="menu"
       data-room-pane-button={item.pane}
-      aria-pressed="false"
       class="h-8 min-w-0 gap-2.5 px-2.5 text-foreground has-[>svg]:px-2.5"
       onclick={(event) => {
         if (event.currentTarget.isConnected) onpick(item.pane);

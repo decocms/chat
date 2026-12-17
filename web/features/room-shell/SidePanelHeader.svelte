@@ -70,6 +70,7 @@
             variant="ghost"
             size="sm"
             data-side-panel-back
+            aria-label={`${t("Voltar para o chat")}: ${panel.back?.label ?? ""}`}
             class="max-w-60 min-w-0 shrink gap-1.5 px-2 font-normal text-muted-foreground hover:text-foreground"
             onclick={(event: MouseEvent) => {
               if ((event.currentTarget as HTMLElement).isConnected)

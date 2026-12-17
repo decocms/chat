@@ -617,7 +617,6 @@
               variant="ghost"
               size="sm"
               data-room-call-button
-              aria-label={callLabel}
               class="shrink-0 text-muted-foreground hover:text-foreground"
               onclick={(event) => {
                 if (live(event) && current()) onstartcall();

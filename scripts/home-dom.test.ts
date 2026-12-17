@@ -1172,6 +1172,23 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
   ).toEqual(["doc", "files", "apps", "reminders", "people"]);
   expect(launcher.textContent).toContain("Team");
   expect(chips()).toEqual([]);
+  // The keyboard lands on its first pane, and Esc closes it back to the card, with the keyboard on ◫.
+  expect(
+    document.activeElement?.getAttribute("data-side-panel-launcher-item"),
+  ).toBe("doc");
+  launcher.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await flush();
+  expect(at("[data-side-panel-launcher]")).toBe(null);
+  expect(at("[data-side-panel-card]") !== null).toBe(true);
+  expect(document.activeElement).toBe(toggle());
+  toggle().click();
+  await flush();
   at('[data-side-panel-launcher-item="doc"]')!.click();
   await flush();
   expect(at("[data-side-panel-launcher]")).toBe(null);

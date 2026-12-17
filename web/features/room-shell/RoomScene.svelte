@@ -601,6 +601,12 @@
   );
   const shownPane = $derived($geometry.pane);
   const panelShown = $derived($geometry.documentVisible);
+  // Full screen belongs to an open pane: the panel closing (◫, ⌥⌘B) or the launcher taking the column ends it, so a
+  // pane opened later comes back beside the chat, not over it.
+  $effect(() => {
+    if ($geometry.mobile || (panelShown && !launching)) return;
+    if (untrack(() => get(paneFocus))) paneFocus.set(false);
+  });
   // Another pane (a link, the search) or the panel closing ends the launcher.
   let launcherPane: DocumentPane | null = null;
   let wasShown = false;
@@ -659,6 +665,12 @@
       $geometry.pane === pane ? nextAfterClose(panelTabs, pane) : undefined;
     const last = panelTabs.every((tab) => tab.pane === pane);
     sidePanelOpened.update((opened) => closeTab(opened, pane));
+    // The file's tab is its only × on a computer: it closes the file for real, so it leaves the card, "+" and the
+    // chat's attachments (the session, not `sideFile.close`, which would also switch to the Doc).
+    if (pane === "view") {
+      if ($geometry.pane === "view") paneFocus.set(false);
+      $view?.sideFile.owner.close();
+    }
     // The last tab's ×: the column stays open on the launcher (Valls, msg 217); its ◫ closes it.
     if (last) sidePanelLauncher.set(true);
     else if (next) owner.actions.setPane(next, { open: true });
@@ -811,6 +823,9 @@
     items={panelItems}
     label={services.t("Abrir nesta sala")}
     onpick={pickFromLauncher}
+    onclose={() => {
+      if (current() && layout.read().documentVisible) layout.toggleDocument();
+    }}
   />{/snippet}
 {#snippet panelHeader()}<SidePanelHeader
     panel={{
