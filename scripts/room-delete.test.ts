@@ -80,6 +80,7 @@ function world() {
     `CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, ts INTEGER)`,
     `CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER)`,
     `CREATE TABLE for_you (book_id TEXT, thread TEXT, email TEXT)`,
+    `CREATE TABLE thread_dismissals (book_id TEXT, thread TEXT, email TEXT)`,
     `CREATE TABLE upload_links (token TEXT PRIMARY KEY, email TEXT, book_id TEXT)`,
     `CREATE TABLE room_agents (id TEXT PRIMARY KEY, email TEXT, book_id TEXT, removed_at INTEGER)`,
     `CREATE TABLE thread_hooks (id TEXT PRIMARY KEY, book_id TEXT, revoked_at INTEGER)`,

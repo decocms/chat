@@ -2,6 +2,8 @@
 // columns the ALTERs add; a second run is a no-op. D1 is a bun:sqlite stand-in.
 import { Database } from "bun:sqlite";
 import { expect, mock, spyOn, test } from "bun:test";
+import type { OAuthProviderOptions } from "@cloudflare/workers-oauth-provider";
+import type { Env } from "../src/index";
 mock.module("cloudflare:workers", () => ({
   DurableObject: class {},
   WorkerEntrypoint: class {},
@@ -43,6 +45,50 @@ function d1(
     },
   } as unknown as D1Database;
 }
+
+test("the first OAuth MCP request initializes D1 after grant validation", async () => {
+  const library = { ...(await import("@cloudflare/workers-oauth-provider")) };
+  // Replace only bearer validation. Dispatch through the Worker and its configured MCP handler.
+  mock.module("@cloudflare/workers-oauth-provider", () => ({
+    ...library,
+    OAuthProvider: class {
+      constructor(private options: OAuthProviderOptions<Env>) {}
+      fetch(request: Request, env: Env, ctx: ExecutionContext) {
+        const handler = this.options.apiHandler;
+        if (!handler || typeof handler === "function")
+          throw new Error("expected a Worker API handler");
+        return handler.fetch(request, env, ctx);
+      }
+    },
+  }));
+  const sqlite = new Database(":memory:");
+  const writes: string[] = [];
+  const table = () =>
+    sqlite
+      .query("SELECT name FROM sqlite_master WHERE name = 'thread_dismissals'")
+      .get();
+  try {
+    const isolatedModule = "../src/index?isolate=11";
+    const { default: worker } = (await import(
+      isolatedModule
+    )) as typeof import("../src/index");
+    const request = new Request("https://mcp-cold-start.example.test/mcp");
+    const env = { DB: d1(sqlite, writes) } as Env;
+    const invalid = await worker.fetch(request, env, {
+      props: { email: "invalid", client: "Test" },
+    } as ExecutionContext);
+    expect(invalid.status).toBe(401);
+    expect(table()).toBeNull();
+    const valid = await worker.fetch(request, env, {
+      props: { email: "agent@example.test", client: "Test" },
+    } as ExecutionContext);
+    expect(valid.status).toBe(405);
+    expect(table()).toEqual({ name: "thread_dismissals" });
+  } finally {
+    mock.module("@cloudflare/workers-oauth-provider", () => library);
+    sqlite.close();
+  }
+});
 
 test("a new database gets the indexes after the ALTERs, and a second cold isolate writes nothing", async () => {
   const sqlite = new Database(":memory:");

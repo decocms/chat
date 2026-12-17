@@ -143,6 +143,12 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   }),
   z.object({ t: z.literal("epic.restore"), id }),
   z.object({
+    t: z.literal("thread.dismiss"),
+    id,
+    client_id: ClientIdSchema,
+    seen_id: z.optional(z.int().check(z.nonnegative())),
+  }),
+  z.object({
     t: z.literal("epic.done"),
     id,
     done: z.optional(z.boolean()),

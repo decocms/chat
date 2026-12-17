@@ -807,6 +807,12 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu pra marcar como feita. Tente de novo.":
     "Couldn't mark it as done. Try again.",
   "Copiar link da thread": "Copy thread link",
+  "Dispensar notificações": "Dismiss notification",
+  "Notificações dispensadas": "Notifications dismissed",
+  "A thread tem mensagens novas. Abra a thread e tente de novo.":
+    "There are new messages. Open the thread and try again.",
+  "Não deu pra dispensar as notificações. Tente de novo.":
+    "Couldn't dismiss notifications. Try again.",
   "Matar thread": "Kill thread",
   "Thread morta": "Thread killed",
   "Thread de volta": "Thread restored",

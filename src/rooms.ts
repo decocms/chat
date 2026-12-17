@@ -538,7 +538,9 @@ export const waitsFor = async (
     await db
       .prepare(
         // raw-text: waits.text, flattened when written
-        `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via
+        `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via,
+          (SELECT 1 FROM thread_dismissals d WHERE d.book_id = w.book_id AND d.thread = w.thread
+            AND d.email = w.email AND d.dismissed = 1) AS thread_dismissed
          FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
          LEFT JOIN users u ON u.email = w.author
          WHERE w.email = ? AND m.archived_at IS NULL AND (?2 IS NULL OR w.book_id = ?2)
@@ -557,6 +559,7 @@ export const waitsFor = async (
         ts: number;
         about: string | null;
         via: string | null;
+        thread_dismissed: 1 | null;
       }>()
   ).results;
 
@@ -961,6 +964,7 @@ export async function deleteRoom(
     each(`DELETE FROM waits WHERE book_id = ?1`),
     each(`DELETE FROM digest_items WHERE book_id = ?1`),
     each(`DELETE FROM for_you WHERE book_id = ?1`),
+    each(`DELETE FROM thread_dismissals WHERE book_id = ?1`),
     each(`DELETE FROM upload_links WHERE book_id = ?1`),
     each(
       `UPDATE room_agents SET removed_at = ?2 WHERE book_id = ?1 AND removed_at IS NULL`,

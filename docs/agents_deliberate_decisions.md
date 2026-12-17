@@ -7319,3 +7319,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. A person who approved permissions from the sidebar's card now takes one more click (the Inbox, or the room).
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-17 · fix/dismiss-thread-notification-1029 · Dismiss notifications for one thread and account
+
+- Agent: Codex
+- Context: Gimenes asked for a context menu action that stops following a thread until a new mention or message from the person or their agent.
+- Decision: Keep a dismissal at the position of its quiet system line. Older messages, opening the thread, replies without a mention and room-wide calls preserve the person's choice. Use the same participation rule as Pra você to restore following.
+- Other options: Store a per-device choice. The Inbox and the notification number must agree across the person's devices.
+- Risk: medium. A dismissal updates the room and its D1 Inbox and unread projections. The room retries a failed projection write.
+- Undo: Revert the change. The dismissal rows cease to affect the Inbox.
+- Status: open

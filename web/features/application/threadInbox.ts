@@ -108,6 +108,16 @@ export type ThreadInboxRow = {
   ask: InboxAsk | null;
 };
 
+/** Match InboxRow's preview priority when recording what was visible at menu open. */
+export function inboxDismissSeenId(
+  row: ThreadInboxRow,
+  draft?: string,
+): number {
+  if (row.ask) return row.ask.messageId ?? 0;
+  if (draft) return 0;
+  return row.item.last?.id ?? 0;
+}
+
 export const threadKey = (item: Pick<InboxThread, "book_id" | "thread">) =>
   `${item.book_id}/${item.thread}`;
 
@@ -120,11 +130,15 @@ export function threadInboxRows(
   activity: Readonly<Record<string, number>> = {},
 ): ThreadInboxRow[] {
   const seen = new Set<string>();
+  const dismissed = new Set(
+    (me?.waits ?? []).filter((wait) => wait.thread_dismissed).map(threadKey),
+  );
   const rows: ThreadInboxRow[] = [];
   for (const read of threads) {
     // The smart Inbox's own threads are not "for you" elsewhere: it is where you read the others.
     if (isSmartInboxId(read.book_id)) continue;
     const key = threadKey(read);
+    if (dismissed.has(key)) continue;
     // Its time too ("agora"), not only its place. Max: a read without it yet cannot move it back down.
     const at = activity[key];
     const item = at !== undefined && at > read.ts ? { ...read, ts: at } : read;
@@ -156,7 +170,7 @@ export function threadInboxRows(
   for (const wait of me?.waits ?? []) {
     if (wait.thread === "main" || isSmartInboxId(wait.book_id)) continue;
     const key = threadKey(wait);
-    if (seen.has(key) || !waitAsk(wait)) continue;
+    if (seen.has(key) || dismissed.has(key) || !waitAsk(wait)) continue;
     asked.set(key, [...(asked.get(key) ?? []), wait]);
   }
   for (const [key, waits] of asked) {

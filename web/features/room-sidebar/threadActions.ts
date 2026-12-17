@@ -3,6 +3,7 @@ import { CALL_THREAD } from "../../../shared/call";
 import type { Epic, Room } from "../../../shared/room";
 import { epicStatus, threadLink, threadMenuStatus } from "./model";
 import type { RoomMutations } from "./session";
+import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 
 /**
  * "Copiar link da sala" / "Copiar link da thread": one action for every place that has it. The thread menu
@@ -24,6 +25,37 @@ export async function copyThreadLink(
     say(t("Não consegui copiar o link."));
     return false;
   }
+}
+
+export async function dismissThreadNotification(
+  request: (
+    command: Extract<RoomCommand, { t: "thread.dismiss" }>,
+  ) => Promise<CommandOutcome>,
+  id: string,
+  seenId: number,
+  say: (text: string) => void,
+  t: (text: string) => string,
+) {
+  const result = await request({
+    t: "thread.dismiss",
+    id,
+    seen_id: seenId,
+    client_id:
+      crypto.randomUUID?.() ??
+      Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) =>
+        part.toString(16).padStart(8, "0"),
+      ).join(""),
+  });
+  say(
+    t(
+      result.ok
+        ? "Notificações dispensadas"
+        : result.error === "thread changed"
+          ? "A thread tem mensagens novas. Abra a thread e tente de novo."
+          : "Não deu pra dispensar as notificações. Tente de novo.",
+    ),
+  );
+  return result;
 }
 
 /**

@@ -381,6 +381,7 @@ const ALTERS = [
   `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`,
   `ALTER TABLE users ADD COLUMN read_receipts INTEGER`,
   `ALTER TABLE users ADD COLUMN auto_approve INTEGER`,
+  `ALTER TABLE thread_dismissals ADD COLUMN revision INTEGER`,
   // Settings → Account "Mostrar de onde envio minhas mensagens" (shared/sentVia.ts): on unless 0 (the owner, Dec 2026).
   // Production's column was added with DEFAULT 0 and SQLite cannot change a default, so each INSERT INTO users sets 1.
   `ALTER TABLE users ADD COLUMN show_message_via INTEGER DEFAULT 1`,
@@ -1485,7 +1486,11 @@ export default {
     }
     if (url.pathname === "/mcp" && isAdminMcp(request, env))
       return handleMcp(request, env);
-    return providerFor(url.origin, appHandler).fetch(request, env, ctx);
+    return providerFor(url.origin, appHandler, ensureSchema).fetch(
+      request,
+      env,
+      ctx,
+    );
   },
   // 11:00 and 21:00 UTC = 8h and 18h in São Paulo: the catch-up e-mail.
   scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {

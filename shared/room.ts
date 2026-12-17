@@ -334,6 +334,8 @@ export const RoomSnapshotSchema = z.object({
   approveRules: opt(z.array(ApproveRuleSchema)),
   /** The threads with a message you have not seen there (Book.unreadThreads): the sidebar shows their names bolder. */
   unread: opt(strings),
+  /** The signed-in person's dismissed threads in this room. */
+  dismissedThreads: opt(strings),
   /** The open threads that are for you from all their messages (Book.forYouThreads), with why: you wrote there, you
    *  were mentioned there, your agent wrote or reacted there. The app holds only the newest few messages of a thread
    *  it has not opened, so the sidebar's "Pra você" reads this too. */
