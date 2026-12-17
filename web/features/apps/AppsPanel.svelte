@@ -13,7 +13,7 @@
     type AppTarget,
   } from "./model";
   import AppFrame from "./AppFrame.svelte";
-  import ShareSelect from "./ShareSelect.svelte";
+  import ShareButton from "./ShareButton.svelte";
   import { externalFileURL } from "../file-viewer/model";
   import Button from "../../lib/studio/Button.svelte";
   import Input from "../../lib/studio/Input.svelte";
@@ -169,7 +169,7 @@
               >
                 {app?.title || target.tool}
               </h2>
-              {#if props.share && app && "file" in app}<ShareSelect
+              {#if props.share && app && "file" in app}<ShareButton
                   share={props.share}
                   fileId={app.file.id}
                   t={props.t}
