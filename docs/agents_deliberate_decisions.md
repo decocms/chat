@@ -7366,3 +7366,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-17 · feat/push-every-mention · A mention or reply alerts again while unread
+
+- Agent: claude-opus-5-5
+- Context: Viktor: "A new @mention must send a new alert even when the conversation is already unread. If they mention me twice, two notifications is fine." He then decided the same for a direct reply to a message that the person wrote. Before, `Book.pingUnread` pushed only when the conversation changed from read to unread for that person. He did not choose the details below.
+- Decision:
+  - The people that a message @mentions, everyone for `@room` / `@sala` / `@todos`, and the author of the message it replies to get the push and the `/realtime` alert again when the conversation is already unread for them (`pingUnread` `again`). One message alerts each person one time, also when it mentions them and replies to them.
+  - A DM's other lines, a reminder, an ask and a task in review do not change: they alert only when they make the conversation unread. A reply in a DM is a reply, so it alerts again.
+  - The second alert has no `unread`: the conversation did not change. The desktop app drops an alert with `unread: 1` for a conversation it already told, and it banners an alert without it. The web app does not add a second red number. The push has `again: true` (FCM `again: "1"`), so the Android app adds the message to the conversation's notification and does not start it over (decocms/chat-android).
+  - Nothing is written to D1 for the second alert: the Inbox row keeps the text of the first unread message.
+  - `Book.notify` keeps its limit of one alert per person and room every 20 s. Two mentions in 20 s are one alert.
+  - No alert for who read past the message or stopped following the thread (`thread_dismissals`), as for the first alert.
+- Other options: Send `unread: 1` again (the desktop app would drop it). Update the D1 row to the newest message (one more D1 write for each mention). Skip the 20 s limit for a mention (a burst of mentions from an agent would alert each time).
+- Risk: low. People get more alerts, only for messages that name them.
+- Undo: Do not pass `again` from `Book.unreadWaits`.
+- Status: open

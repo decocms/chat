@@ -120,6 +120,20 @@ test("the message is data only, with string values, short title and body, and th
   ).toEqual(["title", "body", "url", "tag"]);
 });
 
+test("a push for a conversation that was already unread says again", () => {
+  const p = {
+    title: "a",
+    body: "b",
+    url: "/b/abc#m8",
+    tag: "vb-abc-main",
+    book: "abc",
+    thread: "main",
+    msg: 8,
+  };
+  expect(fcmMessage("tok", { ...p, again: true }).message.data.again).toBe("1");
+  expect(fcmMessage("tok", p).message.data.again).toBeUndefined();
+});
+
 test("only an answer about the token drops it", () => {
   const err = (
     status: string,

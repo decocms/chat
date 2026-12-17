@@ -86,12 +86,15 @@ async function accessToken(sa: ServiceAccount): Promise<string> {
 }
 
 /** The FCM v1 message for one device. Data only, all values strings; the Android app reads exactly these keys.
- *  `book`, `thread` and `msg` are absent when the push is not about a message (the test push). */
+ *  `book`, `thread` and `msg` are absent when the push is not about a message (the test push). `again` ("1") only
+ *  when the conversation was already unread for the person (src/book.ts pingUnread). */
 export function fcmMessage(token: string, p: Push) {
   const data: Record<string, string> = { title: p.title.slice(0, 120), body: p.body.slice(0, 240), url: p.url, tag: p.tag };
   if (p.book) data.book = p.book;
   if (p.thread) data.thread = p.thread;
   if (p.msg !== undefined) data.msg = String(p.msg);
+  // The conversation was already unread: the app adds this message to its notification (Book.notify `again`).
+  if (p.again) data.again = "1";
   return { message: { token, data, android: { priority: "HIGH" as const, ttl: `${TTL_S}s`, collapse_key: p.tag } } };
 }
 
