@@ -1,5 +1,5 @@
 import "server-only";
-import { DOWNLOAD_TYPES, FILE_TYPES } from "../shared/composition";
+import { DOWNLOAD_TYPES, FILE_TYPES, servedType } from "../shared/composition";
 
 // Uploaded HTML runs in an opaque origin: scripts may run (reports draw charts) but can't reach the site's
 // cookies or storage, can't fetch anything, submit forms, open popups or navigate the top page. Scripts, styles,
@@ -17,22 +17,25 @@ const FILE_CSP =
 // Only FILE_TYPES open inline. A work format (DOWNLOAD_TYPES: office, iWork, zip, SVG, HEIC) keeps its own type but
 // is a download; anything else (JS, an .exe…) is bytes only, as a download. Every file has nosniff and a sandbox CSP,
 // so even an SVG opened by hand can't run script on the app's origin.
-export const fileHeaders = (type: string, name: string) => ({
-  "content-type": FILE_TYPES.includes(type)
-    ? type === "text/html"
-      ? "text/html; charset=utf-8"
-      : type.startsWith("text/")
-        ? "text/plain; charset=utf-8"
-        : type
-    : DOWNLOAD_TYPES.includes(type)
-      ? type
-      : "application/octet-stream",
-  "content-disposition": `${FILE_TYPES.includes(type) ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name)}`,
-  "x-content-type-options": "nosniff",
-  "content-security-policy": type === "text/html" ? HTML_CSP : FILE_CSP,
-  "referrer-policy": "no-referrer",
-  "cross-origin-opener-policy": "same-origin",
-  "cache-control": "private, max-age=86400",
-  // A private cache is still shared by successive accounts in this browser.
-  vary: "Cookie",
-});
+export const fileHeaders = (stored: string, name: string) => {
+  const type = servedType(stored, name);
+  return {
+    "content-type": FILE_TYPES.includes(type)
+      ? type === "text/html"
+        ? "text/html; charset=utf-8"
+        : type.startsWith("text/")
+          ? "text/plain; charset=utf-8"
+          : type
+      : DOWNLOAD_TYPES.includes(type)
+        ? type
+        : "application/octet-stream",
+    "content-disposition": `${FILE_TYPES.includes(type) ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name)}`,
+    "x-content-type-options": "nosniff",
+    "content-security-policy": type === "text/html" ? HTML_CSP : FILE_CSP,
+    "referrer-policy": "no-referrer",
+    "cross-origin-opener-policy": "same-origin",
+    "cache-control": "private, max-age=86400",
+    // A private cache is still shared by successive accounts in this browser.
+    vary: "Cookie",
+  };
+};

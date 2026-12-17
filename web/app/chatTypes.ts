@@ -75,6 +75,8 @@ export type ChatActions = {
     text: string;
   }) => void;
   openApp?: (target: import("../features/apps/model").AppTarget) => void;
+  /** The link button on a room app's card: who sees it (web/features/apps/share.ts). None: the card has no button. */
+  appShare?: import("../features/apps/share").AppShare;
   /** Iframe geometry/consent/lifetime are component-owned. */
   mountEmbed?: (
     frame: HTMLIFrameElement,

@@ -244,6 +244,23 @@ const EN: Readonly<Record<string, string>> = {
   "Copiar link": "Copy link",
   "Copiar o link desta mensagem": "Copy a link to this message",
   "Link copiado": "Link copied",
+  Compartilhar: "Share",
+  "Não consegui criar o link: {error}": "Couldn't create the link: {error}",
+  "Desativar link": "Turn off link",
+  Privado: "Private",
+  Público: "Public",
+  "Quem vê este app": "Who can see this app",
+  "Público: qualquer pessoa com o link": "Public: anyone with the link",
+  "Privado: só quem está na sala": "Private: only people in the room",
+  "Só quem está na sala": "Only people in the room",
+  "Qualquer pessoa com o link": "Anyone with the link",
+  "Link público": "Public link",
+  "Link desativado": "Link turned off",
+  "Não consegui desativar o link.": "Couldn't turn off the link.",
+  "Link copiado. Qualquer pessoa com o link vê este app.":
+    "Link copied. Anyone with the link can see this app.",
+  "Link criado. Qualquer pessoa com o link vê este app.":
+    "Link created. Anyone with the link can see this app.",
   "Caixa de entrada": "Inbox",
   "Caixa de entrada: o que espera por você": "Inbox: what's waiting on you",
   Todas: "All",
@@ -1828,6 +1845,9 @@ const EN: Readonly<Record<string, string>> = {
   "Mostrar de onde envio minhas mensagens": "Show where I send messages from",
   "Suas mensagens novas mostram o app, como “via Decochat for iOS”.":
     "Your new messages show the app, like “via Decochat for iOS”.",
+  "Avisos de threads paradas": "Stalled thread alerts",
+  "O chat avisa na Caixa de entrada quando uma thread sua fica parada por 3 dias.":
+    "chat alerts you in the Inbox when a thread you own has been idle for 3 days.",
   "Não deu para salvar. Tente de novo.": "Could not save. Try again.",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {

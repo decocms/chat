@@ -10732,7 +10732,7 @@ test("Editar agent for every agent: a session opened by hand here has the folder
 }, 30_000);
 // Source-only MCP catalog ownership; real iframe/remote OAuth gates run separately.
 describe("Apps catalog", () => {
-  async function appsFixture() {
+  async function appsFixture(room: Room = fixture()) {
     const { createAppsSession } = await import("../web/features/apps/session");
     const { toolOutput } = await import("../web/features/apps/tools");
     const connection = {
@@ -10780,7 +10780,7 @@ describe("Apps catalog", () => {
       call: async () => ({ result: toolOutput("result") }),
       context: async () => ({ ok: true as const }),
     };
-    const canonical = fixture(),
+    const canonical = room,
       owner = createAppsSession(api, {
         current: () => true,
         navigate: () => {},
@@ -10867,6 +10867,79 @@ describe("Apps catalog", () => {
     expect(h.bridgeLoads()).toBe(2);
     expect(button("Permitir")).toBeUndefined();
   });
+  test("Expand opens the app in the file viewer's full-screen stage, its only frame, and close puts it back", async () => {
+    const h = await appsFixture();
+    const settle = async () => {
+      for (let i = 0; i < 12; i++) {
+        await Promise.resolve();
+        await tick();
+        flushSync();
+      }
+    };
+    h.owner.open({ connection: "abcdef123456", tool: "screen" });
+    await settle();
+    const stage = () => document.querySelector<HTMLElement>("[data-app-stage]");
+    expect(stage()).toBeNull();
+    expect(h.target.querySelectorAll("iframe")).toHaveLength(1);
+    h.target.querySelector<HTMLButtonElement>("[data-app-expand]")!.click();
+    await settle();
+    // The same StageDialog component an image, a PDF or an HTML file opens in: its surface, title bar and close.
+    expect(stage()!.hasAttribute("data-stage")).toBe(true);
+    expect(stage()!.className).toContain("bg-call-stage");
+    expect(stage()!.className).toContain("h-dvh");
+    expect(stage()!.textContent).toContain("Screen");
+    expect(stage()!.querySelectorAll("iframe")).toHaveLength(1);
+    expect(h.target.querySelector("iframe")).toBeNull();
+    stage()!
+      .querySelector<HTMLButtonElement>('button[aria-label="Fechar"]')!
+      .click();
+    await settle();
+    expect(stage()).toBeNull();
+    expect(h.target.querySelectorAll("iframe")).toHaveLength(1);
+  }, 30_000);
+  test("the chat card's Expand opens that room app in the stage, not another one", async () => {
+    const h = await appsFixture({
+      ...fixture(),
+      id: "roomapps1",
+      filesAll: true,
+      files: [
+        {
+          id: "abc123",
+          name: "apps/demo.html",
+          type: "text/html",
+          author: "you@test",
+          ts: 1,
+          size: 10,
+        },
+      ],
+    });
+    const settle = async () => {
+      for (let i = 0; i < 12; i++) {
+        await Promise.resolve();
+        await tick();
+        flushSync();
+      }
+    };
+    const stage = () => document.querySelector<HTMLElement>("[data-app-stage]");
+    appFocusRequest.set("other");
+    h.owner.open({ connection: "room", tool: "demo" });
+    await settle();
+    expect(get(appFocusRequest)).toBeNull();
+    expect(stage()).toBeNull();
+    appFocusRequest.set("demo");
+    h.owner.open({ connection: "room", tool: "demo" });
+    await settle();
+    expect(get(appFocusRequest)).toBeNull();
+    expect(stage()!.textContent).toContain("demo");
+    expect(
+      stage()!.querySelector('a[download="demo.html"]')!.getAttribute("href"),
+    ).toBe("/api/books/roomapps1/files/abc123");
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    await settle();
+    expect(stage()).toBeNull();
+  }, 30_000);
   test("catalog text is escaped and form URL/scope drafts survive canonical catalog refresh", async () => {
     const h = await appsFixture();
     expect(h.target.textContent).toContain("<img src=x onerror=alert(1)>");

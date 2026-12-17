@@ -13,6 +13,7 @@
   import ReadReceiptsSetting from "./ReadReceiptsSetting.svelte";
   import AutoApproveSetting from "./AutoApproveSetting.svelte";
   import MessageViaSetting from "./MessageViaSetting.svelte";
+  import VibeStaleAlertsSetting from "./VibeStaleAlertsSetting.svelte";
   import ThemeIcon from "../app-navigation/ThemeIcon.svelte";
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
@@ -453,6 +454,10 @@
                   />{/key}
                 {#key $view.me.email}<MessageViaSetting
                     on={$view.me.show_message_via !== false}
+                    lang={en ? "en" : "pt"}
+                  />{/key}
+                {#key $view.me.email}<VibeStaleAlertsSetting
+                    on={$view.me.vibe_stale_alerts === true}
                     lang={en ? "en" : "pt"}
                   />{/key}
                 <div class={rowClass}>
