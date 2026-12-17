@@ -35,7 +35,7 @@
   class="flex flex-col gap-4 rounded-2xl bg-card p-5 shadow-edge"
 >
   <h2 class="m-0 text-base font-semibold">{say("connectTitle")}</h2>
-  <div class="grid grid-cols-2 gap-3">
+  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
     {#each WELCOME_AGENTS as agent (agent)}
       {@const chosen = picked === agent}
       <button
@@ -46,14 +46,19 @@
         onclick={() => onpick(agent)}
         class={cn(
           "flex h-16 cursor-pointer items-center gap-3 rounded-xl px-3.5 text-left transition-[opacity,transform] duration-150 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px disabled:cursor-default",
-          AGENT_TILES[agent],
-          picked && !chosen && "opacity-40",
+          // The one you did not pick goes quiet in the card's own colors (an orange tile at 40% turns muddy on dark).
+          picked && !chosen
+            ? "bg-muted text-muted-foreground"
+            : AGENT_TILES[agent],
         )}
       >
         <Avatar
           subject={{ kind: "agent", via: agent }}
           size="md"
-          class="ring-2 ring-current/25"
+          class={cn(
+            "ring-2 ring-current/25",
+            picked && !chosen && "opacity-60 grayscale",
+          )}
         />
         <span class="flex min-w-0 flex-1 flex-col">
           <span class="text-base leading-5 font-semibold"
