@@ -460,7 +460,7 @@ test("dismissing a thread removes its notification and Inbox row until a new men
       id: thread,
       client_id,
     });
-  expect(await dismiss("dismiss-one")).toMatchObject({ ok: true });
+  expect(await dismiss("dismiss-one")).toEqual({ ok: true, events: [] });
   expect(await dismiss("dismiss-one")).toMatchObject({ ok: true });
   expect(f.news()).toEqual([`bia:u${thread}`]);
   expect(inbox(f, voce)).toEqual([]);
@@ -586,6 +586,65 @@ test("a newer resolved mention protects the notification even when an older unre
   await f.say(thread, bia, "@voce Está estável.");
   expect(f.news()).toEqual([`voce:u${thread}`]);
   expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
+});
+
+test("a mention by an older account's first name counts when the account has no UID", async () => {
+  const f = fixture();
+  const thread = await f.thread("Deploy");
+  f.db.query(`UPDATE users SET name = 'Tiago Teste', handle = 'deploy-tester', uid = NULL WHERE email = ?`)
+    .run(voce);
+  f.book.refsOf = async (text, author) =>
+    resolveRefs(
+      text,
+      {
+        members: people,
+        names: { [voce]: "Tiago Teste" },
+        handles: { [voce]: "deploy-tester" },
+        agents: [],
+      },
+      author,
+    );
+  const shown = await f.say(thread, voce, "Aguardando.");
+  const mention = await f.say(thread, ana, "@tiago Pode começar.");
+  expect(mention.text).toBe("@tiago Pode começar.");
+  expect(f.news()).toEqual([`voce:u${thread}`]);
+  expect(
+    await f.book.httpCommand("room01", voce, {
+      t: "thread.dismiss",
+      id: thread,
+      client_id: "dismiss-legacy-name",
+      seen_id: shown.id,
+    }),
+  ).toEqual({ ok: false, error: "thread changed" });
+  expect(f.news()).toEqual([`voce:u${thread}`]);
+});
+
+test("a newer private question protects only its own account from a stale dismissal", async () => {
+  const f = fixture();
+  const thread = await f.thread("Deploy");
+  const shown = await f.say(thread, bia, "Aguardando.");
+  const ask = await f.say(thread, voce, "❓ Seu Claude pergunta: podemos seguir?", {
+    kind: "agent",
+    choices: { options: ["Sim", "Não"], multi: false },
+  });
+  await f.book.askWait(voce, ask.id, thread, ask.text, ask.choices);
+  await f.settle();
+  expect(f.news()).toEqual([`voce:u${thread}`]);
+
+  const dismiss = (email: string, seen_id: number) =>
+    f.book.httpCommand("room01", email, {
+      t: "thread.dismiss",
+      id: thread,
+      client_id: "dismiss-private-question",
+      seen_id,
+    });
+  expect(await dismiss(voce, shown.id)).toEqual({ ok: false, error: "thread changed" });
+  expect(await dismiss(bia, shown.id)).toEqual({ ok: true, events: [] });
+  expect(f.news()).toEqual([`voce:u${thread}`]);
+  expect(f.row(voce, `a${ask.id}`)).toBeTruthy();
+  expect(await dismiss(voce, ask.id)).toEqual({ ok: true, events: [] });
+  expect(f.news()).toEqual([]);
+  expect(f.row(voce, `a${ask.id}`)).toBeTruthy();
 });
 
 test("a person who leaves the room leaves the mirror, so a rejoin is written again", async () => {

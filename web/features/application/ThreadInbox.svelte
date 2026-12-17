@@ -454,7 +454,14 @@
         if (menuOwner?.owns(binding))
           void copyThreadLink(row.item.book_id, row.item.thread, say, t);
       }}
-      ondismiss={() => void menuOwner?.dismiss(binding, row.item, say, t)}
+      ondismiss={() =>
+        void menuOwner?.dismiss(
+          binding,
+          row.item,
+          Math.max(row.item.last?.id ?? 0, row.ask?.messageId ?? 0),
+          say,
+          t,
+        )}
       onstatus={onstatus && (() => onstatus?.(binding, row, say))}
     />{/if}{/key}
 {#if menuOwner}<p role="status" aria-live="polite" class="sr-only">

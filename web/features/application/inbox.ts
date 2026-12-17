@@ -306,6 +306,7 @@ export function createApplicationInbox(
     async dismiss(
       binding: InboxBinding,
       row: InboxThread,
+      seenId: number,
       say: (text: string) => void,
       t: (text: string) => string,
     ) {
@@ -313,7 +314,7 @@ export function createApplicationInbox(
       const result = await dismissThreadNotification(
         (command) => services.actions.dismissThread(row.book_id, command),
         row.thread,
-        row.last?.id ?? 0,
+        seenId,
         (text) => {
           if (owns(binding)) say(text);
         },
