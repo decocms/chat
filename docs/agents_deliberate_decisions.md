@@ -7339,3 +7339,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. A dismissal updates the room and its D1 Inbox and unread projections. The room retries a failed projection write.
 - Undo: Revert the change. The dismissal rows cease to affect the Inbox.
 - Status: open
+
+### 2026-12-17 · fix/mention-substring-match · One @ list rule on every client
+
+- Agent: claude-opus-5-5
+- Context: Viktor asked that a piece of a handle, a name or the email before the @ find the person on the web, desktop, iOS and Android, ranked: exact handle, handle start, name word start, email start, then anywhere, with the list's order as the tie-break. One typed character may match only at a start. He did not choose the details below.
+- Decision:
+  - `mentionRank` stays in `web/features/composer/model.ts` (the native clients do not run TypeScript), and its comment names the mirrors. Tier 2 is now the start of any word of the name (before: only the name's start; a word's start was tier 3 with the handle and the email). Tier 4 (anywhere) needs two typed characters.
+  - The room's people and the company colleagues outside the room are now ranked together: the start of a colleague's handle comes before a piece inside a room member's handle. A tie keeps the room's people first. Before, every room match came before every colleague.
+  - `/api/me` `people` carries each person's `handle` (optional field), so a colleague outside the room is found by a piece of their handle.
+- Other options: Keep the room's people always above the colleagues (a colleague's exact handle could fall past the 8 rows). Keep tier 2 for the name's start only (the requested order puts name words before the email).
+- Risk: low. Only the order and the set of rows of the @ list change. The new field is optional; older clients ignore it.
+- Undo: Revert the commit.
+- Status: open

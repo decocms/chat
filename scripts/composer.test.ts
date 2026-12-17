@@ -9,6 +9,7 @@ import {
   normalizeFile,
   fileIssue,
   mentionPicks,
+  mentionRank,
   mentionInsert,
   mentionFieldLinks,
   roomPicks,
@@ -1975,4 +1976,91 @@ test("typing: the line names one or two people, else says several", () => {
   expect(typingLine(["Ana", "Bruno", "Caio"], t)).toBe(
     "Várias pessoas estão digitando…",
   );
+});
+test("mentionRank is one rule for every client: exact, handle start, name word, email start, then anywhere", () => {
+  // A person whose display name is only the first name: the surname is only in the handle.
+  const jdoe = { handle: "janedoe", label: "Jane", email: "jane@example.com" };
+  expect(mentionRank("janedoe", jdoe)).toBe(0);
+  expect(mentionRank("jan", jdoe)).toBe(1);
+  expect(mentionRank("do", jdoe)).toBe(4);
+  expect(mentionRank("doe", jdoe)).toBe(4);
+  expect(mentionRank("DOE", jdoe)).toBe(4);
+  expect(mentionRank("example", jdoe)).toBeNull(); // the email's domain never counts
+  // One typed character matches only at a start: `@d` does not list everyone with a "d" in them.
+  expect(mentionRank("d", jdoe)).toBeNull();
+  expect(mentionRank("j", jdoe)).toBe(1);
+  // Accents and case never count, in the name or in what is typed.
+  const joao = {
+    handle: "jsilva",
+    label: "João Silva",
+    email: "js@example.com",
+  };
+  expect(mentionRank("joao", joao)).toBe(2);
+  expect(mentionRank("JOÃO", joao)).toBe(2);
+  expect(mentionRank("silva", joao)).toBe(2);
+  expect(mentionRank("jsi", joao)).toBe(1);
+  expect(mentionRank("ilva", joao)).toBe(4);
+  // The email before the @ counts at its start and at a word of it.
+  const mary = { handle: "mary", label: "Mary", email: "m.smith@example.com" };
+  expect(mentionRank("smi", mary)).toBe(3);
+  // An agent by its full form, a word of it or its own name.
+  const agent = {
+    handle: "janedoe-claude",
+    label: "Jane · claude",
+    email: "jane@example.com",
+    name: "claude",
+  };
+  expect(mentionRank("claude", agent)).toBe(2);
+  expect(mentionRank("janedoeclaude", agent)).toBe(0);
+  expect(mentionRank("doecl", agent)).toBe(4);
+  // @room, and its Portuguese words.
+  const room = { handle: "room", label: "todos na sala", email: "" };
+  expect(mentionRank("room", room)).toBe(0);
+  expect(mentionRank("sala", room)).toBe(2);
+  expect(mentionRank("todos", room)).toBe(2);
+});
+test("the @ list finds a piece of a handle and puts the start of a handle first", () => {
+  const r: Room = {
+    ...room(),
+    members: [
+      "me@test",
+      "vik@example.com",
+      "jane@example.com",
+      "kim@example.com",
+    ],
+    names: {
+      "vik@example.com": "Vik",
+      "jane@example.com": "Jane",
+      "kim@example.com": "Kim",
+    },
+    handles: {
+      "vik@example.com": "vikroe",
+      "jane@example.com": "janedoe",
+      "kim@example.com": "kimvik",
+    },
+  };
+  const handles = (
+    typed: string,
+    colleagues: Parameters<typeof mentionPicks>[5] = [],
+  ) =>
+    mentionPicks(typed, typed.length, r, {}, [], colleagues)?.items.map(
+      (item) => item.handle,
+    );
+  expect(handles("@ed")).toEqual(["janedoe"]);
+  expect(handles("@doe")).toEqual(["janedoe"]);
+  // The start of a handle before a piece inside another one, whatever the room's order.
+  expect(handles("@vik")).toEqual(["vikroe", "kimvik"]);
+  // One character: only starts.
+  expect(handles("@k")).toEqual(["kimvik"]);
+  // A colleague outside the room is found by a piece of their @handle too, and inserts it.
+  const outside = [
+    { email: "ann@example.com", name: "Ann", handle: "annsmith" },
+  ];
+  expect(handles("@smith", outside)).toEqual(["annsmith"]);
+  // Best match first across both lists: the start of a handle outside the room comes before a piece of one inside
+  // it, and a tie keeps the room's people first.
+  const vikram = [
+    { email: "vikram@example.com", name: "Vikram", handle: "vikram" },
+  ];
+  expect(handles("@vik", vikram)).toEqual(["vikroe", "vikram", "kimvik"]);
 });

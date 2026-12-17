@@ -28,6 +28,8 @@ export type ComposerAgent = Pick<
 export type ComposerColleague = Readonly<{
   email: string;
   name: string | null;
+  /** Their @handle (users.handle): the @ list finds them by it and inserts it. */
+  handle?: string | null;
 }>;
 /** A room you can mention with `#` (your rooms from /api/me, not DMs). */
 export type ComposerRoom = Readonly<{
