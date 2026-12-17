@@ -4912,7 +4912,7 @@ export class Book extends DurableObject<Env> {
       .reverse()
       .map((r) => ({
         id: r.id,
-        text: r.text ?? "",
+        text: r.text ?? "", // raw-text: copied as is into the smart Inbox (chatMirror), the same message
         files: r.files ? (JSON.parse(r.files) as unknown[]).length : 0,
       }));
   }
@@ -4942,8 +4942,8 @@ export class Book extends DurableObject<Env> {
       mark = item.id;
       const key = `${CHAT_NOTICE_PREFIX}${item.id}`;
       // No wait from the check to the insert: a second open at the same time finds it.
-      if (this.byClientId("ai", null, key, item.text)) continue;
-      if (!item.text.trim() && !item.files) continue;
+      if (this.byClientId("ai", null, key, item.text)) continue; // raw-text: the copy's own text, for its dedupe
+      if (!item.text.trim() && !item.files) continue; // raw-text: an empty notice with no file is not copied
       const card = item.files
         ? cardOf(
             {
@@ -4964,13 +4964,18 @@ export class Book extends DurableObject<Env> {
             bookId,
           )
         : undefined;
-      this.addMessage("main", "ai", item.text, {
-        clientId: key,
-        quiet: true,
-        noWake: true,
-        noPush: true,
-        ...(card ? { card } : {}),
-      });
+      this.addMessage(
+        "main",
+        "ai",
+        item.text /* raw-text: a copy of the channel's message */,
+        {
+          clientId: key,
+          quiet: true,
+          noWake: true,
+          noPush: true,
+          ...(card ? { card } : {}),
+        },
+      );
       posted++;
     }
     this.set(CHAT_MIRROR_KEY, String(mark));
