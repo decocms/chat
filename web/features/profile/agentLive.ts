@@ -92,6 +92,23 @@ export function agentLive(
   };
 }
 
+/** The account an agent's plan usage belongs to (email, plan, org), as its cards show it: the plan from the account,
+ *  else Codex's plan_type from its usage, capitalized. Null when the usage names no account. */
+export function usageAccount(usage: AgentLive["usage"]): {
+  email: string;
+  org: string | null;
+  plan: string | null;
+} | null {
+  const a = usage?.account;
+  if (!a) return null;
+  const plan = a.plan ?? usage?.plan;
+  return {
+    email: a.email,
+    org: a.org ?? null,
+    plan: plan ? plan[0].toUpperCase() + plan.slice(1) : null,
+  };
+}
+
 /** The room's side of every agent card under it (RoomScene provides it): the live data, a jump to a message, and
  *  your own agent's switch. Outside a room (the /a/:id page) there is none. */
 export type AgentRoom = {

@@ -3914,40 +3914,6 @@ describe("chat", () => {
     ).toBe("Visto por Claude de reader6@test.com");
     expect(target.querySelectorAll("[data-message-footer]")).toHaveLength(1);
   }, 30_000);
-  test("the read receipts setting is on by default, saves the switch and goes back when saving fails", async () => {
-    const target = window.document.createElement("div");
-    window.document.body.append(target);
-    const saved: boolean[] = [];
-    let fail = false;
-    const view = mountView("readReceipts", target, {
-      on: true,
-      lang: "pt",
-      save: async (on: boolean) => {
-        saved.push(on);
-        return fail ? null : on;
-      },
-    });
-    active.push(view);
-    const row = target.querySelector<HTMLElement>(
-      "[data-read-receipts-setting]",
-    )!;
-    expect(row.textContent).toContain("Confirmação de leitura");
-    expect(row.textContent).toContain("Nas salas aparece sempre");
-    const toggle = row.querySelector<HTMLButtonElement>('[role="switch"]')!;
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    toggle.click();
-    await tick();
-    flushSync();
-    expect(saved).toEqual([false]);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    fail = true;
-    toggle.click();
-    await tick();
-    flushSync();
-    expect(saved).toEqual([false, true]);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(row.querySelector('[role="alert"]') === null).toBe(false);
-  });
   test("Aprovar tudo in Settings: shows its state and turns it off", async () => {
     const target = window.document.createElement("div");
     window.document.body.append(target);
@@ -3969,41 +3935,6 @@ describe("chat", () => {
     flushSync();
     expect(saved).toEqual([false]);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-  });
-  test("Mostrar de onde envio minhas mensagens: in Portuguese and English, saves the switch", async () => {
-    const target = window.document.createElement("div");
-    window.document.body.append(target);
-    const saved: boolean[] = [];
-    const view = mountView("messageVia", target, {
-      on: true,
-      lang: "pt",
-      save: async (on: boolean) => (saved.push(on), on),
-    });
-    active.push(view);
-    const row = target.querySelector<HTMLElement>(
-      "[data-message-via-setting]",
-    )!;
-    expect(row.textContent).toContain("Mostrar de onde envio minhas mensagens");
-    expect(row.textContent).toContain("via Decochat for iOS");
-    const toggle = row.querySelector<HTMLButtonElement>('[role="switch"]')!;
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    toggle.click();
-    await tick();
-    flushSync();
-    expect(saved).toEqual([false]);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    const english = window.document.createElement("div");
-    window.document.body.append(english);
-    active.push(
-      mountView("messageVia", english, {
-        on: false,
-        lang: "en",
-        save: async (on: boolean) => on,
-      }),
-    );
-    expect(
-      english.querySelector("[data-message-via-setting]")?.textContent,
-    ).toContain("Show where I send messages from");
   });
   test("people and agents share one seen stack: no badge on a person, not yourself, names in the tooltip", async () => {
     const person = (id: number, author: string, text: string) => ({
@@ -9526,16 +9457,13 @@ describe("account", () => {
     flushSync();
     expect(document.body.textContent).not.toContain("Private A");
   });
-  test("Mostrar de onde envio minhas mensagens is on by default: a me without show_message_via shows the switch on", async () => {
-    // The fixture's me (home-fixtures) has no show_message_via: an older cache, or a server before the field.
+  test("Account leaves out the former read receipts and message source switches", async () => {
     await account();
-    expect(
-      document
-        .querySelector(
-          '[data-account] [data-message-via-setting] [role="switch"]',
-        )
-        ?.getAttribute("aria-checked"),
-    ).toBe("true");
+    const panel = document.querySelector("[data-account]");
+    expect(panel).not.toBeNull();
+    expect(panel?.querySelector("[data-read-receipts-setting]")).toBeNull();
+    expect(panel?.querySelector("[data-message-via-setting]")).toBeNull();
+    expect(panel?.querySelector("[data-auto-approve-setting]")).not.toBeNull();
   });
   test("unsupported device lock is explicit, never invokes a prompt and has an accessible label", async () => {
     await account();
@@ -12196,8 +12124,8 @@ describe("the call is the app's (web/features/call/hub.ts)", () => {
   });
 });
 
-describe("Equipe (mock v3): marks, hover card, Conectar agent", () => {
-  test("one row per person with their agents as marks, no switch, the old closed section gone; the hover card; Conectar opens the modal", async () => {
+describe("Equipe (mock B v3): agent chip, agents card, remove, Conectar agent", () => {
+  test("one row per person with one agent chip, no switch, the old closed section gone; the agents card; remove on hover; Conectar opens the modal", async () => {
     const { default: Harness } = await import("./team-pane-harness.svelte");
     const now = Date.now();
     const room: Room = {
@@ -12308,16 +12236,19 @@ describe("Equipe (mock v3): marks, hover card, Conectar agent", () => {
     });
     flushSync();
     await tick();
+    // One chip per person: the lead agent (the most active), its dot, and "+N" for the others.
     const states = (email: string) =>
       [
         ...target.querySelectorAll(
-          `[data-team-marks="${email}"] [data-team-mark]`,
+          `[data-team-marks="${email}"] [data-team-chip]`,
         ),
-      ].map((mark) => [
-        mark.getAttribute("data-agent-provider"),
-        mark.getAttribute("data-team-mark"),
+      ].map((chip) => [
+        chip.getAttribute("data-agent-provider"),
+        chip.getAttribute("data-team-mark"),
+        chip.getAttribute("data-team-chip-more"),
+        chip.querySelectorAll("[data-team-mark-dot]").length,
       ]);
-    // You first, "você", your marks like everyone's: claude working, codex off. Cecilia's claude listening.
+    // You first, "você", your chip like everyone's: claude working leads, +1 (codex off). Cecilia's claude listening.
     const people = [...target.querySelectorAll("[data-person]")].map((el) =>
       el.getAttribute("data-person"),
     );
@@ -12327,11 +12258,29 @@ describe("Equipe (mock v3): marks, hover card, Conectar agent", () => {
         .querySelector('[data-person="me@test"] [data-person-you]')
         ?.textContent?.trim(),
     ).toBe("você");
-    expect(states("me@test")).toEqual([
-      ["claude", "working"],
-      ["codex", "off"],
-    ]);
-    expect(states("you@test")).toEqual([["claude", "listening"]]);
+    expect(states("me@test")).toEqual([["claude", "working", "1", 1]]);
+    expect(
+      target
+        .querySelector('[data-person="me@test"] [data-team-chip]')
+        ?.textContent?.trim(),
+    ).toBe("✻+1");
+    expect(states("you@test")).toEqual([["claude", "listening", null, 1]]);
+    // Remove: a direct user-minus button with "Remove from room", its place kept on every row; never on your own.
+    expect(
+      target.querySelector('[data-person="me@test"] [data-remove]'),
+    ).toBeNull();
+    expect(
+      target.querySelector('[data-person="me@test"] [data-remove-slot]'),
+    ).not.toBeNull();
+    const remove = target.querySelector<HTMLElement>(
+      '[data-person="you@test"] [data-remove]',
+    )!;
+    expect(remove.getAttribute("aria-label")).toBe("Remover da sala");
+    expect(remove.classList.contains("invisible")).toBe(true);
+    expect(remove.querySelector("use")?.getAttribute("href")).toContain(
+      "user-minus-01",
+    );
+    expect(target.querySelector("[data-person-menu]")).toBeNull();
     // No switch of an agent, no old rows with bars and @chips, no closed "Fila, setup e agents na nuvem".
     expect(
       target.querySelectorAll('[role="switch"]:not([data-people-access] *)')
@@ -12358,9 +12307,9 @@ describe("Equipe (mock v3): marks, hover card, Conectar agent", () => {
     expect(
       [...mine.querySelectorAll("button")].map((b) => b.textContent?.trim()),
     ).toEqual(["Connect agent"]);
-    // The hover card of Cecilia's agent: @name · person, its client, status, model and context.
+    // The agents card of Cecilia: "Cecilia's agents · 1", the lead with @name, its client, status, model and context.
     const mark = target.querySelector<HTMLElement>(
-      '[data-team-marks="you@test"] [data-team-mark]',
+      '[data-team-marks="you@test"] [data-team-chip]',
     )!;
     mark.focus();
     await tick();
@@ -12371,14 +12320,44 @@ describe("Equipe (mock v3): marks, hover card, Conectar agent", () => {
     expect(card).not.toBeNull();
     const text = card!.textContent ?? "";
     for (const part of [
-      "@claude · Cecilia",
+      "Cecilia's agents",
+      "@claude",
       "Claude Code",
       "listening",
       "Opus 5.5",
       "18%",
     ])
       expect(text, part).toContain(part);
+    // Another person's agent has no plan usage (AgentCard's rule: your own agents only).
+    expect(card!.querySelector("[data-agent-usage]")).toBeNull();
     mark.blur();
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    flushSync();
+    // Your chip's card: the working claude leads, codex is compact; no "Doing now" box.
+    const own = target.querySelector<HTMLElement>(
+      '[data-team-marks="me@test"] [data-team-chip]',
+    )!;
+    own.focus();
+    await tick();
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    flushSync();
+    const ownCard = [
+      ...document.body.querySelectorAll<HTMLElement>("[data-team-agents-card]"),
+    ].at(-1)!;
+    expect(
+      ownCard.querySelector("[data-team-agent-lead] [data-team-agent-name]")
+        ?.textContent,
+    ).toBe("@claude");
+    expect(
+      [
+        ...ownCard.querySelectorAll("[data-team-agent] [data-team-agent-name]"),
+      ].map((el) => el.textContent),
+    ).toEqual(["@codex"]);
+    expect(ownCard.textContent).not.toContain("Doing now");
+    expect(ownCard.querySelector("[data-agent-task]")).toBeNull();
+    own.blur();
     // A click on your row opens your agents with their switches (mock v4): the same rows and switch as "Seus agents".
     expect(document.body.querySelector("[data-agent-mine]")).toBeNull();
     const self = target.querySelector<HTMLElement>('[data-person="me@test"]')!;
@@ -12426,5 +12405,97 @@ describe("Equipe (mock v3): marks, hover card, Conectar agent", () => {
     expect(
       wizard!.querySelector("[data-agent-windows]")?.getAttribute("href"),
     ).toBe("/download");
+  });
+  test("on a phone: ⋮ with the row's two actions in place of the remove button, and the chip opens the card as a sheet", async () => {
+    const { default: Harness } = await import("./team-pane-harness.svelte");
+    const now = Date.now();
+    const room: Room = {
+      ...fixture(),
+      online: ["you@test"],
+      names: { "you@test": "Cecilia" },
+    };
+    const agent = (id: string, name: string) => ({
+      id,
+      email: "you@test",
+      name,
+      agent: null,
+      who: "claude-opus-5-5",
+      repo: null,
+      listening: true,
+      all_rooms: false,
+      seen_at: now,
+      context: null,
+    });
+    const presence = {
+      mine: [],
+      machines: [],
+      agents: [agent("s1", "claude"), agent("s2", "claude-2")],
+      sandboxes: [],
+    };
+    const sidebar = {
+      room,
+      thread: "main",
+      vb: { ...vb, name: (email: string) => email.split("@")[0]! },
+      presence,
+      locale: "en-US",
+      appNavigation: { controller: { callbacks: { connect: async () => {} } } },
+    } as unknown as SidebarProps;
+    const owner = {
+      account: "me@test",
+      roomId: "room1",
+      current: () => true,
+      delivery: async () => {},
+      state: writable({
+        data: {
+          claude_on: true,
+          sandboxes: [],
+          agents: [],
+          machines: [],
+          mine: [],
+        },
+        now,
+        askedAt: 0,
+        hasAgent: false,
+      }),
+    } as unknown as ComponentProps<
+      typeof import("../web/features/agents/AgentFoot.svelte").default
+    >["owner"];
+    const target = document.createElement("div");
+    document.body.append(target);
+    const instance = flushSync(() =>
+      mount(Harness, { target, props: { sidebar, owner, phone: true } }),
+    );
+    active.push({
+      destroy: () =>
+        flushSync(() => {
+          void unmount(instance);
+        }),
+    });
+    flushSync();
+    await tick();
+    expect(
+      target.querySelector("[data-remove-slot], [data-remove]"),
+    ).toBeNull();
+    expect(
+      target.querySelector('[data-person="me@test"] [data-person-menu]'),
+    ).toBeNull();
+    expect(
+      target.querySelector('[data-person="you@test"] [data-person-menu]'),
+    ).not.toBeNull();
+    const chip = target.querySelector<HTMLElement>(
+      '[data-team-marks="you@test"] [data-team-chip]',
+    )!;
+    expect(chip.getAttribute("data-team-chip-more")).toBe("1");
+    chip.click();
+    flushSync();
+    await tick();
+    const sheet = document.body.querySelector<HTMLElement>(
+      '[data-team-agents-sheet="you@test"]',
+    );
+    expect(sheet).not.toBeNull();
+    expect(sheet!.querySelector("h2")?.textContent).toContain(
+      "Cecilia's agents",
+    );
+    expect(sheet!.querySelectorAll("[data-team-agent-name]").length).toBe(2);
   });
 });
