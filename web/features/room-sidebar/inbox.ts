@@ -37,7 +37,7 @@ export type InboxRow = {
   /** Last interaction: the newest of its last loaded message, its `last` (the server's), your send that the room has not
    *  echoed yet, and when it was made. */
   at: number;
-  progress: { done: number; total: number; width: number };
+  progress: { done: number; total: number };
   /** Messages the thread has that the app has not loaded (0 when one is loaded): the preview says how many. */
   unloaded: number;
   /** Why it is for you (empty: it isn't), in this order. */
@@ -78,7 +78,24 @@ export function inboxProgress(epic: Pick<Epic, "tasks">) {
   const done = epic.tasks.filter(
     (task) => task.done || task.status === "done",
   ).length;
-  return { done, total, width: total ? done / total : 1 };
+  return { done, total };
+}
+
+/**
+ * A thread row's task count at the end of its preview line ("3/7"), in place of the progress bar (Pamela, 2026-12-17:
+ * as the desktop app, chat-desktop `row_count`). None without tasks. `complete`: every task is done on a thread that
+ * is still open, drawn in the success green. A done thread keeps its count muted: it has nothing left to mark.
+ */
+export function inboxTaskCount(
+  progress: InboxRow["progress"],
+  threadDone: boolean,
+): { text: string; complete: boolean } | null {
+  const { done, total } = progress;
+  if (!total) return null;
+  return {
+    text: `${done}/${total}`,
+    complete: done >= total && !threadDone,
+  };
 }
 /** The rows of one room, kept between draws (InboxList makes one per room and drops it on a room switch): a thread
  *  whose inputs did not change keeps its row object, so a room update rebuilds only the threads it touched. The
