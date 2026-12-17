@@ -474,12 +474,18 @@ test("other files get no Renderizado | Código toggle", async () => {
   side.dispose();
 });
 
-test("an image, a PDF and an HTML page open in the one full-screen stage; the HTML frame fills it", async () => {
+test("every kind of file opens in the one full-screen StageDialog; frames fill it, text sits on its own panel", async () => {
   const files: Attachment[] = [
     { ...file("ab"), name: "shot.png", type: "image/png" },
     { ...file("cd"), name: "doc.pdf", type: "application/pdf" },
     { ...file("ef"), name: "page.html", type: "text/html" },
+    { ...file("a1"), name: "notes.md", type: "text/markdown" },
+    { ...file("a2"), name: "notes.txt", type: "text/plain" },
+    { ...file("a3"), name: "table.csv", type: "text/csv" },
+    { ...file("a4"), name: "voice.mp3", type: "audio/mpeg" },
+    { ...file("a5"), name: "archive.zip", type: "application/zip" },
   ];
+  const framed = ["ab", "cd", "ef"];
   const owner = createFileViewer({
     href: () => location.href,
     state: () => window.history.state,
@@ -489,9 +495,9 @@ test("an image, a PDF and an HTML page open in the one full-screen stage; the HT
         type: files.find((file) => file.id === target.id)!.type,
         size: 2,
       }),
-      text: async () => ({
-        metadata: { type: "text/plain" },
-        text: "",
+      text: async (target) => ({
+        metadata: { type: files.find((file) => file.id === target.id)!.type },
+        text: target.id === "a3" ? "a,b\n1,2" : "# Body " + target.id,
         truncated: false,
       }),
     },
@@ -527,12 +533,29 @@ test("an image, a PDF and an HTML page open in the one full-screen stage; the HT
     expect(dialog!.className).toContain("bg-call-stage");
     expect(dialog!.className).not.toContain("bg-glass");
     surfaces.push(dialog!.className);
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(
+      dialog!.querySelector("[data-file-viewer]")!.getAttribute("data-file-id"),
+    ).toBe(id);
+    // Light content (text, Markdown, CSV, audio, a download) keeps its own readable surface on the dark stage.
+    const panel = dialog!.querySelector<HTMLElement>("[data-file-viewer]")!;
+    expect(panel.className.includes("bg-background")).toBe(
+      !framed.includes(id),
+    );
+    expect(panel.className.includes("text-foreground")).toBe(
+      !framed.includes(id),
+    );
     if (id === "ef") {
       const frame = dialog!.querySelector("iframe")!;
       expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
       expect(frame.className).toContain("flex-1");
       expect(frame.className).not.toContain("70dvh");
     }
+    if (id === "a1")
+      expect(dialog!.querySelector("h1")?.textContent).toContain("Body a1");
+    if (id === "a3") expect(dialog!.querySelectorAll("td")).toHaveLength(2);
+    if (id === "a4") expect(dialog!.querySelector("audio")).not.toBeNull();
+    if (id === "a5") expect(dialog!.textContent).toContain("Download");
   }
   expect(new Set(surfaces).size).toBe(1);
 });

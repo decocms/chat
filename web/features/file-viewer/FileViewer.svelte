@@ -4,10 +4,6 @@
   import type { FileViewer } from "./session";
   import type { RichActions } from "../rich-text/types";
   import RichContent from "../rich-text/RichContent.svelte";
-  import Dialog from "../../lib/studio/Dialog.svelte";
-  import DialogContent from "../../lib/studio/DialogContent.svelte";
-  import DialogHeader from "../../lib/studio/DialogHeader.svelte";
-  import DialogTitle from "../../lib/studio/DialogTitle.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import { buttonVariants } from "../../lib/studio/button";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -71,16 +67,16 @@
     void $view.content?.operation;
     csvPage = 0;
   });
-  /** An image opens in the design system's own small dialog, sized to the image (Gimenes #5599); other files keep the large viewer. Known from the file's metadata, so the size does not jump when the content arrives. */
+  /** The file's kind, known from its metadata, so the stage's layout does not jump when the content arrives. */
   const kind = $derived(
     $view.file
       ? viewerKind($view.file.type, $view.file.name)
       : $view.content?.kind,
   );
   const image = $derived(kind === "image");
-  /** A PDF or an HTML page opens in the same full-screen stage (StageDialog) as an image: title bar, download, close
-   *  and ←/→ through the thread's files of its kind. The HTML page draws its own background inside its frame. */
-  const staged = $derived(image || kind === "pdf" || kind === "html");
+  /** An image, a PDF or an HTML page fills the stage edge to edge (the page and the PDF draw their own background).
+   *  Every other kind (text, Markdown, CSV, audio, a download) sits on its own light panel on the stage, so it reads. */
+  const framed = $derived(image || kind === "pdf" || kind === "html");
   /** Markdown opens formatted, or as source when that was the last choice in this session. */
   const toggled = $derived(
     hasSourceView(
@@ -111,7 +107,6 @@
       maximumFractionDigits: 1,
     }).format(bytes / (mega ? 1_000_000 : 1_000));
   });
-  let content = $state<HTMLElement | null>(null);
   /** The dialog opens once the file's kind is known, so it never shows the large viewer for a frame. It then stays
    *  open: the image stage has a fixed size, and the <img> is invisible until it has its natural size (Gimenes #6014). */
   const shown = $derived(
@@ -143,9 +138,9 @@
     };
   });
   onDestroy(() => controller.closeNavigation());
-  /** An image opens full screen, on the dark stage, with zoom and ←/→ through the images of its thread (Gimenes
-   *  #5961, option B). One title bar holds every control, so all have the same size. */
-  const stage = $derived(staged && !inline);
+  /** Every file opens full screen in the one StageDialog (an image also with zoom), with ←/→ through the files of its
+   *  kind in its thread (Gimenes #5961, option B). One title bar holds every control, so all have the same size. */
+  const stage = $derived(!inline);
   let zoom = $state<ZoomView | undefined>();
   /** A primitive, so the reset runs when the file changes, not on each store update (a room message reset the zoom). */
   const openedId = $derived($view.target?.id);
@@ -156,7 +151,7 @@
   const tone = $derived(
     stage ? stageTone : "text-muted-foreground hover:text-foreground",
   );
-  /** The files of the opened file's kind (images, or PDFs) in its thread, in order (only the messages the room has loaded). */
+  /** The files of the opened file's kind (images, PDFs, …) in its thread, in order (only the messages the room has loaded). */
   const siblings = $derived.by(() => {
     const room = $view.room,
       id = $view.target?.id;
@@ -245,7 +240,12 @@
     <div
       data-file-viewer
       data-file-id={$view.target.id}
-      class="flex min-h-0 flex-1 flex-col gap-4"
+      class={[
+        "flex min-h-0 flex-1 flex-col gap-4",
+        stage &&
+          !framed &&
+          "mx-2 mb-2 overflow-auto rounded-surface bg-background p-6 text-foreground md:mx-auto md:w-full md:max-w-5xl",
+      ]}
     >
       {#if $view.indexPending}<p
           role="status"
@@ -396,9 +396,8 @@
     </div>
   {/if}
 {/snippet}
-{#if inline}{@render preview()}{:else if stage}
+{#if inline}{@render preview()}{:else}
   <StageDialog
-    bind:ref={content}
     open={shown}
     title={$view.name || "File"}
     closeLabel={text("close")}
@@ -483,36 +482,7 @@
       >{#if size}<span>{size}</span>{/if}
     </p>
   </StageDialog>
-{:else}
-  <Dialog
-    open={shown}
-    onOpenChange={(open) => {
-      if (!open) close();
-    }}
-  >
-    <DialogContent
-      bind:ref={content}
-      class="inset-2 top-2 left-2 flex w-auto max-w-none translate-x-0 translate-y-0 flex-col overflow-auto md:max-w-none font-sans text-sm text-foreground"
-      closeLabel={text("close")}
-      preventScroll={false}
-      preventBodyPointerEvents={false}
-      preventOverflowTextSelection={false}
-      onOpenAutoFocus={(event) => {
-        // The dialog itself, not its first button: that button's tooltip would open and take the first Esc (Gimenes #5585).
-        event.preventDefault();
-        content?.focus();
-      }}
-      {onCloseAutoFocus}
-    >
-      <DialogHeader class="flex-row items-center gap-1 space-y-0 pr-8">
-        <DialogTitle class="min-w-0 flex-1 truncate font-sans"
-          >{$view.name || "File"}</DialogTitle
-        >
-        {@render tools()}
-      </DialogHeader>
-      {@render preview()}
-    </DialogContent>
-  </Dialog>{/if}
+{/if}
 
 {#if $view.closingUnconfirmed}<div
     role="alert"
