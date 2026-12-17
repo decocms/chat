@@ -289,6 +289,8 @@ export function suggestTitle(text: string): string {
   const title = what.charAt(0).toUpperCase() + what.slice(1);
   return title.length > 48 ? `${title.slice(0, 47).trimEnd()}…` : title;
 }
+/** The DM with @chat (the welcome, over) is the open page: a reload opens it again (AppShell). Holds the email. */
+export const WELCOME_DM_OPEN_KEY = "vb:welcome-dm-open";
 /** The first run was over in this browser (`WELCOME_DONE_KEY`): the shell draws the product at once, so a returning
  *  person never sees the rail and the sidebar hide; a first run draws only the conversation from the first paint. */
 export const WELCOME_DONE_KEY = "vb:welcome-done";

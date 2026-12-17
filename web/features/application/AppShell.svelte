@@ -25,7 +25,7 @@
   } from "../smart-inbox/SmartSidebar.svelte";
   import { inboxNeedsYou } from "../waits/model";
   import { isConversationRoom } from "../home/model";
-  import { isSmartInboxId } from "../../../shared/dm";
+  import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
   import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
   import { waitsByAction } from "../smart-inbox/groups";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
@@ -46,6 +46,7 @@
   import WelcomeChat from "../welcome/WelcomeChat.svelte";
   import WelcomeRow from "../welcome/WelcomeRow.svelte";
   import {
+    WELCOME_DM_OPEN_KEY,
     WELCOME_DONE_KEY,
     rowState,
     welcomeFlag,
@@ -415,13 +416,32 @@
       const session = createWelcomeSession(email, storage, welcomeFlags.reset);
       const { progress } = get(session.state);
       welcome = session;
-      if (!progress.finished) {
+      // The DM with @chat that the welcome became was open when the page was left: a reload opens it again.
+      let dmOpen = false;
+      try {
+        dmOpen = storage?.getItem(WELCOME_DM_OPEN_KEY) === email;
+      } catch {
+        /* Browser storage may be disabled. */
+      }
+      if (!progress.finished || dmOpen) {
         if ($application.route.kind === "home") welcomeOpen = true;
         else welcomeWanted = true;
       }
     });
   });
   const welcomeView = $derived(welcome?.state ?? null);
+  // Whether the DM with @chat (the welcome, over) is the page now, kept for a reload.
+  $effect(() => {
+    const email = $personal.me?.email;
+    if (!welcome || !email) return;
+    const open = welcomeShown && !!$welcomeView?.progress.finished;
+    try {
+      if (open) localStorage.setItem(WELCOME_DM_OPEN_KEY, email);
+      else localStorage.removeItem(WELCOME_DM_OPEN_KEY);
+    } catch {
+      /* Browser storage may be disabled. */
+    }
+  });
   $effect(() => {
     const onHome = $application.route.kind === "home";
     untrack(() => {
@@ -465,6 +485,22 @@
   let welcomeReveal = $state<WelcomeReveal>(0);
   // The conversation became your DM with @chat (WelcomeChat says when: after its last line, not on the click).
   let welcomeOver = $state(false);
+  const welcomeRow = $derived(
+    $welcomeView
+      ? rowState(
+          {
+            ...$welcomeView.progress,
+            finished: welcomeShown
+              ? welcomeOver
+              : $welcomeView.progress.finished,
+          },
+          $welcomeView.live,
+        )
+      : "connect",
+  );
+  const hasChannel = $derived(
+    !!$personal.me?.books.some((b) => isChatChannelId(b.id)),
+  );
   const welcomeFirstRun = $derived(
     welcomeFirst &&
       $application.route.kind === "home" &&
@@ -563,15 +599,11 @@
   });
 </script>
 
-{#snippet welcomeTop()}{#if $welcomeView}<WelcomeRow
+<!-- One "chat" row: once the welcome is your DM with @chat, a chat channel you already have (src/chatChannel.ts, in
+     the DM list) is that row, and this one goes. -->
+{#snippet welcomeTop()}{#if $welcomeView && !(welcomeRow === "dm" && hasChannel)}<WelcomeRow
       lang={services.language}
-      state={rowState(
-        {
-          ...$welcomeView.progress,
-          finished: welcomeShown ? welcomeOver : $welcomeView.progress.finished,
-        },
-        $welcomeView.live,
-      )}
+      state={welcomeRow}
       current={welcomeShown}
       onopen={openWelcome}
     />{/if}{/snippet}

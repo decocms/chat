@@ -7,7 +7,8 @@ const pt = {
   rowOnline: "Seu agent está online",
   rowInbox: "Inbox",
   rowInboxNote: "Seu agent já está aqui",
-  dmFoot: "Aqui o @chat te conta o que é novo no deco.chat.",
+  dmFoot:
+    "O @chat não lê mensagens: o que você escrever aqui vai pro seu Inbox, onde o seu agent responde.",
   dmEnd: "Ir pro Inbox",
   guide: "chat",
   guideNote: "Só você e o @chat",
@@ -91,7 +92,8 @@ const en: Record<WelcomeCopyKey, string> = {
   rowOnline: "Your agent is online",
   rowInbox: "Inbox",
   rowInboxNote: "Your agent is here",
-  dmFoot: "Here @chat tells you what is new in deco.chat.",
+  dmFoot:
+    "@chat does not read messages: what you write here goes to your Inbox, where your agent answers.",
   dmEnd: "Go to the Inbox",
   guide: "chat",
   guideNote: "Only you and @chat",

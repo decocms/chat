@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { onMount, tick, untrack, type Snippet } from "svelte";
+  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
+  import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
+  import { isChatChannelId } from "../../../shared/dm";
   import type { Room } from "../../../shared/room";
   import type { MeData, OrgRoom } from "../../../shared/schemas";
   import type {
@@ -20,7 +22,11 @@
     createApplicationCopy,
     type ApplicationLanguage,
   } from "../application/copy";
+  import Chat from "../chat/Chat.svelte";
   import Message from "../chat/Message.svelte";
+  import Composer from "../composer/Composer.svelte";
+  import { createComposerDrafts } from "../composer/drafts";
+  import type { ComposerAgent, ComposerUpload } from "../composer/types";
   import { continues } from "../chat/model";
   import { createHomeApi } from "../home/api";
   import { MESSAGE_AVATAR, MESSAGE_ROW } from "../room-shell/shape";
@@ -114,7 +120,9 @@
   let shown = $state(
     untrack(() => (progress.pick || progress.skipped ? 1_000_000 : 1)),
   );
-  const visible = $derived(lines.slice(0, shown));
+  // A conversation that was over when the page opened is the DM from the start: all of it, at once.
+  const overAtOpen = untrack(() => progress.finished);
+  const visible = $derived(overAtOpen ? lines : lines.slice(0, shown));
   const reduced = prefersReducedMotion;
   $effect(() => {
     if (shown >= lines.length) {
@@ -164,10 +172,50 @@
   const reveal = $derived(revealOf(progress, visible));
   // The first run is over and the guide said its last line: the conversation is your DM with @chat from here (its
   // header, the DM's foot), with what was said kept above as its first messages.
-  const over = $derived(progress.finished && shown >= lines.length);
+  const over = $derived(
+    progress.finished && (overAtOpen || shown >= lines.length),
+  );
   $effect(() => {
     onover?.(over);
   });
+  // The end, in three phases: the welcome; "settling" (350 ms, none with reduced motion): the column widens to the
+  // room's chat column, the cards fold, the gaps close to the chat's and the composer comes up; then "dm": the room's
+  // own chat (Chat.svelte) with the same lines. A conversation that was over before (a reload) opens as "dm".
+  const SETTLE_MS = 350;
+  let phase = $state<"welcome" | "settling" | "dm">(
+    overAtOpen ? "dm" : "welcome",
+  );
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    if (!over) return;
+    untrack(() => {
+      if (phase !== "welcome") return;
+      phase = "settling";
+      settle = setTimeout(() => void toDm(), reduced.current ? 0 : SETTLE_MS);
+    });
+  });
+  onDestroy(() => clearTimeout(settle));
+  /** The swap to the room's chat, which sits at the foot of its column as a room's does: the first line is measured
+   *  before and after, and the chat slides from where the welcome's lines were down to its place (FLIP, 300 ms). */
+  async function toDm() {
+    const first = scroller?.querySelector<HTMLElement>(
+      '[data-welcome-line="0"]',
+    );
+    const from = first?.getBoundingClientRect().top;
+    phase = "dm";
+    await tick();
+    const timeline = scroller?.querySelector<HTMLElement>(
+      "[data-chat-timeline]",
+    );
+    const row = timeline?.querySelector<HTMLElement>("[data-chat-row]");
+    if (!timeline || !row || from === undefined || reduced.current) return;
+    const delta = from - row.getBoundingClientRect().top;
+    if (Math.abs(delta) < 1) return;
+    timeline.animate(
+      [{ transform: `translateY(${delta}px)` }, { transform: "none" }],
+      { duration: 300, easing: "cubic-bezier(0.215, 0.61, 0.355, 1)" },
+    );
+  }
   $effect(() => {
     onreveal?.(reveal);
   });
@@ -183,6 +231,11 @@
     return { ...base, author: "ai" };
   };
   const messages = $derived(visible.map(messageOf));
+  // The DM's history: what was said, without the cards (each card's outcome is a line already: your pick, "Pular por
+  // agora", your agent online, the room you made).
+  const history = $derived(
+    messages.filter((m): m is ChatMessage => m !== null),
+  );
   // The message before a line, for the chat's grouping: a card between two of the guide's lines keeps them one group.
   const before = (i: number): ChatMessage | undefined => {
     for (let k = i - 1; k >= 0; k--) {
@@ -216,6 +269,46 @@
       }),
     waiting: () => false,
   });
+  // The DM's room: your chat channel's id when you have one (its row in the DM list is this conversation), else one
+  // of its shape, so the chat draws it as the channel (no reply, no delete: MessageActions receiveOnly).
+  const channelId = $derived(
+    me.books.find((b) => isChatChannelId(b.id))?.id ?? `ch${"0".repeat(20)}`,
+  );
+  const dmRoom = $derived({
+    ...chatRoom,
+    id: channelId,
+    book: { title: say("guide"), owner: me.email },
+    messages: history,
+  } as unknown as Room);
+  // The composer: the app's own, with its drafts in memory. A send goes to your Inbox (session.toInbox), then the
+  // Inbox opens with it; no line is made up here, and nobody answers in this DM.
+  const dmDrafts = createComposerDrafts();
+  onDestroy(() => dmDrafts.dispose());
+  const dmAgents = $derived<ComposerAgent[]>(
+    live.online || progress.pick
+      ? [
+          {
+            name: live.online ?? progress.pick ?? "claude",
+            email: me.email,
+            kind: progress.pick ?? "claude",
+          },
+        ]
+      : [],
+  );
+  async function sendToInbox(command: RoomCommand): Promise<CommandOutcome> {
+    if (command.t !== "msg" || !command.text?.trim())
+      return { ok: false, error: say("failed") };
+    try {
+      await session.toInbox(command.text);
+    } catch {
+      return { ok: false, error: say("failed") };
+    }
+    oninbox();
+    return { ok: true };
+  }
+  const noUpload: ComposerUpload = async () => {
+    throw new Error(say("failed"));
+  };
   // Drawn `still`: the chat never asks these for anything.
   const chatActions = {
     request: async () => ({ ok: true }),
@@ -855,64 +948,127 @@
         ></span
       >
     </span>
-    <Badge variant="warning" class="ml-auto shrink-0">{say("preview")}</Badge>
+    {#if phase === "welcome"}<Badge variant="warning" class="ml-auto shrink-0"
+        >{say("preview")}</Badge
+      >{/if}
+    {#if phone && over}<Button
+        size="sm"
+        variant="ghost"
+        class="ml-auto shrink-0"
+        data-welcome-to-inbox
+        onclick={() => onfinish?.()}
+        ><Icon icon="inbox-01" size={16} />{say("dmEnd")}</Button
+      >{/if}
   </header>
-  <div bind:this={scroller} class="min-h-0 flex-1 overflow-y-auto">
-    <!-- The first run's column starts at the top of the page and grows down, as ChatGPT's first run (msg 394). -->
-    <div class="mx-auto flex max-w-2xl flex-col px-3 pt-9 pb-32">
-      {#each visible as item, i (i)}
-        {@const message = messages[i]}
-        {@const after = message ? before(i) : undefined}
-        <!-- A line of the same speaker right under the last one: 10px between them, so the guide's lines read as lines,
+  {#if phase === "dm"}<!-- Your DM with @chat: the room's own chat (Chat.svelte) in the room's chat column
+       (RoomLayoutFrame's data-room-chat: full width, 24px gutters, at the foot), the welcome's lines as its history. -->
+    <div
+      bind:this={scroller}
+      data-welcome-dm
+      class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 md:px-6"
+    >
+      <Chat
+        room={dmRoom}
+        thread="main"
+        list={history}
+        vb={bridge}
+        actions={chatActions}
+        onloadolder={() => {}}
+        live={false}
+        rum={false}
+      />
+    </div>{:else}
+    <div
+      bind:this={scroller}
+      class={[
+        "min-h-0 flex-1 overflow-y-auto transition-[padding] duration-300 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
+        phase === "settling" && "px-4 md:px-6",
+      ]}
+    >
+      <!-- The first run's column starts at the top of the page and grows down, as ChatGPT's first run (msg 394). At the
+         end it widens to the room's full chat column (its auto margins follow the max-width), and the cards fold. -->
+      <div
+        class={[
+          "mx-auto flex flex-col transition-[max-width,padding] duration-300 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
+          phase === "settling"
+            ? "max-w-full px-0 pt-9 pb-6"
+            : "max-w-2xl px-3 pt-9 pb-32",
+        ]}
+      >
+        {#each visible as item, i (i)}
+          {@const message = messages[i]}
+          {@const after = message ? before(i) : undefined}
+          <!-- A line of the same speaker right under the last one: 10px between them, so the guide's lines read as lines,
              not one paragraph (Rafael). The name-to-text gap and the gap between groups stay the chat's. -->
-        <!-- One spacing rule for the whole conversation (Rafael): 12px between two blocks of one speaker (a line, a
+          <!-- One spacing rule for the whole conversation (Rafael): 12px between two blocks of one speaker (a line, a
              list, a card, the icon list), before and after a card alike; a new speaker keeps the chat's own gap. -->
-        <div
-          data-welcome-line={i}
-          data-welcome-kind={item.kind}
-          class={[
-            "scroll-mt-4 animate-in duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:0.5rem] motion-reduce:animate-none",
-            i > 0 &&
-              (!message || (after && continues(after, message))) &&
-              BLOCK_GAP,
-          ]}
-        >
-          {#if message}<Message
-              {message}
-              previous={after}
-              vb={bridge}
-              room={chatRoom}
-              actions={chatActions}
-              still
-            />{/if}
-          {#if item.kind !== "guide" && item.kind !== "you"}
-            <!-- A card goes in the body column of the message above it (the chat's row shape). -->
-            <div class={[MESSAGE_ROW, "px-3"]}>
-              <div class={MESSAGE_AVATAR}></div>
-              <div class="min-w-0 flex-1">{@render line(item)}</div>
-            </div>{/if}
-        </div>
-      {/each}
-    </div>
-  </div>
-  <!-- The DM's foot comes in under the conversation (its row grows from 0, 300 ms; at once with reduced motion). -->
+          <div
+            data-welcome-line={i}
+            data-welcome-kind={item.kind}
+            class={[
+              "scroll-mt-4 animate-in transition-[padding] duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:0.5rem] motion-reduce:animate-none motion-reduce:transition-none",
+              i > 0 &&
+                (!message || (after && continues(after, message))) &&
+                (phase === "settling" ? "pt-0" : BLOCK_GAP),
+            ]}
+          >
+            {#if message}<Message
+                {message}
+                previous={after}
+                vb={bridge}
+                room={chatRoom}
+                actions={chatActions}
+                still
+              />{/if}
+            {#if item.kind !== "guide" && item.kind !== "you"}
+              <!-- A card goes in the body column of the message above it (the chat's row shape). At the end it folds
+                 (its row to 0, faded): the DM's history keeps only what was said. -->
+              <div
+                class={[
+                  "grid transition-[grid-template-rows,opacity] duration-300 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
+                  phase === "settling"
+                    ? "grid-rows-[0fr] opacity-0"
+                    : "grid-rows-[1fr]",
+                ]}
+                inert={phase !== "welcome"}
+              >
+                <div class="min-h-0 overflow-hidden">
+                  <div class={[MESSAGE_ROW, "px-3"]}>
+                    <div class={MESSAGE_AVATAR}></div>
+                    <div class="min-w-0 flex-1">{@render line(item)}</div>
+                  </div>
+                </div>
+              </div>{/if}
+          </div>
+        {/each}
+      </div>
+    </div>{/if}
+  <!-- The app's composer comes up under the DM (its row grows from 0, 300 ms; at once with reduced motion). @chat
+       reads no message (it answers nothing, and its channel is receive-only: src/chatChannel.ts), so what you send
+       goes to your Inbox, where your agents answer; the line over the composer says so, and the Inbox opens. -->
   <div
     class={[
       "grid shrink-0 transition-[grid-template-rows] duration-300 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
-      over ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+      phase === "welcome" ? "grid-rows-[0fr]" : "grid-rows-[1fr]",
     ]}
-    inert={!over}
+    inert={phase === "welcome"}
   >
-    <div class="min-h-0 overflow-hidden">
-      <div
-        data-welcome-dm-foot
-        class="flex flex-col items-center gap-2 border-t border-border px-5 py-3 text-center text-sm text-muted-foreground"
+    <div class="min-h-0 overflow-hidden" data-welcome-composer>
+      <p
+        class="m-0 px-4 pt-2 text-center text-xs text-muted-foreground md:px-6"
       >
         {say("dmFoot")}
-        {#if phone}<Button size="sm" onclick={() => onfinish?.()}
-            ><Icon icon="inbox-01" size={16} />{say("dmEnd")}</Button
-          >{/if}
-      </div>
+      </p>
+      <Composer
+        room={dmRoom}
+        thread="main"
+        vb={bridge}
+        drafts={dmDrafts}
+        request={sendToInbox}
+        upload={noUpload}
+        navigate={() => {}}
+        agents={dmAgents}
+      />
     </div>
   </div>
 </section>

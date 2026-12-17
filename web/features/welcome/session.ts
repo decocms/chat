@@ -36,6 +36,9 @@ export type WelcomeSession = {
   /** Your first @ to your agent: sent in your Inbox room (where your agents work with you), then kept. Throws when the
    *  room refuses it. */
   mention(text: string): Promise<void>;
+  /** A message to your Inbox room (where your agents answer), from the DM's composer after the welcome: @chat reads no
+   *  message, so the composer sends where somebody does. Throws when the room refuses it. */
+  toInbox(text: string): Promise<void>;
   /** Read the server now and every `every` ms until your agent is online. */
   watch(every?: number): () => void;
 };
@@ -102,6 +105,12 @@ export function createWelcomeSession(
     grants = mine.agents;
     relive();
   }
+  // Your own DM is made only when a page or a socket opens it, so a post there before that is refused (403); your
+  // Inbox always exists (POST /api/smart-inbox makes it).
+  async function toInbox(text: string) {
+    inbox ??= (await homeApi.smartInbox(AbortSignal.timeout(15_000))).id;
+    await post(inbox, text);
+  }
   return {
     state,
     pick(agent) {
@@ -143,12 +152,10 @@ export function createWelcomeSession(
       save({ ...get(state).progress, created: room });
     },
     async mention(text) {
-      // Your own DM is made only when a page or a socket opens it, so a post there before that is refused (403);
-      // your Inbox always exists (POST /api/smart-inbox makes it).
-      inbox ??= (await homeApi.smartInbox(AbortSignal.timeout(15_000))).id;
-      await post(inbox, text);
+      await toInbox(text);
       save({ ...get(state).progress, mentioned: text });
     },
+    toInbox,
     watch(every = POLL_MS) {
       const stop = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;

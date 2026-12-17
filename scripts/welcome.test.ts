@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { get } from "svelte/store";
 import { welcomeText } from "../web/features/welcome/copy";
 import { createWelcomeSession } from "../web/features/welcome/session";
 import {
@@ -364,4 +365,8 @@ test("the first @ goes to your Inbox room, where your agents are", async () => {
   );
   await session.mention("@claude oi");
   expect(posted).toEqual([["si0123", "@claude oi"]]);
+  // The DM's composer after the welcome sends there too (@chat reads no message), and keeps no progress.
+  await session.toInbox("oi de novo");
+  expect(posted.at(-1)).toEqual(["si0123", "oi de novo"]);
+  expect(get(session.state).progress.mentioned).toBe("@claude oi");
 });
