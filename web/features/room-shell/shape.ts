@@ -3,6 +3,15 @@
 // components and the skeleton both import these; change a shape here, not in
 // one of them. The composer's shape is in composer/shape.ts.
 
+/** The desktop top bar and its loading state use the same control sizes. */
+export const HEADER_BUTTON = "sm";
+export const HEADER_ICON_BUTTON = "icon-sm";
+export const HEADER_ROOM_SEARCH = "mr-2 h-7 w-80 min-w-36 shrink! px-2.5";
+export const HEADER_CONVERSATION_SEARCH = "mr-1 h-7 px-2.5";
+export const HEADER_PANEL_TAB = "h-7 rounded-lg border";
+export const HEADER_PANEL_TAB_CONTENT = "gap-1.5 pr-7 pl-2.5";
+export const HEADER_PHONE_ICON = "size-10 shrink-0 rounded-full";
+
 /** A message (chat/Message.svelte): the avatar column, then the body. */
 export const MESSAGE_ROW = "flex items-start gap-4";
 /** The avatar column of a message: 40px, also when a follow-up shows only the time. Never taller than the 40px avatar:
