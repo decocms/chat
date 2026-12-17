@@ -64,7 +64,7 @@
         aria-label={t("Quem vê este app")}
         title={t("Quem vê este app")}
         class={cn(
-          "relative inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 font-sans text-xs font-medium transition-colors",
+          "relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 font-sans text-xs font-medium transition-colors",
           link
             ? "bg-primary text-primary-foreground hover:bg-primary/90"
             : "text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -97,7 +97,7 @@
           disabled={busy || link === undefined}
           data-app-share-option={row.value}
           class={cn(
-            "flex items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent disabled:opacity-60",
+            "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-60",
             on && "bg-accent",
           )}
           onclick={() => void set(row.value)}
@@ -117,7 +117,7 @@
         /><button
           type="button"
           data-app-share-copy
-          class="h-8 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground"
+          class="h-8 cursor-pointer rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground"
           onclick={() => void copyChatText(link.url)}>{t("Copiar")}</button
         >
       </div>
@@ -125,7 +125,7 @@
         type="button"
         data-app-share-off
         disabled={busy}
-        class="mt-2 text-xs text-destructive hover:underline"
+        class="mt-2 cursor-pointer text-xs text-destructive hover:underline"
         onclick={() => void set("private")}>{t("Desativar link")}</button
       >{/if}
   </PopoverContent></Popover
