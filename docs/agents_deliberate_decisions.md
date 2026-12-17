@@ -7303,6 +7303,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the commit.
 - Status: closed. The phone gap is resolved by the v4 follow-up.
 
+### 2026-12-17 · feat/thread-menu-parity · Thread link in ⋮; the row's tasks as a count
+
+- Agent: claude-opus-5-5
+- Context: Pamela asked for the same thread actions and the same sidebar rows in the web and the desktop app. The web had "Renomear thread" but no "Copiar link da thread" in the top bar's ⋮. The desktop app has no progress bar under a thread row: it shows "done/total" at the end of the preview line (chat-desktop `row_count`). Nobody said where the link goes in ⋮, what to do with the loading skeleton's faint bar, or how the event is counted.
+- Decision:
+  - "Copiar link da thread" is the first item of both ⋮ menus (the phone's in every epic, and a computer's with no hover, which shows only in a thread you can rename), before "Renomear thread", as the desktop app's thread menu has the link first. A computer with hover has no ⋮ in the bar: its thread link is the sidebar row's menu (and decocms/chat#1079's top-bar button). It uses `copyThreadLink`, the same link and notice as the sidebar's `ThreadMenu`. The main thread has no item.
+  - The row's count follows the desktop app: none with no tasks; muted "d/n"; green (`text-success`) when all are done on an open thread; muted on a done thread. It is the last thing on the preview line, after the badge and the done ✓. The desktop's click on the green count (it marks the thread done) and its hover ✓ are not copied: the web marks a thread done from the row's menu or ⌘⇧E.
+  - The skeleton loses its faint bar too, so it keeps the real row's two lines. `inboxProgress` loses `width`, which only the bar read.
+  - No `track()` event: the browser has no analytics path of its own, as for the sidebar's "Copiar link da thread" (see "2026-11-26 · viktor/thread-context-menu"). A copy makes no server call.
+- Other options: Put the link after "Renomear thread". Show it only on phones. A typed route for a `thread_link_copied` event (a server change for a copy). Keep the bar and add the count.
+- Risk: low. Two menu items and one row element.
+- Undo: Revert the commit.
+- Status: open
+
 ### 2026-12-17 · feat/proactive-inbox · Pamela's review: no priority pills, a quieter summary
 
 - Agent: claude-opus-5-5

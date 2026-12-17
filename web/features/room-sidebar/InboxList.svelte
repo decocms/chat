@@ -45,6 +45,7 @@
     withLeaving,
     type InboxRow as InboxRowData,
     inboxRows,
+    inboxTaskCount,
     inboxView,
     type InboxFilter,
   } from "./inbox";
@@ -814,7 +815,6 @@
             }}
           >
             {#each drawnRows as row (row.epic.id)}
-              {@const look = epicStatusLook(row.status)}
               {@const tip = tipLines(row)}
               {@const agent = row.last?.kind === "agent"}
               {@const youLast =
@@ -881,7 +881,7 @@
                           news: row.unread > 0,
                         }}
                     t={vb.t}
-                    progress={{ value: row.progress.width, color: look.text }}
+                    tasks={inboxTaskCount(row.progress, row.done)}
                     {tip}
                     labels={{ you: vb.t("Você") }}
                     onopen={() => onopen(row.epic.id)}

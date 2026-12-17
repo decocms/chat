@@ -1703,6 +1703,106 @@ test("a phone renames the open thread from ⋮ (Renomear thread), with the same 
     h.target.querySelector("[data-phone-thread]")!.textContent!.trim(),
   ).toBe("Phone title");
 });
+test("⋮ copies the open thread's link (Copiar link da thread) before Renomear thread, on a phone and a computer; the main thread has none", async () => {
+  const copied: string[] = [];
+  const clipboard = navigator.clipboard,
+    execCommand = document.execCommand;
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (text: string) => {
+        copied.push(text);
+      },
+    },
+  });
+  document.execCommand = () => false;
+  cleanups.push(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: clipboard,
+    });
+    document.execCommand = execCommand;
+  });
+  const h = await actualRoomShell();
+  h.publish(h.canonical);
+  await flush();
+  const openMenu = async (trigger: string, content: string) => {
+    h.target
+      .querySelector<HTMLElement>(`[data-room-bar] ${trigger}`)!
+      .dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          pointerType: "mouse",
+        }),
+      );
+    await flush();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flush();
+    return document.querySelector<HTMLElement>(content)!;
+  };
+  const close = async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    await flush();
+  };
+  const items = (menu: HTMLElement, attribute: string) =>
+    [...menu.querySelectorAll(`[${attribute}]`)].map((el) =>
+      el.getAttribute(attribute),
+    );
+  // A computer, the main thread: no ⋮ (the room's link is in the sidebar's top row).
+  expect(h.target.querySelector("[data-room-bar] [data-desktop-more]")).toBe(
+    null,
+  );
+  // A computer with no hover, in a thread: ⋮ has the link first, then Rename.
+  h.services.actions.navigate({ roomId: "aaaaaa", thread: "e" });
+  await flush();
+  let menu = await openMenu("[data-desktop-more]", "[data-desktop-more-menu]");
+  expect(items(menu, "data-desktop-more-item").slice(0, 2)).toEqual([
+    "link",
+    "rename",
+  ]);
+  const link = menu.querySelector<HTMLElement>(
+    '[data-desktop-more-item="link"]',
+  )!;
+  expect(link.textContent!.trim()).toBe("Copy thread link");
+  expect(link.querySelector("use")?.getAttribute("href")?.split("#")[1]).toBe(
+    "link-01",
+  );
+  link.click();
+  await flush();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await flush();
+  // The same link as the thread menu's and the desktop app's: the room with ?t=<thread>.
+  expect(copied).toEqual([new URL("/b/aaaaaa?t=e", location.href).href]);
+  expect(document.body.textContent).toContain(h.services.t("Copiado"));
+  // A phone: the same item, before Rename.
+  environment.happyDOM.setViewport({ width: 400, height: 800 });
+  cleanups.push(() =>
+    environment.happyDOM.setViewport({ width: 1024, height: 768 }),
+  );
+  await flush();
+  menu = await openMenu("[data-phone-more]", "[data-phone-more-menu]");
+  expect(items(menu, "data-phone-more-item").slice(0, 2)).toEqual([
+    "link",
+    "rename",
+  ]);
+  menu.querySelector<HTMLElement>('[data-phone-more-item="link"]')!.click();
+  await flush();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(copied).toEqual([
+    new URL("/b/aaaaaa?t=e", location.href).href,
+    new URL("/b/aaaaaa?t=e", location.href).href,
+  ]);
+  await close();
+  // A phone, the main thread: none.
+  h.services.actions.navigate({ roomId: "aaaaaa", thread: "main" });
+  await flush();
+  menu = await openMenu("[data-phone-more]", "[data-phone-more-menu]");
+  expect(items(menu, "data-phone-more-item")).not.toContain("link");
+});
 test("the room's name has no right-click menu: its buttons are beside it, and the rail's room menu keeps star, link and webhooks (Gimenes 10178)", async () => {
   const h = await actualRoomShell();
   h.publish(h.canonical);

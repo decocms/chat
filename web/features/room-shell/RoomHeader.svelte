@@ -49,6 +49,7 @@
   } from "./shape";
   import {
     canRenameThread,
+    copyThreadLink,
     killThread,
     renamedTitle,
     renameThread,
@@ -217,6 +218,18 @@
   const phoneKillable = $derived(
     !!phoneEpic && canKillThread(phoneEpic, header.room.me),
   );
+  // "Copiar link da thread" in ⋮ (the phone's, and a computer's with no hover), before "Renomear thread", as the thread
+  // menu (ThreadMenu) and the desktop app's (Pamela, 2026-12-17: the same items in both apps).
+  function copyOpenThreadLink() {
+    const epic = phoneEpic;
+    if (!current() || !epic) return;
+    void copyThreadLink(
+      header.room.id,
+      epic.id,
+      (text) => header.vb.notice?.(text),
+      header.vb.t,
+    );
+  }
   function killOpenThread() {
     const epic = phoneEpic;
     if (!current() || !epic || !phoneKillable) return;
@@ -699,6 +712,12 @@
                 event.preventDefault();
               }}
               ><DropdownMenuItem
+                data-desktop-more-item="link"
+                onSelect={copyOpenThreadLink}
+                ><Icon icon="link-01" />{t(
+                  "Copiar link da thread",
+                )}</DropdownMenuItem
+              ><DropdownMenuItem
                 data-desktop-more-item="rename"
                 onSelect={openRename}
                 ><Icon icon="pencil-01" />{t(
@@ -771,16 +790,24 @@
           sideOffset={6}
           data-phone-more-menu
           class={[studioType, "w-56"].join(" ")}
-          >{#if phoneRenamable}<DropdownMenuItem
-              data-phone-more-item="rename"
-              onSelect={openRename}
-              ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
-            >{#if phoneKillable}<DropdownMenuItem
-                data-phone-more-item="kill"
-                variant="destructive"
-                onSelect={killOpenThread}
-                ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
-              >{/if}<DropdownMenuSeparator
+          >{#if phoneEpic}<DropdownMenuItem
+              data-phone-more-item="link"
+              onSelect={copyOpenThreadLink}
+              ><Icon icon="link-01" />{t(
+                "Copiar link da thread",
+              )}</DropdownMenuItem
+            >{#if phoneRenamable}<DropdownMenuItem
+                data-phone-more-item="rename"
+                onSelect={openRename}
+                ><Icon icon="pencil-01" />{t(
+                  "Renomear thread",
+                )}</DropdownMenuItem
+              >{#if phoneKillable}<DropdownMenuItem
+                  data-phone-more-item="kill"
+                  variant="destructive"
+                  onSelect={killOpenThread}
+                  ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
+                >{/if}{/if}<DropdownMenuSeparator
             />{/if}{#if onstartcall}<DropdownMenuItem
               data-phone-more-item="call"
               onSelect={() => {

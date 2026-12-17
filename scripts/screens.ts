@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3339,6 +3339,7 @@ try {
   if (flag("searchlink")) await searchLinkScreens(browser, shots);
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
+  if (flag("thread-parity")) await threadParityScreens(browser, shots);
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
@@ -6581,6 +6582,203 @@ async function webhookIdentityScreens(
       }
       await context.close();
     }
+}
+
+/**
+ * The web as the desktop app (--thread-parity, Pamela 2026-12-17): the room's thread rows with their tasks as "d/n" at
+ * the end of the preview line and no progress bar (5/10 muted, 2/2 green, none without tasks, a done thread never
+ * green), and the phone's ⋮ in a thread with "Copiar link da thread" before "Renomear thread". At 1440 and 390 px,
+ * light and dark.
+ * `--before` (a dev server of main) takes the same screens and skips the checks.
+ * The run fails if a row draws a bar, a count is wrong, or the link item is missing or copies another link.
+ */
+async function threadParityScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const before = flag("before");
+  const tag = before ? "before" : "after";
+  const made = await fetch(`${base}/api/books`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({ title: "Sala com tarefas" }),
+  });
+  if (!made.ok) throw new Error(`create room: ${made.status}`);
+  const { id } = (await made.json()) as { id: string };
+  const threads = [
+    {
+      id: "d0000001",
+      title: "Configurar o domínio de teste",
+      tasks: 1,
+      done: 1,
+    },
+    {
+      id: "d0000002",
+      title: "Escrever o guia de onboarding",
+      tasks: 0,
+      done: 0,
+    },
+    {
+      id: "d0000003",
+      title: "Atualizar a página de preços",
+      tasks: 2,
+      done: 2,
+    },
+    { id: "d0000004", title: "Preparar a demo de sexta", tasks: 10, done: 5 },
+  ];
+  const closed = "d0000001",
+    open = "d0000004";
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  await setup.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  await commands(
+    setup,
+    id,
+    threads.flatMap((thread) => [
+      { t: "epic", title: thread.title, id: thread.id },
+      ...Array.from({ length: thread.tasks }, (_, n) => ({
+        t: "task.add",
+        epic: thread.id,
+        title: `Tarefa ${n + 1}`,
+      })),
+    ]),
+  );
+  // A last message in each, so each row has its preview line (before a thread is closed: a message would open it
+  // again).
+  for (const [n, thread] of threads.entries()) {
+    await setup.goto(`${base}/b/${id}?t=${thread.id}`, {
+      waitUntil: "networkidle",
+    });
+    await send(setup, `Atualização ${n + 1}: segue o andamento.`);
+  }
+  // The tasks' ids come in the room's state: mark the first `done` of each thread done, then close one thread.
+  const state = (await (
+    await fetch(`${base}/api/books/${id}/room`)
+  ).json()) as { epics: { id: string; tasks: { id: string }[] }[] };
+  const tasks = state.epics.map((epic) => ({
+    id: epic.id,
+    tasks: epic.tasks.map((task) => task.id),
+  }));
+  await commands(setup, id, [
+    ...threads.flatMap((thread) =>
+      (tasks.find((epic) => epic.id === thread.id)?.tasks ?? [])
+        .slice(0, thread.done)
+        .map((task) => ({ t: "task.status", id: task, status: "done" })),
+    ),
+    { t: "epic.done", id: closed, done: true },
+  ]);
+  await setup.close();
+  const check = (ok: boolean, why: string) => {
+    if (!before && !ok) throw new Error(`thread-parity: ${why}`);
+  };
+  const row = (page: Page, epic: string) =>
+    page.locator(`[data-room-sidebar] [data-inbox-row="${epic}"]`);
+  const count = async (page: Page, epic: string) => {
+    const tasks = row(page, epic).locator("[data-inbox-tasks]");
+    return (await tasks.count())
+      ? {
+          text: (await tasks.textContent())?.trim(),
+          state: await tasks.getAttribute("data-inbox-tasks"),
+        }
+      : null;
+  };
+  const rows = async (page: Page) => {
+    check(
+      (await page
+        .locator("[data-room-sidebar] [data-inbox-row] progress")
+        .count()) === 0,
+      "a row still draws its progress bar",
+    );
+    check(
+      JSON.stringify(await count(page, open)) ===
+        JSON.stringify({ text: "5/10", state: "open" }),
+      "the 5/10 row",
+    );
+    check(
+      JSON.stringify(await count(page, "d0000003")) ===
+        JSON.stringify({ text: "2/2", state: "complete" }),
+      "the 2/2 row is not green",
+    );
+    check(
+      (await count(page, "d0000002")) === null,
+      "a row without tasks shows a count",
+    );
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    for (const width of [1440, 390] as const) {
+      const phone = width === 390;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        isMobile: phone,
+        hasTouch: phone,
+        permissions: ["clipboard-read", "clipboard-write"],
+      });
+      const page = await context.newPage();
+      const shot = async (file: string) => {
+        await page.waitForTimeout(400);
+        const path = `thread-parity-${tag}-${file}-${scheme}-${width}.png`;
+        await page.screenshot({ path: join(out, path) });
+        shots.push(path);
+      };
+      await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      if (phone) await page.locator("[data-phone-title]").tap();
+      await page.locator("[data-inbox-chip=all]").click();
+      await row(page, open).waitFor();
+      await page.mouse.move(0, 0);
+      await rows(page);
+      await shot("sidebar");
+      await page.locator("[data-inbox-chip=done]").click();
+      await row(page, closed).waitFor();
+      await page.mouse.move(0, 0);
+      if (!phone) await shot("sidebar-done");
+      // A done thread is never green (the room sends a done thread with no tasks, so it has no count here).
+      check(
+        (await count(page, closed))?.state !== "complete",
+        "a done thread's count is green",
+      );
+      // ⋮ in a thread: "Copiar link da thread", then "Renomear thread".
+      await page.goto(`${base}/b/${id}?t=${open}`, {
+        waitUntil: "networkidle",
+      });
+      if (!phone) {
+        // A computer with hover has no ⋮ in the bar (the panes are in the side panel); its thread link is the sidebar
+        // row's menu. The ⋮ with the link is the phone's (and a computer's with no hover: the DOM test covers it).
+        await page.mouse.move(0, 0);
+        await shot("thread");
+        await context.close();
+        continue;
+      }
+      const more = phone ? "[data-phone-more]" : "[data-desktop-more]";
+      const menu = phone
+        ? "[data-phone-more-menu]"
+        : "[data-desktop-more-menu]";
+      const item = phone ? "data-phone-more-item" : "data-desktop-more-item";
+      await page.locator(`[data-room-bar] ${more}`).click();
+      await page.locator(menu).waitFor();
+      await page.mouse.move(0, 0);
+      await shot("menu");
+      const link = page.locator(`${menu} [${item}="link"]`);
+      check((await link.count()) === 1, "⋮ has no Copiar link da thread");
+      if (await link.count()) {
+        await link.click();
+        await page
+          .locator("aside[role=status]", { hasText: "Copiado" })
+          .waitFor();
+        const copied = await page.evaluate(() =>
+          navigator.clipboard.readText(),
+        );
+        check(
+          copied === `${base}/b/${id}?t=${open}`,
+          `the clipboard holds ${JSON.stringify(copied)}`,
+        );
+        await shot("copied");
+      } else await page.keyboard.press("Escape");
+      await context.close();
+    }
+  }
 }
 
 /**
