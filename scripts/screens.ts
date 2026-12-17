@@ -7913,7 +7913,8 @@ async function inboxBriefScreens(
         await page
           .locator("[data-smart-brief]:visible")
           .last()
-          .waitFor({ timeout: 20_000 });
+          // A new person's first summary can take a while on a busy local Worker.
+          .waitFor({ timeout: 45_000 });
         await page.locator("[data-chat-notice]:visible").first().waitFor();
         await page.locator("[data-smart-agent-off]:visible").waitFor();
         assert.equal(

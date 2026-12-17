@@ -745,6 +745,7 @@
                   class="flex shrink-0 items-center gap-0.5 pr-2 pl-1 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
                   ><IconButton
                     label={t("Concluir")}
+                    tooltipSide="left"
                     data-brief-done-conclude={d.key}
                     class="text-success hover:text-success"
                     onclick={() => {
@@ -752,6 +753,7 @@
                     }}><Icon icon="check" size={16} /></IconButton
                   ><IconButton
                     label={t("Não fechar")}
+                    tooltipSide="left"
                     data-brief-done-keep={d.key}
                     class="text-muted-foreground"
                     onclick={() => {
