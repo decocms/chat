@@ -1831,9 +1831,6 @@ const EN: Readonly<Record<string, string>> = {
   "Ver o tour": "Show the tour",
   // Where a message was sent from (shared/sentVia.ts): the app's name is the same in both languages.
   "via {app}": "via {app}",
-  "Mostrar de onde envio minhas mensagens": "Show where I send messages from",
-  "Suas mensagens novas mostram o app, como “via Decochat for iOS”.":
-    "Your new messages show the app, like “via Decochat for iOS”.",
   "Avisos de threads paradas": "Stalled thread alerts",
   "O chat avisa na Caixa de entrada quando uma thread sua fica parada por 3 dias.":
     "chat alerts you in the Inbox when a thread you own has been idle for 3 days.",

@@ -178,6 +178,8 @@ export async function meFor(
     )
       return {
         ...hit.data,
+        read_receipts: true,
+        show_message_via: true,
         v: await currentVersion(env, req.url),
         cached: true,
         flags: meFlags(env, email),
@@ -192,7 +194,7 @@ export async function meFor(
   const readProfile = async (includeStaleAlerts = true) =>
     db
       .prepare(
-        `SELECT name, avatar, lang, read_receipts, auto_approve, show_message_via, ${includeStaleAlerts ? "vibe_stale_alerts" : "NULL AS vibe_stale_alerts"}, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`,
+        `SELECT name, avatar, lang, auto_approve, ${includeStaleAlerts ? "vibe_stale_alerts" : "NULL AS vibe_stale_alerts"}, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`,
       )
       .bind(email)
       .first<Record<string, unknown>>();
@@ -384,9 +386,9 @@ export async function meFor(
         .map((r) => ({ ...r, rooms: [], domain: true })),
     ]),
     folders: keep("folders", MeFolder, folders),
-    read_receipts: me?.read_receipts !== 0,
+    read_receipts: true,
     auto_approve: autoApproveOn(me?.auto_approve as number | null | undefined),
-    show_message_via: me?.show_message_via !== 0,
+    show_message_via: true,
     vibe_stale_alerts: me?.vibe_stale_alerts === 1,
     archived_dms: Number(me?.archived_dms ?? 0),
     counts,
@@ -1056,42 +1058,10 @@ export function services(
     consentContext: () => consentContext(env, req0, email),
     routerStats: (room) => routerStats(env.DB, email, room),
     setProfilePublic: (on) => setProfilePublic(env.DB, email, on),
-    setReadReceipts: async (on) => {
-      await env.DB.prepare(`UPDATE users SET read_receipts = ? WHERE email = ?`)
-        .bind(on ? 1 : 0, email)
-        .run();
-      // Your DMs push their receipts again: the other person's tab drops (or gets back) your face and theirs at once.
-      const dms = await env.DB.prepare(
-        `SELECT m.book_id FROM members m JOIN books b ON b.id = m.book_id WHERE m.email = ? AND b.dm IS NOT NULL`,
-      )
-        .bind(email)
-        .all<{ book_id: string }>();
-      ctx.waitUntil(
-        Promise.all(
-          dms.results.map((r) =>
-            bookStub(env, r.book_id)
-              .pushReceipts()
-              .catch(() => {}),
-          ),
-        ),
-      );
-      ctx.waitUntil(poke(env, [email], { t: "me" }));
-      return { on };
-    },
     setAutoApprove: async (on) => {
       await env.DB.prepare(`UPDATE users SET auto_approve = ? WHERE email = ?`)
         .bind(on ? 1 : 0, email)
         .run();
-      ctx.waitUntil(poke(env, [email], { t: "me" }));
-      return { on };
-    },
-    setMessageVia: async (on) => {
-      await env.DB.prepare(
-        `UPDATE users SET show_message_via = ? WHERE email = ?`,
-      )
-        .bind(on ? 1 : 0, email)
-        .run();
-      // The rooms read it when you post, kept for SENT_VIA_TTL_MS (src/book.ts sentViaFor): no poke reaches them.
       ctx.waitUntil(poke(env, [email], { t: "me" }));
       return { on };
     },

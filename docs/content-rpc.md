@@ -45,6 +45,10 @@ This document describes the content API and the ws-me data flow (the realtime da
    - A `state` event reads the room again (resumed, once for a burst of 500 ms).
    - Every command goes by `room.command`: the same commands as the room socket, with the same rules.
 
+### Read receipts and message sources
+
+Room members see read receipts in rooms and DMs. The `receipts` event and its cadence stay the same. New messages with a known source carry `sent_via`; older messages keep their stored fields. For released clients, `/api/me` reports both former switches as true, and the old POST routes `/api/me/read-receipts` and `/api/me/message-via` return `{ "on": true }` without changing any data.
+
 ### Catch-up
 
 - The `Person` keeps the newest 200 room events (`ROOM_LOG`, storage keys `e:<seq>`).

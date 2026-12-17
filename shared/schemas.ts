@@ -34,7 +34,7 @@ export const PostMessageBody = z.object({
     }),
   ),
   /** The app it is sent from (shared/sentVia.ts SENT_VIA); another value is dropped. The room keeps it only when the
-   *  author shows it (users.show_message_via). */
+   *  client supplies it or the server can identify the agent's app. */
   sent_via: z.optional(z.string()),
   /** The older name of the Android Auto app's sent_via: "car" is "android-auto". Nothing else reads it. */
   via: z.optional(z.string()),
@@ -1061,13 +1061,12 @@ export const MeData = z.object({
   counts: z.optional(z.record(z.string(), z.record(z.string(), z.number()))),
   /** Your folders on the rail (absent from a cache written before folders). */
   folders: z.optional(z.array(MeFolder)),
-  /** Read receipts in DMs (Settings → Account), on unless turned off; rooms always show them. Absent from older caches. */
+  /** Always on. Kept for released clients that still show the former switch. */
   read_receipts: z.optional(z.boolean()),
   /** "Aprovar tudo" (Settings → Account): every permission of your agents is approved by the server. On unless turned
    *  off (users.auto_approve = 0; Gimenes, Dec 2026). Absent from older caches (= on). */
   auto_approve: z.optional(z.boolean()),
-  /** "Mostrar de onde envio minhas mensagens" (Settings → Account): your new messages, and your agents', store the app
-   *  they were sent from (messages.sent_via). On unless turned off. Absent from older caches (= on). */
+  /** Always on. Kept for released clients that still show the former switch. */
   show_message_via: z.optional(z.boolean()),
   /** The chat's private stale-thread alerts. Absent from older caches (off). */
   vibe_stale_alerts: z.optional(z.boolean()),
@@ -1713,12 +1712,12 @@ export const AgentResult = z.object({
 });
 export type AgentResult = z.infer<typeof AgentResult>;
 export const ProfileSettingsBody = z.object({ public: z.boolean() });
-/** POST /api/me/read-receipts: read receipts in your DMs, reciprocal (off hides yours and theirs). */
+/** Legacy request. Read receipts are always on. */
 export const ReadReceiptsBody = z.object({ on: z.boolean() });
 export const AutoApproveBody = z.object({ on: z.boolean() });
 export const AutoApproveResult = z.object({ on: z.boolean() });
 export type AutoApproveResult = z.infer<typeof AutoApproveResult>;
-/** POST /api/me/message-via: show where you send your messages from (shared/sentVia.ts), the same body as auto-approve. */
+/** Legacy request. Known message sources always show. */
 export const MessageViaBody = z.object({ on: z.boolean() });
 export const MessageViaResult = z.object({ on: z.boolean() });
 export type MessageViaResult = z.infer<typeof MessageViaResult>;
