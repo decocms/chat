@@ -81,6 +81,9 @@ const pt = {
   getApp: "Baixar o app",
   agentOffline: "Ainda offline",
   agentOnline: "Online",
+  mixCopy: "Copie o prompt e cole no {client}.",
+  mixPaste: "Esperando você colar no {client}…",
+  mixConnecting: "Conectando…",
 } as const;
 export type WelcomeCopyKey = keyof typeof pt;
 const en: Record<WelcomeCopyKey, string> = {
@@ -162,6 +165,9 @@ const en: Record<WelcomeCopyKey, string> = {
   getApp: "Get the app",
   agentOffline: "Offline for now",
   agentOnline: "Online",
+  mixCopy: "Copy the prompt and paste it in {client}.",
+  mixPaste: "Waiting for you to paste it in {client}…",
+  mixConnecting: "Connecting…",
 };
 export const welcomeText = (
   lang: ApplicationLanguage,

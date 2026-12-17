@@ -22,6 +22,7 @@
     type ApplicationLanguage,
   } from "../application/copy";
   import Message from "../chat/Message.svelte";
+  import { continues } from "../chat/model";
   import { createHomeApi } from "../home/api";
   import { MESSAGE_AVATAR, MESSAGE_ROW } from "../room-shell/shape";
   import { setupPrompt } from "../smart-inbox/agents";
@@ -36,6 +37,7 @@
     roomCards,
     script,
     suggestTitle,
+    waitingStep,
     waitingStyle,
     waitingSteps,
     type WelcomeLine,
@@ -49,7 +51,9 @@
    * them, your computers' runner and agents, a first @ to your agent in your own DM, making a room. The guide itself is
    * a script (model.ts). Quiet on purpose (Rafael, msg 394): few boxes, a card only where there is something to do.
    * The lines are the chat's own messages (chat/Message.svelte, `still`: no actions), so the face, the name, the time
-   * and the gaps between and inside groups are the room's (Rafael, msg 425). A card sits in a message's body column.
+   * and the gap between groups are the room's (Rafael, msg 425); one speaker's lines are 10px apart. No "pensando…"
+   * between the guide's lines: the reading pause shows nothing, the next line fades in. A card sits in a message's
+   * body column.
    */
   let {
     session,
@@ -89,9 +93,6 @@
   );
   const visible = $derived(lines.slice(0, shown));
   const reduced = prefersReducedMotion;
-  const typing = $derived(
-    shown < lines.length && lines[shown]?.kind === "guide",
-  );
   $effect(() => {
     if (shown >= lines.length) {
       shown = Math.min(shown, lines.length);
@@ -167,13 +168,6 @@
     }
     return undefined;
   };
-  const thinking = $derived<ChatMessage>({
-    id: 10_000,
-    thread: "main",
-    author: "ai",
-    text: "",
-    ts: start + visible.length * 1000,
-  });
   const chatRoom = $derived({
     id: me.dm,
     me: me.email,
@@ -210,7 +204,7 @@
   const rooms = $derived(roomCards(me.books));
   const prompt = setupPrompt(location.origin);
   let copied = $state<"idle" | "done" | "failed">("idle");
-  // How the wait for your agent looks (Rafael, msg 427): `?waiting=a|b|c`, b by default.
+  // How the wait for your agent looks (Rafael, msg 427): `?waiting=a|b|c`; the mix by default.
   const style = waitingStyle(location.search);
   let helpOpen = $state(false);
   const STEPS: WelcomeCopyKey[] = ["stepCopy", "stepPaste", "stepOnline"];
@@ -353,7 +347,66 @@
   </ul>
 {/snippet}
 {#snippet waitingView()}
-  {#if style === "a"}
+  {#if style === "mix"}
+    <!-- The mix (Rafael): your agent's face and name, and under them the step you are on, in plain words. -->
+    {@const step = waitingStep(copied === "done", live)}
+    <div class="flex flex-col gap-3" data-welcome-waiting="mix">
+      <div class="flex items-center gap-3">
+        <span
+          class={[
+            "relative rounded-xl transition-[filter,opacity,scale] duration-500 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
+            step === "online" ? "scale-100" : "scale-95 opacity-50 grayscale",
+          ]}
+          ><Avatar
+            subject={{ kind: "agent", via: progress.pick ?? "claude" }}
+            size="md"
+          /><span
+            class={[
+              "absolute -right-0.5 -bottom-0.5 size-3 rounded-full ring-2 ring-card transition-colors duration-300",
+              step === "online"
+                ? "bg-success"
+                : step === "connecting"
+                  ? "animate-pulse bg-muted-foreground motion-reduce:animate-none"
+                  : "bg-muted-foreground/50",
+            ]}
+          ></span></span
+        >
+        <span class="flex min-w-0 flex-1 flex-col">
+          <span class="text-sm font-medium"
+            >{live.online ? `@${live.online}` : client}</span
+          >
+          <span
+            data-welcome-step={step}
+            data-welcome-online={step === "online" ? "" : undefined}
+            class={[
+              "flex items-center gap-1.5 text-xs",
+              step === "online" ? "text-success" : "text-muted-foreground",
+            ]}
+            >{#if step === "paste" || step === "connecting"}<Spinner
+                class="size-3"
+              />{/if}{say(
+              step === "online"
+                ? "agentOnline"
+                : step === "connecting"
+                  ? "mixConnecting"
+                  : step === "paste"
+                    ? "mixPaste"
+                    : "mixCopy",
+              { client },
+            )}{#if step === "online"}<Icon icon="check" size={12} />{/if}</span
+          >
+        </span>
+        {#if step !== "online" && live.late}<Button
+            size="xs"
+            variant="ghost"
+            class="text-muted-foreground"
+            aria-expanded={helpOpen}
+            onclick={() => (helpOpen = !helpOpen)}>{say("notShown")}</Button
+          >{/if}
+      </div>
+      {#if helpOpen && !live.online}{@render helpList()}{/if}
+    </div>
+  {:else if style === "a"}
     <!-- A · calm status: a dot that breathes, green when your agent is in; help is a quiet link after a minute. -->
     <div class="flex flex-col gap-2" data-welcome-waiting="a">
       <p
@@ -705,12 +758,22 @@
     <div class="mx-auto flex max-w-2xl flex-col px-3 pt-9 pb-32">
       {#each visible as item, i (i)}
         {@const message = messages[i]}
+        {@const after = message ? before(i) : undefined}
+        <!-- A line of the same speaker right under the last one: 10px between them, so the guide's lines read as lines,
+             not one paragraph (Rafael). The name-to-text gap and the gap between groups stay the chat's. -->
         <div
-          class="animate-in duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:0.5rem] motion-reduce:animate-none"
+          class={[
+            "animate-in duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:0.5rem] motion-reduce:animate-none",
+            message &&
+              after &&
+              messages[i - 1] === after &&
+              continues(after, message) &&
+              "pt-2.5",
+          ]}
         >
           {#if message}<Message
               {message}
-              previous={before(i)}
+              previous={after}
               vb={bridge}
               room={chatRoom}
               actions={chatActions}
@@ -724,19 +787,6 @@
             </div>{/if}
         </div>
       {/each}
-      {#if typing}<div
-          data-welcome-typing
-          class="animate-in duration-200 [--tw-enter-opacity:0] motion-reduce:animate-none"
-        >
-          <Message
-            message={thinking}
-            previous={before(visible.length)}
-            vb={bridge}
-            room={chatRoom}
-            actions={chatActions}
-            still
-          />
-        </div>{/if}
     </div>
   </div>
 </section>

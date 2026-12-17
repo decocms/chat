@@ -14,6 +14,7 @@ import {
   roomCards,
   rowState,
   script,
+  waitingStep,
   waitingStyle,
   waitingSteps,
   welcomeFlag,
@@ -131,6 +132,15 @@ test("online: an agent of the picked kind online, or a new connected agent", () 
   expect(liveOf("claude", 100, null, [grant(50)], 101).online).toBeNull();
   expect(liveOf("claude", 100, null, [grant(150)], 151).online).toBe("claude");
   expect(liveOf("claude", 0, null, [], LATE_MS + 1).late).toBe(true);
+  // Past the consent page, not called yet: connecting; its first call: online.
+  const approved = { ...grant(150), used_at: null };
+  expect(liveOf("claude", 100, null, [approved], 151)).toMatchObject({
+    online: null,
+    connecting: true,
+  });
+  expect(
+    liveOf("claude", 100, null, [{ ...approved, used_at: 160 }], 161),
+  ).toMatchObject({ online: "claude", connecting: false });
   expect(rowState(EMPTY_PROGRESS, { ...NO_LIVE, online: "claude" })).toBe(
     "online",
   );
@@ -243,11 +253,13 @@ test("the connect card: a title, the two agents and a small skip (Rafael, msg 42
   expect(welcomeText("en", "skip")).toBe("Skip for now");
 });
 
-test("the wait for your agent: ?waiting=a|b|c, b by default (Rafael, msg 427)", () => {
+test("the wait for your agent: ?waiting=a|b|c, the mix by default (Rafael, msg 427)", () => {
   expect(waitingStyle("?preview=welcome&waiting=a")).toBe("a");
   expect(waitingStyle("?waiting=c")).toBe("c");
-  expect(waitingStyle("?waiting=z")).toBe("b");
-  expect(waitingStyle("")).toBe("b");
+  expect(waitingStyle("?waiting=b")).toBe("b");
+  expect(waitingStyle("?waiting=z")).toBe("mix");
+  expect(waitingStyle("?waiting=")).toBe("mix");
+  expect(waitingStyle("")).toBe("mix");
 });
 
 test("the live checklist checks itself and helps where you stopped", () => {
@@ -266,4 +278,13 @@ test("the live checklist checks itself and helps where you stopped", () => {
     steps: ["done", "done", "done"],
     helpAt: null,
   });
+});
+
+test("the mix's status line follows the step you are on", () => {
+  expect(waitingStep(false, NO_LIVE)).toBe("copy");
+  expect(waitingStep(true, NO_LIVE)).toBe("paste");
+  expect(waitingStep(true, { ...NO_LIVE, connecting: true })).toBe(
+    "connecting",
+  );
+  expect(waitingStep(false, { ...NO_LIVE, online: "claude" })).toBe("online");
 });

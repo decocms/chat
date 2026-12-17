@@ -85,11 +85,14 @@ export type WelcomeLive = {
   online: string | null;
   /** Waited long for the agent after the prompt was copied. */
   late: boolean;
+  /** You approved your agent on the consent page (a new grant) and it has not called deco.chat yet (`used_at` null). */
+  connecting: boolean;
 };
 export const NO_LIVE: WelcomeLive = {
   machine: null,
   online: null,
   late: false,
+  connecting: false,
 };
 
 /** How long the guide waits for the agent before it says "Ainda não vi o seu agent". */
@@ -105,8 +108,11 @@ export function liveOf(
 ): WelcomeLive {
   if (!pick) return NO_LIVE;
   const mine = (agents?.mine ?? []).find((a) => a.kind === pick && a.online);
-  const fresh = grants.some((g) => g.connected_at >= pickedAt);
-  const online = mine ? mine.name : fresh ? pick : null;
+  // A new grant is your agent past the consent page; it is in once it has called deco.chat (`used_at`: null = never;
+  // absent = an older grant with no record, taken as in).
+  const fresh = grants.filter((g) => g.connected_at >= pickedAt);
+  const used = fresh.some((g) => g.used_at !== null);
+  const online = mine ? mine.name : used ? pick : null;
   const found = (agents?.machines ?? []).find(
     (m) => m.online && m.kind !== "sandbox" && !!m.kinds?.[pick],
   );
@@ -114,6 +120,7 @@ export function liveOf(
     machine: found ? { id: found.id, name: found.name } : null,
     online,
     late: !online && now - pickedAt > LATE_MS,
+    connecting: !online && fresh.length > 0,
   };
 }
 
@@ -264,13 +271,27 @@ export const filterRooms = <T extends { title: string }>(
     : [...rooms];
 };
 
-/** Three ways to show the wait for your agent (Rafael, msg 427), to try live with `?waiting=a|b|c` on the welcome:
- *  a, a calm status; b, a live checklist (the default); c, your agent's face that lights up. */
-export type WaitingStyle = "a" | "b" | "c";
+/** The ways to show the wait for your agent (Rafael, msg 427), to try live with `?waiting=` on the welcome: a, a calm
+ *  status; b, a live checklist; c, your agent's face that lights up; mix (the default), c's face with b's current step
+ *  as its status line. */
+export type WaitingStyle = "mix" | "a" | "b" | "c";
 export function waitingStyle(search: string): WaitingStyle {
   const asked = new URLSearchParams(search).get("waiting");
-  return asked === "a" || asked === "c" ? asked : "b";
+  return asked === "a" || asked === "b" || asked === "c" ? asked : "mix";
 }
+/** The mix's status line: where you are, in plain words. */
+export type WaitingStep = "copy" | "paste" | "connecting" | "online";
+export const waitingStep = (
+  copied: boolean,
+  live: Pick<WelcomeLive, "online" | "connecting">,
+): WaitingStep =>
+  live.online
+    ? "online"
+    : live.connecting
+      ? "connecting"
+      : copied
+        ? "paste"
+        : "copy";
 export type StepState = "done" | "current" | "todo";
 /** The live checklist (style b): copy the prompt, paste it in your agent, your agent online. A step checks itself when
  *  it happens: the copy click, then your agent online (the server cannot see the paste, so step 2 checks with step 3).
