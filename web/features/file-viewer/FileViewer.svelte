@@ -18,13 +18,8 @@
   import { hasSourceView, sourceMode } from "./sourceMode";
   import { csvData, externalFileURL, fileURL, viewerKind } from "./model";
   import { viewerText } from "./copy";
-  import {
-    stageDialogClass,
-    stageDividerClass,
-    stageHeaderClass,
-    stageTitleClass,
-    stageTone,
-  } from "./stage";
+  import { stageDividerClass, stageTone } from "./stage";
+  import StageDialog from "./StageDialog.svelte";
   import { fitted, isFitted, zoomLabel, zoomTo, type ZoomView } from "./zoom";
   let {
     controller,
@@ -83,8 +78,9 @@
       : $view.content?.kind,
   );
   const image = $derived(kind === "image");
-  /** A PDF opens in the same full-screen stage as an image: title bar, download, close and ←/→ through the thread's PDFs. */
-  const staged = $derived(image || kind === "pdf");
+  /** A PDF or an HTML page opens in the same full-screen stage (StageDialog) as an image: title bar, download, close
+   *  and ←/→ through the thread's files of its kind. The HTML page draws its own background inside its frame. */
+  const staged = $derived(image || kind === "pdf" || kind === "html");
   /** Markdown opens formatted, or as source when that was the last choice in this session. */
   const toggled = $derived(
     hasSourceView(
@@ -187,6 +183,13 @@
   };
   const zoomBy = (factor: number) => {
     if (zoom) zoom = zoomTo(zoom, zoom.scale * factor);
+  };
+  const onCloseAutoFocus = (event: Event) => {
+    const target = controller.returnFocus();
+    if (target?.isConnected) {
+      event.preventDefault();
+      target.focus();
+    }
   };
   const keys = (event: KeyboardEvent) => {
     if (!stage || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -393,7 +396,94 @@
     </div>
   {/if}
 {/snippet}
-{#if inline}{@render preview()}{:else}
+{#if inline}{@render preview()}{:else if stage}
+  <StageDialog
+    bind:ref={content}
+    open={shown}
+    title={$view.name || "File"}
+    closeLabel={text("close")}
+    onclose={close}
+    data-image-preview={image || undefined}
+    data-file-stage
+    onkeydown={keys}
+    {onCloseAutoFocus}
+  >
+    {#snippet actions()}
+      {#if zoom}<div class="flex items-center gap-1 max-md:hidden">
+          <IconButton
+            label={text("zoomOut")}
+            tooltipSide="bottom"
+            size="icon"
+            class={tone}
+            disabled={isFitted(zoom)}
+            onclick={() => zoomBy(0.8)}
+            ><Icon icon="minus" size={18} /></IconButton
+          ><Button
+            variant="ghost"
+            size="sm"
+            class="min-w-14 text-call-muted-foreground tabular-nums hover:bg-call-button-hover hover:text-call-foreground"
+            title={text("fit")}
+            onclick={() =>
+              zoom &&
+              (zoom = isFitted(zoom)
+                ? zoomTo(zoom, Math.max(1, zoom.fit * 2))
+                : fitted(zoom.fit))}
+            >{zoomLabel(zoom) ?? text("fitLabel")}</Button
+          ><IconButton
+            label={text("zoomIn")}
+            tooltipSide="bottom"
+            size="icon"
+            class={tone}
+            onclick={() => zoomBy(1.25)}
+            ><Icon icon="plus" size={18} /></IconButton
+          ><IconButton
+            label={text("fit")}
+            tooltipSide="bottom"
+            size="icon"
+            class={tone}
+            disabled={isFitted(zoom)}
+            onclick={() => zoom && (zoom = fitted(zoom.fit))}
+            ><Icon icon="expand-01" size={18} /></IconButton
+          ><span class={stageDividerClass}></span>
+        </div>{/if}
+      {@render tools()}
+      {#if $view.target}<IconButton
+          label={text("downloadImage")}
+          tooltipSide="bottom"
+          size="icon"
+          class={tone}
+          href={fileURL($view.target)}
+          download={$view.name}
+          ><Icon icon="download-01" size={18} /></IconButton
+        >{/if}
+    {/snippet}
+    <div class="relative flex min-h-0 flex-1 flex-col md:px-14">
+      {@render preview()}
+      {#if at > 0}<IconButton
+          label={text(image ? "previousImage" : "previousFile")}
+          size="icon"
+          class="absolute top-1/2 left-3 -translate-y-1/2 rounded-full bg-call-button text-call-muted-foreground hover:bg-call-button-hover hover:text-call-foreground"
+          onclick={() => go(-1)}
+          ><Icon icon="chevron-left" size={20} /></IconButton
+        >{/if}
+      {#if at >= 0 && at < siblings.length - 1}<IconButton
+          label={text(image ? "nextImage" : "nextFile")}
+          size="icon"
+          class="absolute top-1/2 right-3 -translate-y-1/2 rounded-full bg-call-button text-call-muted-foreground hover:bg-call-button-hover hover:text-call-foreground"
+          onclick={() => go(1)}
+          ><Icon icon="chevron-right" size={20} /></IconButton
+        >{/if}
+    </div>
+    <p
+      class="m-0 flex flex-wrap justify-between gap-2 px-3 py-2 text-xs text-call-muted-foreground"
+    >
+      <span
+        >{sent}{#if siblings.length > 1 && at >= 0}
+          {` · ${at + 1} ${text("of")} ${siblings.length}`}{/if}</span
+      >{#if size}<span>{size}</span>{/if}
+    </p>
+  </StageDialog>
+{:else}
   <Dialog
     open={shown}
     onOpenChange={(open) => {
@@ -402,13 +492,7 @@
   >
     <DialogContent
       bind:ref={content}
-      data-image-preview={image || undefined}
-      data-file-stage={stage || undefined}
-      class={stage
-        ? stageDialogClass
-        : "inset-2 top-2 left-2 flex w-auto max-w-none translate-x-0 translate-y-0 flex-col overflow-auto md:max-w-none font-sans text-sm text-foreground"}
-      closeButtonClassName={stage ? "hidden" : undefined}
-      onkeydown={keys}
+      class="inset-2 top-2 left-2 flex w-auto max-w-none translate-x-0 translate-y-0 flex-col overflow-auto md:max-w-none font-sans text-sm text-foreground"
       closeLabel={text("close")}
       preventScroll={false}
       preventBodyPointerEvents={false}
@@ -418,109 +502,15 @@
         event.preventDefault();
         content?.focus();
       }}
-      onCloseAutoFocus={(event) => {
-        const target = controller.returnFocus();
-        if (target?.isConnected) {
-          event.preventDefault();
-          target.focus();
-        }
-      }}
+      {onCloseAutoFocus}
     >
-      {#if stage}
-        <DialogHeader class={stageHeaderClass}>
-          <DialogTitle class={stageTitleClass}
-            >{$view.name || "File"}</DialogTitle
-          >
-          {#if zoom}<div class="flex items-center gap-1 max-md:hidden">
-              <IconButton
-                label={text("zoomOut")}
-                tooltipSide="bottom"
-                size="icon"
-                class={tone}
-                disabled={isFitted(zoom)}
-                onclick={() => zoomBy(0.8)}
-                ><Icon icon="minus" size={18} /></IconButton
-              ><Button
-                variant="ghost"
-                size="sm"
-                class="min-w-14 text-call-muted-foreground tabular-nums hover:bg-call-button-hover hover:text-call-foreground"
-                title={text("fit")}
-                onclick={() =>
-                  zoom &&
-                  (zoom = isFitted(zoom)
-                    ? zoomTo(zoom, Math.max(1, zoom.fit * 2))
-                    : fitted(zoom.fit))}
-                >{zoomLabel(zoom) ?? text("fitLabel")}</Button
-              ><IconButton
-                label={text("zoomIn")}
-                tooltipSide="bottom"
-                size="icon"
-                class={tone}
-                onclick={() => zoomBy(1.25)}
-                ><Icon icon="plus" size={18} /></IconButton
-              ><IconButton
-                label={text("fit")}
-                tooltipSide="bottom"
-                size="icon"
-                class={tone}
-                disabled={isFitted(zoom)}
-                onclick={() => zoom && (zoom = fitted(zoom.fit))}
-                ><Icon icon="expand-01" size={18} /></IconButton
-              ><span class={stageDividerClass}></span>
-            </div>{/if}
-          {@render tools()}
-          {#if $view.target}<IconButton
-              label={text("downloadImage")}
-              tooltipSide="bottom"
-              size="icon"
-              class={tone}
-              href={fileURL($view.target)}
-              download={$view.name}
-              ><Icon icon="download-01" size={18} /></IconButton
-            >{/if}
-          <span class={stageDividerClass}></span>
-          <IconButton
-            label={text("close")}
-            tooltipSide="bottom"
-            size="icon"
-            class={tone}
-            onclick={close}><Icon icon="x" size={18} /></IconButton
-          >
-        </DialogHeader>
-        <div class="relative flex min-h-0 flex-1 flex-col md:px-14">
-          {@render preview()}
-          {#if at > 0}<IconButton
-              label={text(image ? "previousImage" : "previousFile")}
-              size="icon"
-              class="absolute top-1/2 left-3 -translate-y-1/2 rounded-full bg-call-button text-call-muted-foreground hover:bg-call-button-hover hover:text-call-foreground"
-              onclick={() => go(-1)}
-              ><Icon icon="chevron-left" size={20} /></IconButton
-            >{/if}
-          {#if at >= 0 && at < siblings.length - 1}<IconButton
-              label={text(image ? "nextImage" : "nextFile")}
-              size="icon"
-              class="absolute top-1/2 right-3 -translate-y-1/2 rounded-full bg-call-button text-call-muted-foreground hover:bg-call-button-hover hover:text-call-foreground"
-              onclick={() => go(1)}
-              ><Icon icon="chevron-right" size={20} /></IconButton
-            >{/if}
-        </div>
-        <p
-          class="m-0 flex flex-wrap justify-between gap-2 px-3 py-2 text-xs text-call-muted-foreground"
+      <DialogHeader class="flex-row items-center gap-1 space-y-0 pr-8">
+        <DialogTitle class="min-w-0 flex-1 truncate font-sans"
+          >{$view.name || "File"}</DialogTitle
         >
-          <span
-            >{sent}{#if siblings.length > 1 && at >= 0}
-              {` · ${at + 1} ${text("of")} ${siblings.length}`}{/if}</span
-          >{#if size}<span>{size}</span>{/if}
-        </p>
-      {:else}
-        <DialogHeader class="flex-row items-center gap-1 space-y-0 pr-8">
-          <DialogTitle class="min-w-0 flex-1 truncate font-sans"
-            >{$view.name || "File"}</DialogTitle
-          >
-          {@render tools()}
-        </DialogHeader>
-        {@render preview()}
-      {/if}
+        {@render tools()}
+      </DialogHeader>
+      {@render preview()}
     </DialogContent>
   </Dialog>{/if}
 

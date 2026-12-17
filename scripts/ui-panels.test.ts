@@ -10883,7 +10883,8 @@ describe("Apps catalog", () => {
     expect(h.target.querySelectorAll("iframe")).toHaveLength(1);
     h.target.querySelector<HTMLButtonElement>("[data-app-expand]")!.click();
     await settle();
-    // The same dialog as an image or a PDF: FileViewer's stage classes, title bar and close.
+    // The same StageDialog component an image, a PDF or an HTML file opens in: its surface, title bar and close.
+    expect(stage()!.hasAttribute("data-stage")).toBe(true);
     expect(stage()!.className).toContain("bg-call-stage");
     expect(stage()!.className).toContain("h-dvh");
     expect(stage()!.textContent).toContain("Screen");

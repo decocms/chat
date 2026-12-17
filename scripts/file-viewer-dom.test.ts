@@ -473,3 +473,66 @@ test("other files get no Renderizado | Código toggle", async () => {
   expect(target.textContent).toContain("plain");
   side.dispose();
 });
+
+test("an image, a PDF and an HTML page open in the one full-screen stage; the HTML frame fills it", async () => {
+  const files: Attachment[] = [
+    { ...file("ab"), name: "shot.png", type: "image/png" },
+    { ...file("cd"), name: "doc.pdf", type: "application/pdf" },
+    { ...file("ef"), name: "page.html", type: "text/html" },
+  ];
+  const owner = createFileViewer({
+    href: () => location.href,
+    state: () => window.history.state,
+    history: window.history,
+    api: {
+      probe: async (target) => ({
+        type: files.find((file) => file.id === target.id)!.type,
+        size: 2,
+      }),
+      text: async () => ({
+        metadata: { type: "text/plain" },
+        text: "",
+        truncated: false,
+      }),
+    },
+  });
+  owners.push(owner);
+  // Happy DOM has no server to load media from, and reports each as a media error.
+  owner.mediaError = () => {};
+  owner.sync(room(files), async () => ({ ok: true }));
+  const target = document.createElement("div");
+  document.body.append(target);
+  instances.push(
+    flushSync(() =>
+      mount(FileViewer, {
+        target,
+        props: {
+          controller: owner,
+          lang: "en",
+          actions: { navigate: () => {}, openFile: () => {} },
+        },
+      }),
+    ),
+  );
+  const surfaces: string[] = [];
+  for (const { id } of files) {
+    owner.open({ roomId: "aaaaaa", id });
+    await settle();
+    const dialog = document.querySelector<HTMLElement>(
+      '[role="dialog"][data-stage]',
+    );
+    // The same StageDialog: the solid dark stage, never the translucent glass dialog.
+    expect(dialog).not.toBeNull();
+    expect(dialog!.hasAttribute("data-file-stage")).toBe(true);
+    expect(dialog!.className).toContain("bg-call-stage");
+    expect(dialog!.className).not.toContain("bg-glass");
+    surfaces.push(dialog!.className);
+    if (id === "ef") {
+      const frame = dialog!.querySelector("iframe")!;
+      expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+      expect(frame.className).toContain("flex-1");
+      expect(frame.className).not.toContain("70dvh");
+    }
+  }
+  expect(new Set(surfaces).size).toBe(1);
+});
