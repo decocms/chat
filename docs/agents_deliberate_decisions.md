@@ -6110,7 +6110,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Move the matcher to `shared/` (the native clients do not run TypeScript, so no reuse); keep strict groups (people, your agents, other agents) above the match tier (a better match could show below a worse one).
 - Risk: low. Only the order and the set of rows of the @ list change. Unit tests in `scripts/composer.test.ts` cover the tiers, accents, agents and your agents first.
 - Undo: Revert `mentionRank` and `ranked` and use the old `matches` filter.
-- Status: open
+- Status: superseded by "2026-12-17 · One @ list rule on every client" (the tiers changed and `ranked` is now `scored`)
 
 ### 2026-12-11 · feat/room-delete · Details of "Apagar sala" that no one gave
 
@@ -7382,5 +7382,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - New icon `user-minus-01` from `@untitledui/icons` 0.0.23.
 - Other options: Keep the inline × for members on a phone (Pamela's mock shows ⋮). Show "Sem uso informado" for every agent (it reads as missing data for other people's agents, which never show usage).
 - Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-17 · fix/mention-substring-match · One @ list rule on every client
+
+- Agent: claude-opus-5-5
+- Context: Viktor asked that a piece of a handle, a name or the email before the @ find the person on the web, desktop, iOS and Android, ranked: exact handle, handle start, name word start, email start, then anywhere, with the list's order as the tie-break. One typed character may match only at a start. He did not choose the details below.
+- Decision:
+  - `mentionRank` stays in `web/features/composer/model.ts` (the native clients do not run TypeScript), and its comment names the mirrors. Tier 2 is now the start of any word of the name (before: only the name's start; a word's start was tier 3 with the handle and the email). Tier 4 (anywhere) needs two typed characters.
+  - The room's people and the company colleagues outside the room are now ranked together: the start of a colleague's handle comes before a piece inside a room member's handle. A tie keeps the room's people first. Before, every room match came before every colleague.
+  - `/api/me` `people` carries each person's `handle` (optional field), so a colleague outside the room is found by a piece of their handle. `/api/me` sends at most 200 colleagues, by name: a colleague after the 200th is not in the list. `users.handle` is set when the person opens their profile, so a colleague without one is found by name and email, and gets a handle made from the first name or the email.
+  - The two characters of a substring match do not count `.`, `_` and `-` (`@a-` is one character).
+  - What is typed keeps only `a-z0-9._-` after NFD and removing U+0300-U+036F. A letter that NFD does not decompose (`ø`, `ł`, `ß`, Cyrillic, CJK) is dropped, and in a name it starts a word (the word boundary is "not `a-z0-9`"). Typed text that folds to nothing (`@李`) matches no row; only an empty `@` lists every row.
+  - A tie keeps this base order, which each client builds the same way: the room's people as the server sends the room's members (without you), your agents, other people's agents, @room, then the colleagues outside the room as `/api/me` sends them. The list shows its first 8 rows; an empty `@` shows the first 8 of that order (no colleague outside the room).
+- Other options: Keep the room's people always above the colleagues (a colleague's exact handle could fall past the 8 rows). Keep tier 2 for the name's start only (the requested order puts name words before the email). Keep non-ASCII letters in the fold and use a Unicode word boundary (a change on four clients for names that are rare here). A secondary sort key such as the shorter handle (it would move rows that the base order puts first, like your agents). Ask the server for colleagues past the first 200 (a request on each keystroke).
+- Risk: low. Only the order and the set of rows of the @ list change. The new field is optional; older clients ignore it.
 - Undo: Revert the commit.
 - Status: open
