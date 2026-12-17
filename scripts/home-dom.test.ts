@@ -2258,7 +2258,7 @@ test("onboarding is a dialog over the actual Home: Antes de começar, the compan
   h.click("Continue");
   await flush();
   expect(h.step()).toBe("welcome");
-  expect(h.dialog()!.textContent).toContain("Someone already has that @.");
+  expect(h.dialog()!.textContent).toContain("@taken is already taken.");
   handle.value = "ana";
   handle.dispatchEvent(new Event("input", { bubbles: true }));
   h.click("Continue");

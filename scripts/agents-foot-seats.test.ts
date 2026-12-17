@@ -26,6 +26,8 @@ function world() {
     `CREATE TABLE agent_reads (agent TEXT, book_id TEXT, seen_at INTEGER)`,
     `CREATE TABLE members (book_id TEXT, email TEXT, claude_on INTEGER, archived_at INTEGER)`,
     `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
+    // The roster's `handle` reads each agent's person's users.handle.
+    `CREATE TABLE users (email TEXT PRIMARY KEY, handle TEXT)`,
     `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, kinds TEXT, seen_at INTEGER, created_at INTEGER, runner_acks INTEGER, runner_v TEXT, usage TEXT)`,
     `CREATE TABLE sandboxes (id TEXT PRIMARY KEY, email TEXT, book_id TEXT, name TEXT, state TEXT, run_s INTEGER, rate REAL, disk_rate REAL, checked_at INTEGER, created_at INTEGER)`,
     // track() (src/track.ts): the settle's agent_off events.
