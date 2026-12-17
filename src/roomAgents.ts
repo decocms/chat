@@ -19,6 +19,7 @@ import { AGENT_LISTEN_SCHEMA, roomListenAt } from "./agentEntity";
 import { MACHINE_FRESH } from "./delivery";
 import type { AddrSeat } from "./router-rule";
 import { LIVE_SEAT } from "./liveSeat";
+import { CHANNEL_KIND } from "../shared/channelBot";
 
 /** The table in its shape after the agent entity (owner, Dec 2026). agent_id is the agent (`agents`, a real foreign key,
  *  one row per agent). */
@@ -59,7 +60,8 @@ export const AGENT_NAMES_INDEX = `CREATE INDEX IF NOT EXISTS agent_names_book ON
 export const AGENT_NAME_REMEMBER = `INSERT OR IGNORE INTO agent_names (agent_id, book_id, owner, name, at) VALUES (?1, ?2, ?3, ?4, ?5)`;
 
 /** The room's agents as linkText reads them (shared/inline/link.ts LinkCtx agents): live seats, sandboxes and removed
- *  agents, each with its earlier names. A removed agent (or a past member's) is `gone`. */
+ *  agents, each with its earlier names. A removed agent (or a past member's) is `gone`; a channel bot is in no room's
+ *  members, so only its removal makes it gone. */
 export async function linkAgents(
   db: D1Database,
   book: string,
@@ -75,7 +77,7 @@ export async function linkAgents(
   const [seats, names] = await Promise.all([
     db
       .prepare(
-        `SELECT ra.agent_id, ra.email, ra.name, ra.removed_at IS NOT NULL OR m.email IS NULL AS gone FROM room_agents ra LEFT JOIN members m ON m.book_id = ra.book_id AND m.email = ra.email WHERE ra.book_id = ? AND ra.agent_id IS NOT NULL AND ra.name IS NOT NULL /* removed seats too: their old tags */ ORDER BY ra.removed_at IS NULL DESC`,
+        `SELECT ra.agent_id, ra.email, ra.name, ra.removed_at IS NOT NULL OR (m.email IS NULL AND coalesce(ra.kind, '') != '${CHANNEL_KIND}') AS gone FROM room_agents ra LEFT JOIN members m ON m.book_id = ra.book_id AND m.email = ra.email WHERE ra.book_id = ? AND ra.agent_id IS NOT NULL AND ra.name IS NOT NULL /* removed seats too: their old tags */ ORDER BY ra.removed_at IS NULL DESC`,
       )
       .bind(book)
       .all<{ agent_id: string; email: string; name: string; gone: number }>(),

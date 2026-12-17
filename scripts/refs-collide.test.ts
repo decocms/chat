@@ -16,6 +16,7 @@ import { addAgent, renameAgent } from "../src/agentAdmin";
 import { setHandle } from "../src/profile";
 import { namesRoom } from "../src/refsNames";
 import { ROOM_AGENTS_SCHEMA } from "../src/roomAgents";
+import { HANDLES_OWNER_INDEX, HANDLES_TABLE } from "../src/handles";
 import { entityColumns } from "./agentEntityFixture";
 
 const ANA = "ana@x",
@@ -152,6 +153,8 @@ function world() {
     `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, kinds TEXT, seen_at INTEGER, created_at INTEGER)`,
     `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
     ...ROOM_AGENTS_SCHEMA,
+    HANDLES_TABLE,
+    HANDLES_OWNER_INDEX,
   ])
     sqlite.run(q);
   entityColumns(sqlite);
@@ -221,13 +224,19 @@ test("handle: taking a handle that is an agent's full form in your room is refus
   });
   expect(await setHandle(w.db, BRUNA, "ana-revisor")).toEqual({
     error: "taken",
+    taken_by: "agent",
+    handle: "ana-revisor",
   });
   expect(await setHandle(w.db, BRUNA, "bruna")).toEqual({ handle: "bruna" });
   // Ana changing her handle to "zz" makes her agent @zz-revisor: fine here. To "xx" while bruna is @xx-revisor: refused.
   w.sqlite.run(`UPDATE users SET handle = 'xx-revisor' WHERE email = ?`, [
     BRUNA,
   ]);
-  expect(await setHandle(w.db, ANA, "xx")).toEqual({ error: "taken" });
+  expect(await setHandle(w.db, ANA, "xx")).toEqual({
+    error: "taken",
+    taken_by: "agent",
+    handle: "xx",
+  });
   expect(await setHandle(w.db, ANA, "zz")).toEqual({ handle: "zz" });
   expect(
     (await namesRoom(w.db as never, ROOM)).agents.map((a) => a.name),

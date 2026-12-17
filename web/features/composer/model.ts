@@ -200,13 +200,17 @@ export function mentionPicks(
     const mine = agent.email === room.me;
     if (typeof agent.name !== "string" || !agent.name.trim()) continue;
     if (!mine && !agent.agent_id) continue;
-    // A channel bot has no person: its handle is its own @name (what its delivery also matches in plain text), and
-    // the pick links its id.
+    // The server's tag for it (RosterAgent.handle); else a channel bot by its own @handle, an agent by its full form.
+    // The pick links its id.
     const bot = agent.kind === CHANNEL_KIND;
-    const handle = bot
-      ? fold(agent.name)
-      : agentTagOf(agent.name, agent.email, room.handles ?? {});
+    const handle =
+      agent.handle ??
+      (bot
+        ? fold(agent.name)
+        : agentTagOf(agent.name, agent.email, room.handles ?? {}));
     if (!handle) continue;
+    // One row per agent tag. A person and a bot with one tag (old data, before the one-off rename of src/handles.ts)
+    // both stay: each pick links its own id, and hiding the bot would leave no way to call it.
     if (people.some((p) => p.agent && p.handle === handle)) continue;
     people.push({
       email: agent.email,

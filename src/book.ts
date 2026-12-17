@@ -5082,6 +5082,15 @@ export class Book extends DurableObject<Env> {
           )
           .toArray()[0]?.author ?? null)
       : null;
+    // The stored text has its @tags as links (linkNow); a plain tag left (the room was not read yet) is read now by the
+    // same rule (linkText), so a bot is called only by what names it, never by a match in the flat text.
+    const stored = m.text ?? ""; // raw-text: stored: its links and plain tags are read
+    const origin = publicOrigin(this.env);
+    const links = mentionLinks(stored, origin);
+    const plain = parseRefs(stored).some(
+      (t) => !links.some((l) => t.start >= l.start && t.start < l.end),
+    );
+    const named = plain ? await this.linkText(stored, m.author) : stored;
     await channelEvents(
       this.env,
       room,
@@ -5096,7 +5105,7 @@ export class Book extends DurableObject<Env> {
         reply_to: m.reply_to ?? null,
         agent_id: agentId ?? null,
         agent_name: m.agent_name ?? null,
-        linked: linkedAgents(m.text ?? "", publicOrigin(this.env)), // raw-text: stored: the links are read by id
+        linked: linkedAgents(named, origin), // raw-text: stored: the links are read by id
         reply_author: replyAuthor,
       },
       undefined,
@@ -9257,15 +9266,21 @@ export class Book extends DurableObject<Env> {
             },
           ]),
         ),
+        // A channel bot is here too (no member owns it): `full` is its own @handle and `bot: true`, so an agent knows
+        // that @<handle> calls an outside system.
         agents: Object.fromEntries(
           seatsNow
-            .filter((x) => tagPeople.members.includes(x.email))
+            .filter(
+              (x) =>
+                tagPeople.members.includes(x.email) || channelBotId(x.email),
+            )
             .map((x) => [
               x.agent_id,
               {
                 name: x.name,
                 owner: x.email,
-                full: agentTagOf(x.name, x.email, tagPeople.handles),
+                full: agentShownTag(x.name, x.email, tagPeople.handles),
+                ...(channelBotId(x.email) ? { bot: true } : {}),
               },
             ]),
         ),

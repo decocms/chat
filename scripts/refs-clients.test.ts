@@ -3,7 +3,9 @@
 import {
   mentionFieldLinks,
   mentionInsert,
+  mentionPicks,
 } from "../web/features/composer/model";
+import { mentionTarget } from "../web/features/rich-text/links";
 import { fieldView, fromView } from "../web/features/composer/fieldTokens";
 import { expect, test } from "bun:test";
 import { canonicalText, refTags, resolveRefs } from "../shared/refs";
@@ -212,4 +214,58 @@ test("a message with one mention link still shows its plain @tags of members as 
       agents: [],
     }),
   ).toEqual([["camudo@x", "@camudo"]]);
+});
+
+test("the @ list shows the server's tag for a bot, one row per agent tag; @todos is never a person's chip", () => {
+  const room = {
+    id: "r",
+    me: "me@x",
+    members: ["me@x", "dex@x", "todos@x"],
+    names: { "dex@x": "Dex", "todos@x": "Todos" },
+    handles: { "dex@x": "dex", "todos@x": "todos" },
+  } as unknown as Room;
+  const bot = (handle: string | undefined, id: string) => ({
+    email: `bot-${id}@channel.invalid`,
+    name: "dex",
+    kind: "channel",
+    agent_id: `a_${id}`,
+    ...(handle ? { handle } : {}),
+  });
+  const picks = (agents: ReturnType<typeof bot>[]) =>
+    mentionPicks("@de", 3, room, {}, agents)?.items.map((i) => [
+      i.handle,
+      i.agent_id ?? i.email,
+    ]);
+  // Renamed by the server: the row reads @dex-bot, the person keeps @dex.
+  expect(picks([bot("dex-bot", "0123456789abcdef")])).toEqual([
+    ["dex", "dex@x"],
+    ["dex-bot", "a_0123456789abcdef"],
+  ]);
+  // Old data (a bot named like the person, before the one-off rename): both rows stay, each links its own id.
+  expect(picks([bot(undefined, "0123456789abcdef")])).toEqual([
+    ["dex", "dex@x"],
+    ["dex", "a_0123456789abcdef"],
+  ]);
+  // Two agents with one tag are offered once.
+  expect(
+    picks([
+      bot("dex-bot", "0123456789abcdef"),
+      bot("dex-bot", "fedcba9876543210"),
+    ]),
+  ).toEqual([
+    ["dex", "dex@x"],
+    ["dex-bot", "a_0123456789abcdef"],
+  ]);
+  // The roster's tag is what the chips read.
+  expect(
+    agentsByIdOf([{ ...bot("dex-bot", "0123456789abcdef") }])[
+      "a_0123456789abcdef"
+    ]?.full,
+  ).toBe("dex-bot");
+  // A chip's target: @todos calls the room, never the person whose @handle is todos.
+  const context = { room, names: {} } as unknown as Parameters<
+    typeof mentionTarget
+  >[1];
+  expect(mentionTarget("todos", context)).toBeNull();
+  expect(mentionTarget("dex", context)).toBe("dex@x");
 });

@@ -198,8 +198,20 @@ test("handles follow the web's rules", () => {
   expect(checkHandle("-ana")).toEqual({ ok: false, note: "invalid" });
   expect(checkHandle("ana silva")).toEqual({ ok: false, note: "invalid" });
   expect(checkHandle("")).toEqual({ ok: false, note: "invalid" });
-  for (const agent of ["claude", "agent", "codex", "claude-2", "agent-123"])
-    expect(checkHandle(agent)).toEqual({ ok: false, note: "taken" });
+  // The agents' names and deco.chat's own words (shared/mention.ts RESERVED_HANDLES) are reserved, as on the server.
+  for (const reserved of [
+    "claude",
+    "agent",
+    "codex",
+    "claude-2",
+    "agent-123",
+    "todos",
+    "sala",
+    "room",
+    "vibe",
+    "Admin",
+  ])
+    expect(checkHandle(reserved)).toEqual({ ok: false, note: "reserved" });
   for (const person of ["claude-1234", "claudette", "agent-x", "my-claude"])
     expect(checkHandle(person).ok).toBe(true);
   expect(cleanName("  Ana   Teste ")).toBe("Ana Teste");
@@ -251,12 +263,14 @@ test("an @ that can't be one says so at once; a taken one when Continuar saves i
   });
   h.owner.editHandle("a b");
   expect(get(h.owner.state).note).toBe("invalid");
+  // A reserved @ (an agent's name, @todos) says so at once too.
   h.owner.editHandle("claude");
-  expect(get(h.owner.state).note).toBe(null); // taken waits for Continuar
+  expect(get(h.owner.state).note).toBe("reserved");
   h.owner.act("continue");
   await settle();
-  expect(get(h.owner.state).note).toBe("taken");
+  expect(get(h.owner.state).note).toBe("reserved");
   h.owner.editHandle("bia");
+  expect(get(h.owner.state).note).toBe(null); // taken waits for Continuar
   h.owner.act("continue");
   await settle();
   expect(get(h.owner.state).note).toBe("taken");

@@ -1789,7 +1789,13 @@ const EN: Readonly<Record<string, string>> = {
     "It's how people call you in messages. That @ is yours alone.",
   "Use 2 a 24 letras, números, ponto, _ ou -.":
     "Use 2 to 24 letters, numbers, dots, _ or -.",
-  "Alguém já usa esse @.": "Someone already has that @.",
+  "@{handle} já está em uso.": "@{handle} is already taken.",
+  "@{handle} é reservado pelo deco.chat.":
+    "@{handle} is reserved by deco.chat.",
+  "@{handle} já está em uso. Que tal @{suggestion}?":
+    "@{handle} is already taken. Try @{suggestion}.",
+  "@{asked} é de uma pessoa, então o bot ficou @{name}.":
+    "@{asked} belongs to a person, so the bot is @{name}.",
   "Salas da sua empresa": "Your company's rooms",
   "Quem tem e-mail @{domain} pode entrar nestas salas. Entre nas que fazem sentido pra você.":
     "Anyone with an @{domain} email can join these rooms. Join the ones that matter to you.",

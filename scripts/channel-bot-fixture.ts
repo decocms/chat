@@ -23,6 +23,7 @@ const { channelBotEmail } = await import("../shared/channelBot");
 const { CHANNEL_KIND } = await import("../shared/channelBot");
 const { ROOM_AGENTS_TABLE, ROOM_AGENTS_INDEXES, AGENT_NAMES_SCHEMA } =
   await import("../src/roomAgents");
+const { HANDLES_TABLE, HANDLES_OWNER_INDEX } = await import("../src/handles");
 export const person = "member@example.test";
 export const room = "abcdef";
 export const other = "fedcba";
@@ -39,6 +40,9 @@ export function fixture() {
      INSERT INTO users (email, name) VALUES ('member@example.test', 'Maria');`,
   );
   for (const ix of ROOM_AGENTS_INDEXES) d1.exec(ix);
+  // The @handles of people and bots (src/handles.ts): a bot's install takes one.
+  d1.exec(HANDLES_TABLE);
+  d1.exec(HANDLES_OWNER_INDEX);
   const prepare = (query: string) => {
     const bound = (...args: unknown[]) => ({
       run: async () => ({

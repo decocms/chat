@@ -490,7 +490,9 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       return { on };
     },
     setHandle: async (handle) =>
-      handle === "taken" ? { error: "taken" as const } : { handle },
+      handle === "taken"
+        ? { error: "taken" as const, taken_by: "person" as const, handle }
+        : { handle },
     routerStats: async (room) => {
       const arm = { n: 2, ignore: 1, answer: 0, wake: 1, cost: 0.0001 };
       return {

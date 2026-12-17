@@ -573,3 +573,26 @@ test("installed: after an install the bot gets one signed `installed` event for 
   expect((await ops.announce("other-room", b.id)).ok).toBe(false);
   expect(calls).toHaveLength(0);
 });
+
+test("only the room's resolver calls a bot: a person picked as @slack, or typed when they have that @handle, never sends the line out", async () => {
+  // Old data: a person whose @handle is the bot's name (src/handles.ts keeps new ones apart).
+  const { f, b, say } = await ready();
+  const uid = "c".repeat(26);
+  f.d1.exec(`ALTER TABLE users ADD COLUMN uid TEXT`);
+  f.d1
+    .query(
+      `INSERT INTO users (email, handle, name, uid) VALUES ('slack.person@example.test', 'slack', 'Slack Person', ?)`,
+    )
+    .run(uid);
+  f.d1
+    .query(`INSERT INTO members (book_id, email) VALUES (?, ?), (?, ?)`)
+    .run(room, person, room, "slack.person@example.test");
+  // Picked from the @ list: a link to the person, whose label reads @slack.
+  await say(`${link("person", uid, "@slack")} pode ver?`);
+  // Typed: the person's exact @handle wins, and the stored text links them.
+  await say("@slack pode ver?");
+  expect(calls).toHaveLength(0);
+  // A link to the bot still calls it.
+  await say(`${link("agent", b.agent_id, "@slack")} oi`);
+  expect(calls).toHaveLength(1);
+});

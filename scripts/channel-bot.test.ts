@@ -204,10 +204,26 @@ test("a DM cannot have a bot", async () => {
 
 test("bad input: reserved or long name, empty or oversized room, and every URL that is not a public https name on 443", async () => {
   const f = fixture();
-  for (const name of ["", " ", "chat", "vibe", "@AI", "x".repeat(41)])
+  for (const name of ["", " ", "x".repeat(41)])
     expect(
       await f.ops.install(room, { name, url: "https://hooks.example.com/" }),
     ).toMatchObject({ status: 400 });
+  // A reserved @handle (shared/mention.ts RESERVED_HANDLES, the agents' names) is a 409 handle_taken, with no suggestion.
+  for (const [name, handle] of [
+    ["chat", "chat"],
+    ["vibe", "vibe"],
+    ["@AI", "ai"],
+    ["Todos", "todos"],
+    ["Claude", "claude"],
+  ])
+    expect(
+      await f.ops.install(room, { name, url: "https://hooks.example.com/" }),
+    ).toEqual({
+      error: "handle_taken",
+      status: 409,
+      taken_by: "reserved",
+      handle,
+    });
   expect(await f.ops.install(room, { name: "ok" })).toMatchObject({
     status: 400,
   });

@@ -419,13 +419,13 @@ export type OutLine = {
   reply_to: number | null;
   agent_id: string | null;
   agent_name: string | null;
-  /** The agent ids the stored text links to (mentionLinks), and the author of the line it replies to. */
+  /** The agent ids the line names: its mention links, and its plain @tags read by the room's one rule
+   *  (shared/refs/resolve.ts resolveTag, linkText). And the author of the line it replies to. */
   linked: string[];
   reply_author: string | null;
 };
 
 const SKIP_KINDS = new Set([CHANNEL_KIND, "webhook"]);
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Ids of the agents a stored text links to. */
 export const linkedAgents = (text: string, origin?: string) =>
   mentionLinks(text, origin)
@@ -456,15 +456,10 @@ export async function channelEvents(
       .all<{ agent_id: string; name: string; email: string }>();
     const called = seats.filter((seat) => {
       if (!channelBotId(seat.email) || seat.email === line.author) return false;
-      // raw-text: already flat (the Book flattens it before the call)
-      const plain = new RegExp(
-        `(?<![\\w@.-])@${esc(seat.name)}(?![\\w-])`,
-        "i",
-      ).test(line.text);
+      // Only what the room's resolver says names the bot (Viktor, 2026-12-17): never a regex over the flat text, which
+      // also matched `@dex` when the person @dex was picked and sent their line out to the bot's URL.
       return (
-        line.linked.includes(seat.agent_id) ||
-        plain ||
-        line.reply_author === seat.email
+        line.linked.includes(seat.agent_id) || line.reply_author === seat.email
       );
     });
     if (!called.length) return [];
