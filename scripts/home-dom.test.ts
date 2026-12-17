@@ -1255,6 +1255,16 @@ test("the recorded Call has one named trigger and opens its menu by keyboard", a
 });
 
 test("◫ slides the column open and shut: the column stays drawn while it shuts, then the card comes back", async () => {
+  const { sidePanelOpened, sidePanelLauncher } =
+    await import("../web/features/room-shell/sidePanel");
+  const tabsBefore = get(sidePanelOpened);
+  const launcherBefore = get(sidePanelLauncher);
+  sidePanelOpened.set([]);
+  sidePanelLauncher.set(false);
+  cleanups.push(() => {
+    sidePanelOpened.set(tabsBefore);
+    sidePanelLauncher.set(launcherBefore);
+  });
   localStorage.setItem("vb.docClosed", "0");
   const h = await actualRoomShell();
   h.publish(h.canonical);
@@ -1282,9 +1292,11 @@ test("◫ slides the column open and shut: the column stays drawn while it shuts
     h.target,
     "[data-room-document]:not(.hidden):not([data-column-sliding])",
   );
+  expect(
+    at("[data-side-panel-chip]:not([data-side-panel-chip=doc])"),
+  ).toBeNull();
   at('[data-side-panel-tab-close="doc"]')!.click();
-  await flush();
-  expect(at("[data-side-panel-launcher]")).not.toBeNull();
+  await waitForView(h.target, "[data-side-panel-launcher]");
   const close = at(closeToggle)!;
   close.focus();
   flushSync(() => close.click());
