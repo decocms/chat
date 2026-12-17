@@ -22,6 +22,7 @@ const { Book } = await import("../src/book");
 const { meFor } = await import("../src/services");
 const { ROOM_AGENTS_SCHEMA } = await import("../src/roomAgents");
 const { FOR_YOU_SCHEMA } = await import("../src/forYou");
+const { BROADCAST_SCHEMA } = await import("../src/broadcasts");
 import type { Env } from "../src/index";
 
 const ROOM = "abcdef",
@@ -63,7 +64,12 @@ const DDL = [
 
 async function world() {
   const main = new Database(":memory:");
-  for (const statement of [...DDL, ...ROOM_AGENTS_SCHEMA, ...FOR_YOU_SCHEMA])
+  for (const statement of [
+    ...DDL,
+    ...ROOM_AGENTS_SCHEMA,
+    ...FOR_YOU_SCHEMA,
+    ...BROADCAST_SCHEMA,
+  ])
     try {
       main.run(statement);
     } catch {
