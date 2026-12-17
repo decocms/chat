@@ -3,6 +3,7 @@ import type {
   MeResult,
   SearchResult,
 } from "../../../shared/schemas";
+import { conversationOrder } from "../../lib/conversationOrder";
 import { appRouteHash, type AppRouteTarget } from "../apps/model";
 import { countsOf, roomNeedsYou, waitText } from "../waits/model";
 import { createApplicationCopy } from "../application/copy";
@@ -331,6 +332,15 @@ export const unreadCount = (
       ? "dot"
       : null;
 };
+/** Whether a chat row has unread activity, including an unread thread or an agent's message. */
+export function roomHasUnread(
+  room: RoomSummary,
+  counts: ReturnType<typeof countsOf>,
+  seen: number,
+  open = false,
+) {
+  return roomNeedsYou(counts, room.id) > 0 || (!open && !!unread(room, seen));
+}
 /** An ask of you by a person (m<msg>): it @s you, or a person asked you something. */
 export const asksYou = (wait: Wait) => wait.ref.startsWith("m");
 /** What your home knows about someone: a person from your rooms, a connection, who wrote to you, or a DM's other side. */
@@ -520,11 +530,15 @@ export const homeWaitText = (wait: Wait, lang: HomeLanguage) =>
   plainWaitText(waitText(wait, createApplicationCopy(lang)));
 /**
  * The phone's list of rooms, like a chat app: every room and DM you talked in,
- * the one with the newest message first. Your own DM ("Você") only once you
- * wrote there.
+ * unread first, then the newest message in each group. Your own DM ("Você")
+ * appears once you wrote there.
  */
-export function chatList(me: MeResult | null) {
+export function chatList(
+  me: MeResult | null,
+  seen: Readonly<Record<string, number>> = {},
+) {
   if (!me) return [];
+  const counts = countsOf(me);
   const dms = new Map(switcherDms(me).map((entry) => [entry.room.id, entry]));
   return [...me.books]
     .filter(
@@ -532,8 +546,13 @@ export function chatList(me: MeResult | null) {
         !room.dm ||
         (dms.has(room.id) && (!dms.get(room.id)?.self || room.last_text)),
     )
-    .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
-    .map((room) => ({ room, dm: dms.get(room.id) }));
+    .map((room) => ({
+      room,
+      dm: dms.get(room.id),
+      at: room.updated_at ?? 0,
+      unread: roomHasUnread(room, counts, seen[room.id] ?? 0),
+    }))
+    .sort(conversationOrder);
 }
 /**
  * A room's newest message as one line under its name: "Você: …", "Ana: …",

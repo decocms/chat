@@ -2,6 +2,7 @@
 // chips "Pra você" / "Todas" / "Done". Pure: it reads the room the app already has (epics, loaded messages, receipts,
 // unread ids) and the waits on you (with the optimistic overlay), nothing from the server of its own.
 import type { Epic, EpicStatus, Message, Room } from "../../../shared/room";
+import { conversationOrder } from "../../lib/conversationOrder";
 import { epicStatus } from "./model";
 import {
   forYou,
@@ -77,17 +78,6 @@ export function inboxProgress(epic: Pick<Epic, "tasks">) {
   ).length;
   return { done, total, width: total ? done / total : 1 };
 }
-/** Open threads first, then the done ones (Pamela: the open ones matter more). In each part, the latest interaction
- *  first, like a messenger (Gimenes): a message from anyone, you and agents too, moves its thread up. The server keeps
- *  no time of completion, so a done thread goes by its last interaction too (its last message, mostly the one that
- *  closed it). Nothing else pins a row; what waits on you shows in its badge. */
-export function inboxOrder(
-  a: Pick<InboxRow, "at" | "done">,
-  b: Pick<InboxRow, "at" | "done">,
-) {
-  return Number(a.done) - Number(b.done) || b.at - a.at;
-}
-
 /** The rows of one room, kept between draws (InboxList makes one per room and drops it on a room switch): a thread
  *  whose inputs did not change keeps its row object, so a room update rebuilds only the threads it touched. The
  *  replica keeps unchanged messages and epics as the same objects (shared/replica/reduce.ts). */
@@ -259,7 +249,7 @@ export function inboxView(rows: InboxRow[], filter: InboxFilter) {
   };
   const pass = (row: InboxRow) =>
     filter === "all" ? true : filter === "done" ? row.done : row.forYou;
-  return { counts, rows: rows.filter(pass).sort(inboxOrder) };
+  return { counts, rows: rows.filter(pass).sort(conversationOrder) };
 }
 
 /** A short "when" for a row: agora, 5 min, 3 h, ontem, 4 d. */

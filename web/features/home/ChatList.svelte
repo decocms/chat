@@ -61,7 +61,7 @@
   const mentionsYou = (roomId: string) =>
     !!mentioned?.has(roomId) ||
     (byRoom.get(roomId) ?? []).some((wait) => asksYou(wait));
-  const rows = $derived(chatList(me));
+  const rows = $derived(chatList(me, seen));
   // A group conversation's row shows two of its people's faces (a group's Avatar), not the room's.
   const groups = $derived(
     new Map(groupEntries(me).map((entry) => [entry.room.id, entry])),
