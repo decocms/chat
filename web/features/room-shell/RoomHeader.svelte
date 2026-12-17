@@ -19,7 +19,6 @@
   import type { RoomLayoutController } from "../room-layout/types";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Button from "../../lib/studio/Button.svelte";
-  import { buttonVariants } from "../../lib/studio/button";
   import Icon from "../../lib/studio/Icon.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import {
@@ -33,6 +32,13 @@
   import { dmPeer, roomAvatarVersion } from "../room-scope/model";
   import { isPanelToggleKey, phoneMenuPanes } from "./panelViews";
   import { sidePanelLauncher } from "./sidePanel";
+  import {
+    HEADER_BUTTON,
+    HEADER_CONVERSATION_SEARCH,
+    HEADER_ICON_BUTTON,
+    HEADER_PHONE_ICON,
+    HEADER_ROOM_SEARCH,
+  } from "./shape";
   import {
     canRenameThread,
     killThread,
@@ -451,11 +457,11 @@
           data-phone-back
           size="icon"
           class={[
-            "size-10 rounded-full",
+            HEADER_PHONE_ICON,
             // Desktop: ← only in a thread, back to the room's main thread (Gimenes #6122).
             expectedThread === "main" || list
               ? "md:hidden"
-              : "md:-ml-1 md:size-8",
+              : "md:-ml-1 md:size-7",
           ].join(" ")}
           onclick={(event) => {
             if (!live(event)) return;
@@ -525,8 +531,9 @@
     {#if tabs && !conversation && !list && !solo}<!-- A room: its search at the bar's start, "Buscar em {room}" (Valls, mocks). -->{@render search(
         [
           // It shrinks first when the panel's column is wide: the bar ends at the column.
-          "mr-2 h-8 min-w-36 shrink! px-2.5 transition-[width] duration-150",
-          searching.person ? "w-80" : "w-80 focus-within:w-96",
+          HEADER_ROOM_SEARCH,
+          "transition-[width] duration-150",
+          searching.person ? "" : "focus-within:w-96",
         ].join(" "),
       )}{/if}
     <div
@@ -564,7 +571,8 @@
     <!-- Desktop: a room's search is at the bar's start (above); a DM keeps it here, at the bar's end (Gimenes #4326). -->
     {#if conversation && !list}{@render search(
         [
-          "mr-1 h-8 px-2.5 transition-[width] duration-150",
+          HEADER_CONVERSATION_SEARCH,
+          "transition-[width] duration-150",
           searching.person ? "w-64" : "w-44 focus-within:w-60",
         ].join(" "),
       )}{/if}
@@ -576,24 +584,27 @@
             tooltipSide="bottom"
             data-room-invite-button
             aria-haspopup="dialog"
-            size="icon"
+            size={HEADER_ICON_BUTTON}
             class="shrink-0 text-muted-foreground hover:text-foreground"
             onclick={(event) => {
               if (live(event)) oninvite(event.currentTarget);
             }}><Icon icon="user-plus-01" size={18} /></IconButton
           >{/if}{#if onstartcall && !list}<!-- One labelled "Ligar" button (Valls): with a call without recording, it opens a menu with the two
              calls; without it, it starts the call. Visible with its name, not in ⋮ (AGENTS.md, rule 14). -->{#if onstartcallplain}<DropdownMenu
-              ><DropdownMenuTrigger
-                data-room-call-button
-                class={[
-                  buttonVariants({ variant: "ghost", size: "sm" }),
-                  "shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
-                ].join(" ")}
-                ><Icon icon="phone" />{t("Call")}<Icon
-                  icon="chevron-down"
-                  class="size-3.5 opacity-70"
-                /></DropdownMenuTrigger
-              ><DropdownMenuContent
+              ><DropdownMenuTrigger>
+                {#snippet child({ props })}<Button
+                    {...props}
+                    variant="ghost"
+                    size={HEADER_BUTTON}
+                    data-room-call-button
+                    class="text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
+                    ><Icon icon="phone" />{t("Call")}<Icon
+                      icon="chevron-down"
+                      class="size-3.5 opacity-70"
+                    /></Button
+                  >{/snippet}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
                 align="end"
                 sideOffset={6}
                 data-room-call-menu
@@ -615,7 +626,7 @@
               ></DropdownMenu
             >{:else}<Button
               variant="ghost"
-              size="sm"
+              size={HEADER_BUTTON}
               data-room-call-button
               class="shrink-0 text-muted-foreground hover:text-foreground"
               onclick={(event) => {
@@ -629,7 +640,7 @@
                   label={t("Mais opções")}
                   tooltipSide="bottom"
                   data-desktop-more
-                  size="icon"
+                  size={HEADER_ICON_BUTTON}
                   class="shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground [@media(hover:hover)]:hidden"
                   ><Icon icon="dots-vertical" size={18} /></IconButton
                 >{/snippet}</DropdownMenuTrigger
@@ -656,7 +667,7 @@
             tooltipSide="bottom"
             data-room-panel-toggle
             aria-pressed={panelFloating}
-            size="icon"
+            size={HEADER_ICON_BUTTON}
             class="shrink-0 text-muted-foreground hover:text-foreground"
             onclick={(event) => {
               if (live(event)) togglePanel();
@@ -667,7 +678,7 @@
         data-inbox-close
         label={t("Fechar")}
         tooltipSide="bottom"
-        size="icon-sm"
+        size={HEADER_ICON_BUTTON}
         class="hidden shrink-0 text-muted-foreground hover:text-foreground md:inline-flex"
         onclick={(event) => {
           if (live(event)) list.onclose();
@@ -680,7 +691,7 @@
           data-room-pane-button={item.pane}
           aria-pressed={sheetPane === item.pane}
           size="icon"
-          class="size-10 shrink-0 rounded-full aria-pressed:bg-accent md:hidden"
+          class={HEADER_PHONE_ICON + " aria-pressed:bg-accent md:hidden"}
           onclick={(event) => {
             if (live(event) && current()) onPane?.(item.pane);
           }}><Icon icon={item.icon} size={20} /></IconButton
@@ -690,7 +701,7 @@
         tooltipSide="bottom"
         data-phone-search
         size="icon"
-        class="size-10 shrink-0 rounded-full md:hidden"
+        class={HEADER_PHONE_ICON + " md:hidden"}
         onclick={(event) => {
           if (live(event)) onPane?.("search");
         }}><Icon icon="search-md" size={20} /></IconButton
@@ -703,7 +714,8 @@
               tooltipSide="bottom"
               data-phone-more
               size="icon"
-              class="size-10 shrink-0 rounded-full data-[state=open]:bg-accent md:hidden"
+              class={HEADER_PHONE_ICON +
+                " data-[state=open]:bg-accent md:hidden"}
               ><Icon icon="dots-vertical" size={20} /></IconButton
             >{/snippet}</DropdownMenuTrigger
         ><DropdownMenuContent

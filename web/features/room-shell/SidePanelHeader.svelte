@@ -12,6 +12,7 @@
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import type { DocumentPane } from "../documents/types";
   import { paneFocus } from "../room-layout/focus";
+  import { HEADER_BUTTON, HEADER_ICON_BUTTON, HEADER_PANEL_TAB } from "./shape";
   import {
     markOverflow,
     markSqueezed,
@@ -68,7 +69,7 @@
         >{#snippet child({ props })}<Button
             {...props}
             variant="ghost"
-            size="sm"
+            size={HEADER_BUTTON}
             data-side-panel-back
             aria-label={`${t("Voltar para o chat")}: ${panel.back?.label ?? ""}`}
             class="max-w-60 min-w-0 shrink gap-1.5 px-2 font-normal text-muted-foreground hover:text-foreground"
@@ -110,7 +111,8 @@
             // has its slot on the right, beside the name (Valls, msgs 289, 398). Squeezed (`data-squeezed`: narrower
             // than its name needs, many tabs, msg 224), the right padding tightens and the × sits over the end of the
             // name, which fades out under it (msg 274). The open tab does not shrink; the others shrink or go to ⌄.
-            "group/chip relative flex h-8 max-w-40 min-w-0 items-center rounded-lg border text-sm font-medium transition-colors duration-150",
+            "group/chip relative flex max-w-40 min-w-0 items-center text-sm font-medium transition-colors duration-150",
+            HEADER_PANEL_TAB,
             active
               ? "shrink-0 border-border bg-card text-card-foreground data-squeezed:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))]"
               : "shrink border-transparent text-muted-foreground hover:bg-accent hover:text-foreground data-squeezed:focus-within:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))] data-squeezed:hover:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))]",
@@ -175,8 +177,8 @@
               label={t("Mais abas")}
               tooltipSide="bottom"
               data-side-panel-overflow
-              size="icon"
-              class="shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
+              size={HEADER_ICON_BUTTON}
+              class="w-8 shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
               ><Icon icon="chevron-down" size={18} /></IconButton
             >{/snippet}</DropdownMenuTrigger
         ><DropdownMenuContent
@@ -220,8 +222,8 @@
             tooltipSide="bottom"
             data-side-panel-add
             disabled={!panel.extra.length}
-            size="icon"
-            class="shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
+            size={HEADER_ICON_BUTTON}
+            class="w-8 shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
             ><Icon icon="plus" size={18} /></IconButton
           >{/snippet}</DropdownMenuTrigger
       ><DropdownMenuContent
@@ -245,10 +247,10 @@
   {#if panel.current === "doc" || panel.current === "view"}<IconButton
       label={$paneFocus ? t("Sair da tela cheia") : t("Expandir")}
       tooltipSide="bottom"
-      size="icon"
+      size={HEADER_ICON_BUTTON}
       data-document-expand
       aria-pressed={$paneFocus}
-      class="shrink-0 text-muted-foreground hover:text-foreground"
+      class="w-8 shrink-0 text-muted-foreground hover:text-foreground"
       onclick={(event) => {
         if (event.currentTarget.isConnected) paneFocus.update((on) => !on);
       }}
@@ -259,10 +261,10 @@
     >{/if}<IconButton
     label={t("Fechar painel")}
     tooltipSide="bottom"
-    size="icon"
+    size={HEADER_ICON_BUTTON}
     data-room-panel-toggle
     aria-pressed="true"
-    class="shrink-0 text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+    class="w-8 shrink-0 text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
     onclick={(event) => {
       if (event.currentTarget.isConnected) panel.onclosepanel();
     }}><Icon icon="layout-right" size={18} /></IconButton

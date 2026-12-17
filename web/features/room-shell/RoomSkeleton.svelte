@@ -10,15 +10,25 @@
     COMPOSER_SLOT,
   } from "../composer/shape";
   import IconButton from "../../lib/studio/IconButton.svelte";
+  import { buttonVariants } from "../../lib/studio/button";
+  import type { IconName } from "../../lib/studio/icons";
   import Icon from "../../lib/studio/Icon.svelte";
   import { paneIcons, paneLabel } from "../documents/paneIcons";
-  import { isConversationRoom } from "../home/model";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
-  import { roomIcon, switcherDms } from "../home/model";
+  import { isConversationRoom, roomIcon, switcherDms } from "../home/model";
   import { homeText } from "../home/copy";
   import { roomDocumentOpen, roomDocumentWidth } from "../room-layout/preview";
-  import { isChatChannelId } from "../../../shared/dm";
-  import { MESSAGE_AVATAR, MESSAGE_ROW } from "./shape";
+  import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
+  import {
+    HEADER_BUTTON,
+    HEADER_CONVERSATION_SEARCH,
+    HEADER_ICON_BUTTON,
+    HEADER_PANEL_TAB,
+    HEADER_PHONE_ICON,
+    HEADER_ROOM_SEARCH,
+    MESSAGE_AVATAR,
+    MESSAGE_ROW,
+  } from "./shape";
   import type { BrowserApplicationServices } from "../application/browser";
   /** A room that is still connecting, drawn in the room's own frame (the cells of
    * RoomLayoutFrame: sidebar, chat with its header and composer, the doc on the
@@ -45,6 +55,7 @@
   const dm = $derived(!!roomId && isConversationRoom($personal.me, roomId));
   // The chat channel is receive-only: no call and no composer, as the room will open.
   const channel = $derived(!!roomId && isChatChannelId(roomId));
+  const solo = $derived(!!roomId && isSmartInboxId(roomId));
   // The app shell draws what is at the left (the DM list, or the Home's list): this is the right half.
   const half = $derived(dm || beside);
   // Phone: a room's main thread reads its icon and name, like RoomHeader.
@@ -54,6 +65,9 @@
   );
   const icon = $derived(room ? roomIcon(room) : undefined);
   const me = $derived($personal.me);
+  const member = $derived(
+    !!me && !!room?.members.split(",").includes(me.email),
+  );
   // A DM: the other person's face (you in "Você"), the same entry your DM list draws.
   const peer = $derived(
     dm ? switcherDms(me).find((entry) => entry.room.id === roomId) : undefined,
@@ -76,7 +90,11 @@
   );
   // The main thread's top bar holds the room's search where the thread's name was (RoomHeader, #318).
   const searchLabel = $derived(
-    title ? t("Buscar em {room}", { room: title }) : t("Buscar nesta sala"),
+    dm
+      ? t("Buscar na conversa")
+      : title
+        ? t("Buscar em {room}", { room: title })
+        : t("Buscar nesta sala"),
   );
 </script>
 
@@ -94,6 +112,34 @@
     />{/if}
 {/snippet}
 
+{#snippet desktopIcon(icon: IconName, extra = "")}
+  <span
+    class={[
+      buttonVariants({ variant: "ghost", size: HEADER_ICON_BUTTON }),
+      "text-muted-foreground",
+      extra,
+    ]}><Icon {icon} size={18} /></span
+  >
+{/snippet}
+
+{#snippet desktopSearch(size: string)}
+  <span
+    class={[
+      "flex items-center gap-1.5 rounded-lg bg-muted text-muted-foreground",
+      size,
+    ]}
+    ><Icon icon="search-md" size={14} class="shrink-0" /><span
+      class="min-w-0 flex-1 truncate">{searchLabel}</span
+    ><Icon icon="user-01" size={14} class="mx-0.5 shrink-0" /></span
+  >
+{/snippet}
+
+{#snippet phoneIcon(icon: IconName)}
+  <span class={HEADER_PHONE_ICON + " grid place-items-center"}
+    ><Icon {icon} size={20} class="size-4" /></span
+  >
+{/snippet}
+
 {#snippet line(width: string, height = "h-3")}
   <Skeleton class={[height, width, "rounded-full"].join(" ")} />
 {/snippet}
@@ -109,7 +155,7 @@
        chat and doc, hairlines between. Phones: just the chat column below. -->
   <div
     class={[
-      "contents md:grid md:min-h-0 md:grid-cols-[auto_minmax(0,1fr)_auto] md:grid-rows-[52px_minmax(0,1fr)] md:overflow-hidden md:bg-background",
+      "contents md:grid md:min-h-0 md:grid-cols-[auto_minmax(0,1fr)_auto] md:grid-rows-[var(--spacing-room-header)_minmax(0,1fr)] md:overflow-hidden md:bg-background",
       // A DM: the app shell draws the DM list and the frame around it (AppShell); this is its right half.
       half ? "md:rounded-r-surface" : "md:rounded-surface md:shadow-edge",
     ]}
@@ -180,41 +226,51 @@
         </div>
       </aside>{/if}
 
-    <!-- Desktop: one top bar over chat and doc: the room, its actions, then ⋮ at the end. -->
     <header
+      data-room-skeleton-header
       aria-hidden="true"
-      class="hidden min-w-0 items-center gap-1 border-b border-border pr-3 pl-5 md:col-span-2 md:flex"
+      class="pointer-events-none hidden min-w-0 items-center gap-1 border-b border-border pr-3 pl-5 md:col-start-2 md:row-start-1 md:flex"
     >
-      <!-- What RoomHeader puts there: nothing on the main thread; in an epic, its face and name. -->
-      <div class="flex min-w-0 flex-1 items-center">
-        {#if thread === "main" && !dm}{:else}{@render mark("size-6")}<span
+      {#if !beside && thread !== "main"}{@render desktopIcon(
+          "arrow-left",
+          "-ml-1",
+        )}{/if}
+      {#if !half && !solo}{@render desktopSearch(HEADER_ROOM_SEARCH)}{/if}
+      <div class="flex min-w-24 flex-1 items-center">
+        {#if solo && thread === "main"}<span
+            class="flex min-w-0 flex-col leading-5"
+            ><b class="truncate text-sm font-semibold">Inbox</b><span
+              class="truncate text-xs text-muted-foreground"
+              >{t("Só você e seus agents veem")}</span
+            ></span
+          >{:else if dm || thread !== "main"}{@render mark("size-6")}<span
             class="flex min-w-0 flex-1 items-center px-2"
             >{#if dm && title}<span class="truncate font-medium">{title}</span
               >{:else}{@render line("w-40")}{/if}</span
           >{/if}
       </div>
-      <!-- RoomHeader's end of the bar: Doc and Pessoas (Gui #6295), the call, then ⋮ with the other panes. -->
-      {#if !dm}{#each ["doc", "people"] as const as pane (pane)}<span
-            class="inline-flex h-8 shrink-0 items-center gap-2 px-3 text-sm font-medium text-muted-foreground"
-            ><Icon icon={paneIcons[pane]} size={16} />{paneLabel(
-              pane,
-              en,
-            )}</span
-          >{/each}{/if}
-      {#if !channel}<span class="grid size-8 shrink-0 place-items-center"
-          ><Icon icon="phone" size={18} class="text-muted-foreground" /></span
+      {#if dm && !beside}{@render desktopSearch(
+          HEADER_CONVERSATION_SEARCH + " w-44",
+        )}{/if}
+      {#if !half && !solo && member}{@render desktopIcon("user-plus-01")}{/if}
+      {#if !beside && !channel && !room?.in_call}<span
+          class={[
+            buttonVariants({ variant: "ghost", size: HEADER_BUTTON }),
+            "text-muted-foreground",
+          ]}><Icon icon="phone" />{t("Call")}</span
         >{/if}
-      <span class="grid size-8 shrink-0 place-items-center"
-        ><Icon
-          icon="dots-vertical"
-          size={18}
-          class="text-muted-foreground"
-        /></span
-      >
+      {#if !beside && thread !== "main" && member}{@render desktopIcon(
+          "dots-vertical",
+          "[@media(hover:hover)]:hidden",
+        )}{/if}
+      {#if half || !documentOpen}{@render desktopIcon("layout-right")}{/if}
+      {#if beside}{@render desktopIcon("x")}{/if}
+      {#if solo}{@render desktopIcon("cpu-chip-01", "size-9 rounded-full")}{/if}
     </header>
 
-    <!-- Chat: header with the room's icon and name, the messages, the composer. -->
-    <main class="flex min-h-0 min-w-0 flex-col bg-background">
+    <main
+      class="flex min-h-0 min-w-0 flex-col bg-background md:col-start-2 md:row-start-2"
+    >
       <!-- Phones: RoomHeader's row, in RoomLayoutFrame's header cell. -->
       <header
         class="flex min-w-0 shrink-0 items-center gap-1 border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 md:hidden"
@@ -222,7 +278,7 @@
         <IconButton
           label={t("Suas salas")}
           size="icon"
-          class="size-10 rounded-full"
+          class={HEADER_PHONE_ICON}
           onclick={onhome}><Icon icon="arrow-left" size={20} /></IconButton
         >
         <div
@@ -246,7 +302,8 @@
           <span class="flex min-w-0 flex-col items-start">
             <span
               class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
-              >{#if (dm || roomMain) && title}<span class="truncate"
+              >{#if solo && thread === "main"}<span class="truncate">Inbox</span
+                >{:else if (dm || roomMain) && title}<span class="truncate"
                   >{title}</span
                 >{:else}<span class="flex h-5 items-center"
                   >{@render line("w-32")}</span
@@ -256,7 +313,10 @@
                 class="shrink-0"
               /></span
             >
-            {#if !dm}{#if !roomMain && title}<span
+            {#if solo && thread === "main"}<span
+                class="max-w-full truncate text-xs leading-4 text-muted-foreground"
+                >{t("Só você e seus agents veem")}</span
+              >{:else if !dm}{#if !roomMain && title}<span
                   class="max-w-full truncate text-xs leading-4 text-muted-foreground"
                   >{title}</span
                 >{:else}<span class="flex h-4 items-center"
@@ -264,28 +324,13 @@
                 >{/if}{/if}
           </span>
         </div>
-        <!-- RoomHeader's end of the bar: Doc, Pessoas (Gui #6295), the search and ⋮, in their places (B, Gimenes #6052). -->
-        <span aria-hidden="true" class="flex shrink-0 items-center gap-1"
-          >{#if !dm}{#each ["doc", "people"] as const as pane (pane)}<IconButton
-                label={paneLabel(pane, en)}
-                size="icon"
-                tabindex={-1}
-                class="size-10 shrink-0 rounded-full"
-                ><Icon icon={paneIcons[pane]} size={20} /></IconButton
-              >{/each}{/if}<IconButton
-            label={searchLabel}
-            size="icon"
-            tabindex={-1}
-            class="size-10 shrink-0 rounded-full"
-            ><Icon icon="search-md" size={20} /></IconButton
-          ><IconButton
-            label={t("Mais opções")}
-            size="icon"
-            tabindex={-1}
-            class="size-10 shrink-0 rounded-full"
-            ><Icon icon="dots-vertical" size={20} /></IconButton
-          ></span
-        >
+        <span aria-hidden="true" class="flex shrink-0 items-center gap-1">
+          {#if solo}{@render phoneIcon("cpu-chip-01")}{/if}
+          {#if !dm}{@render phoneIcon(paneIcons.doc)}{/if}
+          {#if !dm && !solo}{@render phoneIcon(paneIcons.people)}{/if}
+          {@render phoneIcon("search-md")}
+          {@render phoneIcon("dots-vertical")}
+        </span>
       </header>
 
       <div class="flex min-h-0 flex-1 flex-col overflow-hidden px-4 md:px-6">
@@ -310,7 +355,7 @@
             <div class="mt-5 px-3 pt-1">
               <div class={MESSAGE_ROW}>
                 <div class={MESSAGE_AVATAR}>
-                  <Skeleton class="size-10 rounded-full" />
+                  <Skeleton class={HEADER_PHONE_ICON} />
                 </div>
                 <div class="flex min-w-0 flex-1 flex-col gap-2 pt-1">
                   <span class="flex items-center gap-2"
@@ -353,19 +398,35 @@
       </div>
     </main>
 
-    <!-- Doc: a few lines at the width the room opens with (vb.docW, the same
-       width animation the room's doc cell seeks); its tabs are in the top bar.
-       None when you left the pane closed, as the room will open (vb.docClosed). -->
+    <!-- The open panel has its own header, in the same column as the pane. -->
     {#if !half && documentOpen}<section
         data-room-skeleton-document
         aria-hidden="true"
         use:roomDocumentWidth
-        class="hidden min-h-0 animate-room-document-width flex-col border-l border-border md:flex"
+        class="pointer-events-none hidden min-h-0 animate-room-document-width flex-col border-l border-border md:col-start-3 md:row-span-2 md:row-start-1 md:flex"
       >
+        <div
+          class="flex h-room-header shrink-0 items-center gap-1 border-b border-border pr-3 pl-2"
+        >
+          <span
+            class={[
+              HEADER_PANEL_TAB,
+              "flex shrink-0 items-center gap-1.5 border-border bg-card px-2.5 font-medium text-card-foreground",
+            ]}
+            ><Icon icon={paneIcons.doc} size={14} />{paneLabel("doc", en)}<Icon
+              icon="x"
+              size={14}
+              class="ml-2 text-muted-foreground"
+            /></span
+          >
+          {@render desktopIcon("plus", "w-8")}
+          <span class="flex-1"></span>
+          {@render desktopIcon("expand-01", "w-8")}
+          {@render desktopIcon("layout-right", "w-8")}
+        </div>
         <div class="flex flex-col gap-3 px-4 pt-4">
           {@render line("w-2/5", "h-4")}
           {@render line("w-full")}
-          {@render line("w-5/6")}
           {@render line("w-3/5")}
         </div>
       </section>{/if}

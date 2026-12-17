@@ -3688,15 +3688,23 @@ test("a room still loading draws its pane open or closed as the room will open i
   };
   cleanups.push(() => localStorage.removeItem("vb.docClosed"));
   localStorage.setItem("vb.docClosed", "1");
-  expect((await draw()).querySelector("[data-room-skeleton-document]")).toBe(
-    null,
-  );
-  localStorage.setItem("vb.docClosed", "0");
+  const closed = await draw();
+  const closedHeader = closed.querySelector("[data-room-skeleton-header]")!;
+  expect(closed.querySelector("[data-room-skeleton-document]")).toBeNull();
   expect(
-    (await draw()).querySelector("[data-room-skeleton-document]"),
-  ).not.toBe(null);
-  // The main thread's bar has no name and no buttons, as RoomHeader draws it.
+    closedHeader.querySelector('use[href$="#layout-right"]'),
+  ).not.toBeNull();
+  expect(closedHeader.querySelector('use[href$="#search-md"]')).not.toBeNull();
+  expect(closedHeader.querySelector('use[href$="#phone"]')).not.toBeNull();
+  localStorage.setItem("vb.docClosed", "0");
   const loading = await draw();
+  const pane = loading.querySelector("[data-room-skeleton-document]")!;
+  const openHeader = loading.querySelector("[data-room-skeleton-header]")!;
+  expect(openHeader.querySelector('use[href$="#layout-right"]')).toBeNull();
+  expect(pane.querySelector('use[href$="#layout-right"]')).not.toBeNull();
+  expect(pane.querySelector('use[href$="#plus"]')).not.toBeNull();
+  expect(pane.querySelector('use[href$="#expand-01"]')).not.toBeNull();
+  // The room's main thread has a search field in place of a second room name.
   expect(loading.textContent).not.toContain(h.services.t("Sala principal"));
   // The room's actions are in the sidebar's top row, not in the top bar.
   for (const icon of ["star-01", "link-01", "zap"]) {
