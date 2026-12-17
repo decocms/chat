@@ -630,7 +630,15 @@ export async function auditApplicationProfiles(
               waitUntil: "domcontentloaded",
               timeout: 120_000,
             });
-            await expect(page.locator('[data-view="home"]')).toBeVisible();
+            // A computer's `/` lands in the smart Inbox's room, beside Pra você | DMs (#1352, Pamela 2026-12-17);
+            // a phone keeps its Home.
+            const homeView =
+              profile.width > 900 ? "[data-home-dms]" : '[data-view="home"]';
+            if (profile.width > 900)
+              await page.waitForURL((url) =>
+                /^\/b\/si[0-9a-f]{20}$/.test(url.pathname),
+              );
+            await expect(page.locator(homeView)).toBeVisible();
             // Phones: a Home with conversations hides the global bar and draws its own.
             const homeBar =
               profile.width <= 900 &&
@@ -661,7 +669,7 @@ export async function auditApplicationProfiles(
               );
             evidence.paneFonts.push({
               surface: "Home",
-              evidence: await typography(page, '[data-view="home"]', false),
+              evidence: await typography(page, homeView, false),
             });
             evidence.palettes.push({
               surface: "Home",
