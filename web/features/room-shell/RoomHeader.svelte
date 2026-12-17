@@ -73,7 +73,6 @@
     appNavigation,
     back,
     tabs,
-    panelFloating = false,
     onPane,
     viewControls,
     agentsOnline = 0,
@@ -93,8 +92,6 @@
     back(expectedThread: string): void;
     /** Desktop: the pane tabs live in this bar (one top bar, the split below it). */
     tabs?: ComponentProps<typeof DocumentToolbar>;
-    /** Desktop, no tab open: the launcher floats over the room (no column), so ◫ stays in this bar, pressed. */
-    panelFloating?: boolean;
     onPane?(pane: DocumentPane): void;
     /** Desktop: the controls of the view in the middle, before the pane's tabs,
      * after a vertical divider. See docs/design.md (Top bar). */
@@ -348,9 +345,7 @@
   // Desktop: the right panel (doc, files, apps, reminders, Equipe) beside the chat. With no pane open, a card beside
   // the chat lists them all (SidePanelCard); with one open, its tabs are at the panel's top (SidePanelTabs). The bar
   // keeps one button that opens and closes the panel (Valls, side panel preview).
-  const split = $derived(
-    !$geometry.mobile && $geometry.documentVisible && !panelFloating,
-  );
+  const split = $derived(!$geometry.mobile && $geometry.documentVisible);
   // ◫ (or ⌥⌘B) opens the panel with no item picked: on a computer the column shows the launcher (Valls).
   function togglePanel() {
     if (!current()) return;
@@ -652,10 +647,10 @@
             ></DropdownMenu
           >{/if}{#if !split}<!-- The panel closed: ◫ at the bar's end opens it. Open, ◫ is in the panel's own header
              (SidePanelHeader). --><IconButton
-            label={panelFloating ? t("Fechar painel") : t("Abrir painel")}
+            label={t("Abrir painel")}
             tooltipSide="bottom"
             data-room-panel-toggle
-            aria-pressed={panelFloating}
+            aria-pressed="false"
             size="icon"
             class="shrink-0 text-muted-foreground hover:text-foreground"
             onclick={(event) => {

@@ -12,6 +12,8 @@ export type RoomLayoutState = {
   closingUnconfirmed: boolean;
   /** The phone doc pane while it is shown or fading out (the threads drawer is a Drawer, not here). */
   presentedSheet: "doc" | null;
+  /** Desktop: the column sliding open or shut (◫); while it shuts it stays drawn. */
+  columnSliding: "open" | "close" | null;
   documentWidth: number;
   documentMaximum: number;
   resizing: boolean;
@@ -29,6 +31,8 @@ export type RoomLayoutCells = {
   composer: HTMLElement;
   documentToolbar: HTMLElement;
   document: HTMLElement;
+  /** The desktop column's content: kept at the column's width and faded while the column slides. */
+  documentContent?: HTMLElement;
 };
 export type RoomLayoutController = {
   readonly state: Readable<RoomLayoutState>;
