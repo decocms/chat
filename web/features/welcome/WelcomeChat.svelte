@@ -806,8 +806,7 @@
           onclick={() => {
             session.finish();
             onfinish?.();
-          }}
-          ><Icon icon="arrow-right" size={16} />{say("seeAll")}</Button
+          }}><Icon icon="arrow-right" size={16} />{say("seeAll")}</Button
         >{/if}
     </div>
   {/if}
@@ -873,7 +872,9 @@
           data-welcome-kind={item.kind}
           class={[
             "scroll-mt-4 animate-in duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:0.5rem] motion-reduce:animate-none",
-            i > 0 && (!message || (after && continues(after, message))) && BLOCK_GAP,
+            i > 0 &&
+              (!message || (after && continues(after, message))) &&
+              BLOCK_GAP,
           ]}
         >
           {#if message}<Message

@@ -35,7 +35,7 @@
   class="flex flex-col gap-4 rounded-2xl bg-card p-5 shadow-edge"
 >
   <h2 class="m-0 text-base font-semibold">{say("connectTitle")}</h2>
-  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+  <div class="grid grid-cols-2 gap-3 max-md:grid-cols-1">
     {#each WELCOME_AGENTS as agent (agent)}
       {@const chosen = picked === agent}
       <button

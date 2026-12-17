@@ -22,7 +22,8 @@ const pt = {
   webCopy: "Boa. Copie e cole no {client}, aberto na pasta do seu projeto:",
   copyPrompt: "Copiar prompt",
   copied: "Copiado",
-  copyFailed: "Não deu pra copiar sozinho. O prompt está selecionado: copie com ⌘C ou Ctrl+C.",
+  copyFailed:
+    "Não deu pra copiar sozinho. O prompt está selecionado: copie com ⌘C ou Ctrl+C.",
   waiting: "Esperando o seu {client}…",
   notYet: "Ainda não vi o seu agent.",
   help: "O {client} pode abrir o deco.chat no navegador pra você entrar. Se abrir, clique em Permitir.",
@@ -59,8 +60,7 @@ const pt = {
     "Agora experimente: chame o seu agent com @. Eu mando no seu Inbox, onde ele trabalha com você.",
   mentionHint: "Escreva o que pedir pra ele",
   send: "Enviar",
-  mentionSent:
-    "Mandei no seu Inbox. A resposta dele aparece lá.",
+  mentionSent: "Mandei no seu Inbox. A resposta dele aparece lá.",
   createPlaceholder: "Sobre o que é a sala?",
   createName: "Nome: {title}",
   orgSearch: "Buscar salas",
@@ -107,7 +107,8 @@ const en: Record<WelcomeCopyKey, string> = {
     "Good. Copy this and paste it into {client}, open in your project folder:",
   copyPrompt: "Copy prompt",
   copied: "Copied",
-  copyFailed: "Could not copy it for you. The prompt is selected: copy it with ⌘C or Ctrl+C.",
+  copyFailed:
+    "Could not copy it for you. The prompt is selected: copy it with ⌘C or Ctrl+C.",
   waiting: "Waiting for your {client}…",
   notYet: "I don't see your agent yet.",
   help: "{client} may open deco.chat in the browser for you to sign in. If it does, click Allow.",

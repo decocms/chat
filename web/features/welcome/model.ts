@@ -256,14 +256,15 @@ export const READ_BASE_MS = 600,
   /** One more second before a new part of the conversation (your rooms, the company's, how it works, the first @,
    *  making a room, the end), so one part is read before the next comes in. */
   SECTION_MS = 1000;
-export const SECTION_KEYS: ReadonlySet<WelcomeCopyKey> = new Set<WelcomeCopyKey>([
-  "roomsIn",
-  "roomsOpen",
-  "how",
-  "tryMention",
-  "createAsk",
-  "toInbox",
-]);
+export const SECTION_KEYS: ReadonlySet<WelcomeCopyKey> =
+  new Set<WelcomeCopyKey>([
+    "roomsIn",
+    "roomsOpen",
+    "how",
+    "tryMention",
+    "createAsk",
+    "toInbox",
+  ]);
 export function lineDelay(
   line: WelcomeLine,
   before = "",

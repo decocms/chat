@@ -36,7 +36,11 @@
   )}
 >
   <!-- Once the first run is over the row is your DM with @chat: its face and its name, as a DM's row. -->
-  {#if dm}<Avatar subject={{ kind: "chat" }} size="sm" class="shrink-0" />{:else}<span
+  {#if dm}<Avatar
+      subject={{ kind: "chat" }}
+      size="sm"
+      class="shrink-0"
+    />{:else}<span
       class={cn(
         "flex size-8 shrink-0 items-center justify-center rounded-lg",
         inbox ? "bg-brand text-brand-foreground" : "bg-card shadow-edge",

@@ -568,9 +568,7 @@
       state={rowState(
         {
           ...$welcomeView.progress,
-          finished: welcomeShown
-            ? welcomeOver
-            : $welcomeView.progress.finished,
+          finished: welcomeShown ? welcomeOver : $welcomeView.progress.finished,
         },
         $welcomeView.live,
       )}
