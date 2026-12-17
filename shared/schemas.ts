@@ -1032,6 +1032,8 @@ export const MeWait = z.object({
   about: z.optional(str),
   /** A wait from your agent (a<msg>, its hook question): its kind, for its tile. Null on other waits and older rows. */
   via: z.optional(str),
+  /** The person still has the wait, but the thread is hidden from their Inbox. */
+  thread_dismissed: z.optional(z.nullable(z.literal(1))),
 });
 export const MeData = z.object({
   email: z.string(),

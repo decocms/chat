@@ -164,7 +164,15 @@ export function inboxRows(
     ];
     const known = cache?.get(epic.id);
     if (known && sameKey(known.key, key)) return known.row;
-    const row = threadRow(epic, all, origin, isUnread, read, key[4] as boolean);
+    const row = threadRow(
+      epic,
+      all,
+      origin,
+      dismissed,
+      isUnread,
+      read,
+      key[4] as boolean,
+    );
     cache?.set(epic.id, { key, row });
     return row;
   });
@@ -178,6 +186,7 @@ export function inboxRows(
     epic: Epic,
     all: Message[],
     origin: Message | undefined,
+    dismissed: boolean,
     isUnread: boolean,
     read: number,
     need: boolean,
@@ -205,7 +214,6 @@ export function inboxRows(
       if (message.author !== me && message.id > read && isUnread) unread++;
     if (!unread && isUnread) unread = 1;
     const status = epicStatus(epic) as InboxRow["status"];
-    const dismissed = dismissedIds.has(epic.id);
     const done = !!epic.done || status === "done";
     // A mention I already read no longer shows its @ (it stays "for you").
     const mentionedNow = mentioned && isUnread;

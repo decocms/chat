@@ -271,6 +271,21 @@ test("a weekly report by a colleague's agent that says something waits on 'você
   expect(inboxSections(rows).waiting).toEqual([]);
 });
 
+test("a review wait keeps its own record without bringing a dismissed thread back to the Inbox", () => {
+  const hidden = {
+    ...u("aaaaaa", "e1"),
+    ref: "t-review",
+    thread_dismissed: 1 as const,
+  };
+  const following = { ...u("aaaaaa", "e2"), ref: "t-other" };
+  const me = { waits: [hidden, following] };
+  expect(
+    threadInboxRows([thread({ thread: "e1" })], me).map((row) => row.key),
+  ).toEqual(["aaaaaa/e2"]);
+  expect(threadInboxRows([], me).map((row) => row.key)).toEqual(["aaaaaa/e2"]);
+  expect(me.waits).toContain(hidden);
+});
+
 test("an ask whose thread is not in the list yet is a row of its own, from its wait; never a room's main, a done thread or the smart Inbox", () => {
   const me = {
     waits: [

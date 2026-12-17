@@ -469,14 +469,16 @@ test("dismissing a thread removes its notification and Inbox row until a new men
   expect(inbox(f, bia).map((item) => item.thread)).toEqual([thread]);
   expect(
     f.room.query(
-      `SELECT tag, quiet_line FROM messages WHERE thread = ? AND client_id = 'dismiss-one'`,
+      `SELECT tag, quiet_line FROM messages WHERE thread = ? AND tag = 'presence'`,
     ).all(thread),
   ).toEqual([{ tag: "presence", quiet_line: 1 }]);
 
   // Opening and reading, an old mention, a room mention and a reply do not restore following.
   f.book.roomHere("room01", voce, thread, true, true, true);
   f.book.roomHere("room01", voce, thread, false, true, true);
-  await f.say(thread, ana, "@room, mais um update.", { replyTo: wrote.id });
+  const whileDismissed = await f.say(thread, ana, "@room, mais um update.", {
+    replyTo: wrote.id,
+  });
   expect(f.news()).not.toContain(`voce:u${thread}`);
   expect(inbox(f, voce)).toEqual([]);
   expect(f.book.unreadThreads(voce, "main")).not.toContain(thread);
@@ -489,11 +491,27 @@ test("dismissing a thread removes its notification and Inbox row until a new men
 
   expect(await dismiss("dismiss-two")).toMatchObject({ ok: true });
   await f.say(thread, voce, "Conferi.", { kind: "agent" });
+  await f.book.pingUnread([voce], thread, whileDismissed.id, {
+    topic: "Deploy",
+    author: ana,
+    text: "Um alerta atrasado.",
+    ts: whileDismissed.ts,
+  });
+  expect(f.news()).not.toContain(`voce:u${thread}`);
   expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
   expect(await dismiss("dismiss-three")).toMatchObject({ ok: true });
   await f.say(thread, voce, "Obrigado.");
   expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
   expect(f.news()).not.toContain(`voce:u${thread}`);
+  expect(
+    await f.book.httpCommand("room01", bia, {
+      t: "thread.dismiss",
+      id: thread,
+      client_id: "dismiss-one",
+    }),
+  ).toMatchObject({ ok: true });
+  expect(inbox(f, bia)).toEqual([]);
+  expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
 });
 
 test("a person who leaves the room leaves the mirror, so a rejoin is written again", async () => {

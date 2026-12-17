@@ -187,6 +187,7 @@
             if (binding && owner.owns(binding)) void owner.loadMore(binding);
           }}
           empty={left ? "" : t("Nada pra você agora.")}
+          menuOwner={owner}
         />{/if}
     </section>{/if}
 </div>

@@ -94,7 +94,10 @@ export const RoomEventSchemas = {
     pending: z.boolean(),
   }),
   briefs: event("briefs", { briefs: z.array(BriefSchema) }),
-  threadFollow: event("threadFollow", { dismissed: strings }),
+  threadFollow: event("threadFollow", {
+    dismissed: strings,
+    unread: z.optional(str),
+  }),
   // Your "Aprovar sempre" rules in this room (shared/approveRules.ts), whole, after a change or an ask they approved.
   approveRules: event("approveRules", { rules: z.array(ApproveRuleSchema) }),
   docVersion: event("docVersion", {

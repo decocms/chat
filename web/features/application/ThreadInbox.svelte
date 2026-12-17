@@ -15,10 +15,13 @@
   import { conversationOrder } from "../../lib/conversationOrder";
   import { createFlipList } from "../../lib/components/flipList";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
+  import ThreadMenu from "../room-sidebar/ThreadMenu.svelte";
+  import { copyThreadLink } from "../room-sidebar/threadActions";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { BadgeCopy } from "../waits/badge";
   import { type InboxAsk, type ThreadInboxRow } from "./threadInbox";
-  import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
+  import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
+  import type { ApplicationInbox, InboxBinding } from "./inbox";
   let {
     rows,
     drafts,
@@ -37,8 +40,8 @@
     onmore,
     roomIcon = () => null,
     lang = "pt",
-    onmenu,
-    menuKey = null,
+    menuOwner,
+    onstatus,
   }: {
     rows: readonly ThreadInboxRow[];
     /** Your email: your own last line reads "✓✓ Você:". */
@@ -60,10 +63,14 @@
     /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. */
     roomIcon?: (bookId: string) => string | null;
     lang?: "pt" | "en";
-    /** A thread row's menu (ThreadMenu, drawn by the list's owner, as in a room's sidebar): the opener of one row. */
-    onmenu?: (row: ThreadInboxRow) => OpenRoomMenu;
-    /** The row whose menu is open (its key). */
-    menuKey?: string | null;
+    /** The owner of the Inbox that can dismiss notifications. Pinned previews have no row menu. */
+    menuOwner?: ApplicationInbox;
+    /** The desktop list can mark a thread done and navigate away from its open pane. */
+    onstatus?: (
+      binding: InboxBinding,
+      row: ThreadInboxRow,
+      say: (text: string) => void,
+    ) => void;
     /** DMs and groups share the threads' order. Each one is drawn by `conversation`. */
     conversations?: readonly {
       key: string;
@@ -74,6 +81,36 @@
     /** The rows with an unsent draft on this device, by row key (InboxNav, composer/drafts.ts `unsent`). */
     drafts?: ReadonlyMap<string, string>;
   } = $props();
+  const menuState = $derived(menuOwner?.state);
+  let menu = $state.raw<{
+    binding: InboxBinding;
+    row: ThreadInboxRow;
+    trigger: HTMLElement;
+    point: MenuPoint;
+    keyboard: boolean;
+  } | null>(null);
+  let announcement = $state("");
+  const say = (text: string) => (announcement = text);
+  const openMenu =
+    (row: ThreadInboxRow) => (trigger: HTMLElement, point?: MenuPoint) => {
+      const binding = $menuState?.binding;
+      if (!binding || !menuOwner?.owns(binding)) return;
+      const box = trigger.getBoundingClientRect();
+      menu = {
+        binding,
+        row,
+        trigger,
+        point: point ?? { x: box.left + 12, y: box.bottom },
+        keyboard: !point,
+      };
+    };
+  function closeMenu() {
+    const trigger = menu?.keyboard ? menu.trigger : null;
+    menu = null;
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    });
+  }
   /** Who spoke last in the thread (its avatar): an agent, a person, else whoever opened it. */
   const lastSpeaker = (
     item: ThreadInboxRow["item"],
@@ -372,8 +409,8 @@
     tip={tip(row)}
     labels={{ you: t("Você") }}
     onopen={(event) => onopen(row, event)}
-    menu={row.done ? undefined : onmenu?.(row)}
-    menuOpen={menuKey === row.key}
+    menu={menuOwner && !row.done ? openMenu(row) : undefined}
+    menuOpen={menu?.row.key === row.key && menu.binding === $menuState?.binding}
   >
     {#snippet avatar()}<!-- Who spoke last (an agent: its mark), with the room's tile in the corner, as the rail draws
         it. The DM list's avatar size (32px). --><span
@@ -403,3 +440,23 @@
         /></span
       >{/snippet}
   </InboxRow>{/snippet}
+
+{#key menu}{#if menu && menu.binding === $menuState?.binding}{@const {
+      row,
+      binding,
+      point,
+    } = menu}<ThreadMenu
+      epic={{ id: row.item.thread, title: row.item.title, done: row.done }}
+      {point}
+      {t}
+      onclose={closeMenu}
+      oncopy={() => {
+        if (menuOwner?.owns(binding))
+          void copyThreadLink(row.item.book_id, row.item.thread, say, t);
+      }}
+      ondismiss={() => void menuOwner?.dismiss(binding, row.item, say, t)}
+      onstatus={onstatus && (() => onstatus?.(binding, row, say))}
+    />{/if}{/key}
+{#if menuOwner}<p role="status" aria-live="polite" class="sr-only">
+    {announcement}
+  </p>{/if}

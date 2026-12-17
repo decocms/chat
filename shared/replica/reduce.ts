@@ -118,12 +118,18 @@ export function reduceRoom(
   const updateMessage = (msgId: number, patch: Partial<Message>) =>
     s.messages.map((m) => (m.id === msgId ? { ...m, ...patch } : m));
   switch (event.t) {
-    case "threadFollow":
+    case "threadFollow": {
+      const unread = (s.unread ?? []).filter(
+        (thread) => !event.dismissed.includes(thread),
+      );
+      if (event.unread && !unread.includes(event.unread))
+        unread.push(event.unread);
       return {
         ...s,
         dismissedThreads: event.dismissed,
-        unread: s.unread?.filter((thread) => !event.dismissed.includes(thread)),
+        unread,
       };
+    }
     case "msg": {
       if (s.messages.some((m) => m.id === event.m.id)) return s;
       // A new line in a thread makes it unread (Book.unreadThreads); the session drops the thread you look at.

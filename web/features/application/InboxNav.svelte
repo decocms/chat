@@ -25,12 +25,9 @@
     type DmEntry,
     type GroupEntry,
   } from "../home/model";
-  import ThreadMenu from "../room-sidebar/ThreadMenu.svelte";
-  import { copyThreadLink } from "../room-sidebar/threadActions";
-  import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
   import type { BrowserApplicationServices } from "./browser";
   import type { ComposerDrafts } from "../composer/drafts";
-  import type { ApplicationInbox } from "./inbox";
+  import type { ApplicationInbox, InboxBinding } from "./inbox";
   import {
     inboxTarget,
     threadInboxRows,
@@ -146,31 +143,18 @@
     const binding = $inbox.binding;
     return binding && owner.owns(binding) ? binding : null;
   };
-  // A thread row's menu (ThreadMenu): one for the whole list, at the pointer (or under the row from the keyboard).
-  let menu = $state<{
-    row: ThreadInboxRow;
-    trigger: HTMLElement;
-    point: MenuPoint;
-    keyboard: boolean;
-  } | null>(null);
-  let announcement = $state("");
-  const say = (text: string) => (announcement = text);
-  function closeMenu() {
-    // From the keyboard the focus goes back to the row; after a pointer it does not (as in a room's sidebar).
-    const trigger = menu?.keyboard ? menu.trigger : null;
-    menu = null;
-    requestAnimationFrame(() => {
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-    });
-  }
   /** "Marcar como feita": done in its room, then out of the list; the thread open beside the list closes with it. */
-  async function markDone(row: ThreadInboxRow) {
-    const binding = owns();
-    if (!binding) return;
+  async function markDone(
+    binding: InboxBinding,
+    row: ThreadInboxRow,
+    say: (text: string) => void,
+  ) {
+    if (!owner.owns(binding)) return;
     try {
       await services.personal.api.threadDone(row.item.book_id, row.item.thread);
     } catch {
-      say(t("Não deu pra marcar como feita. Tente de novo."));
+      if (owner.owns(binding))
+        say(t("Não deu pra marcar como feita. Tente de novo."));
       return;
     }
     if (!owner.owns(binding)) return;
@@ -221,17 +205,8 @@
           }}
           empty={t("Nada pra você agora.")}
           drafts={unsent}
-          menuKey={menu?.row.key ?? null}
-          onmenu={(row) => (trigger, point) => {
-            if (!owns()) return;
-            const box = trigger.getBoundingClientRect();
-            menu = {
-              row,
-              trigger,
-              point: point ?? { x: box.left + 12, y: box.bottom },
-              keyboard: !point,
-            };
-          }}
+          menuOwner={owner}
+          onstatus={markDone}
           >{#snippet conversation(key)}{@const item =
               conversationByKey.get(key)}{#if item}<div
                 data-inbox-conversation={key.slice(3)}
@@ -268,18 +243,4 @@
       )}</span
     >
   </p>
-  {#key menu}{#if menu}{@const row = menu.row}<ThreadMenu
-        epic={{ id: row.item.thread, title: row.item.title, done: row.done }}
-        point={menu.point}
-        {t}
-        onclose={closeMenu}
-        oncopy={() =>
-          void copyThreadLink(row.item.book_id, row.item.thread, say, t)}
-        ondismiss={() => {
-          const binding = owns();
-          if (binding) void owner.dismiss(binding, row.item, say, t);
-        }}
-        onstatus={() => void markDone(row)}
-      />{/if}{/key}
-  <p role="status" aria-live="polite" class="sr-only">{announcement}</p>
 </nav>

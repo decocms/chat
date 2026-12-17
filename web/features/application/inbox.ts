@@ -320,6 +320,7 @@ export function createApplicationInbox(
         t,
       );
       if (!ok || !owns(binding)) return;
+      services.personal.threadDismissed(row.book_id, row.thread);
       state.update((value) => ({
         ...value,
         threads: value.threads.filter(

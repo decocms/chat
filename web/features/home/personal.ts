@@ -405,6 +405,16 @@ export function createPersonalSession(
     acceptIdentity,
     invalidate: invalidated,
     peek: () => get(state).me,
+    threadDismissed(room: string, thread: string) {
+      if (!active) return;
+      serverWaits = serverWaits.map((wait) =>
+        wait.book_id === room && wait.thread === thread
+          ? { ...wait, thread_dismissed: 1 as const }
+          : wait,
+      );
+      // This hides only the unread count. Task and question waits remain available.
+      overlay.hideUnread(room, thread).settle("ok");
+    },
     updateAvailable(value: boolean) {
       if (active) state.update((s) => ({ ...s, updateAvailable: value }));
     },

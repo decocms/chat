@@ -119,6 +119,7 @@ import {
   POLL_MAX_OPTIONS,
 } from "../shared/composition";
 import { reorderEpics } from "./epic-order";
+import { ownSession } from "./ownSession";
 import {
   EPIC_STATUSES,
   TASK_STATUSES,
@@ -2929,10 +2930,11 @@ export class Book extends DurableObject<Env> {
       .toArray()
       .map((row) => row.thread);
   }
-  private threadFollowChanged(email: string) {
+  private threadFollowChanged(email: string, unread?: string) {
     this.sendToPerson(email, {
       t: "threadFollow",
       dismissed: this.dismissedThreads(email),
+      unread,
     });
   }
   private async dismissThread(
@@ -2940,13 +2942,16 @@ export class Book extends DurableObject<Env> {
     thread: string,
     clientId: string,
   ) {
-    const names = await this.names();
+    const [names, noticeId] = await Promise.all([
+      this.names(),
+      ownSession(clientId, email, "dismiss_"),
+    ]);
     const epic = this.epics().find((e) => e.id === thread);
     if (!epic || epic.done) return new Refused("no open thread");
     const recent = this.sql
       .exec(
         `SELECT 1 FROM messages WHERE author = 'ai' AND client_id = ? AND thread = ? AND tag = 'presence'`,
-        clientId,
+        noticeId,
         thread,
       )
       .toArray().length;
@@ -2959,7 +2964,7 @@ export class Book extends DurableObject<Env> {
       const line = this.addMessage(thread, "ai", text, {
         tag: "presence",
         quiet: true,
-        clientId,
+        clientId: noticeId,
       });
       this.sql.exec(
         `INSERT INTO thread_dismissals (email, thread, marker, dismissed, synced) VALUES (?, ?, ?, 1, 0)
@@ -3001,7 +3006,13 @@ export class Book extends DurableObject<Env> {
       )
       .toArray();
     if (!restored.length) return;
-    for (const { email } of restored) this.threadFollowChanged(email);
+    const seen = new Set(this.threadViewers(line.thread));
+    for (const { email } of restored) {
+      // The post that brought the person back is the first new message they can be notified about.
+      this.readThread(email, line.thread, line.id - 1);
+      const unread = !seen.has(email) && this.unreadThreads(email, "", line.thread).length;
+      this.threadFollowChanged(email, unread ? line.thread : undefined);
+    }
     void this.forYouDirty(line.thread, { scan: true }).then(() =>
       this.syncThreadDismissals(),
     );
@@ -5340,8 +5351,13 @@ export class Book extends DurableObject<Env> {
           text: string;
           ts: number;
         }>(
-          `SELECT id, thread, author, kind, via, text, ts FROM messages WHERE id IN (${unread.map(() => "?").join(",")})`,
+          // raw-text: used for the digest preview below, where it is flattened.
+          `SELECT m.id, m.thread, m.author, m.kind, m.via, m.text, m.ts FROM messages m
+           WHERE m.id IN (${unread.map(() => "?").join(",")})
+             AND NOT EXISTS (SELECT 1 FROM thread_dismissals d WHERE d.thread = m.thread
+               AND d.email = ? AND (d.dismissed = 1 OR d.marker > m.id))`,
           ...unread,
+          to,
         )
         .toArray();
       const urgent = rows
@@ -7883,7 +7899,8 @@ export class Book extends DurableObject<Env> {
     const to = this.sql
       .exec<{ email: string }>(
         `INSERT INTO thread_reads (email, thread, last_id, ping_id) SELECT value, ?1, 0, ?2 FROM json_each(?3)
-           WHERE NOT EXISTS (SELECT 1 FROM thread_dismissals WHERE email = value AND thread = ?1 AND dismissed = 1)
+           WHERE NOT EXISTS (SELECT 1 FROM thread_dismissals
+             WHERE email = value AND thread = ?1 AND (dismissed = 1 OR marker > ?2))
          ON CONFLICT(email, thread) DO UPDATE SET ping_id = excluded.ping_id
            WHERE ping_id IS NULL AND (?4 OR coalesce(last_id, 0) < excluded.ping_id)
          RETURNING email`,
@@ -8063,7 +8080,7 @@ export class Book extends DurableObject<Env> {
             m.thread,
           )
           .toArray()[0];
-    if (!epic || epic.done) return;
+    if (!epic) return;
     const self = this.sql
       .exec<{ card: string | null; agent_kind: string | null }>(
         `SELECT card, agent_kind FROM messages WHERE id = ? AND deleted IS NULL AND private_to IS NULL`,
@@ -8099,7 +8116,8 @@ export class Book extends DurableObject<Env> {
     )
       this.restoreThreadFollowing({ ...m, mentions }, mentions);
     // A card (a poll, an app's line) is no news, like the room's unread dot (unreadThreads); a webhook's card is its news.
-    if (self.card && self.agent_kind !== WEBHOOK_KIND) return;
+    if ((epic.done ?? 0) > 0 || (self.card && self.agent_kind !== WEBHOOK_KIND))
+      return;
     const seen = new Set(this.threadViewers(m.thread));
     // Your own message is not news to you; your agent's is only when it mentions you or replies to you.
     const allowed = members.filter(
@@ -8170,7 +8188,7 @@ export class Book extends DurableObject<Env> {
   }
   /** The threads with a message this person has not seen (not theirs, not quiet, not a reminder for someone else), except `open`, the one they look at. Like the room's unread dot, an agent's line counts, even their own
    *  Claude's. A person seen here for the first time starts with none. */
-  unreadThreads(email: string, open: string): string[] {
+  unreadThreads(email: string, open: string, only?: string): string[] {
     const top =
       (this.sql.exec(`SELECT max(id) AS id FROM messages`).one().id as
         number | null) ?? 0;
@@ -8190,7 +8208,7 @@ export class Book extends DurableObject<Env> {
     );
     const start = reads.get("*") ?? top;
     const dismissed = new Set(this.dismissedThreads(email));
-    const threads = ["main", ...this.epics().map((e) => e.id)].filter(
+    const threads = (only ? [only] : ["main", ...this.epics().map((e) => e.id)]).filter(
       (t) => t !== open && !dismissed.has(t),
     );
     // The rule is the replica's (shared/threadForYou.ts unreadLine); the cursor stops at the first line that counts.
