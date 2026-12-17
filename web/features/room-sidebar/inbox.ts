@@ -480,9 +480,10 @@ export function keepForYou<
 }
 const keptCopies = new WeakMap<object, object>();
 
-export type WaitKind = "question" | "review" | "agent" | "thread" | "answer";
+export type WaitKind =
+  "question" | "review" | "agent" | "thread" | "answer" | "broadcast";
 /** What a wait on you is, from its ref (MeWait.ref): m an ask, t a task in review, a/b your agent waiting, e your open
- *  thread, r an answer to your ask. Each kind once. */
+ *  thread, r an answer to your ask, c a broadcast to mark done. Each kind once. */
 export function waitKinds(waits: readonly { ref: string }[]): WaitKind[] {
   const kind: Record<string, WaitKind> = {
     m: "question",
@@ -491,6 +492,7 @@ export function waitKinds(waits: readonly { ref: string }[]): WaitKind[] {
     b: "agent",
     e: "thread",
     r: "answer",
+    c: "broadcast",
   };
   return [
     ...new Set(waits.map((w) => kind[w.ref[0] ?? ""]).filter((k) => !!k)),

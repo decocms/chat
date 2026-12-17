@@ -23,6 +23,12 @@
   import type { ComposerDrafts } from "../composer/drafts";
   import InboxNav from "./InboxNav.svelte";
   import NewMessage from "../app-navigation/NewMessage.svelte";
+  import {
+    broadcastComposerOpen,
+    openBroadcastComposer,
+  } from "../broadcasts/composer";
+  import BroadcastComposer from "../broadcasts/BroadcastComposer.svelte";
+  import { createBroadcastApi } from "../broadcasts/api";
   import PinnedRooms from "./PinnedRooms.svelte";
   import SmartSidebar, {
     type SmartSidebarTab,
@@ -645,6 +651,22 @@
       $application.route.kind === "room" &&
       $application.route.target.roomId === landedRoom,
   );
+
+  // A broadcast was sent: its thread in your smart Inbox opens ("Comunicado: …", sent to N people). Its delivery goes
+  // on in the background; nothing opens when the read fails.
+  const broadcastApi = createBroadcastApi();
+  function openSentBroadcast(id: string) {
+    void broadcastApi
+      .get(id, AbortSignal.timeout(15_000))
+      .then(({ broadcast }) => {
+        if (broadcast.tracker && current())
+          services.actions.navigate({
+            roomId: broadcast.tracker.book_id,
+            thread: broadcast.tracker.thread,
+          });
+      })
+      .catch(() => {});
+  }
   const home = $derived<HomeBridge>({
     pwa: services.pwa,
     personal: services.personal,
@@ -918,6 +940,7 @@
                   onconnect={services.navigation.callbacks.connect}
                   ondismiss={services.navigation.callbacks.dismiss}
                   ongroup={services.navigation.callbacks.group}
+                  onbroadcast={openBroadcastComposer}
                 />{/if}{/snippet}{#snippet chats()}<InboxNav
                 owner={inbox}
                 {services}
@@ -1130,5 +1153,14 @@
   {#if $personal.me}<Tour
       {tour}
       lang={services.language === "en" ? "en" : "pt"}
+    />{/if}
+  <!-- "Novo comunicado" (the + of a new DM): one dialog over any page, its draft kept until it is sent. -->
+  {#if $personal.me}<BroadcastComposer
+      bind:open={$broadcastComposerOpen}
+      me={$personal.me}
+      lang={services.language === "en" ? "en" : "pt"}
+      t={services.t}
+      api={broadcastApi}
+      onsent={openSentBroadcast}
     />{/if}
 </div>

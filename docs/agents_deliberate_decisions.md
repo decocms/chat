@@ -7717,3 +7717,24 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. After a reload of an in-app page, back still pops to the page before (the browser keeps the entry and its mark).
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-17 · feat/broadcasts-web-create · Broadcasts: the create screen and the recipient's side in the web
+
+- Agent: claude-opus-5-5
+- Context: Viktor approved the broadcasts MVP in three pull requests. This is the second: the web screen that makes and sends a broadcast, and what the recipient sees. Nobody chose the details below.
+- Decision:
+  - Entry: a "Novo comunicado" row on top of the `+` of a new DM (`NewMessage`), on the computer's smart Inbox sidebar, the phone's home and the DM list. It is a visible row, not a ⋮ item (rule 14). The room's ⋮ and `/comunicado` are later.
+  - One dialog for the whole app (`BroadcastComposer`, drawn once by `AppShell`), in two steps: "Para" (chips, the live list, who is left out) and the message. The draft stays when the dialog closes and goes after a send. Closing the dialog during the 5 s is "Desfazer".
+  - Chips: the sender's domains ("Todos de @…", from `GET /api/broadcasts/domains`), rooms from `/api/me` (not a DM, a smart Inbox or a chat channel; a group conversation counts, as on the server), and people. The people search merges the app's contacts (`contacts`) with the server's search (`GET /api/broadcasts/people`), which goes past the 200 of `/api/me`. There is no glob rule (the server has none).
+  - The list shows up to 500 people (the preview's cap) with no paging and no search inside it, and one remove button for each person (`exclude`). Those left out show by reason, and a person you removed has "Desfazer".
+  - The due day is a calendar in a popover (studio `Calendar`), not `<input type="date">`, because rule 13 forbids a control that the browser draws as an icon. Days before today are off.
+  - After the send, the app opens the broadcast's thread in the sender's smart Inbox (from `GET /api/broadcasts/:id`), which says "Enviado para N pessoas". The tracking card is the third pull request.
+  - Recipient: a `c` wait is a new ask kind, `broadcast`, of medium priority (as an ask of a person or a review): "Comunicado de <name> · prazo <day>", next action "Marcar como feito" or "Marcar como ciente". The home's line (`waitText`), the room sidebar's kinds, the smart Inbox's groups (`waitsDo`, "Fazer") and the old Inbox model (`roomInboxModel`: an ask of a person, never your Claude's) say the same.
+  - The thread's card is in the thread's head, under the first line (`Chat.svelte`'s origin box), not a message. It reads a new additive field `broadcast` of the thread (server), not the wait, so it still says Feito or Ciente when the wait is gone. Its button marks the thread done (`epic.status`, `via: "broadcast"`), as the server's ✓ on the wait does.
+  - The thread's card under the DM's line (`ThreadCards`) says "Comunicado", the due day and the state, with the sender's face (the thread has no owner). The origin box's link in a DM or a group says "ver na conversa", not "ver na sala principal".
+  - The summary of the day lists a `c` wait from a DM (DMs stay out for every other wait), with two new verbs: `do` ("fazer") and `confirm` ("confirmar").
+  - Events: the server's `broadcast_compose` (the screen asked for its domains, once per opening) and `broadcast_sent` (PR 1), and `epic_status` with `via: "broadcast"` for the card's button. The browser has no event path of its own.
+- Other options: A page of its own (`/comunicado`) instead of a dialog. Chips for domains only from the people's emails (no route). `<input type="date">`. The card as a message of the sender (it would scroll away and need a new message kind). A `c` in the composer's bar (`doneAction`) instead of a card. Keep DMs out of the summary of the day.
+- Risk: low. New UI behind a new row; the server changes are additive (two read routes, one optional field on a thread, one `via` value, two brief verbs). A client that does not know the brief's new verbs draws the native card, which has the verb as text.
+- Undo: Revert the commit.
+- Status: open

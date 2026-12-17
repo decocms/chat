@@ -46,6 +46,7 @@
   } from "../home/model";
   import type { AppNavigationSession } from "./controller";
   import NewMessage from "./NewMessage.svelte";
+  import { openBroadcastComposer } from "../broadcasts/composer";
   import { conversationOrder } from "../../lib/conversationOrder";
   import ConversationRow from "./ConversationRow.svelte";
   import Requests from "./Requests.svelte";
@@ -196,6 +197,7 @@
           onconnect={controller.callbacks.connect}
           ondismiss={controller.callbacks.dismiss}
           ongroup={controller.callbacks.group}
+          onbroadcast={openBroadcastComposer}
         />{/if}</SidebarHeader
     >{/if}
   <!-- Favoritos only with the Inbox open (Pedro, #831): not in a room, a DM or Você. -->

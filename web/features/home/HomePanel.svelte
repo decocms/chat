@@ -45,6 +45,7 @@
   import { mountCube } from "./cube";
   import { byImportance, fanClasses, inFan } from "./deskHand";
   import NewMessage from "../app-navigation/NewMessage.svelte";
+  import { openBroadcastComposer } from "../broadcasts/composer";
   import { createApplicationCopy } from "../application/copy";
   import ThreadInbox from "../application/ThreadInbox.svelte";
   import { setupPrompt } from "../smart-inbox/agents";
@@ -384,6 +385,7 @@
           {onconnect}
           {ondismiss}
           {ongroup}
+          onbroadcast={openBroadcastComposer}
           onroom={(trigger) => {
             if (trigger?.isConnected) onnew(trigger);
             else onnew();

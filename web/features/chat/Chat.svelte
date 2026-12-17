@@ -13,6 +13,8 @@
   import CallLine from "./CallLine.svelte";
   import SystemLine from "./SystemLine.svelte";
   import ThreadCards from "../room-sidebar/ThreadCards.svelte";
+  import BroadcastCard from "../broadcasts/BroadcastCard.svelte";
+  import { isGroupBook } from "../room-scope/groupBook";
   import AskLine from "./AskLine.svelte";
   import AskRun from "./AskRun.svelte";
   import {
@@ -345,6 +347,8 @@
           {room}
           {actions}
         />
+        <!-- A broadcast's thread (shared/broadcast.ts): what it asks of whom, and its recipient's Feito/Ciente. -->
+        <BroadcastCard {room} {thread} {actions} {vb} />
         <div
           class="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground"
         >
@@ -370,7 +374,9 @@
             data-origin-id={origin.id}
             onclick={() => actions.navigate(origin!.id, origin!.thread)}
             >{origin.thread === "main" || !originThread
-              ? vb.t("ver na sala principal")
+              ? room.book.dm || isGroupBook(room.book)
+                ? vb.t("ver na conversa")
+                : vb.t("ver na sala principal")
               : vb.t("ver em “{thread}”", { thread: originThread })} ↩</Button
           >
         </div>

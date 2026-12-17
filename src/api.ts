@@ -200,6 +200,8 @@ import {
   type BroadcastResult,
   type BroadcastNudgeResult,
   type BroadcastAudience,
+  type BroadcastDomainsResult,
+  type BroadcastPeopleResult,
   type RoomOrgResult,
   type OrgRoomsResult,
   type UploadFileResult,
@@ -502,6 +504,10 @@ export interface ApiServices {
     close(id: string): Promise<"ok" | "not_found" | "closed">;
     /** ✓ on a broadcast's wait (c<task>) in your Inbox: its room marks it done (Book.broadcastCheck). */
     check(roomId: string, task: string): Promise<boolean>;
+    /** Your own company's domains, for the create screen's chips (src/broadcasts.ts ownDomains). */
+    domains(): Promise<string[]>;
+    /** People you can DM without a request whose name, handle or email has `q` (src/broadcasts.ts searchPeople). */
+    people(q: string): Promise<BroadcastPeopleResult["people"]>;
   };
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
   startRoom(text: string): Promise<unknown | false>;
@@ -2134,6 +2140,30 @@ export const homeApi = roomApi
     if (!out.repeat) svc.track("broadcast_sent", { count: out.total });
     return c.json(out satisfies BroadcastCreateResult, 200);
   })
+  // The create screen opens: your company's domains for its chips. Its event says the screen was opened.
+  .get("/api/broadcasts/domains", async (c) => {
+    const svc = c.get("svc"),
+      domains = await svc.broadcasts.domains();
+    svc.track("broadcast_compose", { domains: domains.length });
+    return c.json({ domains } satisfies BroadcastDomainsResult, 200);
+  })
+  // The create screen's people search: only people you can DM without a request, past the 200 of /api/me.
+  .get(
+    "/api/broadcasts/people",
+    validator("query", (value, c) => {
+      const r = SearchQuery.safeParse({
+        q: Array.isArray(value.q) ? value.q[0] : value.q,
+      });
+      return r.success
+        ? r.data
+        : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    }),
+    async (c) => {
+      const q = (c.req.valid("query").q ?? "").trim().slice(0, 120);
+      const people = q.length < 2 ? [] : await c.get("svc").broadcasts.people(q);
+      return c.json({ people } satisfies BroadcastPeopleResult, 200);
+    },
+  )
   .get("/api/broadcasts", async (c) =>
     c.json(
       (await c.get("svc").broadcasts.list()) satisfies BroadcastsResult,

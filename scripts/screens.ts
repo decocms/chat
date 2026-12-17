@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3614,6 +3614,7 @@ try {
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
+  if (flag("broadcast")) await broadcastScreens(browser, shots);
   if (flag("mention-me")) await mentionMeScreens(browser, shots, room);
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
   if (flag("inbox-brief")) await inboxBriefScreens(browser, shots);
@@ -10664,6 +10665,221 @@ async function enterScreens(
   await desk.screenshot({ path: join(out, "enter-sent-1440.png") });
   shots.push("enter-sent-1440.png");
   await desk.close();
+}
+
+/**
+ * "Novo comunicado" (--broadcast, shared/broadcast.ts). Three test colleagues on the test email's domain (Bia, Caio,
+ * Dani), Bia and Caio in a room "Produto". At 1440 px and 390 px, light and dark: the + opens the create screen, the
+ * room's chip and Dani (by the search) make the list, Caio is taken out ("Excluídos" with "Desfazer"), then the
+ * message step with Feito and a due day. At 1440 px light it sends: the 5 s "Desfazer", then the broadcast's thread in
+ * the smart Inbox. Then, as Bia, at each size and theme: the Inbox row ("Comunicado de …"), the DM's line with the
+ * thread's card, and the thread with its card and "Marcar como feito"; after the click, the thread with "Feito". The
+ * run fails if the list does not have the two people, Caio is not left out, the send does not reach Bia, the Inbox
+ * row is not a broadcast's, or the card does not turn to Feito.
+ */
+async function broadcastScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const headers = (email?: string) => ({
+    "content-type": "application/json",
+    origin: base,
+    ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+  });
+  const call = async <T>(path: string, body?: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: headers(email),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as T;
+  };
+  const { email: owner } = (await me.clone().json()) as { email: string };
+  const domain = owner.split("@")[1] ?? "example.test";
+  const [bia, caio, dani] = ["bia", "caio", "dani"].map(
+    (who) => `${who}@${domain}`,
+  ) as [string, string, string];
+  await call("/api/me", { name: "Ana Souza" });
+  for (const [email, name] of [
+    [bia, "Bia Lima"],
+    [caio, "Caio Reis"],
+    [dani, "Dani Melo"],
+  ] as const)
+    await call("/api/me", { name }, email);
+  const { id: product } = await call<{ id: string }>("/api/books", {
+    title: "Produto",
+  });
+  for (const email of [bia, caio]) {
+    await call(`/api/books/${product}/members`, { email });
+    await call(`/api/books/${product}/invite`, { yes: true }, email);
+  }
+  const combos = [
+    [1440, "light"],
+    [1440, "dark"],
+    [390, "light"],
+    [390, "dark"],
+  ] as const;
+  const open = async (width: number, scheme: "light" | "dark", as?: string) => {
+    const phone = width === 390;
+    const context = await browser.newContext({
+      viewport: phone ? { width, height: 844 } : { width, height: 900 },
+      isMobile: phone,
+      hasTouch: phone,
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    if (as)
+      await context.addCookies([
+        { name: "dev_as", value: encodeURIComponent(as), url: base },
+      ]);
+    return { context, page: await context.newPage(), phone };
+  };
+  const shot = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+
+  // The sender: the create screen at each size and theme; the send once, at 1440 px light.
+  for (const [width, scheme] of combos) {
+    const { context, page, phone } = await open(width, scheme);
+    const suffix = `${scheme}-${width}`;
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    const plus = page
+      .locator(phone ? "[data-home-new]" : "[data-new-message]")
+      .first();
+    await plus.click();
+    await page.locator("[data-new-broadcast]").click();
+    const dialog = page.locator("[data-broadcast-composer]");
+    await dialog.waitFor();
+    await page.locator(`[data-broadcast-add-room="${product}"]`).click();
+    await page.locator("#broadcast-to").fill("dani");
+    await page.locator(`[data-broadcast-add-person="${dani}"]`).click();
+    await page.locator(`[data-broadcast-recipient="${bia}"]`).waitFor();
+    await page.locator(`[data-broadcast-recipient="${dani}"]`).waitFor();
+    await page.locator(`[data-broadcast-exclude="${caio}"]`).click();
+    await page.locator(`[data-broadcast-restore="${caio}"]`).waitFor();
+    const listed = await page
+      .locator("[data-broadcast-recipient]")
+      .evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute("data-broadcast-recipient")),
+      );
+    assert.deepEqual(
+      listed.sort(),
+      [bia, dani].sort(),
+      `broadcast: the list is ${listed.join(", ")}`,
+    );
+    assert.match(
+      (await page.locator("[data-broadcast-count]").innerText()).trim(),
+      /^2 pessoas$/,
+    );
+    await shot(page, `broadcast-audience-${suffix}.png`);
+    await page.locator("[data-broadcast-next]").click();
+    await page.locator("#broadcast-title").fill("Ligar o 2FA até sexta");
+    await page
+      .locator("#broadcast-body")
+      .fill(
+        "Todo mundo precisa ligar o 2FA no Google até sexta. O passo a passo está no doc da sala.",
+      );
+    await page.locator("[data-broadcast-due]").click();
+    // The last day of the month on screen that the calendar allows.
+    await page
+      .locator("[data-bits-day]:not([data-disabled]):not([data-outside-month])")
+      .last()
+      .click();
+    await shot(page, `broadcast-write-${suffix}.png`);
+    if (width === 1440 && scheme === "light") {
+      await page.locator("[data-broadcast-send]").click();
+      await page.locator("[data-broadcast-undo]").waitFor();
+      await shot(page, `broadcast-undo-${suffix}.png`);
+      await page.locator("[data-broadcast-composer]").waitFor({
+        state: "detached",
+        timeout: 15_000,
+      });
+      await page
+        .locator("[data-chat-message]", { hasText: "Ligar o 2FA até sexta" })
+        .first()
+        .waitFor({ timeout: 15_000 });
+      await shot(page, `broadcast-sent-${suffix}.png`);
+    }
+    await context.close();
+  }
+
+  // The delivery runs on the sender's smart Inbox alarm: wait for Bia's thread.
+  const { broadcasts } = await call<{ broadcasts: { id: string }[] }>(
+    "/api/broadcasts",
+  );
+  const id = broadcasts[0]?.id;
+  if (!id) throw new Error("broadcast: nothing was sent");
+  let target: { book_id: string; thread: string } | null = null;
+  for (let i = 0; i < 40 && !target; i++) {
+    const detail = await call<{
+      recipients: {
+        email: string;
+        book_id: string | null;
+        thread: string | null;
+      }[];
+    }>(`/api/broadcasts/${id}`);
+    const row = detail.recipients.find((r) => r.email === bia);
+    if (row?.book_id && row.thread)
+      target = { book_id: row.book_id, thread: row.thread };
+    else await Bun.sleep(500);
+  }
+  if (!target) throw new Error("broadcast: it never reached Bia");
+  const { book_id: dm, thread } = target;
+
+  // The recipient (Bia): the Inbox row, the DM's line and the thread's card, then Feito.
+  for (const [width, scheme] of combos) {
+    const { context, page, phone } = await open(width, scheme, bia);
+    const suffix = `${scheme}-${width}`;
+    if (!phone) {
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      const row = page.locator(
+        `[data-thread-inbox-row$="/${thread}"][data-inbox-waiting="broadcast"]`,
+      );
+      await row.first().waitFor({ timeout: 10_000 });
+      await shot(page, `broadcast-inbox-${suffix}.png`);
+    }
+    await page.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+    await page.locator(`[data-thread-card="${thread}"]`).waitFor();
+    await page.locator("[data-thread-card-broadcast]").first().waitFor();
+    await shot(page, `broadcast-dm-${suffix}.png`);
+    await page.locator(`[data-thread-card="${thread}"]`).click();
+    await page.locator('[data-broadcast-card="open"]').waitFor();
+    await page.locator("[data-broadcast-done-button]").waitFor();
+    await shot(page, `broadcast-thread-${suffix}.png`);
+    await context.close();
+  }
+  {
+    const { context, page } = await open(1440, "light", bia);
+    await page.goto(`${base}/b/${dm}?t=${thread}`, {
+      waitUntil: "networkidle",
+    });
+    await page.locator("[data-broadcast-done-button]").click();
+    await page
+      .locator('[data-broadcast-card="done"]')
+      .waitFor({ timeout: 10_000 });
+    await context.close();
+  }
+  for (const [width, scheme] of combos) {
+    const { context, page } = await open(width, scheme, bia);
+    await page.goto(`${base}/b/${dm}?t=${thread}`, {
+      waitUntil: "networkidle",
+    });
+    await page.locator('[data-broadcast-card="done"]').waitFor();
+    await shot(page, `broadcast-done-${scheme}-${width}.png`);
+    await context.close();
+  }
+  const after = await call<{ recipients: { email: string; status: string }[] }>(
+    `/api/broadcasts/${id}`,
+  );
+  assert.equal(
+    after.recipients.find((r) => r.email === bia)?.status,
+    "done",
+    "broadcast: Bia's Feito did not reach the sender's list",
+  );
 }
 
 /** --mention-search: the @ list finds a piece of a handle, name or email, accents and case ignored, best match first.
