@@ -275,6 +275,10 @@
         onclose={closeMenu}
         oncopy={() =>
           void copyThreadLink(row.item.book_id, row.item.thread, say, t)}
+        ondismiss={() => {
+          const binding = owns();
+          if (binding) void owner.dismiss(binding, row.item, say, t);
+        }}
         onstatus={() => void markDone(row)}
       />{/if}{/key}
   <p role="status" aria-live="polite" class="sr-only">{announcement}</p>

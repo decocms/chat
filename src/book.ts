@@ -45,6 +45,7 @@ const STATE_EVENTS = new Set<string>([
   "poll",
   "conns",
   "doc",
+  "threadFollow",
 ]);
 /** Live events that carry the whole value (the newest one replaces an older one still waiting in the outbox). typing
  *  and delta are per message id. */
@@ -133,6 +134,7 @@ import { isMarkDone } from "../shared/epicStatus";
 import { humanSentVia, type SentVia } from "../shared/sentVia";
 import {
   mentionedIn,
+  threadReason,
   threadReasons,
   unreadLine,
   unreadWaitRef,
@@ -620,6 +622,7 @@ export class Book extends DurableObject<Env> {
       DROP TABLE IF EXISTS routed;
       CREATE INDEX IF NOT EXISTS message_edits_msg ON message_edits (msg_id, ts);
       CREATE TABLE IF NOT EXISTS thread_reads (email TEXT, thread TEXT, last_id INTEGER, PRIMARY KEY (email, thread));
+      CREATE TABLE IF NOT EXISTS thread_dismissals (email TEXT, thread TEXT, marker INTEGER, dismissed INTEGER, synced INTEGER, PRIMARY KEY (email, thread));
       CREATE TABLE IF NOT EXISTS for_you_people (thread TEXT, email TEXT, why TEXT, PRIMARY KEY (thread, email));
       CREATE TABLE IF NOT EXISTS for_you_heads (thread TEXT PRIMARY KEY, sig TEXT, esig TEXT);
       CREATE TABLE IF NOT EXISTS latency_seen (msg_id INTEGER, email TEXT, stage TEXT, PRIMARY KEY (msg_id, email, stage));
@@ -2917,6 +2920,137 @@ export class Book extends DurableObject<Env> {
     );
     return true;
   }
+  private dismissedThreads(email: string) {
+    return this.sql
+      .exec<{ thread: string }>(
+        `SELECT thread FROM thread_dismissals WHERE email = ? AND dismissed = 1`,
+        email,
+      )
+      .toArray()
+      .map((row) => row.thread);
+  }
+  private threadFollowChanged(email: string) {
+    this.sendToPerson(email, {
+      t: "threadFollow",
+      dismissed: this.dismissedThreads(email),
+    });
+  }
+  private async dismissThread(
+    email: string,
+    thread: string,
+    clientId: string,
+  ) {
+    const names = await this.names();
+    const epic = this.epics().find((e) => e.id === thread);
+    if (!epic || epic.done) return new Refused("no open thread");
+    const recent = this.sql
+      .exec(
+        `SELECT 1 FROM messages WHERE author = 'ai' AND client_id = ? AND thread = ? AND tag = 'presence'`,
+        clientId,
+        thread,
+      )
+      .toArray().length;
+    if (!recent && !this.dismissedThreads(email).includes(thread)) {
+      // A regular system line for every reader. The at sign is an instruction to the reader.
+      const who = (names[email] || email.split("@")[0]!).replaceAll("@", "＠");
+      const text = this.en
+        ? `${who} is no longer following this thread. ＠Mention them to bring them back.`
+        : `${who} não acompanha mais esta thread. Marque a pessoa com ＠ para ela voltar a acompanhar.`;
+      const line = this.addMessage(thread, "ai", text, {
+        tag: "presence",
+        quiet: true,
+        clientId,
+      });
+      this.sql.exec(
+        `INSERT INTO thread_dismissals (email, thread, marker, dismissed, synced) VALUES (?, ?, ?, 1, 0)
+         ON CONFLICT (email, thread) DO UPDATE SET marker = excluded.marker, dismissed = 1, synced = 0`,
+        email,
+        thread,
+        line.id,
+      );
+      this.readThread(email, thread, line.id);
+      this.threadFollowChanged(email);
+      this.ctx.waitUntil(
+        track(this.env, "thread_dismiss", {
+          user: email,
+          dims: { book: this.get("book_id") ?? undefined },
+        }),
+      );
+    }
+    await this.syncThreadDismissals();
+  }
+  /** Only a new post can restore following. Its id also protects a later dismissal from slow mention resolution. */
+  private restoreThreadFollowing(
+    line: { thread: string; id: number } & Parameters<typeof threadReason>[0],
+    candidates: readonly string[],
+  ) {
+    if (line.thread === "main") return;
+    const emails = candidates.filter(
+      (email) => email !== "ai" && threadReason(line, email),
+    );
+    if (!emails.length) return;
+    const restored = this.sql
+      .exec<{ email: string }>(
+        `UPDATE thread_dismissals SET marker = ?, dismissed = 0, synced = 0
+         WHERE thread = ? AND dismissed = 1 AND marker < ? AND email IN (SELECT value FROM json_each(?))
+         RETURNING email`,
+        line.id,
+        line.thread,
+        line.id,
+        JSON.stringify(emails),
+      )
+      .toArray();
+    if (!restored.length) return;
+    for (const { email } of restored) this.threadFollowChanged(email);
+    void this.forYouDirty(line.thread, { scan: true }).then(() =>
+      this.syncThreadDismissals(),
+    );
+  }
+  /** Project dismissal changes on the same queue as the unread waits. After a failure the room's alarm retries. */
+  private syncThreadDismissals() {
+    if (!this.sql.exec(`SELECT 1 FROM thread_dismissals WHERE synced = 0 LIMIT 1`).toArray().length)
+      return Promise.resolve();
+    return this.unreadD1(async () => {
+      const book = this.get("book_id");
+      if (!book || this.deleted) return;
+      const rows = this.sql
+        .exec<{ email: string; thread: string; marker: number; dismissed: number }>(
+          `SELECT email, thread, marker, dismissed FROM thread_dismissals WHERE synced = 0 LIMIT 25`,
+        )
+        .toArray();
+      if (!rows.length) return;
+      const db = this.env.DB;
+      try {
+        await db.batch(
+          rows.flatMap(({ email, thread, marker, dismissed }) => [
+            db.prepare(
+              `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed)
+               SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at IS NULL)
+               ON CONFLICT (book_id, thread, email) DO UPDATE SET marker = excluded.marker, dismissed = excluded.dismissed
+               WHERE thread_dismissals.marker <= excluded.marker`,
+            ).bind(book, thread, email, marker, dismissed),
+            ...(dismissed
+              ? [db.prepare(
+                  `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref = ? AND coalesce(last_id, 0) <= ?`,
+                ).bind(book, email, unreadWaitRef(thread), marker)]
+              : []),
+          ]),
+        );
+      } catch (error) {
+        await this.wakeAt(Date.now() + 5_000);
+        throw error;
+      }
+      for (const { email, thread, marker } of rows)
+        this.sql.exec(
+          `UPDATE thread_dismissals SET synced = 1 WHERE email = ? AND thread = ? AND marker = ?`,
+          email,
+          thread,
+          marker,
+        );
+      await poke(this.env, rows.map(({ email }) => email), { t: "me" });
+      if (rows.length === 25) await this.wakeAt(Date.now() + 1_000);
+    });
+  }
   /** The members' open apps refetch what they see outside this room (rail, waits): src/person.ts. */
   // msg: only a new message or rename (touch): a tab with this room open already has it and skips the /api/me refetch.
   pokeMembers(msg = false) {
@@ -4762,6 +4896,8 @@ export class Book extends DurableObject<Env> {
       t: "msg",
       m: extra.quiet ? { ...m, quiet: true } : m,
     } satisfies RoomEvent;
+    if (!extra.quiet && !extra.forWho)
+      this.restoreThreadFollowing(m, [author]);
     // A private one goes to its owner's tabs only and is no room activity: no unread, no listener wake, no mention
     // mail, no "answered here" (src/privateAsk.ts).
     if (privateTo) this.sendTo(this.socketsOf(privateTo), event);
@@ -7746,9 +7882,10 @@ export class Book extends DurableObject<Env> {
     if (!bookId || !emails.length) return Promise.resolve();
     const to = this.sql
       .exec<{ email: string }>(
-        `INSERT INTO thread_reads (email, thread, last_id, ping_id) SELECT value, ?, 0, ? FROM json_each(?) WHERE true
+        `INSERT INTO thread_reads (email, thread, last_id, ping_id) SELECT value, ?1, 0, ?2 FROM json_each(?3)
+           WHERE NOT EXISTS (SELECT 1 FROM thread_dismissals WHERE email = value AND thread = ?1 AND dismissed = 1)
          ON CONFLICT(email, thread) DO UPDATE SET ping_id = excluded.ping_id
-           WHERE ping_id IS NULL AND (? OR coalesce(last_id, 0) < excluded.ping_id)
+           WHERE ping_id IS NULL AND (?4 OR coalesce(last_id, 0) < excluded.ping_id)
          RETURNING email`,
         thread,
         pingId,
@@ -7933,8 +8070,36 @@ export class Book extends DurableObject<Env> {
         m.id,
       )
       .toArray()[0];
+    if (!self) return;
+    const refs = m.for_who
+      ? null
+      : m.refs != null
+        ? typeof m.refs === "string"
+          ? (() => {
+              try {
+                return JSON.parse(m.refs) as MessageRefs;
+              } catch {
+                return null;
+              }
+            })()
+          : m.refs
+        : // raw-text: stored: refs index the stored text
+          parseRefs(m.text ?? "").length ||
+            mentionLinks(m.text ?? "", publicOrigin(this.env)).length
+          ? await this.refsOf(m.text ?? "", m.author).catch(() => null)
+          : null;
+    const mentions = (refs?.people ?? []).map((p) => p.email);
+    if (
+      mentions.length &&
+      this.sql.exec(
+        `SELECT 1 FROM messages WHERE id = ? AND thread = ? AND deleted IS NULL`,
+        m.id,
+        m.thread,
+      ).toArray().length
+    )
+      this.restoreThreadFollowing({ ...m, mentions }, mentions);
     // A card (a poll, an app's line) is no news, like the room's unread dot (unreadThreads); a webhook's card is its news.
-    if (!self || (self.card && self.agent_kind !== WEBHOOK_KIND)) return;
+    if (self.card && self.agent_kind !== WEBHOOK_KIND) return;
     const seen = new Set(this.threadViewers(m.thread));
     // Your own message is not news to you; your agent's is only when it mentions you or replies to you.
     const allowed = members.filter(
@@ -7974,22 +8139,6 @@ export class Book extends DurableObject<Env> {
         row,
         { push: withPush ? push : undefined },
       );
-    const refs =
-      m.refs != null
-        ? typeof m.refs === "string"
-          ? (() => {
-              try {
-                return JSON.parse(m.refs) as MessageRefs;
-              } catch {
-                return null;
-              }
-            })()
-          : m.refs
-        : // raw-text: stored: refs index the stored text
-          parseRefs(m.text ?? "").length ||
-            mentionLinks(m.text ?? "", publicOrigin(this.env)).length
-          ? await this.refsOf(m.text ?? "", m.author).catch(() => null)
-          : null;
     // A reply notifies the author of the message it answers, when a person wrote that message (not an agent).
     const replied = m.reply_to
       ? this.sql
@@ -8004,7 +8153,7 @@ export class Book extends DurableObject<Env> {
       last: {
         author: m.author,
         kind: m.kind,
-        mentions: (refs?.people ?? []).map((p) => p.email),
+        mentions,
       },
       people: allowed,
       repliedTo:
@@ -8040,8 +8189,9 @@ export class Book extends DurableObject<Env> {
         .map((r) => [r.thread, r.last_id]),
     );
     const start = reads.get("*") ?? top;
+    const dismissed = new Set(this.dismissedThreads(email));
     const threads = ["main", ...this.epics().map((e) => e.id)].filter(
-      (t) => t !== open,
+      (t) => t !== open && !dismissed.has(t),
     );
     // The rule is the replica's (shared/threadForYou.ts unreadLine); the cursor stops at the first line that counts.
     return threads.filter((thread) => {
@@ -12327,6 +12477,7 @@ export class Book extends DurableObject<Env> {
       suggestions: this.suggestions(),
       briefs: this.briefsFor(email),
       approveRules: this.approveRulesFor(email),
+      dismissedThreads: this.dismissedThreads(email),
       unread: this.unreadThreads(email, open),
       forYou: this.forYouReconciled(
         email,
@@ -12595,6 +12746,14 @@ export class Book extends DurableObject<Env> {
         if (this.isPeekSocket(ws) || !this.knownThread(thread)) return;
         ws.serializeAttachment({ thread });
         return this.readThread(email, thread);
+      }
+      case "thread.dismiss": {
+        const outcome = await this.dismissThread(email, m.id, m.client_id);
+        if (outcome instanceof Refused) return outcome;
+        return this.sendTo([ws], {
+          t: "threadFollow",
+          dismissed: this.dismissedThreads(email),
+        });
       }
       case "typing.start":
       case "typing.end": {
@@ -13436,6 +13595,7 @@ export class Book extends DurableObject<Env> {
   private async alarmWork() {
     // A deleted room does no work: no reminders, mails, nudges or bot retries.
     if (this.deleted) return;
+    await this.syncThreadDismissals();
     this.ringTimeout();
     this.dropGhosts();
     await this.presenceOffs().catch((e) =>

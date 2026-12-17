@@ -1,5 +1,11 @@
 # Content API (`POST /api/rpc`) and the ws-me data flow
 
+## Thread notifications
+
+`room.command` accepts `{ t: "thread.dismiss", id, client_id }` from a room member. The action applies to the caller's account and one open thread. It records a quiet system line and clears the caller's unread notification. Clients reuse the same `client_id` when they retry the action. A new message that mentions the person, or one from the person or their agent, restores following. Reading a thread keeps the existing preference.
+
+`room.get` includes `dismissedThreads` for the caller. The `threadFollow` room event carries `{ dismissed: string[] }` for that same person. Its logged state notice uses `what: "threadFollow"`. The Inbox reads the new preference through its existing endpoints. Older clients can keep using the existing commands and ignore the added field and event.
+
 This document describes the content API and the ws-me data flow (the realtime data flow). It is on for everyone (Gimenes, 2026-12-01). The Worker var `DATAFLOW_WSME` turns it off for all, or limits it to a list (see "The flag").
 
 ## The data flow

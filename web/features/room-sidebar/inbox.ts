@@ -21,6 +21,7 @@ export type InboxRow = {
   done: boolean;
   /** Why it is "for you": I wrote, I was mentioned, my agent wrote or reacted, my agent waits on me. */
   forYou: boolean;
+  dismissed?: boolean;
   need: boolean;
   mentioned: boolean;
   unread: number;
@@ -49,6 +50,7 @@ type RoomPart = Pick<Room, "me" | "epics" | "messages"> &
       Room,
       | "unread"
       | "forYou"
+      | "dismissedThreads"
       | "receipts"
       | "handles"
       | "uids"
@@ -125,6 +127,7 @@ export function inboxRows(
     room.receipts?.find((r) => r.email === me && !r.agent)?.read ??
     0;
   const unreadIds = new Set(room.unread ?? []);
+  const dismissedIds = new Set(room.dismissedThreads ?? []);
   const byThread = new Map<string, Message[]>();
   for (const message of room.messages) {
     const list = byThread.get(message.thread);
@@ -141,7 +144,8 @@ export function inboxRows(
         ? undefined
         : (message(epic.from_msg) ??
           room.origins?.find((m) => m.id === epic.from_msg));
-    const isUnread = unreadIds.has(epic.id);
+    const dismissed = dismissedIds.has(epic.id);
+    const isUnread = !dismissed && unreadIds.has(epic.id);
     // Everything the row reads. The read line counts only for an unread thread (a new receipt would change every row).
     const key = [
       epic,
@@ -152,6 +156,7 @@ export function inboxRows(
       sending?.get(epic.id),
       room.forYou?.[epic.id],
       room.counts?.[epic.id],
+      dismissed,
       me,
       handle,
       uid,
@@ -200,6 +205,7 @@ export function inboxRows(
       if (message.author !== me && message.id > read && isUnread) unread++;
     if (!unread && isUnread) unread = 1;
     const status = epicStatus(epic) as InboxRow["status"];
+    const dismissed = dismissedIds.has(epic.id);
     const done = !!epic.done || status === "done";
     // A mention I already read no longer shows its @ (it stays "for you").
     const mentionedNow = mentioned && isUnread;
@@ -226,7 +232,9 @@ export function inboxRows(
         sending?.get(epic.id) ?? 0,
       ),
       progress: inboxProgress(epic),
-      forYou: forYou({ done, wrote, mentioned, agentWrote, need }),
+      forYou:
+        !dismissed && forYou({ done, wrote, mentioned, agentWrote, need }),
+      ...(dismissed ? { dismissed } : {}),
       why: (
         [
           need && "need",
@@ -336,10 +344,15 @@ export function inboxDiff(before: readonly string[], after: readonly string[]) {
  *  messages: a thread that was for you stays for you in this room (until it is done), so selecting a row never makes
  *  others leave and come back. `kept` holds the ids seen as for you; it is updated in place. */
 export function keepForYou<
-  T extends { epic: { id: string }; forYou: boolean; done: boolean },
+  T extends {
+    epic: { id: string };
+    forYou: boolean;
+    done: boolean;
+    dismissed?: boolean;
+  },
 >(rows: readonly T[], kept: Set<string>): T[] {
   return rows.map((row) => {
-    if (row.done) {
+    if (row.done || row.dismissed) {
       kept.delete(row.epic.id);
       return row;
     }

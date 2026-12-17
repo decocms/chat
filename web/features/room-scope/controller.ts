@@ -62,6 +62,7 @@ import { createRoomMutations } from "../room-sidebar/session";
 import {
   THREAD_KILL_UNDO_MS,
   copyThreadLink,
+  dismissThreadNotification,
   killThread,
   type NoticeAction,
 } from "../room-sidebar/threadActions";
@@ -1340,6 +1341,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               if (owned())
                 void copyThreadLink(
                   value.id,
+                  id,
+                  (text) => showNotice(text, 2500),
+                  t,
+                );
+            },
+            dismiss: (id) => {
+              if (owned())
+                void dismissThreadNotification(
+                  threadRequest,
                   id,
                   (text) => showNotice(text, 2500),
                   t,

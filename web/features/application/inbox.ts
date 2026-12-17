@@ -7,6 +7,7 @@ import { HomeFailure } from "../home/api";
 import { AUTH_REQUEST_TIMEOUT, type AuthClock } from "../auth/owner";
 import { createAgentLease } from "../agents/lease";
 import { clientClock } from "../../lib/client/clock";
+import { dismissThreadNotification } from "../room-sidebar/threadActions";
 export type InboxBinding = {
   account: string;
   revision: number;
@@ -300,6 +301,32 @@ export function createApplicationInbox(
     markDone(binding: InboxBinding, key: string) {
       if (!owns(binding)) return;
       done.set(new Set([...get(done), key]));
+      changed(binding);
+    },
+    async dismiss(
+      binding: InboxBinding,
+      row: InboxThread,
+      say: (text: string) => void,
+      t: (text: string) => string,
+    ) {
+      if (!owns(binding)) return;
+      const ok = await dismissThreadNotification(
+        ({ id, client_id }) =>
+          services.actions.dismissThread(row.book_id, id, client_id),
+        row.thread,
+        (text) => {
+          if (owns(binding)) say(text);
+        },
+        t,
+      );
+      if (!ok || !owns(binding)) return;
+      state.update((value) => ({
+        ...value,
+        threads: value.threads.filter(
+          (thread) =>
+            thread.book_id !== row.book_id || thread.thread !== row.thread,
+        ),
+      }));
       changed(binding);
     },
     changed,

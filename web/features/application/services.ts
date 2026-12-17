@@ -959,6 +959,17 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       };
     },
     actions: {
+      async dismissThread(room: string, id: string, clientId: string) {
+        if (!options.contentRpc)
+          return { ok: false as const, error: "offline" };
+        const response = await options.contentRpc.call("room.command", {
+          room,
+          command: { t: "thread.dismiss", id, client_id: clientId },
+        });
+        return response.ok
+          ? { ok: true as const }
+          : { ok: false as const, error: response.error.message };
+      },
       navigate,
       home: () => navigate("/"),
       archived: () => navigate("/archived"),

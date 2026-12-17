@@ -25,6 +25,7 @@
   import { epicStatus } from "./model";
   import {
     copyThreadLink,
+    dismissThreadNotification,
     killThread,
     toggleThreadDone,
     type NoticeAction,
@@ -444,6 +445,11 @@
           t={vb.t}
           onclose={closeMenu}
           oncopy={() => void copyThreadLink(room.id, epic.id, say, vb.t)}
+          ondismiss={!epic.done &&
+          room.members.includes(room.me) &&
+          !room.dismissedThreads?.includes(epic.id)
+            ? () => void dismissThreadNotification(request, epic.id, say, vb.t)
+            : undefined}
           onstatus={() => void toggleThreadDone(owner, epic, "menu", say, vb.t)}
           onhooks={isSmartInboxId(room.id)
             ? undefined

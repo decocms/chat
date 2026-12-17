@@ -131,6 +131,11 @@
         const id = epic.id;
         port.copy(id);
       }}
+      ondismiss={!epic.done &&
+      room.members.includes(room.me) &&
+      !room.dismissedThreads?.includes(epic.id)
+        ? () => port.dismiss(epic.id)
+        : undefined}
       onkill={canKillThread(epic, room.me)
         ? () => {
             const id = epic.id;
