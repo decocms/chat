@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--guide] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3324,6 +3324,7 @@ try {
   if (flag("mention-me")) await mentionMeScreens(browser, shots, room);
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
+  if (flag("guide")) await guideScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -12330,4 +12331,73 @@ async function mentionMeScreens(
         `mention-me (${scheme}): expected one tinted row, the mention; found ${count}`,
       );
   }
+}
+
+/** --guide: the guide room (/guide, docs/guide.md). At 1440 px in light and dark, the home (the room's doc) and three
+ * chapters (threads with the chapter as their doc); at 390 px in light, the home. The run fails if a chapter is not a
+ * thread in Todas or its doc does not show its first heading. */
+async function guideScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const check = (ok: boolean, text: string) => {
+    if (!ok) throw new Error(`guide: ${text}`);
+    console.log(`guide: ok: ${text}`);
+  };
+  const shot = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const pane = (page: Page) => page.locator("[data-room-document]:visible");
+  const docButton = (page: Page) =>
+    page.locator('[data-room-bar] [data-room-pane-button="doc"]:visible');
+  const openDoc = async (page: Page) => {
+    if (!(await pane(page).count())) await docButton(page).click();
+    await pane(page).waitFor();
+  };
+  const chapters = [
+    ["Inbox", "Onde fica", "inbox"],
+    ["Notificações", "Quando o deco.chat avisa", "notificacoes"],
+    ["O seu agent", "Adicionar o seu agent numa sala", "o-seu-agent"],
+  ] as const;
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const desk = await context.newPage();
+    await desk.goto(`${base}/guide`, { waitUntil: "networkidle" });
+    await openDoc(desk);
+    await pane(desk).getByText("Bem-vindo ao deco.chat").first().waitFor();
+    await shot(desk, `guide-home-1440-${scheme}.png`);
+    const all = desk.locator('[data-room-sidebar] [data-inbox-chip="all"]');
+    await all.click();
+    for (const [title, heading, file] of chapters) {
+      const row = desk
+        .locator("[data-room-sidebar] [data-inbox-row]")
+        .filter({ has: desk.getByText(title, { exact: true }) })
+        .first();
+      check((await row.count()) === 1, `"${title}" is a thread in Todas`);
+      await row.click();
+      await openDoc(desk);
+      await pane(desk).getByText(heading, { exact: true }).first().waitFor();
+      await shot(desk, `guide-${file}-1440-${scheme}.png`);
+    }
+    await context.close();
+  }
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "pt-BR",
+  });
+  await phone.goto(`${base}/guide`, { waitUntil: "networkidle" });
+  await shot(phone, "guide-room-390.png");
+  await openDoc(phone);
+  await phone.getByText("Bem-vindo ao deco.chat").first().waitFor();
+  await shot(phone, "guide-home-390.png");
+  await phone.close();
 }
