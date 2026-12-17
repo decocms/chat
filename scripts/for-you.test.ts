@@ -460,10 +460,7 @@ test("dismissing a thread removes its notification and Inbox row until a new men
       id: thread,
       client_id,
     });
-  expect(await dismiss("dismiss-one")).toMatchObject({
-    ok: true,
-    events: [{ t: "threadFollow", dismissed: [thread] }],
-  });
+  expect(await dismiss("dismiss-one")).toMatchObject({ ok: true });
   expect(await dismiss("dismiss-one")).toMatchObject({ ok: true });
   expect(f.news()).toEqual([`bia:u${thread}`]);
   expect(inbox(f, voce)).toEqual([]);
@@ -515,7 +512,7 @@ test("dismissing a thread removes its notification and Inbox row until a new men
   expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
 });
 
-test("a mention newer than the Inbox preview restores following even when it resolves after dismissal", async () => {
+test("a stale Inbox menu preserves a mention while its resolution is still pending", async () => {
   const f = fixture();
   const thread = await f.thread("Deploy");
   const shown = await f.say(thread, voce, "Aguardando.");
@@ -529,7 +526,7 @@ test("a mention newer than the Inbox preview restores following even when it res
     }
     return resolveRefs(text, author);
   };
-  const mention = f.book.addMessage(thread, ana, "@voce Hora do deploy.");
+  f.book.addMessage(thread, ana, "@voce Hora do deploy.");
   try {
     await resolving.promise;
     expect(f.news()).toEqual([]);
@@ -540,27 +537,55 @@ test("a mention newer than the Inbox preview restores following even when it res
         client_id: "dismiss-from-preview",
         seen_id: shown.id,
       }),
-    ).toMatchObject({ ok: true });
-    expect(inbox(f, voce)).toEqual([]);
-    const dismissed = f.db
-      .query(`SELECT revision FROM thread_dismissals WHERE thread = ? AND email = ?`)
-      .get(thread, voce) as { revision: number };
-    expect(dismissed.revision).toBeGreaterThan(mention.id);
+    ).toEqual({ ok: false, error: "thread changed" });
+    expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
     resume.resolve();
     await f.settle();
     expect(f.news()).toEqual([`voce:u${thread}`]);
     expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
-    expect(
-      f.db.query(`SELECT marker, dismissed, revision FROM thread_dismissals WHERE thread = ? AND email = ?`)
-        .get(thread, voce),
-    ).toEqual({
-      marker: mention.id,
-      dismissed: 0,
-      revision: dismissed.revision + 1,
-    });
   } finally {
     resume.resolve();
   }
+});
+
+test("a newer resolved mention protects the notification even when an older unread ping is coalesced", async () => {
+  const f = fixture();
+  const thread = await f.thread("Deploy");
+  const shown = await f.say(thread, ana, "@voce Preparado?");
+  const newer = await f.say(thread, ana, "@voce Pode começar.");
+  expect(
+    f.room.query(`SELECT ping_id FROM thread_reads WHERE email = ? AND thread = ?`)
+      .get(voce, thread),
+  ).toEqual({ ping_id: shown.id });
+  const dismiss = (seen_id: number, client_id: string) =>
+    f.book.httpCommand("room01", voce, {
+      t: "thread.dismiss",
+      id: thread,
+      client_id,
+      seen_id,
+    });
+  expect(await dismiss(shown.id, "dismiss-old-view")).toEqual({
+    ok: false,
+    error: "thread changed",
+  });
+  expect(f.news()).toEqual([`voce:u${thread}`]);
+  expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
+
+  await f.say(thread, bia, "Alguém conferiu o ambiente?");
+  await f.say(thread, ana, "@voce, nota privada para Bia.", { privateTo: bia });
+  await f.say(thread, ana, "@voce, aviso silencioso.", {
+    tag: "presence",
+    quiet: true,
+  });
+  expect(await dismiss(newer.id, "dismiss-updated-view")).toMatchObject({
+    ok: true,
+  });
+  expect(f.news()).toEqual([]);
+  expect(inbox(f, voce)).toEqual([]);
+
+  await f.say(thread, bia, "@voce Está estável.");
+  expect(f.news()).toEqual([`voce:u${thread}`]);
+  expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
 });
 
 test("a person who leaves the room leaves the mirror, so a rejoin is written again", async () => {

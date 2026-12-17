@@ -310,7 +310,7 @@ export function createApplicationInbox(
       t: (text: string) => string,
     ) {
       if (!owns(binding)) return;
-      const ok = await dismissThreadNotification(
+      const result = await dismissThreadNotification(
         (command) => services.actions.dismissThread(row.book_id, command),
         row.thread,
         row.last?.id ?? 0,
@@ -319,16 +319,9 @@ export function createApplicationInbox(
         },
         t,
       );
-      if (!ok || !owns(binding)) return;
-      services.personal.threadDismissed(row.book_id, row.thread);
-      state.update((value) => ({
-        ...value,
-        threads: value.threads.filter(
-          (thread) =>
-            thread.book_id !== row.book_id || thread.thread !== row.thread,
-        ),
-      }));
-      changed(binding);
+      if (!owns(binding)) return;
+      // The next read may already include a rejoin. Use that answer instead of hiding the row after the RPC.
+      if (result.ok || result.error === "thread changed") changed(binding);
     },
     changed,
     dispose() {

@@ -10,6 +10,8 @@ import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
 const HTTP_HERE_MS = 75_000;
+const INBOX_PREVIEW_SQL = `deleted IS NULL AND private_to IS NULL AND for_who IS NULL AND quiet_line IS NULL
+  AND (tag IS NULL OR tag NOT IN ('issue', 'call', 'presence'))`;
 /** One person's room open over HTTP (room.here): the thread, until when, and whether it is only a look from the Home. */
 type HttpHere = { thread: string; until: number; peek?: true; reads?: true };
 /** The push of a change to "unread for you" (Book.pingUnread): its title (in each recipient's language), body and
@@ -107,6 +109,7 @@ import {
   storedQuote,
   storedFileRefs,
   storedReactions,
+  storedRefs,
   AccessRequested,
 } from "./bookMessages";
 import { cachedTools } from "./mcpTools";
@@ -1774,8 +1777,7 @@ export class Book extends DurableObject<Env> {
         files: string | null;
       }>(
         `SELECT id, author, kind, agent_name, agent_kind, via, text, card, files FROM messages
-         WHERE thread = ? AND deleted IS NULL AND private_to IS NULL AND for_who IS NULL AND quiet_line IS NULL
-           AND (tag IS NULL OR tag NOT IN ('issue', 'call', 'presence')) ORDER BY id DESC LIMIT 1`,
+         WHERE thread = ? AND ${INBOX_PREVIEW_SQL} ORDER BY id DESC LIMIT 1`,
         epic.id,
       )
       .toArray()[0];
@@ -2944,8 +2946,10 @@ export class Book extends DurableObject<Env> {
     clientId: string,
     seenId?: number,
   ) {
-    const [names, noticeId] = await Promise.all([
-      this.names(),
+    const [person, noticeId] = await Promise.all([
+      this.env.DB.prepare(`SELECT name, handle, uid FROM users WHERE email = ?`)
+        .bind(email)
+        .first<{ name: string | null; handle: string | null; uid: string | null }>(),
       ownSession(clientId, email, "dismiss_"),
     ]);
     const epic = this.epics().find((e) => e.id === thread);
@@ -2964,8 +2968,37 @@ export class Book extends DurableObject<Env> {
         seenId ?? Number.MAX_SAFE_INTEGER,
         email,
       ).one().id ?? 0;
+      // A newer post for this person may have resolved its mention with an older ping still in the unread slot.
+      const newLines = this.sql.exec<{
+        author: string;
+        kind: string | null;
+        refs: string | null;
+        text: string | null;
+      }>(
+          // raw-text: only mention links and tags are read by mentionedIn.
+          `SELECT author, kind, refs, CASE WHEN refs IS NULL THEN text END AS text FROM messages
+           WHERE thread = ? AND id > ? AND ${INBOX_PREVIEW_SQL}
+             AND (author = ? OR instr(refs, ?) > 0 OR (refs IS NULL AND instr(text, '@') > 0))`,
+          thread,
+          seen,
+          email,
+          JSON.stringify(email),
+        );
+      for (const row of newLines) {
+        const mentions = mentionedIn(
+          { text: row.text, refs: storedRefs(row.refs) }, // raw-text: mention links and tags only
+          email,
+          person?.handle ?? undefined,
+          person?.uid ?? undefined,
+          publicOrigin(this.env),
+        )
+          ? [email]
+          : [];
+        if (threadReason({ ...row, mentions }, email))
+          return new Refused("thread changed");
+      }
       // A regular system line for every reader. The at sign is an instruction to the reader.
-      const who = (names[email] || email.split("@")[0]!).replaceAll("@", "＠");
+      const who = (person?.name || email.split("@")[0]!).replaceAll("@", "＠");
       const text = this.en
         ? `${who} is no longer following this thread. ＠Mention them to bring them back.`
         : `${who} não acompanha mais esta thread. Marque a pessoa com ＠ para ela voltar a acompanhar.`;
@@ -12779,14 +12812,9 @@ export class Book extends DurableObject<Env> {
         ws.serializeAttachment({ thread });
         return this.readThread(email, thread);
       }
-      case "thread.dismiss": {
-        const outcome = await this.dismissThread(email, m.id, m.client_id, m.seen_id);
-        if (outcome instanceof Refused) return outcome;
-        return this.sendTo([ws], {
-          t: "threadFollow",
-          dismissed: this.dismissedThreads(email),
-        });
-      }
+      case "thread.dismiss":
+        // The private live event carries this state. An RPC echo can arrive after a newer live update.
+        return this.dismissThread(email, m.id, m.client_id, m.seen_id);
       case "typing.start":
       case "typing.end": {
         // Passed on to the others, never stored (the clients forget a typingStart after 5 s). One indexed read, not
