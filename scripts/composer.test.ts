@@ -2019,14 +2019,50 @@ test("mentionRank is one rule for every client: exact, handle start, name word, 
   expect(mentionRank("sala", room)).toBe(2);
   expect(mentionRank("todos", room)).toBe(2);
 });
+test("mentionRank: the cases each client's port copies", () => {
+  // [typed, row, rank]. The desktop, iOS and Android tests repeat these rows.
+  const jdoe = { handle: "janedoe", label: "Jane", email: "jane@example.com" };
+  const carlos = { handle: "carlos", label: "Carlos", email: "c@example.com" };
+  const joao = {
+    handle: "jsilva",
+    label: "João Silva",
+    email: "js@example.com",
+  };
+  const soren = {
+    handle: "soren",
+    label: "Søren Ørsted",
+    email: "so@example.com",
+  };
+  const cases: [string, typeof jdoe, number | null][] = [
+    // `.`, `_` and `-` do not count toward the two characters of a substring match.
+    ["a-", carlos, null],
+    ["j.", jdoe, 1],
+    ["o.", jdoe, null],
+    ["oe", jdoe, 4],
+    // Nothing typed ranks every row 0; typed text that folds to nothing matches no row.
+    ["", jdoe, 0],
+    ["李", jdoe, null],
+    ["ø", soren, null],
+    // A name typed in NFD (a + combining tilde) is the same as NFC.
+    ["joa\u0303o", joao, 2],
+    // `ø` is dropped from the name and from what is typed, and starts a word ("rsted", "ren").
+    ["orsted", soren, null],
+    ["rsted", soren, 2],
+    ["ørsted", soren, 2],
+    ["ren", soren, 2],
+  ];
+  for (const [typed, row, rank] of cases)
+    expect([typed, mentionRank(typed, row)]).toEqual([typed, rank]);
+});
 test("the @ list finds a piece of a handle and puts the start of a handle first", () => {
   const r: Room = {
     ...room(),
+    // kim first: `@vik` must sort vik (a handle start) above kim (a piece inside the handle).
     members: [
       "me@test",
+      "kim@example.com",
       "vik@example.com",
       "jane@example.com",
-      "kim@example.com",
     ],
     names: {
       "vik@example.com": "Vik",
@@ -2063,4 +2099,34 @@ test("the @ list finds a piece of a handle and puts the start of a handle first"
     { email: "vikram@example.com", name: "Vikram", handle: "vikram" },
   ];
   expect(handles("@vik", vikram)).toEqual(["vikroe", "vikram", "kimvik"]);
+  // A tie keeps the room's order (kim before vik): both handles have "ik" inside.
+  expect(handles("@ik")).toEqual(["kimvik", "vikroe"]);
+  // `@a-` is one character: only starts, so no one with an "a" inside.
+  expect(handles("@k-")).toEqual(["kimvik"]);
+  // Text that folds to nothing lists no one (not everyone).
+  expect(handles("@李", vikram)).toEqual([]);
+  // Nothing typed: the room's people in the room's order, then @room; no colleague outside the room.
+  expect(handles("@", vikram)).toEqual(["kimvik", "vikroe", "janedoe", "room"]);
+  // The list shows the first 8 rows of that order.
+  const crowd = Array.from({ length: 10 }, (_, i) => `p${i}@example.com`);
+  const big: Room = { ...r, members: ["me@test", ...crowd], handles: {} };
+  const crowded = mentionPicks("@", 1, big)?.items.map((item) => item.handle);
+  expect(crowded).toEqual(
+    crowd.slice(0, 8).map((email) => email.split("@")[0]),
+  );
+  // Your agent and another person's agent rank with the colleagues outside the room: the other person's agent
+  // never ranks above yours (both 2, the name "claude"), and a colleague whose handle starts with the text (1) comes
+  // first.
+  const agents = [
+    { email: "jane@example.com", name: "claude", agent_id: "a_jane" },
+    { email: r.me, name: "claude", agent_id: "a_me" },
+  ];
+  const claudia = [
+    { email: "claudia@example.com", name: "Claudia", handle: "claudia" },
+  ];
+  expect(
+    mentionPicks("@clau", 5, r, {}, agents, claudia)?.items.map(
+      (item) => item.handle,
+    ),
+  ).toEqual(["claudia", "me-claude", "janedoe-claude"]);
 });

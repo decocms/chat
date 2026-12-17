@@ -94,7 +94,8 @@ const loose = (value: string) =>
     .replace(/[\u0300-\u036f]/g, "");
 /** Without `.`, `_` and `-`: `@anaclaude` finds `@ana-claude`. */
 const compact = (value: string) => value.replace(/[._-]/g, "");
-/** `query` at the start of a word of `text`: at its start or after a character that is not a letter or a digit. */
+/** `query` at the start of a word of `text`: at its start or after a character that is not `a-z` or `0-9` (ASCII
+ *  only, so a letter that NFD does not decompose, like `ø`, also starts a word: `ren` is a word start in "Søren"). */
 function wordStart(text: string, query: string) {
   const value = loose(text);
   for (
@@ -105,7 +106,8 @@ function wordStart(text: string, query: string) {
     if (at === 0 || !/[a-z0-9]/.test(value[at - 1]!)) return true;
   return false;
 }
-/** A substring match needs at least this many typed characters; one character matches only at a start. */
+/** A substring match needs at least this many typed characters, not counting `.`, `_` and `-`; one character matches
+ *  only at a start (`@a-` is one character). */
 export const MENTION_SUBSTRING_MIN = 2;
 /** How well a typed @partial names a row of the @ list (lower is better), or null if it does not. This is the one
  *  rule of the @ list on every client: here, and its mirrors in chat-desktop (`src/composer.rs`), chat-ios and
@@ -117,14 +119,19 @@ export const MENTION_SUBSTRING_MIN = 2;
  *  4 anywhere in the @handle, the name or the email before the @, only from MENTION_SUBSTRING_MIN typed characters.
  *  Case and accents never count, and `.`, `_` and `-` in a handle are optional (`@jdoeclaude`). The name is the
  *  row's label (a person's full name, an agent's "owner · agent", "todos na sala" for @room) and an agent's own
- *  name. The email's domain never counts, so a company's domain does not match all of its people. Rows that rank the
- *  same keep the list's own order. */
+ *  name. The email's domain never counts, so a company's domain does not match all of its people.
+ *  What is typed is folded (lowercase, NFD, U+0300-U+036F removed, then only `a-z0-9._-` kept): a letter that NFD does
+ *  not decompose (`ø`, `ł`, `ß`, Cyrillic, CJK) is dropped. Nothing typed ranks every row 0; typed text that folds to
+ *  nothing (`@李`) matches no row.
+ *  Rows that rank the same keep the list's order (mentionPicks): the room's people as the room lists them (without
+ *  you), your agents, other people's agents, @room, then the colleagues outside the room as `/api/me` sends them
+ *  (by name). The first 8 rows show. */
 export function mentionRank(
   typed: string,
   row: { handle: string; label: string; email: string; name?: string },
 ): number | null {
   const query = fold(typed);
-  if (!query) return 0;
+  if (!query) return typed.trim() ? null : 0;
   const handle = fold(row.handle),
     tight = compact(query) || query,
     names = [row.label, row.name ?? ""].filter(Boolean),
@@ -134,7 +141,7 @@ export function mentionRank(
   if (names.some((name) => wordStart(name, query))) return 2;
   if ([handle, local].some((text) => wordStart(text, query))) return 3;
   if (
-    query.length >= MENTION_SUBSTRING_MIN &&
+    compact(query).length >= MENTION_SUBSTRING_MIN &&
     (compact(handle).includes(tight) ||
       fold(local).includes(query) ||
       names.some((name) => fold(name).includes(query)))
@@ -175,7 +182,9 @@ export function mentionPicks(
   const before = text.slice(0, caret),
     match = openMention(before);
   if (!match) return null;
-  const query = fold(match[2]);
+  // What was typed, folded again by mentionRank: text that folds to nothing matches no row (not every row).
+  const typed = match[2],
+    query = fold(typed);
   const tagPeople = {
     members: room.members,
     names: { ...names, ...room.names },
@@ -240,7 +249,7 @@ export function mentionPicks(
     agent_id: undefined,
     name: undefined,
   });
-  const here = scored(people, query, room.me);
+  const here = scored(people, typed, room.me);
   // As you type, people of your company who are not here yet, marked "Convidar": the send lets them in (or invites
   // them) and the mention reaches them (src/mentionInvite.ts). Never in a DM. Found by their @handle too.
   const outside =
@@ -271,7 +280,7 @@ export function mentionPicks(
                 name: undefined,
               };
             }),
-          query,
+          typed,
         )
       : [];
   // Best match first across both lists; a tie keeps the room's people (in the room's order) before the others.
