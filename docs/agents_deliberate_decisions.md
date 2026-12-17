@@ -7083,6 +7083,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the delegate header and the guard in `selfIn`.
 - Status: open
 
+### 2026-12-16 · codex/home-person-index-320 · Index people once per account snapshot
+
+- Agent: GPT-6
+- Context: The home, Inbox and room views scan the same lists for each name or picture lookup.
+- Decision: Build one index per account snapshot. Keep the first known name and the newest picture version from the same sources.
+- Other options: An independent person store would need rules to keep it in sync with the account session.
+- Risk: low
+- Undo: Revert this commit.
+- Status: open
+
 ### 2026-12-16 · feat/star-folder · The pinned rooms go in a folder behind a star
 
 - Agent: claude-opus-5-5
