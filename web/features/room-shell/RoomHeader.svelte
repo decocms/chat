@@ -711,8 +711,8 @@
             label={t("Abrir painel")}
             tooltipSide="bottom"
             data-room-panel-toggle
-             aria-pressed="false"
-             size={HEADER_ICON_BUTTON}
+            aria-pressed="false"
+            size={HEADER_ICON_BUTTON}
             class="shrink-0 text-muted-foreground hover:text-foreground"
             onclick={(event) => {
               if (live(event)) togglePanel();

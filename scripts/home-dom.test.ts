@@ -1255,49 +1255,49 @@ test("the recorded Call has one named trigger and opens its menu by keyboard", a
 });
 
 test("◫ slides the column open and shut: the column stays drawn while it shuts, then the card comes back", async () => {
+  localStorage.setItem("vb.docClosed", "0");
   const h = await actualRoomShell();
   h.publish(h.canonical);
   await flush();
   const at = (selector: string) =>
     h.target.querySelector<HTMLElement>(selector);
-  const toggle = () => at("[data-room-panel-toggle]")!;
+  const toggle = () => at("[data-room-bar] [data-room-panel-toggle]")!;
+  const closeToggle = "[data-side-panel-header] [data-room-panel-toggle]";
   const column = () => at("[data-room-document]")!;
   const composer = at("[data-room-composer] [data-composer]");
-  const settled = () =>
-    waitForView(h.target, "[data-room-document]:not([data-column-sliding])");
-  if (toggle().getAttribute("aria-pressed") === "true") {
-    toggle().click();
-    await settled();
-  }
-  expect(column().classList.contains("hidden")).toBe(true);
+  const closed = () => waitForView(h.target, "[data-room-document].hidden");
+  await waitForView(h.target, closeToggle);
+  at(closeToggle)!.click();
+  await closed();
   expect(at("[data-side-panel-card]") !== null).toBe(true);
   // ◫: the column opens with its header (the room had its Doc tab: it comes back); the card is gone at once.
-  toggle().click();
-  await flush();
+  flushSync(() => toggle().click());
   expect(column().classList.contains("hidden")).toBe(false);
   expect(column().dataset.columnSliding).toBe("open");
   expect(at("[data-side-panel-card]")).toBe(null);
   expect(at("[data-room-document] [data-side-panel-header]") !== null).toBe(
     true,
   );
-  await settled();
+  await waitForView(
+    h.target,
+    "[data-room-document]:not(.hidden):not([data-column-sliding])",
+  );
   at('[data-side-panel-tab-close="doc"]')!.click();
   await flush();
   expect(at("[data-side-panel-launcher]")).not.toBeNull();
-  const close = at("[data-side-panel-header] [data-room-panel-toggle]")!;
+  const close = at(closeToggle)!;
   close.focus();
-  close.click();
-  await flush();
+  flushSync(() => close.click());
   expect(column().classList.contains("hidden")).toBe(false);
   expect(column().dataset.columnSliding).toBe("close");
   expect(column().hasAttribute("inert")).toBe(true);
   expect(at("[data-side-panel-launcher]")).not.toBeNull();
   expect(at("[data-side-panel-chip]")).toBeNull();
   expect(at("[data-side-panel-card]")).toBe(null);
-  const open = at("[data-room-bar] [data-room-panel-toggle]");
-  expect(document.activeElement).toBe(open);
+  await tick();
+  expect(document.activeElement).toBe(toggle());
   expect(at("[data-room-composer] [data-composer]")).toBe(composer);
-  await settled();
+  await closed();
   expect(column().classList.contains("hidden")).toBe(true);
   expect(at("[data-side-panel-card]") !== null).toBe(true);
 });
