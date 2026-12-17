@@ -7007,6 +7007,22 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: empty `CHAT_CHANNEL_PEOPLE`, or revert the commit.
 - Status: open
 
+### 2026-12-16 · feat/one-click-agent · "Ligar" starts your agent in one click in a room with no agent
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for one click, not two, to turn on an agent in a room with no agent. Before, "Conectar" opened the wizard: a click on an agent, then "Adicionar".
+- Decision: The empty "Seu agent" row (`AgentFoot`) shows a `SplitButton` "Ligar" when a computer with the app open has an agent installed. "Ligar" adds the agent that `ligarOptions` picks (this computer first, else the first open computer, Claude Code before Codex), with the name it already has. The chevron lists the other agents and "Outras formas de conectar" (the wizard). With no open computer, "Conectar" stays.
+- Decision: `ligarOptions` moved from `smart-inbox/agents.ts` to `agents/wizard.ts`, so the agents feature does not import the smart Inbox. `smart-inbox/agents.ts` exports it again.
+- Decision: The one click does not save a repo folder. The runner opens the agent in its folder for the room, as "Ligar como" in the smart Inbox does. The wizard prefilled a suggested folder when the room folder was empty. The pencil of the agent still changes the folder.
+- Decision: The one click does not show the wizard's last step (where the agent opened, and how to take it in an open session). The row opens in the list with its stage ("enviando…", "abrindo…") and its error after a minute.
+- Decision: No `track()` event. The browser app has no event path (see the earlier entries), and the server already records the added agent.
+- Other options: Skip only the name step of the wizard (still two clicks). Start the last machine used in another room (the room's data has no such field). Show the chevron only with two or more agents (then the session and cloud ways need the wizard from somewhere else).
+- Risk: low. A person with two computers can start the agent on the computer that they did not want. The row shows the computer, and the switch turns it off.
+- Undo: Revert this commit.
+- Status: open
+- Decision (review of #1305): When the server refuses the name of the one click (409 taken, 400 bad), the wizard opens at its name step with that agent, the name and the reason. The row does not show the reason: the person has no name field there, so the same click would fail again. Other refusals keep "Não deu certo. Tente de novo." in the row. The suggested name uses the same taken names as the wizard (`takenNames` in `web/features/agents/model.ts`: `mine` and your rows of the room's list).
+- Other options: Show the reason in the row and change nothing else (no way out). Try the next free name by itself (the person did not choose it).
+
 ## A channel bot opens threads only from its own lines in main (2026-12-15)
 
 `POST /bot/<id>/rooms/<room>/thread` (`botThreadRoute`, `Book.botThread`) lets an outside system give each of its

@@ -24,6 +24,17 @@ export const callableOf = (
     Partial<Pick<AgentsResult, "mine" | "machines" | "callable">>,
   me: string,
 ) => data.callable ?? callableRows(data, me);
+/** Every name of yours here (your agents and your rows in the room's list), so a suggested name is free (kind,
+ *  kind-2, …): the wizard and the one-click "Ligar" read the same rule. */
+export const takenNames = (
+  data: Parameters<typeof callableOf>[0],
+  me: string,
+) => [
+  ...(data.mine ?? []).map((p) => p.name),
+  ...callableOf(data, me)
+    .filter((row) => row.email === me)
+    .map((row) => row.name),
+];
 /** The composer's @ list: every row that is on, so `@claude` shows even when only its claude-3 process listens. A row
  *  switched off here (the list shows it grey with its switch off) is no name you can call, so @ does not offer it. */
 export const callableAgents = (
