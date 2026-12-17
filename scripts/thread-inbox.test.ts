@@ -17,13 +17,6 @@ import {
 } from "../web/features/application/pinnedThreads";
 import { HomeFailure } from "../web/features/home/api";
 import { inboxNeedsYou } from "../web/features/waits/model";
-import {
-  notice,
-  noticeDate,
-  noticeDay,
-  noticeSky,
-} from "../web/features/application/notice";
-import { createApplicationCopy } from "../web/features/application/copy";
 
 const thread = (
   over: Partial<InboxThread> & Pick<InboxThread, "thread">,
@@ -125,56 +118,6 @@ test("the Inbox number is the list's: every thread unread for you, 1 each; a roo
   expect(badges).toBe(inboxNeedsYou(me).count);
   expect(threadInboxUnread(rows)).toBe(inboxNeedsYou(me).count);
   expect(inboxNeedsYou(me).waits.every((w) => w.thread !== "main")).toBe(true);
-});
-
-test("Pamela's notice: the day, how many threads are unread for you, and their titles as links (at most three)", () => {
-  const pt = createApplicationCopy("pt"),
-    en = createApplicationCopy("en");
-  const saturday = new Date(2026, 11, 12, 10);
-  expect(noticeDay(saturday, "pt-BR")).toBe("Sábado");
-  expect(noticeDate(saturday, "pt-BR")).toBe("Sábado, 12 de dezembro");
-  expect(noticeDate(saturday, "en-US")).toBe("Saturday, December 12");
-  expect(noticeSky(10)).toBe("sun");
-  expect(noticeSky(22)).toBe("moon-01");
-  const me = {
-    waits: ["e1", "e2", "e3", "e4"].map((id) => u("aaaaaa", id)),
-    counts: { aaaaaa: { e1: 1, e2: 1, e3: 1, e4: 1 } },
-  };
-  const rows = threadInboxRows(
-    [
-      thread({ thread: "e1", title: "A", ts: 9 }),
-      thread({ thread: "e2", title: "B", ts: 8 }),
-      thread({ thread: "e5", title: "Lida", ts: 7 }),
-      thread({ thread: "e3", title: "C", ts: 6 }),
-      thread({ thread: "e4", title: "D", ts: 5 }),
-    ],
-    me,
-  );
-  const text = (parts: { text: string }[]) =>
-    parts.map((part) => part.text).join("");
-  const four = notice(rows, "Sábado", pt);
-  expect(four.unread).toBe(4);
-  expect(four.title).toBe("Sábado com 4 novidades");
-  expect(text(four.sentence)).toBe(
-    "4 threads têm mensagem nova: A, B, C e mais 1.",
-  );
-  expect(
-    four.sentence.filter((part) => part.key).map((part) => part.key),
-  ).toEqual(["aaaaaa/e1", "aaaaaa/e2", "aaaaaa/e3"]);
-  const two = notice(rows.slice(0, 2), "Saturday", en);
-  expect(two.title).toBe("2 new things this Saturday");
-  expect(text(two.sentence)).toBe("2 threads have new messages: A and B.");
-  const one = notice(rows.slice(0, 1), "Sábado", pt);
-  expect(one.title).toBe("Sábado com uma novidade");
-  expect(text(one.sentence)).toBe("Uma thread tem mensagem nova: A.");
-  // Nothing unread: no thread named, and the title says so.
-  const quiet = notice(rows.slice(2, 3), "Sábado", pt);
-  expect(quiet.unread).toBe(0);
-  expect(quiet.title).toBe("Sábado sem novidades");
-  expect(quiet.sentence.some((part) => part.key)).toBe(false);
-  expect(text(notice([], "Sábado", pt).sentence)).toBe(
-    "Quando alguém falar com você numa thread, ela aparece no Inbox.",
-  );
 });
 
 test("an alert's activity sorts its thread first at once, with its time; a read without it cannot move it down", () => {

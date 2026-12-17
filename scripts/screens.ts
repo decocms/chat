@@ -3493,8 +3493,8 @@ try {
   }
   if (flag("inbox-room")) {
     // The Inbox opens the room itself beside its list (`?inbox=1`, RoomScene): a room with three open threads of
-    // yours; at 1440 px light and dark the DM list with Pamela's notice (`/`), the Inbox's list in the sidebar
-    // (`/?inbox`), a thread open beside it, a send (dimmed while it goes, as in the
+    // yours; at 1440 px light and dark `/`, which lands in the smart Inbox with Pra você's list beside it (no old
+    // landing), a thread open beside it, a send (dimmed while it goes, as in the
     // room) and ⌘⇧E (Done: its row goes and the next thread opens); the phone at 390 px opens the room alone.
     const seed = await browser.newPage({
       viewport: { width: 1440, height: 900 },
@@ -3561,25 +3561,23 @@ try {
         locale: "pt-BR",
       });
       const page = await context.newPage();
-      // Inbox v3: `/` is the DM list with Pamela's notice beside it; the Inbox row slides the sidebar to the
-      // Inbox's list (`/?inbox`).
+      // `/` lands in the smart Inbox's room (Pamela, 2026-12-17), Pra você's list beside it; no old landing
+      // (HomeNotice).
       await page.goto(`${base}/`, { waitUntil: "networkidle" });
-      await page.locator("[data-home-notice] [data-notice-title]").waitFor();
-      await page.mouse.move(900, 860);
-      await page.waitForTimeout(600);
-      await page.screenshot({
-        path: join(out, `inbox-v3-dms-1440-${scheme}.png`),
-      });
-      shots.push(`inbox-v3-dms-1440-${scheme}.png`);
-      await page.locator("[data-home-inbox-desk] a").click();
-      await page.waitForURL(/\?inbox/);
+      await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
+      await page.locator("[data-home-tab=all]").click();
       await row(page, threads[0]!.id).waitFor();
+      assert.equal(
+        await page.locator("[data-home-notice]").count(),
+        0,
+        "`/` draws the old Inbox landing",
+      );
       await page.mouse.move(900, 860);
       await page.waitForTimeout(600);
       await page.screenshot({
-        path: join(out, `inbox-v3-inbox-1440-${scheme}.png`),
+        path: join(out, `inbox-landing-1440-${scheme}.png`),
       });
-      shots.push(`inbox-v3-inbox-1440-${scheme}.png`);
+      shots.push(`inbox-landing-1440-${scheme}.png`);
       await row(page, threads[scheme === "light" ? 1 : 0]!.id).click();
       await page
         .locator("[data-home-workspace] [data-composer] textarea")

@@ -367,11 +367,14 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       home: () => navigate("/"),
       archived: () => navigate("/archived"),
       inbox: () => navigate("/?inbox"),
-      smartInbox: async () => {
+      smartInbox: async (replace = false) => {
+        const from = browser.href();
         const { id } = await personal.api.smartInbox(
           AbortSignal.timeout(15_000),
         );
-        navigate({ roomId: id, document: true });
+        // In place of a page you already left: nothing (you went elsewhere while it opened).
+        if (replace && browser.href() !== from) return;
+        navigate({ roomId: id, document: true }, replace);
       },
       rename: (id, title) =>
         root.read().room?.id === id && currentRoomId() === id
