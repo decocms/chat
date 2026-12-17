@@ -5,15 +5,14 @@
   import { agentFullName, ownerHandle } from "../../../shared/refs/format";
   import { agentProvider } from "../../lib/components/agent";
   import Progress from "../../lib/studio/Progress.svelte";
+  import AgentUsage from "./AgentUsage.svelte";
   import Switch from "../../lib/studio/Switch.svelte";
   import { isBotOwner, prettyModel } from "../chat/model";
   import BotTag from "../hooks/BotTag.svelte";
   import type { BotInfo } from "./botInfo";
   import { contextPercent } from "../room-sidebar/model";
-  import { usageMeters, type UsageMeter } from "../agents/model";
-  import { outWhen } from "../agents/planPace";
   import { fetchProfile } from "./api";
-  import type { AgentLive } from "./agentLive";
+  import { usageAccount, type AgentLive } from "./agentLive";
   import { profileText, type ProfileLang } from "./copy";
   import { holo } from "./holo";
 
@@ -81,34 +80,9 @@
       ? contextPercent(live.context.tokens, live.context.window)
       : null,
   );
-  // Its client's plan usage on its machine (5 hours, week), as its runner last reported it: your own agents only.
-  const usage = $derived(
-    usageMeters(live?.usage ?? undefined, lang === "pt" ? "pt-BR" : "en"),
-  );
-  /** The conclusion of a meter's projection, in one sentence. */
-  const paceText = (
-    key: UsageMeter["key"],
-    pace: NonNullable<UsageMeter["pace"]>,
-  ) =>
-    pace.state === "left"
-      ? profileText(lang, "agentPaceLeft", { left: String(pace.left) })
-      : pace.state === "out"
-        ? profileText(lang, "agentPaceOut", {
-            when: outWhen(key, pace.out, lang),
-          })
-        : profileText(lang, "agentPaceOn");
-  // The account that usage belongs to (email, plan): every viewer of the card sees it (the owner's decision,
-  // docs/agents_deliberate_decisions.md). The plan from the account, else Codex's plan_type from its usage.
-  const account = $derived.by(() => {
-    const a = live?.usage?.account;
-    if (!a) return null;
-    const plan = a.plan ?? live?.usage?.plan;
-    return {
-      email: a.email,
-      org: a.org ?? null,
-      plan: plan ? plan[0].toUpperCase() + plan.slice(1) : null,
-    };
-  });
+  // The account its plan usage belongs to: every viewer of the card sees it (the owner's decision,
+  // docs/agents_deliberate_decisions.md). Only your own agents report usage (`live.usage`).
+  const account = $derived(usageAccount(live?.usage ?? null));
   const layer = "pointer-events-none absolute inset-0 z-10";
   const line = "truncate text-[0.6875rem] text-holo-muted";
 </script>
@@ -274,70 +248,13 @@
               >{live.task.note || `#${live.task.msg_id}`}</span
             >
           </button>{/if}
-        {#if usage}<section
-            data-agent-usage-section
-            aria-label={profileText(lang, "agentUsage")}
-            class="flex flex-col gap-1.5 rounded-lg bg-holo-line px-2 py-1.5 ring-1 ring-holo-line"
-          >
-            <h3 class="m-0 text-[0.6875rem] font-semibold text-holo-foreground">
-              {profileText(lang, "agentUsage")}
-            </h3>
-            <div
-              data-agent-usage
-              data-agent-usage-stale={usage.stale ? "" : undefined}
-              title={profileText(lang, "agentUsageTitle", {
-                client: kindLabel,
-                machine: live.machine ?? "",
-                ago: usage.age,
-              })}
-              class={["flex flex-col gap-1.5", usage.stale && "opacity-60"]}
-            >
-              {#each usage.meters as m (m.key)}
-                {@const label = profileText(
-                  lang,
-                  m.key === "five_hour" ? "agentUsage5h" : "agentUsageWeek",
-                )}
-                {@const pace = m.pace
-                  ? profileText(lang, "agentPace", {
-                      pace: String(Math.round(m.pace.pace)),
-                    })
-                  : undefined}
-                <div data-agent-usage-meter={m.key} class="flex flex-col">
-                  <span class="flex justify-between gap-2 {line}"
-                    ><span class="truncate"
-                      >{label}{m.resets
-                        ? ` · ${profileText(lang, "resets", { when: m.resets })}`
-                        : ""}</span
-                    ><span class="tabular-nums text-holo-foreground"
-                      >{m.pct}%</span
-                    ></span
-                  >
-                  <div class="relative mt-1" title={pace}>
-                    <Progress
-                      value={m.pct}
-                      tone="brand"
-                      aria-label={[`${label} ${m.pct}%`, pace]
-                        .filter(Boolean)
-                        .join(". ")}
-                      class="h-0.5 bg-holo-line"
-                    />
-                    {#if m.pace}<svg
-                        data-agent-usage-pace
-                        aria-hidden="true"
-                        class="absolute inset-x-0 -top-0.5 h-1.5 w-full overflow-visible fill-holo-foreground"
-                        ><rect x={`${m.pace.pace}%`} width="2" height="6" rx="1"
-                        ></rect></svg
-                      >{/if}
-                  </div>
-                  {#if m.pace}<span
-                      data-agent-usage-projection={m.pace.state}
-                      class="mt-1 text-[0.6875rem] text-holo-foreground"
-                      >{paceText(m.key, m.pace)}</span
-                    >{/if}
-                </div>
-              {/each}
-            </div>
-          </section>{/if}
+        <AgentUsage
+          tone="holo"
+          usage={live.usage}
+          {lang}
+          client={kindLabel}
+          machine={live.machine}
+        />
         {#if percent !== null}<section
             data-agent-context-section
             aria-label={profileText(lang, "agentContext")}

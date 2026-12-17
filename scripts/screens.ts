@@ -2441,11 +2441,23 @@ try {
     // Then the hover card of a colleague's agent, and "Conectar agent" (a bottom sheet on a phone) with its three ways
     // and "Fila e status" (this room's own messages are the queue). Light and dark, 1440 and 390 px. The room's agents
     // answer is faked (test data only).
+    // Design "B" (mock equipe-marcas-v3): one chip per person (the lead agent, its dot, "+N"), a hover card "Agents de
+    // <Nome> · N" (a bottom sheet on a phone), a person with five agents, plan usage on your own agents, the remove
+    // button on a row's hover, and ⋮ on a phone.
     const email = ((await me.clone().json()) as { email: string }).email;
     const colega = `colega@${email.split("@")[1]}`;
-    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colega}', 'Colega de Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${colega}')`}`.quiet();
+    const cinco = `cinco@${email.split("@")[1]}`;
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colega}', 'Colega de Teste'), ('${cinco}', 'Bruna Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${colega}'), ('${room}', '${cinco}')`}`.quiet();
     const now = Date.now();
     const machine = "m_" + "b".repeat(32);
+    const sec = Math.round(now / 1000);
+    // Your plan's usage (test numbers): 5 hours 3 h in, a week 2.5 days in.
+    const usage = (five: number, week: number) => ({
+      five_hour: { pct: five, resets_at: sec + 2 * 3600 },
+      seven_day: { pct: week, resets_at: sec + Math.round(4.5 * 86400) },
+      at: now,
+      account: { email, plan: "max" },
+    });
     const process = (
       id: string,
       who: string,
@@ -2499,6 +2511,29 @@ try {
                   "gpt-5.1-codex",
                   false,
                 ),
+                process("s_" + "8".repeat(32), cinco, "claude", null),
+                process(
+                  "s_" + "9".repeat(32),
+                  cinco,
+                  "codex",
+                  null,
+                  "gpt-5.1-codex",
+                ),
+                process("s_" + "a".repeat(32), cinco, "claude-api", null),
+                process(
+                  "s_" + "c".repeat(32),
+                  cinco,
+                  "codex-ci",
+                  null,
+                  "gpt-5.1-codex",
+                ),
+                process(
+                  "s_" + "d".repeat(32),
+                  cinco,
+                  "claude-docs",
+                  null,
+                  "claude-sonnet-5",
+                ),
               ],
               machines: [
                 {
@@ -2524,6 +2559,7 @@ try {
                   listening: true,
                   working: true,
                   process: "s_" + "5".repeat(32),
+                  usage: usage(64, 38),
                 },
                 {
                   id: "a_team2",
@@ -2535,25 +2571,60 @@ try {
                   online: true,
                   on: false,
                   listening: false,
+                  usage: { ...usage(22, 31), account: undefined },
                 },
+                // Three more of yours, so your own card shows five: one listening, two off.
+                ...(
+                  [
+                    ["a_team3", "claude-api", "claude", true, 8, 12],
+                    ["a_team4", "codex-ci", "codex", false, 0, 0],
+                    ["a_team5", "claude-docs", "claude", false, 0, 54],
+                  ] as const
+                ).map(([id, name, kind, on, five, week]) => ({
+                  id,
+                  name,
+                  kind,
+                  machine,
+                  machine_name: "testmac",
+                  managed: true,
+                  online: true,
+                  on,
+                  listening: on,
+                  ...(kind === "claude" ? { usage: usage(five, week) } : {}),
+                })),
               ],
             },
           });
         });
         await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-        await page.locator('[data-room-pane-button="people"]:visible').click();
+        // A fresh computer opens the panel with the Doc only: Equipe is then in its "+".
+        const people = page.locator('[data-room-pane-button="people"]:visible');
+        if (size === "1440" && !(await people.count())) {
+          await page.locator("[data-side-panel-add]").click();
+          await page.locator('[data-side-panel-add-item="people"]').click();
+        } else await people.click();
         const pane = page.locator("[data-pane-people]");
         const mine = pane.locator("[data-team-mine]");
+        // One chip per person: the lead's mark and dot, "+N" for the rest.
+        const ownChip = pane.locator(
+          `[data-team-marks="${email}"] [data-team-chip][data-team-mark="working"][data-team-chip-more="4"]`,
+        );
+        await ownChip.waitFor();
         await pane
-          .locator(`[data-team-marks="${email}"] [data-team-mark="working"]`)
-          .waitFor();
-        await pane
-          .locator(`[data-team-marks="${email}"] [data-team-mark="off"]`)
+          .locator(
+            `[data-team-marks="${colega}"] [data-team-chip][data-team-mark="listening"][data-team-chip-more="1"]`,
+          )
           .waitFor();
         const theirs = pane.locator(
-          `[data-team-marks="${colega}"] [data-team-mark="listening"]`,
+          `[data-team-marks="${cinco}"] [data-team-chip][data-team-mark="listening"][data-team-chip-more="4"]`,
         );
         await theirs.waitFor();
+        if (
+          (await pane
+            .locator(`[data-team-marks="${email}"] [data-team-chip]`)
+            .count()) !== 1
+        )
+          throw new Error("team: a person has more than one chip");
         if (!(await mine.locator("[data-agent-new]").isVisible()))
           throw new Error("team: no Conectar agent under your row");
         if (
@@ -2577,16 +2648,88 @@ try {
         await page.screenshot({ path: join(out, `team-${tag}.png`) });
         shots.push(`team-${tag}.png`);
         if (size === "1440") {
+          // The five agents of Bruna: the lead open, four compact; no plan usage (not your agents).
           await theirs.hover();
           const card = page.locator("[data-hover-card]");
           await card.waitFor();
-          for (const word of ["@claude", "Claude Code", "18%"])
+          for (const word of ["Bruna Teste", "@claude", "Claude Code", "18%"])
             if (!(await card.innerText()).includes(word))
               throw new Error(`team: the hover card has no "${word}"`);
+          if ((await card.locator("[data-team-agent]").count()) !== 4)
+            throw new Error("team: the card does not list four compact agents");
+          if (await card.locator("[data-agent-usage]").count())
+            throw new Error("team: another person's agents show plan usage");
           await page.waitForTimeout(300);
           await page.screenshot({ path: join(out, `team-hover-${tag}.png`) });
           shots.push(`team-hover-${tag}.png`);
           await page.mouse.move(0, 0);
+          await card.waitFor({ state: "detached" });
+          // Your own chip: the lead with Uso (pace tick, projection), Contexto; codex compact with its mini bars.
+          await ownChip.hover();
+          await card.waitFor();
+          if (!(await card.locator("[data-agent-usage-projection]").count()))
+            throw new Error("team: your lead agent has no usage projection");
+          if (!(await card.locator("[data-agent-usage-mini]").count()))
+            throw new Error("team: your compact agent has no mini bars");
+          if ((await card.innerText()).match(/Fazendo agora|Doing now/))
+            throw new Error('team: the card still has "Fazendo agora"');
+          await page.waitForTimeout(300);
+          await page.screenshot({
+            path: join(out, `team-hover-mine-${tag}.png`),
+          });
+          shots.push(`team-hover-mine-${tag}.png`);
+          await page.mouse.move(0, 0);
+          await card.waitFor({ state: "detached" });
+          // Remove: a direct button on the row's hover, with its tooltip; never on your own row.
+          if (
+            await pane.locator(`[data-person="${email}"] [data-remove]`).count()
+          )
+            throw new Error("team: your own row has a remove button");
+          const row = pane.locator(`[data-person="${colega}"]`);
+          await row.hover();
+          const remove = row.locator("[data-remove]");
+          await remove.hover();
+          await page.getByRole("tooltip").first().waitFor();
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: join(out, `team-remove-${tag}.png`) });
+          shots.push(`team-remove-${tag}.png`);
+          await page.mouse.move(0, 0);
+        } else {
+          // A phone: a tap on the chip opens the same card as a bottom sheet; ⋮ has the row's two actions.
+          await theirs.click();
+          const sheet = page.locator(`[data-team-agents-sheet="${cinco}"]`);
+          await sheet.waitFor();
+          if ((await sheet.locator("[data-team-agent]").count()) !== 4)
+            throw new Error(
+              "team: the sheet does not list four compact agents",
+            );
+          await page.waitForTimeout(500);
+          await page.screenshot({ path: join(out, `team-sheet-${tag}.png`) });
+          shots.push(`team-sheet-${tag}.png`);
+          await page.keyboard.press("Escape");
+          await sheet.waitFor({ state: "detached" });
+          await page.waitForTimeout(300);
+          if (
+            await pane
+              .locator(`[data-person="${email}"] [data-person-menu]`)
+              .count()
+          )
+            throw new Error("team: your own row has ⋮");
+          await pane
+            .locator(`[data-person="${colega}"] [data-person-menu]`)
+            .click();
+          const menu = page.locator(`[data-person-actions="${colega}"]`);
+          await menu.waitFor();
+          if ((await menu.getByRole("menuitem").count()) !== 2)
+            throw new Error("team: ⋮ does not have its two actions");
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: join(out, `team-menu-${tag}.png`) });
+          shots.push(`team-menu-${tag}.png`);
+          // Its trigger closes it: Escape would also close the pane on a phone.
+          await pane
+            .locator(`[data-person="${colega}"] [data-person-menu]`)
+            .click({ force: true });
+          await menu.waitFor({ state: "detached" });
         }
         // Your row opens your agents with their switches (mock v4): a popover at 1440, a bottom sheet at 390. The
         // hint on hover is short ("Seus agents" and a chevron); a phone shows only the chevron.
@@ -2606,7 +2749,7 @@ try {
         await self.click({ position: { x: 4, y: 4 } });
         const panel = page.locator("[data-agent-mine]");
         await panel.waitFor();
-        if ((await panel.locator('[role="switch"]').count()) !== 2)
+        if ((await panel.locator('[role="switch"]').count()) !== 5)
           throw new Error(
             "team: your agents' panel does not have a switch for each agent",
           );
