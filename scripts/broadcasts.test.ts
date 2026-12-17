@@ -647,6 +647,9 @@ test("a nudge: an @mention in each pending thread, at most once in 24 hours, wit
       now + BROADCAST_NUDGE_MS,
     ),
   ).toMatchObject({ nudged: 1 });
+  // Her thread is still unread from the first reminder: an @mention alerts again (#1377).
+  await f.deliver();
+  expect(f.pushes.filter((p) => p.to.includes(late!.email))).toHaveLength(2);
   // Nobody pending: nothing, and the 24 hours do not start.
   f.book(late!.book_id!).setTask(late!.task_id!, true);
   await f.settle();
