@@ -206,13 +206,18 @@ test("unrelated profile query errors still fail a cache miss", async () => {
 });
 
 test("retired account switches stay on even when the previous cache set them off", async () => {
-  const live = await meFor(fakeEnv(undefined).env, ctx, "a@x.com", req);
+  const live = await meFor(
+    fakeEnv(undefined).env,
+    ctx,
+    "a@x.com",
+    withoutChoice,
+  );
   const cached = fakeEnv({
     ...live,
     read_receipts: false,
     show_message_via: false,
   });
-  expect(await meFor(cached.env, ctx, "a@x.com", req)).toMatchObject({
+  expect(await meFor(cached.env, ctx, "a@x.com", withoutChoice)).toMatchObject({
     cached: true,
     read_receipts: true,
     show_message_via: true,
