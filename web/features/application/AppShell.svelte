@@ -52,6 +52,8 @@
     type WelcomeReveal,
   } from "../welcome/model";
   import {
+    POLL_MS,
+    WATCH_IDLE_MS,
     createWelcomeSession,
     type WelcomeSession,
   } from "../welcome/session";
@@ -155,6 +157,19 @@
   // keeps the Home, for its first-room and connect-agent steps. A phone keeps
   // its list of conversations at `/`.
   const phone = new MediaQuery(MOBILE_QUERY);
+  // The welcome conversation (web/features/welcome), a preview behind `?preview=welcome` (kept in this browser): a
+  // "Boas-vindas" row at the top of the Inbox's sidebar opens the guide's chat in the page, in place of the old
+  // first-run dialog. The first run opens clean, with only the conversation; the product comes in around it as the
+  // guide talks about it (WelcomeReveal), and all of it when you skip or reach the end (Rafael, msg 349).
+  // `?preview=welcome-reset` starts it over.
+  const welcomeFlags = untrack(() => {
+    try {
+      return welcomeFlag(location.search, localStorage);
+    } catch {
+      return welcomeFlag(location.search, null);
+    }
+  });
+  const welcomeOn = welcomeFlags.on;
   // A room the Inbox opened (`/b/:id?…&inbox=1`) on a computer: drawn at the Inbox's right, the list staying put
   // (HomeDesk), as a DM is drawn beside the DM list. A phone shows the room alone, as before.
   const listRoute = $derived(listRoom($application.route) && !phone.current);
@@ -185,7 +200,12 @@
     $application.route.kind === "home" && phone.current && !homeInbox,
   );
   const pageInbox = $derived(
-    homeInbox || phoneHome || smartFramed($application.route),
+    homeInbox ||
+      phoneHome ||
+      smartFramed($application.route) ||
+      // The welcome's sidebar (its Boas-vindas row over the Inbox's list) on a computer: the list is read even with no
+      // room yet, so it says it is empty instead of loading forever.
+      (welcomeOn && $application.route.kind === "home" && !phone.current),
   );
   const accountView = untrack(() => services.account.state);
   // The page owns the Inbox while it's open: a route change closes it (inbox.ts), this opens it again.
@@ -368,19 +388,6 @@
       },
     );
   });
-  // The welcome conversation (web/features/welcome), a preview behind `?preview=welcome` (kept in this browser): a
-  // "Boas-vindas" row at the top of the Inbox's sidebar opens the guide's chat in the page, in place of the old
-  // first-run dialog. The first run opens clean, with only the conversation; the product comes in around it as the
-  // guide talks about it (WelcomeReveal), and all of it when you skip or reach the end (Rafael, msg 349).
-  // `?preview=welcome-reset` starts it over.
-  const welcomeFlags = untrack(() => {
-    try {
-      return welcomeFlag(location.search, localStorage);
-    } catch {
-      return welcomeFlag(location.search, null);
-    }
-  });
-  const welcomeOn = welcomeFlags.on;
   // Known before the first paint (no effect): a first run draws only the conversation from the start, so the rail and
   // the sidebar never show and then hide (Rafael, msg 394).
   const welcomeFirst = untrack(() => {
@@ -426,7 +433,8 @@
   });
   function openWelcome() {
     if (!current()) return;
-    if ($welcomeView?.live.online) {
+    // Online before the end: the row is the Inbox's. After the end it is your DM with @chat: it opens the conversation.
+    if ($welcomeView?.live.online && !$welcomeView.progress.finished) {
       welcomeOpen = false;
       void services.navigation.callbacks.smartInbox?.().catch(() => {});
       return;
@@ -437,31 +445,46 @@
       services.actions.home();
     }
   }
+  // A phone shows the same conversation, alone (no rail or sidebar coming in), and its end opens the phone's Inbox.
   const welcomeShown = $derived(
     !!welcome &&
       welcomeOpen &&
       $application.route.kind === "home" &&
-      !phone.current &&
       !!$personal.me,
   );
+  // Your agent's state for the sidebar's row too, not only while the conversation is open: read now, then every 3 s
+  // with the conversation open and every 30 s with it closed, until your agent is online.
+  $effect(() => {
+    const session = welcome;
+    if (!session || $application.sessionDenied) return;
+    const every = welcomeShown ? POLL_MS : WATCH_IDLE_MS;
+    return untrack(() => session.watch(every));
+  });
   // The first run: only the conversation, then the rail (your rooms), then the header; at the end (or Pular) the
   // sidebar slides in with the conversation as its "Boas-vindas" row, and the product is as usual ("all").
   let welcomeReveal = $state<WelcomeReveal>(0);
+  // The conversation became your DM with @chat (WelcomeChat says when: after its last line, not on the click).
+  let welcomeOver = $state(false);
   const welcomeFirstRun = $derived(
     welcomeFirst &&
-      !phone.current &&
       $application.route.kind === "home" &&
       !$welcomeView?.progress.finished,
   );
+  // A first run that just ended here (Pular, or the end) still follows the conversation: the sidebar comes in after
+  // the guide answered, not on the click (revealOf).
   const reveal = $derived<WelcomeReveal>(
     welcomeFirstRun
       ? welcomeShown
         ? welcomeReveal
         : 0
-      : welcomeShown && $welcomeView && !$welcomeView.progress.finished
+      : welcomeShown &&
+          $welcomeView &&
+          (welcomeFirst || !$welcomeView.progress.finished)
         ? welcomeReveal
         : "all",
   );
+  // A phone's first run: the conversation alone, without the top bar, the DMs under it or the tabs.
+  const phoneWelcome = $derived(phone.current && welcomeShown);
   const home = $derived<HomeBridge>({
     pwa: services.pwa,
     personal: services.personal,
@@ -542,7 +565,15 @@
 
 {#snippet welcomeTop()}{#if $welcomeView}<WelcomeRow
       lang={services.language}
-      state={rowState($welcomeView.progress, $welcomeView.live)}
+      state={rowState(
+        {
+          ...$welcomeView.progress,
+          finished: welcomeShown
+            ? welcomeOver
+            : $welcomeView.progress.finished,
+        },
+        $welcomeView.live,
+      )}
       current={welcomeShown}
       onopen={openWelcome}
     />{/if}{/snippet}
@@ -583,6 +614,10 @@
       "md:[&>[data-app-navigation]]:pointer-events-none md:[&>[data-app-navigation]]:-translate-x-4 md:[&>[data-app-navigation]]:opacity-0",
     reveal !== "all" &&
       "md:[&>[data-home-dms]]:pointer-events-none md:[&>[data-home-dms]]:-translate-x-4 md:[&>[data-home-dms]]:opacity-0",
+    // While its column opens, the sidebar's lists keep their full width and the column clips them: they slide in, they
+    // do not squeeze (273px less the aside's 8px on each side).
+    welcomeOn && "md:[&>[data-home-dms]>*]:min-w-[257px]",
+    phoneWelcome && "max-md:[&>[data-app-navigation]]:hidden",
     "group/shell bg-background text-sm leading-6 text-foreground",
     // Inter as the rail and a room's sidebar set it (cv08: the capital I with its bars): the Home and Settings too,
     // so "Inbox" reads the same on the Home as in a room (PO #5601).
@@ -597,6 +632,7 @@
         controller={services.navigation}
         inRoom={roomPage}
         accountInSidebar={framed}
+        away={reveal === 0 || phoneWelcome}
         onback={settings ? settingsBack : undefined}
         lang={services.language}
         onreload={() => {
@@ -619,7 +655,9 @@
         (data-home-layout="chats") already holds the DMs, so the list is not drawn under it. -->
       <aside
         data-home-dms
+        inert={reveal !== "all" || phoneWelcome}
         class={[
+          phoneWelcome && "max-md:hidden",
           settings || dmRoute ? "hidden md:flex" : "",
           "max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overscroll-contain md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2",
           // The settings' sections scroll with the aside; the home's lists scroll themselves (SmartSidebar), one scroll
@@ -737,7 +775,14 @@
           onopen={(room) => {
             if (current()) services.actions.navigate(`/b/${room}`);
           }}
+          phone={phone.current}
           onreveal={(next) => (welcomeReveal = next)}
+          onover={(next) => (welcomeOver = next)}
+          onfinish={() => {
+            if (!phone.current) return;
+            welcomeOpen = false;
+            void services.navigation.callbacks.smartInbox?.().catch(() => {});
+          }}
           oninbox={() => {
             welcomeOpen = false;
             void services.navigation.callbacks.smartInbox?.().catch(() => {});
@@ -827,7 +872,7 @@
         </div>{/if}
     </div>
   {/if}
-  {#if phoneTabs && $personal.me}<PhoneTabs
+  {#if phoneTabs && !phoneWelcome && $personal.me}<PhoneTabs
       current={smartPhoneRoom ? "inbox" : smartTab}
       inboxCount={waitsByAction($personal.me.waits ?? []).reduce(
         (sum, group) => sum + group.waits.length,

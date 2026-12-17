@@ -131,7 +131,6 @@ export type WelcomeLine =
   | { kind: "connect" }
   | { kind: "prompt" }
   | { kind: "machine" }
-  | { kind: "agent" }
   | { kind: "rooms" }
   | { kind: "org" }
   | { kind: "how" }
@@ -140,11 +139,18 @@ export type WelcomeLine =
   | { kind: "created" }
   | { kind: "inbox" };
 
+/** What the guide knows about your rooms when it talks about them: how many rooms you are in (its cards) and how many
+ *  are open to your company (null while it reads them). It talks only about what is there: no rooms, no line about
+ *  them (Rafael: no empty sections). */
+export type WelcomeFacts = { rooms: number; org: number | null };
+export const SOME_ROOMS: WelcomeFacts = { rooms: 1, org: 1 };
+
 /** The conversation so far: the guide's script, from what you did and what the server says. */
 export function script(
   progress: WelcomeProgress,
   live: WelcomeLive,
   skipLabel: string,
+  facts: WelcomeFacts = SOME_ROOMS,
 ): WelcomeLine[] {
   const lines: WelcomeLine[] = [
     { kind: "guide", key: "hi" },
@@ -159,8 +165,12 @@ export function script(
       // Help when it takes long is the card's (Rafael, msg 427), not one more line of the guide.
       lines.push({ kind: "guide", key: "webCopy" }, { kind: "prompt" });
     }
+    // @chat says your agent is in; it does not write a line in your agent's name (it never said it).
     if (live.online)
-      lines.push({ kind: "agent" }, { kind: "guide", key: "showChat" });
+      lines.push(
+        { kind: "guide", key: "agentIn" },
+        { kind: "guide", key: "showChat" },
+      );
   } else if (progress.skipped) {
     lines.push(
       { kind: "you", text: skipLabel },
@@ -168,14 +178,13 @@ export function script(
     );
   }
   if (!live.online && !progress.skipped) return lines;
-  lines.push(
-    { kind: "guide", key: "roomsIn" },
-    { kind: "rooms" },
-    { kind: "guide", key: "roomsOpen" },
-    { kind: "org" },
-    { kind: "guide", key: "how" },
-    { kind: "how" },
-  );
+  if (facts.rooms > 0)
+    lines.push({ kind: "guide", key: "roomsIn" }, { kind: "rooms" });
+  // The company's rooms are still being read: the guide waits for them before it goes on.
+  if (facts.org === null) return lines;
+  if (facts.org > 0)
+    lines.push({ kind: "guide", key: "roomsOpen" }, { kind: "org" });
+  lines.push({ kind: "guide", key: "how" }, { kind: "how" });
   if (live.online) {
     lines.push({ kind: "guide", key: "tryMention" });
     if (progress.mentioned)
@@ -198,12 +207,19 @@ export function script(
 }
 
 /** The sidebar row: Boas-vindas, with what is left; once your agent is online, the Inbox. */
-export type WelcomeRowState = "connect" | "skipped" | "online";
+/** "dm": the first run is over, and the conversation is your DM with @chat (its row is that DM's). */
+export type WelcomeRowState = "connect" | "skipped" | "online" | "dm";
 export const rowState = (
   progress: WelcomeProgress,
   live: WelcomeLive,
 ): WelcomeRowState =>
-  live.online ? "online" : progress.skipped ? "skipped" : "connect";
+  progress.finished
+    ? "dm"
+    : live.online
+      ? "online"
+      : progress.skipped
+        ? "skipped"
+        : "connect";
 
 /** Your rooms for the guide's cards: not DMs, groups or the Inbox, newest first, at most four. */
 export const roomCards = (books: readonly MeData["books"][number][]) =>
@@ -217,13 +233,17 @@ export const roomCards = (books: readonly MeData["books"][number][]) =>
  *  shows them. 2: the conversation's header too, when it explains how the chat works. "all": the first run is over, and
  *  the sidebar comes in with the conversation as its "Boas-vindas" row. */
 export type WelcomeReveal = 0 | 1 | 2 | "all";
+const said = (shown: readonly WelcomeLine[], key: WelcomeCopyKey) =>
+  shown.some((l) => l.kind === "guide" && l.key === key);
 export function revealOf(
-  progress: Pick<WelcomeProgress, "finished">,
+  progress: Pick<WelcomeProgress, "finished" | "skipped">,
   shown: readonly WelcomeLine[],
 ): WelcomeReveal {
-  if (progress.finished) return "all";
+  // On "Pular" the product comes in after the guide answered it, not before.
+  if (progress.finished && (!progress.skipped || said(shown, "skipped")))
+    return "all";
   if (shown.some((l) => l.kind === "how")) return 2;
-  if (shown.some((l) => l.kind === "rooms")) return 1;
+  if (said(shown, "roomsIn") || said(shown, "roomsOpen")) return 1;
   return 0;
 }
 /** How long the guide takes before its next line: a line of the guide reads as typed, a card comes at once after it. */
@@ -232,7 +252,18 @@ export function revealOf(
  *  motion nothing waits. */
 export const READ_BASE_MS = 600,
   READ_WORD_MS = 25,
-  READ_MAX_MS = 1600;
+  READ_MAX_MS = 1600,
+  /** One more second before a new part of the conversation (your rooms, the company's, how it works, the first @,
+   *  making a room, the end), so one part is read before the next comes in. */
+  SECTION_MS = 1000;
+export const SECTION_KEYS: ReadonlySet<WelcomeCopyKey> = new Set<WelcomeCopyKey>([
+  "roomsIn",
+  "roomsOpen",
+  "how",
+  "tryMention",
+  "createAsk",
+  "toInbox",
+]);
 export function lineDelay(
   line: WelcomeLine,
   before = "",
@@ -242,7 +273,8 @@ export function lineDelay(
   if (line.kind === "you") return 150;
   if (line.kind !== "guide") return 250;
   const words = before.trim() ? before.trim().split(/\s+/).length : 0;
-  return Math.min(READ_BASE_MS + READ_WORD_MS * words, READ_MAX_MS);
+  const read = Math.min(READ_BASE_MS + READ_WORD_MS * words, READ_MAX_MS);
+  return SECTION_KEYS.has(line.key) ? read + SECTION_MS : read;
 }
 
 /** The room name the guide suggests while you type what the room is about: the part before "com"/"with" (who it is

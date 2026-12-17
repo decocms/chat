@@ -3,6 +3,7 @@
 // the sidebar's row and the conversation read the same state.
 import { get, writable, type Readable } from "svelte/store";
 import type { AgentGrant, AgentsResult } from "../../../shared/schemas";
+import { createRoomApi } from "../../app/transport";
 import { createAgentsApi } from "../agents/api";
 import { createHomeApi } from "../home/api";
 import {
@@ -32,12 +33,15 @@ export type WelcomeSession = {
   /** One tap: your computer's app opens the picked agent in your Inbox room. */
   connect(): Promise<void>;
   created(room: { id: string; title: string }): void;
-  /** You sent your agent a first @ (in your own DM). */
-  mentioned(text: string): void;
-  /** Read the server now and every few seconds until your agent is online. */
-  watch(): () => void;
+  /** Your first @ to your agent: sent in your Inbox room (where your agents work with you), then kept. Throws when the
+   *  room refuses it. */
+  mention(text: string): Promise<void>;
+  /** Read the server now and every `every` ms until your agent is online. */
+  watch(every?: number): () => void;
 };
-const POLL_MS = 3000;
+/** While the conversation is open; with it closed the sidebar's row reads it now and then (WATCH_IDLE_MS). */
+export const POLL_MS = 3000,
+  WATCH_IDLE_MS = 30_000;
 
 export function createWelcomeSession(
   email: string,
@@ -45,6 +49,8 @@ export function createWelcomeSession(
   reset = false,
   agentsApi = createAgentsApi(),
   homeApi = createHomeApi(),
+  post: (room: string, text: string) => Promise<unknown> = (room, text) =>
+    createRoomApi(room).postMessage({ text }),
 ): WelcomeSession {
   const key = progressKey(email);
   const kept = (() => {
@@ -136,10 +142,14 @@ export function createWelcomeSession(
     created(room) {
       save({ ...get(state).progress, created: room });
     },
-    mentioned(text) {
+    async mention(text) {
+      // Your own DM is made only when a page or a socket opens it, so a post there before that is refused (403);
+      // your Inbox always exists (POST /api/smart-inbox makes it).
+      inbox ??= (await homeApi.smartInbox(AbortSignal.timeout(15_000))).id;
+      await post(inbox, text);
       save({ ...get(state).progress, mentioned: text });
     },
-    watch() {
+    watch(every = POLL_MS) {
       const stop = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
       const tick = async () => {
@@ -149,7 +159,7 @@ export function createWelcomeSession(
           /* Offline or signed out: the next tick tries again. */
         }
         if (!stop.signal.aborted && !get(state).live.online)
-          timer = setTimeout(() => void tick(), POLL_MS);
+          timer = setTimeout(() => void tick(), every);
       };
       void tick();
       return () => {

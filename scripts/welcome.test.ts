@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import { welcomeText } from "../web/features/welcome/copy";
+import { createWelcomeSession } from "../web/features/welcome/session";
 import {
   EMPTY_PROGRESS,
   LATE_MS,
   NO_LIVE,
+  SECTION_MS,
   WELCOME_FLAG_KEY,
   filterRooms,
   lineDelay,
@@ -48,11 +50,66 @@ test("the flag turns on with ?preview=welcome, stays, resets and turns off", () 
 test("the product comes in around the conversation as the guide talks about it", () => {
   const guide = { kind: "guide", key: "hi" } as const;
   expect(revealOf(EMPTY_PROGRESS, [guide, { kind: "connect" }])).toBe(0);
-  expect(revealOf(EMPTY_PROGRESS, [guide, { kind: "rooms" }])).toBe(1);
+  expect(
+    revealOf(EMPTY_PROGRESS, [guide, { kind: "guide", key: "roomsIn" }]),
+  ).toBe(1);
+  expect(
+    revealOf(EMPTY_PROGRESS, [guide, { kind: "guide", key: "roomsOpen" }]),
+  ).toBe(1);
   expect(revealOf(EMPTY_PROGRESS, [{ kind: "rooms" }, { kind: "how" }])).toBe(
     2,
   );
-  expect(revealOf({ finished: true }, [guide])).toBe("all");
+  expect(revealOf({ finished: true, skipped: false }, [guide])).toBe("all");
+});
+
+test("on Pular the sidebar comes in after the guide answered", () => {
+  const skipped = { finished: true, skipped: true };
+  const asked: WelcomeLine[] = [
+    { kind: "guide", key: "hi" },
+    { kind: "connect" },
+    { kind: "you", text: "Pular" },
+  ];
+  expect(revealOf(skipped, asked)).toBe(0);
+  expect(revealOf(skipped, [...asked, { kind: "guide", key: "skipped" }])).toBe(
+    "all",
+  );
+});
+
+test("the guide talks only about rooms that are there: no empty sections", () => {
+  const skipped = { ...EMPTY_PROGRESS, skipped: true, finished: true };
+  const guideKeys = (lines: WelcomeLine[]) =>
+    lines.flatMap((l) => (l.kind === "guide" ? [l.key] : []));
+  const empty = script(skipped, NO_LIVE, "Pular", { rooms: 0, org: 0 });
+  expect(kinds(empty)).not.toContain("rooms");
+  expect(kinds(empty)).not.toContain("org");
+  expect(guideKeys(empty)).not.toContain("roomsIn");
+  expect(guideKeys(empty)).not.toContain("roomsOpen");
+  // It goes straight from its answer to how the chat works.
+  expect(guideKeys(empty).slice(-3)).toEqual(["skipped", "how", "createAsk"]);
+  const some = script(skipped, NO_LIVE, "Pular", { rooms: 2, org: 3 });
+  expect(guideKeys(some)).toContain("roomsIn");
+  expect(guideKeys(some)).toContain("roomsOpen");
+  expect(kinds(some)).toContain("rooms");
+  expect(kinds(some)).toContain("org");
+  // While the company's rooms are read, the guide waits there (nothing said about them yet).
+  const reading = script(skipped, NO_LIVE, "Pular", { rooms: 0, org: null });
+  expect(reading.at(-1)).toEqual({ kind: "guide", key: "skipped" });
+});
+
+test("after the end the row is your DM with @chat", () => {
+  expect(rowState({ ...EMPTY_PROGRESS, finished: true }, NO_LIVE)).toBe("dm");
+  expect(rowState({ ...EMPTY_PROGRESS, skipped: true }, NO_LIVE)).toBe(
+    "skipped",
+  );
+});
+
+test("a new part of the conversation waits one more second", () => {
+  const before = "Uma frase.";
+  expect(
+    lineDelay({ kind: "guide", key: "how" }, before) -
+      lineDelay({ kind: "guide", key: "showChat" }, before),
+  ).toBe(SECTION_MS);
+  expect(lineDelay({ kind: "guide", key: "how" }, before, true)).toBe(0);
 });
 
 test("the guide asks first, and waits for an answer", () => {
@@ -74,7 +131,8 @@ test("web: the prompt, then the rooms once the agent is online", () => {
   expect(waiting).toContain("prompt");
   expect(waiting).not.toContain("rooms");
   const online = script(picked, { ...NO_LIVE, online: "claude" }, "skip");
-  expect(kinds(online)).toContain("agent");
+  // @chat says your agent is in; no line is written in your agent's name.
+  expect(online).toContainEqual({ kind: "guide", key: "agentIn" });
   expect(kinds(online)).toContain("rooms");
   expect(kinds(online).at(-1)).toBe("inbox");
 });
@@ -177,7 +235,7 @@ test("room cards: no DMs, groups or the Inbox; newest first", () => {
 
 test("the guide's words fill their names", () => {
   expect(welcomeText("pt", "hi", { name: "Ana" })).toBe(
-    "Oi, Ana! Eu sou o @chat, o agent de toda sala do deco.chat.",
+    "Oi, Ana! Eu sou o @chat e estou em toda sala do deco.chat.",
   );
   expect(welcomeText("en", "waiting", { client: "Codex" })).toBe(
     "Waiting for your Codex…",
@@ -205,7 +263,6 @@ test("online: the company's rooms, a first @, then a room to make", () => {
     "connect",
     "you",
     "prompt",
-    "agent",
     "rooms",
     "org",
     "how",
@@ -287,4 +344,24 @@ test("the mix's status line follows the step you are on", () => {
     "connecting",
   );
   expect(waitingStep(false, { ...NO_LIVE, online: "claude" })).toBe("online");
+});
+
+test("the first @ goes to your Inbox room, where your agents are", async () => {
+  const posted: [string, string][] = [];
+  const agents = {
+    room: async () => ({ machines: [], mine: null }),
+    grants: async () => ({ agents: [] }),
+    addAgent: async () => ({}),
+  };
+  const home = { smartInbox: async () => ({ id: "si0123" }) };
+  const session = createWelcomeSession(
+    "ana@example.test",
+    memory(),
+    false,
+    agents as never,
+    home as never,
+    async (room, text) => void posted.push([room, text]),
+  );
+  await session.mention("@claude oi");
+  expect(posted).toEqual([["si0123", "@claude oi"]]);
 });

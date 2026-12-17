@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack, type Snippet } from "svelte";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
   import type { Room } from "../../../shared/room";
   import type { MeData, OrgRoom } from "../../../shared/schemas";
@@ -8,7 +8,6 @@
     ChatBridge,
     ChatMessage,
   } from "../../app/chatTypes";
-  import { createRoomApi } from "../../app/transport";
   import Avatar from "../../lib/components/Avatar.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -31,6 +30,7 @@
   import {
     AGENT_NAME,
     ORG_SEARCH_AT,
+    SECTION_KEYS,
     filterRooms,
     lineDelay,
     revealOf,
@@ -40,6 +40,7 @@
     waitingStep,
     waitingStyle,
     waitingSteps,
+    type WelcomeFacts,
     type WelcomeLine,
     type WelcomeReveal,
   } from "./model";
@@ -63,6 +64,9 @@
     oninbox,
     onrooms,
     onreveal,
+    onfinish,
+    onover,
+    phone = false,
   }: {
     session: WelcomeSession;
     me: MeData;
@@ -75,6 +79,12 @@
     onrooms: () => void;
     /** How much of the product shows around the conversation (AppShell draws it). */
     onreveal?: (reveal: WelcomeReveal) => void;
+    /** "Ver o deco.chat todo" was pressed (a phone leaves the conversation for its Inbox). */
+    onfinish?: () => void;
+    /** The conversation turned into your DM with @chat (or back): the sidebar's row follows it. */
+    onover?: (over: boolean) => void;
+    /** A phone: the conversation alone, and its end goes to the phone's Inbox. */
+    phone?: boolean;
   } = $props();
   const view = untrack(() => session.state);
   const say = (key: WelcomeCopyKey, vars?: Record<string, string | number>) =>
@@ -83,13 +93,26 @@
   const progress = $derived($view.progress),
     live = $derived($view.live);
   const client = $derived(progress.pick ? AGENT_NAME[progress.pick] : "");
-  const lines = $derived(script(progress, live, say("skip")));
+  // The rooms open to your company that you did not join: a list that scrolls, with a search past six.
+  const account = createAccountApi(),
+    home = createHomeApi();
+  let open = $state<OrgRoom[] | null>(null),
+    query = $state(""),
+    joined = $state<Set<string>>(new Set()),
+    joining = $state<string | null>(null);
+  // What the guide says about your rooms follows what is there (no heading over an empty list). A room you join or
+  // make here does not count: the lines already said stay as they are.
+  const facts = $derived<WelcomeFacts>({
+    rooms: roomCards(me.books).filter(
+      (r) => !joined.has(r.id) && r.id !== progress.created?.id,
+    ).length,
+    org: open === null ? null : open.length,
+  });
+  const lines = $derived(script(progress, live, say("skip"), facts));
   // The guide's lines come one after another, as typed (a first run, or a new step); a conversation you come back to
-  // shows at once.
+  // shows at once (the effect below brings `shown` down to the script's length).
   let shown = $state(
-    untrack(() =>
-      progress.pick || progress.skipped ? script(progress, live, "").length : 1,
-    ),
+    untrack(() => (progress.pick || progress.skipped ? 1_000_000 : 1)),
   );
   const visible = $derived(lines.slice(0, shown));
   const reduced = prefersReducedMotion;
@@ -111,11 +134,13 @@
     if (!item) return "";
     switch (item.kind) {
       case "guide":
-        return say(item.key, { name: first, client });
+        return say(item.key, {
+          name: first,
+          client,
+          agent: live.online ?? progress.pick ?? "",
+        });
       case "you":
         return item.text;
-      case "agent":
-        return say("agentHello", { name: first });
       case "machine":
         return live.machine
           ? say("found", { client, machine: live.machine.name })
@@ -137,11 +162,17 @@
     }
   }
   const reveal = $derived(revealOf(progress, visible));
+  // The first run is over and the guide said its last line: the conversation is your DM with @chat from here (its
+  // header, the DM's foot), with what was said kept above as its first messages.
+  const over = $derived(progress.finished && shown >= lines.length);
+  $effect(() => {
+    onover?.(over);
+  });
   $effect(() => {
     onreveal?.(reveal);
   });
-  // The lines as the chat's messages: the guide is the app's own voice (chat, the room's built-in agent; @vibe before #1320), "you" is you, your agent speaks as
-  // your agent. One minute apart, so the chat groups one speaker's lines under one face and name.
+  // The lines as the chat's messages: the guide is the app's own voice (chat, the room's built-in agent; @vibe before
+  // #1320), "you" is you. One second apart, so the chat groups one speaker's lines under one face and name.
   const start = Date.now();
   const copyApp = $derived(createApplicationCopy(lang));
   const messageOf = (item: WelcomeLine, i: number): ChatMessage | null => {
@@ -149,14 +180,6 @@
     if (!text) return null;
     const base = { id: i + 1, thread: "main", text, ts: start + i * 1000 };
     if (item.kind === "you") return { ...base, author: me.email };
-    if (item.kind === "agent")
-      return {
-        ...base,
-        author: me.email,
-        kind: "agent",
-        agent_name: live.online ?? progress.pick ?? "claude",
-        via: progress.pick ?? "claude",
-      };
     return { ...base, author: "ai" };
   };
   const messages = $derived(visible.map(messageOf));
@@ -214,6 +237,16 @@
     "help",
     "helpDesktop",
   ];
+  let promptBox = $state<HTMLElement | null>(null);
+  /** Select the whole prompt (a click on it, or when the copy failed), for ⌘C / Ctrl+C. */
+  function selectPrompt() {
+    if (!promptBox) return;
+    const range = document.createRange();
+    range.selectNodeContents(promptBox);
+    const selection = getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
   async function copy() {
     try {
       if (!navigator.clipboard) throw Error("unavailable");
@@ -221,16 +254,27 @@
       copied = "done";
     } catch {
       copied = "failed";
+      await tick();
+      selectPrompt();
     }
   }
-  // The rooms open to your company that you did not join: a list that scrolls, with a search past six.
-  const account = createAccountApi(),
-    home = createHomeApi();
-  let open = $state<OrgRoom[] | null>(null),
-    query = $state(""),
-    joined = $state<Set<string>>(new Set()),
-    joining = $state<string | null>(null);
   const openShown = $derived(filterRooms(open ?? [], query));
+  let orgList = $state<HTMLElement | null>(null),
+    orgMore = $state(false);
+  /** More rooms under the list's foot: it fades there. */
+  function measureOrg() {
+    if (orgList)
+      orgMore =
+        orgList.scrollTop + orgList.clientHeight < orgList.scrollHeight - 4;
+  }
+  $effect(() => {
+    void openShown.length;
+    if (!orgList) return;
+    measureOrg();
+    const observer = new ResizeObserver(measureOrg);
+    observer.observe(orgList);
+    return () => observer.disconnect();
+  });
   async function join(room: string) {
     joining = room;
     try {
@@ -260,7 +304,7 @@
       making = "failed";
     }
   }
-  // A first @: sent to your agent in your own DM (the room you have with yourself and your agents).
+  // A first @: sent to your agent in your Inbox (session.mention).
   let ask = $state(""),
     asking = $state<"idle" | "busy" | "failed">("idle");
   const handle = $derived(`@${live.online ?? progress.pick ?? "claude"}`);
@@ -273,28 +317,38 @@
     if (!text || text === handle || asking === "busy") return;
     asking = "busy";
     try {
-      await createRoomApi(me.dm).postMessage({ text });
-      session.mentioned(text);
+      await session.mention(text);
       asking = "idle";
     } catch {
       asking = "failed";
     }
   }
+  // Your agent's state is read by the app's shell (AppShell runs session.watch), so the sidebar's row knows it too.
   onMount(() => {
-    const stop = session.watch();
     account
       .orgRooms(AbortSignal.timeout(15_000))
       .then((r) => (open = r.rooms))
       .catch(() => (open = []));
-    return stop;
   });
-  // The newest line in view once the conversation is taller than the page.
+  // The newest line in view: a new part of the conversation comes in at the top of the page, so it is read from its
+  // start; a line inside a part only scrolls as far as it needs.
   let scroller = $state<HTMLElement | null>(null);
   $effect(() => {
-    void visible.length;
-    if (scroller && scroller.scrollHeight > scroller.clientHeight)
-      scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
+    const count = visible.length;
+    const newest = visible[count - 1];
+    if (!scroller || count < 2) return;
+    const node = scroller.querySelector<HTMLElement>(
+      `[data-welcome-line="${count - 1}"]`,
+    );
+    if (!node) return;
+    const opens = newest?.kind === "guide" && SECTION_KEYS.has(newest.key);
+    node.scrollIntoView({
+      block: opens ? "start" : "nearest",
+      behavior: reduced.current ? "auto" : "smooth",
+    });
   });
+  /** The gap between two blocks of one speaker: one rule, everywhere in the conversation. */
+  const BLOCK_GAP = "pt-3";
   const HOW: { icon: IconName; key: WelcomeCopyKey }[] = [
     { icon: "message-circle-01", key: "howThreads" },
     { icon: "file-02", key: "howDoc" },
@@ -540,20 +594,37 @@
     </div>
   {:else if item.kind === "prompt"}
     {#snippet body()}
-      <div class="flex items-center gap-2">
-        <code
-          class="min-w-0 flex-1 truncate rounded-control bg-muted px-3 py-2 font-mono text-xs"
-          >{prompt}</code
-        ><Button size="sm" onclick={copy}
-          ><Icon
-            icon={copied === "done" ? "check" : "copy-01"}
-            size={14}
-          />{say(copied === "done" ? "copied" : "copyPrompt")}</Button
+      <!-- Once your agent is online the prompt is done with: the card keeps only who is online. -->
+      {#if !live.online}<div
+          class={[
+            "flex gap-2",
+            copied === "failed" ? "flex-col items-stretch" : "items-center",
+          ]}
         >
-      </div>
-      {#if copied === "failed"}<p class="m-0 text-xs text-destructive">
-          {say("copyFailed")}
-        </p>{/if}
+          <!-- A click selects the whole prompt (select-all); when copying fails it shows whole, selected, to copy by
+               hand. -->
+          <code
+            bind:this={promptBox}
+            data-welcome-prompt
+            class={[
+              "min-w-0 flex-1 rounded-control bg-muted px-3 py-2 font-mono text-xs select-all",
+              copied === "failed"
+                ? "max-h-40 overflow-y-auto break-all whitespace-pre-wrap"
+                : "truncate",
+            ]}>{prompt}</code
+          >{#if copied !== "failed"}<Button size="sm" onclick={copy}
+              ><Icon
+                icon={copied === "done" ? "check" : "copy-01"}
+                size={14}
+              />{say(copied === "done" ? "copied" : "copyPrompt")}</Button
+            >{/if}
+        </div>
+        {#if copied === "failed"}<p
+            class="m-0 text-xs text-muted-foreground"
+            data-welcome-copy-failed
+          >
+            {say("copyFailed")}
+          </p>{/if}{/if}
       {@render waitingView()}
     {/snippet}
     {@render card(body)}
@@ -612,8 +683,6 @@
               class="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
             />
           </button>
-        </li>{:else}<li class="px-2 text-sm text-muted-foreground">
-          {say("roomsNone")}
         </li>{/each}
     </ul>
   {:else if item.kind === "org"}
@@ -622,12 +691,16 @@
           bind:value={query}
           placeholder={say("orgSearch")}
         />{/if}
-      {#if open === null}<Spinner class="size-4 text-muted-foreground" />
-      {:else if !open.length}<p class="m-0 text-sm text-muted-foreground">
-          {say("orgNone")}
-        </p>
-      {:else}<ul
-          class="m-0 flex max-h-72 list-none flex-col overflow-y-auto overscroll-contain rounded-2xl bg-muted/50 p-1.5"
+      {#if open?.length}<!-- More rooms below the fold fade out at the list's foot, so the list reads as one that scrolls. -->
+        <ul
+          bind:this={orgList}
+          onscroll={measureOrg}
+          data-welcome-org-list
+          data-more={orgMore || undefined}
+          class={[
+            "m-0 flex max-h-72 list-none flex-col overflow-y-auto overscroll-contain rounded-2xl bg-muted/50 p-1.5",
+            orgMore && "mask-b-from-80% mask-b-to-100%",
+          ]}
         >
           {#each openShown as room (room.id)}
             {@const inside = joined.has(room.id)}
@@ -657,7 +730,7 @@
         </ul>{/if}
     </div>
   {:else if item.kind === "how"}
-    <ul class="m-0 flex max-w-xl list-none flex-col gap-2.5 p-0">
+    <ul class="m-0 flex max-w-xl list-none flex-col gap-3 p-0">
       {#each HOW as entry (entry.key)}<li
           class="flex items-start gap-3 text-[0.875rem] leading-6 text-foreground"
         >
@@ -683,7 +756,7 @@
         )}</Button
       >{/snippet}
     {@render pill(agentFace, mention, field, action)}
-    {#if asking === "failed"}<p class="m-0 mt-1 text-xs text-destructive">
+    {#if asking === "failed"}<p class="m-0 pt-2 text-xs text-destructive">
         {say("failed")}
       </p>{/if}
   {:else if item.kind === "create"}
@@ -711,7 +784,7 @@
           )}</Button
         >{/snippet}
       {@render pill(face, make, field, action)}
-      {#if making === "failed"}<p class="m-0 mt-1 text-xs text-destructive">
+      {#if making === "failed"}<p class="m-0 pt-2 text-xs text-destructive">
           {say("failed")}
         </p>{/if}{/if}
   {:else if item.kind === "created" && progress.created}
@@ -728,7 +801,12 @@
     <div>
       {#if progress.finished}<Button onclick={oninbox}
           ><Icon icon="inbox-01" size={16} />{say("openInbox")}</Button
-        >{:else}<Button data-welcome-finish onclick={() => session.finish()}
+        >{:else}<Button
+          data-welcome-finish
+          onclick={() => {
+            session.finish();
+            onfinish?.();
+          }}
           ><Icon icon="arrow-right" size={16} />{say("seeAll")}</Button
         >{/if}
     </div>
@@ -748,10 +826,37 @@
         : "border-border",
     ]}
   >
-    <Icon icon="stars-01" size={16} /><span class="text-sm font-semibold"
-      >{say("row")}</span
-    ><span class="text-xs text-muted-foreground">{say("guideNote")}</span>
-    <Badge variant="warning" class="ml-auto">{say("preview")}</Badge>
+    <!-- The welcome's title turns into the DM's (chat's face and name) in place, a crossfade. -->
+    <span
+      class="grid min-w-0 flex-1 items-center [&>*]:col-start-1 [&>*]:row-start-1"
+      data-welcome-title={over ? "dm" : "welcome"}
+    >
+      <span
+        aria-hidden={over}
+        class={[
+          "flex min-w-0 items-center gap-2 transition-[opacity,translate] duration-300 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
+          over && "pointer-events-none -translate-y-1 opacity-0",
+        ]}
+        ><Icon icon="stars-01" size={16} /><span class="text-sm font-semibold"
+          >{say("row")}</span
+        ><span class="truncate text-xs text-muted-foreground"
+          >{say("guideNote")}</span
+        ></span
+      >
+      <span
+        aria-hidden={!over}
+        class={[
+          "flex min-w-0 items-center gap-2 transition-[opacity,translate] duration-300 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
+          !over && "pointer-events-none translate-y-1 opacity-0",
+        ]}
+        ><Avatar subject={{ kind: "chat" }} size="xs" /><span
+          class="text-sm font-semibold">{say("guide")}</span
+        ><span class="truncate text-xs text-muted-foreground"
+          >{say("guideNote")}</span
+        ></span
+      >
+    </span>
+    <Badge variant="warning" class="ml-auto shrink-0">{say("preview")}</Badge>
   </header>
   <div bind:this={scroller} class="min-h-0 flex-1 overflow-y-auto">
     <!-- The first run's column starts at the top of the page and grows down, as ChatGPT's first run (msg 394). -->
@@ -761,14 +866,14 @@
         {@const after = message ? before(i) : undefined}
         <!-- A line of the same speaker right under the last one: 10px between them, so the guide's lines read as lines,
              not one paragraph (Rafael). The name-to-text gap and the gap between groups stay the chat's. -->
+        <!-- One spacing rule for the whole conversation (Rafael): 12px between two blocks of one speaker (a line, a
+             list, a card, the icon list), before and after a card alike; a new speaker keeps the chat's own gap. -->
         <div
+          data-welcome-line={i}
+          data-welcome-kind={item.kind}
           class={[
-            "animate-in duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:0.5rem] motion-reduce:animate-none",
-            message &&
-              after &&
-              messages[i - 1] === after &&
-              continues(after, message) &&
-              "pt-2.5",
+            "scroll-mt-4 animate-in duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:0.5rem] motion-reduce:animate-none",
+            i > 0 && (!message || (after && continues(after, message))) && BLOCK_GAP,
           ]}
         >
           {#if message}<Message
@@ -779,14 +884,34 @@
               actions={chatActions}
               still
             />{/if}
-          {#if item.kind !== "guide" && item.kind !== "you" && item.kind !== "agent"}
+          {#if item.kind !== "guide" && item.kind !== "you"}
             <!-- A card goes in the body column of the message above it (the chat's row shape). -->
-            <div class={[MESSAGE_ROW, "mt-2 px-3"]}>
+            <div class={[MESSAGE_ROW, "px-3"]}>
               <div class={MESSAGE_AVATAR}></div>
               <div class="min-w-0 flex-1">{@render line(item)}</div>
             </div>{/if}
         </div>
       {/each}
+    </div>
+  </div>
+  <!-- The DM's foot comes in under the conversation (its row grows from 0, 300 ms; at once with reduced motion). -->
+  <div
+    class={[
+      "grid shrink-0 transition-[grid-template-rows] duration-300 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
+      over ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+    ]}
+    inert={!over}
+  >
+    <div class="min-h-0 overflow-hidden">
+      <div
+        data-welcome-dm-foot
+        class="flex flex-col items-center gap-2 border-t border-border px-5 py-3 text-center text-sm text-muted-foreground"
+      >
+        {say("dmFoot")}
+        {#if phone}<Button size="sm" onclick={() => onfinish?.()}
+            ><Icon icon="inbox-01" size={16} />{say("dmEnd")}</Button
+          >{/if}
+      </div>
     </div>
   </div>
 </section>

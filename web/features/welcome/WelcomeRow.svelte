@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Avatar from "../../lib/components/Avatar.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
   import type { ApplicationLanguage } from "../application/copy";
@@ -6,7 +7,8 @@
   import type { WelcomeRowState } from "./model";
   /**
    * "Boas-vindas" at the top of the Inbox's sidebar (Rafael, msg 265): it opens the guide's conversation. Its second
-   * line says what is left; once your agent is online the row is the Inbox's ("depois isso vira o Inbox").
+   * line says what is left; once your agent is online the row is the Inbox's ("depois isso vira o Inbox"). No dot:
+   * green reads as "online", and nothing is online yet.
    */
   let {
     lang,
@@ -19,7 +21,8 @@
     current: boolean;
     onopen: () => void;
   } = $props();
-  const inbox = $derived(state === "online");
+  const inbox = $derived(state === "online"),
+    dm = $derived(state === "dm");
 </script>
 
 <button
@@ -32,22 +35,22 @@
     current && "bg-sidebar-accent",
   )}
 >
-  <span
-    class={cn(
-      "flex size-8 shrink-0 items-center justify-center rounded-lg",
-      inbox ? "bg-brand text-brand-foreground" : "bg-card shadow-edge",
-    )}><Icon icon={inbox ? "inbox-01" : "stars-01"} size={16} /></span
-  >
+  <!-- Once the first run is over the row is your DM with @chat: its face and its name, as a DM's row. -->
+  {#if dm}<Avatar subject={{ kind: "chat" }} size="sm" class="shrink-0" />{:else}<span
+      class={cn(
+        "flex size-8 shrink-0 items-center justify-center rounded-lg",
+        inbox ? "bg-brand text-brand-foreground" : "bg-card shadow-edge",
+      )}><Icon icon={inbox ? "inbox-01" : "stars-01"} size={16} /></span
+    >{/if}
   <span class="flex min-w-0 flex-1 flex-col">
     <span class="truncate text-sm font-medium"
-      >{welcomeText(lang, inbox ? "rowInbox" : "row")}</span
+      >{welcomeText(lang, dm ? "guide" : inbox ? "rowInbox" : "row")}</span
     >
     <span class="truncate text-xs text-muted-foreground"
-      >{welcomeText(lang, inbox ? "rowInboxNote" : "rowConnect")}</span
+      >{welcomeText(
+        lang,
+        dm ? "guideNote" : inbox ? "rowInboxNote" : "rowConnect",
+      )}</span
     >
   </span>
-  {#if !inbox}<span
-      aria-hidden="true"
-      class="size-2 shrink-0 rounded-full bg-brand"
-    ></span>{/if}
 </button>

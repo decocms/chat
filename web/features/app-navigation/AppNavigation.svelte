@@ -67,6 +67,7 @@
     accountInSidebar = false,
     onback,
     pinned,
+    away = false,
     loadDialogs = () =>
       import("./AppNavigationDialogs.svelte").then((module) => module.default),
   }: {
@@ -80,6 +81,8 @@
     onback?: () => void;
     /** Desktop: the rooms you starred, right under the cube (application/PinnedRooms). */
     pinned?: Snippet;
+    /** Not shown yet (the welcome's first run, AppShell): out of the Tab order and the screen reader's tree too. */
+    away?: boolean;
     /** Public-code transport seam; owners and canonical records are never supplied by the loader. */
     loadDialogs?: () => Promise<
       typeof import("./AppNavigationDialogs.svelte").default
@@ -354,6 +357,7 @@
 <div
   data-view="room-navigation"
   data-app-navigation
+  inert={away}
   class={cn(
     studioType,
     "col-start-1 row-start-1 min-h-0 min-w-0 w-full items-center gap-2 bg-sidebar px-3 py-2 text-sm text-sidebar-foreground sticky top-0 z-40 md:flex md:h-dvh md:flex-col md:px-2 md:pt-2 md:pb-3",
