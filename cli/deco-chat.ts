@@ -66,7 +66,7 @@ import {
   codexWakeRejection,
   listenerPresencePid,
 } from "./codexWake";
-import { claudeHasPluginCache, decoChatBin, ensureDecoChatAllowed, ensureStatusLine } from "./statusline";
+import { claudeCodePresent, claudeHasPluginCache, decoChatBin, ensureDecoChatAllowed, ensureStatusLine } from "./statusline";
 import { BOOT_HOLD } from "../shared/agentStage";
 import { uploadType } from "../shared/composition";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
@@ -1336,9 +1336,11 @@ function ensureClaudeStatusLine(): boolean {
   return !!bin && ensureStatusLine(join(homedir(), ".claude", "settings.json"), bin);
 }
 /** `Bash(deco-chat:*)` in Claude Code's `permissions.allow` (~/.claude/settings.json), so its agents run deco-chat
- *  without a prompt each time. True when it changed the file. Never throws. */
+ *  without a prompt each time. Only with Claude Code on this machine (claudeCodePresent): it makes no ~/.claude for a
+ *  person who uses only Codex or Gemini. True when it changed the file. Never throws. */
 function ensureClaudeAllow(): boolean {
   try {
+    if (!claudeCodePresent(homedir(), findAgent("claude"))) return false;
     return ensureDecoChatAllowed(join(homedir(), ".claude", "settings.json"));
   } catch {
     return false;
@@ -1356,6 +1358,8 @@ function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
     return false;
   }
   if (kind === "claude") {
+    // No Claude Code here (only Codex, say): no ~/.claude/settings.json or ~/.claude.json is made for it.
+    if (!claudeCodePresent(homedir(), findAgent("claude"))) return false;
     acceptBypass();
     // true only when the key was written now: an already trusted folder that still asks is not reopened in a loop
     return editJson(join(homedir(), ".claude.json"), (cfg) => {

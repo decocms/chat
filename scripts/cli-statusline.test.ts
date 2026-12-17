@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   allowDecoChat,
+  claudeCodePresent,
   claudeHasPluginCache,
   DECO_CHAT_ALLOW,
   decoChatBin,
@@ -323,4 +324,12 @@ test("ensureDecoChatAllowed: temp HOME, idempotent, never clobbers an invalid fi
   writeFileSync(file, "{ not json");
   expect(ensureDecoChatAllowed(file)).toBe(false);
   expect(readFileSync(file, "utf8")).toBe("{ not json");
+});
+
+test("claudeCodePresent: only with ~/.claude or the claude command", () => {
+  const home = mkdtempSync(join(tmpdir(), "cc-present-"));
+  expect(claudeCodePresent(home, undefined)).toBe(false);
+  expect(claudeCodePresent(home, "/usr/local/bin/claude")).toBe(true);
+  mkdirSync(join(home, ".claude"));
+  expect(claudeCodePresent(home, undefined)).toBe(true);
 });
