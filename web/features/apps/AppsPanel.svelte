@@ -15,17 +15,8 @@
   import AppFrame from "./AppFrame.svelte";
   import ShareButton from "./ShareButton.svelte";
   import { externalFileURL, fileURL } from "../file-viewer/model";
-  import {
-    stageDialogClass,
-    stageDividerClass,
-    stageHeaderClass,
-    stageTitleClass,
-    stageTone,
-  } from "../file-viewer/stage";
-  import Dialog from "../../lib/studio/Dialog.svelte";
-  import DialogContent from "../../lib/studio/DialogContent.svelte";
-  import DialogHeader from "../../lib/studio/DialogHeader.svelte";
-  import DialogTitle from "../../lib/studio/DialogTitle.svelte";
+  import { stageTone } from "../file-viewer/stage";
+  import StageDialog from "../file-viewer/StageDialog.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Input from "../../lib/studio/Input.svelte";
   import Label from "../../lib/studio/Label.svelte";
@@ -92,10 +83,9 @@
       (item) =>
         item.id === intent.id && item.mine && item.owner === intent.owner,
     );
-  /** Full screen: the open app in the same dialog an image or a PDF opens in (FileViewer's stage). It holds the
+  /** Full screen: the open app in the same StageDialog an image, a PDF or an HTML file opens in. It holds the
    *  app's only frame while open, and ends with the app: Esc, close, or another app. */
-  let expandedFor = $state<string | null>(null),
-    stageContent = $state<HTMLElement | null>(null);
+  let expandedFor = $state<string | null>(null);
   const expanded = $derived(!!identity && expandedFor === identity);
   const expand = (on: boolean) => (expandedFor = on ? identity : null);
   // The chat's app card asked for this app full screen: open it once that app is the target.
@@ -255,69 +245,42 @@
             }
           }}>{props.t("Atualizar")}</Button
         >{/if}
-      {#if identity && $view.connections !== null}{#key identity + ":" + $view.frameRevision}{#if expanded}<Dialog
+      {#if identity && $view.connections !== null}{#key identity + ":" + $view.frameRevision}{#if expanded}<StageDialog
               open
-              onOpenChange={(open) => {
-                if (!open) expand(false);
-              }}
+              data-app-stage
+              title={app?.title || target.tool}
+              closeLabel={props.t("Fechar")}
+              onclose={() => expand(false)}
             >
-              <DialogContent
-                bind:ref={stageContent}
-                data-app-stage
-                class={stageDialogClass}
-                closeButtonClassName="hidden"
-                closeLabel={props.t("Fechar")}
-                preventScroll={false}
-                preventBodyPointerEvents={false}
-                preventOverflowTextSelection={false}
-                onOpenAutoFocus={(event) => {
-                  // The dialog itself, not its first button, as in FileViewer: that button's tooltip would take the first Esc.
-                  event.preventDefault();
-                  stageContent?.focus();
-                }}
-              >
-                <DialogHeader class={stageHeaderClass}>
-                  <DialogTitle class={stageTitleClass}
-                    >{app?.title || target.tool}</DialogTitle
-                  >
-                  {#if app && "file" in app}<IconButton
-                      label={props.t("Abrir em outra aba")}
-                      tooltipSide="bottom"
-                      size="icon"
-                      class={stageTone}
-                      href={externalFileURL(
-                        { roomId: props.room.id, id: app.file.id },
-                        location.origin,
-                        false,
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      ><Icon icon="link-external-01" size={18} /></IconButton
-                    ><IconButton
-                      label={props.t("Baixar")}
-                      tooltipSide="bottom"
-                      size="icon"
-                      class={stageTone}
-                      href={fileURL({ roomId: props.room.id, id: app.file.id })}
-                      download={app.file.name.slice(5)}
-                      ><Icon icon="download-01" size={18} /></IconButton
-                    >{/if}
-                  <span class={stageDividerClass}></span>
-                  <IconButton
-                    label={props.t("Fechar")}
+              {#snippet actions()}
+                {#if app && "file" in app}<IconButton
+                    label={props.t("Abrir em outra aba")}
                     tooltipSide="bottom"
                     size="icon"
                     class={stageTone}
-                    onclick={() => expand(false)}
-                    ><Icon icon="x" size={18} /></IconButton
-                  >
-                </DialogHeader>
-                <AppFrame
-                  {props}
-                  requireOpeningConsent={$view.requireOpeningConsent}
-                />
-              </DialogContent>
-            </Dialog>{:else}<AppFrame
+                    href={externalFileURL(
+                      { roomId: props.room.id, id: app.file.id },
+                      location.origin,
+                      false,
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    ><Icon icon="link-external-01" size={18} /></IconButton
+                  ><IconButton
+                    label={props.t("Baixar")}
+                    tooltipSide="bottom"
+                    size="icon"
+                    class={stageTone}
+                    href={fileURL({ roomId: props.room.id, id: app.file.id })}
+                    download={app.file.name.slice(5)}
+                    ><Icon icon="download-01" size={18} /></IconButton
+                  >{/if}
+              {/snippet}
+              <AppFrame
+                {props}
+                requireOpeningConsent={$view.requireOpeningConsent}
+              />
+            </StageDialog>{:else}<AppFrame
               {props}
               requireOpeningConsent={$view.requireOpeningConsent}
             />{/if}{/key}
