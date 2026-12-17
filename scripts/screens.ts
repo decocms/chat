@@ -9526,10 +9526,12 @@ async function enterScreens(
 }
 
 /** --mention-search: the @ list finds a piece of a handle, name or email, accents and case ignored, best match first.
- *  A test room with four test members (one whose name is only "Lucas" and whose handle is `lucasferreira`). At
- *  1440 px it types `@ferr` (a piece of the handle only), `@luc` (a handle start, a name word, a piece of a handle)
- *  and `@joao` (the name is "João Teste") and saves the list each time. The run fails if a list does not have the
- *  expected row first. */
+ *  A test room with four test members (one whose name is only "Lucas" and whose handle is `lucasferreira`), and a
+ *  test colleague of the same domain outside the room (`lucianaprado`, "Convidar"). At 1440 px it types `@ferr` (a
+ *  piece of the handle only), `@luc` (a handle start, a name word, a piece of a handle) and `@joao` (the name is
+ *  "João Teste") and saves the list each time, then `@luc` again in dark. The run fails if a list does not have the
+ *  expected row first, or if for `@luc` the colleague outside the room (a handle start) is not above "Ana Lúcia" (a
+ *  name word) in the room. */
 async function mentionSearchScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -9556,6 +9558,8 @@ async function mentionSearchScreens(
     await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO users (email, name, handle) VALUES ('${email}', '${person}', '${handle}') ON CONFLICT(email) DO UPDATE SET name = excluded.name, handle = excluded.handle`}`.quiet();
     await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO members (book_id, email) VALUES ('${id}', '${email}')`}`.quiet();
   }
+  // A colleague of the same domain who is not in the room: ranked with the room's people (a handle start, 1).
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO users (email, name, handle) VALUES ('luciana.prado@${domain}', 'Luciana Prado', 'lucianaprado') ON CONFLICT(email) DO UPDATE SET name = excluded.name, handle = excluded.handle`}`.quiet();
   const desk = await browser.newPage({
     viewport: { width: 1440, height: 900 },
     locale: "pt-BR",
@@ -9577,10 +9581,32 @@ async function mentionSearchScreens(
       throw new Error(
         `mention-search: ${typed} lists ${JSON.stringify(await rows.allInnerTexts())}, not ${first} first`,
       );
+    if (typed === "@luc") {
+      const texts = await rows.allInnerTexts();
+      const outside = texts.findIndex((text) => text.includes("Luciana Prado"));
+      const word = texts.findIndex((text) => text.includes("Ana Lúcia"));
+      if (outside < 0 || word < 0 || outside > word)
+        throw new Error(
+          `mention-search: @luc lists ${JSON.stringify(texts)}, not Luciana Prado (outside the room) above Ana Lúcia`,
+        );
+    }
     await desk.waitForTimeout(300);
     await desk.screenshot({ path: join(out, file) });
     shots.push(file);
   }
+  await editor.fill("");
+  await desk.emulateMedia({ colorScheme: "dark" });
+  await editor.click();
+  await desk.keyboard.type("@luc");
+  await desk
+    .locator('[role="listbox"]:visible [role="option"]')
+    .first()
+    .waitFor();
+  await desk.waitForTimeout(300);
+  await desk.screenshot({
+    path: join(out, "mention-search-ranked-dark-1440.png"),
+  });
+  shots.push("mention-search-ranked-dark-1440.png");
   await editor.fill("");
   await desk.close();
 }
