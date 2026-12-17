@@ -73,7 +73,7 @@ function world() {
     ORG_DOMAINS_SCHEMA,
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, org_seen_at INTEGER)`,
     `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, icon INTEGER, owner TEXT, dm TEXT, grp INTEGER, updated_at INTEGER,
-       org TEXT, org_by TEXT, org_at INTEGER, in_call TEXT, guide TEXT, deleted_at INTEGER, deleted_by TEXT, deleted_members TEXT)`,
+       org TEXT, org_by TEXT, org_at INTEGER, in_call TEXT, guide TEXT, deleted_at INTEGER, deleted_by TEXT, deleted_members TEXT, archived_at INTEGER, archived_by TEXT)`,
     `CREATE TABLE members (book_id TEXT, email TEXT, PRIMARY KEY (book_id, email))`,
     `CREATE TABLE invites (book_id TEXT, email TEXT, inviter TEXT, created_at INTEGER, declined_at INTEGER, PRIMARY KEY (book_id, email))`,
     `CREATE TABLE access_requests (book_id TEXT, email TEXT, ts INTEGER, denied INTEGER DEFAULT 0, PRIMARY KEY (book_id, email))`,

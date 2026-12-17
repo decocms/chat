@@ -74,7 +74,7 @@ function world() {
     `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER, kinds TEXT)`,
     `CREATE TABLE machine_rooms (machine_id TEXT, book_id TEXT, on_ INTEGER, PRIMARY KEY (machine_id, book_id))`,
     `CREATE TABLE agent_rooms (agent TEXT, book_id TEXT, delivery INTEGER, name TEXT, PRIMARY KEY (agent, book_id))`,
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, archived_at INTEGER, archived_by TEXT)`,
     `CREATE TABLE router_log (book_id TEXT, msg_id INTEGER, email TEXT, decision TEXT, to_ids TEXT, PRIMARY KEY (book_id, msg_id, email))`,
     ...ROOM_AGENTS_SCHEMA,
   ])
@@ -82,7 +82,7 @@ function world() {
   entityColumns(sqlite);
   sqlite.run(`INSERT INTO members (book_id, email, claude_on) VALUES (?, ?, 1), (?, ?, NULL), (?, ?, 1)`, [ROOM, ME, ROOM_B, ME, ROOM, OTHER]);
   sqlite.run(`INSERT INTO machines VALUES (?, ?, 'mac', 'herdr', 1, 1, NULL), (?, ?, 'pc', 'herdr', 1, 1, NULL)`, [MAC, ME, PC, ME]);
-  sqlite.run(`INSERT INTO books VALUES (?, 'A'), (?, 'B')`, [ROOM, ROOM_B]);
+  sqlite.run(`INSERT INTO books (id, title) VALUES (?, 'A'), (?, 'B')`, [ROOM, ROOM_B]);
   /** A connection (one Claude session), made now: what binds after it is newer (the clock moves on first). */
   const agent = (id: string, client = "claude-code", machine: string | null = MAC, seen = Date.now()) => {
     const at = Date.now();

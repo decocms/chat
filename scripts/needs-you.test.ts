@@ -73,7 +73,7 @@ test("the server's SQL counts like needsYou, with no cap; tray = Σ rooms = Σ c
   const db = new Database(":memory:");
   db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT, last_id INTEGER);
     CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER);
-    CREATE TABLE books (id TEXT, title TEXT);`);
+    CREATE TABLE books (id TEXT, title TEXT, archived_at INTEGER, archived_by TEXT);`);
   const me = "voce@example.com",
     now = Date.now();
   const add = (wait: NeedsYouWait, email = me) =>
@@ -91,7 +91,7 @@ test("the server's SQL counts like needsYou, with no cap; tray = Σ rooms = Σ c
         now,
       );
   const room = (id: string, archived: number | null = null) => {
-    db.query(`INSERT INTO books VALUES (?, ?)`).run(id, id);
+    db.query(`INSERT INTO books (id, title) VALUES (?, ?)`).run(id, id);
     db.query(`INSERT INTO members VALUES (?, ?, ?)`).run(id, me, archived);
   };
   const listed: NeedsYouWait[] = [];

@@ -20,7 +20,7 @@ function world() {
   const sqlite = new Database(":memory:");
   for (const q of [
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT)`,
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, owner TEXT, updated_at INTEGER)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, owner TEXT, updated_at INTEGER, archived_at INTEGER, archived_by TEXT)`,
     `CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER, opened_at INTEGER, PRIMARY KEY (book_id, email))`,
     `CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER,
        about TEXT, via TEXT, PRIMARY KEY (book_id, ref, email))`,
@@ -41,7 +41,7 @@ function world() {
     })}'), ('m2', '${BIA}', 'Bia Mac', '${JSON.stringify({ codex: { at: 1, seven_day: { pct: 90, resets_at: 0 } } })}')`,
     `INSERT INTO users VALUES ('${BIA}', 'Bia Souza')`,
     // Ana is in "Produto" only. "Segredo" is Bia's room; Ana left "Antiga" (her rows there stayed behind).
-    `INSERT INTO books VALUES ('prod', 'Produto', '${ANA}', 1), ('seg', 'Segredo', '${BIA}', 1), ('old', 'Antiga', '${BIA}', 1)`,
+    `INSERT INTO books (id, title, owner, updated_at) VALUES ('prod', 'Produto', '${ANA}', 1), ('seg', 'Segredo', '${BIA}', 1), ('old', 'Antiga', '${BIA}', 1)`,
     `INSERT INTO members (book_id, email) VALUES ('prod', '${ANA}'), ('prod', '${BIA}'), ('seg', '${BIA}'), ('old', '${BIA}')`,
     `INSERT INTO waits VALUES
        ('prod', 'm10', '${ANA}', 'e1', 'Pagamentos com Pix', '${BIA}', 'Pix parcelado entra?', 1000, NULL, NULL),

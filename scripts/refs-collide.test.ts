@@ -150,12 +150,12 @@ function world() {
     `CREATE TABLE members (book_id TEXT, email TEXT, PRIMARY KEY (book_id, email))`,
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT UNIQUE)`,
     `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, kinds TEXT, seen_at INTEGER, created_at INTEGER)`,
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, archived_at INTEGER, archived_by TEXT)`,
     ...ROOM_AGENTS_SCHEMA,
   ])
     sqlite.run(q);
   entityColumns(sqlite);
-  sqlite.run(`INSERT INTO books VALUES (?, 'A')`, [ROOM]);
+  sqlite.run(`INSERT INTO books (id, title) VALUES (?, 'A')`, [ROOM]);
   sqlite.run(
     `INSERT INTO machines (id, email, name, kind) VALUES (?, ?, 'mac', 'herdr')`,
     [MAC, ANA],

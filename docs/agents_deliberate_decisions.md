@@ -7216,3 +7216,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert this change.
 - Status: open
+
+### 2026-12-17 · feat/archive-rooms · Archive a room for everyone
+
+- Agent: claude-opus-5-5
+- Context: Gui (thread a84eeb49) asked that "Arquivar" archive a room for all its members, not only for you. He approved the mock and these choices.
+- Decision: Any member archives or restores a company room (`books.archived_at`, `archived_by`) and the room gets the line "X arquivou a sala." DMs and groups keep the personal archive (`members.archived_at`), and rooms archived only for you before this change stay that way, in Minhas. While archived: agents off (desired state), reminders paused (missed runs skipped on restore), webhooks and `agent_post` refused with 409 (not revoked), no push or email, and the room is read-only with "Restaurar para escrever". A new message does not restore it. The room leaves `/api/me`, so old desktop and iOS clients just stop showing it. There is no flag: the API is back-compatible (no `scope` is the personal archive).
+- Other options: Restore on a new message (not done: a webhook would bring the room back). Keep the room in `/api/me` with a mark (not done: old clients would show it as a normal room).
+- Risk: medium. Many list queries got `b.archived_at IS NULL`; a missed one shows an archived room somewhere.
+- Undo: Revert the commit. The two `books` columns can stay; with them NULL nothing changes.
+- Status: open

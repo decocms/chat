@@ -50,7 +50,7 @@ import { speechAudio } from "./speechToText";
 import { roomSandbox } from "./sandboxRows";
 import { closedRoom } from "../shared/dm";
 import { humanSentVia, type SentVia } from "../shared/sentVia";
-import { ARCHIVED_SQL } from "./archived";
+import { ARCHIVED_FOR_ALL_SQL, ARCHIVED_SQL } from "./archived";
 import { FAVORITE_SQL } from "./favorite";
 import { resolvedReads, resolveStatements } from "./resolveWaits";
 // Typed application routes: validated Hono handlers chained into one app whose type (AppType) the browser client
@@ -141,6 +141,7 @@ import {
   DecideRequestBody,
   ArchiveBody,
   ArchivedRoom,
+  ArchivedForAll,
   type ArchivedResult,
   EmailBody,
   ConnectBody,
@@ -357,6 +358,12 @@ export interface ApiServices {
   deleteRoom(
     roomId: string,
   ): Promise<{ ok: true } | { error: string; status: 400 | 403 | 404 }>;
+  /** "Arquivar sala" for everyone, or "Restaurar" (src/rooms.ts archiveRoom): any member; the room's people's apps
+   *  and runners refetch. */
+  archiveRoom(
+    roomId: string,
+    archived: boolean,
+  ): Promise<{ ok: true } | { error: string; status: 400 | 404 }>;
   /** Remove someone from a room: any member removes anyone but the owner. */
   removeMember(
     roomId: string,
@@ -450,6 +457,8 @@ export interface ApiServices {
   ): Promise<"dm" | "no_domain" | { org: string | null }>;
   /** The rooms open to your company domain where you are not a member yet (the home's "Da sua empresa"). */
   orgRooms(): Promise<OrgRoomsResult>;
+  /** Your company email domain (src/orgDomains.ts), or null for a free provider. */
+  orgDomain(): Promise<string | null>;
   /** You looked at the company rooms: the ones opened up to `until` are no longer new. */
   seeOrgRooms(until: number): Promise<void>;
   /** A member approves (invites) or denies a pending request; false = no such pending request. */
@@ -1182,12 +1191,22 @@ export const api = roomPosts
     svc.track("smart_inbox_opened");
     return c.json({ id } satisfies SmartInboxResult, 200);
   })
-  // Archive is per person; archived: false restores.
+  // "Arquivar": scope "room" archives a room for everyone (any member, src/rooms.ts archiveRoom); no scope or "me" is
+  // the personal archive (members.archived_at), as the released desktop and iOS apps send it. archived: false restores.
   .post("/api/books/:id/archive", body(ArchiveBody), async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const { archived } = c.req.valid("json");
+    const { archived, scope } = c.req.valid("json");
+    if (scope === "room") {
+      const r = await svc.archiveRoom(id, archived !== false);
+      if ("error" in r)
+        return c.json({ error: r.error } satisfies ErrorBody, r.status);
+      svc.track(archived === false ? "room_restored" : "room_archived", {
+        book: id,
+      });
+      return c.json(ok, 200);
+    }
     await svc.sql(
       `UPDATE members SET archived_at = ? WHERE book_id = ? AND email = ?`,
       archived === false ? null : Date.now(),
@@ -1250,16 +1269,32 @@ export const api = roomPosts
 export const accountApi = api
   .get("/api/archived", async (c) => {
     const svc = c.get("svc");
-    const rows = (await svc.sqlAll(
-      ARCHIVED_SQL,
-      c.get("email"),
-      svc.en ? "You" : "Você",
-    )) as Record<string, unknown>[];
+    const domain = await svc.orgDomain();
+    const [rows, forAll] = (await Promise.all([
+      svc.sqlAll(ARCHIVED_SQL, c.get("email"), svc.en ? "You" : "Você"),
+      svc.sqlAll(ARCHIVED_FOR_ALL_SQL, c.get("email"), domain),
+    ])) as Record<string, unknown>[][];
+    const all = zm.array(ArchivedForAll).parse(
+      (forAll ?? []).map((r) => ({
+        ...r,
+        member: !!r.member,
+        dm: false,
+        group: false,
+      })),
+    );
+    // A company room goes under "Salas arquivadas · <domain>" for the whole domain; any other under "Minhas".
+    const isOrg = (id: string) =>
+      !!domain && (forAll ?? []).some((r) => r.id === id && r.org === domain);
     return c.json(
       {
         books: zm
           .array(ArchivedRoom)
-          .parse(rows.map((r) => ({ ...r, dm: !!r.dm, group: !!r.group }))),
+          .parse(
+            (rows ?? []).map((r) => ({ ...r, dm: !!r.dm, group: !!r.group })),
+          ),
+        org: all.filter((r) => isOrg(r.id)),
+        rooms: all.filter((r) => !isOrg(r.id)),
+        domain,
       } satisfies ArchivedResult,
       200,
     );

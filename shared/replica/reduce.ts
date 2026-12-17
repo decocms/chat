@@ -226,6 +226,9 @@ export function reduceRoom(
           ...(event.title ? { title: event.title } : {}),
           ...(event.folder ? { folder: event.folder } : {}),
           ...(event.summary ? { summary: event.summary } : {}),
+          ...(event.archived !== undefined
+            ? { archived: event.archived ?? undefined }
+            : {}),
         },
       };
     case "suggestions":

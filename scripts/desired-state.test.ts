@@ -63,7 +63,7 @@ function world() {
   const sqlite = new Database(":memory:");
   for (const q of [
     `CREATE TABLE agents (id TEXT PRIMARY KEY, email TEXT, client TEXT, role TEXT, machine_id TEXT, persona_id TEXT, listening_at INTEGER, listen_room TEXT, seen_at INTEGER, created_at INTEGER)`,
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, archived_at INTEGER, archived_by TEXT)`,
     `CREATE TABLE members (book_id TEXT, email TEXT, claude_on INTEGER, archived_at INTEGER, PRIMARY KEY (book_id, email))`,
     // The names the collision checks read (src/refsNames.ts): members and their @handle.
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
@@ -75,7 +75,7 @@ function world() {
   ])
     sqlite.run(q);
   entityColumns(sqlite);
-  sqlite.run(`INSERT INTO books VALUES (?, 'Room A'), (?, 'Room B')`, [ROOM, ROOM_B]);
+  sqlite.run(`INSERT INTO books (id, title) VALUES (?, 'Room A'), (?, 'Room B')`, [ROOM, ROOM_B]);
   sqlite.run(`INSERT INTO members (book_id, email, claude_on) VALUES (?, ?, 1), (?, ?, 1), (?, ?, 1)`, [ROOM, ME, ROOM_B, ME, ROOM, OTHER]);
   sqlite.run(`INSERT INTO machines (id, email, name, kind, kinds, seen_at, created_at) VALUES (?, ?, 'mac', 'herdr', '{"claude":"2.1.0","codex":"0.50.0"}', 1, 1), (?, ?, 'pc', 'herdr', NULL, 1, 1)`, [MAC, ME, PC, ME]);
   /** A connection (one Claude session) on `machine`. */
@@ -143,6 +143,27 @@ test("the desired list leaves out: another machine's agents, sessions opened by 
   expect(await desiredFor(w.db as never, ME, MAC)).toEqual([]);
   // Another person's machine id with my email: nothing of theirs.
   expect(await desiredFor(w.db as never, OTHER, MAC)).toEqual([]);
+});
+
+test("a room archived for everyone (books.archived_at) leaves the desired list, and comes back on restore", async () => {
+  const w = world();
+  await add(w);
+  expect((await desiredFor(w.db as never, ME, MAC)).map((d) => d.name)).toEqual(
+    ["claude"],
+  );
+  // Another member archived it: the runner closes its agent; nothing of the agent is removed or switched off.
+  w.sqlite.run(
+    `UPDATE books SET archived_at = 1, archived_by = ? WHERE id = ?`,
+    [OTHER, ROOM],
+  );
+  expect(await desiredFor(w.db as never, ME, MAC)).toEqual([]);
+  w.sqlite.run(
+    `UPDATE books SET archived_at = NULL, archived_by = NULL WHERE id = ?`,
+    [ROOM],
+  );
+  expect((await desiredFor(w.db as never, ME, MAC)).map((d) => d.name)).toEqual(
+    ["claude"],
+  );
 });
 
 test("desiredFromRows is pure: another machine, an unknown kind or no token is left out", () => {

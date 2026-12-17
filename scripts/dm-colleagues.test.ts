@@ -44,7 +44,9 @@ function world() {
     `CREATE TABLE friends (a TEXT, b TEXT, created_at INTEGER, msg TEXT, declined_at INTEGER)`,
   );
   sqlite.run(`CREATE TABLE members (book_id TEXT, email TEXT)`);
-  sqlite.run(`CREATE TABLE books (id TEXT, dm TEXT)`);
+  sqlite.run(
+    `CREATE TABLE books (id TEXT, dm TEXT, archived_at INTEGER, archived_by TEXT)`,
+  );
   for (const email of [
     "ana@deco.cx",
     "bia@deco.cx",

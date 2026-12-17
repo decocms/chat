@@ -46,7 +46,9 @@ const ROOMS = ["r1", "r2", "r3", "r4"];
 
 function world() {
   const sqlite = new Database(":memory:");
-  sqlite.run(`CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, dm TEXT)`);
+  sqlite.run(
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, dm TEXT, archived_at INTEGER, archived_by TEXT)`,
+  );
   sqlite.run(
     `CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER, position INTEGER, rail_folder TEXT, PRIMARY KEY (book_id, email))`,
   );

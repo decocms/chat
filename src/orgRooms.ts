@@ -80,7 +80,7 @@ export async function orgRooms(
         `SELECT b.id, b.title, b.icon, b.org_by AS opened_by, u.name AS opened_by_name, b.org_at AS opened_at,
                 (SELECT count(*) FROM members m WHERE m.book_id = b.id) AS people
            FROM books b LEFT JOIN users u ON u.email = b.org_by
-          WHERE b.org = ?1 AND b.dm IS NULL AND b.deleted_at IS NULL
+          WHERE b.org = ?1 AND b.dm IS NULL AND b.deleted_at IS NULL AND b.archived_at IS NULL
             AND NOT EXISTS (SELECT 1 FROM members m WHERE m.book_id = b.id AND m.email = ?2)
           ORDER BY (COALESCE(b.org_at, 0) > ?3) DESC, b.updated_at DESC LIMIT 50`,
       )

@@ -44,7 +44,9 @@ function world(org: string | null = "acme.com.br") {
   sqlite.run(
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
   );
-  sqlite.run(`CREATE TABLE books (id TEXT PRIMARY KEY, dm TEXT, org TEXT)`);
+  sqlite.run(
+    `CREATE TABLE books (id TEXT PRIMARY KEY, dm TEXT, org TEXT, archived_at INTEGER, archived_by TEXT)`,
+  );
   sqlite.run(
     `CREATE TABLE members (book_id TEXT, email TEXT, PRIMARY KEY (book_id, email))`,
   );
@@ -58,8 +60,11 @@ function world(org: string | null = "acme.com.br") {
     ["dani@gmail.com", "Dani", "dani"],
   ])
     sqlite.run(`INSERT INTO users VALUES (?, ?, ?)`, [email, name, handle]);
-  sqlite.run(`INSERT INTO books VALUES (?, NULL, ?)`, [ROOM, org]);
-  sqlite.run(`INSERT INTO books VALUES (?, 'x', NULL)`, [DM]);
+  sqlite.run(`INSERT INTO books (id, dm, org) VALUES (?, NULL, ?)`, [
+    ROOM,
+    org,
+  ]);
+  sqlite.run(`INSERT INTO books (id, dm, org) VALUES (?, 'x', NULL)`, [DM]);
   sqlite.run(`INSERT INTO members VALUES (?, 'ana@acme.com.br')`, [ROOM]);
   sqlite.run(`INSERT INTO members VALUES (?, 'ana@acme.com.br')`, [DM]);
   const events: string[] = [];

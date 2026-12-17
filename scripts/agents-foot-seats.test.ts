@@ -25,7 +25,7 @@ function world() {
     `CREATE TABLE agents (id TEXT PRIMARY KEY, email TEXT, client TEXT, model TEXT, role TEXT, machine_id TEXT, persona_id TEXT, repo TEXT, listening_at INTEGER, listen_room TEXT, seen_at INTEGER, ctx_tokens INTEGER, ctx_window INTEGER, ctx_at INTEGER, ctx_limits TEXT)`,
     `CREATE TABLE agent_reads (agent TEXT, book_id TEXT, seen_at INTEGER)`,
     `CREATE TABLE members (book_id TEXT, email TEXT, claude_on INTEGER, archived_at INTEGER)`,
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, archived_at INTEGER, archived_by TEXT)`,
     `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, kinds TEXT, seen_at INTEGER, created_at INTEGER, runner_acks INTEGER, runner_v TEXT, usage TEXT)`,
     `CREATE TABLE sandboxes (id TEXT PRIMARY KEY, email TEXT, book_id TEXT, name TEXT, state TEXT, run_s INTEGER, rate REAL, disk_rate REAL, checked_at INTEGER, created_at INTEGER)`,
     // track() (src/track.ts): the settle's agent_off events.
@@ -35,7 +35,7 @@ function world() {
   ])
     sqlite.run(q);
   entityColumns(sqlite);
-  sqlite.run(`INSERT INTO books VALUES (?, 'Room')`, [ROOM]);
+  sqlite.run(`INSERT INTO books (id, title) VALUES (?, 'Room')`, [ROOM]);
   sqlite.run(`INSERT INTO members (book_id, email) VALUES (?, ?)`, [ROOM, ME]);
   sqlite.run(`INSERT INTO machines VALUES (?, ?, 'mac', 'herdr', NULL, ?, 1, NULL, '1.10.10', NULL)`, [
     MAC,

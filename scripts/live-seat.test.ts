@@ -88,14 +88,14 @@ function world() {
   const db = new Database(":memory:");
   for (const q of [
     `CREATE TABLE agents (id TEXT PRIMARY KEY, email TEXT, client TEXT, role TEXT, machine_id TEXT, persona_id TEXT, listening_at INTEGER, listen_room TEXT, seen_at INTEGER, created_at INTEGER)`,
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, archived_at INTEGER, archived_by TEXT)`,
     `CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER)`,
     `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, seen_at INTEGER)`,
     ...ROOM_AGENTS_SCHEMA,
   ])
     db.run(q);
   entityColumns(db);
-  db.run(`INSERT INTO books VALUES (?, 'A')`, [ROOM]);
+  db.run(`INSERT INTO books (id, title) VALUES (?, 'A')`, [ROOM]);
   db.run(`INSERT INTO members VALUES (?, ?, NULL)`, [ROOM, ME]);
   const add = (id: string, name: string, removed: number | null) => {
     db.run(

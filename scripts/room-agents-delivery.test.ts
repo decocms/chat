@@ -323,12 +323,12 @@ test("listen (roleWake): a presence line between new messages wakes no agent", a
 test("read_room: to_agent is the address, not_for_you = the agent is not in it", async () => {
   const f = fixture();
   for (const q of [
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, archived_at INTEGER, archived_by TEXT)`,
     `CREATE TABLE IF NOT EXISTS members (book_id TEXT, email TEXT)`,
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
   ])
     f.db.run(q);
-  f.db.run(`INSERT INTO books VALUES (?, 'Room')`, [ROOM]);
+  f.db.run(`INSERT INTO books (id, title) VALUES (?, 'Room')`, [ROOM]);
   f.db.run(`INSERT OR IGNORE INTO members VALUES (?, ?)`, [ROOM, ME]);
   f.seat("claude");
   f.seat("claude-2");
@@ -507,12 +507,12 @@ test("claim: a message for one agent, or for the agents it names, acks as before
 test("claim: read_room gives claimed_by, and not_for_you to the other agents", async () => {
   const f = fixture();
   for (const q of [
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, archived_at INTEGER, archived_by TEXT)`,
     `CREATE TABLE IF NOT EXISTS members (book_id TEXT, email TEXT)`,
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
   ])
     f.db.run(q);
-  f.db.run(`INSERT INTO books VALUES (?, 'Room')`, [ROOM]);
+  f.db.run(`INSERT INTO books (id, title) VALUES (?, 'Room')`, [ROOM]);
   f.db.run(`INSERT OR IGNORE INTO members VALUES (?, ?)`, [ROOM, ME]);
   f.seat("claude");
   f.seat("claude-2");
@@ -545,11 +545,11 @@ test("claim: read_room gives claimed_by, and not_for_you to the other agents", a
 test("claim: a webhook's line is claimed room-wide, the first doing of any person's agent wins (one reviewer per PR)", async () => {
   const f = fixture();
   for (const q of [
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, archived_at INTEGER, archived_by TEXT)`,
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
   ])
     f.db.run(q);
-  f.db.run(`INSERT INTO books VALUES (?, 'Room')`, [ROOM]);
+  f.db.run(`INSERT INTO books (id, title) VALUES (?, 'Room')`, [ROOM]);
   f.seat("claude");
   const line = f.post("main", "hook-x@webhook.invalid", "**acme/app#1 Fix**", {
     agent: "PR feed",
@@ -611,12 +611,12 @@ test("claim: a webhook's line is claimed room-wide, the first doing of any perso
 test("offline (msg 7268 2.4): @name to an offline agent waits in its queue, and read_room says so", async () => {
   const f = fixture();
   for (const q of [
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, archived_at INTEGER, archived_by TEXT)`,
     `CREATE TABLE IF NOT EXISTS members (book_id TEXT, email TEXT)`,
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
   ])
     f.db.run(q);
-  f.db.run(`INSERT INTO books VALUES (?, 'Room')`, [ROOM]);
+  f.db.run(`INSERT INTO books (id, title) VALUES (?, 'Room')`, [ROOM]);
   f.db.run(`INSERT OR IGNORE INTO members VALUES (?, ?)`, [ROOM, ME]);
   f.seat("claude");
   f.seat("claude-2", { online: false });
@@ -970,8 +970,10 @@ test("a room webhook that mentions @reviewer wakes every reviewer agent of the r
       }),
     },
   });
-  f.db.run(`CREATE TABLE books (id TEXT PRIMARY KEY, last_msg_id INTEGER)`);
-  f.db.run(`INSERT INTO books VALUES (?, 0)`, [ROOM]);
+  f.db.run(
+    `CREATE TABLE books (id TEXT PRIMARY KEY, last_msg_id INTEGER, archived_at INTEGER, archived_by TEXT)`,
+  );
+  f.db.run(`INSERT INTO books (id, last_msg_id) VALUES (?, 0)`, [ROOM]);
   f.book.set(
     "roles",
     JSON.stringify([

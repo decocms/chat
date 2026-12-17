@@ -230,6 +230,12 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     invite: async () => {},
     removeMember: async () => null,
     deleteRoom: async () => ({ ok: true }),
+    archiveRoom: async (room, archived) => {
+      saved.push({ table: "archive_room", value: `${room}:${archived}` });
+      return room === "dmroom"
+        ? { error: "Uma conversa é arquivada só para você.", status: 400 }
+        : { ok: true };
+    },
     pokeAgents: () => {},
     pokeRoomAgents: () => {},
     pokeListeners: () => {},
@@ -252,6 +258,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
         : "ok",
     setRailFolder: async (id) => id === "fabc1234",
     orgRooms: async () => ({ domain: "example.com", rooms: [] }),
+    orgDomain: async () => "example.com",
     seeOrgRooms: async () => {},
     decideRequest: async () => true,
     createRoom: async () => "room",
@@ -1040,6 +1047,115 @@ test("the test push goes only to the FCM device that asks", async () => {
   for (const fcm_token of ["", " "])
     expect((await f.json("/api/push/test", { fcm_token })).status).toBe(400);
   expect(targets).toHaveLength(1);
+});
+
+test("archive: no scope is the personal archive (the released apps), scope room archives for everyone", async () => {
+  const f = fixture();
+  // No scope, and scope "me": your members row only, as before.
+  for (const body of [{ archived: true }, { archived: false, scope: "me" }])
+    expect((await f.json("/api/books/room/archive", body)).status).toBe(200);
+  expect(f.writes).toHaveLength(2);
+  expect(
+    f.writes.every((w) => /UPDATE members SET archived_at/.test(w.query)),
+  ).toBe(true);
+  expect(f.saved.filter((x) => x.table === "archive_room")).toEqual([]);
+  // scope "room": the room for everyone, no members row; archived: false restores.
+  for (const archived of [true, false])
+    expect(
+      (await f.json("/api/books/room/archive", { archived, scope: "room" }))
+        .status,
+    ).toBe(200);
+  expect(f.writes).toHaveLength(2);
+  expect(f.saved.filter((x) => x.table === "archive_room")).toEqual([
+    { table: "archive_room", value: "room:true" },
+    { table: "archive_room", value: "room:false" },
+  ]);
+  // A conversation is refused with its reason; an unknown scope is a bad request.
+  const dm = await f.json("/api/books/dmroom/archive", {
+    archived: true,
+    scope: "room",
+  });
+  expect(dm.status).toBe(400);
+  expect(await dm.json()).toEqual({
+    error: "Uma conversa é arquivada só para você.",
+  });
+  expect(
+    (await f.json("/api/books/room/archive", { archived: true, scope: "all" }))
+      .status,
+  ).toBe(400);
+  // A non-member archives nothing, in either scope.
+  const outsider = fixture({ isMember: async () => false });
+  expect(
+    (
+      await outsider.json("/api/books/room/archive", {
+        archived: true,
+        scope: "room",
+      })
+    ).status,
+  ).toBe(403);
+  expect(outsider.saved.filter((x) => x.table === "archive_room")).toEqual([]);
+});
+
+test("/api/archived keeps books and adds the rooms archived for everyone, the company's apart", async () => {
+  const f = fixture({
+    sqlAll: async (query) =>
+      /b\.archived_at IS NOT NULL AND b\.deleted_at/.test(query)
+        ? [
+            {
+              id: "orgroom",
+              title: "Produto",
+              folder: null,
+              summary: "",
+              updated_at: 1,
+              archived_at: 9,
+              archived_by: "bia@example.com",
+              archived_by_name: "Bia",
+              icon: null,
+              org: "example.com",
+              member: 0,
+              members: "bia@example.com",
+            },
+            {
+              id: "myroom",
+              title: "Minha",
+              folder: null,
+              summary: "",
+              updated_at: 1,
+              archived_at: 8,
+              archived_by: "test@example.com",
+              archived_by_name: null,
+              icon: null,
+              org: null,
+              member: 1,
+              members: "test@example.com",
+            },
+          ]
+        : [
+            {
+              id: "dm1",
+              title: "Bia",
+              folder: null,
+              summary: "",
+              updated_at: 1,
+              archived_at: 5,
+              dm: 1,
+              group: 0,
+              members: "a,b",
+            },
+          ],
+  });
+  const res = await f.app.request("/api/archived");
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as {
+    books: { id: string }[];
+    org: { id: string; member: boolean }[];
+    rooms: { id: string; member: boolean }[];
+    domain: string;
+  };
+  expect(body.books.map((r) => r.id)).toEqual(["dm1"]);
+  expect(body.org.map((r) => [r.id, r.member])).toEqual([["orgroom", false]]);
+  expect(body.rooms.map((r) => [r.id, r.member])).toEqual([["myroom", true]]);
+  expect(body.domain).toBe("example.com");
 });
 
 test("room and wait mutations validate inputs and scope writes to the signed-in person", async () => {

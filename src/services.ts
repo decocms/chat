@@ -52,6 +52,7 @@ import {
   invitesFor,
   removeMember,
   deleteRoom,
+  archiveRoom,
   joinRoom,
   createBook,
   hookWaitCutoff,
@@ -228,8 +229,9 @@ export async function meFor(
          (SELECT u.avatar FROM members p JOIN users u ON u.email = p.email WHERE b.dm IS NOT NULL AND p.book_id = b.id AND p.email != m.email) AS peer_avatar
        FROM books b JOIN members m ON m.book_id = b.id
        LEFT JOIN human_reads r ON r.email = m.email AND r.book_id = b.id
-       -- A smart Inbox (src/smartInbox.ts) opens from its own button: it is in no list of rooms.
-       WHERE m.email = ? AND m.archived_at IS NULL AND b.id NOT GLOB 'si*' AND (b.id NOT GLOB 'ch*' OR b.last_by IS NOT NULL) AND (b.dm IS NULL OR b.last_msg_id IS NOT NULL) ORDER BY b.updated_at DESC`,
+       -- A smart Inbox (src/smartInbox.ts) opens from its own button: it is in no list of rooms. A room archived for
+       -- everyone (books.archived_at) is only in /api/archived.
+       WHERE m.email = ? AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.id NOT GLOB 'si*' AND (b.id NOT GLOB 'ch*' OR b.last_by IS NOT NULL) AND (b.dm IS NULL OR b.last_msg_id IS NOT NULL) ORDER BY b.updated_at DESC`,
       )
       .bind(email)
       .all(),
@@ -850,6 +852,19 @@ export function services(
       }
       return { ok: true };
     },
+    archiveRoom: async (roomId, archived) => {
+      const r = await archiveRoom(env, roomId, email, archived, en);
+      if (!("ok" in r)) return r;
+      // Every member's lists (rail, search, Inbox) and runners (the desired agents) read it again.
+      if (r.changed)
+        ctx.waitUntil(
+          Promise.all([
+            pokeRoom(env, roomId, { t: "me", book: roomId }),
+            pokeRoom(env, roomId, { t: "agents", book: roomId }),
+          ]),
+        );
+      return { ok: true };
+    },
     removeMember: async (roomId, who) => {
       const no = await removeMember(env, roomId, who, en);
       if (!no) ctx.waitUntil(poke(env, [who], { t: "me" }));
@@ -910,6 +925,7 @@ export function services(
     saveRail: (items) => saveRail(env.DB, email, items),
     setRailFolder: (id, patch) => setRailFolder(env.DB, email, id, patch),
     orgRooms: () => orgRooms(env.DB, email),
+    orgDomain: () => orgDomain(env.DB, email),
     seeOrgRooms: (until) => seeOrgRooms(env.DB, email, until),
     decideRequest: async (roomId, who, approve) => {
       if (closedRoom(roomId)) return false;

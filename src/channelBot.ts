@@ -192,7 +192,7 @@ export function botOps(env: Env, email: string) {
      *  the token never leave the record. */
     async mine(): Promise<MyBotsResult> {
       const { results } = await env.DB.prepare(
-        `SELECT ra.book_id, ra.name, ra.email, ra.on_, b.title ${LIVE.replace("room_agents ra", "room_agents ra JOIN members m ON m.book_id = ra.book_id JOIN books b ON b.id = ra.book_id")} AND m.email = ? AND m.archived_at IS NULL AND b.dm IS NULL ORDER BY ra.name, b.title`,
+        `SELECT ra.book_id, ra.name, ra.email, ra.on_, b.title ${LIVE.replace("room_agents ra", "room_agents ra JOIN members m ON m.book_id = ra.book_id JOIN books b ON b.id = ra.book_id")} AND m.email = ? AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.dm IS NULL ORDER BY ra.name, b.title`,
       )
         .bind(email)
         .all<{

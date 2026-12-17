@@ -47,7 +47,7 @@ function world({ limited = false } = {}) {
   const d1 = new Database(":memory:");
   for (const q of [
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT)`,
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, folder TEXT, summary TEXT, owner TEXT, created_at INTEGER, updated_at INTEGER, dm TEXT, deleted_at INTEGER)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, folder TEXT, summary TEXT, owner TEXT, created_at INTEGER, updated_at INTEGER, dm TEXT, deleted_at INTEGER, archived_at INTEGER, archived_by TEXT)`,
     `CREATE TABLE members (book_id TEXT, email TEXT, PRIMARY KEY (book_id, email))`,
     ...FILE_SHARES_SCHEMA,
   ])

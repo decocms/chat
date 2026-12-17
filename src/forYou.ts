@@ -147,12 +147,13 @@ export function scanReasons(
   return out;
 }
 
-/** The read: the open threads (done = 0) or the done ones (1), newest first, in rooms you did not archive. */
+/** The read: the open threads (done = 0) or the done ones (1), newest first, in rooms you did not archive and that
+ *  nobody archived for everyone (books.archived_at). */
 export const FOR_YOU_READ_SQL = `SELECT f.*, b.title AS room, u.name AS last_author_name FROM for_you f
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
   LEFT JOIN users u ON u.email = f.last_author
-  WHERE f.email = ?1 AND f.done = ?2 AND m.archived_at IS NULL AND b.deleted_at IS NULL
+  WHERE f.email = ?1 AND f.done = ?2 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL
   ORDER BY f.ts DESC LIMIT ?3`;
 export const FOR_YOU_OPEN_MAX = 200,
   FOR_YOU_DONE_MAX = 20;
@@ -241,7 +242,7 @@ export const FOR_YOU_GAPS_SQL = `SELECT w.book_id, b.title AS room, w.ref, w.thr
     u.name AS author_name, w.text, w.ts, w.last_id -- raw-text: waits.text, flattened when written
   FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
   LEFT JOIN users u ON u.email = w.author
-  WHERE w.email = ?1 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND w.thread IS NOT NULL AND w.thread != 'main'
+  WHERE w.email = ?1 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL AND w.thread IS NOT NULL AND w.thread != 'main'
     AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%' OR w.ref LIKE 'e%')
     AND NOT (w.ref LIKE 'a%' AND w.ts < ?2)
     AND NOT EXISTS (SELECT 1 FROM for_you f WHERE f.book_id = w.book_id AND f.thread = w.thread AND f.email = w.email)
@@ -315,7 +316,7 @@ export const FOR_YOU_PAGE_SQL = `SELECT f.*, b.title AS room, u.name AS last_aut
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
   LEFT JOIN users u ON u.email = f.last_author
-  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL
+  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL
     AND (?2 IS NULL OR f.ts < ?2 OR (f.ts = ?2 AND (f.book_id < ?3 OR (f.book_id = ?3 AND f.thread < ?4))))
   ORDER BY f.ts DESC, f.book_id DESC, f.thread DESC LIMIT ?5`;
 /** The open threads where something waits on the person (their red number, or a task, a question, a thread of
@@ -326,7 +327,7 @@ export const FOR_YOU_WAITING_SQL = `SELECT DISTINCT f.*, b.title AS room, u.name
   JOIN books b ON b.id = f.book_id
   JOIN waits w ON w.book_id = f.book_id AND w.thread = f.thread AND w.email = f.email
   LEFT JOIN users u ON u.email = f.last_author
-  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL
+  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL
     AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%')
   ORDER BY f.ts DESC LIMIT 100`;
 export const FOR_YOU_PAGE_MAX = 50;

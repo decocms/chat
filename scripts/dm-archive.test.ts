@@ -16,24 +16,23 @@ function world() {
   const sqlite = new Database(":memory:");
   sqlite.run(`CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT)`);
   sqlite.run(
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, folder TEXT, summary TEXT, updated_at INTEGER, dm TEXT, last_msg_id INTEGER, grp INTEGER)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, folder TEXT, summary TEXT, updated_at INTEGER, dm TEXT, last_msg_id INTEGER, grp INTEGER, archived_at INTEGER, archived_by TEXT)`,
   );
   sqlite.run(
     `CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER)`,
   );
   sqlite.run(`INSERT INTO users VALUES ('ana@deco.cx', 'Ana Souza')`);
   const book = (id: string, title: string, dm: string | null) =>
-    sqlite.run(`INSERT INTO books VALUES (?, ?, NULL, '', 1, ?, 5, NULL)`, [
-      id,
-      title,
-      dm,
-    ]);
+    sqlite.run(
+      `INSERT INTO books (id, title, folder, summary, updated_at, dm, last_msg_id, grp) VALUES (?, ?, NULL, '', 1, ?, 5, NULL)`,
+      [id, title, dm],
+    );
   book(DM, "Ana · camudo", pairKey("ana@deco.cx", "camudo@deco.cx"));
   book(SELF, "Ana", pairKey("ana@deco.cx", "ana@deco.cx"));
   book(ROOM, "Sala de teste", null);
   // A group conversation (src/rooms.ts openGroup): a room with books.grp = 1, and no message yet.
   sqlite.run(
-    `INSERT INTO books VALUES (?, 'Ana, Camudo e Bia', NULL, '', 1, NULL, NULL, 1)`,
+    `INSERT INTO books (id, title, folder, summary, updated_at, dm, last_msg_id, grp) VALUES (?, 'Ana, Camudo e Bia', NULL, '', 1, NULL, NULL, 1)`,
     [GROUP],
   );
   for (const [id, email] of [

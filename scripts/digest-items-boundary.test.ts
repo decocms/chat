@@ -14,11 +14,11 @@ const messageIds = (rows: unknown) =>
 function fixture() {
   const db = new Database(":memory:");
   db.exec(`
-    CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT);
+    CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, archived_at INTEGER, archived_by TEXT);
     CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER, PRIMARY KEY(book_id, email));
     CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT);
     CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER);
-    INSERT INTO books VALUES ('owned', 'Owned room'), ('removed', 'Former room');
+    INSERT INTO books (id, title) VALUES ('owned', 'Owned room'), ('removed', 'Former room');
     INSERT INTO members VALUES ('owned', 'reader@example.test', NULL), ('removed', 'other@example.test', NULL);
     INSERT INTO users VALUES ('author@example.test', 'Author');
   `);

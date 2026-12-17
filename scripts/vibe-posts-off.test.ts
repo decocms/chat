@@ -79,7 +79,7 @@ function fixture(
   const room = new Database(":memory:"),
     db = new Database(":memory:");
   db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT, last_id INTEGER, PRIMARY KEY (book_id, ref, email));
-    CREATE TABLE books (id TEXT PRIMARY KEY, epics TEXT, title TEXT, owner TEXT);
+    CREATE TABLE books (id TEXT PRIMARY KEY, epics TEXT, title TEXT, owner TEXT, archived_at INTEGER, archived_by TEXT);
     CREATE TABLE members (book_id TEXT, email TEXT);
     CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, vibe_stale_alerts INTEGER);
     CREATE TABLE access_requests (book_id TEXT, email TEXT, ts INTEGER, denied INTEGER DEFAULT 0);
@@ -189,11 +189,11 @@ function fixture(
   };
 }
 
-const ALWAYS = new Set(["join_request", "move"]);
+const ALWAYS = new Set(["join_request", "move", "archive"]);
 
 test("automatic posts stay off independently of user-scheduled reminders", () => {
   expect(VIBE_POSTS).toBe(false);
-  expect([...VIBE_POSTS_ALWAYS]).toEqual(["join_request", "move"]);
+  expect([...VIBE_POSTS_ALWAYS]).toEqual(["join_request", "move", "archive"]);
   expect(VIBE_REMINDERS).toBe(true);
   for (const kind of VIBE_POST_KINDS) {
     expect(vibeMayPost(kind)).toBe(ALWAYS.has(kind) || kind === "reminder");
@@ -208,7 +208,7 @@ test("automatic posts stay off independently of user-scheduled reminders", () =>
   }
 });
 
-test("vibeSay allows only join_request, move and scheduled reminders by default", () => {
+test("vibeSay allows only join_request, move, archive and scheduled reminders by default", () => {
   const f = fixture();
   expect(f.book.vibePosts).toBe(false);
   for (const kind of VIBE_POST_KINDS) {
@@ -219,6 +219,7 @@ test("vibeSay allows only join_request, move and scheduled reminders by default"
     "a join_request line",
     "a reminder line",
     "a move line",
+    "a archive line",
   ]);
 });
 

@@ -108,6 +108,8 @@ export const RoomEventSchemas = {
     title: z.optional(str),
     folder: z.optional(str),
     summary: z.optional(str),
+    /** The room was archived for everyone, or restored (null): the banner and the composer follow. */
+    archived: z.optional(z.nullable(z.object({ at: num, by: str }))),
   }),
   suggestions: event("suggestions", { suggestions: z.array(SuggestionSchema) }),
   requests: event("requests", { requests: z.array(AccessRequestSchema) }),

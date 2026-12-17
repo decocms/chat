@@ -62,7 +62,7 @@ function fixture() {
     `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
     `CREATE TABLE members (book_id TEXT, email TEXT)`,
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, uid TEXT)`,
-    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, owner TEXT, last_agent INTEGER, last_agent_agent_id TEXT)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, owner TEXT, last_agent INTEGER, last_agent_agent_id TEXT, archived_at INTEGER, archived_by TEXT)`,
     `CREATE TABLE router_feedback (book_id TEXT, msg_id INTEGER, action TEXT, who TEXT, agent_id TEXT)`,
     `CREATE TABLE router_cases (book_id TEXT, msg_id INTEGER, email TEXT, agent_id TEXT)`,
     `CREATE TABLE sandboxes (email TEXT, book_id TEXT, name TEXT)`,

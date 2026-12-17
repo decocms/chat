@@ -253,3 +253,66 @@ test("a failed index cannot skip the stalled-alerts column or mark the schema co
     sqlite.close();
   }
 });
+
+test("a missing books.archived_at keeps the schema unready and retries it (Arquivar sala, the #1318 rule)", async () => {
+  const sqlite = new Database(":memory:");
+  const writes: string[] = [];
+  const alter = "ALTER TABLE books ADD COLUMN archived_at INTEGER";
+  const mark = "INSERT OR REPLACE INTO schema_v (k, v) VALUES ('main', ?)";
+  const column = () =>
+    sqlite
+      .query(
+        "SELECT name FROM pragma_table_info('books') WHERE name = 'archived_at'",
+      )
+      .get();
+  const marked = () =>
+    sqlite.query("SELECT v FROM schema_v WHERE k = 'main'").get();
+  let unavailable = true;
+  const db = d1(sqlite, writes, (sql) => {
+    if (sql === alter && unavailable) throw Error("D1 overloaded");
+  });
+  const now = spyOn(Date, "now");
+  const startedAt = Date.now();
+  now.mockReturnValue(startedAt);
+  try {
+    const ensure = await isolate(11);
+    await ensure(db);
+    // The ALTER in the list failed silently: the check finds it and does not mark the schema.
+    expect(column()).toBeNull();
+    expect(marked()).toBeNull();
+
+    unavailable = false;
+    writes.length = 0;
+    now.mockReturnValue(startedAt + 60_000);
+    await Promise.all([ensure(db), ensure(db)]);
+    // The retry adds the column (the stalled-alerts ALTER runs first and finds its column). Its index failed in the
+    // first run, so the schema stays unmarked for the next cold isolate, as for any failed index.
+    expect(writes).toEqual([
+      "ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER",
+      alter,
+    ]);
+    expect(column()).toEqual({ name: "archived_at" });
+    expect(marked()).toBeNull();
+
+    writes.length = 0;
+    await (
+      await isolate(12)
+    )(db);
+    expect(writes.at(-1)).toBe(mark);
+    expect(
+      sqlite
+        .query(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'books_archived'",
+        )
+        .get(),
+    ).toEqual({ name: "books_archived" });
+    writes.length = 0;
+    await (
+      await isolate(13)
+    )(db);
+    expect(writes).toEqual([]);
+  } finally {
+    now.mockRestore();
+    sqlite.close();
+  }
+});
