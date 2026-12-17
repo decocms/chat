@@ -59,6 +59,7 @@ import {
   roomsOnly,
   unreadDms,
   titleOwnDm,
+  personName,
   personVersion,
   roomLabel,
   roomStatus,
@@ -2104,6 +2105,43 @@ test("one version rule: yours is your own; anyone else's is the newest any sourc
   expect(
     roomAvatarVersion(scene({ "me@test.com": 99 }), value, "me@test.com"),
   ).toBe(2);
+});
+test("person lookups keep source order and use the current account snapshot", () => {
+  const email = "ana@test.com";
+  const friend = {
+    email,
+    name: "Ana from contacts",
+    avatar: 12,
+    joined: 1,
+    shared: 1,
+    dm: "dm00000000000000000004",
+  };
+  const initial = me({
+    people: [{ email, name: "Ana from rooms", avatar: 4, rooms: [] }],
+    friends: [friend],
+  });
+  expect([personName(initial, email), personVersion(initial, email)]).toEqual([
+    "Ana from rooms",
+    12,
+  ]);
+
+  const updated = {
+    ...initial,
+    people: [],
+    friends: [{ ...friend, name: "Ana updated", avatar: 20 }],
+  };
+  expect([personName(updated, email), personVersion(updated, email)]).toEqual([
+    "Ana updated",
+    20,
+  ]);
+  expect([personName(initial, email), personVersion(initial, email)]).toEqual([
+    "Ana from rooms",
+    12,
+  ]);
+
+  const otherAccount = me({ email: "other@test.com" });
+  expect(personName(otherAccount, email)).toBe(email);
+  expect(personVersion(otherAccount, email)).toBeUndefined();
 });
 test("a DM's peer: you only in your own DM, never your face for someone else's", () => {
   const dm = (members: string[], isDm = true) =>
