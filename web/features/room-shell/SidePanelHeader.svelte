@@ -186,7 +186,7 @@
               tooltipSide="bottom"
               data-side-panel-overflow
               size={HEADER_ICON_BUTTON}
-              class="w-8 shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
+              class="shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
               ><Icon icon="chevron-down" size={18} /></IconButton
             >{/snippet}</DropdownMenuTrigger
         ><DropdownMenuContent
@@ -231,7 +231,7 @@
             data-side-panel-add
             disabled={!panel.extra.length}
             size={HEADER_ICON_BUTTON}
-            class="w-8 shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
+            class="shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
             ><Icon icon="plus" size={18} /></IconButton
           >{/snippet}</DropdownMenuTrigger
       ><DropdownMenuContent
@@ -258,7 +258,7 @@
       size={HEADER_ICON_BUTTON}
       data-document-expand
       aria-pressed={$paneFocus}
-      class="w-8 shrink-0 text-muted-foreground hover:text-foreground"
+      class="shrink-0 text-muted-foreground hover:text-foreground"
       onclick={(event) => {
         if (event.currentTarget.isConnected) paneFocus.update((on) => !on);
       }}
@@ -272,7 +272,7 @@
     size={HEADER_ICON_BUTTON}
     data-room-panel-toggle
     aria-pressed="true"
-    class="w-8 shrink-0 text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+    class="shrink-0 text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
     onclick={(event) => {
       if (event.currentTarget.isConnected)
         panel.onclosepanel(event.currentTarget);

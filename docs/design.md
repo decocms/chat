@@ -118,7 +118,11 @@ The user center (`web/features/user-center/`, `UserCenter`) is the box at the bo
 
 ## The top bar
 
-The top bar has one row on desktop. Its parts are in this order (Gimenes #6099, #6113, #6122):
+The top bar has one row on desktop.
+
+Every control in the desktop top bar is our default `Button` size, 32px: `size="default"` for a button with a name and `size="icon"` for an icon button (`HEADER_BUTTON` and `HEADER_ICON_BUTTON` in `room-shell/shape.ts`). This covers the sidebar's top row (star, copy link, webhooks), ←, the search field, the thread status, invite, Call, the panel's tabs, +, ⤢ and ◫ (Valls, 2026-12-17; it was 28px). Every icon button is ghost and muted (`text-muted-foreground`, foreground on hover); only a pressed toggle (◫ with the panel open) is darker. The controls sit 4px apart (`gap-1`). The phone's 40px bar does not change.
+
+Its parts are in this order (Gimenes #6099, #6113, #6122):
 
 1. In a thread, ← ("Voltar pra sala principal"). It opens the room's main thread.
 2. The name of the view (`RoomBarTitle`): the epic's title. A room's main thread has no name and no buttons here (Gimenes, thread 9111186c, msg 10161). Do not bring back "Sala principal". The room's actions are in the sidebar's top row (see below). A DM keeps the person's name. The phone's bar does not change.
@@ -217,7 +221,7 @@ A control of the view acts on all of the view, not on one item in it. Examples: 
 3. Put a vertical `Separator` between them and the search.
 4. Do not give the view a second header with its name. The top bar already names the view.
 5. Use a maximum of three controls. If you need more, use a menu.
-6. Use small controls: `Button` `size="sm"` (`h-7`, `text-xs`), or `IconButton`.
+6. Use the top bar's size: `Button` `size="default"` (`h-8`), or `IconButton` `size="icon"`.
 7. For a choice between two or three scopes, use a segmented group (`role="group"`, one `aria-pressed` button for each scope).
 
 To add controls for a view:

@@ -122,7 +122,7 @@
   data-room-bar-title
   class={[
     "@container flex min-w-0 flex-1 items-center gap-1 font-sans text-sm text-foreground",
-    "@max-xl/room-topbar:[--epic-status-width:calc(var(--spacing)*7)]",
+    "@max-xl/room-topbar:[--epic-status-width:calc(var(--spacing)*8)]",
     "@max-xl/room-topbar:[--epic-status-padding:0px]",
     "@max-xl/room-topbar:[--epic-status-detail:none]",
   ]}

@@ -188,7 +188,7 @@
               >{:else}{@render line("w-32")}{/if}
             <!-- RoomActions: star, link, webhooks. -->
             {#each ["star-01", "link-01", "zap"] as const as icon (icon)}<span
-                class="grid size-7 shrink-0 place-items-center"
+                class="grid size-8 shrink-0 place-items-center"
                 ><Icon {icon} size={16} class="text-muted-foreground" /></span
               >{/each}
           </div>
@@ -442,13 +442,10 @@
               ]}><Icon icon="x" size={14} /></span
             ></span
           >
-          {@render desktopIcon("plus", "w-8")}
+          {@render desktopIcon("plus")}
           <span class="flex-1"></span>
-          {#if documentPane === "doc"}{@render desktopIcon(
-              "expand-01",
-              "w-8",
-            )}{/if}
-          {@render desktopIcon("layout-right", "w-8")}
+          {#if documentPane === "doc"}{@render desktopIcon("expand-01")}{/if}
+          {@render desktopIcon("layout-right")}
         </div>
         <div class="flex flex-col gap-3 px-4 pt-4">
           {@render line("w-2/5", "h-4")}

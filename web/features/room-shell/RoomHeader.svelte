@@ -474,10 +474,11 @@
           size="icon"
           class={[
             HEADER_PHONE_ICON,
-            // Desktop: ← only in a thread, back to the room's main thread (Gimenes #6122).
+            // Desktop: ← only in a thread, back to the room's main thread (Gimenes #6122). Muted like every icon of
+            // the bar; -ml-2 puts its box 12px from the column's edge, as ◫ sits 12px from the other end (Valls).
             expectedThread === "main" || list
               ? "md:hidden"
-              : "md:-ml-1 md:size-7",
+              : "md:-ml-2 md:size-8 md:text-muted-foreground md:hover:text-foreground",
           ].join(" ")}
           onclick={(event) => {
             if (!live(event)) return;

@@ -37,19 +37,19 @@
   }
 </script>
 
-<div data-room-actions class="flex shrink-0 items-center gap-0.5">
+<div data-room-actions class="flex shrink-0 items-center gap-1">
   {#if appNavigation}<FavoriteStar
       controller={appNavigation.controller}
       lang={appNavigation.lang}
       {roomId}
-      size="icon-sm"
+      size="icon"
       iconSize={16}
     />{/if}
   <IconButton
     label={vb.t("Copiar link da sala")}
     tooltipSide="bottom"
     data-main-copy-link
-    size="icon-sm"
+    size="icon"
     class="shrink-0 text-muted-foreground hover:text-sidebar-foreground"
     onclick={() => {
       if (current()) void copyThreadLink(roomId, "main", say, vb.t);
@@ -59,7 +59,7 @@
       label={vb.t("Webhooks")}
       tooltipSide="bottom"
       data-main-hooks
-      size="icon-sm"
+      size="icon"
       aria-haspopup="dialog"
       aria-expanded={hooksOpen}
       class="shrink-0 text-muted-foreground hover:text-sidebar-foreground"
