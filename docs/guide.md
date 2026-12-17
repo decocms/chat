@@ -233,6 +233,10 @@ Uma thread nova sem aviso fica só em **negrito** na lista.
 
 Se você não lê uma menção em 5 minutos, o deco.chat manda um email.
 
+## Threads paradas
+
+Vem desligado. Em **Configurações › Conta**, ligue **Avisos de threads paradas**. Quando uma thread sua fica 3 dias sem nada novo, o deco.chat avisa você no Inbox, num recado que só você vê.
+
 ## Ligar as notificações
 
 - **Navegador ou app:** aceite quando o deco.chat perguntar **Avisar quando falarem com você?**
