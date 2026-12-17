@@ -83,7 +83,7 @@
           ]
         : floating
           ? // Under the top bar at the right, the side card's insets; above the chat, which keeps clear of it.
-            "top-19 right-8 z-30 h-auto max-h-[calc(100%-6rem)] w-80! rounded-xl border border-border bg-background"
+            "top-19 right-8 z-30 h-auto max-h-[calc(100%-6rem)] w-60! rounded-xl border border-border bg-background"
           : focus
             ? // The width animation stays (a new one would start unseeked and come back narrow); the !important width wins over it.
               [
@@ -265,7 +265,7 @@
             columned
             ? "px-2"
             : floating
-              ? "mr-2 pr-90 pl-2" // Clear of the floating launcher, as the chat.
+              ? "mr-2 pr-70 pl-2" // Clear of the floating launcher, as the chat.
               : "mr-2 px-2",
         beside,
         (props.overlayOpen || focus) && "hidden",
@@ -289,8 +289,8 @@
               (staged
                 ? "mr-2 px-4"
                 : floating
-                  ? // Clear of the floating launcher (w-80 at right-8): no message under it.
-                    "mr-2 pr-90 pl-6"
+                  ? // Clear of the floating launcher (w-60 at right-8): no message under it.
+                    "mr-2 pr-70 pl-6"
                   : "mr-2 px-6"),
             beside,
           ]}

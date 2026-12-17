@@ -819,6 +819,16 @@
       onclosepanel: () => {
         if (current() && layout.read().documentVisible) layout.toggleDocument();
       },
+      back: $view
+        ? {
+            label:
+              threadTitle($view.header.room, $view.header.thread) ??
+              $view.header.room.book.title,
+            onback: () => {
+              if (current()) paneFocus.set(false);
+            },
+          }
+        : undefined,
     }}
     t={services.t}
   />{/snippet}

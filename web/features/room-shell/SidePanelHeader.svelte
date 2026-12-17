@@ -62,6 +62,30 @@
   data-side-panel-header
   class="flex h-room-header shrink-0 items-center gap-1 border-b border-border pr-3 pl-2"
 >
+  {#if $paneFocus && panel.back}<!-- Full screen: the chat it came from, then ›, then the tabs (Valls). A click on it leaves
+       full screen, back to the chat; expand's ⤡ at the right still does the same. --><Tooltip
+      ><TooltipTrigger
+        >{#snippet child({ props })}<Button
+            {...props}
+            variant="ghost"
+            size="sm"
+            data-side-panel-back
+            class="max-w-60 min-w-0 shrink gap-1.5 px-2 font-normal text-muted-foreground hover:text-foreground"
+            onclick={(event: MouseEvent) => {
+              if ((event.currentTarget as HTMLElement).isConnected)
+                panel.back?.onback();
+            }}
+            ><Icon icon="message-circle-01" size={16} /><span
+              class="min-w-0 truncate">{panel.back?.label}</span
+            ></Button
+          >{/snippet}</TooltipTrigger
+      ><TooltipContent side="bottom">{t("Voltar para o chat")}</TooltipContent
+      ></Tooltip
+    ><Icon
+      icon="chevron-right"
+      size={16}
+      class="shrink-0 text-muted-foreground"
+    />{/if}
   <div
     bind:clientWidth={rowWidth}
     class="flex min-w-0 flex-1 items-center gap-1"

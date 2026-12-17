@@ -34,6 +34,9 @@ export type SidePanelBar = {
   onclose(pane: DocumentPane): void;
   /** The column header's ◫: the panel closes and the card comes back. */
   onclosepanel(): void;
+  /** Full screen: where the chat was (the thread's title, else the room's name), shown at the bar's left as the way
+   * back (Valls). Its click leaves full screen. */
+  back?: { label: string; onback(): void };
 };
 
 /**
