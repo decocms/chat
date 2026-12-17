@@ -415,7 +415,7 @@ test("a typed :shortcode suggests emoji after two letters, prefix matches first,
 test("known mentions in a draft are spans, segments and one unit for Backspace, Delete and arrows", () => {
   const r = room(),
     known = (handle: string) => knownMention(handle, r);
-  expect(["jose", "José", "you", "vibe", "room", "todos"].map(known)).toEqual([
+  expect(["jose", "José", "you", "chat", "room", "todos"].map(known)).toEqual([
     true,
     true,
     true,
@@ -424,7 +424,9 @@ test("known mentions in a draft are spans, segments and one unit for Backspace, 
     true,
   ]);
   expect(known("nobody")).toBe(false);
-  const text = "oi @jose e @nobody (@vibe) x@jose";
+  // @chat is deco.chat's own voice; the old @vibe is no longer tinted in the composer.
+  expect(known("vibe")).toBe(false);
+  const text = "oi @jose e @nobody (@chat) x@jose @vibe";
   expect(mentionSpans(text, known)).toEqual([
     [3, 8],
     [20, 25],
@@ -433,7 +435,7 @@ test("known mentions in a draft are spans, segments and one unit for Backspace, 
     mentionSegments(text, known)
       .filter((part) => part.mention)
       .map((part) => part.text),
-  ).toEqual(["@jose", "@vibe"]);
+  ).toEqual(["@jose", "@chat"]);
   expect(mentionSegments("plain", known)).toEqual([
     { text: "plain", mention: false },
   ]);
