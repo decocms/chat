@@ -1667,7 +1667,10 @@ try {
       .locator("[data-chat-message]", { hasText: "Última mensagem curta" })
       .first();
     await message.hover();
-    await message.locator("[data-add-reaction]").click();
+    // The toolbar's 🙂: the one under the message shows only once it has a reaction.
+    await message
+      .locator("[data-message-toolbar] [data-more-reactions]")
+      .click();
     await desk.locator('[data-emoji-category="company"] img').first().waitFor();
     await desk.waitForTimeout(300);
     await desk.screenshot({ path: join(out, "custom-emoji-picker-1440.png") });
