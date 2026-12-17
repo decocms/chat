@@ -259,7 +259,7 @@ export interface ApiServices {
       routed?: boolean;
       files?: string[];
       poll?: PostMessageBody["poll"];
-      /** The app it was sent from (shared/sentVia.ts); the room keeps it only when you show it. */
+      /** The sender's app (shared/sentVia.ts). The room stores it when known. */
       sentVia?: SentVia | null;
     },
   ): Promise<PostMessageResult>;
@@ -629,12 +629,8 @@ export interface ApiServices {
   routerStats(roomId?: string): Promise<RouterStats>;
   /** Turn your public profile page (/u/<handle>) on or off (src/profile.ts). */
   setProfilePublic(on: boolean): Promise<ProfileSettingsResult>;
-  /** Read receipts in your DMs (reciprocal); rooms always show them. */
-  setReadReceipts(on: boolean): Promise<ReadReceiptsResult>;
   /** "Aprovar tudo" for your account (src/agent.ts permission_wait), on or off. */
   setAutoApprove(on: boolean): Promise<AutoApproveResult>;
-  /** "Mostrar de onde envio minhas mensagens" for your account (shared/sentVia.ts), on or off. */
-  setMessageVia(on: boolean): Promise<MessageViaResult>;
   setVibeStaleAlerts(on: boolean): Promise<{ on: boolean }>;
   /** Change your @handle (unique); "taken" when someone has it. */
   setHandle(
@@ -3014,17 +3010,10 @@ export const meApi = botsApi
       200,
     );
   })
-  // "Mostrar de onde envio minhas mensagens" (Settings → Account): your new messages, and your agents', keep the app
-  // they were sent from, shown as "· via Decochat for iOS" next to their time (shared/sentVia.ts). On by default.
-  .post("/api/me/message-via", body(MessageViaBody), async (c) => {
-    const svc = c.get("svc"),
-      on = c.req.valid("json").on;
-    svc.track(on ? "message_via_on" : "message_via_off", {});
-    return c.json(
-      (await svc.setMessageVia(on)) satisfies MessageViaResult,
-      200,
-    );
-  })
+  // Released clients still call these settings routes. They return the effective state without changing it.
+  .post("/api/me/message-via", body(MessageViaBody), (c) =>
+    c.json({ on: true } satisfies MessageViaResult, 200, noStore),
+  )
   .post("/api/me/vibe-stale-alerts", body(VibeStaleAlertsBody), async (c) => {
     const svc = c.get("svc");
     if (!svc.sameOrigin)
@@ -3034,15 +3023,9 @@ export const meApi = botsApi
     svc.track(on ? "vibe_stale_alerts_on" : "vibe_stale_alerts_off", {});
     return c.json(result, 200, noStore);
   })
-  .post("/api/me/read-receipts", body(ReadReceiptsBody), async (c) => {
-    const svc = c.get("svc"),
-      on = c.req.valid("json").on;
-    svc.track(on ? "read_receipts_on" : "read_receipts_off", {});
-    return c.json(
-      (await svc.setReadReceipts(on)) satisfies ReadReceiptsResult,
-      200,
-    );
-  })
+  .post("/api/me/read-receipts", body(ReadReceiptsBody), (c) =>
+    c.json({ on: true } satisfies ReadReceiptsResult, 200, noStore),
+  )
   .post("/api/me/handle", body(SetHandleBody), async (c) => {
     const r = await c.get("svc").setHandle(c.req.valid("json").handle);
     if ("error" in r)

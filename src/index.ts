@@ -379,12 +379,8 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN in_call TEXT`,
   `ALTER TABLE books ADD COLUMN guide TEXT`,
   `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`,
-  `ALTER TABLE users ADD COLUMN read_receipts INTEGER`,
   `ALTER TABLE users ADD COLUMN auto_approve INTEGER`,
   `ALTER TABLE thread_dismissals ADD COLUMN revision INTEGER`,
-  // Settings → Account "Mostrar de onde envio minhas mensagens" (shared/sentVia.ts): on unless 0 (the owner, Dec 2026).
-  // Production's column was added with DEFAULT 0 and SQLite cannot change a default, so each INSERT INTO users sets 1.
-  `ALTER TABLE users ADD COLUMN show_message_via INTEGER DEFAULT 1`,
   ...AGENT_ENTITY_ALTERS,
   `ALTER TABLE router_log ADD COLUMN to_ids TEXT`,
   `ALTER TABLE router_log ADD COLUMN to_names TEXT`,
@@ -1118,7 +1114,7 @@ app.use("*", async (c, next) => {
     knownUsers.add(email);
     c.executionCtx.waitUntil(
       c.env.DB.prepare(
-        `INSERT OR IGNORE INTO users (email, created_at, uid, show_message_via) VALUES (?, ?, ${USER_UID}, 1)`,
+        `INSERT OR IGNORE INTO users (email, created_at, uid) VALUES (?, ?, ${USER_UID})`,
       )
         .bind(email, Date.now())
         .run()

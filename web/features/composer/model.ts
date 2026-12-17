@@ -94,7 +94,8 @@ const loose = (value: string) =>
     .replace(/[\u0300-\u036f]/g, "");
 /** Without `.`, `_` and `-`: `@anaclaude` finds `@ana-claude`. */
 const compact = (value: string) => value.replace(/[._-]/g, "");
-/** `query` at the start of a word of `text`: at its start or after a character that is not a letter or a digit. */
+/** `query` at the start of a word of `text`: at its start or after a character that is not `a-z` or `0-9` (ASCII
+ *  only, so a letter that NFD does not decompose, like `ø`, also starts a word: `ren` is a word start in "Søren"). */
 function wordStart(text: string, query: string) {
   const value = loose(text);
   for (
@@ -105,37 +106,53 @@ function wordStart(text: string, query: string) {
     if (at === 0 || !/[a-z0-9]/.test(value[at - 1]!)) return true;
   return false;
 }
-/** How well a typed @partial (folded) names a row of the @ list, or null if it does not: 0 the exact @handle,
- *  1 the start of the @handle, 2 the start of the name, 3 the start of a word in the name, @handle or email,
- *  4 anywhere in them. Case and accents never count. The name is the row's label (a person's full name, an agent's
- *  "owner · agent") and an agent's own name; the email counts only before the @, so a company's domain does not match
- *  all of its people. */
+/** A substring match needs at least this many typed characters, not counting `.`, `_` and `-`; one character matches
+ *  only at a start (`@a-` is one character). */
+export const MENTION_SUBSTRING_MIN = 2;
+/** How well a typed @partial names a row of the @ list (lower is better), or null if it does not. This is the one
+ *  rule of the @ list on every client: here, and its mirrors in chat-desktop (`src/composer.rs`), chat-ios and
+ *  chat-android. Change them together.
+ *  0 the exact @handle;
+ *  1 the start of the @handle;
+ *  2 the start of a word of the name;
+ *  3 the start of the email before the @, or of a word of it or of the @handle (`claude` in `jdoe-claude`);
+ *  4 anywhere in the @handle, the name or the email before the @, only from MENTION_SUBSTRING_MIN typed characters.
+ *  Case and accents never count, and `.`, `_` and `-` in a handle are optional (`@jdoeclaude`). The name is the
+ *  row's label (a person's full name, an agent's "owner · agent", "todos na sala" for @room) and an agent's own
+ *  name. The email's domain never counts, so a company's domain does not match all of its people.
+ *  What is typed is folded (lowercase, NFD, U+0300-U+036F removed, then only `a-z0-9._-` kept): a letter that NFD does
+ *  not decompose (`ø`, `ł`, `ß`, Cyrillic, CJK) is dropped. Nothing typed ranks every row 0; typed text that folds to
+ *  nothing (`@李`) matches no row.
+ *  Rows that rank the same keep the list's order (mentionPicks): the room's people as the room lists them (without
+ *  you), your agents, other people's agents, @room, then the colleagues outside the room as `/api/me` sends them
+ *  (by name). The first 8 rows show. */
 export function mentionRank(
-  query: string,
+  typed: string,
   row: { handle: string; label: string; email: string; name?: string },
 ): number | null {
-  if (!query) return 0;
-  const handle = row.handle,
+  const query = fold(typed);
+  if (!query) return typed.trim() ? null : 0;
+  const handle = fold(row.handle),
     tight = compact(query) || query,
     names = [row.label, row.name ?? ""].filter(Boolean),
-    local = row.email.split("@")[0] ?? "";
+    local = (row.email.split("@")[0] ?? "").toLowerCase();
   if (handle === query || compact(handle) === tight) return 0;
   if (handle.startsWith(query) || compact(handle).startsWith(tight)) return 1;
-  if (names.some((name) => fold(name).startsWith(query))) return 2;
-  if ([handle, local, ...names].some((text) => wordStart(text, query)))
-    return 3;
+  if (names.some((name) => wordStart(name, query))) return 2;
+  if ([handle, local].some((text) => wordStart(text, query))) return 3;
   if (
-    compact(handle).includes(tight) ||
-    fold(local).includes(query) ||
-    names.some((name) => fold(name).includes(query))
+    compact(query).length >= MENTION_SUBSTRING_MIN &&
+    (compact(handle).includes(tight) ||
+      fold(local).includes(query) ||
+      names.some((name) => fold(name).includes(query)))
   )
     return 4;
   return null;
 }
-/** The rows `query` names, best first (mentionRank); rows that rank the same keep their order. Your own agents stay
- *  above other people's agents: another person's agent never ranks better than the worst of your agents that match,
- *  and your agents come first in `rows`, so a tie keeps them first. */
-function ranked<
+/** The rows `query` names with their mentionRank, in the rows' order. Your own agents stay above other people's
+ *  agents: another person's agent never ranks better than the worst of your agents that match, and your agents come
+ *  first in `rows`, so a tie keeps them first. */
+function scored<
   T extends {
     handle: string;
     label: string;
@@ -143,22 +160,16 @@ function ranked<
     name?: string;
     agent: boolean;
   },
->(rows: T[], query: string, me = ""): T[] {
-  if (!query) return rows;
+>(rows: T[], query: string, me = ""): { row: T; rank: number }[] {
   const hits = rows
-    .map((row, index) => ({ row, index, rank: mentionRank(query, row) }))
-    .filter(
-      (hit): hit is { row: T; index: number; rank: number } =>
-        hit.rank !== null,
-    );
+    .map((row) => ({ row, rank: mentionRank(query, row) }))
+    .filter((hit): hit is { row: T; rank: number } => hit.rank !== null);
   const own = hits.filter((hit) => hit.row.agent && hit.row.email === me);
   const floor = Math.max(0, ...own.map((hit) => hit.rank));
   for (const hit of hits)
     if (hit.row.agent && hit.row.email !== me)
       hit.rank = Math.max(hit.rank, floor);
-  return hits
-    .sort((a, b) => a.rank - b.rank || a.index - b.index)
-    .map((hit) => hit.row);
+  return hits;
 }
 export function mentionPicks(
   text: string,
@@ -171,7 +182,9 @@ export function mentionPicks(
   const before = text.slice(0, caret),
     match = openMention(before);
   if (!match) return null;
-  const query = fold(match[2]);
+  // What was typed, folded again by mentionRank: text that folds to nothing matches no row (not every row).
+  const typed = match[2],
+    query = fold(typed);
   const tagPeople = {
     members: room.members,
     names: { ...names, ...room.names },
@@ -192,7 +205,7 @@ export function mentionPicks(
     }));
   // Every agent by its full form, `@<handle>-<agent>`, yours too (Gimenes: no short aliases). Another person's one
   // (it needs its id) notifies them and never wakes it. Found by the person's handle and name and by the agent's name.
-  // Yours first (the callers list them first too), then other people's: ranked() keeps that order.
+  // Yours first (the callers list them first too), then other people's: the sort below keeps that order.
   for (const agent of [
     ...agents.filter((agent) => agent.email === room.me),
     ...agents.filter((agent) => agent.email !== room.me),
@@ -236,12 +249,12 @@ export function mentionPicks(
     agent_id: undefined,
     name: undefined,
   });
-  const here = ranked(people, query, room.me);
-  // As you type, people of your company who are not here yet come after the room's, marked "Convidar": the send
-  // lets them in (or invites them) and the mention reaches them (src/mentionInvite.ts). Never in a DM.
+  const here = scored(people, typed, room.me);
+  // As you type, people of your company who are not here yet, marked "Convidar": the send lets them in (or invites
+  // them) and the mention reaches them (src/mentionInvite.ts). Never in a DM. Found by their @handle too.
   const outside =
     query && !isDmId(room.id)
-      ? ranked(
+      ? scored(
           colleagues
             .filter(
               (person) =>
@@ -255,7 +268,9 @@ export function mentionPicks(
                 handle: mentionHandle(person.email, {
                   members: [...room.members, person.email],
                   names: { ...tagPeople.names, [person.email]: label },
-                  handles: room.handles,
+                  handles: person.handle
+                    ? { ...room.handles, [person.email]: person.handle }
+                    : room.handles,
                 }),
                 label,
                 agent: false,
@@ -265,12 +280,16 @@ export function mentionPicks(
                 name: undefined,
               };
             }),
-          query,
+          typed,
         )
       : [];
+  // Best match first across both lists; a tie keeps the room's people (in the room's order) before the others.
   return {
     start: before.length - match[2].length - 1,
-    items: [...here, ...outside].slice(0, 8),
+    items: [...here, ...outside]
+      .sort((a, b) => a.rank - b.rank)
+      .map((hit) => hit.row)
+      .slice(0, 8),
   };
 }
 /** The emails to send with a message (`invite`): the people picked with "Convidar" whose @handle is still in the

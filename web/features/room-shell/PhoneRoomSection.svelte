@@ -17,6 +17,7 @@
     members = false,
     mine,
     onself,
+    phone = false,
   }: {
     part: "pins" | "people";
     sidebar: SidebarProps;
@@ -26,6 +27,8 @@
     mine?: Snippet;
     /** Equipe: a click or tap on your row opens your agents with their switches (RoomScene, mock v4). */
     onself?: (anchor: HTMLElement) => void;
+    /** A phone: a person's agents open as a bottom sheet, and each row has ⋮ in place of the remove button. */
+    phone?: boolean;
   } = $props();
   const lang = $derived(sidebar.locale?.startsWith("en") ? "en" : "pt");
 </script>
@@ -41,8 +44,8 @@
       activeApp={sidebar.activePinApp}
       t={sidebar.vb.t}
     />{:else}
-    <!-- Equipe (members): each person's agents as marks on the right of their row, and only "Conectar agent" under
-         yours (Pamela, mock v3). The sidebar: the agents' rows under each name. -->
+    <!-- Equipe (members): each person's agents as one chip on the right of their row, and only "Conectar agent" under
+         yours (Pamela, mock "B" v3). The sidebar: the agents' rows under each name. -->
     {#snippet marks(email: string)}<AgentMarks
         presence={sidebar.presence ?? { agents: [], sandboxes: [] }}
         acks={sidebar.room.acks}
@@ -51,6 +54,7 @@
         person={sidebar.room.names?.[email] || sidebar.vb.name(email)}
         {lang}
         ago={sidebar.vb.ago}
+        {phone}
       />{/snippet}
     {#snippet agents(
       email: string,
@@ -80,5 +84,6 @@
       selfHint={roomAgentText(lang, "footAgents")}
       onopen={sidebar.appNavigation?.controller.callbacks.connect}
       {members}
+      {phone}
     />{/if}
 </div>
