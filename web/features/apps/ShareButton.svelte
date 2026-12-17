@@ -9,6 +9,10 @@
   import PopoverContent from "../../lib/studio/PopoverContent.svelte";
   import PopoverTrigger from "../../lib/studio/PopoverTrigger.svelte";
   import { cn } from "../../lib/studio/utils";
+  import Tooltip from "../../lib/studio/Tooltip.svelte";
+  import TooltipContent from "../../lib/studio/TooltipContent.svelte";
+  import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
+  import { mergeProps } from "bits-ui";
   let {
     share,
     fileId,
@@ -55,28 +59,36 @@
 </script>
 
 <Popover bind:open
-  ><PopoverTrigger>
-    {#snippet child({ props })}<button
-        {...props}
-        type="button"
-        data-app-share
-        data-public={link ? "" : undefined}
-        aria-label={t("Quem vê este app")}
-        title={t("Quem vê este app")}
-        class={cn(
-          "relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 font-sans text-xs font-medium transition-colors",
-          link
-            ? "bg-primary text-primary-foreground hover:bg-primary/90"
-            : "text-muted-foreground hover:bg-accent hover:text-foreground",
-          className,
-        )}
-        ><Icon icon="link-01" size={16} />{#if link}<span>{t("Público")}</span
-          ><span
-            aria-hidden="true"
-            class="absolute -top-0.5 -right-0.5 size-2 rounded-full border border-background bg-primary-foreground"
-          ></span>{/if}</button
-      >{/snippet}
-  </PopoverTrigger><PopoverContent
+  ><Tooltip
+    ><TooltipTrigger
+      >{#snippet child({ props: tip })}<PopoverTrigger
+          >{#snippet child({ props: pop })}<button
+              {...mergeProps(tip, pop)}
+              type="button"
+              data-app-share
+              data-public={link ? "" : undefined}
+              aria-label={t("Quem vê este app")}
+              class={cn(
+                "relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 font-sans text-xs font-medium transition-colors",
+                link
+                  ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                  : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                className,
+              )}
+              ><Icon icon="link-01" size={16} />{#if link}<span
+                  >{t("Público")}</span
+                ><span
+                  aria-hidden="true"
+                  class="absolute -top-0.5 -right-0.5 size-2 rounded-full border border-background bg-primary-foreground"
+                ></span>{/if}</button
+            >{/snippet}</PopoverTrigger
+        >{/snippet}</TooltipTrigger
+    ><TooltipContent side="bottom"
+      >{link
+        ? t("Público: qualquer pessoa com o link")
+        : t("Privado: só quem está na sala")}</TooltipContent
+    ></Tooltip
+  ><PopoverContent
     align="end"
     sideOffset={6}
     class="w-72 p-3 font-sans text-sm"
