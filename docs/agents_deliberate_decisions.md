@@ -7205,6 +7205,27 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Hide the smart Inbox from Search's "Recent". Not done: you can go back to it from Search, as to any room.
 - Risk: low. Tests and one class.
 - Undo: Revert this commit.
+
+### 2026-12-17 · feat/proactive-inbox · chat's daily summary in the smart Inbox
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the mocks "fluxo" 1 to 4: chat, not an agent, posts a summary of the day in the smart Inbox, with "Precisa de você", "Parecem concluídas", "Paradas" and a triage. The mocks left some details open.
+- Decision:
+  - The day is the day in São Paulo (UTC-3), for the summary and for the agents' "Revisão do dia" (it was UTC). Thus the summary of a person in Brazil does not change at 21:00.
+  - chat posts it with `vibeSay` and a new kind `inbox_brief` that is always on (`VIBE_POSTS_ALWAYS`), quiet (no push, no wake). A later open on the same day changes the same message in place when the data changed; it does not post a second message.
+  - The message is a native card (sections of links) with the data in its state. The web app draws its own component (`SmartBrief`) from that state. Other clients draw the card. Thus the native clients get a summary now, with no change.
+  - "Adiar" is kept in the smart Inbox Book's meta, not in a D1 table: no migration, and only the owner reads it.
+  - A proof that a thread is done is only: the thread is in review (an agent delivered it, or its tasks are all done), or its last line says that it can close. The server does not know the state of a pull request (the PR feed is only a webhook), so a merged pull request is not a proof yet.
+  - A thread is stuck when your own words (not your agent's) are its last line for 2 days or more. The person it waits on is the last other person who wrote in it. A stuck thread with no such person is not shown, because "Lembrar" needs a person.
+  - "Lembrar" posts "@handle consegue dar uma olhada aqui?" in the thread from the person, after a confirm in the summary. There is no nudge feature to reuse.
+  - The triage has the rows of "Precisa de você" and "Paradas". The rows of "Parecem concluídas" have their own button "Concluir N".
+  - "Concluir" and "Adiar" wait 5 seconds with "Desfazer" before they go to the server (docs/design.md, "Feedback").
+  - DMs are not in the summary: the sidebar's DMs tab has them.
+  - The agents' "Revisão do dia" stays when an agent is on. Its rules now tell the agent not to repeat the summary.
+  - The hint "Ligar meu agent aqui" moved from the doc "Hoje" to a quiet line under the composer, as in the mock. The doc "Hoje" stays open as before; the mock shows it closed, which is a separate change.
+- Other options: An agent writes the summary (Pamela asked for none). A new D1 table for snoozes (a migration for a small, private list). The summary as Markdown text only (no buttons, no triage). One message for each day (more noise in the room when the data changes).
+- Risk: low
+- Undo: Remove `inbox_brief` from `VIBE_POSTS_ALWAYS` and the call in `Book.smartReview`. The posted messages stay as normal chat messages with a card.
 - Status: open
 
 ### 2026-12-17 · fix/inbox-unread-recency-897 · Share the Inbox conversation order

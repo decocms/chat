@@ -849,7 +849,11 @@
           {...$view.composer}
           hidden={$view.composer.hidden || forwarding}
           onsend={() => services.pwa.offerOnSend()}
-        />{/if}{/if}{/snippet}
+        />{#if smartRoom && $view.trigger && $view.header.thread === "main" && !forwarding}<!-- With no agent of yours on here: one quiet line under the box (approved mock fluxo-1). --><SmartReviewHint
+            owner={$view.trigger.owner}
+            lang={services.language === "en" ? "en" : "pt"}
+            onopen={() => openAgents("agents")}
+          />{/if}{/if}{/if}{/snippet}
   <!-- Desktop pane tabs live in the room header now (one top bar). -->
   {#snippet documentToolbar()}{/snippet}
   {#snippet document()}{#if $view}
@@ -866,11 +870,6 @@
             data-smart-today
             class="flex max-h-[55%] shrink-0 flex-col gap-4 overflow-y-auto border-b border-border p-4"
           >
-            {#if $view.trigger}<SmartReviewHint
-                owner={$view.trigger.owner}
-                lang={services.language === "en" ? "en" : "pt"}
-                onopen={() => openAgents("agents")}
-              />{/if}
             {#if !$geometry.mobile && $view.trigger}<SmartUsage
                 owner={$view.trigger.owner}
                 lang={services.language === "en" ? "en" : "pt"}

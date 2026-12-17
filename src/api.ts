@@ -185,6 +185,7 @@ import {
   RoomOrgBody,
   OrgRoomsSeenBody,
   type SmartInboxResult,
+  BriefSnoozeBody,
   type RoomOrgResult,
   type OrgRoomsResult,
   type UploadFileResult,
@@ -457,6 +458,8 @@ export interface ApiServices {
   createRoom(title?: string): Promise<string>;
   /** Your smart Inbox's room, made the first time (src/smartInbox.ts). */
   openSmartInbox(): Promise<string>;
+  /** "Adiar" in your smart Inbox's summary: hide one row (book/thread) until then (Book.briefSnooze). */
+  snoozeBrief(book: string, thread: string, until: number): Promise<boolean>;
   /** A private group conversation with these people (src/rooms.ts openGroup); null = fewer than two other people. */
   openGroup(emails: string[]): Promise<GroupResult | null>;
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
@@ -1181,6 +1184,15 @@ export const api = roomPosts
     const id = await svc.openSmartInbox();
     svc.track("smart_inbox_opened");
     return c.json({ id } satisfies SmartInboxResult, 200);
+  })
+  // "Adiar" (S) in the summary of your smart Inbox (shared/inboxBrief.ts): the row comes back after `until`.
+  .post("/api/smart-inbox/snooze", body(BriefSnoozeBody), async (c) => {
+    const svc = c.get("svc"),
+      { book_id, thread, until } = c.req.valid("json");
+    if (!(await svc.snoozeBrief(book_id, thread, until)))
+      return c.json(forbidden, 403);
+    svc.track("inbox_brief_snooze", {});
+    return c.json(ok, 200);
   })
   // Archive is per person; archived: false restores.
   .post("/api/books/:id/archive", body(ArchiveBody), async (c) => {

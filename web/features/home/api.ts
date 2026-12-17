@@ -110,6 +110,16 @@ export function createHomeApi(fetcher?: FetchLike) {
       api["smart-inbox"]
         .$post({}, { init: { signal } })
         .then((response) => read(response, SmartInboxResult)),
+    /** "Adiar" in your smart Inbox's summary (shared/inboxBrief.ts): the row is hidden there until `until`. */
+    smartSnooze: (
+      book_id: string,
+      thread: string,
+      until: number,
+      signal?: AbortSignal,
+    ) =>
+      api["smart-inbox"].snooze
+        .$post({ json: { book_id, thread, until } }, { init: { signal } })
+        .then((response) => read(response, OkResult)),
     startRoom: (text: string, signal?: AbortSignal) =>
       api.books.start
         .$post({ json: { text } }, { init: { signal } })

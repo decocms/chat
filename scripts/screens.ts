@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3323,6 +3323,7 @@ try {
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
   if (flag("mention-me")) await mentionMeScreens(browser, shots, room);
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
+  if (flag("inbox-brief")) await inboxBriefScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
@@ -7643,6 +7644,198 @@ async function smartInboxScreens(
         await take(page, "smart-v5-outsider-1440.png");
       }
       await other.close();
+    }
+}
+
+/**
+ * chat's summary of the day in the smart Inbox (--inbox-brief, approved mock 7e0ce96a fluxo-1..4): at 1440 px and 390 px
+ * in light and dark, the summary (Precisa de você, Parecem concluídas with its proof, Paradas with "Lembrar Bia"), the
+ * quiet line under the composer, then at 1440 px "Triar agora" one row at a time (receipts on top) and its end. The run
+ * fails if a group is missing or the summary is posted twice. The rooms, threads, waits and for_you rows are test data
+ * (the local D1).
+ */
+async function inboxBriefScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const call = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  const sql = (query: string) =>
+    $`bunx wrangler d1 execute chat --local --command ${query}`.quiet();
+  const { email } = (await (await fetch(`${base}/api/me`)).json()) as {
+    email: string;
+  };
+  const bia = "bia@example.test";
+  await call("/api/me", { name: "Bia Souza" }, bia);
+  await call("/api/me", { name: "Ana Lima" });
+  // A clean slate for the summary: the threads of an earlier run (local D1, test data) do not count.
+  await sql(`DELETE FROM for_you WHERE email = '${email}'`);
+  const page0 = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const produto = await threadRoom(
+    "Produto",
+    [
+      { id: "b0000001", title: "Webhook do PR feed" },
+      { id: "b0000002", title: "Review #1308" },
+      { id: "b0000003", title: "Paridade do layout" },
+      { id: "b0000004", title: "Plano do Q1" },
+      { id: "b0000005", title: "Preço do plano anual" },
+    ],
+    page0,
+    bia,
+  );
+  const loja = await threadRoom(
+    "Loja",
+    [{ id: "b0000006", title: "Frete grátis" }],
+    page0,
+    bia,
+  );
+  await page0.close();
+  for (const book of [produto, loja]) {
+    await call(`/api/books/${book}/members`, { email: bia }).catch(() => {});
+    await call(`/api/books/${book}/invite`, { yes: true }, bia).catch(() => {});
+  }
+  const say = (book: string, thread: string, text: string, as?: string) =>
+    call(`/api/books/${book}/post`, { text, thread }, as);
+  await say(produto, "b0000001", "O token do webhook é por sala?", bia);
+  await say(
+    produto,
+    "b0000001",
+    "Bia, é por sala. Consegue trocar o do Produto até sexta?",
+  );
+  await say(
+    produto,
+    "b0000003",
+    "Os dois lados batem, pronto pra fechar.",
+    bia,
+  );
+  const H = 3600e3;
+  const now = Date.now();
+  // The for_you rows as the rooms leave them, aged: a thread you answered 3 days ago (stuck on Bia), one an agent
+  // delivered, one whose last line says it can close.
+  await sql(
+    `UPDATE for_you SET ts = ${now - 74 * H}, last_author = '${email}', last_kind = NULL, last_text = 'Bia, é por sala. Consegue trocar o do Produto até sexta?' WHERE email = '${email}' AND book_id = '${produto}' AND thread = 'b0000001'`,
+  );
+  await sql(
+    `UPDATE for_you SET ts = ${now - 5 * H}, status = 'review', last_kind = 'agent', last_text = 'Revisei os 12 arquivos, está pronto.' WHERE email = '${email}' AND book_id = '${produto}' AND thread = 'b0000002'`,
+  );
+  await sql(
+    `UPDATE for_you SET ts = ${now - 20 * H}, last_author = '${bia}', last_text = 'Os dois lados batem, pronto pra fechar.' WHERE email = '${email}' AND book_id = '${produto}' AND thread = 'b0000003'`,
+  );
+  const waits = [
+    [
+      produto,
+      "a9",
+      "b0000004",
+      "Plano do Q1",
+      "",
+      "Claude: qual canal entra primeiro, Pix ou boleto?",
+      6,
+    ],
+    [
+      produto,
+      "m3",
+      "b0000005",
+      "Preço do plano anual",
+      bia,
+      "Ana, confirma o preço do plano anual?",
+      12,
+    ],
+    [
+      loja,
+      "a5",
+      "b0000006",
+      "Frete grátis",
+      "",
+      "Codex pede permissão para rodar a migração no banco de teste",
+      3,
+    ],
+    [loja, "t7", "main", "", bia, "Revisar o texto da busca vazia", 180],
+  ] as const;
+  await sql(`DELETE FROM waits WHERE email = '${email}'`);
+  await sql(
+    `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ${waits
+      .map(
+        ([book, ref, thread, topic, author, text, minutes]) =>
+          `('${book}', '${ref}', '${email}', '${thread}', '${topic}', '${author}', '${text}', ${now - minutes * 60_000})`,
+      )
+      .join(", ")}`,
+  );
+  await call("/api/me", { name: "Ana Lima" }); // makes /api/me read D1 again
+  const { id: inbox } = await call("/api/smart-inbox", {});
+  const take = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  for (const scheme of ["light", "dark"] as const)
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      const context = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        ...(width < 900 ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      // Test data stays as seeded for the next scheme: E (done) and S (snooze) answer here, not on the server.
+      await page.route(
+        /\/api\/(books\/[^/]+\/threads\/[^/]+\/done|waits\/resolve-many|smart-inbox\/snooze)(\?|$)/,
+        (route) => route.fulfill({ json: { ok: true } }),
+      );
+      await page.goto(`${base}/b/${inbox}`, { waitUntil: "networkidle" });
+      const brief = page.locator("[data-smart-brief]:visible").last();
+      await brief.waitFor({ timeout: 20_000 });
+      assert.equal(
+        await page.locator("[data-smart-brief]").count(),
+        1,
+        "one summary a day",
+      );
+      for (const group of [
+        "[data-brief-need]",
+        "[data-brief-done]",
+        "[data-brief-stuck]",
+      ])
+        assert.ok(await brief.locator(group).count(), `summary: no ${group}`);
+      await page.locator("[data-smart-review-hint]:visible").waitFor();
+      await take(page, `inbox-brief-${scheme}-${width}.png`);
+      if (width > 900) {
+        await brief.locator("[data-brief-done-proofs]").click();
+        await take(page, `inbox-brief-proofs-${scheme}-${width}.png`);
+        await brief.locator("[data-brief-remind]").first().click();
+        await brief.locator("[data-brief-remind-confirm]").waitFor();
+        await take(page, `inbox-brief-remind-${scheme}-${width}.png`);
+        await brief.locator("[data-brief-remind-cancel]").click();
+        await page.keyboard.press("t");
+        await brief.locator("[data-brief-card]").waitFor();
+        await take(page, `inbox-brief-triage-${scheme}-${width}.png`);
+        await page.keyboard.press("e");
+        await page.keyboard.press("s");
+        await brief.locator("[data-brief-receipts]").waitFor();
+        await take(page, `inbox-brief-triage-receipts-${scheme}-${width}.png`);
+        await page.keyboard.press("j");
+        await page.keyboard.press("j");
+        await page.keyboard.press("j");
+        await brief.locator("[data-brief-end]").waitFor();
+        await take(page, `inbox-brief-end-${scheme}-${width}.png`);
+        await page.keyboard.press("Escape");
+      }
+      await context.close();
     }
 }
 

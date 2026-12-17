@@ -42,6 +42,7 @@
     agentProvider,
     agentVia,
   } from "../../lib/components/agent";
+  import { briefOf } from "../../../shared/inboxBrief";
   import Badge from "../../lib/studio/Badge.svelte";
   import { botAvatarUrl } from "../../../shared/avatar";
   import { agentPictureOf } from "../../lib/components/avatar";
@@ -327,6 +328,10 @@
       .replace(/[^\p{L}\p{N}\s]/gu, " ")
       .split(/\s+/)
       .filter(Boolean);
+  // chat's summary of the day in your smart Inbox (SmartBrief): it draws its own greeting, with the counts of now.
+  const briefMessage = $derived(
+    m.author === "ai" && !!actions.inboxBrief && !!briefOf(m.card),
+  );
   const echoesCard = $derived.by(() => {
     let title = "";
     try {
@@ -674,6 +679,11 @@
               size="sm"
               class="select-none"
               variant="success">{vb.t("entregue")}</Badge
+            >{/if}{#if briefMessage}<Badge
+              size="sm"
+              class="select-none"
+              variant="muted"
+              data-brief-mark>{vb.t("resumo automático")}</Badge
             >{/if}{#if m.kind === "transcript"}<!-- Said aloud in the call (the live transcript), not typed. --><Badge
               size="sm"
               class="select-none"
@@ -723,7 +733,7 @@
           >
             {m.text.trim()}
           </p>
-        {:else if m.text && !echoesCard}{@render rich(
+        {:else if m.text && !echoesCard && !briefMessage}{@render rich(
             m.text,
             m.author === "ai" || m.kind === "agent" ? "markdown" : "human",
             speaker,

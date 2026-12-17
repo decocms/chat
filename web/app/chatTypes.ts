@@ -102,6 +102,11 @@ export type ChatActions = {
   sideFileName?: string;
   /** "Encaminhar" (forward): none where messages cannot be forwarded. */
   forward?: ForwardPort;
+  /** chat's summary of the day, only in your smart Inbox (web/features/smart-inbox/SmartBrief): what it does in your
+   *  other rooms. None: the summary is drawn as its plain card. */
+  inboxBrief?: import("../features/smart-inbox/brief").InboxBriefPort & {
+    icon?: (book: string) => string | null;
+  };
 };
 
 /** Real Chat props are also used by source-only tooling tests, which do not compile Svelte declarations. */
