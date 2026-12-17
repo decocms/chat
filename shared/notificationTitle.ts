@@ -5,7 +5,7 @@ import { isCallNote } from "./call";
 export type NotificationFrom = "person" | "agent" | "vibe" | "call";
 
 /** Who wrote, then the room: "Ana · Produto" for a person, "Agente · Produto" for an agent (its full name is too long
- *  for a notification), "@vibe · Produto", "Call · Produto" for a line of the call itself (shared/call.ts). A DM has no room: only who wrote. */
+ *  for a notification), "chat · Produto", "Call · Produto" for a line of the call itself (shared/call.ts). A DM has no room: only who wrote. */
 export function notificationTitle(o: {
   from: NotificationFrom;
   name: string;
@@ -18,7 +18,7 @@ export function notificationTitle(o: {
         ? "Agent"
         : "Agente"
       : o.from === "vibe"
-        ? "@vibe"
+        ? "chat"
         : o.from === "call"
           ? "Call"
           : o.name;

@@ -235,6 +235,16 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     pokeListeners: () => {},
     requestAccess: async () => "asked",
     roomOrg: async () => ({ domain: "example.com", org: null }),
+    shareApp: async (room, fid) =>
+      fid === "ff"
+        ? { error: "not found", status: 404 }
+        : { url: `https://chat.test/s/${room}-${fid}`, token: "t" },
+    unshareApp: async (token) =>
+      token === "t" ? { book: "aaaaaa" } : { error: "not found", status: 404 },
+    sharedApp: async (room, fid) =>
+      fid === "ab12"
+        ? { url: `https://chat.test/s/${room}-${fid}`, token: "t" }
+        : null,
     setRoomOrg: async (_room, open) => ({ org: open ? "example.com" : null }),
     saveRail: async (items) =>
       items.some((item) => "room" in item && item.room === "not-mine")
@@ -470,6 +480,10 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     setProfilePublic: async (on) => ({ handle: "test", public: on }),
     setReadReceipts: async (on) => ({ on }),
     setAutoApprove: async (on) => ({ on }),
+    setVibeStaleAlerts: async (on) => {
+      saved.push({ table: "vibe_stale_alerts", value: String(on) });
+      return { on };
+    },
     setMessageVia: async (on) => {
       saved.push({ table: "message_via", value: String(on) });
       return { on };
@@ -631,6 +645,31 @@ test("POST /api/me/message-via: { on } as auto-approve, saved and answered; anot
     { table: "message_via", value: "true" },
     { table: "message_via", value: "false" },
   ]);
+});
+
+test("POST /api/me/vibe-stale-alerts saves a strict boolean for the signed-in person", async () => {
+  const tracked: string[] = [];
+  const track: ApiServices["track"] = (name) => {
+    tracked.push(name);
+  };
+  const f = fixture({ track });
+  const target = "/api/me/vibe-stale-alerts";
+  expect(await (await f.json(target, { on: true })).json()).toEqual({
+    on: true,
+  });
+  expect(await (await f.json(target, { on: false })).json()).toEqual({
+    on: false,
+  });
+  expect((await f.json(target, { on: "yes" })).status).toBe(400);
+  expect(
+    (await fixture({ sameOrigin: false, track }).json(target, { on: true }))
+      .status,
+  ).toBe(403);
+  expect(f.saved.filter((s) => s.table === "vibe_stale_alerts")).toEqual([
+    { table: "vibe_stale_alerts", value: "true" },
+    { table: "vibe_stale_alerts", value: "false" },
+  ]);
+  expect(tracked).toEqual(["vibe_stale_alerts_on", "vibe_stale_alerts_off"]);
 });
 
 test("GET link: the query validated, the answer the resolver's, never a 403", async () => {
@@ -1158,6 +1197,49 @@ test("Renderizado | Código sends the chosen mode only, from a member of the roo
       .status,
   ).toBe(403);
   expect(events).toHaveLength(2);
+});
+
+test("Compartilhar: a room app's public link, its errors as they come, and its revoke", async () => {
+  const events: { name: string; dims?: Record<string, unknown> }[] = [];
+  const track: ApiServices["track"] = (name, dims) => {
+    events.push({ name, dims });
+  };
+  const f = fixture({ track });
+  const made = await f.json("/api/share", { book: "aaaaaa", fid: "ab12" });
+  expect(made.status).toBe(200);
+  expect(await made.json()).toEqual({
+    url: "https://chat.test/s/aaaaaa-ab12",
+    token: "t",
+  });
+  expect(
+    (await f.json("/api/share", { book: "aaaaaa", fid: "ff" })).status,
+  ).toBe(404);
+  for (const bad of [
+    {},
+    { book: "aaaaaa" },
+    { book: "AA", fid: "ab12" },
+    { book: "aaaaaa", fid: "../x" },
+  ])
+    expect((await f.json("/api/share", bad)).status).toBe(400);
+  // The top bar's "Privado / Público": the live link, or null; never makes one.
+  const state = await f.app.request("/api/share?book=aaaaaa&fid=ab12");
+  expect(await state.json()).toEqual({
+    link: { url: "https://chat.test/s/aaaaaa-ab12", token: "t" },
+  });
+  expect(
+    await (await f.app.request("/api/share?book=aaaaaa&fid=cd34")).json(),
+  ).toEqual({ link: null });
+  expect((await f.app.request("/api/share?book=AA&fid=ab12")).status).toBe(400);
+  expect(
+    (await f.app.request("/api/share/t", { method: "DELETE" })).status,
+  ).toBe(200);
+  expect(
+    (await f.app.request("/api/share/other", { method: "DELETE" })).status,
+  ).toBe(404);
+  expect(events).toEqual([
+    { name: "app_shared", dims: { book: "aaaaaa", file: "ab12" } },
+    { name: "app_unshared", dims: { book: "aaaaaa" } },
+  ]);
 });
 
 test("a forward sends counts only, from a member of the room", async () => {
@@ -3241,4 +3323,17 @@ test("POST /api/rpc: over the person's limit is 429 with retry-after, and a CLI 
     error?: { code: number };
   };
   expect(denied.error?.code).toBe(-32601);
+});
+
+test("GET /api/inbox/threads?via=pins|folder: the pinned rooms' hover list and the star's folder are counted; the Inbox's own reads are not", async () => {
+  const tracked: string[] = [];
+  const f = fixture({ track: (name) => void tracked.push(name) });
+  for (const path of [
+    "/api/inbox/threads",
+    "/api/inbox/threads?limit=10",
+    "/api/inbox/threads?via=pins",
+    "/api/inbox/threads?via=folder",
+  ])
+    expect((await f.app.request(path)).status).toBe(200);
+  expect(tracked).toEqual(["pinned_room_hover", "pinned_folder_opened"]);
 });

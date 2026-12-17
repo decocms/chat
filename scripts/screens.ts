@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -159,6 +159,100 @@ try {
   await desk.waitForTimeout(400);
   await desk.screenshot({ path: join(out, "room-1440.png") });
   shots.push("room-1440.png");
+  if (flag("chat-identity")) {
+    // A historical system mention keeps its original text on the server.
+    const post = async (path: string, data: object, email?: string) => {
+      const response = await fetch(base + path, {
+        method: "POST",
+        headers: {
+          origin: base,
+          "content-type": "application/json",
+          ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+        },
+        body: JSON.stringify(data),
+      });
+      assert(response.ok, `${path} returned ${response.status}`);
+      return response.json() as Promise<{ id: string }>;
+    };
+    const other = "bruno@example.test";
+    const { id } = await post("/api/books", { title: "Identidade do sistema" });
+    console.log(`Preview: ${base}/b/${id}`);
+    const path = `/api/books/${id}`;
+    await post(path + "/members", { email: other });
+    await post(path + "/invite", { yes: true }, other);
+    await post(
+      path + "/post",
+      { thread: "main", text: "Obrigado, @vibe!" },
+      other,
+    );
+    await post(path + "/request", {}, "bia@example.test");
+    const page = await browser.newPage({ locale: "pt-BR" });
+    const owner = ((await me.clone().json()) as { email: string }).email;
+    for (const viewer of [other, owner]) {
+      await page.goto(`${base}/api/dev/as?email=${encodeURIComponent(viewer)}`);
+      await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      const skip = page.getByRole("button", { name: "Pular", exact: true });
+      if (await skip.isVisible()) await skip.click();
+      const row = page
+        .locator("[data-chat-message]")
+        .filter({ hasText: "pediu pra entrar" });
+      await row.waitFor({ timeout: 7000 });
+      assert.equal(
+        (await row.locator("[data-message-author]").innerText()).trim(),
+        "chat",
+      );
+      assert.equal(await row.locator(`[data-avatar="chat"]`).count(), 1);
+      assert(
+        await row
+          .locator('[data-avatar="chat"] img:visible')
+          .evaluate(
+            (img) =>
+              img instanceof HTMLImageElement &&
+              img.naturalWidth > 0 &&
+              img.getAttribute("src") === "/icon-192.png?v=deco",
+          ),
+      );
+      assert.equal(
+        await page
+          .locator("[data-chat-message]")
+          .filter({ hasText: "Obrigado, chat!" })
+          .count(),
+        1,
+      );
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 850 });
+        await page.waitForTimeout(600);
+        const file = `identity-${viewer === other ? "member" : "chat"}-${width}.png`;
+        await page.screenshot({ path: join(out, file) });
+        shots.push(file);
+        const mention = page.locator('[data-rich-mention="ai"]').first();
+        assert.equal((await mention.innerText()).trim(), "chat");
+        await mention.click();
+        const profile = page.locator("[data-chat-profile]");
+        await profile.waitFor({ timeout: 5000 });
+        await profile
+          .locator('img[src="/icon-192.png?v=deco"]')
+          .waitFor({ timeout: 5000 });
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(400);
+        const opened = file.replace(".png", "-card.png");
+        await page.screenshot({ path: join(out, opened) });
+        shots.push(opened);
+        await page.keyboard.press("Escape");
+        await profile.waitFor({ state: "hidden", timeout: 5000 });
+        for (const trigger of [
+          "[data-message-author]",
+          '[data-avatar="chat"]',
+        ]) {
+          await row.locator(trigger).click({ timeout: 5000 });
+          await profile.waitFor({ timeout: 5000 });
+          await page.keyboard.press("Escape");
+          await profile.waitFor({ state: "hidden", timeout: 5000 });
+        }
+      }
+    }
+    await page.close();
+  }
   if (flag("hover")) {
     await target.hover();
     await desk.waitForTimeout(400);
@@ -3190,6 +3284,7 @@ try {
   if (flag("bot-existing")) await botExistingScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("done-avatar")) await doneAvatarScreens(browser, shots);
+  if (flag("for-you-empty")) await forYouEmptyScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
@@ -3221,6 +3316,7 @@ try {
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
   if (flag("sent-via")) await sentViaScreens(browser, shots);
   if (flag("favorites")) await favoritesScreens(browser, shots, room);
+  if (flag("pinned")) await pinnedScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
@@ -3830,6 +3926,133 @@ try {
     await phone.screenshot({ path: join(out, "inbox-invites-390.png") });
     shots.push("inbox-invites-390.png");
     await context.close();
+  }
+  if (flag("inbox-tabs")) {
+    // The Inbox's tabs (Pra você | DMs) are the room sidebar's filter pills, with no summed unread number, and DMs is
+    // Pra você's pattern: one list by time, "Você" among the others (Pamela, as the desktop app, chat-desktop#210).
+    // Test data: 18 unread in a thread of the test room (faked in the page's /api/me), and three DMs by time: Bruno
+    // (newest, unread), "Você", then Caio. At 1440 px, light and dark, Portuguese and English: the home on each tab,
+    // and the sidebar's top.
+    const json = (email?: string) => ({
+      "content-type": "application/json",
+      origin: base,
+      ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+    });
+    const post = async (path: string, body: unknown, email?: string) => {
+      const response = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: json(email),
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(`${path}: ${response.status}`);
+      return (await response.json()) as { id?: string };
+    };
+    const { email: ana, dm: own } = (await me.clone().json()) as {
+      email: string;
+      dm: string;
+    };
+    const secret = (await Bun.file(".dev.vars").text()).match(
+      /^SESSION_SECRET=["']?([^"'\n]+)/m,
+    )?.[1];
+    if (!secret)
+      throw new Error("inbox-tabs: SESSION_SECRET is not in .dev.vars");
+    const dmWith = async (email: string, name: string) => {
+      // A DM needs a shared room; the first open makes it (src/dm.ts, openDm).
+      await post(`/api/books/${room}/members`, { email });
+      await post("/api/me", { name }, email);
+      await post(`/api/books/${room}/invite`, { yes: true }, email);
+      const id = await dmId({ SESSION_SECRET: secret } as never, ana, email);
+      const opener = await browser.newPage();
+      await opener.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      await opener.close();
+      return id;
+    };
+    const caio = await dmWith("caio@example.test", "Caio Teste");
+    const bruno = await dmWith("bruno@example.test", "Bruno Teste");
+    await post(
+      `/api/books/${caio}/post`,
+      { text: "Fechado, obrigado!", thread: "main" },
+      "caio@example.test",
+    );
+    const reader = await browser.newPage();
+    await reader.goto(`${base}/b/${caio}`, { waitUntil: "networkidle" });
+    await reader.waitForTimeout(800);
+    await reader.close();
+    const self = await browser.newPage();
+    await self.goto(`${base}/b/${own}`, { waitUntil: "networkidle" });
+    await self.close();
+    await post(`/api/books/${own}/post`, {
+      text: "Lembrar do deploy",
+      thread: "main",
+    });
+    await post(
+      `/api/books/${bruno}/post`,
+      { text: "Você viu o relatório?", thread: "main" },
+      "bruno@example.test",
+    );
+    const fake = (page: Page) =>
+      page.route(/\/api\/me(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const me = (await response.json()) as Record<string, unknown>;
+        await route.fulfill({
+          response,
+          json: { ...me, counts: { [room]: { e1: 18 } } },
+        });
+      });
+    for (const [scheme, locale] of [
+      ["light", "pt-BR"],
+      ["dark", "pt-BR"],
+      ["light", "en-US"],
+      ["dark", "en-US"],
+    ] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale,
+      });
+      const wide = await context.newPage();
+      await fake(wide);
+      await wide.goto(`${base}/`, { waitUntil: "networkidle" });
+      await wide.locator("[data-home-tabs]").waitFor();
+      const tag = `${locale === "pt-BR" ? "pt" : "en"}-1440-${scheme}`;
+      for (const tab of ["all", "dms"] as const) {
+        await wide.locator(`[data-home-tab=${tab}]`).click();
+        await wide.locator(`[data-home-pane=${tab}]`).waitFor();
+        await wide.waitForTimeout(500);
+        const name = tab === "all" ? "inbox-tabs" : "inbox-tabs-dms";
+        await wide.screenshot({ path: join(out, `${name}-${tag}.png`) });
+        shots.push(`${name}-${tag}.png`);
+        const top = await wide.locator("[data-home-sidebar]").boundingBox();
+        if (top) {
+          await wide.screenshot({
+            path: join(out, `${name}-top-${tag}.png`),
+            clip: { x: top.x, y: top.y, width: top.width, height: 280 },
+          });
+          shots.push(`${name}-top-${tag}.png`);
+        }
+      }
+      assert.equal(
+        await wide.locator("[data-home-tabs] [data-home-tab-count]").count(),
+        0,
+        "an Inbox tab shows a summed unread number",
+      );
+      assert.equal(
+        await wide
+          .locator('[data-home-tabs][role="tablist"] [role="tab"]')
+          .count(),
+        2,
+        "the Inbox's tabs are not two filter pills",
+      );
+      const order = await wide
+        .locator("[data-home-pane=dms] li[data-dm]")
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-dm")));
+      assert.deepEqual(
+        order.filter((id) => id === bruno || id === own || id === caio),
+        [bruno, own, caio],
+        "DMs is not one list by time with Você among them",
+      );
+      await context.close();
+    }
   }
   if (flag("audio")) {
     // The call's microphone and audio output, in the "Mais opções" menu of the stage. A real call needs the SFU,
@@ -6792,6 +7015,181 @@ async function doneAvatarScreens(
 }
 
 /**
+ * The room inbox's chips and its empty "Pra você" (--for-you-empty, Pamela 2026-12-16): three rooms where only test
+ * colleagues opened threads (3 open threads by 3 people, 1 open thread, and 1 thread that is done). At 1440 px, light
+ * and dark, it saves each room as it opens (on Todas), its "Pra você" (the line and the pill with its faces), the pill
+ * under the pointer and with the keyboard's focus, and Todas after a click on the pill; in light also in English. The
+ * run fails if a room does not show the three chips, does not open on Todas, if the pill has the wrong text or faces,
+ * if the done room shows a pill, or if the pill does not open Todas. `--before` takes the screens without the checks.
+ */
+async function forYouEmptyScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const before = flag("before");
+  const tag = before ? "before" : "after";
+  const check = (ok: boolean, what: string) => {
+    if (!ok && !before) throw new Error(`--for-you-empty: ${what}`);
+  };
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const people = [
+    ["bia", "Bia de Teste"],
+    ["caio", "Caio de Teste"],
+    ["dani", "Dani de Teste"],
+  ].map(([user, name]) => ({ email: `${user}@${domain}`, name: name! }));
+  for (const person of people)
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${person.email}', '${person.name}')`}`.quiet();
+  // A room where each colleague opens one thread and writes in it; `done` marks the threads done.
+  async function room(title: string, who: typeof people, done = false) {
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title }),
+    });
+    if (!made.ok) throw new Error(`create room: ${made.status}`);
+    const { id } = (await made.json()) as { id: string };
+    const titles = [
+      "Revisar o fluxo de cadastro",
+      "Atualizar a página de preços",
+      "Preparar a demo de sexta",
+    ];
+    for (const [index, person] of who.entries()) {
+      await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO members (book_id, email) VALUES ('${id}', '${person.email}')`}`.quiet();
+      const page = await browser.newPage();
+      await page.goto(
+        `${base}/api/dev/as?email=${encodeURIComponent(person.email)}`,
+      );
+      await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      const thread = crypto.randomUUID().slice(0, 8);
+      await commands(page, id, [
+        { t: "epic", title: titles[index]!, id: thread },
+        {
+          t: "msg",
+          thread,
+          text: "Vou olhar isto hoje.",
+          client_id: crypto.randomUUID(),
+        },
+        ...(done ? [{ t: "epic.done", id: thread, done: true }] : []),
+      ]);
+      await page.close();
+    }
+    return id;
+  }
+  const rooms = [
+    { id: await room("Sala com três threads", people), open: 3 },
+    { id: await room("Sala com uma thread", people.slice(0, 1)), open: 1 },
+    {
+      id: await room("Sala com tudo feito", people.slice(0, 1), true),
+      open: 0,
+    },
+  ];
+  const chips = (page: Page) =>
+    page
+      .locator("[data-room-sidebar] [data-inbox-chip]")
+      .evaluateAll((els) =>
+        els.map((el) => el.getAttribute("data-inbox-chip")),
+      );
+  const selected = (page: Page) =>
+    page
+      .locator("[data-room-sidebar] [data-inbox-chip][aria-selected=true]")
+      .getAttribute("data-inbox-chip");
+  const runs = [
+    { scheme: "light", locale: "pt-BR" },
+    { scheme: "dark", locale: "pt-BR" },
+    { scheme: "light", locale: "en-US" },
+  ] as const;
+  for (const { scheme, locale } of runs) {
+    const en = locale === "en-US";
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale,
+      colorScheme: scheme,
+    });
+    const desk = await context.newPage();
+    await context.addCookies([
+      { name: "vb_lang", value: en ? "en" : "pt", url: base },
+    ]);
+    for (const { id, open } of en ? rooms.slice(0, 1) : rooms) {
+      const name = `for-you-${open}-${tag}-${scheme}${en ? "-en" : ""}`;
+      await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      await desk
+        .locator("[data-room-sidebar] [data-inbox-chip]")
+        .first()
+        .waitFor();
+      await desk.mouse.move(0, 0);
+      await desk.waitForTimeout(400);
+      check(
+        JSON.stringify(await chips(desk)) === '["you","all","done"]',
+        `${name}: the chips are ${JSON.stringify(await chips(desk))}`,
+      );
+      check(
+        (await selected(desk)) === "all",
+        `${name}: it opened on ${await selected(desk)}`,
+      );
+      await desk.screenshot({ path: join(out, `${name}-landing-1440.png`) });
+      shots.push(`${name}-landing-1440.png`);
+      const you = desk.locator('[data-room-sidebar] [data-inbox-chip="you"]');
+      if (!(await you.count())) continue;
+      await you.click();
+      await desk.mouse.move(0, 0);
+      await desk.waitForTimeout(300);
+      await desk.screenshot({ path: join(out, `${name}-empty-1440.png`) });
+      shots.push(`${name}-empty-1440.png`);
+      const sidebar = desk.locator("[data-room-sidebar] [data-sidebar-inbox]");
+      await sidebar.screenshot({ path: join(out, `${name}-empty-inbox.png`) });
+      shots.push(`${name}-empty-inbox.png`);
+      const pill = desk.locator(
+        "[data-room-sidebar] [data-inbox-open-threads]",
+      );
+      if (!open) {
+        check(
+          (await pill.count()) === 0,
+          `${name}: a pill with no open thread`,
+        );
+        continue;
+      }
+      const text = (await pill.textContent())?.trim();
+      const want = en
+        ? open === 1
+          ? "1 open thread"
+          : `${open} open threads`
+        : open === 1
+          ? "1 thread aberta"
+          : `${open} threads abertas`;
+      check(text === want, `${name}: the pill says ${text}`);
+      check(
+        (await pill.locator("[data-avatar-stack-item]").count()) ===
+          Math.min(open, 3),
+        `${name}: the pill has the wrong number of faces`,
+      );
+      await pill.hover();
+      await desk.waitForTimeout(250);
+      await sidebar.screenshot({ path: join(out, `${name}-hover-inbox.png`) });
+      shots.push(`${name}-hover-inbox.png`);
+      await desk.mouse.move(0, 0);
+      await pill.focus();
+      await desk.keyboard.press("Shift+Tab");
+      await desk.keyboard.press("Tab");
+      await desk.waitForTimeout(200);
+      await sidebar.screenshot({ path: join(out, `${name}-focus-inbox.png`) });
+      shots.push(`${name}-focus-inbox.png`);
+      await desk.keyboard.press("Enter");
+      await desk.waitForTimeout(300);
+      check(
+        (await selected(desk)) === "all",
+        `${name}: the pill did not open Todas`,
+      );
+      await desk.screenshot({ path: join(out, `${name}-after-pill-1440.png`) });
+      shots.push(`${name}-after-pill-1440.png`);
+    }
+    await context.close();
+  }
+}
+
+/**
  * The smart Inbox v5 (--smart-inbox, approved mock smart-inbox-v5): at 1440 px in light and dark, the rail's cube opens
  * it in the home's frame, with the sidebar's Conversas (threads and rooms, newest first) and DMs, the agent's review in
  * the chat, and the doc "Hoje" with "Uso da semana" and "Precisa de você"; "Seus agents" from the box over your name
@@ -8761,10 +9159,10 @@ async function callNotesScreens(
       "\n",
     );
     if (
-      chat.includes("@vibe") ||
-      (await page.locator('[data-chat-row] [data-avatar="vibe"]').count())
+      chat.includes("@chat") ||
+      (await page.locator('[data-chat-row] [data-avatar="chat"]').count())
     )
-      throw new Error("callnotes: a call line shows as @vibe");
+      throw new Error("callnotes: a call line shows as chat");
     const authors = await page
       .locator("[data-chat-row] [data-message-author]")
       .allTextContents();
@@ -11306,6 +11704,141 @@ async function sentViaScreens(
   } finally {
     // On by default: the test email ends as a new person starts.
     await setVia(true);
+  }
+}
+
+/** --pinned: the starred rooms on the rail under the cube (PinnedRooms), in the order of the stars, and the hover list
+ *  of one of them with only its own threads; a click on a row opens the thread. The star closes their folder, a reload
+ *  keeps it closed, and a click opens it again. */
+async function pinnedScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const make = async (title: string) => {
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title }),
+    });
+    return ((await made.json()) as { id: string }).id;
+  };
+  const star = (id: string, favorite: boolean) =>
+    fetch(`${base}/api/books/${id}/favorite`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ favorite }),
+    });
+  const product = await make("Produto de teste");
+  const marketing = await make("Marketing de teste");
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  try {
+    await page.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
+    const threads = ["Pagamentos com Pix", "Deploy da API nova"].map(
+      (title) => ({ id: crypto.randomUUID().slice(0, 8), title }),
+    );
+    await commands(
+      page,
+      product,
+      threads.flatMap((thread) => [
+        { t: "epic", title: thread.title, id: thread.id },
+        {
+          t: "msg",
+          thread: thread.id,
+          text: `Abri esta thread: ${thread.title}.`,
+          client_id: crypto.randomUUID(),
+        },
+      ]),
+    );
+    // A thread of yours in another room: never in Produto's list.
+    const other = crypto.randomUUID().slice(0, 8);
+    await commands(page, room, [
+      { t: "epic", title: "Thread de outra sala", id: other },
+      {
+        t: "msg",
+        thread: other,
+        text: "Esta é de outra sala.",
+        client_id: crypto.randomUUID(),
+      },
+    ]);
+    for (const id of [product, room, marketing]) await star(id, true);
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      const tiles = page.locator("[data-pinned-rooms] [data-pinned-room]");
+      await tiles.nth(2).waitFor();
+      assert.deepEqual(
+        await tiles.evaluateAll((rows) =>
+          rows.map((row) => row.getAttribute("data-pinned-room")),
+        ),
+        [product, room, marketing],
+        "the pins, in the order of the stars",
+      );
+      if (scheme === "light") {
+        await page.mouse.move(700, 450);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(out, "pinned-rail-1440.png") });
+        shots.push("pinned-rail-1440.png");
+      }
+      await page.locator(`[data-pinned-room="${product}"] a`).hover();
+      const list = page.locator(`[data-pinned-room-threads="${product}"]`);
+      await list.getByText(threads[1]!.title, { exact: true }).waitFor();
+      assert.equal(
+        await list.getByText("Thread de outra sala").count(),
+        0,
+        "only the room's own threads",
+      );
+      await page.waitForTimeout(300);
+      await page.screenshot({
+        path: join(out, `pinned-hover-1440-${scheme}.png`),
+      });
+      shots.push(`pinned-hover-1440-${scheme}.png`);
+    }
+    await page
+      .locator(`[data-pinned-room-threads="${product}"]`)
+      .getByText(threads[0]!.title, { exact: true })
+      .click();
+    await page.waitForURL((url) => url.href.includes(threads[0]!.id));
+    // The star closes the folder (only the star), and it stays closed after a reload; a click opens it again.
+    const starButton = page.locator("[data-pinned-star]");
+    await starButton.click();
+    await page.mouse.move(700, 450);
+    await page.locator("[data-pinned-rooms]").waitFor({ state: "detached" });
+    assert.equal(await starButton.getAttribute("aria-expanded"), "false");
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      await starButton.waitFor();
+      assert.equal(
+        await page.locator("[data-pinned-rooms]").count(),
+        0,
+        "the folder stays closed after a reload",
+      );
+      await page.waitForTimeout(300);
+      await page.screenshot({
+        path: join(out, `pinned-closed-1440-${scheme}.png`),
+      });
+      shots.push(`pinned-closed-1440-${scheme}.png`);
+    }
+    await starButton.click();
+    await page
+      .locator("[data-pinned-rooms] [data-pinned-room]")
+      .nth(2)
+      .waitFor();
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.mouse.move(700, 450);
+      await page.waitForTimeout(300);
+      await page.screenshot({
+        path: join(out, `pinned-open-1440-${scheme}.png`),
+      });
+      shots.push(`pinned-open-1440-${scheme}.png`);
+    }
+  } finally {
+    await page.close();
+    for (const id of [product, room, marketing]) await star(id, false);
   }
 }
 

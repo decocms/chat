@@ -207,6 +207,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit.
 - Status: open
 
+### 2026-12-16 · feat/chat-identity · deco.chat's own voice is "chat" for everyone
+
+- Agent: claude-opus-5-5
+- Context: The user asked to rename @vibe to "chat", the official name with the app's icon. A first pilot showed it to one account only.
+- Decision: Every account sees the author "ai" as plain "chat" with `/icon-192.png`. A stored "@vibe" renders "chat". The author id, the stored text and `shared/agentRules.ts` stay as they are, so agents still read and write @vibe. The CLI reads "chat" and "@vibe" as the author "ai" (version 1.10.154). The card is in a separate PR.
+- Other options: a per-account gate (dropped by the user); rename the stored author (a data migration, with no gain).
+- Risk: low
+- Undo: Revert the PR.
+- Status: open
+
 ### 2026-11-24 · feat/phone-a2 · Phone strip: where Apps, Agents and the sheet row go
 
 - Agent: claude-opus-5-5
@@ -6799,6 +6809,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - No version bump: only the web app changes, and the release gate bumps only for code that the CLI and plugins ship.
 - Other options: a new field on `/api/inbox/threads` (the ask, its message) would need the native clients and a chat-ux update (rule 11); a server-side `need` for each `m` wait would make an answered ask stay in the list; ranking by age would put an old ask over your agent that is stopped now.
 - Risk: low. The list order changes: asks go on top.
+
+### 2026-12-15 · feat/pinned-rooms · Starred rooms pinned on the rail
+
+- Agent: claude-opus-5-5
+- Context: Gui asked to pin the rooms that he stars under the Inbox, N rooms and not 3, in place of the deco.chat app's "Conversas ativas". A hover must show only the threads of that room. The coordinator asked for the same on the web's desktop layout. Gui did not say which threads of the room, nor what happens to the starred rooms in the rail's list.
+- Decision:
+  - The pins are the existing star (`members.favorite_at`, `POST /api/books/:id/favorite`). No new storage. The order is the order of the stars.
+  - The web draws them on the rail, right under the cube (`PinnedRooms`). A starred room also stays at its place in the rail's list and in its folder.
+  - The hover list shows your threads of that room: the Inbox's rows (`/api/inbox/threads`, the whole list) cut by room. One D1 read for all the pinned rooms, at most once in 30 s. No room wakes up. `?via=pins` counts the use (`pinned_room_hover`).
+  - The pinned block has no scroll of its own: a scroll clips the tiles' edge marks. Many stars push the rail's list down, and that list scrolls.
+  - The sidebar's "Favoritos" section (`FavoriteRooms`) stays.
+- Other options: all the open threads of the room (`room.get` for each hovered room wakes the room and sends its messages); take the starred rooms out of the rail's list (the rail's order and folders would change when you star a room); a new metrics route for the count (one more route for one number).
+- Risk: low. The rail is a little taller for a person with stars. The hover reads one indexed D1 query.
 - Undo: revert the commit.
 - Status: open
 
@@ -6969,6 +6992,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: revert the commit. Questions already closed as `"dismissed"` show as "foi pro terminal" in an older app.
 - Status: open
 
+### 2026-12-16 · feat/chat-channel · A receive-only chat channel for each person, off by default
+
+- Agent: claude-opus-5-5
+- Context: The app needs a place to give a person something that is only for them (the first use: the retrospective of the year). A DM from a colleague or a room with more people does not fit.
+- Decision: One private room for each person, with the ID prefix `ch`. It has the same door rules as the smart Inbox.
+  - The server refuses each write by default. A short list says what still works: reactions, reads, read state, archive, favorite and tint.
+  - Only the admin token sends, as author `ai`. A key from the caller makes a retry safe.
+  - A send wakes no agent. It marks the room as unread and sends one push with the title "chat".
+  - `CHAT_CHANNEL_PEOPLE` in `src/flags.ts` (a `Set` of emails) says who has it; the env var `CHAT_CHANNEL` replaces it in tests.
+  - The name @vibe stays in all other places, also in `shared/agentRules.ts`. A second change renames it.
+- Other options: a DM with a bot user (a bot account could then be in other rooms); a message in the smart Inbox (its agents would read it and answer); a list of refused writes (a new route would be open by default).
+- Risk: medium. The operator can write to a person's private room. With the gate off again, the room leaves the list, but its owner can still open its link.
+- Undo: empty `CHAT_CHANNEL_PEOPLE`, or revert the commit.
+- Status: open
+
 ## A channel bot opens threads only from its own lines in main (2026-12-15)
 
 `POST /bot/<id>/rooms/<room>/thread` (`botThreadRoute`, `Book.botThread`) lets an outside system give each of its
@@ -7068,11 +7106,144 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - Making a room is one line, "Sobre o que é a sala?", with the room's icon and the name it will have (`suggestTitle`: the part before "com" or a comma) under it, and one "Criar".
   - `?preview=welcome-fresh` is the test link: every load starts over.
   - The guide waits before its next line as if you read the one before (Rafael, msg 409): 600 ms and 25 ms for each word of that line, at most 1.6 s (`lineDelay`). Nothing shows during the pause: the next line fades in (Rafael, after msg 452). With `prefers-reduced-motion` the lines show at once.
-  - The lines are the chat's own messages (Rafael, msg 425): `chat/Message.svelte` with a new `still` prop (no hover toolbar). The guide speaks as `@vibe` (the app's voice), you as you, your agent as your agent. The face, the name, the time and the gap between groups are the room's: one speaker's lines are one group (`continues`). In the welcome the lines of one group are 10 px apart (`pt-2.5`), so the guide does not read as one dense paragraph (Rafael, after msg 452). Cards sit in the message's body column (`MESSAGE_ROW`, `MESSAGE_AVATAR`).
+  - The lines are the chat's own messages (Rafael, msg 425): `chat/Message.svelte` with a new `still` prop (no hover toolbar). The guide speaks as chat, the room's built-in agent (author `ai`, its own face and name since #1320; Rafael asked for @chat, not @vibe), you as you, your agent as your agent. The face, the name, the time and the gap between groups are the room's: one speaker's lines are one group (`continues`). In the welcome the lines of one group are 10 px apart (`pt-2.5`), so the guide does not read as one dense paragraph (Rafael, after msg 452). Cards sit in the message's body column (`MESSAGE_ROW`, `MESSAGE_AVATAR`).
   - The connect card has only its title, the two agents and a small "Pular por agora" at the right (Rafael, msg 423).
   - The wait for your agent on the web has three looks to try (Rafael, msg 427), with `?waiting=a|b|c` (b by default): A, a calm status (a grey dot that breathes, green "Online", a quiet "Precisa de ajuda?" after a minute); B, a checklist that checks itself (the copy click, then your agent online; the server cannot see the paste, so step 2 checks with step 3) with help at the step where you stopped; C, your agent's face, dim until it connects, and "Não apareceu?". No orange warning. The help is the same list in all three: the terminal in the project's folder, the login, the browser's "Permitir", and the desktop app (`/download`). "Late" is now 60 s, and the guide's help line is gone (the card has it).
+  - The guide introduces itself as @chat ("Eu sou o @chat, o agent de toda sala do deco.chat."), and the board's guide uses chat's face (`Avatar kind "chat"`). Gimenes's agent suggested that @chat offers three actions (connect your agent, join a room, make the first room). The flow already does these in that order, so it does not change.
   - The default is a mix of B and C (Rafael): your agent's face (dim, with a grey dot) and name, and one status line with the step you are on: "Copie o prompt e cole no Claude Code.", then "Esperando você colar no Claude Code…" after the copy, then "Conectando…" when the consent page made a new grant that has not called deco.chat yet (`used_at` null), then "Online" with the dot green. "Não apareceu?" shows on the right after 60 s. `?waiting=a|b|c` keeps the three proposals. Your agent counts as online only after its first call (a used grant, or your agent online in the Inbox room), not at the consent page.
 - Other options: Decide the first run in the boot script (SSR). The shell reads localStorage in its first run of the script, before the first paint, so this is enough.
 - Risk: low. Only a browser with the flag sees it. The `@` sends a real message to your own DM.
 - Undo: Revert the commit.
+- Status: open
+
+### 2026-12-16 · feat/star-folder · The pinned rooms go in a folder behind a star
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for a star right after the Inbox's cube. A click opens a folder with one tile per starred room, each with today's hover list. The folder must stay open or closed as he left it. Gui did not say the default, where to keep the state, what the star shows with no starred room, or how to count its use.
+- Decision:
+  - The folder is open when the person never closed it: the rail of a person with stars stays as it is today.
+  - The state is per person on this device (localStorage `vb:pins-open:<email>`), as the rail folders (`openFolders.ts`) and the Fixados toggle. The deco.chat app keeps it in its own storage (`pins_closed`).
+  - With no starred room there is no star (an empty folder has nothing to open).
+  - Open: the star and the tiles on one block, the look of an open rail folder. Closed: only the star, with the selected bar when the open room is in the folder.
+  - The count: opening the folder reads the hover lists ahead (`GET /api/inbox/threads?via=folder`, `pinned_folder_opened`). The read shares the 30 s limit of the hover, so an open within 30 s of a read is not counted. A close is not counted.
+- Other options: keep the state on the server (new storage for one bit); a new route only to count the click (one more route for one number); a closed folder by default (the tiles that people see today go away).
+- Risk: low. One D1 read when the folder opens, at most once in 30 s.
+- Undo: revert the commit.
+
+### 2026-12-16 · feat/notify-only-on-mention · What still notifies besides an @mention
+
+- Agent: claude-opus-5-5
+- Context: Viktor: notify a person only when a message @mentions them, and (his later decision) when it replies to one of their messages. Other paths that notify were not named.
+- Decision: A person's message in a DM still notifies the other person (a DM is addressed to them, and nobody @mentions in a DM). A reminder still notifies its `for_who`. An ask (❓, ⏸) of your own agent and a DM's ring still notify. A reply notifies only the author of a person's message, not the owner of an agent whose message gets the reply. `@room` / `@todos` notifies every member (Viktor's decision, below). A call that starts in a room still pushes every other member (`announceCall`; Viktor's decision, below). A webhook line at `unread` or `push` follows the same rule, so it notifies only the people it mentions (its `mentions` list).
+- Other options: Remove the DM, reminder and ask notifications too (stricter, but a DM would never notify). Count `@room` as a mention of everyone. Count a reply to your agent's message as a reply to you.
+- Risk: medium. People who relied on thread participation to get a push now get only the bold thread.
+- Undo: Revert this commit.
+- Status: open
+
+### 2026-12-16 · feat/notify-only-on-mention · `@room` notifies every member, whoever wrote it
+
+- Agent: claude-opus-5-5
+- Context: Viktor: `@room` / `@todos` notifies every member of the room, as an exception to the mention-or-reply rule. He did not say whose `@room` counts. The mention mail counts `@room` only in a person's message (`src/mentionmail.ts`).
+- Decision: `@room`, `@sala` and `@todos` (`MessageRefs.room`, `mentionsRoom` in the open tab) notify every member but the author, also when an agent or a channel bot wrote it. The agent rules tell agents that `@room` alerts everyone and to use it only for an announcement. A webhook cannot send it (`hookText` breaks it). The mention mail does not change.
+- Other options: Count `@room` only in a person's message, as the mention mail does (then the agent rule about `@room` would be wrong for agents).
+- Risk: medium. An agent that uses `@room` often notifies the whole room each time.
+- Undo: Pass `room` only when the author is a person (`unreadWaits`, `notificationPolicy`).
+- Status: open
+
+### 2026-12-16 · feat/notify-only-on-mention · A room's call still pushes its members
+
+- Agent: claude-opus-5-5
+- Context: The first version of this branch removed the push when a call starts in a room (`Book.announceCall`). Viktor decided that it stays.
+- Decision: `announceCall` is back, unchanged from main: every member but the caller gets the alert and the push ("<name> started a call"). It makes no u row. A test covers it (`scripts/unread-waits.test.ts`).
+- Other options: None. This is Viktor's decision; the entry records that the branch changed back.
+- Risk: low. It is the behavior on main.
+
+### 2026-12-16 · feat/room-sidebar-for-you-always · Landing chip and pill faces in the room inbox
+
+- Agent: claude-opus-5-5
+- Context: Pamela's spec (2026-12-16) says that a room with nothing in "Pra você" opens on "Todas", and that a per-room chip memory must be kept if one exists. It also says that the pill shows the last 3 people and agents who wrote in the open threads. There is no per-room chip memory: one chip follows you from room to room. The app does not load every message of every thread.
+- Decision:
+  - The chip that you click is kept for the next rooms, as before. A room opens on that chip, but on "Todas" when "Pra você" is empty (`inboxLanding`). The decision is made once per room, when its threads are there. A later change in the room does not move you, so "Pra você" can show its empty state after you close your last thread.
+  - The faces come from the loaded messages of the open threads, newest first, one face for each person, each agent (its person and its name) and each bot. Your own messages count. When fewer than 3 are found, an open thread with no loaded message gives its creator (the row's avatar). No new server call.
+  - `AvatarStack` gets the size `pill` (18px faces, 5px apart), because its sizes are 16px, 20px and 28px.
+  - No new `track()` event: this is an empty state of the room's inbox, not a new surface.
+- Other options: Add a per-room memory of the chip in `localStorage` (not asked for). Leave out your own face (the spec says "people and agents who posted"). Fetch the messages of each open thread (a server call for each thread).
+- Risk: low
+- Undo: Revert this commit.
+- Status: open
+
+### 2026-12-16 · fix/inbox-tabs-no-count · The phone's Threads tab keeps its number
+
+- Agent: claude-opus-5-5
+- Context: Pamela asked to remove the summed unread number from the home Inbox's tabs (Pra você | DMs), as the desktop app (chat-desktop#210). The rows' numbers and the rail's cube stay. The phone's foot bar (`PhoneTabs`, Inbox · Threads · Salas) also shows a summed number on Threads, and the request did not name it.
+- Decision: Remove the number only from the computer's sidebar tabs (`SmartSidebar`). The phone's foot bar keeps its numbers, because it is a separate navigation (the phone's place of the rail's badge), not the Inbox's tabs.
+- Other options: Also remove the number from Threads on the phone. Not done, because the request named only the Inbox's tabs and the desktop app has no phone bar.
+- Risk: low
+- Undo: Remove `threadsCount` from `PhoneTabs` in `web/features/application/AppShell.svelte`.
+- Status: open
+
+### 2026-12-16 · fix/inbox-tabs-no-count · One FilterChip for the room's and Inbox's pills
+
+- Agent: claude-opus-5-5
+- Context: Pamela asked that the home Inbox's tabs (Pra você | DMs) look exactly like the room sidebar's filter pills (InboxList). The pills were inline classes in InboxList, with no component. The request allowed either the same classes or a shared component.
+- Decision: Extract `web/lib/components/FilterChip.svelte` (a `role="tab"` button, the same classes) and use it in InboxList and SmartSidebar, so the two rows cannot drift apart. The desktop app did the same (`main.rs filter_chip`, chat-desktop#210). The room's pills do not change. The `+` beside the Inbox's tabs stays a 32px square (only the tabs change), and the tabs lose the segmented control's arrow keys: each pill is a button in the Tab order, as in a room.
+- Other options: Copy the classes into SmartSidebar. Not done: two copies drift.
+- Risk: low
+- Undo: Put the classes back inline in InboxList and SmartSidebar's ToggleGroup back, and delete FilterChip.svelte.
+- Status: open
+
+### 2026-12-16 · fix/inbox-tabs-no-count · DMs tab is DmNav in a flat mode
+
+- Agent: claude-opus-5-5
+- Context: Pamela asked that the Inbox's DMs tab use Pra você's list pattern: one list by time, the same row. The DM rows of both tabs were already the same component (ConversationRow); DMs had "Você" pinned on top and a "Conversas" header.
+- Decision: Add `flat` to DmNav (used only by the Inbox's DMs tab): "Você" goes into the one list by its time (always there, as on the desktop's `dm_tab`), and there is no "Conversas" header. The list keeps what DmNav has and Pra você's list does not: by time only (not unread first, Gimenes #12851), each row's room menu (archive), Favoritos with the Inbox open, and the "Arquivadas" row. The home's DmNav elsewhere does not change.
+- Other options: Draw DMs with InboxNav/ThreadInbox (only conversations). Not done: it would drop the rows' menu, Favoritos and "Arquivadas", and sort unread first, which are changes nobody asked for.
+- Risk: low
+- Undo: Remove `flat` from DmNav and from its use in AppShell.
+- Status: open
+
+### 2026-12-16 · gimenes/deco-icon-everywhere · The app icons are the old deco mark again, no capybara
+
+- Agent: claude-opus-5-5
+- Context: The owner asked for the old deco icon everywhere, with no capybara. This replaces the entry "The home-screen app icon is a capybara on lime" (2026-11-27). The tab favicon (`public/favicon.svg`) was already the deco mark.
+- Decision: `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-332.png` and `icon-splash-512.png` are the PNGs from before #592, byte for byte. `og/icon.html` and `og/icon-splash.html` are back as their source. `icon-maskable-512.png` (desktop manifest, `maskable`) is new art: the `favicon.svg` mark at 80% (the `viewBox` of `og/icon-splash.html`) on full lime, so the mask does not cut it. The manifests, the URLs and the Android split are unchanged. The chat avatar and the notifications use `icon-192.png`, so they show the deco mark too.
+- Other options: Point the desktop `maskable` entry back at `icon-512.png` (the mark is nearer the mask edge).
+- Risk: low. iOS updates the icon only when the app is added again; Chrome updates it when the bytes change.
+- Undo: Revert this commit.
+- Status: open
+
+### 2026-12-16 · gimenes/pwa-icon-bust · Icon URLs carry `?v=deco` to bust caches
+
+- Agent: claude-opus-5-5
+- Context: After #1332 the owner's installed desktop app still showed the capybara. The icon URLs had not changed, so `manifest.webmanifest` was the same and Chrome had no reason to update the installed app. The previous entry ("The app icons are the old deco mark again") said the bytes were enough; they were not. The service worker caches nothing (it only handles push), so it needed no change.
+- Decision: Every icon URL gets `?v=deco`: the `src` of each icon in `manifest.webmanifest` and `manifest-android.webmanifest`, the `apple-touch-icon` link in `web/index.html`, the chat avatar (`CHAT_PICTURE` and `avatarOf`), the install card and the notification `icon`/`badge`. The PNG files and their names do not change. The next icon change must change the query value again.
+- Other options: Rename the PNG files (e.g. `icon-deco-192.png`), which also changes the manifest but touches every path and the `og/` docs. A `?v=` value from a build hash (more machinery for a rare change).
+- Risk: low. Chrome checks the manifest at most once a day per installed app, so the update can still take up to a day; iOS updates only when the app is added again.
+- Undo: Revert this commit.
+- Status: open
+
+### 2026-12-16 · codex/vibe-stale-nudge-372 · Opt in to stale thread alerts
+
+- Agent: GPT-6
+- Context: Gimenes wants @vibe to flag forgotten threads for people who turn it on in personal settings.
+- Decision: Store the preference on the account, off by default. The existing Book alarm posts a private notice to the current owner after three quiet days and marks the owner's Inbox wait. The notice is prewritten. The alarm rechecks thread activity and ownership after fetching preferences. The D1 query starts with candidate owners. Board and alert writes share a queue so an in-flight write cannot restore an Inbox highlight after opt-out. The preference column is attempted even if an unrelated index fails. The schema version is recorded only after both phases succeed.
+- Other options: A room-level switch gives room owners control over everyone's alerts. The old global switch also controls unrelated automatic posts.
+- Risk: medium. People can own many already-stalled threads. The existing limit of three notices per room per hour still applies.
+- Undo: Turn the setting off for the account. Existing notices stay in the owner's history.
+
+### 2026-12-16 · gimenes/app-public-share · Public room app links: the choices inside the brief
+
+- Agent: claude-opus-5-5
+- Context: The owner selected a public "Share" link for room apps only, served on chat.decocms.com, with no tool calls (deco.chat DM). The brief gave the table, the routes and the page. Some details were open.
+- Decision:
+  - The token is stored in plain text (the `file_shares` primary key), not as a hash, so a second "Compartilhar" on the same app gives the same link. It is a read link to one file, not a credential.
+  - The public page answers the app's `ui/initialize` and `ping` with a success (an empty host context) and every other JSON-RPC request with the error "not available in a shared link". Thus an app that waits for the handshake still draws, and a tool call fails at once instead of hanging.
+  - A link also stops when its maker leaves the room, so a person who was removed does not keep room content public.
+  - A deleted file is gone for a link, also when the room's owner made it (the room's own file route still shows it to the owner).
+  - Revoke in the UI is the notice's "Desativar link" button, right after "Compartilhar". There is no list of links. The API (`DELETE /api/share/:token`) has it for later.
+  - The page: `cache-control: no-store` (a revoke works on the next visit); the raw HTML: `private, max-age=60`. Both `noindex`.
+  - Analytics: `app_shared`, `app_unshared` (with the person) and `app_share_viewed` (no person) in `events`.
+- Other options: A hashed token with a new link for each share (more links to revoke). No answer to the app's requests (some apps hang on connect). A list of shared links in the room (more UI; can come later).
+- Risk: low
+- Undo: Revert the commit. The `file_shares` table can stay; no other code reads it.
 - Status: open

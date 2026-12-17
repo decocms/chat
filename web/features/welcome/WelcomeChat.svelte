@@ -140,7 +140,7 @@
   $effect(() => {
     onreveal?.(reveal);
   });
-  // The lines as the chat's messages: the guide is the app's own voice (@vibe), "you" is you, your agent speaks as
+  // The lines as the chat's messages: the guide is the app's own voice (chat, the room's built-in agent; @vibe before #1320), "you" is you, your agent speaks as
   // your agent. One minute apart, so the chat groups one speaker's lines under one face and name.
   const start = Date.now();
   const copyApp = $derived(createApplicationCopy(lang));

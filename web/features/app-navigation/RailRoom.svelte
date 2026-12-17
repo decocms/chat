@@ -25,6 +25,7 @@
     seen = 0,
     waiting = NOTHING_HERE,
     selected = false,
+    tip = true,
     onnavigate,
     onmenu,
   }: {
@@ -35,6 +36,8 @@
     /** What waits on you here (waits/model.ts needsYouHere). */
     waiting?: NeedsYouHere;
     selected?: boolean;
+    /** false: a hover opens something else beside it (the pinned rooms' list, PinnedRooms). */
+    tip?: boolean;
     onnavigate: (target: RoomTarget) => void;
     /** Opens the room's menu (a right-click, a long press, Shift+F10). */
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
@@ -58,7 +61,7 @@
     ? (trigger, point) => onmenu(room.id, trigger, point)
     : undefined}
 >
-  <Tooltip>
+  <Tooltip disabled={!tip}>
     <TooltipTrigger>
       {#snippet child({ props })}
         <a

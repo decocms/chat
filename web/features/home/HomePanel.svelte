@@ -42,7 +42,6 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import HomeSkeleton from "./HomeSkeleton.svelte";
-  import VibeCube from "./VibeCube.svelte";
   import { mountCube } from "./cube";
   import { byImportance, fanClasses, inFan } from "./deskHand";
   import NewMessage from "../app-navigation/NewMessage.svelte";
@@ -256,7 +255,7 @@
     claudeWait(wait)
       ? text("yourClaude")
       : wait.author === "ai"
-        ? "@vibe"
+        ? "chat"
         : wait.author_name || wait.author.split("@")[0] || "";
   const plainClick = (event: MouseEvent) =>
     !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey);
@@ -728,7 +727,8 @@
                       /><span
                         class="min-w-0 flex-1 truncate font-medium text-destructive"
                         >{who(wait)} · {text("needsYou")}</span
-                      >{:else if wait.author === "ai"}<VibeCube
+                      >{:else if wait.author === "ai"}<Avatar
+                        subject={{ kind: "chat" }}
                         size="2xs"
                         class="text-[10px]"
                       /><span class="min-w-0 flex-1 truncate">{who(wait)}</span

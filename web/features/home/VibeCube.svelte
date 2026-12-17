@@ -2,9 +2,8 @@
   import { cn } from "../../lib/studio/utils";
   import { vibeCube } from "./cube";
   /**
-   * @vibe's face: the rail's cube, at rest, at an avatar's size. One shared
-   * picture per theme (see `vibeCube`), so a channel full of @vibe costs one
-   * WebGL draw. The picture is a third larger than the tile, as on the rail:
+   * The Inbox uses the rail's cube at rest. One WebGL draw per theme supplies
+   * the shared picture (see `vibeCube`). The picture is a third larger than the tile, as on the rail:
    * the shader leaves room around the cube. Without WebGL it falls back to ✦.
    */
   type Size = "3xs" | "2xs" | "xs" | "sm" | "base";

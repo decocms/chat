@@ -656,7 +656,7 @@
                   >{vb.t("Respondendo a")}&nbsp;</span
                 ><b class="font-semibold text-foreground"
                   >{reply.author === "ai"
-                    ? "@vibe"
+                    ? "chat"
                     : isBot(reply)
                       ? reply.agent_name || vb.t("Webhook")
                       : reply.kind === "agent"

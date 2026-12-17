@@ -72,20 +72,28 @@
     controller,
     lang,
     header = true,
+    flat = false,
   }: {
     controller: AppNavigationSession;
     lang: HomeLanguage;
     /** Its own header ("Mensagens diretas" and +). The smart Inbox's sidebar draws one header over
      *  its two lists (SmartSidebar: Conversas | DMs, and the +), so this list has none there. */
     header?: boolean;
+    /** The smart Inbox's DMs tab (Pamela, as the desktop app, chat-desktop#210): Pra você's pattern, one list by
+     *  time with "Você" among the others by its time (always there: the tab is its shortcut), no "Conversas" header. */
+    flat?: boolean;
   } = $props();
   const personal = $derived(controller.personal.state),
     nav = $derived(controller.state),
     company = $derived(controller.company);
   const dms = $derived(dmEntries($personal.me));
-  // "Conversas": the DMs you talked in and your group conversations (MeBook.group), newest first.
+  // "Conversas": the DMs you talked in and your group conversations (MeBook.group), newest first; `flat`, "Você" too.
   const byTime = $derived(
     [
+      ...(flat && dms ? [dms.self] : []).map((entry) => ({
+        dm: entry,
+        group: null,
+      })),
       ...(dms?.talked ?? []).map((entry) => ({ dm: entry, group: null })),
       ...groupEntries($personal.me).map((entry) => ({
         dm: null,
@@ -247,8 +255,8 @@
           oninbox={controller.callbacks.inbox}
         />
       </li>{/if}
-    {#if dms}{@render dm(dms.self)}
-      {#if conversations.length}<li class="mt-3">
+    {#if dms}{#if !flat}{@render dm(dms.self)}{/if}
+      {#if conversations.length && !flat}<li class="mt-3">
           <SectionHeader title={homeText(lang, "dmConversations")} />
         </li>{/if}
       {#each conversations as row ((row.dm ?? row.group)?.room.id)}{#if row.dm}{@render dm(

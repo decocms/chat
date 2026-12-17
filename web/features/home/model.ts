@@ -8,7 +8,7 @@ import { countsOf, roomNeedsYou, waitText } from "../waits/model";
 import { createApplicationCopy } from "../application/copy";
 import { homeText, type HomeLanguage } from "./copy";
 import { stripLeadingMention } from "../../../shared/refs";
-import { isDmId } from "../../../shared/dm";
+import { isChatChannelId, isDmId } from "../../../shared/dm";
 import { roomIconUrl } from "../../../shared/avatar";
 import { isGroupBook } from "../room-scope/groupBook";
 export type RoomSummary = MeResult["books"][number];
@@ -151,7 +151,7 @@ export function markGroup<R extends { id: string; book: object }>(
 }
 /** A room drawn as a conversation (a DM's layout): a DM, or one of your group conversations. */
 export const isConversationRoom = (me: MeResult | null, roomId: string) =>
-  isDmId(roomId) || isGroupRoom(me, roomId);
+  isDmId(roomId) || isChatChannelId(roomId) || isGroupRoom(me, roomId);
 /** The DMs a room switcher lists: "Você" and the ones you've talked in. */
 export function switcherDms(me: MeResult | null) {
   const dms = dmEntries(me);
@@ -482,7 +482,7 @@ export function waitGroups(waits: readonly Wait[]) {
         (b.waits[0]?.ts ?? 0) - (a.waits[0]?.ts ?? 0),
     );
 }
-/** The triage filters: your Claude's asks, people's asks (and @vibe's), your tasks in review. */
+/** The triage filters: your Claude's asks, people's asks (and chat's), your tasks in review. */
 export type WaitKind = "claude" | "asks" | "reviews";
 export const waitKind = (wait: Wait): WaitKind =>
   claudeWait(wait) ? "claude" : /^[te]/.test(wait.ref) ? "reviews" : "asks";
@@ -537,7 +537,7 @@ export function chatList(me: MeResult | null) {
 }
 /**
  * A room's newest message as one line under its name: "Você: …", "Ana: …",
- * "Claude: …" or "@vibe: …". A DM leaves out the other person's name (the row
+ * "Claude: …" or "chat: …". A DM leaves out the other person's name (the row
  * is theirs). A room with no stored line yet shows its summary.
  */
 export function lastLine(
@@ -552,7 +552,9 @@ export function lastLine(
   const who = room.last_agent
     ? "Claude"
     : by === "ai"
-      ? "@vibe"
+      ? dm?.email === "ai"
+        ? ""
+        : "chat"
       : by && by === me?.email
         ? homeText(lang, "you")
         : dm

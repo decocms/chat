@@ -143,7 +143,7 @@ const pt = {
   partial: "Algumas salas não puderam ser consultadas. Tente de novo.",
   empty:
     "Nenhuma sala ainda. Crie uma, chame quem trabalha com você e conecte seu agent.",
-  summary: "Ainda sem resumo. O @vibe escreve um quando a conversa andar.",
+  summary: "Ainda sem resumo. O chat escreve um quando a conversa andar.",
   ask: "O que você quer resolver?",
   askPlaceholder:
     "Um pedido, uma ideia, uma tarefa pra alguém… eu acho a sala e a thread certas.",
@@ -419,7 +419,7 @@ const en: Record<keyof typeof pt, string> = {
   partial: "Some rooms could not be searched. Try again.",
   empty: "No rooms yet. Create one, invite your team and connect your agent.",
   summary:
-    "No summary yet. @vibe will write one when the conversation gets going.",
+    "No summary yet. chat will write one when the conversation gets going.",
   ask: "What do you want to work on?",
   askPlaceholder:
     "A request, an idea, a task for someone… I will find the right room and thread.",

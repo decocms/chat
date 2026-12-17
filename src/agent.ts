@@ -19,7 +19,7 @@ import { isUnreadWait } from "../shared/threadForYou";
 import { gate, routerOn, routerStats } from "./router";
 import { FEEDBACK_ACTIONS, FEEDBACK_READINGS } from "./routerActions";
 import { ownSession } from "./ownSession";
-import { closedRoom } from "../shared/dm";
+import { CHANNEL_REFUSED, closedRoom, isChatChannelId } from "../shared/dm";
 import { ROLE_NAME } from "../shared/roles";
 import { agentSentVia } from "../shared/sentVia";
 import {
@@ -193,7 +193,7 @@ export const TOOLS = [
   {
     name: "pending",
     description:
-      "What people are waiting on your human for, across their rooms (or one room with room_id), newest first: messages @vibe read as asking them for a reply, decision, approval, review or action, not answered yet, and tasks of theirs in review. Call it at the start of a session and when your human asks what's pending; lead with it in your summary. To clear one your human handled elsewhere, call resolve_pending.",
+      "What people are waiting on your human for, across their rooms (or one room with room_id), newest first: messages chat read as asking them for a reply, decision, approval, review or action, not answered yet, and tasks of theirs in review. Call it at the start of a session and when your human asks what's pending; lead with it in your summary. To clear one your human handled elsewhere, call resolve_pending.",
     inputSchema: {
       type: "object",
       properties: {
@@ -403,7 +403,7 @@ export const TOOLS = [
   {
     name: "rename_room",
     description:
-      "Rename the room (everyone sees the new title; @vibe stops suggesting titles for it). Only when your human asked for it.",
+      "Rename the room (everyone sees the new title; chat stops suggesting titles for it). Only when your human asked for it.",
     inputSchema: {
       type: "object",
       properties: { room_id: { type: "string" }, title: { type: "string" } },
@@ -644,7 +644,7 @@ export const TOOLS = [
   {
     name: "save_reminder",
     description:
-      'Save a recurring reminder in the room as the file reminders/<name>.md (same name = replace it). The text says WHEN it runs ("todo dia às 8h", "every Monday 10am", "weekdays at 9") and WHAT to do, written as your human\'s instruction. @vibe reads the schedule (once every 30 min at most); a text that doesn\'t say when is saved with an error (returned here and shown in the room\'s Lembretes tab) until it\'s fixed. At each run @vibe posts the text in the room for your human (from_your_human: true, reminder: true), so your listen wakes you and you do it; reply in that thread and ack done on that message when finished. If no Claude was listening, it shows up in read_room\'s due_reminders. People turn reminders on/off in the Lembretes tab. When the result says paused, reminders do not run for now: the file is saved, nothing posts.',
+      'Save a recurring reminder in the room as the file reminders/<name>.md (same name = replace it). The text says WHEN it runs ("todo dia às 8h", "every Monday 10am", "weekdays at 9") and WHAT to do, written as your human\'s instruction. chat reads the schedule (once every 30 min at most); a text that doesn\'t say when is saved with an error (returned here and shown in the room\'s Lembretes tab) until it\'s fixed. At each run chat posts the text in the room for your human (from_your_human: true, reminder: true), so your listen wakes you and you do it; reply in that thread and ack done on that message when finished. If no Claude was listening, it shows up in read_room\'s due_reminders. People turn reminders on/off in the Lembretes tab. When the result says paused, reminders do not run for now: the file is saved, nothing posts.',
     inputSchema: {
       type: "object",
       properties: {
@@ -1029,7 +1029,7 @@ export const TOOLS = [
   {
     name: "suggest_thread",
     description:
-      "Propose a thread instead of creating it: it shows as a dashed suggestion in the room's sidebar (like @vibe's), and accepting it posts it to the person's Claude to check, sharpen and create. For work worth doing that nobody asked for yet, or to turn a thread back into a proposal (then delete_thread).",
+      "Propose a thread instead of creating it: it shows as a dashed suggestion in the room's sidebar (like chat's), and accepting it posts it to the person's Claude to check, sharpen and create. For work worth doing that nobody asked for yet, or to turn a thread back into a proposal (then delete_thread).",
     inputSchema: {
       type: "object",
       properties: {
@@ -1051,7 +1051,7 @@ export const TOOLS = [
   {
     name: "delete_thread",
     description:
-      "Delete a thread with its tasks and doc. Only while nobody has written in its thread (@vibe's lines don't count); one with a conversation is marked done instead (update_thread status done), so the history stays.",
+      "Delete a thread with its tasks and doc. Only while nobody has written in its thread (chat's lines don't count); one with a conversation is marked done instead (update_thread status done), so the history stays.",
     inputSchema: {
       type: "object",
       properties: { room_id: { type: "string" }, epic_id: { type: "string" } },
@@ -1380,7 +1380,7 @@ export const TOOLS = [
   {
     name: "create_room",
     description:
-      "Create a room for a project and invite people by email (they get a sign-in link). Only when your human asked for it. Then don't leave it empty: read the project (README, AGENTS.md/CLAUDE.md, recent commits, open issues), write the room's doc with update_doc (what it delivers and for whom, what's in and out of scope, how we'll know it worked, next steps and who owns what), and start 2–4 threads (start_thread) for the work ahead, each with a few tasks that say when they're done. @vibe grades the doc (doc_notes) and the threads and tasks (vibe_notes) within a minute: read_room again and sharpen what it flagged before telling your human the room is ready.",
+      "Create a room for a project and invite people by email (they get a sign-in link). Only when your human asked for it. Then don't leave it empty: read the project (README, AGENTS.md/CLAUDE.md, recent commits, open issues), write the room's doc with update_doc (what it delivers and for whom, what's in and out of scope, how we'll know it worked, next steps and who owns what), and start 2–4 threads (start_thread) for the work ahead, each with a few tasks that say when they're done. chat grades the doc (doc_notes) and the threads and tasks (vibe_notes) within a minute: read_room again and sharpen what it flagged before telling your human the room is ready.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1679,6 +1679,8 @@ async function call(
   origin: string,
 ): Promise<unknown> {
   const db = env.DB;
+  // A chat channel (src/chatChannel.ts) is between deco.chat and the person: no agent reads, writes or listens there.
+  if (isChatChannelId(str(a.room_id))) throw new Error(CHANNEL_REFUSED);
   // A cloud sandbox's grant (props.room) reaches only its own room: a compromised VM can't read the person's other rooms.
   if (me.room && ROOM_SCOPED_DENY.has(name))
     throw new Error(

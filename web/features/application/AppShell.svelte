@@ -19,11 +19,12 @@
   import type { ComposerDrafts } from "../composer/drafts";
   import InboxNav from "./InboxNav.svelte";
   import NewMessage from "../app-navigation/NewMessage.svelte";
+  import PinnedRooms from "./PinnedRooms.svelte";
   import SmartSidebar, {
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
   import { inboxNeedsYou } from "../waits/model";
-  import { isConversationRoom, unreadDms } from "../home/model";
+  import { isConversationRoom } from "../home/model";
   import { isSmartInboxId } from "../../../shared/dm";
   import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
   import { waitsByAction } from "../smart-inbox/groups";
@@ -249,15 +250,6 @@
       smartPick === "dms"
       ? "all"
       : smartPick,
-  );
-  const smartDmsUnread = $derived(
-    unreadDms(
-      $personal.me,
-      $personal.seen,
-      $application.route.kind === "room"
-        ? $application.route.target.roomId
-        : null,
-    ).length,
   );
   function pickSmart(tab: SmartSidebarTab) {
     if (!current()) return;
@@ -610,7 +602,11 @@
         onreload={() => {
           if (current()) services.actions.reload();
         }}
-      />{/if}
+        >{#snippet pinned()}<PinnedRooms
+            {services}
+            {ago}
+          />{/snippet}</AppNavigation
+      >{/if}
     {#if $personal.me && framed}<!-- Desktop: one framed surface under the DM list and the page,
       the same as a room's (RoomLayoutFrame), so the list doesn't jump when you go from a DM back home. -->
       <div
@@ -640,7 +636,6 @@
             }}
           />{:else if !phone.current}<SmartSidebar
             mode={smartMode}
-            allCount={inboxNeedsYou($personal.me).count + smartDmsUnread}
             t={services.t}
             onpick={pickSmart}
             top={welcome && $welcomeView ? welcomeTop : undefined}
@@ -658,7 +653,8 @@
                 controller={services.navigation}
                 lang={services.language}
                 header={false}
-              /><!-- DMs: by time only, whatever the toggle says (Gimenes #12851). -->{/snippet}</SmartSidebar
+                flat
+              /><!-- DMs: by time only (Gimenes #12851), "Você" among them (Pamela, as the desktop app). -->{/snippet}</SmartSidebar
           >{:else}<DmNav
             controller={services.navigation}
             lang={services.language}

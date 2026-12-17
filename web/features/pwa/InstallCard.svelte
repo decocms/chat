@@ -43,7 +43,7 @@
     >
       <div class="flex min-h-8 min-w-0 items-center gap-2.5">
         <img
-          src="/icon-192.png"
+          src="/icon-192.png?v=deco"
           alt=""
           class="size-7 shrink-0 rounded-lg"
         /><span class="grid min-w-0 flex-1"
@@ -90,7 +90,7 @@
     class="space-y-2 rounded-surface border border-border bg-card py-2 pr-2 pl-3 font-sans text-sm text-foreground"
   >
     <div class="flex items-center gap-3 max-md:gap-2">
-      <img src="/icon-192.png" alt="" class="size-8 rounded-lg" /><span
+      <img src="/icon-192.png?v=deco" alt="" class="size-8 rounded-lg" /><span
         class="min-w-0 flex-1 leading-5 font-medium max-md:text-[15px]"
         >{text("install")}</span
       >{#if !$view.ios || $view.safari}<Button
@@ -128,9 +128,11 @@
     class="mb-4 space-y-3 rounded-surface border border-border bg-card p-4 font-sans text-sm text-foreground"
   >
     <div class="flex items-center gap-3">
-      <img src="/icon-192.png" alt="" class="size-10 rounded-control" /><Heading
-        class="flex-1 text-lg">{text("install")}</Heading
-      ><IconButton
+      <img
+        src="/icon-192.png?v=deco"
+        alt=""
+        class="size-10 rounded-control"
+      /><Heading class="flex-1 text-lg">{text("install")}</Heading><IconButton
         label={text("close")}
         onclick={(event) => {
           if (current(event)) owner.dismissInstall();

@@ -314,22 +314,40 @@ test("only emitted stable worker assets are public; raw worker realm source and 
     await rm(root, { recursive: true, force: true });
   }
 });
-test("foreground policy keeps self/quiet suppression and explicit agent relevance; each switch gates its own output", () => {
+test("foreground policy alerts only for a message addressed to you; each switch gates its own output", () => {
   const room = {
     me: "me@example.test",
-    messages: [{ id: 1, author: "me@example.test" }],
+    messages: [
+      { id: 1, author: "me@example.test" },
+      { id: 2, author: "me@example.test", kind: "agent" },
+    ],
   };
-  const base = { text: "hello", author: "other@example.test", thread: "main" };
+  const base = {
+    text: "@me hello",
+    author: "other@example.test",
+    thread: "main",
+  };
   const policy = (
     message: Parameters<typeof notificationPolicy>[0],
     hidden = true,
     device = { notifications: true, sound: true },
+    dm = false,
   ) =>
-    notificationPolicy(message, room, "main", hidden, device, (handle) =>
-      handle === "me" ? room.me : null,
+    notificationPolicy(
+      message,
+      { ...room, book: { dm } },
+      "main",
+      hidden,
+      device,
+      (handle) => (handle === "me" ? room.me : null),
     );
-  expect(policy(base)).toMatchObject({ chime: true, browser: true });
-  expect(policy(base, false)).toMatchObject({ chime: false, browser: false });
+  expect(policy(base)).toMatchObject({
+    mentioned: true,
+    chime: true,
+    browser: true,
+  });
+  // On screen: the chime for a mention, no browser notification.
+  expect(policy(base, false)).toMatchObject({ chime: true, browser: false });
   expect(policy({ ...base, author: room.me })).toMatchObject({ chime: false });
   expect(policy({ ...base, quiet: true })).toMatchObject({ chime: false });
   expect(
@@ -343,14 +361,43 @@ test("foreground policy keeps self/quiet suppression and explicit agent relevanc
   expect(
     policy(base, true, { notifications: true, sound: false }),
   ).toMatchObject({ chime: false, browser: true });
-  expect(policy({ ...base, kind: "agent" })).toMatchObject({ chime: false });
-  expect(policy({ ...base, kind: "agent", reply_to: 1 })).toMatchObject({
+  // A line that is not addressed to you is only bold: a person's, an agent's, your own agent's.
+  const plain = { ...base, text: "hello" };
+  expect(policy(plain)).toMatchObject({ chime: false, browser: false });
+  expect(policy({ ...plain, kind: "agent" })).toMatchObject({ chime: false });
+  expect(policy({ ...plain, author: room.me, kind: "agent" })).toMatchObject({
+    chime: false,
+  });
+  // A reply to your message alerts; a reply to your agent's message does not.
+  expect(policy({ ...plain, reply_to: 1 })).toMatchObject({
+    chime: true,
+    browser: true,
+  });
+  expect(policy({ ...plain, kind: "agent", reply_to: 1 })).toMatchObject({
     chime: true,
   });
-  expect(policy({ ...base, kind: "agent", text: "@me help" })).toMatchObject({
+  expect(policy({ ...plain, reply_to: 2 })).toMatchObject({ chime: false });
+  // Your own agent that mentions you alerts.
+  expect(policy({ ...base, author: room.me, kind: "agent" })).toMatchObject({
     mentioned: true,
     chime: true,
   });
+  // @room (also @sala, @todos) alerts everyone, from an agent too.
+  expect(policy({ ...plain, text: "@room deploy às 18h" })).toMatchObject({
+    chime: true,
+    browser: true,
+  });
+  expect(
+    policy({ ...plain, text: "@todos olhem isso", kind: "agent" }),
+  ).toMatchObject({ chime: true });
+  // A reminder for you, and a person's message in a DM.
+  expect(policy({ ...plain, for_who: room.me })).toMatchObject({ chime: true });
+  expect(
+    policy(plain, true, { notifications: true, sound: true }, true),
+  ).toMatchObject({ chime: true, browser: true });
+  expect(
+    policy({ ...plain, kind: "agent" }, true, undefined, true),
+  ).toMatchObject({ chime: false });
 });
 test("install outcomes and typed push responses reject malformed data; sent zero remains zero", async () => {
   expect(installOutcome({ outcome: "dismissed" })).toBe("dismissed");
@@ -550,7 +597,7 @@ test("a notification's title is who wrote, then the room; an agent is just Agent
   expect(title({ author: "ana@x.test", kind: "agent" }, "Produto", true)).toBe(
     "Agent · Produto",
   );
-  expect(title({ author: "ai" }, "Produto")).toBe("@vibe · Produto");
+  expect(title({ author: "ai" }, "Produto")).toBe("chat · Produto");
   expect(title({ author: "ana@x.test" }, null)).toBe("Ana");
 });
 test("foreground policy: a mention link to my uid is a mention, whatever its label (mentions as links)", () => {

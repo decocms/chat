@@ -261,3 +261,20 @@ test("hubReplica.agents reads room.agents; a failed read is null", async () => {
   fail = true;
   expect(await r.agents(ROOM)).toBe(null);
 });
+
+test("the current and old system labels match the same stored author", () => {
+  const room = {
+    ...(state([msg(1, { author: "ai" })]) as unknown as Room),
+    id: ROOM,
+    typing: {},
+  };
+  const local = localRead(room, 0, { from: 0, syncedAt: 1 });
+  for (const from of ["chat", "@vibe"]) {
+    const diff = shadowDiff(
+      { messages: [{ id: 1, epic_id: "main", from, text: "m1" }] },
+      local,
+    );
+    expect(diff.compared).toBe(1);
+    expect(diff.fields).toEqual({});
+  }
+});

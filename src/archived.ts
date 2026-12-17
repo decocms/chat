@@ -4,7 +4,7 @@
 /** GET /api/archived: your archived rooms and DMs, newest first. A DM is named after the other person (their name,
  *  else their email; ?2 for "Você"), not with the pair title its row keeps. `dm` is 1 for a DM, `group` for a group
  *  conversation (books.grp, titled like a room). */
-export const ARCHIVED_SQL = `SELECT b.id, b.folder, b.summary, b.updated_at, m.archived_at, b.dm IS NOT NULL AS dm, b.grp IS NOT NULL AS "group",
+export const ARCHIVED_SQL = `SELECT b.id, b.folder, b.summary, b.updated_at, m.archived_at, (b.dm IS NOT NULL OR b.id GLOB 'ch*') AS dm, b.grp IS NOT NULL AS "group",
     CASE WHEN b.dm IS NULL THEN b.title ELSE coalesce(
       (SELECT coalesce(u.name, p.email) FROM members p LEFT JOIN users u ON u.email = p.email WHERE p.book_id = b.id AND p.email != m.email),
       ?2) END AS title,
@@ -15,4 +15,4 @@ export const ARCHIVED_SQL = `SELECT b.id, b.folder, b.summary, b.updated_at, m.a
 /** /api/me's count of your archived conversations (?1 = your email): DMs with a message, and group conversations
  *  (books.grp). The DM list shows "Arquivadas" only when there is one. */
 export const ARCHIVED_DMS_SQL = `SELECT count(*) FROM members m JOIN books b ON b.id = m.book_id
-  WHERE m.email = ?1 AND m.archived_at IS NOT NULL AND ((b.dm IS NOT NULL AND b.last_msg_id IS NOT NULL) OR b.grp = 1)`;
+  WHERE m.email = ?1 AND m.archived_at IS NOT NULL AND ((b.dm IS NOT NULL AND b.last_msg_id IS NOT NULL) OR b.id GLOB 'ch*' OR b.grp = 1)`;

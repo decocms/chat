@@ -37,7 +37,13 @@ import { ARCHIVED_DMS_SQL } from "./archived";
 import { canDm, dmIds, openDm, openDmWith } from "./dm";
 import { openSmartInbox } from "./smartInbox";
 import { findSecret } from "./secrets";
-import { closedRoom, groupPeople, MUTUAL } from "../shared/dm";
+import {
+  CHANNEL_NAME,
+  closedRoom,
+  groupPeople,
+  isChatChannelId,
+  MUTUAL,
+} from "../shared/dm";
 import { orgDomain, orgDomainsOf } from "./orgDomains";
 import {
   answerInvite,
@@ -104,6 +110,7 @@ import {
 import { railFolders, saveRail, setRailFolder } from "./railFolders";
 import type { HubSocket } from "./agentPresence";
 import { autoApproveOn } from "./privateAsk";
+import { createShare, findShare, revokeShare } from "./share";
 
 // The app shell's version, per isolate (a deploy is a new isolate): open tabs compare it to reload.
 let appVersion: string | undefined;
@@ -182,6 +189,13 @@ export async function meFor(
   const domains = domain
     ? JSON.stringify(await orgDomainsOf(db, domain))
     : null;
+  const readProfile = async (includeStaleAlerts = true) =>
+    db
+      .prepare(
+        `SELECT name, avatar, lang, read_receipts, auto_approve, show_message_via, ${includeStaleAlerts ? "vibe_stale_alerts" : "NULL AS vibe_stale_alerts"}, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`,
+      )
+      .bind(email)
+      .first<Record<string, unknown>>();
   // One round trip's worth: the reads run together.
   const [
     books,
@@ -215,7 +229,7 @@ export async function meFor(
        FROM books b JOIN members m ON m.book_id = b.id
        LEFT JOIN human_reads r ON r.email = m.email AND r.book_id = b.id
        -- A smart Inbox (src/smartInbox.ts) opens from its own button: it is in no list of rooms.
-       WHERE m.email = ? AND m.archived_at IS NULL AND b.id NOT GLOB 'si*' AND (b.dm IS NULL OR b.last_msg_id IS NOT NULL) ORDER BY b.updated_at DESC`,
+       WHERE m.email = ? AND m.archived_at IS NULL AND b.id NOT GLOB 'si*' AND (b.id NOT GLOB 'ch*' OR b.last_by IS NOT NULL) AND (b.dm IS NULL OR b.last_msg_id IS NOT NULL) ORDER BY b.updated_at DESC`,
       )
       .bind(email)
       .all(),
@@ -262,12 +276,12 @@ export async function meFor(
         avatar: number | null;
         rooms: string;
       }>(),
-    db
-      .prepare(
-        `SELECT name, avatar, lang, read_receipts, auto_approve, show_message_via, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`,
-      )
-      .bind(email)
-      .first<Record<string, unknown>>(),
+    readProfile().catch((error) => {
+      // Keep the account readable while the optional setting's migration retries.
+      if (!/\bno such column: vibe_stale_alerts\b/i.test(String(error)))
+        throw error;
+      return readProfile(false);
+    }),
     waitsFor(db, email),
     domain
       ? db
@@ -302,6 +316,13 @@ export async function meFor(
   const language = asLang(selectedLanguage ?? me?.lang ?? reqLang(req));
   const tombstone = language === "en" ? "Message deleted" : "Mensagem apagada";
   for (const b of books.results) if (b.last_deleted) b.last_text = tombstone; // raw-text: written, not read: the tombstone
+  // Your chat channel (src/chatChannel.ts) is listed as a DM with chat, once it has a message.
+  for (const b of books.results)
+    if (isChatChannelId(String(b.id))) {
+      b.dm = 1;
+      b.members = `${email},ai`;
+      b.peer_name = CHANNEL_NAME;
+    }
   // `group` is sent only for a group conversation (1): every other room leaves the field out, as older clients expect.
   for (const b of books.results) if (b.group !== 1) delete b.group;
   // Every D1 column is nullable: the columns a legacy row may leave empty get their neutral value, then each row is
@@ -360,6 +381,7 @@ export async function meFor(
     read_receipts: me?.read_receipts !== 0,
     auto_approve: autoApproveOn(me?.auto_approve as number | null | undefined),
     show_message_via: me?.show_message_via !== 0,
+    vibe_stale_alerts: me?.vibe_stale_alerts === 1,
     archived_dms: Number(me?.archived_dms ?? 0),
     counts,
     waits: keep(
@@ -879,6 +901,11 @@ export function services(
         email,
       ),
     roomOrg: (roomId) => roomOrg(env.DB, roomId, email),
+    shareApp: (roomId, fileId) =>
+      createShare(env, email, new URL(req0.url).origin, roomId, fileId, en),
+    unshareApp: (token) => revokeShare(env, email, token),
+    sharedApp: (roomId, fileId) =>
+      findShare(env, email, new URL(req0.url).origin, roomId, fileId),
     setRoomOrg: (roomId, open) => setRoomOrg(env.DB, roomId, email, open),
     saveRail: (items) => saveRail(env.DB, email, items),
     setRailFolder: (id, patch) => setRailFolder(env.DB, email, id, patch),
@@ -1051,6 +1078,33 @@ export function services(
         .run();
       // The rooms read it when you post, kept for SENT_VIA_TTL_MS (src/book.ts sentViaFor): no poke reaches them.
       ctx.waitUntil(poke(env, [email], { t: "me" }));
+      return { on };
+    },
+    setVibeStaleAlerts: async (on) => {
+      const rooms = await env.DB.prepare(
+        `SELECT DISTINCT w.book_id FROM waits w
+         JOIN members m ON m.book_id = w.book_id AND m.email = w.email
+         WHERE w.email = ? AND w.ref LIKE 'e%'`,
+      )
+        .bind(email)
+        .all<{ book_id: string }>();
+      await env.DB.prepare(
+        `UPDATE users SET vibe_stale_alerts = ? WHERE email = ?`,
+      )
+        .bind(on ? 1 : 0, email)
+        .run();
+      ctx.waitUntil(poke(env, [email], { t: "me" }));
+      await Promise.all(
+        rooms.results.map(async ({ book_id }) => {
+          const sync = () =>
+            bookStub(env, book_id).syncStaleAlertPreference(email);
+          await sync()
+            .catch(sync)
+            .catch((error) =>
+              console.error("sync stale alerts", book_id, String(error)),
+            );
+        }),
+      );
       return { on };
     },
     setHandle: (handle) => setHandle(env.DB, email, handle),

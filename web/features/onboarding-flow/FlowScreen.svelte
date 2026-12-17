@@ -32,10 +32,8 @@
 
 {#snippet guide(lines: FlowCopyKey[])}
   <div class="flex gap-3">
-    <span
-      class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand text-brand-foreground"
-      ><Icon icon="cube-01" size={18} /></span
-    >
+    <!-- The guide is chat, the room's built-in agent: its own face (Avatar kind "chat", #1320). -->
+    <Avatar subject={{ kind: "chat" }} size="base" class="shrink-0" />
     <div class="flex min-w-0 flex-1 flex-col gap-1.5">
       <div class="flex items-baseline gap-2">
         <span class="text-sm font-semibold">{say("guide")}</span><span

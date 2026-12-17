@@ -50,6 +50,7 @@ import { codexHasPluginCache, ensureCodexHooks, runHook } from "./codexHooks";
 import { inApp, linkCli, ownerApp, PKG } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { hubWake } from "./hubWake";
+import { claudeTranscript, type Listener, listenerAlive, ownAgentPid } from "./clientPid";
 import {
   codexNewsKey,
   codexWakeFallbackDelay,
@@ -137,8 +138,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.152" */
-const VERSION = "1.10.152";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.161" */
+const VERSION = "1.10.161";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -311,7 +312,10 @@ const codexThread = () =>
 function codexOpen() {
   try {
     return codexOpenIn(
-      execFileSync("ps", ["-axo", "command="], { encoding: "utf8" }).split("\n"),
+      execFileSync("ps", ["-axo", "command="], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).split("\n"),
     );
   } catch {
     return true;
@@ -3686,29 +3690,6 @@ To update: npm i -g @decocms/chat@latest (or run bunx @decocms/chat@latest).
 
 Options: --model "Claude Opus 5.5" (or DECO_CHAT_MODEL) names the agent in the room; --role <name> (or DECO_CHAT_ROLE) makes it that role (a room file agents/<name>.md); --origin for a local server.`;
 
-/** The pid of the Claude Code or Codex process that runs this command (an ancestor named claude or codex), if any. */
-function agentAncestorPid(): number | undefined {
-  let pid = process.ppid;
-  try {
-    for (let i = 0; i < 8 && pid > 1; i++) {
-      const [ppid, ...cmd] = execFileSync(
-        "ps",
-        ["-o", "ppid=,comm=", "-p", String(pid)],
-        { encoding: "utf8" },
-      )
-        .trim()
-        .split(/\s+/);
-      if (/(^|\/)(claude|codex)$/i.test(cmd.join(" "))) return pid;
-      pid = Number(ppid);
-    }
-  } catch {}
-  return undefined;
-}
-/** The pid of the Claude Code or Codex process that runs this listen, else the parent: the hub keeps the session live
- *  while it runs. */
-function claudePid(): number {
-  return agentAncestorPid() ?? process.ppid;
-}
 // ---- The hub: one WebSocket per machine for every listening Claude ----
 
 // A notice on the person's socket. It is a JSON-RPC notification ({jsonrpc, method, params}, src/person.ts); the tagged
@@ -3914,7 +3895,6 @@ async function hub() {
   const replicaMode = process.env.DECO_CHAT_REPLICA === "shadow";
   let replica: HubReplica | null = null;
   const LIVE_FILE = join(HOME, "hub-live.json");
-  type Listener = { pid: number; book?: string };
   const live = new Map<string, Listener[]>();
   const persisted = readJson<Record<string, number | Listener[]>>(
     LIVE_FILE,
@@ -3958,14 +3938,8 @@ async function hub() {
   setInterval(() => {
     let changed = false;
     for (const [id, listeners] of live) {
-      const active = listeners.filter(({ pid }) => {
-        try {
-          process.kill(pid, 0);
-          return true;
-        } catch {
-          return false;
-        }
-      });
+      const now = Date.now();
+      const active = listeners.filter((entry) => listenerAlive(entry, now));
       if (active.length === listeners.length) continue;
       changed = true;
       if (active.length) live.set(id, active);
@@ -4298,13 +4272,31 @@ async function hub() {
       lpid > 1
     ) {
       const listenBook = /^[a-z0-9]{6,40}$/.test(book) ? book : undefined;
-      const listeners = live.get(lid) ?? [];
+      // The transcript of a Claude the listen did not find above it (cli/clientPid.ts listenerAlive).
+      const log = u.searchParams.get("log") ?? "";
+      const listener = {
+        pid: lpid,
+        book: listenBook,
+        // A local file only: a UNC path (\\host\share) would stat over the network every sweep.
+        ...(isAbsolute(log) && !/^[\\/]{2}/.test(log) && log.endsWith(".jsonl")
+          ? { log }
+          : {}),
+      };
+      // Each Windows listen runs under a new shell (a new pid): it replaces the entry of the same transcript and room
+      // instead of adding one per wake.
+      const listeners = (live.get(lid) ?? []).filter(
+        (entry) =>
+          !listener.log ||
+          entry.log !== listener.log ||
+          entry.book !== listenBook ||
+          entry.pid === lpid,
+      );
       if (
         !listeners.some(
           (entry) => entry.pid === lpid && entry.book === listenBook,
         )
       ) {
-        live.set(lid, [...listeners, { pid: lpid, book: listenBook }]);
+        live.set(lid, [...listeners, listener]);
         saveLive();
         sendLive();
       }
@@ -4679,7 +4671,7 @@ async function main() {
                 model: flag("model"),
                 role: flag("role"),
                 take: flag("take"),
-                codex_pid: agentAncestorPid(),
+                codex_pid: ownAgentPid(),
                 env: Object.fromEntries(
                   CODEX_LISTENER_ENV.map((key) => [key, process.env[key]]),
                 ),
@@ -4783,6 +4775,7 @@ async function main() {
           /deco-chat.*listen|cli\.mjs.*listen/.test(
             execFileSync("ps", ["-p", String(old), "-o", "command="], {
               encoding: "utf8",
+              stdio: ["ignore", "pipe", "ignore"],
             }),
           )
         )
@@ -5037,14 +5030,20 @@ async function main() {
       hubGrace = HUB_GRACE_MS;
       if (readJson<{ socket?: boolean } | null>(HUB, null)?.socket !== false) {
         // agent + pid: the hub tells the server which sessions live on this machine while their Claude or Codex
-        // lives (src/agentPresence.ts).
+        // lives (src/agentPresence.ts). No claude found above the listen (Windows): its transcript too
+        // (cli/clientPid.ts listenerAlive).
+        const client = wake ? undefined : ownAgentPid();
         const pid = listenerPresencePid(
           !!wake,
           flag("codex-pid"),
           process.pid,
-          claudePid,
+          () => client ?? process.ppid,
         );
-        const me = `&agent=${encodeURIComponent(agent)}&pid=${pid}`;
+        const log =
+          wake || client
+            ? undefined
+            : claudeTranscript(process.env.CLAUDE_CODE_SESSION_ID);
+        const me = `&agent=${encodeURIComponent(agent)}&pid=${pid}${log ? `&log=${encodeURIComponent(log)}` : ""}`;
         const wait = async (since: number) =>
           (await (
             await hubFetch(

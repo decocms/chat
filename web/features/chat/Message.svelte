@@ -34,9 +34,9 @@
   } from "./model";
   import { messageById } from "../../../shared/replica/privacy";
   import { isCallNote } from "../../../shared/call";
+  import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
   import { channelBotId } from "../../../shared/channelBot";
   import { sentViaText } from "../../../shared/sentVia";
-  import VibeCube from "../home/VibeCube.svelte";
   import {
     AGENT_NAMES,
     agentProvider,
@@ -251,7 +251,7 @@
   // A reply always opens with its own header (and the quote line above it), like Discord.
   const continuous = $derived(continues(previous, m));
   const kind = $derived(messageKind(m));
-  // Reactions go on people's and agents' messages, not on @vibe notices, issues or reminders.
+  // Reactions go on people's and agents' messages, not on chat notices, issues or reminders.
   const reactable = $derived(
     !origin && kind !== "issue" && kind !== "notice" && kind !== "reminder",
   );
@@ -357,7 +357,11 @@
     const said = words(m.text);
     return said.length > 0 && said.every((word) => inTitle.has(word));
   });
-  const author = (message: ChatMessage) => messageAuthor(message, vb);
+  const channel = $derived(isChatChannelId(room.id));
+  const author = (message: ChatMessage) =>
+    channel && message.author === "ai"
+      ? CHANNEL_NAME
+      : messageAuthor(message, vb);
   /** An agent's message opens the agent's own card (older messages, with no @name, their person's). */
   const agentCard = $derived(
     m.kind === "agent" && m.agent_name
@@ -405,7 +409,7 @@
     t={vb.t}
   />{/snippet}
 <!-- A line of the call itself (shared/call.ts isCallNote): a phone, as the call's line in the chat (CallLine), not
-     @vibe's cube. -->
+     the chat icon. -->
 {#snippet callMark(box: string, px: number)}<span
     aria-hidden="true"
     data-call-note-avatar
@@ -428,7 +432,7 @@
   use:swipeMessage={{
     enabled: !origin && !outgoing && !editing && !selecting,
     reply: () => {
-      if (active) actions.reply(m.id);
+      if (active && !channel) actions.reply(m.id);
     },
     hold: () => {
       if (!active) return;
@@ -504,7 +508,8 @@
       {#if quote}{#if isCallNote(quote)}{@render callMark(
             "size-4",
             10,
-          )}{:else if quote.author === "ai"}<VibeCube
+          )}{:else if quote.author === "ai"}<Avatar
+            subject={{ kind: "chat" }}
             size="2xs"
           />{:else if isBot(quote)}<Avatar
             subject={{ kind: "bot", picture: botAvatarUrl(room.id, quote) }}
@@ -557,10 +562,12 @@
         >{:else if !continuous}{#if isCallNote(m)}{@render callMark(
             "size-10",
             16,
-          )}{:else if m.author === "ai"}<VibeCube
-            size="base"
-            class="text-base"
-          />{:else if isBot(m)}<!-- A webhook or a channel bot is a system, not a person's agent: a plain tile, no person in the
+          )}{:else if m.author === "ai"}<CardPopover
+            email="ai"
+            label="chat"
+            class="inline-flex rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
+            ><Avatar subject={{ kind: "chat" }} size="base" /></CardPopover
+          >{:else if isBot(m)}<!-- A webhook or a channel bot is a system, not a person's agent: a plain tile, no person in the
                corner. A click opens the bot's own card, as one on its @mention does (Gimenes #12343). -->
           <CardPopover
             email={m.author}
@@ -650,7 +657,9 @@
                   ? AGENT_NAMES[agentProvider(agentVia(m))]
                   : "text-foreground",
               ]}>{author(m)}</span
-            >{/snippet}{#if m.author === "ai"}{@render name()}{:else if isBot(m)}<CardPopover
+            >{/snippet}{#if isCallNote(m)}{@render name()}{:else if m.author === "ai"}<CardPopover
+              email="ai">{@render name()}</CardPopover
+            >{:else if isBot(m)}<CardPopover
               email={m.author}
               agent={botCard}
               picture={botAvatarUrl(room.id, m)}

@@ -1,5 +1,6 @@
 import type { MeResult, SearchResult } from "../../../shared/schemas";
 import type { Room } from "../../../shared/room";
+import { isChatChannelId } from "../../../shared/dm";
 import { dmEntry, fold, roomIcon, searchRooms } from "../home/model";
 
 /** Where a forward can go: a room's main thread, a DM, or a thread of a room. */
@@ -61,9 +62,13 @@ export function forwardDestinations(
         detail: here,
         dm: !!room.book.dm,
       })),
-  ].filter((value) => match(value.title, value.detail));
+  ].filter(
+    (value) =>
+      // Nobody writes in a chat channel.
+      !isChatChannelId(value.roomId) && match(value.title, value.detail),
+  );
   const others = searchRooms(me?.books ?? [], query)
-    .filter((value) => value.id !== room.id)
+    .filter((value) => value.id !== room.id && !isChatChannelId(value.id))
     .map((value): ForwardDestination => {
       const dm = value.dm ? dmEntry(me, value.id) : undefined;
       return {

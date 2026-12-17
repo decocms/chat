@@ -177,7 +177,7 @@ test("room cards: no DMs, groups or the Inbox; newest first", () => {
 
 test("the guide's words fill their names", () => {
   expect(welcomeText("pt", "hi", { name: "Ana" })).toBe(
-    "Oi, Ana! Eu sou o guia do deco.chat.",
+    "Oi, Ana! Eu sou o @chat, o agent de toda sala do deco.chat.",
   );
   expect(welcomeText("en", "waiting", { client: "Codex" })).toBe(
     "Waiting for your Codex…",
