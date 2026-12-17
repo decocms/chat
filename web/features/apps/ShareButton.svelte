@@ -64,7 +64,7 @@
         aria-label={t("Quem vê este app")}
         title={t("Quem vê este app")}
         class={cn(
-          "relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 font-sans text-xs font-medium transition-colors",
+          "relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 font-sans text-xs font-medium transition-colors",
           link
             ? "bg-primary text-primary-foreground hover:bg-primary/90"
             : "text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -117,7 +117,7 @@
         /><button
           type="button"
           data-app-share-copy
-          class="h-8 cursor-pointer rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground"
+          class="h-8 cursor-pointer rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground"
           onclick={() => void copyChatText(link.url)}>{t("Copiar")}</button
         >
       </div>
