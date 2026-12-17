@@ -16,6 +16,7 @@ import {
   waitKinds,
   withLeaving,
   inboxProgress,
+  inboxTaskCount,
   inboxRows,
   inboxView,
   mentionsMe,
@@ -282,7 +283,7 @@ test("order: a thread goes up on a message from anyone, on the server's newer `l
 });
 
 test("progress", () => {
-  expect(inboxProgress({ tasks: [] })).toEqual({ done: 0, total: 0, width: 1 });
+  expect(inboxProgress({ tasks: [] })).toEqual({ done: 0, total: 0 });
   expect(
     inboxProgress({
       tasks: [task("done"), task("todo"), task("done")] as Epic["tasks"],
@@ -290,7 +291,32 @@ test("progress", () => {
   ).toEqual({
     done: 2,
     total: 3,
-    width: 2 / 3,
+  });
+});
+
+test("a row's task count is the desktop's: none without tasks, green when all are done on an open thread", () => {
+  expect(inboxTaskCount({ done: 0, total: 0 }, false)).toBeNull();
+  expect(inboxTaskCount({ done: 0, total: 0 }, true)).toBeNull();
+  expect(inboxTaskCount({ done: 0, total: 2 }, false)).toEqual({
+    text: "0/2",
+    complete: false,
+  });
+  expect(inboxTaskCount({ done: 5, total: 10 }, false)).toEqual({
+    text: "5/10",
+    complete: false,
+  });
+  expect(inboxTaskCount({ done: 4, total: 4 }, false)).toEqual({
+    text: "4/4",
+    complete: true,
+  });
+  // A done thread keeps its count, muted: nothing is left to mark.
+  expect(inboxTaskCount({ done: 4, total: 4 }, true)).toEqual({
+    text: "4/4",
+    complete: false,
+  });
+  expect(inboxTaskCount({ done: 1, total: 6 }, true)).toEqual({
+    text: "1/6",
+    complete: false,
   });
 });
 
