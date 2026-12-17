@@ -5062,3 +5062,46 @@ test("room search shares only a recent first page across outer whitespace edits"
   await flush();
   expect(target.querySelector("[data-search-hit]")).toBeNull();
 });
+
+test("DMs from a thread the Inbox opened: the DMs beside the smart Inbox, not the old Inbox landing; no Favoritos in the DMs tab (Pamela, as the desktop app)", async () => {
+  const b = `dm${"b".repeat(20)}`;
+  const smart = "si" + "0".repeat(20);
+  const h = await inboxShell({
+    me: async () =>
+      me({
+        books: [
+          room("aaaaaa", { favorite_at: 10 }),
+          room(b, { dm: 1, updated_at: 30, members: "me@test.com,b@test.com" }),
+        ],
+      }),
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "e1", title: "Pagamentos", ts: 10 })],
+    }),
+    smartInbox: async () => ({ id: smart }),
+  });
+  await h.services.personal.refresh();
+  await flush();
+  // Pra você, then a thread from it: it opens beside the list.
+  await h.open("aaaaaa/e1", inboxRoom([{ id: "e1", title: "Pagamentos" }]));
+  h.target.querySelector<HTMLButtonElement>("[data-home-tab=dms]")!.click();
+  await flush();
+  await flush();
+  // The smart Inbox's room (the rail's cube), not `/` with the old landing ("Quarta-feira com 2 novidades").
+  expect(new URL(h.href()).pathname).toBe(`/b/${smart}`);
+  expect(h.target.querySelector("[data-home-notice]")).toBeNull();
+  await waitForView(h.target, "[data-home-pane=dms] li[data-dm]");
+  expect(
+    h.target
+      .querySelector("[data-home-tab=dms]")
+      ?.getAttribute("aria-selected"),
+  ).toBe("true");
+  expect(h.target.querySelector("[data-favorite-rooms]")).toBeNull();
+  // On the home with no room open the DMs tab has no Favoritos either (the desktop's dm_tab).
+  h.services.actions.navigate("https://deco-chat.test/");
+  await flush();
+  await waitForView(h.target, "[data-home-pane=dms] li[data-dm]");
+  expect(
+    h.target.querySelector("[data-home-pane=dms] [data-dm-nav]"),
+  ).not.toBeNull();
+  expect(h.target.querySelector("[data-favorite-rooms]")).toBeNull();
+});

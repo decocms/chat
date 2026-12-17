@@ -3932,7 +3932,7 @@ try {
     // Pra você's pattern: one list by time, "Você" among the others (Pamela, as the desktop app, chat-desktop#210).
     // Test data: 18 unread in a thread of the test room (faked in the page's /api/me), and three DMs by time: Bruno
     // (newest, unread), "Você", then Caio. At 1440 px, light and dark, Portuguese and English: the home on each tab,
-    // and the sidebar's top.
+    // the sidebar's top, and a thread from Pra você then DMs.
     const json = (email?: string) => ({
       "content-type": "application/json",
       origin: base,
@@ -3990,6 +3990,22 @@ try {
       { text: "Você viu o relatório?", thread: "main" },
       "bruno@example.test",
     );
+    // A thread for you in the test room, and the room starred: Pra você opens the thread beside the list, then DMs
+    // (Pamela: it drew the old Inbox landing beside the DMs, and Favoritos on top of them).
+    const thread = crypto.randomUUID().slice(0, 8);
+    const seed = await browser.newPage();
+    await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await commands(seed, room, [
+      { t: "epic", title: "Pagamentos com Pix", id: thread },
+      {
+        t: "msg",
+        thread,
+        text: "Abri esta thread.",
+        client_id: crypto.randomUUID(),
+      },
+    ]);
+    await seed.close();
+    await post(`/api/books/${room}/favorite`, { favorite: true });
     const fake = (page: Page) =>
       page.route(/\/api\/me(\?|$)/, async (route) => {
         const response = await route.fetch();
@@ -4050,6 +4066,39 @@ try {
         order.filter((id) => id === bruno || id === own || id === caio),
         [bruno, own, caio],
         "DMs is not one list by time with Você among them",
+      );
+      // A thread from Pra você, then DMs: the DMs beside the smart Inbox (as the rail's cube), no old landing, no
+      // Favoritos.
+      await wide.locator("[data-home-tab=all]").click();
+      await wide.locator(`[data-thread-inbox-row="${room}/${thread}"]`).click();
+      await wide.waitForURL(/inbox=1/);
+      await wide.locator("[data-home-workspace] [data-composer]").waitFor();
+      await wide.waitForTimeout(500);
+      await wide.screenshot({
+        path: join(out, `inbox-tabs-thread-${tag}.png`),
+      });
+      shots.push(`inbox-tabs-thread-${tag}.png`);
+      await wide.locator("[data-home-tab=dms]").click();
+      await wide.locator("[data-home-pane=dms]").waitFor();
+      await wide.waitForTimeout(1500);
+      await wide.screenshot({
+        path: join(out, `inbox-tabs-thread-dms-${tag}.png`),
+      });
+      shots.push(`inbox-tabs-thread-dms-${tag}.png`);
+      assert.match(
+        wide.url(),
+        /\/b\/si[0-9a-f]{20}/,
+        "DMs from a thread does not open the smart Inbox",
+      );
+      assert.equal(
+        await wide.locator("[data-home-notice]").count(),
+        0,
+        "DMs from a thread draws the old Inbox landing",
+      );
+      assert.equal(
+        await wide.locator("[data-favorite-rooms]").count(),
+        0,
+        "the DMs tab has Favoritos",
       );
       await context.close();
     }
