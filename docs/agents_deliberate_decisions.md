@@ -7251,3 +7251,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-17 · feat/proactive-inbox · Pamela: "Tira os repetidos" around chat's summary
+
+- Agent: claude-opus-5-5
+- Context: Pamela saw round 2 of #1355 and asked to remove what repeats chat's summary or the banner over the composer: "Precisa de você" in the doc pane, the "Seu agent · não conectado · Conectar" box at the sidebar's foot, and the "N agents precisam de você" card at the sidebar's foot. She then said the summary is the one place to act, and that the card's inline answers repeat the Inbox in other rooms too: there it becomes one quiet line that opens the Inbox. She did not choose the details below.
+- Decision:
+  - The doc pane keeps "Uso da semana" (a computer) and the doc. `WaitsForYou` and its DOM test are deleted, since nothing else drew it.
+  - The smart Inbox's sidebar has no agents' box (`AgentFoot`). It was also the computer's way into "Seus agents" while an agent is on (the banner then hides). To keep that way, the top bar's agent button, until now phone only, also shows on a computer. "Uso da semana" still opens the same dialog, and the banner's "Ligar" too. Other rooms and DMs keep their agents' box as it was (the same component, kept out of the Inbox only); the dead `onsummary` mode of `AgentFoot` goes.
+  - `AskRow` goes everywhere: the smart Inbox shows nothing in its place, and a room, a DM and the phone's home show `InboxShortcut`, "N precisam de você · Abrir Inbox", which opens the smart Inbox and answers nothing. The question can still be answered in its room (its card in the chat and the composer; the summary's row opens it there). The user center's helpers that only `AskRow` used (`answerAsk`, `approveAsks`, the request parser) and their tests are deleted; `agentAsks` and the phone's count stay. "Aprovar os N pedidos" from the user center goes with it: approving many at once is now only in each room, or "Aprovar tudo" in Settings → Account.
+- Other options: Keep `AskRow` outside the Inbox (Pamela: it repeats the Inbox). Keep the agents' box in the Inbox with an agent on (a second place for the same state as the banner). Keep the bulk approve in the shortcut (an action outside the one place to act).
+- Risk: medium. A person who approved permissions from the sidebar's card now takes one more click (the Inbox, or the room).
+- Undo: Revert the commit.
+- Status: open

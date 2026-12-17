@@ -7239,10 +7239,11 @@ async function forYouEmptyScreens(
 /**
  * The smart Inbox v5 (--smart-inbox, approved mock smart-inbox-v5): at 1440 px in light and dark, the rail's cube opens
  * it in the home's frame, with the sidebar's Conversas (threads and rooms, newest first) and DMs, the agent's review in
- * the chat, and the doc "Hoje" with "Uso da semana" and "Precisa de você"; "Seus agents" from the box over your name
- * (Agents: today's list of agents) and from the usage card (Uso e ritmo). At 390 px in light and dark, the foot bar's
- * Inbox (the room, no usage), Threads and Salas, and "Seus agents" from the bar on both tabs. Then a failed read, and a normal person with
- * no agent (everyone has it since 2026-12-15) at 1440 px and 390 px in light and dark: their own Inbox with the review's hint. The run fails if Equipe shows, if a tab or the usage card is
+ * the chat, and the doc "Hoje" with "Uso da semana" (no "Precisa de você" and no agents' box or questions at the
+ * sidebar's foot: chat's summary has them); "Seus agents" from the top bar's button (Agents: today's list of agents)
+ * and from the usage card (Uso e ritmo). At 390 px in light and dark, the foot bar's
+ * Inbox (the room, no usage), Threads and Salas, and "Seus agents" from the bar on both tabs. Then a normal person with
+ * no agent (everyone has it since 2026-12-15) at 1440 px and 390 px in light and dark: their own Inbox with the banner over the composer. The run fails if Equipe shows, if a tab or the usage card is
  * missing, or if the phone's Inbox starts with the usage. The
  * waits, threads, agents and usage are test data (the local D1, a test agent, faked answers).
  */
@@ -7475,7 +7476,7 @@ async function smartInboxScreens(
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.locator("[data-tour=inbox] button:visible").click();
     await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
-    await page.locator("[data-waits-for-you]:visible").waitFor();
+    await page.locator("[data-smart-brief]:visible").waitFor();
   };
   for (const scheme of ["light", "dark"] as const) {
     await sql(`DELETE FROM waits WHERE email = '${email}'`);
@@ -7516,16 +7517,23 @@ async function smartInboxScreens(
     await desk.locator("[data-smart-usage=card]:visible").waitFor();
     await desk.locator("[data-conversa-room]:visible").first().waitFor();
     await desk.locator("[data-thread-inbox-row]:visible").nth(2).waitFor();
-    assert.equal(await desk.locator("[data-wait]:visible").count(), 5);
+    // No "Precisa de você" in the doc pane and no agents' box or agents' questions at the sidebar's foot: chat's
+    // summary has them (Pamela, 2026-12-17, "Tira os repetidos").
+    for (const gone of [
+      "[data-wait]",
+      "[data-agent-footer]",
+      "[data-agent-ask]",
+      "[data-inbox-shortcut]",
+    ])
+      assert.equal(await desk.locator(`${gone}:visible`).count(), 0, gone);
     await take(desk, `smart-v5-conversas-${scheme}-1440.png`);
     await desk.locator("[data-home-tab=dms]").click();
     await desk.locator("[data-dm-nav]:visible").waitFor();
     await take(desk, `smart-v5-dms-${scheme}-1440.png`);
     await desk.locator("[data-home-tab=all]").click();
     {
-      // "Seus agents" only from the box over your name: Agents (today's list, AgentRows), then Uso e ritmo from the
-      // usage card.
-      await desk.locator("[data-agent-summary]:visible").click();
+      // "Seus agents" from the top bar's button: Agents (today's list, AgentRows), then Uso e ritmo from the usage card.
+      await desk.locator("[data-smart-agents-button]:visible").click();
       await desk.locator("[data-smart-agents]").waitFor();
       for (const state of ["listening", "working", "off"])
         assert.ok(
@@ -7547,21 +7555,6 @@ async function smartInboxScreens(
     }
     await context.close();
   }
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-    locale: "pt-BR",
-  });
-  const page = await context.newPage();
-  // A failed read never says that nothing waits.
-  await page.route(/\/api\/me(\?|$)/, (route) =>
-    route.fulfill({ status: 503, json: { error: "unavailable" } }),
-  );
-  await page.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
-  await page.locator("[data-waits-for-you] [role=alert]").waitFor();
-  assert.equal(await page.locator("[data-waits-empty]").count(), 0);
-  await take(page, "smart-v5-failed-1440.png");
-  await page.unroute(/\/api\/me(\?|$)/);
-  await context.close();
   for (const scheme of ["light", "dark"] as const) {
     const phone = await browser.newContext({
       viewport: { width: 390, height: 844 },
@@ -7623,8 +7616,10 @@ async function smartInboxScreens(
       }
       await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
       assert.notEqual(new URL(page.url()).pathname, `/b/${mine}`);
+      // With no agent on: the banner over the composer.
+      await page.locator("[data-smart-review-hint]:visible").waitFor();
       if (width < 900) {
-        // A phone's Inbox starts with the chat; its Doc shows "Hoje" with the hint.
+        // A phone's Inbox starts with the chat; its Doc shows "Hoje".
         await page.locator("[data-phone-tabs]").waitFor();
         await take(page, `smart-everyone-inbox-${scheme}-${tag}.png`);
         await page
@@ -7632,14 +7627,13 @@ async function smartInboxScreens(
           .first()
           .click();
       }
-      await page.locator("[data-smart-review-hint]:visible").waitFor();
       await take(
         page,
         `smart-everyone-${width < 900 ? "hoje" : "inbox"}-${scheme}-${tag}.png`,
       );
       if (width > 900 && scheme === "light") {
         await page.goto(`${base}/b/${mine}`, { waitUntil: "networkidle" });
-        assert.equal(await page.locator("[data-waits-for-you]").count(), 0);
+        assert.equal(await page.locator("[data-smart-brief]").count(), 0);
         await take(page, "smart-v5-outsider-1440.png");
       }
       await other.close();
@@ -7650,8 +7644,10 @@ async function smartInboxScreens(
  * chat's summary of the day in the smart Inbox (--inbox-brief, approved mock 7e0ce96a fluxo-1..4): at 1440 px and 390 px
  * in light and dark, the summary (Precisa de você, Parecem concluídas with its proof, Paradas with "Lembrar Bia"), the
  * quiet line under the composer, then at 1440 px "Triar agora" one row at a time (receipts on top) and its end. The run
- * fails if a group is missing or the summary is posted twice. The rooms, threads, waits and for_you rows are test data
- * (the local D1).
+ * fails if a group is missing, the summary is posted twice, or anything around it repeats it (a "Precisa de você" list,
+ * the agents' box or the agents' questions at the sidebar's foot). Then a room (a phone: the home) shows the agents'
+ * questions as one line, "2 precisam de você · Abrir Inbox", that opens the Inbox. The rooms, threads, waits and
+ * for_you rows are test data (the local D1).
  */
 async function inboxBriefScreens(
   browser: import("playwright").Browser,
@@ -7814,6 +7810,16 @@ async function inboxBriefScreens(
       await page.locator("[data-smart-review-hint]:visible").waitFor();
       // No priority pill in the sidebar's rows (Pamela, 2026-12-17): the priority shows only in the summary.
       assert.equal(await page.locator("[data-inbox-priority]").count(), 0);
+      // Nothing around the summary repeats it (Pamela, 2026-12-17, "Tira os repetidos"): no "Precisa de você" in the
+      // doc pane, no agents' box and no agents' questions at the sidebar's foot. "Seus agents" is the top bar's button.
+      for (const gone of [
+        "[data-wait]",
+        "[data-agent-footer]",
+        "[data-agent-ask]",
+        "[data-inbox-shortcut]",
+      ])
+        assert.equal(await page.locator(`${gone}:visible`).count(), 0, gone);
+      await page.locator("[data-smart-agents-button]:visible").waitFor();
       await take(page, `inbox-brief-${scheme}-${width}.png`);
       if (width > 900) {
         await brief.locator("[data-brief-done-proofs]").click();
@@ -7868,6 +7874,21 @@ async function inboxBriefScreens(
           "the closed banner came back",
         );
       }
+      // Outside the Inbox your agents' two questions are one quiet line, "2 precisam de você · Abrir Inbox", that
+      // answers nothing and opens the Inbox: a room's sidebar on a computer, the home's user center on a phone.
+      await page.goto(width > 900 ? `${base}/b/${produto}` : `${base}/`, {
+        waitUntil: "networkidle",
+      });
+      const shortcut = page.locator('[data-inbox-shortcut="2"]:visible');
+      await shortcut.waitFor();
+      assert.match(
+        (await shortcut.textContent()) ?? "",
+        /2 precisam de você\s*·\s*Abrir Inbox/,
+      );
+      assert.equal(await page.locator("[data-agent-ask]").count(), 0);
+      await take(page, `inbox-shortcut-${scheme}-${width}.png`);
+      await shortcut.click();
+      await page.waitForURL(new RegExp(`/b/${inbox}`));
       await context.close();
     }
 }

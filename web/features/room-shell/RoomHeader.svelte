@@ -721,7 +721,7 @@
           if (live(event)) list.onclose();
         }}><Icon icon="x" size={16} /></IconButton
       >{/if}
-    {#if $geometry.mobile && agents}{@render agents()}{/if}
+    {#if agents}<!-- The smart Inbox's "Seus agents" (phone and computer: its sidebar has no agents' box). -->{@render agents()}{/if}
     {#if $geometry.mobile}{#each phoneBar as item (item.pane)}<IconButton
           label={item.label}
           tooltipSide="bottom"

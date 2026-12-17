@@ -25,7 +25,6 @@ import {
   permissionInput,
   permissionParts,
 } from "../web/features/chat-interactive/permissionInput";
-import { askLine } from "../web/features/user-center/asks";
 
 const window = new HappyDOMWindow({
   url: "http://localhost/",
@@ -371,11 +370,6 @@ describe("a permission's input", () => {
       about: "Abre uma aba",
       input: { kind: "none" },
     });
-    expect(
-      askLine({
-        text: permission("mcp__claude-in-chrome__tabs_create_mcp", "{}"),
-      } as Parameters<typeof askLine>[0]),
-    ).toBe("pede permissão: mcp__claude-in-chrome__tabs_create_mcp");
   });
 
   test("a tool with no arguments shows no input box", async () => {
