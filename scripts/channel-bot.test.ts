@@ -1128,6 +1128,17 @@ test("members: bots and webhooks (.invalid) are not readers", async () => {
   );
 });
 
+test("members: a room with no person (only bots and webhooks) is false", async () => {
+  const { f, b, token } = await ready();
+  expect(await (await f.get(membersPath(b.id, "deco.cx"), token)).json()).toEqual(
+    { all_match: false },
+  );
+  addMembers(f, channelBotEmail(b.id), "hook-1@webhook.invalid");
+  expect(await (await f.get(membersPath(b.id, "deco.cx"), token)).json()).toEqual(
+    { all_match: false },
+  );
+});
+
 test("members: no live seat, wrong or no token, another room and a DM are the same 404", async () => {
   const { f, b, token } = await ready();
   addMembers(f, "ana@deco.cx");

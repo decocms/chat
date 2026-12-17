@@ -562,8 +562,9 @@ async function botSeat(c: Context<Ctx>, id: string, room: string) {
   return { rec, seat };
 }
 
-/** GET /bot/<id>/rooms/<room>/members?domains=a.com,b.com -> `{all_match}`: whether every person in the room has an
- *  email at one of those domains. Same Bearer token and live-seat check as the post (one 404 for all), its own rate key.
+/** GET /bot/<id>/rooms/<room>/members?domains=a.com,b.com -> `{all_match}`: whether the room has at least one person and
+ *  every person has an email at one of those domains (no person at all, only bots and webhooks: false). Same Bearer
+ *  token and live-seat check as the post (one 404 for all), its own rate key.
  *  It answers a yes or a no and never an email, a name or a count: a bot that must answer only inside one company
  *  learns that, not who is in the room. Bots and webhooks (`*.invalid` addresses) are not readers and are skipped. */
 export async function botMembersRoute(c: Context<Ctx>) {
@@ -604,7 +605,9 @@ export async function botMembersRoute(c: Context<Ctx>) {
     .filter((e) => !e.endsWith(".invalid"));
   return c.json(
     {
-      all_match: people.every((e) => domains.some((d) => e.endsWith(`@${d}`))),
+      all_match:
+        people.length > 0 &&
+        people.every((e) => domains.some((d) => e.endsWith(`@${d}`))),
     },
     200,
     headers,
