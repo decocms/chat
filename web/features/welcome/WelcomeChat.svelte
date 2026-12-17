@@ -1049,14 +1049,18 @@
                  (its row to 0, faded): the DM's history keeps only what was said. -->
               <div
                 class={[
-                  "grid transition-[grid-template-rows,opacity] duration-300 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
+                  "grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-300 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
                   phase === "settling"
                     ? "grid-rows-[0fr] opacity-0"
                     : "grid-rows-[1fr]",
                 ]}
                 inert={phase !== "welcome"}
               >
-                <div class="min-h-0 overflow-hidden">
+                <!-- Clipped only while it folds: at rest a clip cuts the focus rings, borders and shadows at the card's
+                     edges (Rafael: "cortando cards e inputs"). -->
+                <div
+                  class={["min-h-0", phase !== "welcome" && "overflow-hidden"]}
+                >
                   <div class={[MESSAGE_ROW, "px-3"]}>
                     <div class={MESSAGE_AVATAR}></div>
                     <div class="min-w-0 flex-1">{@render line(item)}</div>
