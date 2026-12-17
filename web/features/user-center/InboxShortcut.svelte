@@ -5,7 +5,6 @@
   // duplicated the Inbox. The question also stays in its own room, in the composer.
   import type { z } from "zod";
   import type { MeWait } from "../../../shared/schemas";
-  import Icon from "../../lib/studio/Icon.svelte";
   import { createApplicationCopy } from "../application/copy";
   import { agentAsks } from "./asks";
   import Notice from "./Notice.svelte";
@@ -28,15 +27,16 @@
   <button
     type="button"
     data-inbox-shortcut={n}
-    class="flex h-9 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+    class="flex h-9 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
     onclick={() => onopen()}
     ><span class="size-1.5 shrink-0 rounded-full bg-destructive"></span><span
-      class="min-w-0 truncate"
+      class="shrink-0 whitespace-nowrap"
       >{n === 1
         ? t("{n} precisa de você", { n: 1 })
         : t("{n} precisam de você", { n })}</span
     ><span aria-hidden="true">·</span><span
-      class="shrink-0 font-medium text-foreground">{t("Abrir Inbox")}</span
-    ><Icon icon="arrow-right" size={12} class="shrink-0" /></button
+      class="min-w-0 truncate font-medium text-foreground"
+      >{t("Abrir Inbox")}</span
+    ></button
   >
 </Notice>
