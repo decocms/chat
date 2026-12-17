@@ -38,7 +38,7 @@
   import UserCenter from "../user-center/UserCenter.svelte";
   import NotifyOffer from "../notifications/NotifyOffer.svelte";
   import AppOffer from "../user-center/AppOffer.svelte";
-  import AskRow from "../user-center/AskRow.svelte";
+  import InboxShortcut from "../user-center/InboxShortcut.svelte";
   import Requests from "../app-navigation/Requests.svelte";
   import DeviceLockScreen from "../account/DeviceLockScreen.svelte";
   import Onboarding from "../onboarding/Onboarding.svelte";
@@ -446,6 +446,10 @@
     oncompany: services.navigation.joinCompany,
     oncompanyopen: services.navigation.openCompany,
     oncompanyclose: services.navigation.closeCompany,
+    onsmartinbox: () => {
+      if (current())
+        void services.navigation.callbacks.smartInbox?.().catch(() => {});
+    },
   });
   onMount(() => {
     effects.documentLanguage(services.language);
@@ -626,15 +630,17 @@
               lang={services.language === "en" ? "en" : "pt"}
               onjoin={services.navigation.callbacks.answerInvite}
               onanswer={services.navigation.callbacks.answerRequest}
-            /><AskRow
-              waits={$personal.me.waits}
-              lang={services.language === "en" ? "en" : "pt"}
-              onopen={(target) => services.actions.navigate(target)}
-              onanswered={() => {
-                services.personal.invalidate();
-                void services.personal.refresh();
-              }}
-            />{/if}{#if dmRoute || listRoute}<!-- One node for the whole DM visit (and for a thread the Inbox opened beside its list), DM → DM too: the open DM's agents (dmFoot.ts), or their
+            />{#if !smartRoomDesk}<!-- Not in the smart Inbox: its summary is where you act (Pamela, 2026-12-17). --><InboxShortcut
+                waits={$personal.me.waits}
+                lang={services.language === "en" ? "en" : "pt"}
+                onopen={() => {
+                  if (current())
+                    void services.navigation.callbacks
+                      .smartInbox?.()
+                      .catch(() => {});
+                }}
+              />{/if}{/if}{#if (dmRoute || listRoute) && !smartRoomDesk}<!-- Not in the smart Inbox: its sidebar has no agents' box (Pamela, 2026-12-17: the banner over the
+              composer and the top bar's button have it). One node for the whole DM visit (and for a thread the Inbox opened beside its list), DM → DM too: the open DM's agents (dmFoot.ts), or their
               skeleton while the next DM's land, never nothing (Gimenes: the section blinked). -->
             <div data-dm-agents>
               {#if $dmFoot}{@render $dmFoot()}{:else}<div

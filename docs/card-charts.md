@@ -31,17 +31,17 @@ Five components. All of them accept bindings (`{"$state": "/daily"}`) like the o
 
 ### Shared props of `LineChart`, `AreaChart` and `BarChart`
 
-| Prop | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `title` | text | none | Shown above the plot. |
-| `data` | list of objects | required | One object for each point or category. |
-| `x` | field name | required | The field of the x value (a date or a category). |
-| `series` | list of `{field, label?, color?}` | required, 1 to 8 | One line, area or bar for each item. `color` is a palette slot from 1 to 8. |
-| `format` | `number` \| `compact` \| `percent` \| `currency` \| `date` | `number` | The format of the values (axis, tooltip and labels). |
-| `currency` | ISO 4217 code | `BRL` | Only for `format: "currency"`. |
-| `yDomain` | `[min, max]`, each a number or `null` | `[0, auto]` | The y range. `null` means automatic. |
-| `legend` | boolean | `true` if there are 2 or more series | Shows a legend above the plot. |
-| `height` | number, 120 to 480 | 200 | The height of the plot in pixels. |
+| Prop       | Type                                                       | Default                              | Meaning                                                                     |
+| ---------- | ---------------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------- |
+| `title`    | text                                                       | none                                 | Shown above the plot.                                                       |
+| `data`     | list of objects                                            | required                             | One object for each point or category.                                      |
+| `x`        | field name                                                 | required                             | The field of the x value (a date or a category).                            |
+| `series`   | list of `{field, label?, color?}`                          | required, 1 to 8                     | One line, area or bar for each item. `color` is a palette slot from 1 to 8. |
+| `format`   | `number` \| `compact` \| `percent` \| `currency` \| `date` | `number`                             | The format of the values (axis, tooltip and labels).                        |
+| `currency` | ISO 4217 code                                              | `BRL`                                | Only for `format: "currency"`.                                              |
+| `yDomain`  | `[min, max]`, each a number or `null`                      | `[0, auto]`                          | The y range. `null` means automatic.                                        |
+| `legend`   | boolean                                                    | `true` if there are 2 or more series | Shows a legend above the plot.                                              |
+| `height`   | number, 120 to 480                                         | 200                                  | The height of the plot in pixels.                                           |
 
 - `AreaChart` also takes `stack` (boolean). Stacked areas add up.
 - `BarChart` also takes `stack` (boolean) and `horizontal` (boolean). Without `stack`, the bars are grouped.
@@ -53,15 +53,15 @@ Five components. All of them accept bindings (`{"$state": "/daily"}`) like the o
 
 A number with a delta and an optional sparkline. It can be a child of `Fields`, which puts the tiles in a grid.
 
-| Prop | Type | Meaning |
-| --- | --- | --- |
-| `label` | text | The name of the number. |
-| `value` | number | The number. |
-| `format`, `currency` | as above | The format of `value`. |
-| `delta` | number | The change as a fraction: `0.18` is "+18%". |
-| `deltaLabel` | text | What the delta compares with, for example "vs média 7 dias". |
-| `good` | `up` \| `down` | `up` (default): a rise is green. `down`: a fall is green (errors, cost). |
-| `trend` | list of numbers, 60 or fewer | A sparkline under the number. |
+| Prop                 | Type                         | Meaning                                                                  |
+| -------------------- | ---------------------------- | ------------------------------------------------------------------------ |
+| `label`              | text                         | The name of the number.                                                  |
+| `value`              | number                       | The number.                                                              |
+| `format`, `currency` | as above                     | The format of `value`.                                                   |
+| `delta`              | number                       | The change as a fraction: `0.18` is "+18%".                              |
+| `deltaLabel`         | text                         | What the delta compares with, for example "vs média 7 dias".             |
+| `good`               | `up` \| `down`               | `up` (default): a rise is green. `down`: a fall is green (errors, cost). |
+| `trend`              | list of numbers, 60 or fewer | A sparkline under the number.                                            |
 
 ### `Sparkline`
 
@@ -69,13 +69,13 @@ A small line without axes: `data` (a list of numbers, or of objects with `field`
 
 ### Formats (Brazilian Portuguese)
 
-| `format` | 1234.5 | 0.183 | Note |
-| --- | --- | --- | --- |
-| `number` | `1.234,5` | `0,18` | Two decimals or fewer. |
-| `compact` | `1,2 mil` | `0,18` | `mil`, `mi`, `bi`. An axis that reaches 10,000 uses it. |
-| `percent` | `123.450%` | `18,3%` | The value is a fraction. |
-| `currency` | `R$ 1.234,50` | `R$ 0,18` | `US$` for `USD`. |
-| `date` | — | — | An ISO date or epoch milliseconds becomes `28/11`. |
+| `format`   | 1234.5        | 0.183     | Note                                                    |
+| ---------- | ------------- | --------- | ------------------------------------------------------- |
+| `number`   | `1.234,5`     | `0,18`    | Two decimals or fewer.                                  |
+| `compact`  | `1,2 mil`     | `0,18`    | `mil`, `mi`, `bi`. An axis that reaches 10,000 uses it. |
+| `percent`  | `123.450%`    | `18,3%`   | The value is a fraction.                                |
+| `currency` | `R$ 1.234,50` | `R$ 0,18` | `US$` for `USD`.                                        |
+| `date`     | —             | —         | An ISO date or epoch milliseconds becomes `28/11`.      |
 
 ### How the charts look
 

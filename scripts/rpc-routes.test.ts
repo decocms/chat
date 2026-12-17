@@ -73,6 +73,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     callTracks: async () => ({}),
     callAnswer: async () => true,
     callClose: async () => true,
+    snoozeBrief: async () => true,
     callLeave: async () => {},
     callDecline: async () => {},
     allowStt: async () => true,
@@ -3452,4 +3453,29 @@ test("GET /api/inbox/threads?via=pins|folder: the pinned rooms' hover list and t
   ])
     expect((await f.app.request(path)).status).toBe(200);
   expect(tracked).toEqual(["pinned_room_hover", "pinned_folder_opened"]);
+});
+
+test("smart Inbox summary: Adiar goes to the person's own Inbox, is tracked with no content, and a refusal is 403", async () => {
+  const tracked: { name: string; dims?: Record<string, unknown> }[] = [];
+  const asked: [string, string, number][] = [];
+  const f = fixture({
+    track: (name, dims) => void tracked.push({ name, dims }),
+    snoozeBrief: async (book, thread, until) => (
+      asked.push([book, thread, until]),
+      book !== "nope"
+    ),
+  });
+  const body = { book_id: "room01", thread: "e1", until: 1_800_000_000_000 };
+  const answer = await f.json("/api/smart-inbox/snooze", body);
+  expect([answer.status, await answer.json()]).toEqual([200, { ok: true }]);
+  expect(asked).toEqual([["room01", "e1", 1_800_000_000_000]]);
+  expect(tracked).toEqual([{ name: "inbox_brief_snooze", dims: {} }]);
+  expect(
+    (await f.json("/api/smart-inbox/snooze", { ...body, book_id: "nope" }))
+      .status,
+  ).toBe(403);
+  expect(
+    (await f.json("/api/smart-inbox/snooze", { ...body, until: "amanhã" }))
+      .status,
+  ).toBe(400);
 });

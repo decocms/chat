@@ -6823,6 +6823,43 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: all the open threads of the room (`room.get` for each hovered room wakes the room and sends its messages); take the starred rooms out of the rail's list (the rail's order and folders would change when you star a room); a new metrics route for the count (one more route for one number).
 - Risk: low. The rail is a little taller for a person with stars. The hover reads one indexed D1 query.
 - Undo: revert the commit.
+
+### 2026-12-15 · feat/room-side-panel · Side panel: card, a column with chips, Equipe opens too
+
+- Agent: claude-opus-5-5
+- Context: Valls asked for a design preview (draft pull request, not to merge) of a new room layout on a computer, with three mocks: a card "Abrir nesta sala" beside the chat when no pane is open; the open panes as chips with × and "+"; the search at the bar's start. A pane from the card opens Equipe too. Then (mock 6-coluna-ref, 2026-12-16) the panel became a full-height column with its own header: the chips and "+" at its left, expand and ◫ at its right. He asked to adapt rule 14 and its check minimally, not to delete them.
+- Decision:
+  - Rule 14 (AGENTS.md, docs/design.md) now says that Doc and Equipe are always visible with their names: on a phone in the top bar, on a computer on the card or as chips in the panel column's header. The DOM test checks the card and the chips, and that they are not in a menu. The phone test is unchanged.
+  - The top bar keeps "Convidar pessoas" and the call, before the chips, because they are actions, not panes, and the call has no other place on a computer. The mocks do not show them.
+  - The room's search field (`RoomSearchField`, "Buscar em {room}") is at the bar's start, also in a thread (before the thread's title). The sidebar keeps its own search of the threads.
+  - A pane from the card starts a fresh set of chips: that pane, then Equipe. "+" adds one chip. A pane that opens by a link or a bot's row becomes a chip; the search does not.
+  - Expand: one button, in the column's header, for the Doc and a file beside the chat (round 4). Their own expand is gone, and so is the file's × on a computer: its chip has one. Apps keep their own expand, because it is about the open app.
+  - Equipe in a wide column (round 4): two options behind `?team=a|b` for the team to compare, A (the column narrows to 360 px) and B (a grid of person cards); none by default. One goes, the other is deleted, once the team picks.
+  - The column keeps its width for every pane: the 330 px limit for Equipe is gone, so the column does not jump between chips. Equipe at a wide width is in the screens for the team.
+  - ⋮ goes away on a device with hover. A device with no hover (a tablet) keeps ⋮ with only "Renomear thread".
+  - The card shows only when the room is 1152 px wide or more (`@6xl`, a container query on the room, as docs/stack.md asks: about a 1220 px window), so the chat keeps its width on a small laptop.
+  - The chips are kept in memory for the browser tab (all rooms), not in `localStorage`.
+  - New components `SidePanelCard` and `SidePanelHeader` (room-shell): no existing component lists panes as a card or as a column header with chips and "+". `DocumentToolbar` was the old tab row and is not drawn on a computer.
+  - No `track()` event: the browser app has no event path (the same as the earlier entries).
+- Other options: Remove the call and the invite from the bar (as in the mocks; the call then has no place on a computer). Keep the card on every width (it narrows the chat on a small window). Save the chips in `localStorage`. Add a pane from the card to the chips that are already there (the panel was closed, so a fresh set is simpler).
+- Risk: medium. It changes the main layout of every room on a computer; it is a draft for the team's review.
+- Undo: Revert the commits.
+- Status: open
+
+### 2026-12-16 · feat/room-side-panel · Round 5: one Call button, the launcher, raised tabs, Equipe slides
+
+- Agent: claude-opus-5-5
+- Context: Valls asked (deco.chat room, thread e29d6c87) for one call button with a menu of the two calls, bigger rows on the card, a launcher when ◫ opens the panel with no item picked (from a reference screenshot), tabs like his reference (a raised active tab, × on hover), and option A for Equipe on by default with a smooth width change.
+- Decision:
+  - The call button's name is "Call" in both languages (the room already says "Iniciar call", "Call sem gravar"; "Ligar" is "Turn on" in the copy). Without a call without recording (a room that does not record), the same button with no chevron starts the call.
+  - The launcher replaces the last pane only when ◫ or ⌥⌘B opens the panel. The pane stays mounted under it. It has no "Recentes" yet: the room's recent files need their own read and an "open beside" action from the panel.
+  - "+" in the column's header keeps its menu (the tests and the paste check use it); the launcher is not behind it.
+  - The tiles are tinted with the project colors (`project-purple`, `-blue`, `-green`, `-amber`, `-red`).
+  - The slide of Equipe's width is in `geometry.ts` (a seek of the width each frame, as a drag), because the room layout has no authored animation in JavaScript (`scripts/room-layout.test.ts`). 220 ms, ease-out cubic.
+  - New component `SidePanelLauncher`: no existing component lists panes as tiles in the column.
+- Other options: "+" opens the launcher. A "Ligar" key with a context. A CSS transition of `max-width` (it cannot slide from the column's own width).
+- Risk: low. A preview for the team.
+- Undo: Revert the commit.
 - Status: open
 
 ### 2026-12-15 · feat/room-webhook · A room webhook opens one thread per post
@@ -7205,6 +7242,27 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Hide the smart Inbox from Search's "Recent". Not done: you can go back to it from Search, as to any room.
 - Risk: low. Tests and one class.
 - Undo: Revert this commit.
+
+### 2026-12-17 · feat/proactive-inbox · chat's daily summary in the smart Inbox
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the mocks "fluxo" 1 to 4: chat, not an agent, posts a summary of the day in the smart Inbox, with "Precisa de você", "Parecem concluídas", "Paradas" and a triage. The mocks left some details open.
+- Decision:
+  - The day is the day in São Paulo (UTC-3), for the summary and for the agents' "Revisão do dia" (it was UTC). Thus the summary of a person in Brazil does not change at 21:00.
+  - chat posts it with `vibeSay` and a new kind `inbox_brief` that is always on (`VIBE_POSTS_ALWAYS`), quiet (no push, no wake). A later open on the same day changes the same message in place when the data changed; it does not post a second message.
+  - The message is a native card (sections of links) with the data in its state. The web app draws its own component (`SmartBrief`) from that state. Other clients draw the card. Thus the native clients get a summary now, with no change.
+  - "Adiar" is kept in the smart Inbox Book's meta, not in a D1 table: no migration, and only the owner reads it.
+  - A proof that a thread is done is only: the thread is in review (an agent delivered it, or its tasks are all done), or its last line says that it can close. The server does not know the state of a pull request (the PR feed is only a webhook), so a merged pull request is not a proof yet.
+  - A thread is stuck when your own words (not your agent's) are its last line for 2 days or more. The person it waits on is the last other person who wrote in it. A stuck thread with no such person is not shown, because "Lembrar" needs a person.
+  - "Lembrar" posts "@handle consegue dar uma olhada aqui?" in the thread from the person, after a confirm in the summary. There is no nudge feature to reuse.
+  - The triage has the rows of "Precisa de você" and "Paradas". The rows of "Parecem concluídas" have their own button "Concluir N".
+  - "Concluir" and "Adiar" wait 5 seconds with "Desfazer" before they go to the server (docs/design.md, "Feedback").
+  - DMs are not in the summary: the sidebar's DMs tab has them.
+  - The agents' "Revisão do dia" stays when an agent is on. Its rules now tell the agent not to repeat the summary.
+  - The hint "Ligar meu agent aqui" moved from the doc "Hoje" to a quiet line under the composer, as in the mock. The doc "Hoje" stays open as before; the mock shows it closed, which is a separate change.
+- Other options: An agent writes the summary (Pamela asked for none). A new D1 table for snoozes (a migration for a small, private list). The summary as Markdown text only (no buttons, no triage). One message for each day (more noise in the room when the data changes).
+- Risk: low
+- Undo: Remove `inbox_brief` from `VIBE_POSTS_ALWAYS` and the call in `Book.smartReview`. The posted messages stay as normal chat messages with a card.
 - Status: open
 
 ### 2026-12-17 · fix/inbox-unread-recency-897 · Share the Inbox conversation order
@@ -7215,6 +7273,33 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Keep the previous fixed position of the open row or the separate done group in Todas. Either option can put an older conversation above a newer one in the same read group.
 - Risk: low
 - Undo: Revert this change.
+- Status: open
+
+### 2026-12-17 · feat/proactive-inbox · Pamela's review: no priority pills, a quieter summary
+
+- Agent: claude-opus-5-5
+- Context: Pamela saw the screens of #1355 and asked for these changes: a lighter end of the triage, no label by chat's name, no "Alta" / "Média" pills in the "Pra você" list (on main since Gimenes #12975), a banner over the composer in place of the line under it, and a doc header that fits. She did not choose the details below.
+- Decision:
+  - The priority pill goes from every row that `InboxRow` draws with an ask (the sidebar's Pra você and Conversas, `ThreadInbox`). The room sidebar's own list has no pill. The priority still orders the rows, and the tooltip keeps the reason, the request and the next action, without "Prioridade …".
+  - The end of the triage is one muted line: "Tudo em dia · 1 concluída, 1 adiada · próximo resumo amanhã". It does not say "9h": the next summary comes when the person opens the Inbox the next day, not at a time.
+  - The banner floats over the end of the chat, in a wrapper with no height, so it never moves the composer. Its × is kept per account and room in localStorage (`hintDismiss.ts`, the same pattern as the deploy card's ×). "Ligar" opens "Seus agents", as before; it does not pick an agent by itself.
+  - The doc's version picker in the pane header shows only "Ao vivo" or "v3" (the full line is in its list and its tooltip), and the doc's name can shrink to any width. This is the one header of every doc (`DocumentPanel`), so other docs get the same.
+- Other options: Hide the pills only in the smart Inbox (two looks for the same row). Move the version picker into ⋯ (a click more for a thing people use). A banner that pushes the chat up (it moves the layout when it comes and goes).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-17 · feat/proactive-inbox · Pamela: "Tira os repetidos" around chat's summary
+
+- Agent: claude-opus-5-5
+- Context: Pamela saw round 2 of #1355 and asked to remove what repeats chat's summary or the banner over the composer: "Precisa de você" in the doc pane, the "Seu agent · não conectado · Conectar" box at the sidebar's foot, and the "N agents precisam de você" card at the sidebar's foot. She then said the summary is the one place to act, and that the card's inline answers repeat the Inbox in other rooms too: there it becomes one quiet line that opens the Inbox. She did not choose the details below.
+- Decision:
+  - The doc pane keeps "Uso da semana" (a computer) and the doc. `WaitsForYou` and its DOM test are deleted, since nothing else drew it.
+  - The smart Inbox's sidebar has no agents' box (`AgentFoot`). It was also the computer's way into "Seus agents" while an agent is on (the banner then hides). To keep that way, the top bar's agent button, until now phone only, also shows on a computer. "Uso da semana" still opens the same dialog, and the banner's "Ligar" too. Other rooms and DMs keep their agents' box as it was (the same component, kept out of the Inbox only); the dead `onsummary` mode of `AgentFoot` goes.
+  - `AskRow` goes everywhere: the smart Inbox shows nothing in its place, and a room, a DM and the phone's home show `InboxShortcut`, "N precisam de você · Abrir Inbox", which opens the smart Inbox and answers nothing. The question can still be answered in its room (its card in the chat and the composer; the summary's row opens it there). The user center's helpers that only `AskRow` used (`answerAsk`, `approveAsks`, the request parser) and their tests are deleted; `agentAsks` and the phone's count stay. "Aprovar os N pedidos" from the user center goes with it: approving many at once is now only in each room, or "Aprovar tudo" in Settings → Account.
+- Other options: Keep `AskRow` outside the Inbox (Pamela: it repeats the Inbox). Keep the agents' box in the Inbox with an agent on (a second place for the same state as the banner). Keep the bulk approve in the shortcut (an action outside the one place to act).
+- Risk: medium. A person who approved permissions from the sidebar's card now takes one more click (the Inbox, or the room).
+- Undo: Revert the commit.
 - Status: open
 
 ### 2026-12-17 · feat/archive-rooms · Archive a room for everyone

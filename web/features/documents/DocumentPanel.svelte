@@ -154,7 +154,7 @@
         }}><Icon icon="arrow-left" size={18} /></IconButton
       >{/if}
     <h2
-      class="m-0 min-w-16 flex-1 truncate font-sans text-sm font-semibold tracking-normal"
+      class="m-0 min-w-0 flex-1 truncate font-sans text-sm font-semibold tracking-normal"
       title={name}
     >
       {name}
@@ -180,21 +180,7 @@
             owner.mode($view.mode === "edit" ? "preview" : "edit");
         }}><Icon icon="pencil-01" size={18} /></IconButton
       >{/if}
-    <IconButton
-      label={$paneFocus ? t("Sair da tela cheia") : t("Expandir")}
-      tooltipSide="bottom"
-      size="icon"
-      class="text-muted-foreground hover:text-foreground max-md:hidden"
-      aria-pressed={$paneFocus}
-      data-document-expand
-      onclick={(event) => {
-        if (connected(event)) paneFocus.update((on) => !on);
-      }}
-      ><Icon
-        icon={$paneFocus ? "minimize-01" : "expand-01"}
-        size={18}
-      /></IconButton
-    >
+    <!-- Expand is in the panel column's header (SidePanelHeader), one for the Doc (Valls, mock 6-coluna-ref). -->
     <!-- ⋯ in every thread, the main one too: Doc da sala / Doc da thread (a thread's), and Decisões. -->
     {#if epic || decisions}<DropdownMenu>
         <DropdownMenuTrigger>

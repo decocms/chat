@@ -49,4 +49,6 @@ export type HomeBridge = {
   /** The smart Inbox on a phone: the foot bar's tab (PhoneTabs, drawn by the shell). Threads: the threads for you;
    *  Salas (and no tab): every room, group and DM. */
   smartTab?: "threads" | "rooms";
+  /** Opens the smart Inbox: the user center's "N precisam de você · Abrir Inbox" (InboxShortcut). */
+  onsmartinbox?: () => void;
 };

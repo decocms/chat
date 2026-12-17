@@ -109,8 +109,6 @@ const { default: Onboarding } =
 const { default: NoticeHarness } = await import("./notice-harness.svelte");
 const { default: WaitList } =
   await import("../web/features/home/WaitList.svelte");
-const { default: WaitsForYou } =
-  await import("../web/features/smart-inbox/WaitsForYou.svelte");
 const { default: AppNavigation } =
   await import("../web/features/app-navigation/AppNavigation.svelte");
 const { default: NavigationDialogs } =
@@ -340,10 +338,9 @@ test("Inbox → a DM → another DM → Inbox keeps the one DM list: the same no
     })),
   );
   await flush();
-  // Home lands in the smart Inbox's room (Pamela, 2026-12-17): a room, so its agents show too.
-  expect(
-    target.querySelector("[data-home-dms] [data-test-dm-foot]")?.textContent,
-  ).toBe("Your agents");
+  // Home lands in the smart Inbox's room (Pamela, 2026-12-17): its sidebar has no agents' box ("Tira os repetidos",
+  // the banner over the composer and the top bar's button have them).
+  expect(target.querySelector("[data-home-dms] [data-dm-agents]")).toBeNull();
   h.services.actions.navigate({ roomId: "dm000000000000000000aa" });
   await flush();
   expect(
@@ -753,82 +750,6 @@ test("everyone has the smart Inbox: the sidebar is Conversas | DMs, no Inbox row
   await flush();
   expect(new URL(h.href()).pathname).toBe(`/b/${id}`);
 });
-test("what waits for you: not read yet, empty, failed and listed are four different things", async () => {
-  let answer: () => Promise<MeResult> = () => new Promise(() => {});
-  const draw = async () => {
-    const personal = createPersonalSession(homeApi({ me: () => answer() }), {
-      clock: manualClock().clock,
-    });
-    const target = document.createElement("div");
-    document.body.append(target);
-    const view = flushSync(() =>
-      mount(WaitsForYou, {
-        target,
-        props: {
-          personal,
-          lang: "en",
-          ago: () => "now",
-          onnavigate: () => {},
-        },
-      }),
-    );
-    cleanups.push(() =>
-      flushSync(() => {
-        void unmount(view);
-        personal.dispose();
-        target.remove();
-      }),
-    );
-    void personal.refresh();
-    await flush();
-    const has = (what: string) => target.querySelector(what) !== null;
-    return {
-      target,
-      seen: {
-        busy: has("[aria-busy=true]"),
-        empty: has("[data-waits-empty]"),
-        failed: has("[role=alert]"),
-        rows: target.querySelectorAll("[data-wait]").length,
-      },
-      personal,
-    };
-  };
-  const none = { busy: false, empty: false, failed: false, rows: 0 };
-  expect((await draw()).seen).toEqual({ ...none, busy: true });
-  answer = async () => me();
-  expect((await draw()).seen).toEqual({ ...none, empty: true });
-  answer = async () => {
-    throw new Error("down");
-  };
-  expect((await draw()).seen).toEqual({ ...none, failed: true });
-  answer = async () =>
-    me({
-      waits: [
-        {
-          book_id: "aaaaaa",
-          room: "Produto",
-          ref: "m1",
-          thread: "e1",
-          topic: "Preço",
-          author: "bia@test.com",
-          author_name: "Bia Souza",
-          text: "confirma o preço?",
-          ts: 1,
-        },
-      ],
-    });
-  const listed = await draw();
-  expect(listed.seen).toEqual({ ...none, rows: 1 });
-  const row = listed.target.querySelector("[data-wait]")!;
-  // One line (the room's icon, the thread, what you do) that opens it; the ask and its age are the line's tooltip.
-  for (const part of ["Preço", "Reply"])
-    expect(row.textContent).toContain(part);
-  expect(row.querySelector("a")!.getAttribute("title")).toContain(
-    "confirma o preço?",
-  );
-  expect(row.querySelectorAll("a, button")).toHaveLength(1);
-  expect(row.querySelector("a")!.getAttribute("href")).toContain("/b/aaaaaa");
-});
 test("global Inbox (/?inbox) rejects old connected account controls and closes on identity replacement", async () => {
   const h = shellFixture({
     inboxThreads: async () => ({
@@ -1085,16 +1006,143 @@ test("real RoomShell uses genuine loading/terminal states and directly renders c
   expect(h.target.querySelector("[data-composer]")).toBe(null);
   expect(h.target.textContent).not.toContain("Canonical visible message");
 });
-test("the room's top bar shows Doc and Pessoas as buttons, not only in ⋮ (Gui #6295)", async () => {
+test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui #6295): the card beside the chat, then chips in the panel column", async () => {
+  // Rule 14 (Obvious before clean) with the side panel (Valls, mocks 1, 3 and 4): with no pane open, the card beside
+  // the chat lists every pane by name; a pane from it opens with Equipe as the second chip in the panel column's header.
   const h = await actualRoomShell();
   h.publish(h.canonical);
   await flush();
-  for (const pane of ["doc", "people"]) {
-    const button = h.target.querySelector<HTMLElement>(
-      `[data-room-bar] [data-room-pane-button="${pane}"]`,
+  const at = (selector: string) =>
+    h.target.querySelector<HTMLElement>(selector);
+  const visible = (pane: string) => {
+    const button = at(
+      `:is([data-side-panel-card], [data-side-panel-header] [data-side-panel-tabs]) [data-room-pane-button="${pane}"]`,
     );
-    expect(button !== null).toBe(true);
-    expect(button!.closest('[role="menu"]')).toBe(null);
+    return button !== null && button.closest('[role="menu"]') === null;
+  };
+  const toggle = () => at("[data-room-panel-toggle]")!;
+  if (toggle().getAttribute("aria-pressed") === "true") toggle().click();
+  await flush();
+  // No pane open: the card, with its heading and every pane with its name; the bar has no chips and no +.
+  expect(toggle().getAttribute("aria-pressed")).toBe("false");
+  expect(at("[data-room-bar] [data-room-pane-button]")).toBe(null);
+  expect(at("[data-side-panel-add]")).toBe(null);
+  const card = at("[data-side-panel-card]")!;
+  expect(card.textContent).toContain("Open in this room");
+  expect(
+    [...card.querySelectorAll("[data-room-pane-button]")].map((button) =>
+      button.getAttribute("data-room-pane-button"),
+    ),
+  ).toEqual(["doc", "files", "apps", "reminders", "people"]);
+  expect(card.textContent).toContain("Team");
+  for (const pane of ["doc", "people"]) expect(visible(pane)).toBe(true);
+  // A click on the card: that pane and Equipe as chips in the panel column's header, "+" with the rest.
+  at('[data-side-panel-card] [data-room-pane-button="files"]')!.click();
+  await flush();
+  expect(at("[data-side-panel-card]")).toBe(null);
+  expect(toggle().getAttribute("aria-pressed")).toBe("true");
+  // The panel is a column with its own header (chips, +, expand, ◫); the room's bar has no chips and no ◫.
+  expect(at("[data-room-document] [data-side-panel-header]") !== null).toBe(
+    true,
+  );
+  expect(at("[data-room-bar] [data-side-panel-tabs]")).toBe(null);
+  expect(at("[data-room-bar] [data-room-panel-toggle]")).toBe(null);
+  const chips = () =>
+    [
+      ...h.target.querySelectorAll(
+        "[data-side-panel-header] [data-side-panel-tabs] [data-room-pane-button]",
+      ),
+    ].map((button) => button.getAttribute("data-room-pane-button"));
+  expect(chips()).toEqual(["files", "people"]);
+  expect(
+    at(
+      '[data-side-panel-header] [data-room-pane-button="files"]',
+    )!.getAttribute("aria-pressed"),
+  ).toBe("true");
+  expect(at("[data-side-panel-header] [data-side-panel-add]") !== null).toBe(
+    true,
+  );
+  expect(visible("people")).toBe(true);
+  // Each chip closes, Equipe too; the last one leaves the column open on the launcher (Valls, msg 217).
+  at('[data-side-panel-tab-close="people"]')!.click();
+  await flush();
+  expect(chips()).toEqual(["files"]);
+  at('[data-side-panel-tab-close="files"]')!.click();
+  await flush();
+  expect(chips()).toEqual([]);
+  expect(at("[data-room-document] [data-side-panel-launcher]") !== null).toBe(
+    true,
+  );
+  // The launcher floats: no column header, the chat keeps the room's width; the top bar's ◫ shows pressed and
+  // closes it, and the card comes back.
+  expect(at("[data-side-panel-header]")).toBe(null);
+  expect(toggle().getAttribute("aria-pressed")).toBe("true");
+  toggle().click();
+  await flush();
+  expect(toggle().getAttribute("aria-pressed")).toBe("false");
+  expect(at("[data-side-panel-card]") !== null).toBe(true);
+  // ◫ with no tab open: the launcher with every pane by name, no chip at all; a tile opens its pane with Equipe as
+  // the second chip, as the card does.
+  toggle().click();
+  await flush();
+  const launcher = at("[data-room-document] [data-side-panel-launcher]")!;
+  expect(
+    [...launcher.querySelectorAll("[data-side-panel-launcher-item]")].map(
+      (button) => button.getAttribute("data-side-panel-launcher-item"),
+    ),
+  ).toEqual(["doc", "files", "apps", "reminders", "people"]);
+  expect(launcher.textContent).toContain("Team");
+  expect(chips()).toEqual([]);
+  // The keyboard lands on its first pane, and Esc closes it back to the card, with the keyboard on ◫.
+  expect(
+    document.activeElement?.getAttribute("data-side-panel-launcher-item"),
+  ).toBe("doc");
+  launcher.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await flush();
+  expect(at("[data-side-panel-launcher]")).toBe(null);
+  expect(at("[data-side-panel-card]") !== null).toBe(true);
+  expect(document.activeElement).toBe(toggle());
+  toggle().click();
+  await flush();
+  at('[data-side-panel-launcher-item="doc"]')!.click();
+  await flush();
+  expect(at("[data-side-panel-launcher]")).toBe(null);
+  expect(chips()).toEqual(["doc", "people"]);
+  // With tabs open, ◫ and ⌥⌘B always open the panel on an active tab, never tabs with none active and never the
+  // launcher (Valls, msg 217).
+  const active = () =>
+    [
+      ...h.target.querySelectorAll(
+        '[data-side-panel-header] [data-room-pane-button][aria-pressed="true"]',
+      ),
+    ].map((button) => button.getAttribute("data-room-pane-button"));
+  const shortcut = () =>
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        code: "KeyB",
+        key: "b",
+        altKey: true,
+        metaKey: /Mac|iPhone|iPad/.test(navigator.platform),
+        ctrlKey: !/Mac|iPhone|iPad/.test(navigator.platform),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  for (const reopen of [() => toggle().click(), shortcut]) {
+    at("[data-side-panel-header] [data-room-panel-toggle]")!.click();
+    await flush();
+    expect(at("[data-side-panel-card]") !== null).toBe(true);
+    reopen();
+    await flush();
+    expect(at("[data-side-panel-launcher]")).toBe(null);
+    expect(chips()).toEqual(["doc", "people"]);
+    expect(active()).toEqual(["doc"]);
   }
 });
 test("on a phone the open doc's button closes the doc, and the composer stays usable under it (Gui #11950)", async () => {
@@ -1528,17 +1576,23 @@ test("real RoomShell revokes connected outgoing Composer controls before a remov
   await flush();
   expect(h.target.querySelector("[data-composer]")).toBe(null);
 });
-test("an image pasted while the top bar's ⋮ menu is open attaches to the composer (Gimenes)", async () => {
-  // The open ⋮ menu (bits-ui DropdownMenu) holds the focus in its content, portalled to <body> outside the room
-  // layout, so the composer's paste handler took the paste as someone else's and dropped it.
+test("an image pasted while the panel's + menu is open attaches to the composer (Gimenes)", async () => {
+  // An open menu (bits-ui DropdownMenu) holds the focus in its content, portalled to <body> outside the room
+  // layout, so the composer's paste handler took the paste as someone else's and dropped it. The top bar had a ⋮;
+  // now the panel's "+" in the bar is the menu on a computer.
   const h = await actualRoomShell();
   h.publish(h.canonical);
+  await flush();
+  const toggle = h.target.querySelector<HTMLElement>(
+    "[data-room-panel-toggle]",
+  )!;
+  if (toggle.getAttribute("aria-pressed") !== "true") toggle.click();
   await flush();
   h.target
     .querySelector<HTMLTextAreaElement>("[data-composer] textarea")!
     .focus();
   const trigger = h.target.querySelector<HTMLElement>(
-    '[data-room-bar] [aria-haspopup="menu"]',
+    "[data-side-panel-header] [data-side-panel-add]",
   )!;
   trigger.dispatchEvent(
     new PointerEvent("pointerdown", {
@@ -2760,22 +2814,16 @@ test("home Inbox: what waits on you is on top, with its priority, reason, reques
     (head) => head.getAttribute("data-inbox-section"),
   );
   expect(sections).toEqual([]);
-  // In the row: the priority and who asks.
+  // In the row: who asks. No priority pill (Pamela, 2026-12-17: the priority shows only in chat's summary).
   const waiting = row("aaaaaa/e2");
   expect(waiting.getAttribute("data-inbox-waiting")).toBe("ask");
-  expect(
-    waiting
-      .querySelector("[data-inbox-priority]")
-      ?.getAttribute("data-inbox-priority"),
-  ).toBe("medium");
+  expect(waiting.querySelector("[data-inbox-priority]")).toBe(null);
+  expect(waiting.textContent).not.toContain("Média");
   expect(waiting.querySelector("[data-inbox-reason]")?.textContent).toBe(
     h.services.t("{name} pede algo a você", { name: "Friend" }),
   );
-  // Two lines like every row (Gimenes #12975): the priority is a pill on the title line; the request's words and
-  // the next action are in the tooltip, not in the row.
-  expect(
-    waiting.querySelector("[data-inbox-title-line] [data-inbox-priority]"),
-  ).not.toBe(null);
+  // Two lines like every row (Gimenes #12975): the request's words and the next action are in the tooltip, not in
+  // the row.
   expect(waiting.querySelector("[data-inbox-ask-text]")).toBe(null);
   expect(waiting.querySelector("[data-inbox-next]")).toBe(null);
   expect(waiting.textContent).not.toContain("Pode revisar a cláusula 3");
@@ -2858,7 +2906,7 @@ test("home Inbox: a row opens the room itself beside the list, as a look that re
   ).toBe("aaaaaa/e1");
   expect(h.target.querySelector("[data-room-sidebar-panel]")).toBe(null);
   // The header: the room's name, then the thread's title (a link to the thread in its room), the status control,
-  // and ✕ at the end. No ↗ (Gimenes #12194). Doc and Pessoas are in the bar as in a room's thread (Gimenes #12622);
+  // and ✕ at the end. No ↗ (Gimenes #12194). The panel's button as in a room's thread (Gimenes #12622);
   // no call.
   const bar = h.target.querySelector("[data-room-bar]")!;
   expect(bar.querySelector("[data-inbox-crumb-room]")?.textContent).toBe(
@@ -2884,11 +2932,9 @@ test("home Inbox: a row opens the room itself beside the list, as a look that re
   ).toBe(true);
   expect(!!bar.querySelector("[data-epic-status]")).toBe(true);
   expect(!!bar.querySelector("[data-inbox-close]")).toBe(true);
-  expect(
-    [...bar.querySelectorAll("[data-room-pane-button]")].map((button) =>
-      button.getAttribute("data-room-pane-button"),
-    ),
-  ).toContain("doc");
+  // The panes are on the card beside the chat and in the panel's tabs; the bar has the panel's button.
+  expect(bar.querySelector("[data-room-pane-button]")).toBe(null);
+  expect(!!bar.querySelector("[data-room-panel-toggle]")).toBe(true);
   expect(bar.querySelector("[data-room-call-button]")).toBe(null);
   // Another row of the same room: the same list, the other thread (the look opens on it).
   h.target

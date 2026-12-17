@@ -48,7 +48,6 @@
     ago = (ts: number) => new Date(ts).toLocaleTimeString(),
     phone = false,
     inline = false,
-    onsummary,
   }: {
     owner: RoomAgentSession;
     onopen(): void;
@@ -60,8 +59,6 @@
     phone?: boolean;
     /** The Equipe pane, under your name: the list always open, no summary row, and "Conectar agent" at its end. */
     inline?: boolean;
-    /** The smart Inbox: the row opens "Seus agents" (SmartAgents), not the accordion. */
-    onsummary?: () => void;
   } = $props();
   type Agent = AgentsResult["agents"][number];
   const view = untrack(() => owner.state);
@@ -347,27 +344,6 @@
     </div>
     <Button size="xs" data-agent-connect onclick={startAdd}
       >{text("connectShort")}</Button
-    >
-  </div>
-{:else if onsummary}
-  <div
-    data-agent-foot="here"
-    data-agent-status={foot}
-    class="grid min-w-0 grid-cols-[minmax(0,1fr)]"
-  >
-    <button
-      type="button"
-      data-agent-summary
-      aria-haspopup="dialog"
-      class={cn(
-        FOOT_ROW,
-        "cursor-pointer rounded-lg border-0 bg-transparent text-left hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring",
-      )}
-      onclick={() => onsummary()}
-      >{@render face()}<Icon
-        icon="chevron-up"
-        class="size-4 shrink-0 text-muted-foreground"
-      /></button
     >
   </div>
 {:else}

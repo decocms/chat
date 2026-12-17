@@ -189,11 +189,18 @@ function fixture(
   };
 }
 
-const ALWAYS = new Set(["join_request", "move", "archive"]);
+// inbox_brief: chat's summary of the day, only in a person's own smart Inbox (Pamela, 2026-12-17). archive: who
+// archived or restored a room for everyone (thread a84eeb49).
+const ALWAYS = new Set(["join_request", "move", "inbox_brief", "archive"]);
 
 test("automatic posts stay off independently of user-scheduled reminders", () => {
   expect(VIBE_POSTS).toBe(false);
-  expect([...VIBE_POSTS_ALWAYS]).toEqual(["join_request", "move", "archive"]);
+  expect([...VIBE_POSTS_ALWAYS]).toEqual([
+    "join_request",
+    "move",
+    "inbox_brief",
+    "archive",
+  ]);
   expect(VIBE_REMINDERS).toBe(true);
   for (const kind of VIBE_POST_KINDS) {
     expect(vibeMayPost(kind)).toBe(ALWAYS.has(kind) || kind === "reminder");
@@ -208,7 +215,7 @@ test("automatic posts stay off independently of user-scheduled reminders", () =>
   }
 });
 
-test("vibeSay allows only join_request, move, archive and scheduled reminders by default", () => {
+test("vibeSay allows only join_request, move, the Inbox's summary, archive and scheduled reminders by default", () => {
   const f = fixture();
   expect(f.book.vibePosts).toBe(false);
   for (const kind of VIBE_POST_KINDS) {
@@ -219,6 +226,7 @@ test("vibeSay allows only join_request, move, archive and scheduled reminders by
     "a join_request line",
     "a reminder line",
     "a move line",
+    "a inbox_brief line",
     "a archive line",
   ]);
 });
