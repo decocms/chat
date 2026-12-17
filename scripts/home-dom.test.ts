@@ -3106,9 +3106,15 @@ test("home Inbox: a message you send moves the open thread to the top of read th
   expect(get(h.services.personal.state).me?.counts?.aaaaaa).toBeUndefined();
 
   // A mention or an agent alert joins the unread group above the message I sent.
-  h.services.personal.alerted("aaaaaa", b);
-  await flush();
-  expect(h.rows()).toEqual([`aaaaaa/${b}`, `aaaaaa/${c}`, `aaaaaa/${a}`]);
+  try {
+    h.services.personal.alerted("aaaaaa", b);
+    await flush();
+    expect(h.rows()).toEqual([`aaaaaa/${b}`, `aaaaaa/${c}`, `aaaaaa/${a}`]);
+  } finally {
+    // Reconcile the alert with the account before unmounting this fixture.
+    h.services.personal.observe({ kind: "account" });
+    await h.services.personal.refresh();
+  }
 });
 
 test("home Inbox: Done in the open thread's status lets its row go and opens the next thread (the one above when it was the last, the smart Inbox when none is left)", async () => {
