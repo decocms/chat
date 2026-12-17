@@ -51,7 +51,7 @@ export async function dismissThreadNotification(
       result.ok
         ? "Notificações dispensadas"
         : result.error === "thread changed"
-          ? "A thread tem mensagens novas. Abra o menu de novo."
+          ? "A thread tem mensagens novas. Abra a thread e tente de novo."
           : "Não deu pra dispensar as notificações. Tente de novo.",
     ),
   );

@@ -108,6 +108,16 @@ export type ThreadInboxRow = {
   ask: InboxAsk | null;
 };
 
+/** Match InboxRow's preview priority when recording what was visible at menu open. */
+export function inboxDismissSeenId(
+  row: ThreadInboxRow,
+  draft?: string,
+): number {
+  if (row.ask) return row.ask.messageId ?? 0;
+  if (draft) return 0;
+  return row.item.last?.id ?? 0;
+}
+
 export const threadKey = (item: Pick<InboxThread, "book_id" | "thread">) =>
   `${item.book_id}/${item.thread}`;
 

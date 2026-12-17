@@ -19,7 +19,11 @@
   import { copyThreadLink } from "../room-sidebar/threadActions";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { BadgeCopy } from "../waits/badge";
-  import { type InboxAsk, type ThreadInboxRow } from "./threadInbox";
+  import {
+    inboxDismissSeenId,
+    type InboxAsk,
+    type ThreadInboxRow,
+  } from "./threadInbox";
   import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   let {
@@ -85,6 +89,7 @@
   let menu = $state.raw<{
     binding: InboxBinding;
     row: ThreadInboxRow;
+    seenId: number;
     trigger: HTMLElement;
     point: MenuPoint;
     keyboard: boolean;
@@ -99,6 +104,7 @@
       menu = {
         binding,
         row,
+        seenId: inboxDismissSeenId(row, drafts?.get(row.key)),
         trigger,
         point: point ?? { x: box.left + 12, y: box.bottom },
         keyboard: !point,
@@ -445,6 +451,7 @@
       row,
       binding,
       point,
+      seenId,
     } = menu}<ThreadMenu
       epic={{ id: row.item.thread, title: row.item.title, done: row.done }}
       {point}
@@ -455,13 +462,7 @@
           void copyThreadLink(row.item.book_id, row.item.thread, say, t);
       }}
       ondismiss={() =>
-        void menuOwner?.dismiss(
-          binding,
-          row.item,
-          Math.max(row.item.last?.id ?? 0, row.ask?.messageId ?? 0),
-          say,
-          t,
-        )}
+        void menuOwner?.dismiss(binding, row.item, seenId, say, t)}
       onstatus={onstatus && (() => onstatus?.(binding, row, say))}
     />{/if}{/key}
 {#if menuOwner}<p role="status" aria-live="polite" class="sr-only">
