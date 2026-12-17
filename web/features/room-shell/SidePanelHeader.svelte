@@ -272,7 +272,8 @@
     aria-pressed="true"
     class="w-8 shrink-0 text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
     onclick={(event) => {
-      if (event.currentTarget.isConnected) panel.onclosepanel();
+      if (event.currentTarget.isConnected)
+        panel.onclosepanel(event.currentTarget);
     }}><Icon icon="layout-right" size={18} /></IconButton
   >
 </div>

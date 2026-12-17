@@ -18,11 +18,16 @@
     chat = $state<HTMLDivElement>(),
     composer = $state<HTMLDivElement>(),
     documentToolbar = $state<HTMLDivElement>(),
-    documentCell = $state<HTMLElement>();
+    documentCell = $state<HTMLElement>(),
+    documentContent = $state<HTMLDivElement>();
+  // The column's width and its reveal (◫ slides it open and shut, geometry.ts); its content keeps that width meanwhile.
   const widthClass = $derived(
+    $view.sidebarCollapsed ? "animate-room-column-rail" : "animate-room-column",
+  );
+  const contentClass = $derived(
     $view.sidebarCollapsed
-      ? "animate-room-document-width-rail"
-      : "animate-room-document-width",
+      ? "animate-room-column-content-rail"
+      : "animate-room-column-content",
   );
   // The phone room's bottom bar: a sixth grid row, absent on desktop.
   const tabs = $derived($view.mobile && !!props.tabbar);
@@ -31,21 +36,30 @@
   const docPresented = $derived($view.presentedSheet === "doc");
   const docLive = $derived(!$view.mobile || $view.sheet === "doc");
   const rightVisible = $derived($view.documentVisible);
+  // A column that slides shut stays drawn until it is gone, so the chat widens with it.
+  const columnShown = $derived(
+    rightVisible || (!$view.mobile && $view.columnSliding === "close"),
+  );
+  // The column has opened or shut once: from then on the card fades in when it comes back (not on the first draw).
+  let columnMoved = $state(false);
+  $effect(() => {
+    if ($view.columnSliding) columnMoved = true;
+  });
   // Desktop: one frame (sidebar, chat and the open pane on one surface, hairlines
   // between them); with the pane open the top bar runs across chat and pane.
-  const split = $derived(!$view.mobile && rightVisible && !props.overlayOpen);
-  // No tab open: the launcher floats over the room's top right instead of taking a column (Valls), so the chat and
-  // the composer keep the room's whole width. A pick brings the column back.
-  const floating = $derived(split && !!props.launcher);
-  const columned = $derived(split && !floating);
+  const split = $derived(!$view.mobile && columnShown && !props.overlayOpen);
+  // The panel open is always a column of its own, the launcher too (◫ with no tab, Valls): its header (+, ◫) and the
+  // panes as colored tiles in its middle. With the panel closed and no tab, the card beside the chat lists them.
+  const columned = $derived(split);
   // Desktop, no pane open: the card with the panel's items sits inside the chat's surface, at its top right, under the
   // top bar (Valls, mock 1-so-chat). The surface and the bar run over its column.
-  const carded = $derived(
-    !!props.idle &&
-      !$view.mobile &&
-      !rightVisible &&
-      !props.overlayOpen &&
-      !(!$view.mobile && !!props.stage),
+  const cardAvailable = $derived(
+    !!props.idle && !$view.mobile && !props.overlayOpen && !props.stage,
+  );
+  const carded = $derived(cardAvailable && !columnShown);
+  // Keep the card's minimum column width during the slide on rooms that show it.
+  const reserveCardWidth = $derived(
+    cardAvailable && $view.columnSliding !== null,
   );
   // Expand: the pane fills the room and the composer floats over its foot.
   const focus = $derived($paneFocus && columned);
@@ -81,21 +95,18 @@
               ? "row-end-5"
               : "row-end-6 pb-[env(safe-area-inset-bottom)]",
           ]
-        : floating
-          ? // Under the top bar at the right, the side card's insets; above the chat, which keeps clear of it.
-            "top-19 right-8 z-30 h-auto max-h-[calc(100%-6rem)] w-60! rounded-xl border border-border bg-background"
-          : focus
-            ? // The width animation stays (a new one would start unseeked and come back narrow); the !important width wins over it.
-              [
-                "col-start-1 col-end-4 row-start-1 row-end-6 m-2 ml-px w-auto! rounded-surface",
-                widthClass,
-              ]
-            : [
-                // A column of its own, from the top of the room to its foot, beside the chat (Valls, mock 6-coluna-ref): its
-                // header (the panel's chips, expand, ◫) lines up with the room's top bar, which ends at its left border.
-                "col-start-3 row-start-1 row-end-6 my-2 mr-2 rounded-r-surface border-l border-border",
-                widthClass,
-              ],
+        : focus
+          ? // The width animation stays (a new one would start unseeked and come back narrow); the !important width wins over it.
+            [
+              "col-start-1 col-end-4 row-start-1 row-end-6 m-2 ml-px w-auto! rounded-surface",
+              widthClass,
+            ]
+          : [
+              // A column of its own, from the top of the room to its foot, beside the chat (Valls, mock 6-coluna-ref): its
+              // header (the panel's chips, expand, ◫) lines up with the room's top bar, which ends at its left border.
+              "col-start-3 row-start-1 row-end-6 my-2 mr-2 rounded-r-surface border-l border-border",
+              widthClass,
+            ],
   );
   function widthInput(node: HTMLInputElement) {
     return { destroy: owner.bindWidthInput(node) };
@@ -110,7 +121,8 @@
       !chat ||
       !composer ||
       !documentToolbar ||
-      !documentCell
+      !documentCell ||
+      !documentContent
     )
       return;
     const cells: RoomLayoutCells = {
@@ -123,6 +135,7 @@
       composer,
       documentToolbar,
       document: documentCell,
+      documentContent,
     };
     const stop = owner.mount(cells);
     const stopChat = untrack(() => props.onChatSurface?.(cells.chat)),
@@ -224,8 +237,7 @@
               "mt-2 flex h-room-header items-center border-b border-border pr-3 pl-5",
               // With the panel open the bar ends at the panel's column, its bottom border meeting the column's
               // divider (Valls, msg 444). Only one margin class at a time: two would leave it to the CSS order.
-              (props.overlayOpen || floating || (carded && !split)) &&
-                "col-end-4",
+              (props.overlayOpen || (carded && !split)) && "col-end-4",
               columned ? "mr-0" : "mr-2 rounded-tr-surface",
               (focus || (staged && props.stageFull)) && "hidden!",
             ],
@@ -264,9 +276,7 @@
           : // With the pane open its border is the edge: the banner runs up to it.
             columned
             ? "px-2"
-            : floating
-              ? "mr-2 pr-70 pl-2" // Clear of the floating launcher, as the chat.
-              : "mr-2 px-2",
+            : "mr-2 px-2",
         beside,
         (props.overlayOpen || focus) && "hidden",
       ]}
@@ -285,13 +295,7 @@
             // Its own layer in a room switch, so the conversation lifts in (browser.viewTransition).
             "vt-room:[view-transition-name:room-chat]",
             // Full width as in Discord and Slack, with 24px gutters (16px on mobile) lined up with the composer and the cards above.
-            !$view.mobile &&
-              (staged
-                ? "mr-2 px-4"
-                : floating
-                  ? // Clear of the floating launcher (w-60 at right-8): no message under it.
-                    "mr-2 pr-70 pl-6"
-                  : "mr-2 px-6"),
+            !$view.mobile && (staged ? "mr-2 px-4" : "mr-2 px-6"),
             beside,
           ]}
     >
@@ -343,44 +347,62 @@
     >
       {@render props.documentToolbar()}
     </div>
-    {#if carded}<!-- No pane open: the card with every item of the panel, inside the chat's surface. A narrow room
-        keeps only the top bar's panel button. -->
+    {#if carded || reserveCardWidth}<!-- No pane open: the card with every item of the panel, inside the chat's surface. A narrow room
+        keeps only the top bar's panel button. Once the column has shut it fades in (its content faded out). -->
       <div
-        data-room-side-card
-        class="z-10 col-start-3 row-start-2 row-end-6 mt-4 mr-6 hidden w-60 self-start @6xl:block"
+        data-room-side-card={carded ? "" : undefined}
+        inert={!carded}
+        class={[
+          "z-10 col-start-3 row-start-2 row-end-6 mt-4 mr-6 hidden w-60 self-start @6xl:block",
+          !carded && "invisible",
+          carded &&
+            columnMoved &&
+            "animate-in duration-150 [--tw-enter-opacity:0] motion-reduce:animate-none",
+        ]}
       >
-        {@render props.idle!()}
+        {#if carded}{@render props.idle!()}{/if}
       </div>{/if}
     <section
       bind:this={documentCell}
-      inert={props.overlayOpen || !docLive}
+      inert={props.overlayOpen || !docLive || $view.columnSliding === "close"}
       data-room-document
+      data-column-sliding={$view.columnSliding ?? undefined}
       class={[
-        // One position class at a time: the floating launcher is absolute, the column relative.
-        floating ? "absolute" : "relative",
+        "relative",
         "min-h-0 min-w-0 flex-col overflow-hidden",
         $view.mobile && "bg-background",
-        rightVisible ? "flex" : "hidden",
+        columnShown ? "flex" : "hidden",
         paneClass,
         props.overlayOpen || ($view.mobile && !docPresented)
           ? "invisible"
           : "visible",
       ]}
     >
-      {#if props.panelHeader && !$view.mobile && rightVisible && !floating}{@render props.panelHeader()}{/if}
-      {#if props.launcher && !$view.mobile && rightVisible}<div
-          class="flex min-h-0 flex-1 flex-col overflow-auto overscroll-contain"
-        >
-          {@render props.launcher()}
-        </div>{/if}
-      <!-- The pane stays mounted under the launcher, so its state is kept for the next pick. -->
+      <!-- The column's content: at the column's width while it slides (the column clips it), at once full width in full
+           screen and on a phone. -->
       <div
+        bind:this={documentContent}
+        data-room-document-content
         class={[
-          "min-h-0 flex-1 flex-col overflow-auto overscroll-contain",
-          props.launcher && !$view.mobile && rightVisible ? "hidden" : "flex",
+          "flex min-h-0 shrink-0 flex-1 flex-col",
+          $view.mobile ? "w-full" : [contentClass, focus && "w-full!"],
         ]}
       >
-        {@render props.document()}
+        {#if props.panelHeader && !$view.mobile && columnShown}{@render props.panelHeader()}{/if}
+        {#if props.launcher && !$view.mobile && columnShown}<div
+            class="flex min-h-0 flex-1 flex-col overflow-auto overscroll-contain"
+          >
+            {@render props.launcher()}
+          </div>{/if}
+        <!-- The pane stays mounted under the launcher, so its state is kept for the next pick. -->
+        <div
+          class={[
+            "min-h-0 flex-1 flex-col overflow-auto overscroll-contain",
+            props.launcher && !$view.mobile && columnShown ? "hidden" : "flex",
+          ]}
+        >
+          {@render props.document()}
+        </div>
       </div>
     </section>
     {#if tabs}<div
@@ -416,7 +438,6 @@
       class={!props.overlayOpen &&
       !teamNarrow &&
       !focus &&
-      !floating &&
       !$view.mobile &&
       rightVisible
         ? "z-30 col-start-3 row-start-1 row-end-6 my-2 -ml-1 h-auto w-2 cursor-col-resize touch-none appearance-none rounded-full border-0 bg-transparent bg-clip-content px-[3px] py-0 outline-none transition-colors duration-150 hover:bg-ring/50 focus-visible:bg-ring [&::-moz-range-thumb]:size-0 [&::-moz-range-thumb]:border-0 [&::-webkit-slider-thumb]:size-0 [&::-webkit-slider-thumb]:appearance-none"

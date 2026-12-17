@@ -1006,9 +1006,29 @@ test("real RoomShell uses genuine loading/terminal states and directly renders c
   expect(h.target.querySelector("[data-composer]")).toBe(null);
   expect(h.target.textContent).not.toContain("Canonical visible message");
 });
+/** prefers-reduced-motion for this test: the room column opens and shuts at once (geometry.ts). */
+function reduceMotion() {
+  const media = window.matchMedia;
+  window.matchMedia = ((query: string) => {
+    const list = media.call(window, query);
+    if (!query.includes("prefers-reduced-motion")) return list;
+    return new Proxy(list, {
+      get: (target, key) => {
+        if (key === "matches") return true;
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }) as typeof window.matchMedia;
+  cleanups.push(() => {
+    window.matchMedia = media;
+  });
+}
 test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui #6295): the card beside the chat, then chips in the panel column", async () => {
   // Rule 14 (Obvious before clean) with the side panel (Valls, mocks 1, 3 and 4): with no pane open, the card beside
   // the chat lists every pane by name; a pane from it opens with Equipe as the second chip in the panel column's header.
+  // The column's slide is its own test (below): here it opens and shuts at once.
+  reduceMotion();
   const h = await actualRoomShell();
   h.publish(h.canonical);
   await flush();
@@ -1029,6 +1049,7 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
   expect(at("[data-side-panel-add]")).toBe(null);
   const card = at("[data-side-panel-card]")!;
   expect(card.textContent).toContain("Open in this room");
+  expect(card.querySelector('[class*="bg-project-"]')).not.toBeNull();
   expect(
     [...card.querySelectorAll("[data-room-pane-button]")].map((button) =>
       button.getAttribute("data-room-pane-button"),
@@ -1073,9 +1094,16 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
   expect(at("[data-room-document] [data-side-panel-launcher]") !== null).toBe(
     true,
   );
-  // The launcher floats: no column header, the chat keeps the room's width; the top bar's ◫ shows pressed and
-  // closes it, and the card comes back.
-  expect(at("[data-side-panel-header]")).toBe(null);
+  // State 3 (Valls): the column stays open with its header (+, ◫ pressed) and the colored tiles in its middle; the
+  // card beside the chat is hidden meanwhile (one launcher at a time). Its ◫ closes the column, and the card is back.
+  expect(at("[data-room-document] [data-side-panel-header]") !== null).toBe(
+    true,
+  );
+  expect(at("[data-side-panel-header] [data-side-panel-add]") !== null).toBe(
+    true,
+  );
+  expect(at("[data-side-panel-card]")).toBe(null);
+  expect(at("[data-room-bar] [data-room-panel-toggle]")).toBe(null);
   expect(toggle().getAttribute("aria-pressed")).toBe("true");
   toggle().click();
   await flush();
@@ -1086,6 +1114,14 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
   toggle().click();
   await flush();
   const launcher = at("[data-room-document] [data-side-panel-launcher]")!;
+  // ◫ from state 1 opens the column (state 3), not a second floating card.
+  expect(at("[data-side-panel-header]") !== null).toBe(true);
+  expect(at("[data-side-panel-card]")).toBe(null);
+  expect(
+    [...launcher.querySelectorAll("[data-side-panel-launcher-item] span")].some(
+      (tile) => /bg-project-/.test(tile.className),
+    ),
+  ).toBe(true);
   expect(
     [...launcher.querySelectorAll("[data-side-panel-launcher-item]")].map(
       (button) => button.getAttribute("data-side-panel-launcher-item"),
@@ -1216,6 +1252,79 @@ test("the recorded Call has one named trigger and opens its menu by keyboard", a
   const menu = document.querySelector("[data-room-call-menu]");
   expect(menu?.querySelector('[data-room-call-item="record"]')).toBeTruthy();
   expect(menu?.querySelector('[data-room-call-item="plain"]')).toBeTruthy();
+});
+
+test("◫ slides the column open and shut: the column stays drawn while it shuts, then the card comes back", async () => {
+  const { sidePanelOpened, sidePanelLauncher } =
+    await import("../web/features/room-shell/sidePanel");
+  const tabsBefore = get(sidePanelOpened);
+  const launcherBefore = get(sidePanelLauncher);
+  sidePanelOpened.set([]);
+  sidePanelLauncher.set(false);
+  cleanups.push(() => {
+    sidePanelOpened.set(tabsBefore);
+    sidePanelLauncher.set(launcherBefore);
+  });
+  localStorage.setItem("vb.docClosed", "0");
+  const h = await actualRoomShell();
+  h.publish(h.canonical);
+  await flush();
+  const at = (selector: string) =>
+    h.target.querySelector<HTMLElement>(selector);
+  const toggle = () => at("[data-room-bar] [data-room-panel-toggle]")!;
+  const closeToggle = "[data-side-panel-header] [data-room-panel-toggle]";
+  const column = () => at("[data-room-document]")!;
+  const composer = at("[data-room-composer] [data-composer]");
+  const closed = () => waitForView(h.target, "[data-room-document].hidden");
+  await waitForView(h.target, closeToggle);
+  at(closeToggle)!.click();
+  await closed();
+  expect(at("[data-side-panel-card]") !== null).toBe(true);
+  // ◫: the column opens with its header (the room had its Doc tab: it comes back); the card is gone at once.
+  flushSync(() => toggle().click());
+  expect(column().classList.contains("hidden")).toBe(false);
+  expect(column().dataset.columnSliding).toBe("open");
+  expect(at("[data-side-panel-card]")).toBe(null);
+  expect(at("[data-room-document] [data-side-panel-header]") !== null).toBe(
+    true,
+  );
+  await waitForView(
+    h.target,
+    "[data-room-document]:not(.hidden):not([data-column-sliding])",
+  );
+  expect(
+    at("[data-side-panel-chip]:not([data-side-panel-chip=doc])"),
+  ).toBeNull();
+  at('[data-side-panel-tab-close="doc"]')!.click();
+  await waitForView(h.target, "[data-side-panel-launcher]");
+  const close = at(closeToggle)!;
+  close.focus();
+  flushSync(() => close.click());
+  expect(column().classList.contains("hidden")).toBe(false);
+  expect(column().dataset.columnSliding).toBe("close");
+  expect(column().hasAttribute("inert")).toBe(true);
+  expect(at("[data-side-panel-launcher]")).not.toBeNull();
+  expect(at("[data-side-panel-chip]")).toBeNull();
+  expect(at("[data-side-panel-card]")).toBe(null);
+  await tick();
+  expect(document.activeElement).toBe(toggle());
+  expect(at("[data-room-composer] [data-composer]")).toBe(composer);
+  const launcher = at("[data-side-panel-launcher]");
+  flushSync(() => toggle().click());
+  expect(column().dataset.columnSliding).toBe("open");
+  expect(at("[data-side-panel-launcher]")).toBe(launcher);
+  await tick();
+  expect(document.activeElement).toBe(
+    at('[data-side-panel-launcher-item="doc"]'),
+  );
+  await waitForView(
+    h.target,
+    "[data-room-document]:not(.hidden):not([data-column-sliding])",
+  );
+  at(closeToggle)!.click();
+  await closed();
+  expect(column().classList.contains("hidden")).toBe(true);
+  expect(at("[data-side-panel-card]") !== null).toBe(true);
 });
 
 test("on a phone the open doc's button closes the doc, and the composer stays usable under it (Gui #11950)", async () => {

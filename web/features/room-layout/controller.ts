@@ -100,6 +100,7 @@ export function createRoomLayout(
     mobile: false,
     closingUnconfirmed: false,
     presentedSheet: null,
+    columnSliding: null,
     documentWidth: 380,
     documentMaximum: 380,
     resizing: false,

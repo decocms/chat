@@ -101,6 +101,7 @@ export async function roomScopeFixture(
     mobile: false,
     closingUnconfirmed: false,
     presentedSheet: null,
+    columnSliding: null,
     documentWidth: 380,
     documentMaximum: 800,
     resizing: false,
