@@ -250,6 +250,8 @@ const EN: Readonly<Record<string, string>> = {
   Privado: "Private",
   Público: "Public",
   "Quem vê este app": "Who can see this app",
+  "Público: qualquer pessoa com o link": "Public: anyone with the link",
+  "Privado: só quem está na sala": "Private: only people in the room",
   "Só quem está na sala": "Only people in the room",
   "Qualquer pessoa com o link": "Anyone with the link",
   "Link público": "Public link",
