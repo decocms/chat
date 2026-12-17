@@ -8262,6 +8262,9 @@ async function sidePanelScreens(
   await small.screenshot({ path: join(out, "side-panel-narrow-1100.png") });
   shots.push("side-panel-narrow-1100.png");
   await smallToggle.click();
+  // The room opened on the Doc, so ◫ brings its tab back (msg 217); the launcher comes once the last tab closes.
+  const smallClose = small.locator("[data-side-panel-tab-close]");
+  while (await smallClose.count()) await smallClose.first().click();
   await small.locator("[data-side-panel-launcher]").waitFor();
   await small.waitForTimeout(400);
   await small.screenshot({
