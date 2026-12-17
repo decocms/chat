@@ -310,7 +310,7 @@ test("the top bar reads your live link, never makes one; none once it is off or 
   const find = (email: string) => findShare(w.env, email, ORIGIN, ROOM, "a1");
   expect(await find(OTHER)).toBeNull();
   const link = await w.share(OTHER, "a1");
-  expect(await find(OTHER)).toEqual(link);
+  expect(await find(OTHER)).toEqual(link as { url: string; token: string });
   expect(await find(OWNER)).toBeNull();
   expect(await find(OUTSIDER)).toBeNull();
   await revokeShare(w.env, OTHER, tokenOf(link));
