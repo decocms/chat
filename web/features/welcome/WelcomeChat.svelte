@@ -36,6 +36,7 @@
   import {
     AGENT_NAME,
     ORG_SEARCH_AT,
+    historyOf,
     SECTION_KEYS,
     filterRooms,
     lineDelay,
@@ -233,9 +234,32 @@
   const messages = $derived(visible.map(messageOf));
   // The DM's history: what was said, without the cards (each card's outcome is a line already: your pick, "Pular por
   // agora", your agent online, the room you made).
-  const history = $derived(
-    messages.filter((m): m is ChatMessage => m !== null),
-  );
+  const history = $derived.by((): ChatMessage[] => {
+    const own = roomCards(me.books)
+      .filter((r) => !joined.has(r.id) && r.id !== progress.created?.id)
+      .map((r) => r.title ?? "");
+    const entered = (open ?? [])
+      .filter((r) => joined.has(r.id))
+      .map((r) => r.title);
+    return historyOf(visible, {
+      rooms: own,
+      joined: entered,
+    }).map((line, i) => {
+      const base = { id: i + 1, thread: "main", ts: start + i * 1000 };
+      if (line.who === "you")
+        return { ...base, author: me.email, text: line.text };
+      const text =
+        line.key === "how"
+          ? [say("how"), "", ...HOW.map((h) => `- ${say(h.key)}`)].join("\n")
+          : say(line.key, {
+              name: first,
+              client,
+              agent: live.online ?? progress.pick ?? "",
+              rooms: line.rooms ?? "",
+            });
+      return { ...base, author: "ai", text };
+    });
+  });
   // The message before a line, for the chat's grouping: a card between two of the guide's lines keeps them one group.
   const before = (i: number): ChatMessage | undefined => {
     for (let k = i - 1; k >= 0; k--) {

@@ -206,6 +206,59 @@ export function script(
   return lines;
 }
 
+/** One line of the DM's history (the welcome, over): who said it, and the copy key or your own words. */
+export type HistoryLine =
+  | { who: "guide"; key: WelcomeCopyKey; rooms?: string }
+  | { who: "you"; text: string };
+/** The welcome as the DM's history: each line reads on its own, with no card after it (Rafael). A line that led into
+ *  a card says what came of it ("Você entrou em …", "Como funciona" with its points), or
+ *  goes when nothing came of it (the prompt, the @ you did not send, the room you did not make). Your own lines stay ("Claude Code", "Pular por agora"). */
+export function historyOf(
+  lines: readonly WelcomeLine[],
+  had: { rooms: readonly string[]; joined: readonly string[] },
+): HistoryLine[] {
+  const out: HistoryLine[] = [];
+  const list = (titles: readonly string[]) => titles.join(", ");
+  lines.forEach((line, i) => {
+    if (line.kind === "you")
+      return void out.push({ who: "you", text: line.text });
+    if (line.kind !== "guide") return;
+    const next = lines[i + 1],
+      after = lines[i + 2];
+    switch (line.key) {
+      // The prompt was for the copy: "O seu @claude chegou" says what came of it (online), and nothing did otherwise.
+      case "webCopy":
+        return;
+      case "roomsIn":
+        if (had.rooms.length)
+          out.push({
+            who: "guide",
+            key: "historyRooms",
+            rooms: list(had.rooms),
+          });
+        return;
+      case "roomsOpen":
+        if (had.joined.length)
+          out.push({
+            who: "guide",
+            key: "historyJoined",
+            rooms: list(had.joined),
+          });
+        return;
+      case "tryMention":
+        if (next?.kind !== "mention") out.push({ who: "guide", key: line.key });
+        return;
+      case "createAsk":
+        if (next?.kind === "create" && after?.kind === "you")
+          out.push({ who: "guide", key: line.key });
+        return;
+      default:
+        out.push({ who: "guide", key: line.key });
+    }
+  });
+  return out;
+}
+
 /** The sidebar row: Boas-vindas, with what is left; once your agent is online, the Inbox. */
 /** "dm": the first run is over, and the conversation is your DM with @chat (its row is that DM's). */
 export type WelcomeRowState = "connect" | "skipped" | "online" | "dm";

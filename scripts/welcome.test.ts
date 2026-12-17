@@ -9,6 +9,7 @@ import {
   SECTION_MS,
   WELCOME_FLAG_KEY,
   filterRooms,
+  historyOf,
   lineDelay,
   liveOf,
   readProgress,
@@ -369,4 +370,53 @@ test("the first @ goes to your Inbox room, where your agents are", async () => {
   await session.toInbox("oi de novo");
   expect(posted.at(-1)).toEqual(["si0123", "oi de novo"]);
   expect(get(session.state).progress.mentioned).toBe("@claude oi");
+});
+
+test("the DM's history: every line reads on its own", () => {
+  const picked: WelcomeProgress = {
+    ...EMPTY_PROGRESS,
+    pick: "claude",
+    pickedAt: 1,
+    finished: true,
+  };
+  const online = { ...NO_LIVE, online: "claude" };
+  const keys = (h: ReturnType<typeof historyOf>) =>
+    h.map((l) => (l.who === "you" ? `you:${l.text}` : l.key));
+  const lines = script(picked, online, "Pular", { rooms: 0, org: 3 });
+  const plain = keys(historyOf(lines, { rooms: [], joined: [] }));
+  // The prompt's lead-in, the company's rooms not joined, the @ not sent, the room not made: no line. @chat's
+  // "your agent is here" says what came of the prompt.
+  expect(plain).not.toContain("webCopy");
+  expect(plain).toContain("agentIn");
+  expect(plain).not.toContain("roomsOpen");
+  expect(plain).not.toContain("tryMention");
+  expect(plain).not.toContain("createAsk");
+  expect(plain).toContain("how");
+  expect(plain).toContain("you:Claude Code");
+  const joined = historyOf(lines, {
+    online: true,
+    rooms: ["A"],
+    joined: ["B"],
+  });
+  expect(joined).toContainEqual({
+    who: "guide",
+    key: "historyJoined",
+    rooms: "B",
+  });
+  // Pular stays as your line; a room you made keeps its question.
+  const skipped = script(
+    {
+      ...EMPTY_PROGRESS,
+      skipped: true,
+      finished: true,
+      created: { id: "r", title: "Offsite" },
+    },
+    NO_LIVE,
+    "Pular por agora",
+    { rooms: 0, org: 0 },
+  );
+  const sk = keys(historyOf(skipped, { rooms: [], joined: [] }));
+  expect(sk).toContain("you:Pular por agora");
+  expect(sk).toContain("createAsk");
+  expect(sk).toContain("you:Offsite");
 });

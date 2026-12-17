@@ -42,6 +42,8 @@ const pt = {
   person: "1 pessoa",
   people: "{count} pessoas",
   how: "Como funciona:",
+  historyRooms: "Você já está em {rooms}.",
+  historyJoined: "Você entrou em {rooms}.",
   howThreads: "Cada assunto vira uma thread, com dono e tarefas.",
   howDoc: "Cada sala tem um doc que pessoas e agents editam juntos.",
   howMention:
@@ -128,6 +130,8 @@ const en: Record<WelcomeCopyKey, string> = {
   person: "1 person",
   people: "{count} people",
   how: "How it works:",
+  historyRooms: "You are already in {rooms}.",
+  historyJoined: "You joined {rooms}.",
   howThreads: "Each topic becomes a thread, with an owner and tasks.",
   howDoc: "Each room has a doc that people and agents edit together.",
   howMention: "Use @ to call a person or an agent, other people's agents too.",
