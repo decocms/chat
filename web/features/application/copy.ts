@@ -1199,6 +1199,7 @@ const EN: Readonly<Record<string, string>> = {
   "Abrir conversa com {name}": "Open conversation with {name}",
   "Cancelar convite": "Cancel invite",
   "Remover da sala": "Remove from room",
+  "Mais ações para {name}": "More actions for {name}",
   "Música de espera desligada": "Hold music is off",
   "Ligar a música": "Turn the music on",
   "Desligar a música": "Turn the music off",

@@ -7366,3 +7366,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-17 · feat/team-agent-chip · Equipe: one agent chip, agents card, direct remove
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved design "B" (thread 7d4c6a67, mock `equipe-marcas-v3`): one agent chip per person, a card "Agents de <Nome> · N" on hover, a direct remove button, and the same card as a sheet on a phone. Her last note removed "Fazendo agora". She did not choose the details below.
+- Decision:
+  - New components, because no existing one had this shape: `AgentUsage` (profile) is the "Uso" block of `AgentCard`, moved out so that the agent card and Equipe's card share one copy (full or `mini`, holo or plain colors). `TeamAgentsCard` is the card body for the popover and the sheet. `TeamMarkTile` is the tile with its dot, for the chip and the card. `usageAccount` (agentLive.ts) is the account line that `AgentCard` computed inline.
+  - The phone's ⋮ on a person's row is new on the web: the web had only the inline ×. It has the two actions of the iOS and Android row: "Abrir conversa com <Nome>" and "Remover da sala". Your own row has no ⋮.
+  - An invite that waits keeps its × ("Cancelar convite"): it is a different action from removing a member.
+  - The remove button's accessible name is its tooltip, "Remover da sala" (`IconButton` uses one text for both). The row says whose it is.
+  - A compact agent with no plan usage shows "Sem uso informado · visto …" only when it is your own agent. For another person's agent it shows only "visto …", because their usage never shows.
+  - The lead keeps "Contexto" and the model for every person's agent, as the old hover card did.
+  - No `track()` event: the browser app has no event path (the same as the earlier entries).
+  - New icon `user-minus-01` from `@untitledui/icons` 0.0.23.
+- Other options: Keep the inline × for members on a phone (Pamela's mock shows ⋮). Show "Sem uso informado" for every agent (it reads as missing data for other people's agents, which never show usage).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
