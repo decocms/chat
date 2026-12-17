@@ -3,6 +3,7 @@
   import { isGroupBook } from "../room-scope/groupBook";
   import { onDestroy, untrack } from "svelte";
   import { get } from "svelte/store";
+  import { mergeProps } from "bits-ui";
   import type { ComponentProps, Snippet } from "svelte";
   import Separator from "../../lib/studio/Separator.svelte";
   import RoomBarTitle from "./RoomBarTitle.svelte";
@@ -19,6 +20,9 @@
   import type { RoomLayoutController } from "../room-layout/types";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Button from "../../lib/studio/Button.svelte";
+  import Tooltip from "../../lib/studio/Tooltip.svelte";
+  import TooltipContent from "../../lib/studio/TooltipContent.svelte";
+  import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import {
@@ -34,10 +38,14 @@
   import { sidePanelLauncher } from "./sidePanel";
   import {
     HEADER_BUTTON,
+    HEADER_COMPACT_BUTTON,
+    HEADER_COMPACT_LABEL,
+    HEADER_CONTAINER,
     HEADER_CONVERSATION_SEARCH,
     HEADER_ICON_BUTTON,
     HEADER_PHONE_ICON,
     HEADER_ROOM_SEARCH,
+    HEADER_TITLE_MIN,
   } from "./shape";
   import {
     canRenameThread,
@@ -432,6 +440,16 @@
     vb={header.vb}
     class={["hidden md:flex", size].join(" ")}
   />{/snippet}
+
+{#snippet callFace(menu: boolean)}
+  <Icon icon="phone" />
+  <span class={HEADER_COMPACT_LABEL}>{t("Call")}</span>
+  {#if menu}<Icon
+      icon="chevron-down"
+      class={["size-3.5 opacity-70", HEADER_COMPACT_LABEL].join(" ")}
+    />{/if}
+{/snippet}
+
 <!-- The tab's name follows the room (the server's <title> only names the first page, in the room's language). -->
 <svelte:head
   ><title
@@ -442,7 +460,10 @@
 <header
   data-room-bar
   data-room-document-toolbar
-  class="flex min-w-0 flex-1 flex-wrap items-center gap-1 font-sans text-sm text-foreground md:flex-nowrap"
+  class={[
+    HEADER_CONTAINER,
+    "flex min-w-0 flex-1 flex-wrap items-center gap-1 font-sans text-sm text-foreground md:flex-nowrap",
+  ]}
 >
   {#key header.thread}<Snapshot value={header.thread}
       >{#snippet children(expectedThread)}<IconButton
@@ -538,7 +559,7 @@
       )}{/if}
     <div
       data-header-title
-      class="hidden min-w-0 flex-1 basis-0 md:flex md:min-w-24"
+      class={["hidden flex-1 basis-0 md:flex", HEADER_TITLE_MIN]}
     >
       {#if soloMain}<span
           data-smart-title
@@ -591,19 +612,25 @@
             }}><Icon icon="user-plus-01" size={18} /></IconButton
           >{/if}{#if onstartcall && !list}<!-- One labelled "Ligar" button (Valls): with a call without recording, it opens a menu with the two
              calls; without it, it starts the call. Visible with its name, not in ⋮ (AGENTS.md, rule 14). -->{#if onstartcallplain}<DropdownMenu
-              ><DropdownMenuTrigger>
-                {#snippet child({ props })}<Button
-                    {...props}
-                    variant="ghost"
-                    size={HEADER_BUTTON}
-                    data-room-call-button
-                    class="text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
-                    ><Icon icon="phone" />{t("Call")}<Icon
-                      icon="chevron-down"
-                      class="size-3.5 opacity-70"
-                    /></Button
-                  >{/snippet}
-              </DropdownMenuTrigger>
+            >
+              <Tooltip>
+                <TooltipTrigger>
+                  {#snippet child({ props: tip })}<DropdownMenuTrigger>
+                      {#snippet child({ props: menu })}<Button
+                          {...mergeProps(tip, menu)}
+                          variant="ghost"
+                          size={HEADER_BUTTON}
+                          data-room-call-button
+                          aria-label={t("Call")}
+                          class={[
+                            "text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
+                            HEADER_COMPACT_BUTTON,
+                          ].join(" ")}>{@render callFace(true)}</Button
+                        >{/snippet}
+                    </DropdownMenuTrigger>{/snippet}
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{t("Call")}</TooltipContent>
+              </Tooltip>
               <DropdownMenuContent
                 align="end"
                 sideOffset={6}
@@ -624,14 +651,19 @@
                   )}</DropdownMenuItem
                 ></DropdownMenuContent
               ></DropdownMenu
-            >{:else}<Button
+            >{:else}<IconButton
+              label={t("Call")}
+              tooltipSide="bottom"
               variant="ghost"
               size={HEADER_BUTTON}
               data-room-call-button
-              class="shrink-0 text-muted-foreground hover:text-foreground"
+              class={[
+                "text-muted-foreground hover:text-foreground",
+                HEADER_COMPACT_BUTTON,
+              ].join(" ")}
               onclick={(event) => {
                 if (live(event) && current()) onstartcall();
-              }}><Icon icon="phone" />{t("Call")}</Button
+              }}>{@render callFace(false)}</IconButton
             >{/if}{/if}{#if phoneRenamable}<!-- No hover (a tablet), so no pencil after the title: rename in ⋮, as on
              the phone. With hover, there is no ⋮: the panes are on the card and in the panel's tabs. --><DropdownMenu
             ><DropdownMenuTrigger

@@ -23,12 +23,16 @@
   import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
   import {
     HEADER_BUTTON,
+    HEADER_COMPACT_BUTTON,
+    HEADER_COMPACT_LABEL,
+    HEADER_CONTAINER,
     HEADER_CONVERSATION_SEARCH,
     HEADER_ICON_BUTTON,
     HEADER_PANEL_TAB,
     HEADER_PANEL_TAB_CONTENT,
     HEADER_PHONE_ICON,
     HEADER_ROOM_SEARCH,
+    HEADER_TITLE_MIN,
     MESSAGE_AVATAR,
     MESSAGE_ROW,
   } from "./shape";
@@ -235,14 +239,17 @@
     <header
       data-room-skeleton-header
       aria-hidden="true"
-      class="pointer-events-none hidden min-w-0 items-center gap-1 border-b border-border pr-3 pl-5 md:col-start-2 md:row-start-1 md:flex"
+      class={[
+        HEADER_CONTAINER,
+        "pointer-events-none hidden min-w-0 items-center gap-1 border-b border-border pr-3 pl-5 md:col-start-2 md:row-start-1 md:flex",
+      ]}
     >
       {#if !beside && thread !== "main"}{@render desktopIcon(
           "arrow-left",
           "-ml-1",
         )}{/if}
       {#if !half && !solo}{@render desktopSearch(HEADER_ROOM_SEARCH)}{/if}
-      <div class="flex min-w-24 flex-1 items-center">
+      <div class={["flex flex-1 items-center", HEADER_TITLE_MIN]}>
         {#if solo && thread === "main"}<span
             class="flex min-w-0 flex-col leading-5"
             ><b class="truncate text-sm font-semibold">Inbox</b><span
@@ -262,8 +269,12 @@
       {#if !beside && !channel && !room?.in_call}<span
           class={[
             buttonVariants({ variant: "ghost", size: HEADER_BUTTON }),
+            HEADER_COMPACT_BUTTON,
             "text-muted-foreground",
-          ]}><Icon icon="phone" />{t("Call")}</span
+          ]}
+          ><Icon icon="phone" /><span class={HEADER_COMPACT_LABEL}
+            >{t("Call")}</span
+          ></span
         >{/if}
       {#if !beside && thread !== "main" && member}{@render desktopIcon(
           "dots-vertical",

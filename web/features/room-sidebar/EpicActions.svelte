@@ -19,6 +19,10 @@
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { buttonVariants } from "../../lib/studio/button";
+  import {
+    HEADER_COMPACT_BUTTON,
+    HEADER_COMPACT_LABEL,
+  } from "../room-shell/shape";
   import { cn } from "../../lib/studio/utils";
   /**
    * The epic's status: a pill that opens the list of statuses (A fazer …
@@ -80,14 +84,20 @@
               buttonVariants({ variant: "ghost", size: "xs" }),
               "rounded-full font-semibold",
               look.pill,
+              HEADER_COMPACT_BUTTON,
             )}
-            ><Icon icon={look.icon} class="size-3.5" />{t(look.label)}<Icon
+            ><Icon icon={look.icon} class="size-3.5" /><span
+              class={HEADER_COMPACT_LABEL}>{t(look.label)}</span
+            ><Icon
               icon="chevron-down"
-              class="size-3.5 opacity-70"
+              class={["size-3.5 opacity-70", HEADER_COMPACT_LABEL].join(" ")}
             /></DropdownMenuTrigger
           >{/snippet}
       </TooltipTrigger>
-      <TooltipContent data-epic-status-hint>{hint}</TooltipContent>
+      <TooltipContent data-epic-status-hint>
+        <span class="block">{t(look.label)}</span>
+        <span class="block opacity-75">{hint}</span>
+      </TooltipContent>
     </Tooltip>
     <DropdownMenuContent align="end" class={cn(studioType, "w-52")}>
       <DropdownMenuLabel class="text-xs text-muted-foreground"
