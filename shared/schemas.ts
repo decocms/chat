@@ -1045,6 +1045,8 @@ export const MeData = z.object({
   /** "Mostrar de onde envio minhas mensagens" (Settings → Account): your new messages, and your agents', store the app
    *  they were sent from (messages.sent_via). On unless turned off. Absent from older caches (= on). */
   show_message_via: z.optional(z.boolean()),
+  /** The chat's private stale-thread alerts. Absent from older caches (off). */
+  vibe_stale_alerts: z.optional(z.boolean()),
   /** How many DMs you archived: the DM list links to the Archive when there is one. Absent from older caches. */
   archived_dms: z.optional(z.number()),
 });
@@ -1696,6 +1698,7 @@ export type AutoApproveResult = z.infer<typeof AutoApproveResult>;
 export const MessageViaBody = z.object({ on: z.boolean() });
 export const MessageViaResult = z.object({ on: z.boolean() });
 export type MessageViaResult = z.infer<typeof MessageViaResult>;
+export const VibeStaleAlertsBody = z.object({ on: z.boolean() });
 export const ReadReceiptsResult = z.object({ on: z.boolean() });
 export type ReadReceiptsResult = z.infer<typeof ReadReceiptsResult>;
 export const ProfileSettingsResult = z.object({

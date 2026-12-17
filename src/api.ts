@@ -107,6 +107,7 @@ import {
   AutoApproveResult,
   MessageViaBody,
   MessageViaResult,
+  VibeStaleAlertsBody,
   ReadReceiptsResult,
   SetHandleBody,
   type SetHandleResult,
@@ -622,6 +623,7 @@ export interface ApiServices {
   setAutoApprove(on: boolean): Promise<AutoApproveResult>;
   /** "Mostrar de onde envio minhas mensagens" for your account (shared/sentVia.ts), on or off. */
   setMessageVia(on: boolean): Promise<MessageViaResult>;
+  setVibeStaleAlerts(on: boolean): Promise<{ on: boolean }>;
   /** Change your @handle (unique); "taken" when someone has it. */
   setHandle(
     handle: string,
@@ -2967,6 +2969,15 @@ export const meApi = botsApi
       (await svc.setMessageVia(on)) satisfies MessageViaResult,
       200,
     );
+  })
+  .post("/api/me/vibe-stale-alerts", body(VibeStaleAlertsBody), async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    const { on } = c.req.valid("json");
+    const result = await svc.setVibeStaleAlerts(on);
+    svc.track(on ? "vibe_stale_alerts_on" : "vibe_stale_alerts_off", {});
+    return c.json(result, 200, noStore);
   })
   .post("/api/me/read-receipts", body(ReadReceiptsBody), async (c) => {
     const svc = c.get("svc"),

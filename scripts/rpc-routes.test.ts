@@ -470,6 +470,10 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     setProfilePublic: async (on) => ({ handle: "test", public: on }),
     setReadReceipts: async (on) => ({ on }),
     setAutoApprove: async (on) => ({ on }),
+    setVibeStaleAlerts: async (on) => {
+      saved.push({ table: "vibe_stale_alerts", value: String(on) });
+      return { on };
+    },
     setMessageVia: async (on) => {
       saved.push({ table: "message_via", value: String(on) });
       return { on };
@@ -631,6 +635,31 @@ test("POST /api/me/message-via: { on } as auto-approve, saved and answered; anot
     { table: "message_via", value: "true" },
     { table: "message_via", value: "false" },
   ]);
+});
+
+test("POST /api/me/vibe-stale-alerts saves a strict boolean for the signed-in person", async () => {
+  const tracked: string[] = [];
+  const track: ApiServices["track"] = (name) => {
+    tracked.push(name);
+  };
+  const f = fixture({ track });
+  const target = "/api/me/vibe-stale-alerts";
+  expect(await (await f.json(target, { on: true })).json()).toEqual({
+    on: true,
+  });
+  expect(await (await f.json(target, { on: false })).json()).toEqual({
+    on: false,
+  });
+  expect((await f.json(target, { on: "yes" })).status).toBe(400);
+  expect(
+    (await fixture({ sameOrigin: false, track }).json(target, { on: true }))
+      .status,
+  ).toBe(403);
+  expect(f.saved.filter((s) => s.table === "vibe_stale_alerts")).toEqual([
+    { table: "vibe_stale_alerts", value: "true" },
+    { table: "vibe_stale_alerts", value: "false" },
+  ]);
+  expect(tracked).toEqual(["vibe_stale_alerts_on", "vibe_stale_alerts_off"]);
 });
 
 test("GET link: the query validated, the answer the resolver's, never a 403", async () => {
