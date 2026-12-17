@@ -1337,7 +1337,7 @@ app.get("/api/books/:id/files/:fid", async (c) => {
     !ranged &&
     c.req.query("esc") === "1" &&
     "body" in obj &&
-    (obj.httpMetadata?.contentType ?? "").startsWith("text/html")
+    (headers.get("content-type") ?? "").startsWith("text/html")
   ) {
     headers.delete("content-length");
     return new Response(
