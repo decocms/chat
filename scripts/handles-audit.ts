@@ -33,7 +33,7 @@ const d1 = <T>(sql: string): T[] =>
       },
     ),
   )[0].results;
-const quote = (s: string) => `'${s.replaceAll("'", "''")}'`;
+const quote = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 const users = d1<{ email: string; handle: string | null }>(
   `SELECT email, handle FROM users`,
