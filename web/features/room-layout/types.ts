@@ -88,6 +88,12 @@ export type RoomLayoutProps = {
   tabbar?: Snippet;
   documentToolbar: Snippet;
   document: Snippet;
+  /** Desktop, no pane open: a card beside the chat with every item of the right panel (wide screens only). */
+  idle?: Snippet;
+  /** Desktop, the panel open: the column's own header (its chips, expand, ◫), at its top. */
+  panelHeader?: Snippet;
+  /** Desktop, the panel opened with no item picked: the launcher, in the column's place of the pane. */
+  launcher?: Snippet;
   overlay?: Snippet;
   overlayOpen?: boolean;
   /** Exact scroller attachment; cleanup must detach only this same node. */

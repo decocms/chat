@@ -5,6 +5,7 @@
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
   import { paneFocus } from "./focus";
+  import { teamWide } from "./teamWide";
   import type { RoomLayoutProps, RoomLayoutCells } from "./types";
   let props: RoomLayoutProps = $props();
   const owner = untrack(() => props.controller),
@@ -33,9 +34,24 @@
   // Desktop: one frame (sidebar, chat and the open pane on one surface, hairlines
   // between them); with the pane open the top bar runs across chat and pane.
   const split = $derived(!$view.mobile && rightVisible && !props.overlayOpen);
-  const people = $derived($view.pane === "people");
+  // No tab open: the launcher floats over the room's top right instead of taking a column (Valls), so the chat and
+  // the composer keep the room's whole width. A pick brings the column back.
+  const floating = $derived(split && !!props.launcher);
+  const columned = $derived(split && !floating);
+  // Desktop, no pane open: the card with the panel's items sits inside the chat's surface, at its top right, under the
+  // top bar (Valls, mock 1-so-chat). The surface and the bar run over its column.
+  const carded = $derived(
+    !!props.idle &&
+      !$view.mobile &&
+      !rightVisible &&
+      !props.overlayOpen &&
+      !(!$view.mobile && !!props.stage),
+  );
   // Expand: the pane fills the room and the composer floats over its foot.
-  const focus = $derived($paneFocus && split);
+  const focus = $derived($paneFocus && columned);
+  // Preview option A (the default, `?team=a`): Equipe narrows the column (geometry.ts slides its width); the stored
+  // width stays, so the Doc gets it back. No resize handle meanwhile.
+  const teamNarrow = $derived($teamWide === "a" && $view.pane === "people");
   // The call's stage takes the left of the chat column; the chat cells keep a fixed column at its right.
   const staged = $derived(!$view.mobile && !!props.stage);
   const beside = $derived(
@@ -65,18 +81,21 @@
               ? "row-end-5"
               : "row-end-6 pb-[env(safe-area-inset-bottom)]",
           ]
-        : focus
-          ? // The width animation stays (a new one would start unseeked and come back narrow); the !important width wins over it.
-            [
-              "col-start-1 col-end-4 row-start-1 row-end-6 m-2 ml-px w-auto! rounded-surface",
-              widthClass,
-            ]
-          : [
-              "col-start-3 row-start-2 row-end-6 mr-2 mb-2 rounded-br-surface border-l border-border",
-              widthClass,
-              // A member list is a column of names: it never needs more than this, whatever width the pane was dragged to (Valls).
-              people && "max-w-[330px]!",
-            ],
+        : floating
+          ? // Under the top bar at the right, the side card's insets; above the chat, which keeps clear of it.
+            "top-19 right-8 z-30 h-auto max-h-[calc(100%-6rem)] w-60! rounded-xl border border-border bg-background"
+          : focus
+            ? // The width animation stays (a new one would start unseeked and come back narrow); the !important width wins over it.
+              [
+                "col-start-1 col-end-4 row-start-1 row-end-6 m-2 ml-px w-auto! rounded-surface",
+                widthClass,
+              ]
+            : [
+                // A column of its own, from the top of the room to its foot, beside the chat (Valls, mock 6-coluna-ref): its
+                // header (the panel's chips, expand, ◫) lines up with the room's top bar, which ends at its left border.
+                "col-start-3 row-start-1 row-end-6 my-2 mr-2 rounded-r-surface border-l border-border",
+                widthClass,
+              ],
   );
   function widthInput(node: HTMLInputElement) {
     return { destroy: owner.bindWidthInput(node) };
@@ -190,7 +209,7 @@
           props.noSidebar
             ? "rounded-r-surface"
             : "ml-px rounded-surface shadow-edge",
-          split || props.overlayOpen ? "col-end-4" : "col-end-3",
+          split || props.overlayOpen || carded ? "col-end-4" : "col-end-3",
         ]}
       ></div>{/if}
     <div
@@ -202,8 +221,12 @@
         $view.mobile
           ? "max-h-[20cqh] overflow-y-auto overscroll-contain border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3"
           : [
-              "mt-2 mr-2 flex h-[52px] items-center rounded-tr-surface border-b border-border pr-3 pl-5",
-              (split || props.overlayOpen) && "col-end-4",
+              "mt-2 flex h-room-header items-center border-b border-border pr-3 pl-5",
+              // With the panel open the bar ends at the panel's column, its bottom border meeting the column's
+              // divider (Valls, msg 444). Only one margin class at a time: two would leave it to the CSS order.
+              (props.overlayOpen || floating || (carded && !split)) &&
+                "col-end-4",
+              columned ? "mr-0" : "mr-2 rounded-tr-surface",
               (focus || (staged && props.stageFull)) && "hidden!",
             ],
       ]}
@@ -239,9 +262,11 @@
         $view.mobile
           ? "max-h-[30cqh] overflow-y-auto overscroll-contain"
           : // With the pane open its border is the edge: the banner runs up to it.
-            split
+            columned
             ? "px-2"
-            : "mr-2 px-2",
+            : floating
+              ? "mr-2 pr-70 pl-2" // Clear of the floating launcher, as the chat.
+              : "mr-2 px-2",
         beside,
         (props.overlayOpen || focus) && "hidden",
       ]}
@@ -260,7 +285,13 @@
             // Its own layer in a room switch, so the conversation lifts in (browser.viewTransition).
             "vt-room:[view-transition-name:room-chat]",
             // Full width as in Discord and Slack, with 24px gutters (16px on mobile) lined up with the composer and the cards above.
-            !$view.mobile && (staged ? "mr-2 px-4" : "mr-2 px-6"),
+            !$view.mobile &&
+              (staged
+                ? "mr-2 px-4"
+                : floating
+                  ? // Clear of the floating launcher (w-60 at right-8): no message under it.
+                    "mr-2 pr-70 pl-6"
+                  : "mr-2 px-6"),
             beside,
           ]}
     >
@@ -312,12 +343,22 @@
     >
       {@render props.documentToolbar()}
     </div>
+    {#if carded}<!-- No pane open: the card with every item of the panel, inside the chat's surface. A narrow room
+        keeps only the top bar's panel button. -->
+      <div
+        data-room-side-card
+        class="z-10 col-start-3 row-start-2 row-end-6 mt-4 mr-6 hidden w-60 self-start @6xl:block"
+      >
+        {@render props.idle!()}
+      </div>{/if}
     <section
       bind:this={documentCell}
       inert={props.overlayOpen || !docLive}
       data-room-document
       class={[
-        "relative min-h-0 min-w-0 flex-col overflow-hidden",
+        // One position class at a time: the floating launcher is absolute, the column relative.
+        floating ? "absolute" : "relative",
+        "min-h-0 min-w-0 flex-col overflow-hidden",
         $view.mobile && "bg-background",
         rightVisible ? "flex" : "hidden",
         paneClass,
@@ -326,8 +367,18 @@
           : "visible",
       ]}
     >
+      {#if props.panelHeader && !$view.mobile && rightVisible && !floating}{@render props.panelHeader()}{/if}
+      {#if props.launcher && !$view.mobile && rightVisible}<div
+          class="flex min-h-0 flex-1 flex-col overflow-auto overscroll-contain"
+        >
+          {@render props.launcher()}
+        </div>{/if}
+      <!-- The pane stays mounted under the launcher, so its state is kept for the next pick. -->
       <div
-        class="flex min-h-0 flex-1 flex-col overflow-auto overscroll-contain"
+        class={[
+          "min-h-0 flex-1 flex-col overflow-auto overscroll-contain",
+          props.launcher && !$view.mobile && rightVisible ? "hidden" : "flex",
+        ]}
       >
         {@render props.document()}
       </div>
@@ -363,11 +414,12 @@
       aria-label={props.labels.documentWidth}
       data-room-width
       class={!props.overlayOpen &&
-      !people &&
+      !teamNarrow &&
       !focus &&
+      !floating &&
       !$view.mobile &&
       rightVisible
-        ? "z-30 col-start-3 row-start-2 row-end-6 mb-2 -ml-1 h-auto w-2 cursor-col-resize touch-none appearance-none rounded-full border-0 bg-transparent bg-clip-content px-[3px] py-0 outline-none transition-colors duration-150 hover:bg-ring/50 focus-visible:bg-ring [&::-moz-range-thumb]:size-0 [&::-moz-range-thumb]:border-0 [&::-webkit-slider-thumb]:size-0 [&::-webkit-slider-thumb]:appearance-none"
+        ? "z-30 col-start-3 row-start-1 row-end-6 my-2 -ml-1 h-auto w-2 cursor-col-resize touch-none appearance-none rounded-full border-0 bg-transparent bg-clip-content px-[3px] py-0 outline-none transition-colors duration-150 hover:bg-ring/50 focus-visible:bg-ring [&::-moz-range-thumb]:size-0 [&::-moz-range-thumb]:border-0 [&::-webkit-slider-thumb]:size-0 [&::-webkit-slider-thumb]:appearance-none"
         : "hidden"}
     />
   </div>
