@@ -16,6 +16,7 @@
     HEADER_BUTTON,
     HEADER_ICON_BUTTON,
     HEADER_PANEL_TAB,
+    HEADER_PANEL_TAB_CLOSE,
     HEADER_PANEL_TAB_CONTENT,
   } from "./shape";
   import {
@@ -165,7 +166,8 @@
             size="icon-xs"
             data-side-panel-tab-close={chip.pane}
             class={[
-              "absolute inset-y-0 right-0.5 z-10 my-auto size-5 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
+              HEADER_PANEL_TAB_CLOSE,
+              "z-10 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
               active
                 ? ""
                 : "pointer-events-none opacity-0 group-focus-within/chip:pointer-events-auto group-focus-within/chip:opacity-100 group-hover/chip:pointer-events-auto group-hover/chip:opacity-100",
@@ -184,7 +186,7 @@
               tooltipSide="bottom"
               data-side-panel-overflow
               size={HEADER_ICON_BUTTON}
-              class="w-8 shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
+              class="shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
               ><Icon icon="chevron-down" size={18} /></IconButton
             >{/snippet}</DropdownMenuTrigger
         ><DropdownMenuContent
@@ -229,7 +231,7 @@
             data-side-panel-add
             disabled={!panel.extra.length}
             size={HEADER_ICON_BUTTON}
-            class="w-8 shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
+            class="shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
             ><Icon icon="plus" size={18} /></IconButton
           >{/snippet}</DropdownMenuTrigger
       ><DropdownMenuContent
@@ -256,7 +258,7 @@
       size={HEADER_ICON_BUTTON}
       data-document-expand
       aria-pressed={$paneFocus}
-      class="w-8 shrink-0 text-muted-foreground hover:text-foreground"
+      class="shrink-0 text-muted-foreground hover:text-foreground"
       onclick={(event) => {
         if (event.currentTarget.isConnected) paneFocus.update((on) => !on);
       }}
@@ -270,7 +272,7 @@
     size={HEADER_ICON_BUTTON}
     data-room-panel-toggle
     aria-pressed="true"
-    class="w-8 shrink-0 text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+    class="shrink-0 text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
     onclick={(event) => {
       if (event.currentTarget.isConnected)
         panel.onclosepanel(event.currentTarget);
