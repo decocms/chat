@@ -26,6 +26,7 @@
     HEADER_CONVERSATION_SEARCH,
     HEADER_ICON_BUTTON,
     HEADER_PANEL_TAB,
+    HEADER_PANEL_TAB_CONTENT,
     HEADER_PHONE_ICON,
     HEADER_ROOM_SEARCH,
     MESSAGE_AVATAR,
@@ -416,16 +417,16 @@
           <span
             class={[
               HEADER_PANEL_TAB,
-              "flex shrink-0 items-center gap-1.5 border-border bg-card px-2.5 font-medium text-card-foreground",
+              HEADER_PANEL_TAB_CONTENT,
+              "relative flex shrink-0 items-center border-border bg-card text-sm font-medium text-card-foreground",
             ]}
             ><Icon icon={paneIcons[documentPane]} size={14} />{paneLabel(
               documentPane,
               en,
-            )}<Icon
-              icon="x"
-              size={14}
-              class="ml-2 text-muted-foreground"
-            /></span
+            )}<span
+              class="absolute inset-y-0 right-0.5 my-auto grid size-5 place-items-center text-muted-foreground"
+              ><Icon icon="x" size={14} /></span
+            ></span
           >
           {@render desktopIcon("plus", "w-8")}
           <span class="flex-1"></span>

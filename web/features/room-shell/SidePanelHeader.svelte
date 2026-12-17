@@ -12,7 +12,12 @@
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import type { DocumentPane } from "../documents/types";
   import { paneFocus } from "../room-layout/focus";
-  import { HEADER_BUTTON, HEADER_ICON_BUTTON, HEADER_PANEL_TAB } from "./shape";
+  import {
+    HEADER_BUTTON,
+    HEADER_ICON_BUTTON,
+    HEADER_PANEL_TAB,
+    HEADER_PANEL_TAB_CONTENT,
+  } from "./shape";
   import {
     markOverflow,
     markSqueezed,
@@ -128,7 +133,8 @@
                   data-room-pane-button={chip.pane}
                   aria-pressed={active}
                   class={[
-                    "flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent pr-7 pl-2.5 font-sans text-inherit outline-none group-data-squeezed/chip:pr-2.5 focus-visible:ring-2 focus-visible:ring-ring",
+                    HEADER_PANEL_TAB_CONTENT,
+                    "flex h-full w-full min-w-0 cursor-pointer items-center rounded-lg border-0 bg-transparent font-sans text-inherit outline-none group-data-squeezed/chip:pr-2.5 focus-visible:ring-2 focus-visible:ring-ring",
                   ].join(" ")}
                   onclick={(event) => {
                     if (event.currentTarget.isConnected)
