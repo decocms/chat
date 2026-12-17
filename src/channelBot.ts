@@ -562,6 +562,55 @@ async function botSeat(c: Context<Ctx>, id: string, room: string) {
   return { rec, seat };
 }
 
+/** GET /bot/<id>/rooms/<room>/members?domains=a.com,b.com -> `{all_match}`: whether every person in the room has an
+ *  email at one of those domains. Same Bearer token and live-seat check as the post (one 404 for all), its own rate key.
+ *  It answers a yes or a no and never an email, a name or a count: a bot that must answer only inside one company
+ *  learns that, not who is in the room. Bots and webhooks (`*.invalid` addresses) are not readers and are skipped. */
+export async function botMembersRoute(c: Context<Ctx>) {
+  const headers = {
+    "referrer-policy": "no-referrer",
+    "cache-control": "no-store",
+  };
+  const id = c.req.param("id") ?? "",
+    room = c.req.param("room") ?? "";
+  const { seat } = await botSeat(c, id, room);
+  if (!seat) return c.json({ error: "not found" }, 404, headers);
+  const domains = (c.req.query("domains") ?? "")
+    .split(",")
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean);
+  if (
+    !domains.length ||
+    domains.length > 10 ||
+    !domains.every((d) => /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/.test(d))
+  )
+    return c.json(
+      { error: "domains: 1 to 10 domains, comma separated" },
+      400,
+      headers,
+    );
+  if (!(await c.env.AGENT_LIMIT.limit({ key: `botmembers:${id}` })).success)
+    return c.json({ error: "rate limited" }, 429, {
+      ...headers,
+      "retry-after": "60",
+    });
+  const { results } = await c.env.DB.prepare(
+    `SELECT email FROM members WHERE book_id = ?`,
+  )
+    .bind(room)
+    .all<{ email: string }>();
+  const people = results
+    .map((r) => r.email.toLowerCase())
+    .filter((e) => !e.endsWith(".invalid"));
+  return c.json(
+    {
+      all_match: people.every((e) => domains.some((d) => e.endsWith(`@${d}`))),
+    },
+    200,
+    headers,
+  );
+}
+
 /** POST /bot/<id>/rooms/<room>/ack {message_id, status}: the agents' ack (agentAck) for a bot, by its token. */
 export async function botAckRoute(c: Context<Ctx>) {
   const id = c.req.param("id") ?? "",

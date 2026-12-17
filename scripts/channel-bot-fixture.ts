@@ -17,7 +17,7 @@ mock.module("cloudflare:workers", () => ({
   env: {},
 }));
 const { Book } = await import("../src/book");
-const { botAckRoute, botOps, botPostRoute, botThreadRoute } =
+const { botAckRoute, botMembersRoute, botOps, botPostRoute, botThreadRoute } =
   await import("../src/channelBot");
 const { channelBotEmail } = await import("../shared/channelBot");
 const { CHANNEL_KIND } = await import("../shared/channelBot");
@@ -158,6 +158,7 @@ export function fixture() {
     env: { ...env, DB: { prepare: lenient, batch: async () => [] } },
   });
   const app = new Hono();
+  app.get("/bot/:id/rooms/:room/members", botMembersRoute as never);
   app.post("/bot/:id/rooms/:room/post", botPostRoute as never);
   app.post("/bot/:id/rooms/:room/ack", botAckRoute as never);
   app.post("/bot/:id/rooms/:room/thread", botThreadRoute as never);
@@ -176,6 +177,17 @@ export function fixture() {
           ...headers,
         },
         body: typeof body === "string" ? body : JSON.stringify(body),
+      }),
+      env,
+      {
+        waitUntil: (p: Promise<unknown>) => void p.catch(() => {}),
+        passThroughOnException() {},
+      } as never,
+    );
+  const get = (path: string, token?: string) =>
+    app.fetch(
+      new Request(`https://chat.test${path}`, {
+        headers: token ? { authorization: `Bearer ${token}` } : {},
       }),
       env,
       {
@@ -204,6 +216,7 @@ export function fixture() {
     book,
     store,
     post,
+    get,
     lines,
     limit: (on: boolean) => (allow = on),
     ops: botOps(env as never, person),
