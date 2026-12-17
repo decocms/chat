@@ -35,6 +35,8 @@
     agents,
     marks,
     you,
+    onself,
+    selfHint,
     request,
     hideSelf = false,
     onopen,
@@ -56,6 +58,10 @@
     marks?: Snippet<[string]>;
     /** The word after your own name in the members pane ("você"). */
     you?: string;
+    /** The members pane: a click or tap on your own row opens your agents with their switches (`anchor`: the row). */
+    onself?: (anchor: HTMLElement) => void;
+    /** The short hint on your row's hover ("Seus agents"). */
+    selfHint?: string;
     request?: PeopleRequest;
     /** Desktop sidebar: you sit at its foot, not in the list. */
     hideSelf?: boolean;
@@ -216,14 +222,31 @@
     !room.pending?.includes(email) && !!room.declined?.includes(email)}
   {@const pending = declined || (room.pending?.includes(email) ?? false)}
   {@const here = isOnline(email)}
+  {@const self = members && !!onself && email === room.me}
+  <!-- Your row opens your agents: the row itself takes the click (its own buttons keep theirs), and the hint or the
+       chevron is the keyboard's way in. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div
     class={cn(
       row,
       members && "h-11 gap-3",
+      self && "cursor-pointer",
       !here &&
         (members ? "opacity-50 hover:opacity-100" : "text-muted-foreground"),
     )}
     data-person={email}
+    data-self-row={self ? "" : undefined}
+    onclick={self
+      ? (event) => {
+          if (
+            event.target instanceof Element &&
+            event.target.closest("button, a, input") &&
+            !event.target.closest("[data-self-agents]")
+          )
+            return;
+          onself?.(event.currentTarget);
+        }
+      : undefined}
   >
     {#if pending}<span class="flex shrink-0"
         ><Avatar
@@ -286,7 +309,22 @@
         data-person-you
         class="-ml-1 shrink-0 text-xs text-muted-foreground">{you}</span
       >{/if}{#if members}<span class="flex-1"></span>{/if}
+    {#if self}<button
+        type="button"
+        data-self-agents="hint"
+        aria-haspopup="dialog"
+        class="hidden shrink-0 cursor-pointer items-center gap-0.5 rounded-sm border-0 bg-transparent p-0 font-sans text-xs text-muted-foreground group-hover/member:inline-flex group-focus-within/member:inline-flex focus-visible:outline-2 focus-visible:outline-ring max-md:hidden!"
+        >{selfHint}<Icon icon="chevron-right" class="size-3.5" /></button
+      >{/if}
     {@render marks?.(email)}
+    {#if self}<button
+        type="button"
+        data-self-agents="chevron"
+        aria-label={selfHint}
+        aria-haspopup="dialog"
+        class="hidden shrink-0 cursor-pointer items-center rounded-sm border-0 bg-transparent p-0 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex"
+        ><Icon icon="chevron-right" class="size-4" /></button
+      >{/if}
     {#if pending}
       <Badge
         variant="muted"

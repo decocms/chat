@@ -620,7 +620,7 @@ try {
     ).email;
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
-      // No 390: a phone has no list of your agents in a room (Equipe has only their marks, mock v3).
+      // No 390: these steps drive the sidebar's foot; a phone opens the same rows from your row in Equipe (--team).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
@@ -824,7 +824,7 @@ try {
     // turned off with the reason (it fell), and a session opened by hand that fell (no switch, only remove). The room's agents answer is faked here (test data only).
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
-      // No 390: a phone has no list of your agents in a room (Equipe has only their marks, mock v3).
+      // No 390: these steps drive the sidebar's foot; a phone opens the same rows from your row in Equipe (--team).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
@@ -1152,7 +1152,7 @@ try {
     ).email;
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
-      // No 390: a phone has no list of your agents in a room (Equipe has only their marks, mock v3).
+      // No 390: these steps drive the sidebar's foot; a phone opens the same rows from your row in Equipe (--team).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
@@ -1359,7 +1359,7 @@ try {
     ].join("; ")}`.quiet();
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
-      // No 390: a phone has no list of your agents in a room (Equipe has only their marks, mock v3).
+      // No 390: these steps drive the sidebar's foot; a phone opens the same rows from your row in Equipe (--team).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
@@ -2437,6 +2437,7 @@ try {
   if (flag("team")) {
     // Equipe (Pamela, mock v3): one row per person, their agents as marks on the right (green listening, amber working,
     // gray off), the email on hover, you first with "você" and only "Conectar agent" under you. No switch in the tab.
+    // A click on your row opens your agents with their switches (popover; bottom sheet on a phone, mock v4).
     // Then the hover card of a colleague's agent, and "Conectar agent" (a bottom sheet on a phone) with its three ways
     // and "Fila e status" (this room's own messages are the queue). Light and dark, 1440 and 390 px. The room's agents
     // answer is faked (test data only).
@@ -2587,6 +2588,34 @@ try {
           shots.push(`team-hover-${tag}.png`);
           await page.mouse.move(0, 0);
         }
+        // Your row opens your agents with their switches (mock v4): a popover at 1440, a bottom sheet at 390. The
+        // hint on hover is short ("Seus agents" and a chevron); a phone shows only the chevron.
+        const self = pane.locator(`[data-person="${email}"]`);
+        if (size === "1440") {
+          await self.hover();
+          await self.locator('[data-self-agents="hint"]').waitFor();
+          await page.waitForTimeout(200);
+          await page.screenshot({
+            path: join(out, `team-self-hover-${tag}.png`),
+          });
+          shots.push(`team-self-hover-${tag}.png`);
+        } else if (
+          !(await self.locator('[data-self-agents="chevron"]').isVisible())
+        )
+          throw new Error("team: your row has no chevron on a phone");
+        await self.click({ position: { x: 4, y: 4 } });
+        const panel = page.locator("[data-agent-mine]");
+        await panel.waitFor();
+        if ((await panel.locator('[role="switch"]').count()) !== 2)
+          throw new Error(
+            "team: your agents' panel does not have a switch for each agent",
+          );
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: join(out, `team-self-${tag}.png`) });
+        shots.push(`team-self-${tag}.png`);
+        await page.keyboard.press("Escape");
+        await panel.waitFor({ state: "detached" });
+        await page.waitForTimeout(300);
         await mine.locator("[data-agent-new]").click();
         const wizard = page.locator("[data-agent-wizard]");
         await wizard.locator('[data-agent-setup="once"]').waitFor();

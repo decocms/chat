@@ -14,6 +14,10 @@
   import Collapsible from "../../lib/studio/Collapsible.svelte";
   import CollapsibleContent from "../../lib/studio/CollapsibleContent.svelte";
   import CollapsibleTrigger from "../../lib/studio/CollapsibleTrigger.svelte";
+  import Popover from "../../lib/studio/Popover.svelte";
+  import PopoverContent from "../../lib/studio/PopoverContent.svelte";
+  import Drawer from "../../lib/studio/Drawer.svelte";
+  import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import { cn } from "../../lib/studio/utils";
   import type { RoomAgentSession } from "./room";
   import {
@@ -49,6 +53,9 @@
     phone = false,
     inline = false,
     connect = false,
+    mine = $bindable(false),
+    anchor = null,
+    room = "",
     queuePanel,
   }: {
     owner: RoomAgentSession;
@@ -64,6 +71,12 @@
     /** Equipe, under your name: only a quiet "Conectar agent" row that opens the wizard. Your agents are marks on your
      *  row, and their switches stay in "Seus agents" at the foot of the sidebar (Pamela, mock v3). */
     connect?: boolean;
+    /** With `connect`: your agents with their switches here, open (Equipe: a click on your row, Pamela, mock v4). A
+     *  popover anchored to `anchor`, a bottom sheet on a phone. The same rows and switches as the sidebar's foot. */
+    mine?: boolean;
+    anchor?: HTMLElement | null;
+    /** The room's title, for the sub-line ("#sala · só muda aqui"). */
+    room?: string;
     /** The wizard's foot: "Fila e status" (AgentQueue), when the room has one. */
     queuePanel?: Snippet;
   } = $props();
@@ -263,10 +276,12 @@
   });
   function startAdd() {
     editing = null;
+    mine = false;
     adding = true;
   }
   function startEdit(id: string) {
     editing = id;
+    mine = false;
     adding = true;
   }
   onDestroy(() => {
@@ -319,6 +334,29 @@
       )}><Icon icon="plus" class="size-4" /></span
     >{label}</button
   >{/snippet}
+{#snippet mineBody()}<div data-agent-mine class="grid gap-2">
+    <div class="grid gap-0.5 px-1">
+      <h3 class="m-0 text-sm font-semibold">
+        {L("Seus agents", "Your agents")}
+      </h3>
+      <p class="m-0 text-xs text-muted-foreground">
+        {room ? `#${room} · ` : ""}{text("mineHere")}
+      </p>
+    </div>
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-px">
+      {#if !empty}<AgentRows
+          {owner}
+          data={data!}
+          {lang}
+          {fresh}
+          {late}
+          onretry={(id) => void retry(id)}
+          oncopyfix={() => void copyFix()}
+          {fixLabel}
+          onedit={startEdit}
+        />{/if}{@render addRow(text("connectAgent"))}
+    </div>
+  </div>{/snippet}
 {#if connect}{#if data}<button
       type="button"
       data-agent-new
@@ -330,7 +368,23 @@
         class="flex size-5 shrink-0 items-center justify-center rounded-md border border-dashed border-muted-foreground/60"
         ><Icon icon="plus" class="size-3.5" /></span
       >{text("connectAgent")}</button
-    >{/if}{:else if !data}<AgentFootSkeleton
+    >{#if phone}<Drawer bind:open={mine}
+        ><DrawerContent
+          side="bottom"
+          closeLabel={text("close")}
+          class="gap-3 overflow-y-auto px-4 pt-1 pb-4 font-sans text-foreground"
+          >{@render mineBody()}</DrawerContent
+        ></Drawer
+      >{:else}<Popover bind:open={mine}
+        >{#if mine}<PopoverContent
+            customAnchor={anchor ?? undefined}
+            side="left"
+            align="start"
+            sideOffset={8}
+            class="w-80 max-w-[calc(100vw-16px)] p-2 font-sans text-foreground"
+            >{@render mineBody()}</PopoverContent
+          >{/if}</Popover
+      >{/if}{/if}{:else if !data}<AgentFootSkeleton
     title={L("Seus agents", "Your agents")}
   />{:else if inline}
   <div

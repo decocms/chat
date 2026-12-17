@@ -327,6 +327,9 @@
       /\s+/,
     )[0] ?? "";
   provideRichFileIndex(owner.richFiles);
+  /** Equipe: your agents with their switches, opened from your row (a popover there, a bottom sheet on a phone). */
+  let selfOpen = $state(false),
+    selfAnchor = $state<HTMLElement | null>(null);
   // Every agent card in this room reads the room's own roster, presence and acks (no request of its own).
   provideAgentRoom({
     get me() {
@@ -722,6 +725,9 @@
         phone={$geometry.mobile}
         {queuePanel}
         connect
+        bind:mine={selfOpen}
+        anchor={selfAnchor}
+        room={$view.sidebar.room.book.title}
       />
     </div>{/if}{/snippet}
 <!-- "Fila e status" at the foot of "Conectar agent": what you asked here that no agent closed, and your rules. -->
@@ -1070,14 +1076,20 @@
           />{/if}
       </div>
       <!-- Equipe beside the chat (desktop), or in the doc sheet (phone), like Discord's member list: each person with
-           their agents as marks on the right of the row, and only "Conectar agent" under yours. No switch here: they
-           are in "Seus agents" at the foot of the sidebar; the queue is in "Conectar agent" (Pamela, mock v3). -->
+           their agents as marks on the right of the row, and only "Conectar agent" under yours. A click on your row opens
+           your agents with their switches (mock v4); the queue is in "Conectar agent" (Pamela, mock v3). -->
       {#if $geometry.pane === "people"}<div data-pane-people class="min-h-0">
           <PhoneRoomSection
             part="people"
             sidebar={$view.sidebar}
             members
             mine={$view.trigger ? mine : undefined}
+            onself={$view.trigger
+              ? (anchor) => {
+                  selfAnchor = anchor;
+                  selfOpen = true;
+                }
+              : undefined}
           />
         </div>{/if}
       {#if $geometry.pane === "search"}<RoomSearch

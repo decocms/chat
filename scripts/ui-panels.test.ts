@@ -12271,17 +12271,21 @@ describe("Equipe (mock v3): marks, hover card, Conectar agent", () => {
       presence,
       locale: "en-US",
     } as unknown as SidebarProps;
+    const deliveries: [unknown, boolean][] = [];
     const owner = {
       account: "me@test",
       roomId: "room1",
       current: () => true,
+      delivery: async (target: unknown, on: boolean) => {
+        deliveries.push([target, on]);
+      },
       state: writable({
         data: {
           claude_on: true,
           sandboxes: [],
-          agents: [],
+          agents: presence.agents,
           machines: [],
-          mine: [],
+          mine: presence.mine,
         },
         now,
         askedAt: 0,
@@ -12374,11 +12378,42 @@ describe("Equipe (mock v3): marks, hover card, Conectar agent", () => {
     ])
       expect(text, part).toContain(part);
     mark.blur();
-    // "Conectar agent" opens the existing modal, with its three ways and no "Outras formas".
-    expect(document.body.querySelector("[data-agent-wizard]")).toBeNull();
-    mine.querySelector<HTMLButtonElement>("[data-agent-new]")!.click();
+    // A click on your row opens your agents with their switches (mock v4): the same rows and switch as "Seus agents".
+    expect(document.body.querySelector("[data-agent-mine]")).toBeNull();
+    const self = target.querySelector<HTMLElement>('[data-person="me@test"]')!;
+    expect(self.hasAttribute("data-self-row")).toBe(true);
+    expect(
+      target
+        .querySelector('[data-person="you@test"]')!
+        .hasAttribute("data-self-row"),
+    ).toBe(false);
+    expect(
+      self.querySelector('[data-self-agents="hint"]')?.textContent?.trim(),
+    ).toBe("Your agents");
+    self.click();
     flushSync();
     await tick();
+    const panel = document.body.querySelector<HTMLElement>("[data-agent-mine]");
+    expect(panel).not.toBeNull();
+    expect(panel!.querySelector("h3")?.textContent?.trim()).toBe("Your agents");
+    expect(panel!.textContent).toContain("#Room · only changes here");
+    const switches = [
+      ...panel!.querySelectorAll<HTMLElement>('[role="switch"]'),
+    ];
+    expect(switches.length).toBe(2);
+    switches[1]!.click();
+    for (let i = 0; i < 5 && !deliveries.length; i++) {
+      flushSync();
+      await tick();
+    }
+    expect(deliveries).toEqual([[{ agent: "a_codex" }, true]]);
+    // Its "Conectar agent" closes it and opens the existing modal (the same as the row under yours), with its three
+    // ways and no "Outras formas".
+    expect(document.body.querySelector("[data-agent-wizard]")).toBeNull();
+    panel!.querySelector<HTMLButtonElement>("[data-agent-new]")!.click();
+    flushSync();
+    await tick();
+    expect(document.body.querySelector("[data-agent-mine]")).toBeNull();
     const wizard = document.body.querySelector("[data-agent-wizard]");
     expect(wizard).not.toBeNull();
     expect(

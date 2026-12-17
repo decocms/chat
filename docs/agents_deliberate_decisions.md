@@ -7288,9 +7288,10 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - `AgentFoot inline` stays for the smart Inbox's Agents tab (`SmartAgents`). Equipe uses the new `AgentFoot connect`.
   - The screens steps `--agents-wizard`, `--agent-seats`, `--agent-stages` and `--agent-remove` now run only at 1440 px.
 - Other options: Keep `AgentsPane` and open it from the dialog (Pamela asked to remove the long setup text). Draw the marks with `AgentPresenceRows` and a new prop (it would mix two layouts in one component). Show the email always on a phone (the mock has none).
-- Risk: medium. On a phone the room has no sidebar foot, so after this change a phone has no per-room switch of your agents in a normal room (only the smart Inbox's Agents tab). This follows the mock; a human must confirm it.
+- Follow-up (mock v4, Pamela): a click or tap on your own row opens your agents with their per-room switches: a popover beside the row on desktop, a bottom sheet (`Drawer`) on a phone. It is `AgentFoot connect` with the new `mine` (bindable), `anchor` and `room` props, which renders the same `AgentRows` as the sidebar's "Seus agents", so a toggle calls the same `owner.delivery`. The hover hint on your row is short ("Seus agents ›", text-xs, muted, no "nesta sala"); a phone shows a chevron. The whole row takes the click, except its own buttons (the marks keep their cards). The sub-line names the room ("#sala · só muda aqui"), from the room's title.
+- Risk: low. The phone gap of v3 (no per-room switch of your agents on a phone) is closed by the bottom sheet.
 - Undo: Revert the commit.
-- Status: open
+- Status: closed. The phone gap is resolved by the v4 follow-up.
 
 ### 2026-12-17 · feat/proactive-inbox · Pamela's review: no priority pills, a quieter summary
 

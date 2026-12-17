@@ -3,6 +3,7 @@
   import PinnedItems from "../pins/PinnedItems.svelte";
   import AgentPresenceRows from "../room-sidebar/AgentPresenceRows.svelte";
   import AgentMarks from "../room-sidebar/AgentMarks.svelte";
+  import { roomAgentText } from "../agents/roomCopy";
   import type { Snippet } from "svelte";
   import type { SidebarProps } from "../../app/sidebar";
   /**
@@ -15,6 +16,7 @@
     sidebar,
     members = false,
     mine,
+    onself,
   }: {
     part: "pins" | "people";
     sidebar: SidebarProps;
@@ -22,6 +24,8 @@
     members?: boolean;
     /** Equipe: under your name, "Conectar agent" (RoomScene). */
     mine?: Snippet;
+    /** Equipe: a click or tap on your row opens your agents with their switches (RoomScene, mock v4). */
+    onself?: (anchor: HTMLElement) => void;
   } = $props();
   const lang = $derived(sidebar.locale?.startsWith("en") ? "en" : "pt");
 </script>
@@ -72,6 +76,8 @@
       {agents}
       marks={members ? marks : undefined}
       you={members ? sidebar.vb.t("você") : undefined}
+      onself={members ? onself : undefined}
+      selfHint={roomAgentText(lang, "footAgents")}
       onopen={sidebar.appNavigation?.controller.callbacks.connect}
       {members}
     />{/if}
