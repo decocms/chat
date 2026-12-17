@@ -97,7 +97,9 @@ async function opened() {
 
 test("everyone has it: /api/me says smart_inbox to each person (the clients that read the flag), and nothing is made before the first open", async () => {
   expect(meFlags({}, OTHER).smart_inbox).toBe(true);
-  expect(meFlags({ DATAFLOW_WSME: "off" }, OWNER)).toEqual({ smart_inbox: true });
+  expect(meFlags({ DATAFLOW_WSME: "off" }, OWNER)).toEqual({
+    smart_inbox: true,
+  });
   const w = world();
   expect(w.rows("books")).toEqual([]);
   expect(await openSmartInbox(w.env, OTHER, false)).toMatch(/^si[0-9a-f]{20}$/);
@@ -276,15 +278,40 @@ test("Seus agents: Ligar agent picks this computer's agent that is not here yet,
       },
     ],
   };
-  const { options, picked } = ligarOptions(data, (m) => m === "m_mac", "pt");
+  const { options, picked } = ligarOptions(
+    data,
+    (m) => m === "m_mac",
+    "pt",
+    "me@test",
+  );
   expect(options.map((o) => [o.label, o.local, o.here])).toEqual([
     ["claude · MacBook", true, false],
     ["codex-2 · MacBook", true, false],
     ["codex · servidor", false, true],
   ]);
   expect(picked?.name).toBe("claude");
+  // A row of yours in the room's list takes its name too (the wizard's rule): the next free one.
+  const callable = [
+    {
+      id: "a_2",
+      name: "claude",
+      email: "me@test",
+      source: "agent" as const,
+      kind: "claude" as const,
+      machine: "m_srv",
+      process: null,
+      on: false,
+      listening: false,
+      context: null,
+    },
+  ];
   expect(
-    ligarOptions({ ...data, machines: [] }, () => false, "pt").picked,
+    ligarOptions({ ...data, callable }, (m) => m === "m_mac", "pt", "me@test")
+      .picked?.name,
+  ).toBe("claude-2");
+  expect(
+    ligarOptions({ ...data, machines: [] }, () => false, "pt", "me@test")
+      .picked,
   ).toBeNull();
 });
 

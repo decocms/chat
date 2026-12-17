@@ -3,6 +3,7 @@
 import { isKind, type AgentKind } from "../../../shared/agentKinds";
 import { freeName } from "../../../shared/agentNames";
 import type { AgentsResult, RoomMachine } from "../../../shared/schemas";
+import { takenNames } from "./model";
 
 /** The kinds the runner can open now. Antigravity and OpenCode come later: the wizard does not show them yet. */
 export const RUNS: readonly AgentKind[] = ["claude", "codex"];
@@ -95,9 +96,10 @@ export function ligarOptions(
   data: AgentsResult,
   isLocal: (machine: string) => boolean,
   lang: "pt" | "en",
+  account: string,
 ): { options: LigarOption[]; picked: LigarOption | null } {
   const mine = data.mine ?? [];
-  const taken = mine.map((p) => p.name);
+  const taken = takenNames(data, account);
   const options = wizardCards(data.machines ?? [])
     .filter((card) => card.state === "ready")
     .flatMap((card) =>

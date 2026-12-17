@@ -10296,9 +10296,10 @@ test("Seus agents with no agent yet: no accordion, one button (Conectar) that op
   await tick();
   expect(document.body.querySelector("[data-agent-wizard]")).not.toBeNull();
 });
-test("Seus agents with no agent yet and an open computer: Ligar adds its agent in one click, the chevron keeps the choice", async () => {
+/** "Seus agents" with no agent yet and two open computers (m1, m2), each with Claude Code and Codex. `answer` is what
+ *  addAgent returns (null = added, else the HTTP status of the refusal). */
+async function mountQuickFoot(answer: { status: number | null }) {
   const calls: unknown[] = [];
-  let answer: number | null = 500;
   const machine = (id: string, name: string) => ({
     id,
     name,
@@ -10314,7 +10315,7 @@ test("Seus agents with no agent yet and an open computer: Ligar adds its agent i
     current: () => true,
     addAgent: async (input: unknown) => {
       calls.push(input);
-      return answer;
+      return answer.status;
     },
     state: writable({
       data: {
@@ -10341,34 +10342,95 @@ test("Seus agents with no agent yet and an open computer: Ligar adds its agent i
   active.push(view);
   flushSync();
   await tick();
-  // One button that starts the first open computer's first agent, and a chevron for the other agents and the wizard.
-  expect(target.querySelector("[data-agent-connect]")).toBeNull();
   const quick = target.querySelector('[data-agent-quick="claude"]');
   expect(quick).not.toBeNull();
   const ligar = [...quick!.querySelectorAll("button")].find(
     (b) => b.textContent?.trim() === "Ligar",
   )!;
   expect(ligar).toBeDefined();
+  const chevron = quick!.querySelector('[aria-label="Escolher outro agent"]')!;
+  expect(chevron).not.toBeNull();
+  const settle = async () => {
+    await tick();
+    await tick();
+    flushSync();
+  };
+  return { calls, target, ligar, chevron, settle };
+}
+test("Seus agents with no agent yet and an open computer: Ligar adds its agent in one click, the chevron keeps the choice", async () => {
+  const answer = { status: 500 as number | null };
+  const { calls, target, ligar, chevron, settle } =
+    await mountQuickFoot(answer);
+  // One button that starts the first open computer's first agent.
+  expect(target.querySelector("[data-agent-connect]")).toBeNull();
+  // The chevron lists the other agents (not the picked one) and the wizard.
+  menuItem(chevron, "Outras formas de conectar");
   expect(
-    quick!.querySelector('[aria-label="Escolher outro agent"]'),
-  ).not.toBeNull();
+    [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].map((el) =>
+      el.textContent?.trim(),
+    ),
+  ).toEqual([
+    "Codex · Mac da Ana",
+    "Claude Code · Linux da Ana",
+    "Codex · Linux da Ana",
+    "Outras formas de conectar",
+  ]);
+  document.dispatchEvent(
+    new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
+  flushSync();
   // A refusal says so in the row and opens nothing.
   ligar.click();
-  await tick();
-  await tick();
-  flushSync();
+  await settle();
   expect(calls).toEqual([{ machine: "m1", kind: "claude", name: "claude" }]);
   expect(target.querySelector("[data-agent-quick-failed]")).not.toBeNull();
   expect(document.body.querySelector("[data-agent-wizard]")).toBeNull();
   // It worked: no error, still no wizard (one click, not the two steps).
-  answer = null;
+  answer.status = null;
   ligar.click();
-  await tick();
-  await tick();
-  flushSync();
+  await settle();
   expect(calls.length).toBe(2);
   expect(target.querySelector("[data-agent-quick-failed]")).toBeNull();
   expect(document.body.querySelector("[data-agent-wizard]")).toBeNull();
+  // A pick in the chevron adds that agent on that computer, in one click too.
+  menuItem(chevron, "Claude Code · Linux da Ana").click();
+  await settle();
+  expect(calls.at(-1)).toEqual({
+    machine: "m2",
+    kind: "claude",
+    name: "claude",
+  });
+  expect(document.body.querySelector("[data-agent-wizard]")).toBeNull();
+  // "Outras formas de conectar" opens the wizard at its first step.
+  menuItem(chevron, "Outras formas de conectar").click();
+  await settle();
+  expect(document.body.querySelector("[data-agent-wizard]")).not.toBeNull();
+  expect(
+    document.body.querySelector('[data-agent-wizard-step="1"]'),
+  ).not.toBeNull();
+  expect(calls.length).toBe(3);
+});
+test("Seus agents: a name refusal (409) of Ligar opens the wizard at the name, with the name and why", async () => {
+  const { calls, target, ligar, settle } = await mountQuickFoot({
+    status: 409,
+  });
+  ligar.click();
+  await settle();
+  expect(calls).toEqual([{ machine: "m1", kind: "claude", name: "claude" }]);
+  // No "try again" loop: the wizard's step 2, with the name to change and the reason.
+  expect(target.querySelector("[data-agent-quick-failed]")).toBeNull();
+  const wizard = document.body.querySelector("[data-agent-wizard]");
+  expect(wizard).not.toBeNull();
+  expect(
+    document.body.querySelector('[data-agent-wizard-step="2"]'),
+  ).not.toBeNull();
+  expect(
+    document.body.querySelector<HTMLInputElement>("[data-agent-add-name]")
+      ?.value,
+  ).toBe("claude");
+  expect(
+    document.body.querySelector("[data-agent-add] [role=alert]")?.textContent,
+  ).toContain("Você já tem um agent com esse nome.");
 });
 test("Adicionar agent: usable computers first, disabled ones at the end, back and forth, then add", async () => {
   const machine = (

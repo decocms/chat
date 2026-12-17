@@ -8,7 +8,7 @@
     FOOT_TEXT,
     FOOT_TITLE,
   } from "./footShape";
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, untrack, type ComponentProps } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import SplitButton from "../../lib/studio/SplitButton.svelte";
@@ -272,7 +272,12 @@
   const runner = untrack(() => runnerStateOf(owner));
   const quick = $derived(
     empty && data
-      ? ligarOptions(data, (m) => onThisComputer($runner, m), lang)
+      ? ligarOptions(
+          data,
+          (m) => onThisComputer($runner, m),
+          lang,
+          owner.account,
+        )
       : { options: [], picked: null },
   );
   const quickItems = $derived([
@@ -286,7 +291,9 @@
     { key: "wizard", label: text("footQuickOther"), onSelect: startAdd },
   ]);
   let starting = $state(false),
-    startFailed = $state(false);
+    startFailed = $state(false),
+    /** The one click's name refusal, for the wizard to open at its name step. */
+    refused = $state<ComponentProps<typeof AgentAddWizard>["start"]>(null);
   /** One click: the agent is added on in this room (as the wizard's Adicionar, with the name it already has), then
    *  its row opens in the list and says why if it does not listen in a minute. The folder stays the runner's. */
   async function quickStart(option: LigarOption) {
@@ -300,6 +307,18 @@
     });
     if (!active) return;
     starting = false;
+    if (status === 409 || status === 400) {
+      // The name is taken or refused: the wizard at its name step, so the person can change it (no retry loop).
+      refused = {
+        machine: option.machine.id,
+        kind: option.kind,
+        name: option.name,
+        status,
+      };
+      editing = null;
+      adding = true;
+      return;
+    }
     if (status !== null) {
       startFailed = true;
       return;
@@ -308,6 +327,7 @@
     watch(option.name);
   }
   function startAdd() {
+    refused = null;
     editing = null;
     adding = true;
   }
@@ -497,6 +517,7 @@
   <AgentAddWizard
     bind:open={adding}
     edit={editing}
+    start={refused}
     {owner}
     {data}
     {lang}

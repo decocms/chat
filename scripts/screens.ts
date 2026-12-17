@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-quick] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -822,6 +822,72 @@ try {
       await shot("error");
       await context.close();
     }
+  }
+  if (flag("agent-quick")) {
+    // "Seus agents" with no agent yet and an open computer with Claude Code and Codex: the one-click "Ligar", its
+    // chevron, and a name refusal (409) that opens the wizard at the name. The room's agents and the add answer are
+    // faked here (test data only). A phone has no runner: 1440 px only.
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    const page = await context.newPage();
+    await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const data = (await response.json()) as Record<string, unknown>;
+      await route.fulfill({
+        response,
+        json: {
+          ...data,
+          callable: undefined,
+          agents: [],
+          sandboxes: [],
+          mine: [],
+          machines: [
+            {
+              id: "m_" + "a".repeat(32),
+              name: "MacBook de Ana",
+              kind: "herdr-app",
+              online: true,
+              seen_at: Date.now(),
+              on: true,
+              kinds: { claude: "2.1.4", codex: "0.71.0" },
+            },
+          ],
+        },
+      });
+    });
+    await page.route(/\/api\/books\/[^/]+\/room-agents$/, (route) =>
+      route.fulfill({ status: 409, json: { error: "name taken" } }),
+    );
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    const quick = page.locator(
+      '[data-agent-footer] [data-agent-quick="claude"]',
+    );
+    await quick.waitFor();
+    const shot = async (step: string) => {
+      await page.waitForTimeout(450);
+      await page.screenshot({
+        path: join(out, `agent-quick-${step}-1440.png`),
+      });
+      shots.push(`agent-quick-${step}-1440.png`);
+    };
+    await shot("ligar");
+    await quick.locator('[aria-label="Pick another agent"]').click();
+    await page
+      .getByRole("menuitem", { name: "Other ways to connect" })
+      .waitFor();
+    await shot("chevron");
+    await page.keyboard.press("Escape");
+    await quick.getByRole("button", { name: "Turn on", exact: true }).click();
+    const name = page.locator("[data-agent-wizard] [data-agent-add-name]");
+    await name.waitFor();
+    assert.equal(
+      await name.inputValue(),
+      "claude",
+      "agent-quick: a 409 opens the wizard at the name, with the name",
+    );
+    await shot("refused");
+    await context.close();
   }
   if (flag("agent-stages")) {
     // The stages of an agent turned on in a room (shared/agentStage.ts, room f94aedb83899): one row per stage in "Seus

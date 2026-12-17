@@ -18,7 +18,7 @@
   import { get } from "svelte/store";
   import { settingsHref } from "../account/settings";
   import type { RoomAgentSession } from "./room";
-  import { callableOf, connectPrompt } from "./model";
+  import { connectPrompt, takenNames } from "./model";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import AgentLogo from "./AgentLogo.svelte";
   import AgentFolderField from "./AgentFolderField.svelte";
@@ -58,6 +58,7 @@
     ago = (ts: number) => new Date(ts).toLocaleTimeString(),
     onadded,
     edit = null,
+    start = null,
   }: {
     open?: boolean;
     owner: RoomAgentSession;
@@ -71,6 +72,14 @@
     onadded?: (name: string) => void;
     /** Edit this agent of yours (its id) in place of adding one. */
     edit?: string | null;
+    /** Open at step 2 with this agent and name, and the server's refusal of it (the one-click "Ligar" of AgentFoot
+     *  got a 409 or a 400: the person changes the name here). */
+    start?: {
+      machine: string;
+      kind: AgentKind;
+      name: string;
+      status: number;
+    } | null;
   } = $props();
   const text = (
     key: RoomAgentCopyKey,
@@ -114,12 +123,7 @@
     picked?.agents.find((a) => a.kind === kind)?.version ?? "",
   );
   /** Every name of yours here, so the suggestion is free (the same rule as before: kind, kind-2, …). */
-  const taken = $derived([
-    ...(data.mine ?? []).map((p) => p.name),
-    ...callableOf(data, owner.account)
-      .filter((row) => row.email === owner.account)
-      .map((row) => row.name),
-  ]);
+  const taken = $derived(takenNames(data, owner.account));
   /** The agent being edited, as the room's list has it now (a new picture or name shows at once). */
   const editing = $derived(
     edit ? ((data.mine ?? []).find((p) => p.id === edit) ?? null) : null,
@@ -147,6 +151,10 @@
           filled = !!folder;
           step = "edit";
           ask(editing.machine);
+        } else if (start) {
+          choose(start.machine, start.kind);
+          name = start.name;
+          error = errorText(start.status);
         } else step = "pick";
       });
   });

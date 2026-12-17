@@ -7020,6 +7020,8 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A person with two computers can start the agent on the computer that they did not want. The row shows the computer, and the switch turns it off.
 - Undo: Revert this commit.
 - Status: open
+- Decision (review of #1305): When the server refuses the name of the one click (409 taken, 400 bad), the wizard opens at its name step with that agent, the name and the reason. The row does not show the reason: the person has no name field there, so the same click would fail again. Other refusals keep "Não deu certo. Tente de novo." in the row. The suggested name uses the same taken names as the wizard (`takenNames` in `web/features/agents/model.ts`: `mine` and your rows of the room's list).
+- Other options: Show the reason in the row and change nothing else (no way out). Try the next free name by itself (the person did not choose it).
 
 ## A channel bot opens threads only from its own lines in main (2026-12-15)
 
