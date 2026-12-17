@@ -8,6 +8,7 @@ import {
   documentProgress,
   documentWidth,
   preferredDocumentWidth,
+  DOCUMENT_MIN,
   DOCUMENT_WIDTH_KEY,
   sheetEasing,
   SHEET_OPEN_MS,
