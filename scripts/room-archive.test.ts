@@ -477,6 +477,32 @@ test("the archived Book: one line says who, every write is refused, its own line
       } as never)
     ).ok,
   ).toBe(true);
+  // An agent's tools that change the room (src/agent.ts refuses them first, by ARCHIVED_REFUSED_TOOLS): the Book
+  // refuses them too.
+  await expect(f.book.renameRoom(ROOM, "Outro nome")).rejects.toThrow(
+    ROOM_ARCHIVED,
+  );
+  await expect(
+    f.book.agentEdit(ROOM, ANA, "update_doc", { text: "# doc novo" }),
+  ).rejects.toThrow(ROOM_ARCHIVED);
+  expect(() => f.book.agentReact(ROOM, ANA, 1, "👍")).toThrow(ROOM_ARCHIVED);
+  expect(
+    await f.book.httpCommand(ROOM, ANA, { t: "ask.dismiss", id: 1 } as never),
+  ).toEqual({
+    ok: false,
+    error: ROOM_ARCHIVED,
+  });
+  // The call still works: its "iniciou uma call" line and the people's transcript go in (quiet), so a call that was
+  // on when the room was archived does not break /live.
+  f.book.addMessage("main", ANA, "📞 iniciou uma call.", {
+    tag: "call",
+    quiet: true,
+  });
+  f.book.addMessage("main", BIA, "falando na call", {
+    kind: "transcript",
+    quiet: true,
+  });
+  expect(f.lines().at(-1)?.text).toBe("falando na call");
   // A second archive of the same room (another member first): no second line.
   await f.book.roomArchived(ROOM, { at: 10, by: BIA }, BIA);
   expect(f.lines().filter((m) => m.author === "ai")).toHaveLength(1);
@@ -527,4 +553,37 @@ test("the room's open reads D1 again: a missed roomArchived heals there, and the
     .state;
   expect(back.book.archived).toBeUndefined();
   expect(f.book.archived).toBeNull();
+});
+
+test("an agent's tools that change a room are refused there while it is archived; reads are not", async () => {
+  const { ARCHIVED_REFUSED_TOOLS, TOOLS } = await import("../src/agent");
+  const names = new Set(TOOLS.map((tool) => tool.name));
+  for (const name of ARCHIVED_REFUSED_TOOLS) expect(names.has(name)).toBe(true);
+  for (const name of [
+    "post",
+    "update_doc",
+    "rename_room",
+    "add_task",
+    "update_thread",
+    "delete_message",
+    "edit_message",
+    "react",
+    "pin",
+    "fire_card",
+    "log_decision",
+    "permission_close",
+  ])
+    expect(ARCHIVED_REFUSED_TOOLS.has(name)).toBe(true);
+  for (const name of ["read_room", "search", "inbox", "open_file", "open_doc"])
+    expect(ARCHIVED_REFUSED_TOOLS.has(name)).toBe(false);
+  // The check is in room(), which every one of those tools calls before it writes.
+  const source = await Bun.file(
+    new URL("../src/agent.ts", import.meta.url),
+  ).text();
+  const room = source.slice(
+    source.indexOf("  const room = async () => {"),
+    source.indexOf("  const unread = (only"),
+  );
+  expect(room).toContain("ARCHIVED_REFUSED_TOOLS.has(name)");
+  expect(room).toContain("throw new Error(ROOM_ARCHIVED)");
 });

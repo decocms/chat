@@ -2717,6 +2717,7 @@ export class Book extends DurableObject<Env> {
     how: "terminal" | "auto" | "dismissed" = "terminal",
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     const m = this.sql
       .exec<{ choices: string | null }>(
         `SELECT choices FROM messages WHERE id = ? AND author = ? AND kind = 'agent' AND choices IS NOT NULL`,
@@ -4593,8 +4594,15 @@ export class Book extends DurableObject<Env> {
   ): Msg {
     // A deleted room takes no message (src/rooms.ts deleteRoom): every write path ends here.
     if (this.deleted) throw new Error("room deleted");
-    // A room archived for everyone is read-only: only its own lines ("ai") go in.
-    if (this.archived && author !== "ai") throw new Error(ROOM_ARCHIVED);
+    // A room archived for everyone is read-only: only its own lines ("ai") go in, and the call's own lines (its
+    // "iniciou uma call" line and the people's transcript, always quiet): the call still works there
+    // (shared/roomArchive.ts), and a call that was on when the room was archived does not break /live.
+    if (
+      this.archived &&
+      author !== "ai" &&
+      !(extra.quiet && (extra.tag === "call" || extra.kind === "transcript"))
+    )
+      throw new Error(ROOM_ARCHIVED);
     // A chat channel takes messages from channelSend only.
     if (this.isChannel && !this.channelSending)
       throw new Error(CHANNEL_REFUSED);
@@ -6434,6 +6442,7 @@ export class Book extends DurableObject<Env> {
   }
   agentReact(bookId: string, email: string, id: number, emoji: string) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     return this.react(id, `${email}#agent`, emoji);
   }
   /** Edit or delete a message (Gui #4276, #4312). Only its author edits it: a person their own messages, an agent the
@@ -6757,6 +6766,7 @@ export class Book extends DurableObject<Env> {
     text: string | null,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     return this.changeMessage(id, { email, agent: true }, text);
   }
   /** One page of a thread for GET /api/books/:id/messages and the socket's "older" (cache plan, PR 1). The route checks
@@ -10603,6 +10613,7 @@ export class Book extends DurableObject<Env> {
     title?: string,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     return this.pinAdd(email, kind, ref, title);
   }
   /** open_file: the agent's human sees this room file beside the chat (Ao lado) in every tab of this room they have
@@ -10696,6 +10707,7 @@ export class Book extends DurableObject<Env> {
   }
   agentUnpin(bookId: string, id: string) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     return this.pinDel(id);
   }
   async agentDecision(
@@ -10708,6 +10720,7 @@ export class Book extends DurableObject<Env> {
     agentKind?: string,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     const names = await this.names();
     const secret = findSecret(text);
     if (secret)
@@ -10758,6 +10771,7 @@ export class Book extends DurableObject<Env> {
     msgId?: number,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     if (!(await this.members()).includes(email))
       return { ok: false as const, error: "forbidden" };
     const secret = findSecret(`${text}\n${cardText(card)}`);
@@ -11418,6 +11432,7 @@ export class Book extends DurableObject<Env> {
     agent?: string,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     const s = (k: string) =>
       typeof a[k] === "string" ? (a[k] as string) : undefined;
     const task = (id = s("task_id")) =>
@@ -11734,6 +11749,7 @@ export class Book extends DurableObject<Env> {
   }
   async renameRoom(bookId: string, raw: string) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     if (this.isDm)
       return {
         ok: false,
@@ -11900,6 +11916,7 @@ export class Book extends DurableObject<Env> {
   }
   agentTask(bookId: string, taskId: string, status: string, email: string) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     const killed = this.killedRefusal(this.taskEpic(taskId), email);
     if (killed) return killed;
     // An agent moving an unowned task took it: its human becomes the owner.

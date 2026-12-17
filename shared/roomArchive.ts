@@ -34,6 +34,7 @@ export const ARCHIVED_REFUSED_COMMANDS: ReadonlySet<string> = new Set([
   "pin.del",
   "decision.del",
   "suggestion",
+  "ask.dismiss",
 ]);
 
 /** Who archived the room, and when (the room's meta, /api/archived). */

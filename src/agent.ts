@@ -1,5 +1,6 @@
 import { timeLink } from "../shared/inline/time";
 import { uploadType } from "../shared/composition";
+import { ROOM_ARCHIVED } from "../shared/roomArchive";
 import { parseMcpRequest, mcpArguments, recordValue } from "./mcpRequest";
 import { type AgentKind, machineKinds } from "../shared/agentKinds";
 import {
@@ -1650,6 +1651,40 @@ const OFF_OK = new Set([
   "take_seat",
 ]);
 
+/** The tools that change a room: a room archived for everyone (books.archived_at, shared/roomArchive.ts) refuses them
+ *  all in `room()`, as the Book refuses a person's commands there. Reads (read_room, search, open_file, docs) and the
+ *  members (invite, remove_member, transfer_owner) still work. `post` is refused by the Book too (agentPost). */
+export const ARCHIVED_REFUSED_TOOLS = new Set([
+  "post",
+  "brief_reply",
+  "ack",
+  "rename_room",
+  "set_room_icon",
+  "save_reminder",
+  "delete_reminder",
+  "upload_file",
+  "upload_link",
+  "permission_wait",
+  "permission_close",
+  "set_task_status",
+  "start_thread",
+  "add_task",
+  "update_task",
+  "delete_task",
+  "suggest_thread",
+  "delete_thread",
+  "update_thread",
+  "move_message",
+  "update_doc",
+  "fire_card",
+  "pin",
+  "unpin",
+  "react",
+  "edit_message",
+  "delete_message",
+  "log_decision",
+]);
+
 const WRITES_AS_MODEL = new Set([
   "post",
   "brief_reply",
@@ -1719,6 +1754,15 @@ async function call(
       const off = await offIn(db, me.agent, id);
       if (off) throw new OffRoom(id, off.name);
     }
+    // Archived for everyone: read-only, for agents too (one D1 read, only for a tool that writes).
+    if (
+      ARCHIVED_REFUSED_TOOLS.has(name) &&
+      (await db
+        .prepare(`SELECT 1 FROM books WHERE id = ? AND archived_at IS NOT NULL`)
+        .bind(id)
+        .first())
+    )
+      throw new Error(ROOM_ARCHIVED);
     return id;
   };
   const unread = (only = "") =>
