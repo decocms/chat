@@ -292,7 +292,7 @@ export function mentionInvitesIn(
     ),
   ];
 }
-/** Whether `@handle` reaches someone in this room: @vibe/@ai, @room/@sala/@todos, or a member by
+/** Whether `@handle` reaches someone in this room: @chat/@ai, @room/@sala/@todos, or a member by
  *  first name, email local part or its first token (the server's and the sent message's rule). */
 export function knownMention(
   handle: string,
@@ -301,7 +301,7 @@ export function knownMention(
 ) {
   const key = fold(handle);
   if (!key) return false;
-  if (["vibe", "ai", "room", "sala", "todos"].includes(key)) return true;
+  if (["chat", "ai", "room", "sala", "todos"].includes(key)) return true;
   return (
     mentionWho(key, {
       members: room.members,
