@@ -190,7 +190,7 @@ function fixture(
 }
 
 // inbox_brief: chat's summary of the day, only in a person's own smart Inbox (Pamela, 2026-12-17).
-const ALWAYS = new Set(["join_request", "move", "inbox_brief"]);
+const ALWAYS = new Set(["join_request", "move", "inbox_brief", "thread_dismiss"]);
 
 test("automatic posts stay off independently of user-scheduled reminders", () => {
   expect(VIBE_POSTS).toBe(false);
@@ -198,6 +198,7 @@ test("automatic posts stay off independently of user-scheduled reminders", () =>
     "join_request",
     "move",
     "inbox_brief",
+    "thread_dismiss",
   ]);
   expect(VIBE_REMINDERS).toBe(true);
   for (const kind of VIBE_POST_KINDS) {
@@ -213,7 +214,7 @@ test("automatic posts stay off independently of user-scheduled reminders", () =>
   }
 });
 
-test("vibeSay allows only join_request, move, the Inbox's summary and scheduled reminders by default", () => {
+test("vibeSay allows explicit actions, the Inbox summary and scheduled reminders by default", () => {
   const f = fixture();
   expect(f.book.vibePosts).toBe(false);
   for (const kind of VIBE_POST_KINDS) {
@@ -225,6 +226,7 @@ test("vibeSay allows only join_request, move, the Inbox's summary and scheduled 
     "a reminder line",
     "a move line",
     "a inbox_brief line",
+    "a thread_dismiss line",
   ]);
 });
 

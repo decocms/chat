@@ -6493,11 +6493,12 @@ describe("stable sidebar integration", () => {
       let menu = await threadMenu(rendered, "e");
       expect(menu.labels).toEqual([
         "Copiar link da thread",
+        "Dispensar notificações",
         "Marcar como feita",
         "Webhooks",
       ]);
       // The status item shows ⌘⇧E (Ctrl+Shift+E off a Mac), the keys that do the same in the open thread.
-      expect(menu.keys).toEqual(["", "Ctrl+Shift+E", ""]);
+      expect(menu.keys).toEqual(["", "", "Ctrl+Shift+E", ""]);
       // The menu's key, then the digit of a first row (Control+1, and Meta+1 on a Mac).
       expect(menu.row.getAttribute("aria-keyshortcuts")).toMatch(
         /^Shift\+F10( Meta\+1)? Control\+1$/,

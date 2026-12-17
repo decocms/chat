@@ -38,7 +38,11 @@ export async function dismissThreadNotification(
   const result = await request({
     t: "thread.dismiss",
     id,
-    client_id: crypto.randomUUID(),
+    client_id:
+      crypto.randomUUID?.() ??
+      Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) =>
+        part.toString(16).padStart(8, "0"),
+      ).join(""),
   });
   say(
     t(

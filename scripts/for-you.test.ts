@@ -161,6 +161,7 @@ function fixture(
         members: people,
         names: {},
         handles: Object.fromEntries(people.map((e) => [e, e.split("@")[0]!])),
+        uids: Object.fromEntries(people.map((e) => [uidOf(e), e])),
         agents: [],
       },
       author,

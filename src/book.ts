@@ -2961,11 +2961,12 @@ export class Book extends DurableObject<Env> {
       const text = this.en
         ? `${who} is no longer following this thread. ＠Mention them to bring them back.`
         : `${who} não acompanha mais esta thread. Marque a pessoa com ＠ para ela voltar a acompanhar.`;
-      const line = this.addMessage(thread, "ai", text, {
+      const line = this.vibeSay("thread_dismiss", thread, text, {
         tag: "presence",
         quiet: true,
         clientId: noticeId,
       });
+      if (!line) return new Refused("notice unavailable");
       this.sql.exec(
         `INSERT INTO thread_dismissals (email, thread, marker, dismissed, synced) VALUES (?, ?, ?, 1, 0)
          ON CONFLICT (email, thread) DO UPDATE SET marker = excluded.marker, dismissed = 1, synced = 0`,
