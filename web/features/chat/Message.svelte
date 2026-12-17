@@ -464,6 +464,10 @@
       : "pointer-coarse:select-none [-webkit-touch-callout:none]",
     waiting ? "border-l-2 border-warning bg-warning/10" : "",
     mentionsMe ? "border-l-2 border-brand-purple bg-brand-purple/10" : "",
+    // A bot's draft (BotPostBody tone "draft"): a text proposed for a person to approve, in the brand's green.
+    m.tag === "draft" && !mentionsMe && !waiting
+      ? "border-l-2 border-brand-soft bg-brand/10"
+      : "",
     attention ? "animate-pulse motion-reduce:animate-none" : "",
     flash || sheet || picked ? "bg-accent" : "",
     // While its text is a box, the message looks selected exactly like on hover, even with the mouse elsewhere.

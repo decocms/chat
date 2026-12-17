@@ -1168,3 +1168,46 @@ test("members: over the rate it is 429 with Retry-After", async () => {
   expect(res.status).toBe(429);
   expect(res.headers.get("retry-after")).toBe("60");
 });
+
+test('tone "draft" keeps the line\'s tag, so the room draws it as a draft; no tone keeps none; another tone is 400', async () => {
+  const { f, url, token } = await ready();
+  const tagOf = (id: number) =>
+    (
+      f.store.query(`SELECT tag FROM messages WHERE id = ?`).get(id) as {
+        tag: string | null;
+      }
+    ).tag;
+  const draft = (await (
+    await f.post(url, { text: "📝 Rascunho pronto", tone: "draft" }, token)
+  ).json()) as { id: number };
+  expect(tagOf(draft.id)).toBe("draft");
+  const plain = (await (
+    await f.post(url, { text: "📥 Novo chamado" }, token)
+  ).json()) as { id: number };
+  expect(tagOf(plain.id)).toBeNull();
+  expect(
+    (await f.post(url, { text: "x", tone: "done" }, token)).status,
+  ).toBe(400);
+});
+
+test('the thread\'s first line takes the same tone', async () => {
+  const f = fixture();
+  const b = await install(f);
+  const request = await botLine(f, b.token!, b.id);
+  const res = await f.post(
+    threadPath(b.id),
+    {
+      from_message_id: request,
+      title: "Pedido",
+      text: "📝 Rascunho pronto",
+      tone: "draft",
+    },
+    b.token,
+  );
+  const body = (await res.json()) as { id: number };
+  expect(
+    (f.store.query(`SELECT tag FROM messages WHERE id = ?`).get(body.id) as {
+      tag: string | null;
+    }).tag,
+  ).toBe("draft");
+});

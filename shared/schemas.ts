@@ -1856,11 +1856,15 @@ export const BotAckBody = z.object({
   status: z.enum(["doing", "done", "idle"]),
 });
 export type BotAckBody = z.infer<typeof BotAckBody>;
+/** How a bot's line is drawn: "draft" = a text proposed for a person to approve (a green line). */
+export const BotTone = z.enum(["draft"]);
+export type BotTone = z.infer<typeof BotTone>;
 export const BotPostBody = z.object({
   text: z.string(),
   thread: z.optional(z.string()),
   reply_to: z.optional(z.int()),
   client_id: z.optional(z.string()),
+  tone: z.optional(BotTone),
 });
 /** A channel bot opening a thread from a public line of the room (POST /bot/:id/rooms/:room/thread). */
 export const BotThreadBody = z.object({
@@ -1870,4 +1874,6 @@ export const BotThreadBody = z.object({
   /** Optional first line of the thread, posted by the bot right after it opens. */
   text: z.optional(z.string()),
   client_id: z.optional(z.string()),
+  /** The tone of that first line (BotPostBody.tone). */
+  tone: z.optional(BotTone),
 });
