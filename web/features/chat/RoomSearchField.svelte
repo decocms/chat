@@ -81,7 +81,7 @@
         }}
         size="2xs"
         class="size-4"
-      /><span class="truncate">{personName}</span><IconButton
+      /><span class="min-w-0 truncate">{personName}</span><IconButton
         label={vb.t("Tirar {name} da busca", { name: personName })}
         tooltipSide="bottom"
         size="icon-xs"

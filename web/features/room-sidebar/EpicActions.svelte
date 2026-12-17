@@ -19,10 +19,6 @@
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { buttonVariants } from "../../lib/studio/button";
-  import {
-    HEADER_COMPACT_BUTTON,
-    HEADER_COMPACT_LABEL,
-  } from "../room-shell/shape";
   import { cn } from "../../lib/studio/utils";
   /**
    * The epic's status: a pill that opens the list of statuses (A fazer …
@@ -52,6 +48,8 @@
   });
   const current = $derived(epicStatus(drawn));
   const look = $derived(epicStatusLook(current));
+  // RoomBarTitle resolves the top bar's query before its own size container.
+  const statusDetail = "[display:var(--epic-status-detail,inline)]";
   // The tooltip names ⌘⇧E (RoomHeader): it marks the thread done, or opens it again.
   const keys = threadDoneKeys();
   const hint = $derived(
@@ -83,14 +81,14 @@
             class={cn(
               buttonVariants({ variant: "ghost", size: "xs" }),
               "rounded-full font-semibold",
+              "w-[var(--epic-status-width,auto)] px-[var(--epic-status-padding,calc(var(--spacing)*2))]!",
               look.pill,
-              HEADER_COMPACT_BUTTON,
             )}
             ><Icon icon={look.icon} class="size-3.5" /><span
-              class={HEADER_COMPACT_LABEL}>{t(look.label)}</span
+              class={statusDetail}>{t(look.label)}</span
             ><Icon
               icon="chevron-down"
-              class={["size-3.5 opacity-70", HEADER_COMPACT_LABEL].join(" ")}
+              class={["size-3.5 opacity-70", statusDetail].join(" ")}
             /></DropdownMenuTrigger
           >{/snippet}
       </TooltipTrigger>

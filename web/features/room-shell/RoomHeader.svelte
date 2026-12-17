@@ -548,7 +548,12 @@
     ></button
   >
   <!-- Desktop, one bar over chat and pane: what fills the middle (with the epic's actions), then the pane's tabs at the end. -->
-  <div class="contents md:flex md:min-w-0 md:flex-1 md:items-center md:gap-1">
+  <div
+    class={[
+      "contents md:flex md:flex-1 md:items-center md:gap-1",
+      conversation && searching.person ? "md:min-w-8" : "md:min-w-0",
+    ]}
+  >
     {#if tabs && !conversation && !list && !solo}<!-- A room: its search at the bar's start, "Buscar em {room}" (Valls, mocks). -->{@render search(
         [
           // It shrinks first when the panel's column is wide: the bar ends at the column.
@@ -559,7 +564,12 @@
       )}{/if}
     <div
       data-header-title
-      class={["hidden flex-1 basis-0 md:flex", HEADER_TITLE_MIN]}
+      class={[
+        "hidden flex-1 basis-0 md:flex",
+        conversation && searching.person
+          ? "min-w-24 @max-xl/room-topbar:min-w-0"
+          : HEADER_TITLE_MIN,
+      ]}
     >
       {#if soloMain}<span
           data-smart-title
@@ -594,7 +604,14 @@
         [
           HEADER_CONVERSATION_SEARCH,
           "transition-[width] duration-150",
-          searching.person ? "w-64" : "w-44 focus-within:w-60",
+          searching.person
+            ? [
+                "w-64 @max-xl/room-topbar:shrink!",
+                "@max-xl/room-topbar:[&_input]:min-w-12",
+                "@max-xl/room-topbar:[&_[data-search-person]]:min-w-11",
+                "@max-xl/room-topbar:[&_[data-search-person]]:shrink",
+              ].join(" ")
+            : "w-44 focus-within:w-60 @max-xl/room-topbar:max-w-44",
         ].join(" "),
       )}{/if}
     {#if tabs}<!-- Desktop: no pane buttons in the bar. The panel's items are on the card beside the chat (no pane
