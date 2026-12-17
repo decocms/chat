@@ -1191,6 +1191,33 @@ test("a room panel tab remeasures when its label, active state or font changes",
   expect(reads).toBe(4);
 });
 
+test("the recorded Call has one named trigger and opens its menu by keyboard", async () => {
+  const h = await actualRoomShell();
+  h.publish({ ...h.canonical, call: [], callRecorded: true });
+  await flush();
+  const buttons = h.target.querySelectorAll<HTMLButtonElement>(
+    "[data-room-bar] [data-room-call-button]",
+  );
+  expect(buttons).toHaveLength(1);
+  const trigger = buttons[0]!;
+  expect(trigger.getAttribute("aria-label")).toBe(h.services.t("Call"));
+  expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+  trigger.focus();
+  trigger.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "ArrowDown",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await flush();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await flush();
+  const menu = document.querySelector("[data-room-call-menu]");
+  expect(menu?.querySelector('[data-room-call-item="record"]')).toBeTruthy();
+  expect(menu?.querySelector('[data-room-call-item="plain"]')).toBeTruthy();
+});
+
 test("on a phone the open doc's button closes the doc, and the composer stays usable under it (Gui #11950)", async () => {
   environment.happyDOM.setViewport({ width: 390 });
   cleanups.push(() => environment.happyDOM.setViewport({ width: 1024 }));

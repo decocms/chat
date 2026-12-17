@@ -48,6 +48,8 @@
   });
   const current = $derived(epicStatus(drawn));
   const look = $derived(epicStatusLook(current));
+  // RoomBarTitle resolves the top bar's query before its own size container.
+  const statusDetail = "[display:var(--epic-status-detail,inline)]";
   // The tooltip names ⌘⇧E (RoomHeader): it marks the thread done, or opens it again.
   const keys = threadDoneKeys();
   const hint = $derived(
@@ -79,15 +81,21 @@
             class={cn(
               buttonVariants({ variant: "ghost", size: "xs" }),
               "rounded-full font-semibold",
+              "w-[var(--epic-status-width,auto)] px-[var(--epic-status-padding,calc(var(--spacing)*2))]!",
               look.pill,
             )}
-            ><Icon icon={look.icon} class="size-3.5" />{t(look.label)}<Icon
+            ><Icon icon={look.icon} class="size-3.5" /><span
+              class={statusDetail}>{t(look.label)}</span
+            ><Icon
               icon="chevron-down"
-              class="size-3.5 opacity-70"
+              class={["size-3.5 opacity-70", statusDetail].join(" ")}
             /></DropdownMenuTrigger
           >{/snippet}
       </TooltipTrigger>
-      <TooltipContent data-epic-status-hint>{hint}</TooltipContent>
+      <TooltipContent data-epic-status-hint>
+        <span class="block">{t(look.label)}</span>
+        <span class="block opacity-75">{hint}</span>
+      </TooltipContent>
     </Tooltip>
     <DropdownMenuContent align="end" class={cn(studioType, "w-52")}>
       <DropdownMenuLabel class="text-xs text-muted-foreground"
