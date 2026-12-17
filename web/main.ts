@@ -14,13 +14,17 @@ if (document.querySelector('meta[name="vb-page"]')) {
   const app = import("./features/application/mount");
   // a room page this browser asked to open in the desktop app (Settings → This device); this page stays behind it.
   // The app's chunks load meanwhile: the check adds no round trip to first paint.
-  const { browserPrefs, openInDesktop } =
-    await import("./features/download/desktopLink");
-  const entry = performance.getEntriesByType("navigation")[0] as
-    PerformanceNavigationTiming | undefined;
-  openInDesktop(
-    { location, navigator, navigation: entry?.type },
-    browserPrefs(),
+  // Optional: a chunk that fails to load (deploy skew, flaky network) must not keep the app from mounting.
+  await import("./features/download/desktopLink").then(
+    ({ browserPrefs, openInDesktop }) => {
+      const entry = performance.getEntriesByType("navigation")[0] as
+        PerformanceNavigationTiming | undefined;
+      openInDesktop(
+        { location, navigator, history, navigation: entry?.type },
+        browserPrefs(),
+      );
+    },
+    () => {},
   );
   const { mountApplication } = await app;
   mountApplication(target, document);

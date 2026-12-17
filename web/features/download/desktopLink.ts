@@ -5,6 +5,8 @@ import { roomIdFromPath } from "../app-navigation/router";
 import { detectPlatform } from "./platform";
 
 const KEY = "vb.openInDesktop";
+/** The query param chat-desktop adds when it opens a room in the browser on purpose (`open_url`): no hand-off back. */
+export const STAY = "web";
 
 type Prefs =
   Pick<Storage, "getItem" | "setItem" | "removeItem"> | null | undefined;
@@ -59,9 +61,20 @@ export function openInDesktop(
     location: { href: string };
     navigator: { userAgent: string; maxTouchPoints?: number };
     navigation: string | undefined;
+    history?: {
+      replaceState(data: unknown, unused: string, url: string): void;
+    };
   },
   storage: Prefs,
 ) {
+  // The desktop app sends people here on purpose (join a call, webhooks, a room it can't open) with `?web`: stay.
+  // Dropped from the address so a copied link still opens in the app.
+  const url = new URL(win.location.href);
+  if (url.searchParams.has(STAY)) {
+    url.searchParams.delete(STAY);
+    win.history?.replaceState(null, "", url.href);
+    return;
+  }
   if (
     win.navigation !== "navigate" ||
     !opensInDesktop(storage) ||
