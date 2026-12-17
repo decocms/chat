@@ -1467,24 +1467,7 @@ const EN: Readonly<Record<string, string>> = {
   "{n} threads": "{n} threads",
   "anda na lista": "move in the list",
   abre: "opens",
-  "volta pra cá": "back here",
-  "{day} sem novidades": "Nothing new this {day}",
-  "{day} com uma novidade": "One new thing this {day}",
-  "{day} com {n} novidades": "{n} new things this {day}",
-  "Nada novo pra você. As threads em que você está continuam no Inbox.":
-    "Nothing new for you. The threads you are in stay in the Inbox.",
-  "Quando alguém falar com você numa thread, ela aparece no Inbox.":
-    "When someone talks to you in a thread, it shows up in the Inbox.",
-  "Se chegar algo, aparece lá e o número sobe.":
-    "If something comes in, it shows up there and the number goes up.",
-  "Uma thread tem mensagem nova:": "One thread has a new message:",
-  "{n} threads têm mensagem nova:": "{n} threads have new messages:",
-  e: "and",
   "e mais {n}": "and {n} more",
-  "Ela está no Inbox. Se chegar algo, aparece lá e o número sobe.":
-    "It's in the Inbox. If something comes in, it shows up there and the number goes up.",
-  "Elas estão no Inbox. Se chegar algo, aparece lá e o número sobe.":
-    "They're in the Inbox. If something comes in, it shows up there and the number goes up.",
   "Você foi marcado": "You were mentioned",
   "Você abriu ou escreveu": "You opened or wrote in it",
   "Seu agent falou": "Your agent spoke",
@@ -1515,6 +1498,8 @@ const EN: Readonly<Record<string, string>> = {
   "Tarefa devolvida": "Task sent back",
   "Abrir na sala": "Open in the room",
   "Não foi possível abrir esta conversa.": "Couldn't open this conversation.",
+  "Abrindo o Inbox…": "Opening the Inbox…",
+  "Não foi possível abrir o Inbox.": "Couldn't open the Inbox.",
   "j/k mover · Enter abrir a tarefa · Esc fechar · r responder · e resolver · x selecionar":
     "j/k move · Enter open the task · Esc close · r reply · e resolve · x select",
   "Remover votação": "Remove poll",

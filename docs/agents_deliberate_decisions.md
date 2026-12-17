@@ -7186,3 +7186,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit. The `file_shares` table can stay; no other code reads it.
 - Status: open
+
+### 2026-12-17 · fix/home-opens-new-inbox · A computer's `/` opens the smart Inbox, and the old landing is deleted
+
+- Agent: claude-opus-5-5
+- Context: Pamela asked that `/` show the new Inbox, as the DMs and Pra você tabs do (#1339). On a computer, `/` and `/?inbox` with no thread open drew Pamela's notice (`HomeNotice`, "Quarta-feira com N novidades" and the list's keys), from Inbox v3 (see the entry with `HomeNotice` and `notice.ts`). This replaces that part of Inbox v3.
+- Decision: On a computer, `/` and `/?inbox` with no thread open call `callbacks.smartInbox(true)`: the smart Inbox's room opens in place of that page in the history (so Back does not come back to it), and only if that page is still open when the room answers. Out of `/?inbox`, the sidebar stays on Pra você. While it opens, the right side has a spinner (`PaneLoading`). If it cannot open, an `ErrorState` says "Não foi possível abrir o Inbox." with a retry. `HomeNotice.svelte`, `notice.ts`, their copy and their test are deleted. The list's keys (j/k, o, Alt+↓/↑) move to `listKeys.ts` and also work in the smart Inbox's room on a computer. Someone with no rooms yet keeps the Home (its first steps). A phone does not change. The DMs tab out of a thread (#1339) goes to `/` again, as before #1339, because `/` now lands in the smart Inbox: one path, with the same spinner and retry.
+- Other options: Keep `HomeNotice` as the fallback when the smart Inbox cannot open. Not done: Pamela asked for no old landing, and an error with a retry is the app's newer empty state for a failed load. Redirect only `/` and keep the notice at `/?inbox`. Not done: × and the last Done go to `/?inbox`, so the notice would still show.
+- Risk: medium. The first load of `/` makes one request more before the page shows (the smart Inbox's id, as the cube does). The DOM tests of the list page (`inboxShell`) now give a smart Inbox that never answers, so they stay on the list page.
+- Undo: Revert this commit.
+- Status: open
