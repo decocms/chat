@@ -20,6 +20,7 @@
   import { visibleChatMessages } from "../chat/privacy";
   import { paneFocus } from "../room-layout/focus";
   import Composer from "../composer/Composer.svelte";
+  import SmartComposer from "../smart-inbox/SmartComposer.svelte";
   import DocumentPanel from "../documents/DocumentPanel.svelte";
   import { docDecisionsOpen } from "../documents/decisionsInDoc";
   import RoomSearch from "../chat/RoomSearch.svelte";
@@ -984,7 +985,20 @@
             class="px-4 py-3 text-center text-sm text-muted-foreground"
           >
             {services.t("Esta conversa é só para receber.")}
-          </p>{/if}{:else}<Composer
+          </p>{/if}{:else if smartRoom && $view.trigger}<SmartComposer
+          owner={$view.trigger.owner}
+          origin={$view.trigger.origin ?? ""}
+          lang={services.language === "en" ? "en" : "pt"}
+          phone={$geometry.mobile}
+          ago={$view.sidebar.vb.ago}
+          t={services.t}
+          >{#snippet composer(placeholder)}{#if $view?.composer}<Composer
+                {...$view.composer}
+                {placeholder}
+                hidden={$view.composer.hidden || forwarding}
+                onsend={() => services.pwa.offerOnSend()}
+              />{/if}{/snippet}</SmartComposer
+        >{:else}<Composer
           {...$view.composer}
           hidden={$view.composer.hidden || forwarding}
           onsend={() => services.pwa.offerOnSend()}

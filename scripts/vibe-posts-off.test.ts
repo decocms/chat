@@ -230,22 +230,28 @@ test("vibeSay allows explicit actions, the Inbox summary and scheduled reminders
   ]);
 });
 
-test("only vibeSay, callNote and channelSend write a message with author ai in the Book", () => {
+test("only vibeSay, callNote, channelSend and chatMirror write a message with author ai in the Book", () => {
   const src = readFileSync(join(import.meta.dir, "../src/book.ts"), "utf8");
   // addMessage(<thread>, "ai", …) or addMessage(<thread>, x ?? "ai", …): the author is the second argument.
   const writes = [
     ...src.matchAll(/addMessage\(\s*[^,()]+,\s*(?:[^,()]*\?\?\s*)?"ai"\s*,/g),
   ];
   // channelSend is the admin's send to a person's own chat channel (src/chatChannel.ts): never an automatic post.
-  expect(writes).toHaveLength(3);
-  // Each is in the body of one of the three writers: the nearest method head above it.
+  // chatMirror copies those same sends into the person's own smart Inbox (src/smartInbox.ts mirrorChannel).
+  expect(writes).toHaveLength(4);
+  // Each is in the body of one of the four writers: the nearest method head above it.
   const owners = writes.map((w) => {
     const head = [
       ...src.slice(0, w.index).matchAll(/\n  (?:private )?(?:async )?(\w+)\(/g),
     ].pop();
     return head?.[1];
   });
-  expect(owners.sort()).toEqual(["callNote", "channelSend", "vibeSay"]);
+  expect(owners.sort()).toEqual([
+    "callNote",
+    "channelSend",
+    "chatMirror",
+    "vibeSay",
+  ]);
 });
 
 test("presence lines: no join or listen line, and no stop is held for later", async () => {

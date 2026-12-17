@@ -117,7 +117,9 @@ const firstName = (name: string | null | undefined, email: string) =>
   (name?.trim() || email.split("@")[0] || "").split(/\s+/)[0]!;
 
 /** The groups from the reads. `threads`: the open for_you rows (shared/schemas.ts InboxThread). `snoozed`: key →
- *  until (ms), hidden until then. Stuck rows have no `who` yet: the server finds the person (src/inboxBrief.ts). */
+ *  until (ms), hidden until then. `kept`: key → when you said "Não fechar" on its "parece concluída" (ms): the thread
+ *  is not offered as done again until a newer line. Stuck rows have no `who` yet: the server finds the person
+ *  (src/inboxBrief.ts). */
 export function classifyBrief(input: {
   me: string;
   name: string | null;
@@ -125,10 +127,14 @@ export function classifyBrief(input: {
   threads: readonly InboxThread[];
   now: number;
   snoozed?: Readonly<Record<string, number>>;
+  kept?: Readonly<Record<string, number>>;
 }): InboxBrief {
   const { me, now } = input;
   const snoozed = input.snoozed ?? {};
   const hidden = (key: string) => (snoozed[key] ?? 0) > now;
+  const kept = input.kept ?? {};
+  /** "Não fechar": you kept it open after its last line. */
+  const keptOpen = (key: string, since: number) => (kept[key] ?? 0) >= since;
   const titleOf = (room: string, thread: string, topic: string | null) =>
     flatChars(thread === "main" || !topic ? room : topic, 80);
   // needs: one row per conversation, its most urgent verb, since its oldest ask.
@@ -206,14 +212,15 @@ export function classifyBrief(input: {
       since: t.ts,
     };
     const allTasks = t.tasks.total > 0 && t.tasks.done === t.tasks.total;
-    if (t.status === "review") {
+    const open = keptOpen(key, t.ts);
+    if (t.status === "review" && !open) {
       done.set(key, {
         ...base,
         proof: t.last?.kind === "agent" || !allTasks ? "delivered" : "tasks",
       });
       continue;
     }
-    const said = t.last ? saidDone(t.last.text) : null; // raw-text: for_you.last_text, read flat in saidDone
+    const said = t.last && !open ? saidDone(t.last.text) : null; // raw-text: for_you.last_text, read flat in saidDone
     if (said) {
       done.set(key, { ...base, proof: "said", quote: said });
       continue;
@@ -232,7 +239,7 @@ export function classifyBrief(input: {
   }
   // A thread of yours that is ready to close and has no for_you row in this read.
   for (const [key, w] of doneWaits) {
-    if (needs.has(key) || done.has(key)) continue;
+    if (needs.has(key) || done.has(key) || keptOpen(key, w.ts)) continue;
     const thread = w.thread || "main";
     if (thread === "main") continue;
     done.set(key, {

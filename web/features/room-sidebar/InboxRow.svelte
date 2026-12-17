@@ -45,8 +45,15 @@
     menuOpen = false,
     shortcut = null,
     ask = null,
+    pinned = null,
+    dot = null,
     ...rest
   }: {
+    /** Pinned on top of its list (the Inbox's "chat"): a pin after the title, with these words for a screen reader. */
+    pinned?: string | null;
+    /** Something new here that has no number (the Inbox's "chat": a notice, the summary): a red dot at the preview
+     *  line's end, with these words for a screen reader. */
+    dot?: string | null;
     /** A link (a DM) or, without it, a button (a thread). */
     href?: string;
     selected?: boolean;
@@ -140,8 +147,15 @@
           "min-w-0 flex-1 truncate text-[13px] leading-5",
           strong ? "font-semibold" : "font-medium",
           muted && "text-muted-foreground",
+          pinned && "flex-none",
         )}>{localTimes(title)}</span
-      >
+      >{#if pinned}<Icon
+          icon="pin-02"
+          size={12}
+          aria-label={pinned}
+          data-inbox-pinned
+          class="shrink-0 text-muted-foreground"
+        /><span class="flex-1"></span>{/if}
       {#if count}<!-- A count is red, as every notification count (Gimenes): the number, its words for a screen reader. --><span
           data-inbox-count
           role="img"
@@ -196,7 +210,13 @@
           input={badge}
           {t}
           tooltip={!tip?.length}
-        />{/if}{#if done}<span class="text-xs text-muted-foreground">✓</span
+        />{/if}{#if dot}<span
+          data-inbox-dot
+          role="img"
+          aria-label={dot}
+          class="size-2 shrink-0 rounded-full bg-destructive"
+        ></span>{/if}{#if done}<span class="text-xs text-muted-foreground"
+          >✓</span
         >{/if}
     </span>
     {#if progress}<!-- The progress, a thin bar under the preview in the status color, out of the flow: every row has the same two lines' height (Gimenes #12975). A native value: no inline styles here. -->

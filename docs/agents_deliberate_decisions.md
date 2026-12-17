@@ -7352,3 +7352,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-17 · feat/inbox-is-chat · The Inbox is one conversation, "chat"
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the mock "Inbox = chat" (thread 7e0ce96a, `chat-inbox-v3`): the Inbox is one conversation named "chat" with the official notices, the private summary of the day and the threads you follow. Until now these were two rooms: the smart Inbox (`si…`, the summary) and the receive-only chat channel (`ch…`, the notices). She asked for the smallest safe design, with no D1 migration, no Cloudflare resource change and no new model cost.
+- Decision:
+  - The smart Inbox's room is "chat". The chat channel stays where the notices are written (the admin route, and the native apps read it there). The smart Inbox copies the channel's messages into itself (`mirrorChannel`, `src/smartInbox.ts`; `Book.chatMirror`): after each send to the channel and on each open of the Inbox. A copy is chat's quiet line with `client_id` `chat-notice-<channel message id>`, so it is copied once. The Book keeps the last copied id in its meta (`chat_mirror`). The first open copies only the 3 newest notices. A notice with files gets a link to the message in the channel; the files are not copied.
+  - The web hides the channel's row from the Inbox's DMs and Pra você lists and shows "chat" pinned on top of both, with the channel's last line and unread dot. Opening the Inbox marks the channel read. The channel's push stays the only push for a notice.
+  - Follow-up on threads you follow is not a new line in "chat" yet: it stays in Pra você beside it and in the summary. One line for each reply would add a write to the person's Inbox room for each notification. That needs a human's yes on the cost.
+  - "Não fechar" on a "parece concluída" row is a new meta key of the smart Inbox Book (`inbox_brief_keep`, book/thread → when, 200 at most), not a long "Adiar": it hides only the "looks done" proof, until the thread has a newer line. The thread can still need you or be stuck.
+  - The composer's notice bar shows when no agent of yours is switched on in the Inbox (`smartComposer`), and "Ligar" opens the same wizard as the sidebar's "Conectar". While the agents are not read yet, the composer shows, so it does not jump for a person with an agent.
+- Other options: Route the Inbox to the chat channel and post the summary there (the channel is receive-only by design: no agent and no composer could work there without weakening that rule). Make the Inbox read the channel's messages live, with no copy (a second room in one chat view: a big change to the room scope and the replica). Move the notices to the smart Inbox only (the native apps and the admin route read and write the channel today).
+- Risk: low. A notice is two messages, one in each room, and the channel's row is hidden on the web only. If the copy fails, the next open copies it.
+- Undo: Revert the commit. The copied lines stay in the Inboxes as chat's lines.
+- Status: open

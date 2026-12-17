@@ -5,6 +5,7 @@ import { freeName } from "../../../shared/agentNames";
 import type { AgentKind } from "../../../shared/agentKinds";
 import type { AgentsResult, RoomMachine } from "../../../shared/schemas";
 import { KIND_NAME, machineLabel, wizardCards } from "../agents/wizard";
+import { callableOf } from "../agents/model";
 
 /** The client's name (Claude Code, Codex) beside its logo. */
 export const clientName = (kind: AgentKind) => KIND_NAME[kind];
@@ -54,4 +55,21 @@ export function ligarOptions(
     )
     .sort((a, b) => Number(b.local) - Number(a.local));
   return { options, picked: options.find((o) => !o.here) ?? null };
+}
+
+/** The composer of the Inbox, "chat" (mock chat-inbox-v3, item 2): "off" with no agent of yours switched on here (a
+ *  notice and "Ligar" take the input's place), "on" with the @name to talk to, "unknown" while the agents are not read
+ *  yet (the composer, so it does not jump). */
+export function smartComposer(
+  data:
+    | (Pick<AgentsResult, "sandboxes" | "agents"> &
+        Partial<Pick<AgentsResult, "mine" | "machines" | "callable">>)
+    | null
+    | undefined,
+  me: string,
+): { kind: "unknown" } | { kind: "off" } | { kind: "on"; name: string } {
+  if (!data) return { kind: "unknown" };
+  const mine = callableOf(data, me).filter((row) => row.email === me && row.on);
+  const first = mine.find((row) => row.listening) ?? mine[0];
+  return first ? { kind: "on", name: first.name } : { kind: "off" };
 }

@@ -1,3 +1,4 @@
+import { isChatNotice } from "../../../shared/dm";
 import { WEBHOOK_KIND } from "../../../shared/webhookBot";
 import { chatMoment, deviceLocale } from "./time";
 import {
@@ -76,6 +77,8 @@ export const continues = (
   // Two agents of one person (@lek, @averdrian) share the author: each keeps its own name.
   agentLabel(previous) === agentLabel(current) &&
   current.ts - previous.ts < 5 * 60_000 &&
+  // In the Inbox, chat's official notice and chat's summary are two lines, each with its own mark.
+  isChatNotice(previous) === isChatNotice(current) &&
   !previous.poll &&
   !current.poll;
 export const isNotice = (m: ChatMessage) =>

@@ -23,11 +23,16 @@
   import InboxNav from "./InboxNav.svelte";
   import NewMessage from "../app-navigation/NewMessage.svelte";
   import PinnedRooms from "./PinnedRooms.svelte";
+  import ChatPinned from "../smart-inbox/ChatPinned.svelte";
   import SmartSidebar, {
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
   import { inboxNeedsYou } from "../waits/model";
-  import { isConversationRoom } from "../home/model";
+  import {
+    chatChannelRow,
+    isConversationRoom,
+    unreadCount,
+  } from "../home/model";
   import { isSmartInboxId } from "../../../shared/dm";
   import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
   import { waitsByAction } from "../smart-inbox/groups";
@@ -304,6 +309,17 @@
       $application.route.kind === "room" &&
       isSmartInboxId($application.route.target.roomId),
   );
+  // The Inbox, "chat", has chat's notices of the chat channel (src/smartInbox.ts mirrorChannel): open, it reads them
+  // there, so the channel's row (the pinned "chat"'s dot) is read too.
+  $effect(() => {
+    if (!smartRoomDesk && !smartPhoneRoom) return;
+    const channel = chatChannelRow($personal.me);
+    if (
+      channel &&
+      unreadCount(channel, $personal.seen[channel.id] ?? 0) !== null
+    )
+      untrack(() => services.navigation.markRead(channel.id));
+  });
   function smartKeys(event: KeyboardEvent) {
     if (!smartRoomDesk || event.defaultPrevented || !current()) return;
     if (stepKey(event)) return;
@@ -585,7 +601,19 @@
             mode={smartMode}
             t={services.t}
             onpick={pickSmart}
-            >{#snippet action()}{#if $personal.me}<NewMessage
+            >{#snippet pinned()}<ChatPinned
+                me={$personal.me}
+                seen={$personal.seen}
+                selected={smartRoomDesk}
+                lang={services.language === "en" ? "en" : "pt"}
+                now={$personal.now}
+                onopen={() => {
+                  if (current())
+                    void services.navigation.callbacks
+                      .smartInbox?.()
+                      .catch(() => {});
+                }}
+              />{/snippet}{#snippet action()}{#if $personal.me}<NewMessage
                   me={$personal.me}
                   lang={services.language}
                   onconnect={services.navigation.callbacks.connect}

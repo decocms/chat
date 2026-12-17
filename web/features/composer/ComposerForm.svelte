@@ -63,6 +63,7 @@
     rooms = [],
     colleagues = [],
     hidden = false,
+    placeholder,
     typing = [],
     sendTyping,
     speechFactory,
@@ -620,7 +621,7 @@
     locale={vb.locale || "pt-BR"}
     id="input"
     label={vb.t("Mensagem…")}
-    placeholder={vb.t("Mensagem…")}
+    placeholder={placeholder ?? vb.t("Mensagem…")}
     disabled={!allowed || hidden}
     enabled={() => canInteract()}
     ready={/\S/.test($draft.text) ||

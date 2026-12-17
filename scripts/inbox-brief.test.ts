@@ -61,6 +61,7 @@ const classify = (input: {
   waits?: ReturnType<typeof wait>[];
   threads?: InboxThread[];
   snoozed?: Record<string, number>;
+  kept?: Record<string, number>;
 }) =>
   classifyBrief({
     me: ME,
@@ -69,6 +70,7 @@ const classify = (input: {
     threads: input.threads ?? [],
     now: NOW,
     snoozed: input.snoozed,
+    kept: input.kept,
   });
 
 test("needs: one row per conversation, its most urgent verb (decide, approve, review, reply), the oldest first", () => {
@@ -187,6 +189,29 @@ test("Adiar hides a row until its time", () => {
   });
   expect(later.needs).toEqual([]);
   expect(later.done.map((d) => d.thread)).toEqual(["r1"]);
+});
+
+test("Não fechar keeps a thread out of Parecem concluídas until a newer line, and it can still be stuck", () => {
+  const mine = { ...thread({}).last!, author: ME, text: "pronto pra fechar" };
+  const threads = [
+    thread({ thread: "r1", status: "review", ts: NOW - H }),
+    thread({ thread: "s1", last: mine, ts: NOW - STUCK_MS - H }),
+    thread({ thread: "r2", status: "review", ts: NOW - H }),
+  ];
+  const kept = {
+    "prod00000001/r1": NOW - 2 * H, // before its last line: offered again
+    "prod00000001/s1": NOW,
+    "prod00000001/r2": NOW - H,
+  };
+  const brief = classify({ threads, kept });
+  expect(brief.done.map((d) => d.thread)).toEqual(["r1"]);
+  // Kept open, and your own line is the last one for 2 days: it is stuck now (with a person to wait on, later).
+  expect(brief.stuck.map((s) => s.thread)).toEqual(["s1"]);
+  expect(
+    classify({ threads })
+      .done.map((d) => d.thread)
+      .sort(),
+  ).toEqual(["r1", "r2", "s1"]);
 });
 
 test("the text: a greeting by São Paulo's hour, the counts, in pt and en", () => {

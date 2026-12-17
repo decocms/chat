@@ -252,9 +252,9 @@
       <div class={["flex flex-1 items-center", HEADER_TITLE_MIN]}>
         {#if solo && thread === "main"}<span
             class="flex min-w-0 flex-col leading-5"
-            ><b class="truncate text-sm font-semibold">Inbox</b><span
+            ><b class="truncate text-sm font-semibold">chat</b><span
               class="truncate text-xs text-muted-foreground"
-              >{t("Só você e seus agents veem")}</span
+              >{t("Seu Inbox · avisos, novidades e resumo")}</span
             ></span
           >{:else if dm || thread !== "main"}{@render mark("size-6")}<span
             class="flex min-w-0 flex-1 items-center px-2"
@@ -319,7 +319,7 @@
           <span class="flex min-w-0 flex-col items-start">
             <span
               class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
-              >{#if solo && thread === "main"}<span class="truncate">Inbox</span
+              >{#if solo && thread === "main"}<span class="truncate">chat</span
                 >{:else if (dm || roomMain) && title}<span class="truncate"
                   >{title}</span
                 >{:else}<span class="flex h-5 items-center"
@@ -332,7 +332,7 @@
             >
             {#if solo && thread === "main"}<span
                 class="max-w-full truncate text-xs leading-4 text-muted-foreground"
-                >{t("Só você e seus agents veem")}</span
+                >{t("Seu Inbox · resumo só seu")}</span
               >{:else if !dm}{#if !roomMain && title}<span
                   class="max-w-full truncate text-xs leading-4 text-muted-foreground"
                   >{title}</span
