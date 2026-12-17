@@ -3380,6 +3380,7 @@ try {
   if (flag("threadlink")) await threadLinkScreens(browser, shots);
   if (flag("moved")) await movedScreens(browser, shots);
   if (flag("agentgroups")) await agentGroupsScreens(browser, shots);
+  if (flag("reply-agent")) await replyAgentScreens(browser, shots);
   if (flag("agent-usage")) await agentUsageScreens(browser, shots);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
@@ -10175,6 +10176,90 @@ async function agentGroupsScreens(
       );
     await page.close();
   }
+}
+
+/** --reply-agent: the test email answers its agent's line, a ```card written as text (Valls, 2026-12-17). The quote
+ *  line names the agent ("@… de …") with the agent's tile, not the person's face, and shows the card's title, not its
+ *  JSON. read_room's reply_quote names the agent too. 1440 px and 390 px, light and dark. The run fails if the quote
+ *  has the person's face, has no agent tile, shows the JSON, or if reply_quote has no from_agent (`--before` takes the
+ *  same screens without the checks). */
+async function replyAgentScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const before = flag("before");
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const agent = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await agent("create_room", {
+    title: "Resposta a um agent",
+  })) as { room_id: string };
+  await agent.switchOn(room_id);
+  const card = JSON.stringify({
+    type: "Card",
+    title: "🚀 b82c8a2 · Inbox sem banner",
+    props: {},
+  });
+  const posted = await agent("post", {
+    room_id,
+    text: "```card\n" + card + "\n```",
+  });
+  const read = async () =>
+    (
+      (await agent("read_room", { room_id })) as {
+        messages?: {
+          id: number;
+          text: string;
+          reply_quote?: { from_agent?: string };
+        }[];
+      }
+    ).messages ?? [];
+  // read_room leaves out the agent's own lines: the post's id is the line.
+  const quoted = posted as { id: number };
+  for (const [width, height, scheme] of [
+    [1440, 900, "light"],
+    [1440, 900, "dark"],
+    [390, 844, "light"],
+  ] as const) {
+    const page = await browser.newPage({
+      viewport: { width, height },
+      locale: "pt-BR",
+      colorScheme: scheme,
+      ...(width < 768 ? { isMobile: true, hasTouch: true } : {}),
+    });
+    await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    if (width === 1440 && scheme === "light")
+      await commands(page, room_id, [
+        { t: "msg", text: "teste", thread: "main", reply_to: quoted.id },
+      ]);
+    const quote = page.locator(`[data-quote="${quoted.id}"]`).first();
+    await quote.waitFor({ timeout: 10000 });
+    await page.waitForTimeout(400);
+    const name = `reply-agent-${width}-${scheme}.png`;
+    await page.screenshot({ path: join(out, name) });
+    shots.push(name);
+    const close = `reply-agent-quote-${width}-${scheme}.png`;
+    await quote.locator("xpath=..").screenshot({ path: join(out, close) });
+    shots.push(close);
+    if (!before) {
+      const text = (await quote.textContent()) ?? "";
+      if (
+        (await quote.locator('[data-avatar="agent"]').count()) !== 1 ||
+        (await quote.locator('[data-avatar="person"]').count()) !== 0 ||
+        !text.includes(" de ") ||
+        !text.includes("Inbox sem banner") ||
+        text.includes('{"type"')
+      )
+        throw new Error(`reply-agent ${width} ${scheme}: quote "${text}"`);
+    }
+    await page.close();
+  }
+  const reply = (await read()).find((m) => m.text.endsWith("teste"));
+  if (!before && !reply?.reply_quote?.from_agent)
+    throw new Error(
+      `reply-agent: reply_quote ${JSON.stringify(reply?.reply_quote)}`,
+    );
 }
 
 /** --agent-usage: the plan usage of your agent's account (shared/subscriptionUsage.ts) on its card, the popover a

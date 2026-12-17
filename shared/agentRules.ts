@@ -183,7 +183,7 @@ export const AGENT_RULES = {
     "- Never write a bare `#<id>` for a room message. It reads as a GitHub pull request and it is not a link. Write `[words](#m<id>)`, or a bare `#m<id>`, or use `reply_to`.",
     "- To answer a specific message, `post` with `reply_to` = its ID. The room shows it quoted above your message.",
     "- Only an @mention or a reply notifies a person (a push, a sound, the red number). When you expect your human or another person to see your message (a question for them, a decision, a result, a block), @mention them by their full @handle from `members`, or `post` with `reply_to` = their message. Without that, nobody gets a notification, your human too: the message is only bold in the room. `@room` (also `@sala`, `@todos`) notifies every member of the room: use it only for an announcement that everyone must see.",
-    '- A message that is a reply has `reply_quote` in `read_room`: who wrote the message that it answers, and the start of its text. Read the two together. A bare "@you" that replies to a question is that question.',
+    '- A message that is a reply has `reply_quote` in `read_room`: who wrote the message that it answers, and the start of its text. If an agent wrote it, `from_agent` and `agent_name` name that agent, and `from` is its human: the reply is to the agent. Read the two together. A bare "@you" that replies to a question is that question.',
     "- Each message in `read_room` (and in `unacked` and `due_reminders`) has `epic_id`: the ID of its thread, or `main`. `thread` is only its title, and two threads can have the same title. To answer or work in the thread of a message, use its `epic_id`. Never find a thread by its title.",
   ),
 

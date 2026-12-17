@@ -263,6 +263,12 @@ const Quote = z.object({
   id: z.number(),
   author: z.string(),
   text: z.optional(z.nullable(z.string())),
+  // An agent's line: who it is, beside its person (author).
+  kind: z.optional(z.nullable(z.string())),
+  via: z.optional(z.nullable(z.string())),
+  agent_name: z.optional(z.nullable(z.string())),
+  agent_id: z.optional(z.nullable(z.string())),
+  agent_kind: z.optional(z.nullable(z.string())),
 });
 export function storedQuote(row: unknown, issue: StoredIssue = ignore) {
   const parsed = Quote.safeParse(row);

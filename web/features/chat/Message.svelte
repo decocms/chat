@@ -493,7 +493,8 @@
     ><Icon icon="reverse-left" size={16} /></span
   >
   {#if m.reply_to}<!-- The message it answers, one line above the header (like Discord): a spine from the avatar
-       curls up into a small picture, the author and the start of their message; a click jumps there. -->
+       curls up into a small picture, the author and the start of their message; a click jumps there. An agent's
+       line is quoted as the agent (its tile and its name), never as its person (Valls). -->
     <button
       type="button"
       data-quote={m.reply_to}
@@ -518,13 +519,14 @@
             subject={{ kind: "bot", picture: botAvatarUrl(room.id, quote) }}
             size="base"
             class="size-4 rounded"
-          />{:else if quote.kind === "agent" && agentPicture(quote)}<Avatar
+          />{:else if quote.kind === "agent"}<Avatar
             subject={{
               kind: "agent",
               via: agentVia(quote),
               picture: agentPicture(quote),
             }}
             size="2xs"
+            tint
           />{:else}<Avatar
             subject={{
               kind: "person",
@@ -532,6 +534,7 @@
               version: vb.avatarVersion(quote.author),
             }}
             size="2xs"
+            data-avatar="person"
             class="shrink-0"
           />{/if}<span
           class={[

@@ -7352,3 +7352,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-17 · fix/reply-quote-agent · A reply quotes the agent, not its person
+
+- Agent: claude-opus-5-5
+- Context: Valls replied to a line of "claude de Pamela Lupatelli" and the quote read "@Pamela Lupatelli" with her face, as if he replied to Pamela. He asked that it name the agent on all platforms. He did not choose the details below.
+- Decision:
+  - Web: the quote line of an agent's line always shows the agent's tile (its picture when the roster has one), as its row does. Before, an agent with no picture of its own showed its person's face. The name is `messageAuthor` as before ("@claude de Pamela"): the "@" stays, as on every quote.
+  - Server: `read_room`'s `reply_quote` adds `from_agent`, `agent_name`, `agent_id` and `agent_kind` for an agent's line. `from` stays the person, so a client that reads only `from` does not change. The fence that an agent reads names the agent ("claude-3, agent of Pamela"), a bot by its own name.
+  - A quote (and a thread title from a message) of a text that opens with a ```card fence shows the card's title, not its JSON (`cardFenceAsTitle`). No such helper existed.
+- Other options: Drop the "@" for an agent's quote (it is not a handle). Change `from` to the agent's name (breaks the clients that read `from` as the person). Leave the JSON in the quote.
+- Risk: low. The new `reply_quote` fields are additive. The agents' fence label changes for a reply to an agent.
+- Undo: Revert the commit.
+- Status: open

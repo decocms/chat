@@ -283,3 +283,30 @@ test("the system shows as chat and quotes it with one @", async () => {
   expect(quote?.textContent).not.toContain("@@chat");
   expect(quote?.querySelector('[data-avatar="chat"]')).not.toBeNull();
 });
+
+// Valls (2026-12-17): a reply to an agent showed its person's face, so it read as a reply to the person.
+test("a reply to an agent quotes the agent: its tile and its name, not its person's face", async () => {
+  const fence =
+    '```card\n{"type":"Card","title":"🚀 b82c8a2 · Inbox sem banner","props":{}}\n```';
+  const h = render(
+    room([
+      {
+        ...message(1, fence),
+        kind: "agent",
+        via: "claude",
+        agent_name: "claude",
+      },
+      { ...message(2, "teste"), author: "me@test", reply_to: 1 },
+    ]),
+    vb("claude"),
+  );
+  await settle();
+  const quote = h.target.querySelector('[data-quote="1"]')!;
+  expect(quote.textContent).toContain("@claude de You");
+  expect(quote.querySelector('[data-avatar="agent"]')).not.toBeNull();
+  expect(quote.querySelector('[data-avatar="person"]')).toBeNull();
+  expect(quote.querySelector("img")).toBeNull();
+  // The card's title, not its JSON.
+  expect(quote.textContent).toContain("🚀 b82c8a2 · Inbox sem banner");
+  expect(quote.textContent).not.toContain('{"type"');
+});
