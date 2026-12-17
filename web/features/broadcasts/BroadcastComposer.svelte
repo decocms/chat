@@ -343,7 +343,7 @@
       : t("Para {n} pessoas", { n: count })}
   closeLabel={t("Fechar")}
   initialFocus={() => field}
-  class="gap-3 sm:max-w-xl"
+  class="gap-3 md:max-w-xl"
 >
   <div data-broadcast-composer={step} class="flex min-h-0 flex-col gap-3">
     {#if step === "audience"}
