@@ -661,6 +661,8 @@
   --spacing: 0.25rem;
   --spacing-room-sidebar: 272px;
   --spacing-room-sidebar-rail: 68px;
+  /* The room's top bar and the side panel's header: one height, so their bottom borders line up (Valls, msg 444). */
+  --spacing-room-header: 52px;
   --spacing-room-document-sheet: calc(100% - max(96px, 20cqh));
   --spacing-room-sheet-expanded: calc(
     var(--vvh, 100dvh) - var(--headH, 60px) - var(--peekH, 44px)

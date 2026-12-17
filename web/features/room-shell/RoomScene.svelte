@@ -55,6 +55,21 @@
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
+  import SidePanelCard from "./SidePanelCard.svelte";
+  import SidePanelHeader from "./SidePanelHeader.svelte";
+  import {
+    closeTab,
+    nextAfterClose,
+    openFromCard,
+    openTab,
+    sidePanelExtra,
+    sidePanelItems,
+    launcherShows,
+    sidePanelLauncher,
+    sidePanelOpened,
+    sidePanelTabs,
+  } from "./sidePanel";
+  import SidePanelLauncher from "./SidePanelLauncher.svelte";
   import PhoneRoomSection from "./PhoneRoomSection.svelte";
   import InviteDialog from "../people/InviteDialog.svelte";
   import type { DocumentPane } from "../documents/types";
@@ -553,6 +568,113 @@
   $effect(() => {
     if (conversation) untrack(() => layout.concealDocument());
   });
+  // Desktop: the right panel's items, for the card beside the chat (no pane open) and the panel's tabs (Valls, side
+  // panel preview). The same list in a DM, without the Doc and Equipe.
+  const panelItems = $derived.by(() => {
+    if (!$view) return [];
+    const epic = $view.header.room.epics.find(
+      (item) => item.id === $view?.header.thread,
+    );
+    const reminders = Number($view.toolbar.counts?.reminders ?? 0);
+    return sidePanelItems({
+      conversation,
+      solo: smartRoom,
+      en: services.language === "en",
+      channel: channelRoom,
+      sideFileName: $view.toolbar.sideFileName,
+      tasks: epic
+        ? {
+            done: epic.tasks.filter((task) => task.done).length,
+            total: epic.tasks.length,
+          }
+        : undefined,
+      reminders: Number.isFinite(reminders) ? reminders : 0,
+    });
+  });
+  // No tab open (◫ with no tab yet, or the last tab closed): the column shows the launcher. With tabs, the panel shows
+  // the open pane as the active tab, never tabs with none active (Valls, msg 217).
+  const launching = $derived(
+    launcherShows($sidePanelLauncher, panelItems, $sidePanelOpened) &&
+      !$geometry.mobile &&
+      $geometry.documentVisible &&
+      panelItems.length > 0,
+  );
+  const shownPane = $derived($geometry.pane);
+  const panelShown = $derived($geometry.documentVisible);
+  // Full screen belongs to an open pane: the panel closing (◫, ⌥⌘B) or the launcher taking the column ends it, so a
+  // pane opened later comes back beside the chat, not over it.
+  $effect(() => {
+    if ($geometry.mobile || (panelShown && !launching)) return;
+    if (untrack(() => get(paneFocus))) paneFocus.set(false);
+  });
+  // Another pane (a link, the search) or the panel closing ends the launcher.
+  let launcherPane: DocumentPane | null = null;
+  let wasShown = false;
+  $effect(() => {
+    const pane = shownPane;
+    const shown = panelShown;
+    const on = $sidePanelLauncher;
+    const closed = wasShown && !shown;
+    wasShown = shown;
+    if (!on) launcherPane = null;
+    else if (closed || (launcherPane !== null && launcherPane !== pane)) {
+      launcherPane = null;
+      untrack(() => sidePanelLauncher.set(false));
+    } else if (shown) launcherPane = pane;
+  });
+  const panelTabs = $derived(
+    launching
+      ? []
+      : sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane),
+  );
+  const panelExtra = $derived(sidePanelExtra(panelItems, panelTabs));
+  // A pane that opens (a click, a link, a bot's row, the panel button) stays a tab. Not the search: it goes away when
+  // its words are cleared.
+  $effect(() => {
+    const pane = $geometry.pane;
+    if (
+      $geometry.mobile ||
+      !$geometry.documentVisible ||
+      pane === "search" ||
+      launching
+    )
+      return;
+    untrack(() => sidePanelOpened.update((opened) => openTab(opened, pane)));
+  });
+  function pickPanel(pane: DocumentPane) {
+    if (!current()) return;
+    sidePanelLauncher.set(false);
+    sidePanelOpened.update((opened) => openTab(opened, pane));
+    owner.actions.setPane(pane, { open: true });
+  }
+  // The card: that pane, with Equipe as the second chip (Valls).
+  function pickFromCard(pane: DocumentPane) {
+    if (!current()) return;
+    sidePanelLauncher.set(false);
+    sidePanelOpened.set(openFromCard(panelItems, pane));
+    owner.actions.setPane(pane, { open: true });
+  }
+  // The launcher: with no chip yet it acts as the card (that pane, then Equipe); else the pane becomes one more chip.
+  function pickFromLauncher(pane: DocumentPane) {
+    if ($sidePanelOpened.length) pickPanel(pane);
+    else pickFromCard(pane);
+  }
+  function closePanelTab(pane: DocumentPane) {
+    if (!current()) return;
+    const next =
+      $geometry.pane === pane ? nextAfterClose(panelTabs, pane) : undefined;
+    const last = panelTabs.every((tab) => tab.pane === pane);
+    sidePanelOpened.update((opened) => closeTab(opened, pane));
+    // The file's tab is its only × on a computer: it closes the file for real, so it leaves the card, "+" and the
+    // chat's attachments (the session, not `sideFile.close`, which would also switch to the Doc).
+    if (pane === "view") {
+      if ($geometry.pane === "view") paneFocus.set(false);
+      $view?.sideFile.owner.close();
+    }
+    // The last tab's ×: the column stays open on the launcher (Valls, msg 217); its ◫ closes it.
+    if (last) sidePanelLauncher.set(true);
+    else if (next) owner.actions.setPane(next, { open: true });
+  }
   // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
   // shell's user center the same way, from this view's own connection (no second socket).
   $effect(() => {
@@ -692,12 +814,51 @@
         }}
         {current}
       />{/if}{/if}{/snippet}
+{#snippet idle()}<SidePanelCard
+    items={panelItems}
+    label={services.t("Abrir nesta sala")}
+    onpick={pickFromCard}
+  />{/snippet}
+{#snippet launcher()}<SidePanelLauncher
+    items={panelItems}
+    label={services.t("Abrir nesta sala")}
+    onpick={pickFromLauncher}
+    onclose={() => {
+      if (current() && layout.read().documentVisible) layout.toggleDocument();
+    }}
+  />{/snippet}
+{#snippet panelHeader()}<SidePanelHeader
+    panel={{
+      chips: panelTabs,
+      extra: panelExtra,
+      current: launching ? null : $geometry.pane,
+      onpick: pickPanel,
+      onclose: closePanelTab,
+      onclosepanel: () => {
+        if (current() && layout.read().documentVisible) layout.toggleDocument();
+      },
+      back: $view
+        ? {
+            label:
+              threadTitle($view.header.room, $view.header.thread) ??
+              $view.header.room.book.title,
+            onback: () => {
+              if (current()) paneFocus.set(false);
+            },
+          }
+        : undefined,
+    }}
+    t={services.t}
+  />{/snippet}
 <RoomLayout
   controller={layout}
   stage={staged ? callBeside : undefined}
   stageOnly={chatHidden}
   {labels}
   noSidebar={conversation || beside || smartRoom}
+  idle={$view && panelItems.length ? idle : undefined}
+  panelHeader={$view && panelItems.length ? panelHeader : undefined}
+  launcher={$view && launching ? launcher : undefined}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
 >
@@ -768,6 +929,7 @@
         {current}
         {back}
         tabs={$view.toolbar}
+        panelFloating={launching}
         list={beside ? presentation.list : undefined}
         viewControls={callReady && !callIdle ? callControls : undefined}
         agentsOnline={$view.sidebar.presence?.agents.filter(
@@ -850,7 +1012,7 @@
           hidden={$view.composer.hidden || forwarding}
           onsend={() => services.pwa.offerOnSend()}
         />{/if}{/if}{/snippet}
-  <!-- Desktop pane tabs live in the room header now (one top bar). -->
+  <!-- Desktop: the panel is a column with its own header (SidePanelHeader: chips, "+", expand, ◫). -->
   {#snippet documentToolbar()}{/snippet}
   {#snippet document()}{#if $view}
       <div

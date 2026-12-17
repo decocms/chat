@@ -748,9 +748,7 @@ try {
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       if (phone) {
         // Phones: your agents are under your name in Equipe (no Agents pane).
-        await page
-          .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-          .click();
+        await page.locator('[data-room-pane-button="people"]:visible').click();
       }
       const foot = page.locator(
         phone ? "[data-team-mine]" : "[data-agent-footer]",
@@ -991,9 +989,7 @@ try {
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       if (phone) {
         // Phones: your agents are under your name in Equipe (no Agents pane).
-        await page
-          .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-          .click();
+        await page.locator('[data-room-pane-button="people"]:visible').click();
       }
       const foot = page.locator(
         phone ? "[data-team-mine]" : "[data-agent-footer]",
@@ -1291,9 +1287,7 @@ try {
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       if (phone) {
         // Phones: your agents are under your name in Equipe (no Agents pane).
-        await page
-          .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-          .click();
+        await page.locator('[data-room-pane-button="people"]:visible').click();
       }
       const foot = page.locator(
         phone ? "[data-team-mine]" : "[data-agent-footer]",
@@ -1387,9 +1381,7 @@ try {
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       if (phone) {
         // Phones: your agents are under your name in Equipe (no Agents pane).
-        await page
-          .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-          .click();
+        await page.locator('[data-room-pane-button="people"]:visible').click();
       }
       const foot = page.locator(
         phone ? "[data-team-mine]" : "[data-agent-footer]",
@@ -2541,9 +2533,7 @@ try {
         });
       });
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-      await page
-        .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-        .click();
+      await page.locator('[data-room-pane-button="people"]:visible').click();
       const mine = page.locator("[data-team-mine]");
       await mine.locator('[data-agent="a_team2"]').first().waitFor();
       await page
@@ -3287,6 +3277,7 @@ try {
   if (flag("for-you-empty")) await forYouEmptyScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
+  if (flag("side-panel")) await sidePanelScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
   if (flag("pills")) await pillScreens(browser, shots);
   if (flag("ask")) await askScreens(browser, shots);
@@ -5377,9 +5368,12 @@ async function mainActionsScreens(
     };
     await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
     await page.locator("[data-room-sidebar] [data-room-home]").waitFor();
-    // A clean start: no pane open.
+    // A clean start: no pane open (before: the chip's ×; now: the bar's panel button).
     const chip = page.locator("[data-header-pane-chip]");
     if (await chip.isVisible()) await chip.getByRole("button").click();
+    const panel = page.locator("[data-room-panel-toggle]");
+    if ((await panel.getAttribute("aria-pressed").catch(() => null)) === "true")
+      await panel.click();
     await page.mouse.move(700, 600);
     await shot("bar");
     if (!before) {
@@ -6829,7 +6823,7 @@ async function docMessageScreens(
   ]);
   const layout = (page: Page) => page.locator("[data-room-layout]");
   const button = (page: Page) =>
-    page.locator('[data-room-bar] [data-room-pane-button="doc"]:visible');
+    page.locator('[data-room-pane-button="doc"]:visible');
   const box = (page: Page) =>
     page.locator("[data-room-composer] [data-composer]:visible");
   const field = (page: Page) => box(page).getByRole("textbox").first();
@@ -8004,10 +7998,303 @@ async function draftScreens(
 }
 
 /**
+ * The side panel (--side-panel, Valls, side panel preview) at 1440 x 900 px in light and dark, at 1100 px and on a 390
+ * px phone (Valls, mocks 1, 3 and 4). No pane open: the card "Abrir nesta sala" with every pane, and the bar has only
+ * the search, the invite, the call and the panel button. A pane from the card: its chip and Equipe's in the top bar,
+ * "+" with the other panes, and no tab row in the panel. The run fails if the card misses a pane, the bar has a chip
+ * with no pane open, Equipe is not the second chip, a chip's × does not close it, or the card does not come back. It
+ * also saves the top bar's "Call" menu, and the launcher that ◫ opens with no item picked (it fails on a missing tile).
+ */
+async function sidePanelScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const setup = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const id = await threadRoom(
+    "Sala do painel",
+    [
+      { id: "c0000001", title: "Revisar o fluxo de cadastro", status: "doing" },
+      { id: "c0000002", title: "Preparar a demo de sexta", theirs: true },
+      { id: "c0000003", title: "Testar o modo escuro" },
+    ],
+    await setup.newPage(),
+    colleague,
+  );
+  await setup.close();
+  const panes = ["doc", "files", "apps", "reminders", "people"];
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const desk = await context.newPage();
+    const shot = async (file: string) => {
+      await desk.waitForTimeout(400);
+      await desk.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    const toggle = desk.locator("[data-room-panel-toggle]");
+    await toggle.waitFor();
+    if ((await toggle.getAttribute("aria-pressed")) === "true")
+      await toggle.click();
+    const card = desk.locator("[data-side-panel-card]");
+    await card.waitFor();
+    const listed = await card
+      .locator("[data-room-pane-button]")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-room-pane-button")),
+      );
+    if (listed.join() !== panes.join())
+      throw new Error(`the card lists ${listed.join()}`);
+    if (await desk.locator("[data-room-bar] [data-room-pane-button]").count())
+      throw new Error("the top bar still has pane buttons");
+    await shot(`side-panel-card-${scheme}-1440.png`);
+    // One labelled "Call" button; with a call without recording it opens a menu with the two calls (Valls).
+    const callButton = desk.locator("[data-room-bar] [data-room-call-button]");
+    if (await callButton.count()) {
+      await callButton.click();
+      if (await desk.locator("[data-room-call-menu]").count()) {
+        await shot(`side-panel-call-menu-${scheme}-1440.png`);
+        await desk.keyboard.press("Escape");
+      }
+    }
+    await card.locator('[data-room-pane-button="doc"]').click();
+    const tabs = desk.locator("[data-side-panel-tabs]");
+    await tabs
+      .locator('[data-room-pane-button="doc"][aria-pressed="true"]')
+      .waitFor();
+    await tabs.locator('[data-room-pane-button="people"]').waitFor();
+    await shot(`side-panel-doc-${scheme}-1440.png`);
+    const chipPanes = await tabs
+      .locator("[data-room-pane-button]")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-room-pane-button")),
+      );
+    if (chipPanes.join() !== "doc,people")
+      throw new Error(`the chips are ${chipPanes.join()}`);
+    if (await desk.locator("[data-room-bar] [data-side-panel-tabs]").count())
+      throw new Error("the room's top bar has the panel's chips");
+    await desk
+      .locator("[data-side-panel-header] [data-side-panel-add]")
+      .click();
+    await desk.locator("[data-side-panel-add-menu]").waitFor();
+    await shot(`side-panel-add-${scheme}-1440.png`);
+    await desk.locator('[data-side-panel-add-item="files"]').click();
+    await tabs
+      .locator('[data-room-pane-button="files"][aria-pressed="true"]')
+      .waitFor();
+    await tabs.locator('[data-room-pane-button="people"]').click();
+    await desk.locator("[data-pane-people]").waitFor();
+    await shot(`side-panel-people-${scheme}-1440.png`);
+    // Equipe in a wide column (Valls asked how a member list looks wide): drag the column's border to 760 px.
+    if (scheme === "light") {
+      await desk.locator("[data-room-width]").evaluate((node) => {
+        const input = node as HTMLInputElement;
+        input.value = "760";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await shot("side-panel-people-wide-light-1440.png");
+    }
+    // Each chip's × closes it; the last one leaves the column on the launcher (Valls, msg 217), with every pane as a
+    // tile, floating over the room (no column); the top bar's ◫ closes it and the card comes back.
+    for (const pane of ["doc", "files", "people"]) {
+      await desk.locator(`[data-side-panel-chip="${pane}"]`).hover();
+      await desk.locator(`[data-side-panel-tab-close="${pane}"]`).click();
+      await desk
+        .locator(`[data-side-panel-chip="${pane}"]`)
+        .waitFor({ state: "detached" });
+    }
+    const launcher = desk.locator("[data-side-panel-launcher]");
+    await launcher.waitFor();
+    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
+    await card.waitFor();
+    // ◫ with no tab open: the launcher again.
+    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
+    await launcher.waitFor();
+    const tiles = await launcher
+      .locator("[data-side-panel-launcher-item]")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-side-panel-launcher-item")),
+      );
+    if (tiles.join() !== panes.join())
+      throw new Error(`the launcher lists ${tiles.join()}`);
+    await shot(`side-panel-launcher-${scheme}-1440.png`);
+    await launcher.locator('[data-side-panel-launcher-item="files"]').click();
+    await desk
+      .locator(
+        '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
+      )
+      .waitFor();
+    // With tabs open, ◫ opens the panel on an active tab, never on the launcher (Valls, msg 217).
+    await desk
+      .locator("[data-side-panel-header] [data-room-panel-toggle]")
+      .click();
+    await card.waitFor();
+    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
+    await desk
+      .locator(
+        '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
+      )
+      .waitFor();
+    if (await launcher.count())
+      throw new Error("the launcher shows with tabs open");
+    await desk.locator('[data-side-panel-chip="files"]').hover();
+    await desk.locator('[data-side-panel-tab-close="files"]').click();
+    await desk.locator('[data-side-panel-chip="people"]').hover();
+    await desk.locator('[data-side-panel-tab-close="people"]').click();
+    await launcher.waitFor();
+    await context.close();
+  }
+  // Round 4 (Valls): the Doc expanded, a file beside the chat (then expanded), and Equipe in a wide column with the
+  // preview's options (none, A: the column narrows, B: a grid of cards). Light only.
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+    });
+    const desk = await context.newPage();
+    const shot = async (file: string) => {
+      await desk.mouse.move(0, 0);
+      await desk.evaluate(() =>
+        (document.activeElement as HTMLElement)?.blur(),
+      );
+      await desk.waitForTimeout(500);
+      await desk.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    const header = desk.locator("[data-side-panel-header]");
+    const show = async (pane: string) => {
+      const toggle = desk.locator("[data-room-panel-toggle]").first();
+      await toggle.waitFor();
+      if ((await toggle.getAttribute("aria-pressed")) !== "true") {
+        await desk
+          .locator(`[data-side-panel-card] [data-room-pane-button="${pane}"]`)
+          .click();
+      } else if (
+        await header.locator(`[data-room-pane-button="${pane}"]`).count()
+      ) {
+        await header.locator(`[data-room-pane-button="${pane}"]`).click();
+      } else {
+        await header.locator("[data-side-panel-add]").click();
+        await desk.locator(`[data-side-panel-add-item="${pane}"]`).click();
+      }
+      await header
+        .locator(`[data-room-pane-button="${pane}"][aria-pressed="true"]`)
+        .waitFor();
+    };
+    const width = (value: number) =>
+      desk.locator("[data-room-width]").evaluate((node, value) => {
+        const input = node as HTMLInputElement;
+        input.value = String(value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }, value);
+    await desk.goto(`${base}/b/${id}?team=off`, { waitUntil: "networkidle" });
+    await show("doc");
+    await width(480);
+    await header.locator("[data-document-expand]").click();
+    await shot("side-panel-r4-doc-expanded-light-1440.png");
+    await header.locator("[data-document-expand]").click();
+    await desk.locator('[data-composer] input[type="file"]').setInputFiles({
+      name: "roteiro-da-demo.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from(
+        "# Roteiro da demo\n\n1. Abrir a sala\n2. Mostrar o painel ao lado\n3. Expandir o doc\n\n> Dados de teste.\n",
+      ),
+    });
+    await desk.waitForTimeout(1500);
+    await send(desk, "O roteiro da demo de sexta.");
+    await desk.locator("[data-file-open-beside]").last().click();
+    await header
+      .locator('[data-room-pane-button="view"][aria-pressed="true"]')
+      .waitFor();
+    if (
+      await desk
+        .locator("[data-room-document] [data-file-expand]:visible")
+        .count()
+    )
+      throw new Error("the file keeps its own expand beside the column's");
+    await shot("side-panel-r4-file-light-1440.png");
+    await header.locator("[data-document-expand]").click();
+    await shot("side-panel-r4-file-expanded-light-1440.png");
+    await header.locator("[data-document-expand]").click();
+    await show("people");
+    await width(760);
+    await shot("side-panel-r4-people-wide-light-1440.png");
+    for (const option of ["a", "b"]) {
+      await desk.goto(`${base}/b/${id}?team=${option}`, {
+        waitUntil: "networkidle",
+      });
+      await show("people");
+      await shot(`side-panel-r4-people-${option}-light-1440.png`);
+    }
+    // A: the Doc gets its own width back.
+    await desk.goto(`${base}/b/${id}?team=a`, { waitUntil: "networkidle" });
+    await show("doc");
+    await shot("side-panel-r4-doc-after-a-light-1440.png");
+    await desk.goto(`${base}/b/${id}?team=off`, { waitUntil: "networkidle" });
+    await context.close();
+  }
+  // A narrow window: no card, the bar's button opens the panel with the launcher.
+  const narrow = await browser.newContext({
+    viewport: { width: 1100, height: 800 },
+    locale: "pt-BR",
+  });
+  const small = await narrow.newPage();
+  await small.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  const smallToggle = small.locator("[data-room-panel-toggle]");
+  await smallToggle.waitFor();
+  if ((await smallToggle.getAttribute("aria-pressed")) === "true")
+    await smallToggle.click();
+  await small.waitForTimeout(400);
+  await small.screenshot({ path: join(out, "side-panel-narrow-1100.png") });
+  shots.push("side-panel-narrow-1100.png");
+  await smallToggle.click();
+  // The room opened on the Doc, so ◫ brings its tab back (msg 217); the launcher comes once the last tab closes.
+  const smallClose = small.locator("[data-side-panel-tab-close]");
+  while (await smallClose.count()) await smallClose.first().click();
+  await small.locator("[data-side-panel-launcher]").waitFor();
+  await small.waitForTimeout(400);
+  await small.screenshot({
+    path: join(out, "side-panel-narrow-open-1100.png"),
+  });
+  shots.push("side-panel-narrow-open-1100.png");
+  await narrow.close();
+  // The phone does not change: Doc and Equipe in the bar, the rest in ⋮.
+  const phoneContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    locale: "pt-BR",
+    isMobile: true,
+    hasTouch: true,
+  });
+  const phone = await phoneContext.newPage();
+  await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  await phone.locator('[data-room-pane-button="people"]:visible').waitFor();
+  if (await phone.locator("[data-side-panel-card]:visible").count())
+    throw new Error("the phone shows the side panel's card");
+  await phone.waitForTimeout(400);
+  await phone.screenshot({ path: join(out, "side-panel-phone-390.png") });
+  shots.push("side-panel-phone-390.png");
+  await phoneContext.close();
+}
+
+/**
  * The top bar (--topbar, Gimenes #6099, #6122, Gui #6295) at 1440 x 700 px and on a 390 px phone: the room's name
- * stays on top while the sidebar scrolls, Doc and Pessoas are buttons in the bar (a second click closes the pane), ⋮
- * holds the other panes, and in a thread ← goes back to the main thread.
- * The run fails if the name scrolls away, a button does not open or close its pane, or ← does not open the main thread.
+ * stays on top while the sidebar scrolls, the panes are on the card beside the chat (no pane buttons in the bar), the
+ * bar's panel button closes the panel, and in a thread ← goes back to the main thread.
+ * The run fails if the name scrolls away, a pane does not open or close, or ← does not open the main thread.
  */
 async function topbarScreens(
   browser: import("playwright").Browser,
@@ -8064,9 +8351,11 @@ async function topbarScreens(
   const name = desk.locator("[data-room-sidebar] [data-room-home]");
   await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
   await name.waitFor();
-  // A clean start: no pane open.
-  const chip = desk.locator("[data-header-pane-chip]");
-  if (await chip.isVisible()) await chip.getByRole("button").click();
+  // A clean start: no pane open (the card beside the chat shows).
+  const toggle = desk.locator("[data-room-panel-toggle]");
+  if ((await toggle.getAttribute("aria-pressed")) === "true")
+    await toggle.click();
+  await desk.locator("[data-side-panel-card]").waitFor();
   await shot("topbar-main-1440.png");
   const top = (await name.boundingBox())?.y ?? -1;
   await desk
@@ -8077,33 +8366,25 @@ async function topbarScreens(
   if (Math.abs(after - top) > 1)
     throw new Error(`the room's name scrolled from ${top} to ${after}`);
   await shot("topbar-sidebar-scrolled-1440.png");
-  // Doc and Pessoas are buttons in the bar (Gui #6295); ⋮ keeps only the other panes.
-  const doc = desk.locator(
-    '[data-room-bar] [data-room-pane-button="doc"]:visible',
-  );
-  const people = desk.locator(
-    '[data-room-bar] [data-room-pane-button="people"]:visible',
-  );
-  await desk.locator("[data-desktop-more]").click();
-  await desk.locator("[data-desktop-more-menu]").waitFor();
-  await shot("topbar-more-open-1440.png");
-  await desk.keyboard.press("Escape");
-  await people.click();
+  // The panes are on the card beside the chat (rule 14: visible, with their names); the bar has the panel's button.
+  if (await desk.locator("[data-room-bar] [data-room-pane-button]").count())
+    throw new Error("the top bar still has pane buttons");
   await desk
-    .locator(
-      '[data-room-bar] [data-room-pane-button="people"][aria-pressed="true"]:visible',
-    )
-    .waitFor();
+    .locator('[data-side-panel-card] [data-room-pane-button="people"]')
+    .click();
   await desk.locator("[data-pane-people]").waitFor();
   await shot("topbar-people-open-1440.png");
-  // A second click on the open pane's button closes the pane.
-  await people.click();
+  // The bar's button closes the panel: the card comes back.
+  await toggle.click();
   await desk.locator("[data-pane-people]").waitFor({ state: "hidden" });
+  await desk.locator("[data-side-panel-card]").waitFor();
   await shot("topbar-no-pane-1440.png");
-  await doc.click();
+  await desk
+    .locator('[data-side-panel-card] [data-room-pane-button="doc"]')
+    .click();
   await desk
     .locator(
-      '[data-room-bar] [data-room-pane-button="doc"][aria-pressed="true"]:visible',
+      '[data-side-panel-tabs] [data-room-pane-button="doc"][aria-pressed="true"]',
     )
     .waitFor();
   await desk.locator("[data-threads-tab=open]").click();
@@ -8125,15 +8406,11 @@ async function topbarScreens(
   });
   const phone = await phoneContext.newPage();
   await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  await phone
-    .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-    .waitFor();
+  await phone.locator('[data-room-pane-button="people"]:visible').waitFor();
   await phone.waitForTimeout(400);
   await phone.screenshot({ path: join(out, "topbar-phone-390.png") });
   shots.push("topbar-phone-390.png");
-  await phone
-    .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-    .click();
+  await phone.locator('[data-room-pane-button="people"]:visible').click();
   await phone.locator("[data-pane-people]").waitFor();
   await phone.waitForTimeout(400);
   await phone.screenshot({ path: join(out, "topbar-phone-people-390.png") });
@@ -10522,9 +10799,7 @@ async function autoApproveScreens(
     await page.waitForTimeout(800);
     if (await page.locator("[data-composer-ask] [data-ask]").count())
       throw new Error("auto-approve: a request is still in the composer");
-    await page
-      .locator('[data-room-bar] [data-room-pane-button="people"]:visible')
-      .click();
+    await page.locator('[data-room-pane-button="people"]:visible').click();
     await page.locator("[data-team-mine] [data-team-more]").click();
     const rule = page.locator(
       `[data-approve-rules] [data-approve-rule="${NAVIGATE} ${HOST}"]`,
