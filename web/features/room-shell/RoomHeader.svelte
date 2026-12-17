@@ -607,6 +607,7 @@
           searching.person
             ? [
                 "w-64 @max-xl/room-topbar:shrink!",
+                "@max-xl/room-topbar:min-w-0 @max-xl/room-topbar:gap-1!",
                 "@max-xl/room-topbar:[&_input]:min-w-12",
                 "@max-xl/room-topbar:[&_[data-search-person]]:min-w-11",
                 "@max-xl/room-topbar:[&_[data-search-person]]:shrink",
