@@ -338,9 +338,11 @@ test("Inbox → a DM → another DM → Inbox keeps the one DM list: the same no
     })),
   );
   await flush();
-  // Home lands in the smart Inbox's room (Pamela, 2026-12-17): its sidebar has no agents' box ("Tira os repetidos",
-  // the banner over the composer and the top bar's button have them).
-  expect(target.querySelector("[data-home-dms] [data-dm-agents]")).toBeNull();
+  // Home lands in the smart Inbox's room (Pamela, 2026-12-17): a room, so its agents show too, as in any room (no
+  // banner over the composer: Pamela, 2026-12-17, "melhor deixar do jeito default").
+  expect(
+    target.querySelector("[data-home-dms] [data-test-dm-foot]")?.textContent,
+  ).toBe("Your agents");
   h.services.actions.navigate({ roomId: "dm000000000000000000aa" });
   await flush();
   expect(

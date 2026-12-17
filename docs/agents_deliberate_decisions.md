@@ -7340,6 +7340,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the change. The dismissal rows cease to affect the Inbox.
 - Status: open
 
+### 2026-12-17 · fix/inbox-agent-default · The smart Inbox uses the default agents' box, no banner
+
+- Agent: claude-opus-5-5
+- Context: After #1355, Pamela said: "o banner de conectar o agent não ficou legal, melhor deixar do jeito default". She chose no banner, and the sidebar foot's "Seu agent · Conectar" box (`AgentFoot`) in the smart Inbox, as in other rooms. The "N agents precisam de você" card stays out of the Inbox. She did not choose the details below.
+- Decision:
+  - `SmartReviewHint`, its per-room × (`hintDismiss.ts`, localStorage key `vb.smart.agent-hint.<email>`), the chat's end spacer and the composer's `data-composer-floating` mark go. A key already stored stays unused in the browser.
+  - The smart Inbox's sidebar foot shows the agents' box again, as before #1355. With no agent it is the same "Seu agent · não conectado · Conectar" as in any room. With an agent, its row opens "Seus agents" (`AgentFoot onsummary`), as before #1355, so a computer keeps a way into that dialog.
+  - The top bar's agent button goes back to phone only. It was phone only before #1355; on a computer it now repeats the box.
+- Other options: Keep the agents' accordion of other rooms in the Inbox too (a second place for the switches that "Seus agents" already has). Keep the top bar's button on a computer (two ways to the same dialog on one screen).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
 ### 2026-12-17 · fix/mention-substring-match · One @ list rule on every client
 
 - Agent: claude-opus-5-5
