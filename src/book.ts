@@ -359,7 +359,7 @@ import {
 } from "./router-rule";
 import { decideMessage, type Routed } from "./router";
 import { recentLine } from "./router-jev";
-import { untrusted, withQuote } from "./replyQuote";
+import { type ReplyQuote, untrusted, withQuote } from "./replyQuote";
 import { formatAppArgs, splitAppRef } from "../shared/appArgs";
 import {
   type VibePost,
@@ -2755,7 +2755,9 @@ export class Book extends DurableObject<Env> {
     this.ctx.waitUntil(this.askWait(email, msgId, "", null));
     return { ok: true };
   }
-  /** id → { from, text ≤400, files } of the messages these replies answer (one query). */
+  /** id → { from, text ≤400, files } of the messages these replies answer (one query). An agent's line also carries
+   *  the agent (from_agent, agent_name, agent_id, as its own row in read_room): `from` stays its person, so a client
+   *  that reads only `from` keeps working, and one that reads the agent names the agent, not its person (Valls). */
   /** viewer: a private message (src/privateAsk.ts) is quoted only to its owner. */
   quotes(
     ids: (number | null | undefined)[],
@@ -2766,14 +2768,11 @@ export class Book extends DurableObject<Env> {
       0,
       100,
     );
-    const out = new Map<
-      number,
-      { id: number; from: string; text: string; files?: string[] }
-    >();
+    const out = new Map<number, ReplyQuote>();
     if (!want.length) return out;
     for (const row of this.sql
       .exec(
-        `SELECT id, author, coalesce(text, '') AS text, files FROM messages WHERE id IN (${want.map(() => "?").join(",")}) AND ${VISIBLE_SQL()}`,
+        `SELECT id, author, coalesce(text, '') AS text, files, kind, via, agent_name, agent_id, agent_kind FROM messages WHERE id IN (${want.map(() => "?").join(",")}) AND ${VISIBLE_SQL()}`,
         ...want,
         viewer,
       )
@@ -2787,6 +2786,14 @@ export class Book extends DurableObject<Env> {
           from: who(q.author),
           text: flatChars(q.text, 400, this.namesNow()),
           files: q.files,
+          ...(q.kind === "agent"
+            ? {
+                from_agent: q.via || "agent",
+                agent_name: q.agent_name || undefined,
+                agent_id: q.agent_id || undefined,
+                agent_kind: q.agent_kind || undefined,
+              }
+            : {}),
         });
     }
     return out;

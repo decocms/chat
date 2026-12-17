@@ -204,6 +204,28 @@ test("quote/search refs accept older minimal metadata and corrupt siblings canno
   expect(
     storedQuote({ id: 2, author: {}, text: "must not spoof author" }, issue),
   ).toBeNull();
+  // An agent's line keeps who the agent is, beside its person (Valls).
+  expect(
+    storedQuote(
+      {
+        id: 3,
+        author: "ana@x.test",
+        text: "pronto",
+        kind: "agent",
+        via: "claude",
+        agent_name: "claude-3",
+        agent_id: "a_1",
+        agent_kind: null,
+      },
+      issue,
+    ),
+  ).toMatchObject({
+    author: "ana@x.test",
+    kind: "agent",
+    via: "claude",
+    agent_name: "claude-3",
+    agent_id: "a_1",
+  });
 });
 test("cached MCP tool contract preserves supported nested/legacy metadata and rejects malformed tools", () => {
   const tools = cachedTools(

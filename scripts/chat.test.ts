@@ -1248,6 +1248,34 @@ test("a reply snippet and a copy show a link under the agent's current name, wit
   expect(quoteSnippet(quote, vb)).toBe("olha @ana-revisor ok");
 });
 
+// Valls (2026-12-17): a reply to an agent's ```card text quoted the raw JSON.
+test("a reply snippet shows a ```card fence as the card's title", async () => {
+  const { cardFenceAsTitle, quoteSnippet } =
+    await import("../web/features/chat/model");
+  const vb = { agentsById: {} };
+  const fence =
+    '```card\n{"type":"Card","title":"🚀 b82c8a2 · Inbox sem banner","props":{}}\n```';
+  expect(quoteSnippet({ ...message(1), text: fence }, vb)).toBe(
+    "🚀 b82c8a2 · Inbox sem banner",
+  );
+  // A full spec: its root's title; text after the fence stays.
+  const full =
+    '```card\n{"root":"c","elements":{"c":{"type":"Card","props":{"title":"Deploy"},"children":[]}}}\n```\nfeito';
+  expect(cardFenceAsTitle(full)).toBe("Deploy feito");
+  // Cut before its closing fence, still a card.
+  expect(cardFenceAsTitle('```card\n{"title":"Só o título"}')).toBe(
+    "Só o título",
+  );
+  // No title, bad JSON, or not a card: the text as it was.
+  for (const text of [
+    '```card\n{"type":"Card","props":{}}\n```',
+    "```card\n{oops\n```",
+    '```json\n{"title":"x"}\n```',
+    'antes\n```card\n{"title":"x"}\n```',
+  ])
+    expect(cardFenceAsTitle(text)).toBe(text);
+});
+
 test("a UTC time in a title or preview reads in the device's zone, with no zone name", async () => {
   const { localTimes, chatMoment } = await import("../web/features/chat/time");
   const ms = Date.UTC(2026, 10, 25, 17, 30);

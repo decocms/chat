@@ -385,9 +385,40 @@ export const lastEditable = (room: Room, thread: string) =>
 /** A thread started from this message: it keeps its origin, so it has no delete (Gimenes #4621; the server refuses it too). */
 export const startsThread = (room: Room, m: ChatMessage) =>
   room.epics.some((epic) => epic.from_msg === m.id);
+/** A text that opens with a ```card fence (an agent that wrote its card as text), with the fence as the card's title:
+ *  the top `title` of the JSON, or its root element's. The text as it is when the fence has no title or no JSON. */
+export function cardFenceAsTitle(text: string): string {
+  const open = text.match(/^\s*```card[^\S\n]*\n/);
+  if (!open) return text;
+  const body = text.slice(open[0].length);
+  const end = body.search(/^```\s*$/m);
+  let title: unknown;
+  try {
+    const spec = JSON.parse(end < 0 ? body : body.slice(0, end)) as {
+      title?: unknown;
+      root?: unknown;
+      elements?: Record<string, { props?: { title?: unknown } } | undefined>;
+    };
+    title =
+      typeof spec?.title === "string"
+        ? spec.title
+        : typeof spec?.root === "string"
+          ? spec.elements?.[spec.root]?.props?.title
+          : undefined;
+  } catch {
+    return text;
+  }
+  if (typeof title !== "string" || !title.trim()) return text;
+  const rest = end < 0 ? "" : body.slice(end).replace(/^```\s*/, "");
+  return `${title.trim()} ${rest}`.trim();
+}
 /** `poll` names a poll with no text, in the app's language. */
 export const messageSnippet = (m: ChatMessage, poll = "votação") =>
-  (m.text || m.files?.map((f) => f.name).join(", ") || (m.poll ? poll : ""))
+  (
+    cardFenceAsTitle(m.text || "") ||
+    m.files?.map((f) => f.name).join(", ") ||
+    (m.poll ? poll : "")
+  )
     .replace(/\*\*|`|^[#>]+ ?/gm, "")
     .replace(/\s+/g, " ")
     .trim()

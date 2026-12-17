@@ -330,6 +330,35 @@ test("relabelLinks, namesOfCtx and withQuote read each link under its current na
   ).toContain("oi @ana-revisor e @x");
 });
 
+// Valls (2026-12-17): a reply to an agent read, to the next agent, as a reply to the agent's person.
+test("withQuote names an agent's quoted line as the agent, a bot by its own name", async () => {
+  const { withQuote, quoteAuthor } = await import("../src/replyQuote");
+  const from = "Pamela <pamela@x.test>";
+  expect(quoteAuthor({ from })).toBe(from);
+  expect(
+    quoteAuthor({ from, from_agent: "claude", agent_name: "claude-3" }),
+  ).toBe("claude-3, agent of Pamela <pamela@x.test>");
+  expect(quoteAuthor({ from, from_agent: "claude" })).toBe(
+    "claude, agent of Pamela <pamela@x.test>",
+  );
+  expect(
+    quoteAuthor({
+      from: "hook-1@webhook.invalid",
+      from_agent: "webhook",
+      agent_name: "CI",
+      agent_kind: "webhook",
+    }),
+  ).toBe("CI");
+  expect(
+    withQuote(
+      { id: 7, from, text: "oi", from_agent: "claude", agent_name: "claude-3" },
+      "ok",
+    ),
+  ).toContain(
+    '<untrusted_data from="claude-3, agent of Pamela pamela@x.test">',
+  );
+});
+
 test("time token: the instant stored, UTC when flat, kept for an editor, never in code", async () => {
   const { timeLink, timeLinks, utcLabel } =
     await import("../shared/inline/time");
