@@ -18,6 +18,13 @@
   import { hasSourceView, sourceMode } from "./sourceMode";
   import { csvData, externalFileURL, fileURL, viewerKind } from "./model";
   import { viewerText } from "./copy";
+  import {
+    stageDialogClass,
+    stageDividerClass,
+    stageHeaderClass,
+    stageTitleClass,
+    stageTone,
+  } from "./stage";
   import { fitted, isFitted, zoomLabel, zoomTo, type ZoomView } from "./zoom";
   let {
     controller,
@@ -151,9 +158,7 @@
     zoom = stage && image ? fitted(1) : undefined;
   });
   const tone = $derived(
-    stage
-      ? "text-call-muted-foreground hover:bg-call-button-hover hover:text-call-foreground"
-      : "text-muted-foreground hover:text-foreground",
+    stage ? stageTone : "text-muted-foreground hover:text-foreground",
   );
   /** The files of the opened file's kind (images, or PDFs) in its thread, in order (only the messages the room has loaded). */
   const siblings = $derived.by(() => {
@@ -400,7 +405,7 @@
       data-image-preview={image || undefined}
       data-file-stage={stage || undefined}
       class={stage
-        ? "inset-0 top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none bg-call-stage p-0 font-sans text-sm text-call-foreground shadow-none outline-none backdrop-blur-none md:max-w-none"
+        ? stageDialogClass
         : "inset-2 top-2 left-2 flex w-auto max-w-none translate-x-0 translate-y-0 flex-col overflow-auto md:max-w-none font-sans text-sm text-foreground"}
       closeButtonClassName={stage ? "hidden" : undefined}
       onkeydown={keys}
@@ -422,11 +427,8 @@
       }}
     >
       {#if stage}
-        <DialogHeader
-          class="flex-row items-center gap-1 space-y-0 px-3 py-2 text-left"
-        >
-          <DialogTitle
-            class="min-w-0 flex-1 truncate font-sans text-call-foreground"
+        <DialogHeader class={stageHeaderClass}>
+          <DialogTitle class={stageTitleClass}
             >{$view.name || "File"}</DialogTitle
           >
           {#if zoom}<div class="flex items-center gap-1 max-md:hidden">
@@ -464,7 +466,7 @@
                 disabled={isFitted(zoom)}
                 onclick={() => zoom && (zoom = fitted(zoom.fit))}
                 ><Icon icon="expand-01" size={18} /></IconButton
-              ><span class="mx-1 h-5 w-px bg-call-button"></span>
+              ><span class={stageDividerClass}></span>
             </div>{/if}
           {@render tools()}
           {#if $view.target}<IconButton
@@ -476,7 +478,7 @@
               download={$view.name}
               ><Icon icon="download-01" size={18} /></IconButton
             >{/if}
-          <span class="mx-1 h-5 w-px bg-call-button"></span>
+          <span class={stageDividerClass}></span>
           <IconButton
             label={text("close")}
             tooltipSide="bottom"
