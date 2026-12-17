@@ -8,7 +8,7 @@
     FOOT_TEXT,
     FOOT_TITLE,
   } from "./footShape";
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, untrack, type Snippet } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Collapsible from "../../lib/studio/Collapsible.svelte";
@@ -48,6 +48,8 @@
     ago = (ts: number) => new Date(ts).toLocaleTimeString(),
     phone = false,
     inline = false,
+    connect = false,
+    queuePanel,
   }: {
     owner: RoomAgentSession;
     onopen(): void;
@@ -59,6 +61,11 @@
     phone?: boolean;
     /** The Equipe pane, under your name: the list always open, no summary row, and "Conectar agent" at its end. */
     inline?: boolean;
+    /** Equipe, under your name: only a quiet "Conectar agent" row that opens the wizard. Your agents are marks on your
+     *  row, and their switches stay in "Seus agents" at the foot of the sidebar (Pamela, mock v3). */
+    connect?: boolean;
+    /** The wizard's foot: "Fila e status" (AgentQueue), when the room has one. */
+    queuePanel?: Snippet;
   } = $props();
   type Agent = AgentsResult["agents"][number];
   const view = untrack(() => owner.state);
@@ -312,7 +319,18 @@
       )}><Icon icon="plus" class="size-4" /></span
     >{label}</button
   >{/snippet}
-{#if !data}<AgentFootSkeleton
+{#if connect}{#if data}<button
+      type="button"
+      data-agent-new
+      data-agent-foot="connect"
+      aria-haspopup="dialog"
+      class="flex h-8 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2 text-left font-sans text-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      onclick={startAdd}
+      ><span
+        class="flex size-5 shrink-0 items-center justify-center rounded-md border border-dashed border-muted-foreground/60"
+        ><Icon icon="plus" class="size-3.5" /></span
+      >{text("connectAgent")}</button
+    >{/if}{:else if !data}<AgentFootSkeleton
     title={L("Seus agents", "Your agents")}
   />{:else if inline}
   <div
@@ -405,6 +423,7 @@
     {phone}
     {origin}
     {ago}
+    {queuePanel}
     onadded={(name) => {
       open = true;
       watch(name);

@@ -10384,7 +10384,13 @@ test("Adicionar agent: usable computers first, disabled ones at the end, back an
     ["off", "offline"],
     ["empty", "empty"],
   ]);
-  expect($('[data-agent-wizard-step="1"]')).not.toBeNull();
+  // Step 1 has the three ways at once: no "Outras formas de conectar".
+  expect(
+    [...document.body.querySelectorAll("[data-agent-setup]")].map((el) =>
+      el.getAttribute("data-agent-setup"),
+    ),
+  ).toEqual(["computer", "sandbox", "once"]);
+  expect($("[data-agent-more]")).toBeNull();
   // Not installed: disabled. An older app (no kinds): Claude, with the note to update.
   expect(
     $<HTMLButtonElement>(
@@ -10405,18 +10411,12 @@ test("Adicionar agent: usable computers first, disabled ones at the end, back an
   expect($('[data-agent-wizard-machine="empty"]')?.textContent).toContain(
     "No agent found",
   );
-  // The other ways, and back.
-  $<HTMLButtonElement>("[data-agent-more]")!.click();
-  await settle();
-  expect($('[data-agent-setup="once"]')).not.toBeNull();
-  $<HTMLButtonElement>("[data-agent-wizard-back]")!.click();
-  await settle();
   // Pick, name, back, pick again.
   $<HTMLButtonElement>(
     '[data-agent-wizard-machine="mini"] [data-agent-wizard-kind="claude"]',
   )!.click();
   await settle();
-  expect($('[data-agent-wizard-step="2"]')).not.toBeNull();
+  expect($("[data-agent-add-name]")).not.toBeNull();
   expect($<HTMLInputElement>("[data-agent-add-name]")?.value).toBe("claude-2");
   $<HTMLButtonElement>("[data-agent-wizard-back]")!.click();
   await settle();
@@ -12192,5 +12192,203 @@ describe("the call is the app's (web/features/call/hub.ts)", () => {
       await unmount(instance);
       target.remove();
     }
+  });
+});
+
+describe("Equipe (mock v3): marks, hover card, Conectar agent", () => {
+  test("one row per person with their agents as marks, no switch, the old closed section gone; the hover card; Conectar opens the modal", async () => {
+    const { default: Harness } = await import("./team-pane-harness.svelte");
+    const now = Date.now();
+    const room: Room = {
+      ...fixture(),
+      online: ["you@test"],
+      names: { "you@test": "Cecilia" },
+      // A fresh "doing" ack of your @claude: it is working (amber).
+      acks: [
+        {
+          msg_id: 1,
+          email: "me@test",
+          who: "claude-opus-5-5",
+          status: "doing",
+          ts: now,
+          note: null,
+          name: "claude",
+          kind: "claude",
+          agent_id: "a_claude",
+        },
+      ],
+    };
+    const process = (
+      id: string,
+      email: string,
+      name: string,
+      agent: string | null,
+    ) => ({
+      id,
+      email,
+      name,
+      agent,
+      who: "claude-opus-5-5",
+      repo: null,
+      listening: true,
+      all_rooms: false,
+      seen_at: now,
+      context: { tokens: 36, window: 200, at: now, limits: null },
+    });
+    const row = (
+      id: string,
+      name: string,
+      kind: "claude" | "codex",
+      on: boolean,
+    ) => ({
+      id,
+      name,
+      kind,
+      machine: "m1",
+      machine_name: "Mac de teste",
+      managed: true,
+      online: true,
+      on,
+      listening: on,
+      process: on ? "s1" : null,
+    });
+    const presence = {
+      mine: [
+        row("a_claude", "claude", "claude", true),
+        row("a_codex", "codex", "codex", false),
+      ],
+      machines: [],
+      agents: [
+        process("s1", "me@test", "claude", "a_claude"),
+        process("s2", "you@test", "claude", null),
+      ],
+      sandboxes: [],
+    };
+    const sidebar = {
+      room,
+      thread: "main",
+      vb: { ...vb, name: (email: string) => email.split("@")[0]! },
+      presence,
+      locale: "en-US",
+    } as unknown as SidebarProps;
+    const owner = {
+      account: "me@test",
+      roomId: "room1",
+      current: () => true,
+      state: writable({
+        data: {
+          claude_on: true,
+          sandboxes: [],
+          agents: [],
+          machines: [],
+          mine: [],
+        },
+        now,
+        askedAt: 0,
+        hasAgent: true,
+      }),
+    } as unknown as ComponentProps<
+      typeof import("../web/features/agents/AgentFoot.svelte").default
+    >["owner"];
+    const target = document.createElement("div");
+    document.body.append(target);
+    const instance = flushSync(() =>
+      mount(Harness, { target, props: { sidebar, owner } }),
+    );
+    active.push({
+      destroy: () =>
+        flushSync(() => {
+          void unmount(instance);
+        }),
+    });
+    flushSync();
+    await tick();
+    const states = (email: string) =>
+      [
+        ...target.querySelectorAll(
+          `[data-team-marks="${email}"] [data-team-mark]`,
+        ),
+      ].map((mark) => [
+        mark.getAttribute("data-agent-provider"),
+        mark.getAttribute("data-team-mark"),
+      ]);
+    // You first, "você", your marks like everyone's: claude working, codex off. Cecilia's claude listening.
+    const people = [...target.querySelectorAll("[data-person]")].map((el) =>
+      el.getAttribute("data-person"),
+    );
+    expect(people).toEqual(["me@test", "you@test"]);
+    expect(
+      target
+        .querySelector('[data-person="me@test"] [data-person-you]')
+        ?.textContent?.trim(),
+    ).toBe("você");
+    expect(states("me@test")).toEqual([
+      ["claude", "working"],
+      ["codex", "off"],
+    ]);
+    expect(states("you@test")).toEqual([["claude", "listening"]]);
+    // No switch of an agent, no old rows with bars and @chips, no closed "Fila, setup e agents na nuvem".
+    expect(
+      target.querySelectorAll('[role="switch"]:not([data-people-access] *)')
+        .length,
+    ).toBe(0);
+    expect(
+      target.querySelector(
+        "[data-agent-presence], [data-context-bar], [data-agent-role], [data-agent-name]",
+      ),
+    ).toBeNull();
+    expect(
+      target.querySelector(
+        "[data-team-more], [data-agents], [data-agent-foot='team']",
+      ),
+    ).toBeNull();
+    // The email waits for a hover.
+    expect(
+      target
+        .querySelector('[data-person="you@test"] [data-person-email]')
+        ?.classList.contains("hidden"),
+    ).toBe(true);
+    // Under your row, only "Conectar agent".
+    const mine = target.querySelector("[data-team-mine]")!;
+    expect(
+      [...mine.querySelectorAll("button")].map((b) => b.textContent?.trim()),
+    ).toEqual(["Connect agent"]);
+    // The hover card of Cecilia's agent: @name · person, its client, status, model and context.
+    const mark = target.querySelector<HTMLElement>(
+      '[data-team-marks="you@test"] [data-team-mark]',
+    )!;
+    mark.focus();
+    await tick();
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    flushSync();
+    const card = document.body.querySelector<HTMLElement>("[data-hover-card]");
+    expect(card).not.toBeNull();
+    const text = card!.textContent ?? "";
+    for (const part of [
+      "@claude · Cecilia",
+      "Claude Code",
+      "listening",
+      "Opus 5.5",
+      "18%",
+    ])
+      expect(text, part).toContain(part);
+    mark.blur();
+    // "Conectar agent" opens the existing modal, with its three ways and no "Outras formas".
+    expect(document.body.querySelector("[data-agent-wizard]")).toBeNull();
+    mine.querySelector<HTMLButtonElement>("[data-agent-new]")!.click();
+    flushSync();
+    await tick();
+    const wizard = document.body.querySelector("[data-agent-wizard]");
+    expect(wizard).not.toBeNull();
+    expect(
+      [...wizard!.querySelectorAll("[data-agent-setup]")].map((el) =>
+        el.getAttribute("data-agent-setup"),
+      ),
+    ).toEqual(["computer", "sandbox", "once"]);
+    expect(wizard!.querySelector("[data-agent-more]")).toBeNull();
+    expect(
+      wizard!.querySelector("[data-agent-windows]")?.getAttribute("href"),
+    ).toBe("/download");
   });
 });

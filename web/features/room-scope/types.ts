@@ -22,7 +22,7 @@ import type FileViewerComponent from "../file-viewer/FileViewer.svelte";
 import type SideFilePanel from "../file-viewer/SideFilePanel.svelte";
 import type { SideFileInput, SideFileTarget } from "../file-viewer/side";
 import type ThreadFiles from "../file-viewer/ThreadFiles.svelte";
-import type AgentsPane from "../agents/AgentsPane.svelte";
+import type AgentQueue from "../agents/AgentQueue.svelte";
 import type AgentBanners from "../agents/AgentBanners.svelte";
 import type AgentTrigger from "../agents/AgentTrigger.svelte";
 import type { FetchLike } from "../../app/transport";
@@ -44,7 +44,8 @@ export type RoomScopePresentation = {
   decisions: PanelProps;
   reminders: PanelProps;
   apps: AppsProps;
-  agents: ComponentProps<typeof AgentsPane> | null;
+  /** "Fila e status" in "Conectar agent" (AgentQueue). */
+  agents: ComponentProps<typeof AgentQueue> | null;
   banners: ComponentProps<typeof AgentBanners> | null;
   trigger: ComponentProps<typeof AgentTrigger> | null;
   threadFiles: ComponentProps<typeof ThreadFiles>;

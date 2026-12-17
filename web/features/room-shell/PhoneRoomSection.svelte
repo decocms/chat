@@ -2,6 +2,7 @@
   import People from "../people/People.svelte";
   import PinnedItems from "../pins/PinnedItems.svelte";
   import AgentPresenceRows from "../room-sidebar/AgentPresenceRows.svelte";
+  import AgentMarks from "../room-sidebar/AgentMarks.svelte";
   import type { Snippet } from "svelte";
   import type { SidebarProps } from "../../app/sidebar";
   /**
@@ -19,9 +20,10 @@
     sidebar: SidebarProps;
     /** Desktop: the pane beside the chat, laid out like a member list. */
     members?: boolean;
-    /** Equipe: your own agents under your name, with their switches and "Conectar agent" (RoomScene). */
+    /** Equipe: under your name, "Conectar agent" (RoomScene). */
     mine?: Snippet;
   } = $props();
+  const lang = $derived(sidebar.locale?.startsWith("en") ? "en" : "pt");
 </script>
 
 <div data-phone-room-section={part} class="p-2">
@@ -35,9 +37,20 @@
       activeApp={sidebar.activePinApp}
       t={sidebar.vb.t}
     />{:else}
+    <!-- Equipe (members): each person's agents as marks on the right of their row, and only "Conectar agent" under
+         yours (Pamela, mock v3). The sidebar: the agents' rows under each name. -->
+    {#snippet marks(email: string)}<AgentMarks
+        presence={sidebar.presence ?? { agents: [], sandboxes: [] }}
+        acks={sidebar.room.acks}
+        {email}
+        me={sidebar.room.me}
+        person={sidebar.room.names?.[email] || sidebar.vb.name(email)}
+        {lang}
+        ago={sidebar.vb.ago}
+      />{/snippet}
     {#snippet agents(
       email: string,
-    )}{#if mine && email === sidebar.room.me}{@render mine()}{:else}<AgentPresenceRows
+    )}{#if mine && email === sidebar.room.me}{@render mine()}{:else if !members}<AgentPresenceRows
           presence={sidebar.presence ?? { agents: [], sandboxes: [] }}
           {email}
           me={sidebar.room.me}
@@ -45,8 +58,6 @@
           name={sidebar.vb.name}
           ago={sidebar.vb.ago}
           locale={sidebar.locale}
-          surface={members ? "background" : "sidebar"}
-          large={members}
         />{/if}{/snippet}
     <People
       room={sidebar.room}
@@ -59,6 +70,8 @@
         notice: sidebar.vb.notice,
       }}
       {agents}
+      marks={members ? marks : undefined}
+      you={members ? sidebar.vb.t("você") : undefined}
       onopen={sidebar.appNavigation?.controller.callbacks.connect}
       {members}
     />{/if}

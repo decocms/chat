@@ -7273,6 +7273,23 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Keep the previous fixed position of the open row or the separate done group in Todas. Either option can put an older conversation above a newer one in the same read group.
 - Risk: low
 - Undo: Revert this change.
+
+### 2026-12-17 · feat/team-tab-clean · Equipe shows agent marks, no switches
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved mock v3 of Equipe (thread 7d4c6a67): one row per person with their agents as marks, no switches in the tab, only "Conectar agent" under your row, and a "Conectar agent" dialog with three short ways. This reverses part of "2026-12-09 · feat/team-tab · Equipe replaces Pessoas and the Agents pane": your agents' switches, `AgentFoot inline` and the closed section `AgentsPane embedded` are no longer under your name in Equipe. Some details were not in the mock.
+- Decision:
+  - New component `AgentMarks` (with `teamMarks.ts`), because `AgentPresenceRows` draws full rows with bars and @chips and is still used by the sidebar. A mark is green when its agent listens, amber when it works (a fresh "doing" ack of that agent, or your own agent's session at work: `agentLive`), gray otherwise. Working wins over listening.
+  - The card title is "@name · person", not "@name da Pessoa", because Portuguese needs "da" or "do" and the app does not know the person's gender. The machine line shows only for your own agents: the room does not send the machine of another person's agent.
+  - The email under a name shows on hover or focus only, also on a phone (the mock has no email on the phone). The name keeps the email as its tooltip.
+  - `AgentsPane` is deleted. Its queue and its "Aprovar sempre" rules move to the new `AgentQueue` ("Fila e status") at the foot of the "Conectar agent" dialog, so the rules can still be removed. The room's `agents` props now feed `AgentQueue`. The local switch, the focus button and the setup text of `AgentsPane` are gone: the sidebar's "Seus agents" and the dialog have them.
+  - The dialog always shows the setup command. The old "Ligar aqui" button (when the room's Claude switch was off) is removed, because the mock has the command and the per-agent switches are in "Seus agents".
+  - The step indicator ("Passo 1 de 2") is removed, because the first step is now the three ways, not a step of two. The name step keeps its back button.
+  - `AgentFoot inline` stays for the smart Inbox's Agents tab (`SmartAgents`). Equipe uses the new `AgentFoot connect`.
+  - The screens steps `--agents-wizard`, `--agent-seats`, `--agent-stages` and `--agent-remove` now run only at 1440 px.
+- Other options: Keep `AgentsPane` and open it from the dialog (Pamela asked to remove the long setup text). Draw the marks with `AgentPresenceRows` and a new prop (it would mix two layouts in one component). Show the email always on a phone (the mock has none).
+- Risk: medium. On a phone the room has no sidebar foot, so after this change a phone has no per-room switch of your agents in a normal room (only the smart Inbox's Agents tab). This follows the mock; a human must confirm it.
+- Undo: Revert the commit.
 - Status: open
 
 ### 2026-12-17 · feat/proactive-inbox · Pamela's review: no priority pills, a quieter summary

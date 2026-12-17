@@ -33,6 +33,8 @@
     friends = [],
     vb,
     agents,
+    marks,
+    you,
     request,
     hideSelf = false,
     onopen,
@@ -48,7 +50,12 @@
       /** The room's notice at the foot of the screen ("Convite enviado"). */
       notice?: (text: string) => void;
     };
+    /** Under a person's row (the sidebar: their agents; Equipe: "Conectar agent" under yours). */
     agents?: Snippet<[string]>;
+    /** On the right of a person's row (Equipe): their agents' marks (AgentMarks). */
+    marks?: Snippet<[string]>;
+    /** The word after your own name in the members pane ("você"). */
+    you?: string;
     request?: PeopleRequest;
     /** Desktop sidebar: you sit at its foot, not in the list. */
     hideSelf?: boolean;
@@ -250,7 +257,7 @@
         label={here ? vb.t("Online") : vb.t("Offline")}
         trigger={face}
       />{/if}
-    <span class="flex min-w-0 flex-1 flex-col"
+    <span class={cn("flex min-w-0 flex-col", !members && "flex-1")}
       >{#if onopen && !pending}<button
           type="button"
           data-open-dm={email}
@@ -267,11 +274,19 @@
         >{:else}<span
           class={cn("min-w-0 flex-1 truncate", members && "text-[0.9375rem]")}
           title={email}>{label(email)}</span
-        >{/if}{#if label(email) !== email}<!-- The email is the identity: anyone can set any name and photo (Gui #7256). --><span
-          class="block truncate text-xs text-muted-foreground"
+        >{/if}{#if label(email) !== email}<!-- The email is the identity: anyone can set any name and photo (Gui #7256). In the members pane it shows on hover or focus only (Pamela, mock v3). --><span
+          class={cn(
+            "block truncate text-xs text-muted-foreground",
+            members &&
+              "hidden group-hover/member:block group-focus-within/member:block",
+          )}
           data-person-email>{email}</span
         >{/if}</span
-    >
+    >{#if members && you && email === room.me}<span
+        data-person-you
+        class="-ml-1 shrink-0 text-xs text-muted-foreground">{you}</span
+      >{/if}{#if members}<span class="flex-1"></span>{/if}
+    {@render marks?.(email)}
     {#if pending}
       <Badge
         variant="muted"

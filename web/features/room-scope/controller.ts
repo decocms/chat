@@ -1776,9 +1776,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           agents: agent
             ? {
                 owner: agent,
-                origin: browser.origin,
                 vb: { t, ago },
-                name,
                 onnavigate: navigateMessage,
                 lang,
               }

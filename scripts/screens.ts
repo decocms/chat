@@ -620,7 +620,7 @@ try {
     ).email;
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
-      [390, 844, "390"],
+      // No 390: a phone has no list of your agents in a room (Equipe has only their marks, mock v3).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
@@ -750,9 +750,7 @@ try {
         // Phones: your agents are under your name in Equipe (no Agents pane).
         await page.locator('[data-room-pane-button="people"]:visible').click();
       }
-      const foot = page.locator(
-        phone ? "[data-team-mine]" : "[data-agent-footer]",
-      );
+      const foot = page.locator("[data-agent-footer]");
       const shot = async (step: string) => {
         await page.waitForTimeout(450);
         await page.screenshot({ path: join(out, `agents-${step}-${tag}.png`) });
@@ -802,10 +800,7 @@ try {
       );
       await shot("name");
       await wizard.locator("[data-agent-wizard-back]").click();
-      await wizard.locator("[data-agent-more]").click();
       await wizard.locator('[data-agent-setup="once"]').waitFor();
-      await shot("other");
-      await wizard.locator("[data-agent-wizard-back]").click();
       await wizard
         .locator(
           `[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="claude"]`,
@@ -829,7 +824,7 @@ try {
     // turned off with the reason (it fell), and a session opened by hand that fell (no switch, only remove). The room's agents answer is faked here (test data only).
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
-      [390, 844, "390"],
+      // No 390: a phone has no list of your agents in a room (Equipe has only their marks, mock v3).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
@@ -991,9 +986,7 @@ try {
         // Phones: your agents are under your name in Equipe (no Agents pane).
         await page.locator('[data-room-pane-button="people"]:visible').click();
       }
-      const foot = page.locator(
-        phone ? "[data-team-mine]" : "[data-agent-footer]",
-      );
+      const foot = page.locator("[data-agent-footer]");
       if (!phone) {
         await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
         await foot.locator("[data-agent-summary]").click();
@@ -1159,7 +1152,7 @@ try {
     ).email;
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
-      [390, 844, "390"],
+      // No 390: a phone has no list of your agents in a room (Equipe has only their marks, mock v3).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
@@ -1289,9 +1282,7 @@ try {
         // Phones: your agents are under your name in Equipe (no Agents pane).
         await page.locator('[data-room-pane-button="people"]:visible').click();
       }
-      const foot = page.locator(
-        phone ? "[data-team-mine]" : "[data-agent-footer]",
-      );
+      const foot = page.locator("[data-agent-footer]");
       if (!phone) {
         await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
         await foot.locator("[data-agent-summary]").click();
@@ -1368,7 +1359,7 @@ try {
     ].join("; ")}`.quiet();
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
-      [390, 844, "390"],
+      // No 390: a phone has no list of your agents in a room (Equipe has only their marks, mock v3).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
@@ -1383,9 +1374,7 @@ try {
         // Phones: your agents are under your name in Equipe (no Agents pane).
         await page.locator('[data-room-pane-button="people"]:visible').click();
       }
-      const foot = page.locator(
-        phone ? "[data-team-mine]" : "[data-agent-footer]",
-      );
+      const foot = page.locator("[data-agent-footer]");
       if (!phone) {
         await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
         await foot.locator("[data-agent-summary]").click();
@@ -2446,8 +2435,11 @@ try {
     await page.close();
   }
   if (flag("team")) {
-    // Equipe (Gui, thread 8590b528): each person with their agents under the name. You first, with your agents'
-    // switches and "Conectar agent"; a colleague's agent read-only. The room's agents answer is faked (test data only).
+    // Equipe (Pamela, mock v3): one row per person, their agents as marks on the right (green listening, amber working,
+    // gray off), the email on hover, you first with "você" and only "Conectar agent" under you. No switch in the tab.
+    // Then the hover card of a colleague's agent, and "Conectar agent" (a bottom sheet on a phone) with its three ways
+    // and "Fila e status" (this room's own messages are the queue). Light and dark, 1440 and 390 px. The room's agents
+    // answer is faked (test data only).
     const email = ((await me.clone().json()) as { email: string }).email;
     const colega = `colega@${email.split("@")[1]}`;
     await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colega}', 'Colega de Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${colega}')`}`.quiet();
@@ -2458,15 +2450,16 @@ try {
       who: string,
       name: string,
       of: string | null,
+      model = "claude-opus-5-5",
       on = true,
     ) => ({
       email: who,
-      who: "claude-opus-5-5",
+      who: model,
       repo: null,
-      seen_at: now,
+      seen_at: on ? now : now - 5 * 60_000,
       listening: on,
       all_rooms: false,
-      context: null,
+      context: { tokens: 36_000, window: 200_000, at: now, limits: null },
       id,
       client: "claude-code",
       machine: who === email ? machine : null,
@@ -2476,82 +2469,138 @@ try {
       role: null,
       name,
     });
-    for (const [width, height, tag] of [
+    for (const [width, height, size] of [
       [1440, 900, "1440"],
       [390, 844, "390"],
-    ] as const) {
-      const page = await browser.newPage({ viewport: { width, height } });
-      await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
-        const response = await route.fetch();
-        const data = (await response.json()) as Record<string, unknown>;
-        await route.fulfill({
-          response,
-          json: {
-            ...data,
-            callable: undefined,
-            agents: [
-              process("s_" + "5".repeat(32), email, "claude", "a_team1"),
-              process("s_" + "6".repeat(32), colega, "claude", null),
-            ],
-            machines: [
-              {
-                id: machine,
-                name: "testmac",
-                kind: "herdr-app",
-                online: true,
-                seen_at: now,
-                on: true,
-                kinds: { claude: "2.1.332", codex: "0.50.0" },
-              },
-            ],
-            mine: [
-              {
-                id: "a_team1",
-                name: "claude",
-                kind: "claude",
-                machine,
-                machine_name: "testmac",
-                managed: true,
-                online: true,
-                on: true,
-                listening: true,
-                process: "s_" + "5".repeat(32),
-              },
-              {
-                id: "a_team2",
-                name: "codex",
-                kind: "codex",
-                machine,
-                machine_name: "testmac",
-                managed: true,
-                online: true,
-                on: false,
-                listening: false,
-              },
-            ],
-          },
+    ] as const)
+      for (const scheme of ["light", "dark"] as const) {
+        const tag = `${size}-${scheme}`;
+        const page = await browser.newPage({
+          viewport: { width, height },
+          colorScheme: scheme,
         });
-      });
-      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-      await page.locator('[data-room-pane-button="people"]:visible').click();
-      const mine = page.locator("[data-team-mine]");
-      await mine.locator('[data-agent="a_team2"]').first().waitFor();
-      await page
-        .locator(`[data-person="${colega}"] ~ [data-agent-presence]`)
-        .first()
-        .waitFor();
-      if (!(await mine.locator("[data-agent-new]").isVisible()))
-        throw new Error("team: no Conectar agent in your block");
-      await page.waitForTimeout(400);
-      await page.screenshot({ path: join(out, `team-${tag}.png`) });
-      shots.push(`team-${tag}.png`);
-      await mine.locator("[data-team-more]").click();
-      await page.locator("[data-agents] [data-cloud-settings]").waitFor();
-      await page.waitForTimeout(300);
-      await page.screenshot({ path: join(out, `team-more-${tag}.png`) });
-      shots.push(`team-more-${tag}.png`);
-      await page.close();
-    }
+        await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+          const response = await route.fetch();
+          const data = (await response.json()) as Record<string, unknown>;
+          await route.fulfill({
+            response,
+            json: {
+              ...data,
+              callable: undefined,
+              agents: [
+                process("s_" + "5".repeat(32), email, "claude", "a_team1"),
+                process("s_" + "6".repeat(32), colega, "claude", null),
+                process(
+                  "s_" + "7".repeat(32),
+                  colega,
+                  "codex",
+                  null,
+                  "gpt-5.1-codex",
+                  false,
+                ),
+              ],
+              machines: [
+                {
+                  id: machine,
+                  name: "testmac",
+                  kind: "herdr-app",
+                  online: true,
+                  seen_at: now,
+                  on: true,
+                  kinds: { claude: "2.1.332", codex: "0.50.0" },
+                },
+              ],
+              mine: [
+                {
+                  id: "a_team1",
+                  name: "claude",
+                  kind: "claude",
+                  machine,
+                  machine_name: "testmac",
+                  managed: true,
+                  online: true,
+                  on: true,
+                  listening: true,
+                  working: true,
+                  process: "s_" + "5".repeat(32),
+                },
+                {
+                  id: "a_team2",
+                  name: "codex",
+                  kind: "codex",
+                  machine,
+                  machine_name: "testmac",
+                  managed: true,
+                  online: true,
+                  on: false,
+                  listening: false,
+                },
+              ],
+            },
+          });
+        });
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        await page.locator('[data-room-pane-button="people"]:visible').click();
+        const pane = page.locator("[data-pane-people]");
+        const mine = pane.locator("[data-team-mine]");
+        await pane
+          .locator(`[data-team-marks="${email}"] [data-team-mark="working"]`)
+          .waitFor();
+        await pane
+          .locator(`[data-team-marks="${email}"] [data-team-mark="off"]`)
+          .waitFor();
+        const theirs = pane.locator(
+          `[data-team-marks="${colega}"] [data-team-mark="listening"]`,
+        );
+        await theirs.waitFor();
+        if (!(await mine.locator("[data-agent-new]").isVisible()))
+          throw new Error("team: no Conectar agent under your row");
+        if (
+          await pane
+            .locator(
+              '[role="switch"]:not([data-people-access] *), [data-team-more]',
+            )
+            .count()
+        )
+          throw new Error(
+            "team: an agent switch or the old closed section is in Equipe",
+          );
+        if (
+          await pane
+            .locator("[data-agent-presence], [data-context-bar]")
+            .count()
+        )
+          throw new Error("team: the old agent rows are in Equipe");
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(out, `team-${tag}.png`) });
+        shots.push(`team-${tag}.png`);
+        if (size === "1440") {
+          await theirs.hover();
+          const card = page.locator("[data-hover-card]");
+          await card.waitFor();
+          for (const word of ["@claude", "Claude Code", "18%"])
+            if (!(await card.innerText()).includes(word))
+              throw new Error(`team: the hover card has no "${word}"`);
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: join(out, `team-hover-${tag}.png`) });
+          shots.push(`team-hover-${tag}.png`);
+          await page.mouse.move(0, 0);
+        }
+        await mine.locator("[data-agent-new]").click();
+        const wizard = page.locator("[data-agent-wizard]");
+        await wizard.locator('[data-agent-setup="once"]').waitFor();
+        for (const way of ["computer", "sandbox", "once"])
+          if (!(await wizard.locator(`[data-agent-setup="${way}"]`).count()))
+            throw new Error(`team: Conectar agent has no "${way}" way`);
+        if (await wizard.locator("[data-agent-more]").count())
+          throw new Error('team: Conectar agent still has "Outras formas"');
+        await wizard.locator("[data-agent-queue-toggle]").waitFor();
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(out, `team-connect-${tag}.png`) });
+        shots.push(`team-connect-${tag}.png`);
+        await page.close();
+      }
   }
   if (flag("agents-folder")) {
     // The repo folder of your agent on this computer (Viktor): only in the agent dialog that the pencil of its row in
@@ -11047,16 +11096,17 @@ async function autoApproveScreens(
     if (await page.locator("[data-composer-ask] [data-ask]").count())
       throw new Error("auto-approve: a request is still in the composer");
     await page.locator('[data-room-pane-button="people"]:visible').click();
-    await page.locator("[data-team-mine] [data-team-more]").click();
+    // The rules are in "Fila e status" at the foot of "Conectar agent" (mock v3).
+    await page.locator("[data-team-mine] [data-agent-new]").click();
+    await page.locator("[data-agent-wizard] [data-agent-queue-toggle]").click();
     const rule = page.locator(
       `[data-approve-rules] [data-approve-rule="${NAVIGATE} ${HOST}"]`,
     );
     await rule.waitFor();
     if (!(await rule.innerText()).includes(en ? "approved 1" : "aprovou 1"))
       throw new Error("auto-approve: the rule list does not count the ask");
-    // The list is low in the Equipe pane's own scroll box: let the pane settle (its sections load and can reset the
-    // scroll), then scroll the box so the section is in view, check that the rule is on screen, and save at once.
-    await page.locator("[data-agents] [data-cloud-settings]").waitFor();
+    // The list is low in the dialog's own scroll box: let it settle, then scroll the box so the section is in view,
+    // check that the rule is on screen, and save at once.
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(600);
     const viewport = page.viewportSize()!;
