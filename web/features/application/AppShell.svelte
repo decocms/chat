@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { prefersReducedMotion } from "svelte/motion";
   import AgentFootSkeleton from "../agents/AgentFootSkeleton.svelte";
   import { dmFoot } from "./dmFoot";
   import { onMount, onDestroy, untrack } from "svelte";
@@ -48,6 +49,7 @@
   import { createOnboardingSession } from "../onboarding/session";
   import WelcomeChat from "../welcome/WelcomeChat.svelte";
   import WelcomeRow from "../welcome/WelcomeRow.svelte";
+  import { REVEAL_STEPS_MS, welcomeLanding } from "../welcome/landing";
   import {
     WELCOME_DM_OPEN_KEY,
     WELCOME_DONE_KEY,
@@ -323,6 +325,9 @@
   $effect(() => {
     if (
       deskLanding &&
+      // The welcome is the home's page while it shows (and in a first run before it is ready).
+      !welcomeShown &&
+      !welcomeFirstRun &&
       !$application.sessionDenied &&
       $personal.me &&
       !phone.current
@@ -574,6 +579,33 @@
   );
   // A phone's first run: the conversation alone, without the top bar, the DMs under it or the tabs.
   const phoneWelcome = $derived(phone.current && welcomeShown);
+  // The welcome's end (web/features/welcome/landing.ts): it turns into the room you made or picked, and the app comes in
+  // around that room while your agent starts it, with no button: the rail, then the room's sidebar, then its header
+  // (REVEAL_STEPS_MS from when you landed; all at once with reduced motion). Then it is the normal app.
+  const landedAt = $derived($welcomeLanding?.at ?? 0);
+  const landedRoom = $derived($welcomeLanding?.room ?? null);
+  let landStage = $state<0 | 1 | 2 | 3>(3);
+  $effect(() => {
+    if (!landedAt) return;
+    if (prefersReducedMotion.current) {
+      landStage = 3;
+      return;
+    }
+    landStage = 0;
+    const timers = REVEAL_STEPS_MS.map((ms, i) =>
+      setTimeout(
+        () => (landStage = (i + 1) as 1 | 2 | 3),
+        Math.max(0, landedAt + ms - Date.now()),
+      ),
+    );
+    return () => timers.forEach(clearTimeout);
+  });
+  const landReveal = $derived(
+    landStage < 3 &&
+      roomPage &&
+      $application.route.kind === "room" &&
+      $application.route.target.roomId === landedRoom,
+  );
   const home = $derived<HomeBridge>({
     pwa: services.pwa,
     personal: services.personal,
@@ -722,6 +754,20 @@
     // do not squeeze (273px less the aside's 8px on each side).
     welcomeOn && "md:[&>[data-home-dms]>*]:min-w-[257px]",
     phoneWelcome && "max-md:[&>[data-app-navigation]]:hidden",
+    landReveal && [
+      "[&>[data-app-navigation]]:transition-[opacity,translate] [&>[data-app-navigation]]:duration-500 [&>[data-app-navigation]]:ease-(--vb-ease-out-cubic)",
+      "md:[&_[data-room-sidebar]]:transition-[opacity,translate] md:[&_[data-room-sidebar]]:duration-500 md:[&_[data-room-sidebar]]:ease-(--vb-ease-out-cubic)",
+      "[&_[data-room-header]]:transition-[opacity,translate] [&_[data-room-header]]:duration-500 [&_[data-room-header]]:ease-(--vb-ease-out-cubic)",
+    ],
+    landReveal &&
+      landStage < 1 &&
+      "md:[&>[data-app-navigation]]:pointer-events-none md:[&>[data-app-navigation]]:-translate-x-4 md:[&>[data-app-navigation]]:opacity-0",
+    landReveal &&
+      landStage < 2 &&
+      "md:[&_[data-room-sidebar]]:pointer-events-none md:[&_[data-room-sidebar]]:-translate-x-4 md:[&_[data-room-sidebar]]:opacity-0",
+    landReveal &&
+      landStage < 3 &&
+      "[&_[data-room-header]]:pointer-events-none [&_[data-room-header]]:-translate-y-2 [&_[data-room-header]]:opacity-0",
     "group/shell bg-background text-sm leading-6 text-foreground",
     // Inter as the rail and a room's sidebar set it (cv08: the capital I with its bars): the Home and Settings too,
     // so "Inbox" reads the same on the Home as in a room (PO #5601).
@@ -884,11 +930,6 @@
           phone={phone.current}
           onreveal={(next) => (welcomeReveal = next)}
           onover={(next) => (welcomeOver = next)}
-          onfinish={() => {
-            if (!phone.current) return;
-            welcomeOpen = false;
-            void services.navigation.callbacks.smartInbox?.().catch(() => {});
-          }}
           oninbox={() => {
             welcomeOpen = false;
             void services.navigation.callbacks.smartInbox?.().catch(() => {});

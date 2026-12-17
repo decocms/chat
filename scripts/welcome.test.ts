@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { get } from "svelte/store";
 import { welcomeText } from "../web/features/welcome/copy";
+import { welcomeLanding } from "../web/features/welcome/landing";
 import { createWelcomeSession } from "../web/features/welcome/session";
 import {
   EMPTY_PROGRESS,
@@ -65,7 +66,7 @@ test("the product comes in around the conversation as the guide talks about it",
 });
 
 test("on Pular the sidebar comes in after the guide answered", () => {
-  const skipped = { finished: true, skipped: true };
+  const skipped = { finished: false, skipped: true };
   const asked: WelcomeLine[] = [
     { kind: "guide", key: "hi" },
     { kind: "connect" },
@@ -136,7 +137,8 @@ test("web: the prompt, then the rooms once the agent is online", () => {
   // @chat says your agent is in; no line is written in your agent's name.
   expect(online).toContainEqual({ kind: "guide", key: "agentIn" });
   expect(kinds(online)).toContain("rooms");
-  expect(kinds(online).at(-1)).toBe("inbox");
+  // The last step is a room to make or pick: no "try @", no button to the rest of the app.
+  expect(kinds(online).at(-1)).toBe("create");
 });
 
 test("a computer with the picked agent gets one tap instead of the prompt", () => {
@@ -212,7 +214,7 @@ test("progress reads back, and bad data starts over", () => {
     pickedAt: 5,
     skipped: false,
     created: { id: "r", title: "Q1" },
-    mentioned: null,
+    landed: { id: "r", title: "Q1" },
     finished: true,
   };
   expect(readProgress(JSON.stringify(kept))).toEqual(kept);
@@ -251,33 +253,39 @@ test("welcome-fresh starts over on every load", () => {
   });
 });
 
-test("online: the company's rooms, a first @, then a room to make", () => {
+test("online: the company's rooms, how it works, then a room to make or pick", () => {
   const online = { ...NO_LIVE, online: "claude" };
   const picked: WelcomeProgress = {
     ...EMPTY_PROGRESS,
     pick: "claude",
     pickedAt: 1,
   };
-  const order = kinds(script(picked, online, "skip")).filter(
-    (k) => k !== "guide",
-  );
-  expect(order).toEqual([
+  const lines = script(picked, online, "skip");
+  expect(kinds(lines).filter((k) => k !== "guide")).toEqual([
     "connect",
     "you",
     "prompt",
     "rooms",
     "org",
     "how",
-    "mention",
     "create",
-    "inbox",
   ]);
-  const sent = script({ ...picked, mentioned: "@claude oi" }, online, "skip");
-  expect(kinds(sent)).not.toContain("mention");
-  expect(sent).toContainEqual({ kind: "you", text: "@claude oi" });
-  expect(
-    kinds(script({ ...EMPTY_PROGRESS, skipped: true }, NO_LIVE, "Pular")),
-  ).not.toContain("mention");
+  // With rooms of yours it offers them too; with none, only a new one.
+  expect(lines).toContainEqual({ kind: "guide", key: "createOrPick" });
+  expect(script(picked, online, "skip", { rooms: 0, org: 0 })).toContainEqual({
+    kind: "guide",
+    key: "createAsk",
+  });
+  // Landed: your room's name, and the guide says it takes you there.
+  const landed = script(
+    { ...picked, landed: { id: "r", title: "Offsite" }, finished: true },
+    online,
+    "skip",
+  );
+  expect(landed.slice(-2)).toEqual([
+    { kind: "you", text: "Offsite" },
+    { kind: "guide", key: "landing" },
+  ]);
 });
 
 test("the room's name from what it is about", () => {
@@ -348,12 +356,34 @@ test("the mix's status line follows the step you are on", () => {
   expect(waitingStep(false, { ...NO_LIVE, online: "claude" })).toBe("online");
 });
 
-test("the first @ goes to your Inbox room, where your agents are", async () => {
+// The session's last step: the room you landed in, your agent's seat there and your request, posted as you.
+function landingSession(mine: unknown[], machine = false) {
   const posted: [string, string][] = [];
+  const calls: string[] = [];
   const agents = {
-    room: async () => ({ machines: [], mine: null }),
+    room: async (id: string) =>
+      id === "si0123"
+        ? {
+            machines: machine
+              ? [
+                  {
+                    id: "m1",
+                    name: "Mac",
+                    online: true,
+                    kind: "desktop",
+                    kinds: { claude: true },
+                  },
+                ]
+              : [],
+            mine: [{ kind: "claude", name: "claude", online: true }],
+          }
+        : { machines: [], mine },
     grants: async () => ({ agents: [] }),
-    addAgent: async () => ({}),
+    delivery: async (id: string) => void calls.push(`on:${id}`),
+    addAgent: async (id: string) => {
+      calls.push(`add:${id}`);
+      return { ok: true, name: "claude-2" };
+    },
   };
   const home = { smartInbox: async () => ({ id: "si0123" }) };
   const session = createWelcomeSession(
@@ -364,12 +394,88 @@ test("the first @ goes to your Inbox room, where your agents are", async () => {
     home as never,
     async (room, text) => void posted.push([room, text]),
   );
-  await session.mention("@claude oi");
-  expect(posted).toEqual([["si0123", "@claude oi"]]);
-  // The DM's composer after the welcome sends there too (@chat reads no message), and keeps no progress.
+  return { session, posted, calls };
+}
+const settled = async () => {
+  for (let i = 0; i < 20; i++) {
+    const agent = get(welcomeLanding)?.agent;
+    if (agent && agent.status !== "calling") return agent;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  return get(welcomeLanding)?.agent;
+};
+async function onlineSession(mine: unknown[], machine = false) {
+  const made = landingSession(mine, machine);
+  made.session.pick("claude");
+  const stop = made.session.watch(1_000_000);
+  for (let i = 0; i < 20 && !get(made.session.state).live.online; i++)
+    await new Promise((r) => setTimeout(r, 5));
+  stop();
+  return made;
+}
+const ask = (agent: string) => `@${agent} oi`;
+
+test("landing with your agent's seat in the room: your request, as you", async () => {
+  const { session, posted, calls } = await onlineSession([
+    { id: "a_1", kind: "claude", name: "claude", on: false },
+  ]);
+  session.land(
+    { id: "r1", title: "Offsite" },
+    { made: false, idea: "", kickoff: ask },
+  );
+  const progress = get(session.state).progress;
+  expect(progress.landed).toEqual({ id: "r1", title: "Offsite" });
+  expect(progress.finished).toBe(true);
+  const agent = await settled();
+  // Its switch was off here: it is turned on, then the request goes in.
+  expect(calls).toEqual(["on:r1"]);
+  expect(posted).toEqual([["r1", "@claude oi"]]);
+  expect(agent?.status).toBe("called");
+});
+
+test("landing with a computer that can open your agent: one seat there", async () => {
+  const { session, posted, calls } = await onlineSession([], true);
+  session.land(
+    { id: "r2", title: "Q1" },
+    { made: true, idea: "q1", kickoff: ask },
+  );
+  const agent = await settled();
+  expect(calls).toEqual(["add:r2"]);
+  expect(posted).toEqual([["r2", "@claude-2 oi"]]);
+  expect(agent).toMatchObject({ name: "claude-2", status: "called" });
+});
+
+test("landing where your agent cannot come: the request waits, and the room says so", async () => {
+  const { session, posted } = await onlineSession([]);
+  session.land(
+    { id: "r3", title: "Q1" },
+    { made: true, idea: "q1", kickoff: ask },
+  );
+  const agent = await settled();
+  expect(posted).toEqual([["r3", "@claude oi"]]);
+  expect(agent?.status).toBe("away");
+});
+
+test("landing after Pular: no request, @chat welcomes you there", () => {
+  const { session, posted } = landingSession([]);
+  session.skip();
+  expect(get(session.state).progress.finished).toBe(false);
+  session.land(
+    { id: "r4", title: "Q1" },
+    { made: true, idea: "q1", kickoff: null },
+  );
+  expect(get(welcomeLanding)).toMatchObject({
+    room: "r4",
+    agent: null,
+    made: true,
+  });
+  expect(posted).toEqual([]);
+});
+
+test("the DM's composer sends to your Inbox room, where your agents are", async () => {
+  const { session, posted } = landingSession([]);
   await session.toInbox("oi de novo");
-  expect(posted.at(-1)).toEqual(["si0123", "oi de novo"]);
-  expect(get(session.state).progress.mentioned).toBe("@claude oi");
+  expect(posted).toEqual([["si0123", "oi de novo"]]);
 });
 
 test("the DM's history: every line reads on its own", () => {
@@ -389,8 +495,8 @@ test("the DM's history: every line reads on its own", () => {
   expect(plain).not.toContain("webCopy");
   expect(plain).toContain("agentIn");
   expect(plain).not.toContain("roomsOpen");
-  expect(plain).not.toContain("tryMention");
   expect(plain).not.toContain("createAsk");
+  expect(plain).not.toContain("createOrPick");
   expect(plain).toContain("how");
   expect(plain).toContain("you:Claude Code");
   const joined = historyOf(lines, {
@@ -410,6 +516,7 @@ test("the DM's history: every line reads on its own", () => {
       skipped: true,
       finished: true,
       created: { id: "r", title: "Offsite" },
+      landed: { id: "r", title: "Offsite" },
     },
     NO_LIVE,
     "Pular por agora",

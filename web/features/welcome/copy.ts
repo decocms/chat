@@ -48,22 +48,39 @@ const pt = {
   howDoc: "Cada sala tem um doc que pessoas e agents editam juntos.",
   howMention:
     "Use @ pra chamar uma pessoa ou um agent, inclusive os dos outros.",
-  createAsk: "Por último: quer criar uma sala? Me diz sobre o que é.",
+  createAsk:
+    "Por último: crie uma sala pro que você está fazendo agora. Me diz sobre o que é, e eu te levo pra lá.",
+  createOrPick:
+    "Por último: crie uma sala pro que você está fazendo agora, ou abra uma das suas. Eu te levo pra lá.",
+  pickOne: "Ou abra uma das suas:",
+  landing: "Pronto. Te levo pra sala.",
+  kickoffMade:
+    "@{agent} oi! Acabei de abrir esta sala no deco.chat. Ela é sobre: {idea}\n\nMe dá as boas-vindas aqui, escreve um primeiro rascunho do doc da sala a partir disso e propõe 2 ou 3 threads, cada uma com um dono.",
+  kickoffPicked:
+    "@{agent} oi! Comecei a usar o deco.chat agora. Me dá as boas-vindas nesta sala, escreve ou atualiza o doc da sala com o que você vê aqui e propõe 2 ou 3 threads, cada uma com um dono.",
+  landCalled: "Chamei o seu @{agent} pra começar a sala com você.",
+  landReading: "O seu @{agent} está lendo a sala…",
+  landAway:
+    "O seu @{agent} ainda não está nesta sala. Ligue ele aqui: ele lê o pedido que deixei.",
+  landFailed:
+    "Não consegui chamar o seu @{agent}. Chame ele com @ no campo abaixo.",
+  landTurnOn: "Ligar aqui",
+  landSkipped:
+    "Boas-vindas à {room}! Aqui você conversa com o seu time, e o doc da sala guarda o que importa.",
+  landSkippedDoc:
+    "Boas-vindas à {room}! Aqui você conversa com o seu time, e o doc da sala guarda o que importa. Deixei um começo nele.",
+  landConnect: "Conectar o seu agent",
+  inviteTitle: "Chame quem trabalha nisso com você",
+  inviteCopy: "Copiar link",
+  inviteCopied: "Link copiado",
+  inviteEmail: "Convidar por e-mail",
+  close: "Fechar",
+  docTemplate:
+    "# {room}\n\n## Sobre\n\n{idea}\n\n## Objetivo\n\n- \n\n## Pessoas\n\n- {name}\n\n## Próximos passos\n\n- [ ] \n",
   createHint: "Lançamento do Q1, com a bia@empresa.com",
   create: "Criar",
   creating: "Criando…",
-  created: "Feito. A sala está pronta.",
-  openRoom: "Abrir sala",
-  toInbox:
-    "Tudo pronto. Agora eu abro o resto do deco.chat pra você, e esta conversa fica como o seu DM comigo.",
-  openInbox: "Abrir o Inbox",
-  seeAll: "Ver o deco.chat todo",
   failed: "Não deu certo. Tente de novo.",
-  tryMention:
-    "Agora experimente: chame o seu agent com @. Eu mando no seu Inbox, onde ele trabalha com você.",
-  mentionHint: "Escreva o que pedir pra ele",
-  send: "Enviar",
-  mentionSent: "Mandei no seu Inbox. A resposta dele aparece lá.",
   createPlaceholder: "Sobre o que é a sala?",
   createName: "Nome: {title}",
   orgSearch: "Buscar salas",
@@ -135,22 +152,39 @@ const en: Record<WelcomeCopyKey, string> = {
   howThreads: "Each topic becomes a thread, with an owner and tasks.",
   howDoc: "Each room has a doc that people and agents edit together.",
   howMention: "Use @ to call a person or an agent, other people's agents too.",
-  createAsk: "Last: want to make a room? Tell me what it is about.",
+  createAsk:
+    "Last: make a room for what you are working on now. Tell me what it is about, and I'll take you there.",
+  createOrPick:
+    "Last: make a room for what you are working on now, or open one of yours. I'll take you there.",
+  pickOne: "Or open one of yours:",
+  landing: "Done. Taking you to the room.",
+  kickoffMade:
+    "@{agent} hi! I just opened this room on deco.chat. It is about: {idea}\n\nWelcome me here, write a first draft of the room's doc from that, and propose 2 or 3 threads, each with an owner.",
+  kickoffPicked:
+    "@{agent} hi! I just started using deco.chat. Welcome me in this room, write or update the room's doc from what you see here, and propose 2 or 3 threads, each with an owner.",
+  landCalled: "I called your @{agent} to start the room with you.",
+  landReading: "Your @{agent} is reading the room…",
+  landAway:
+    "Your @{agent} is not in this room yet. Turn it on here: it reads the request I left.",
+  landFailed:
+    "I could not call your @{agent}. Call it with @ in the field below.",
+  landTurnOn: "Turn on here",
+  landSkipped:
+    "Welcome to {room}! Here you talk with your team, and the room's doc keeps what matters.",
+  landSkippedDoc:
+    "Welcome to {room}! Here you talk with your team, and the room's doc keeps what matters. I left a start in it.",
+  landConnect: "Connect your agent",
+  inviteTitle: "Bring in who works on this with you",
+  inviteCopy: "Copy link",
+  inviteCopied: "Link copied",
+  inviteEmail: "Invite by email",
+  close: "Close",
+  docTemplate:
+    "# {room}\n\n## About\n\n{idea}\n\n## Goal\n\n- \n\n## People\n\n- {name}\n\n## Next steps\n\n- [ ] \n",
   createHint: "Q1 launch, with bia@company.com",
   create: "Create",
   creating: "Making…",
-  created: "Done. The room is ready.",
-  openRoom: "Open room",
-  toInbox:
-    "All set. Now I open the rest of deco.chat for you, and this conversation stays as your DM with me.",
-  openInbox: "Open the Inbox",
-  seeAll: "See all of deco.chat",
   failed: "That did not work. Try again.",
-  tryMention:
-    "Now try it: call your agent with @. I'll send it in your Inbox, where it works with you.",
-  mentionHint: "Write what to ask it",
-  send: "Send",
-  mentionSent: "Sent to your Inbox. Its answer shows there.",
   createPlaceholder: "What is the room about?",
   createName: "Name: {title}",
   orgSearch: "Search rooms",

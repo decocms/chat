@@ -40,9 +40,10 @@ export type WelcomeProgress = {
   pickedAt: number;
   skipped: boolean;
   created: { id: string; title: string } | null;
-  /** What you sent your agent when the guide asked you to try an @ (in your own DM). */
-  mentioned: string | null;
-  /** The first run is over (you skipped, or the guide's last step): the whole product shows around the conversation. */
+  /** The room the welcome ended in: the one you made or the one of yours you picked (its last step). The welcome
+   *  turns into that room, and your agent starts it there. */
+  landed: { id: string; title: string } | null;
+  /** The first run is over (you landed in a room): the whole product shows around it. */
   finished: boolean;
 };
 export const EMPTY_PROGRESS: WelcomeProgress = {
@@ -50,7 +51,7 @@ export const EMPTY_PROGRESS: WelcomeProgress = {
   pickedAt: 0,
   skipped: false,
   created: null,
-  mentioned: null,
+  landed: null,
   finished: false,
 };
 export const progressKey = (email: string) => `vb:welcome:${email}`;
@@ -69,7 +70,12 @@ export function readProgress(raw: string | null): WelcomeProgress {
         typeof v.created.title === "string"
           ? { id: v.created.id, title: v.created.title }
           : null,
-      mentioned: typeof v.mentioned === "string" ? v.mentioned : null,
+      landed:
+        v.landed &&
+        typeof v.landed.id === "string" &&
+        typeof v.landed.title === "string"
+          ? { id: v.landed.id, title: v.landed.title }
+          : null,
       finished: v.finished === true,
     };
   } catch {
@@ -134,10 +140,7 @@ export type WelcomeLine =
   | { kind: "rooms" }
   | { kind: "org" }
   | { kind: "how" }
-  | { kind: "mention" }
-  | { kind: "create" }
-  | { kind: "created" }
-  | { kind: "inbox" };
+  | { kind: "create" };
 
 /** What the guide knows about your rooms when it talks about them: how many rooms you are in (its cards) and how many
  *  are open to your company (null while it reads them). It talks only about what is there: no rooms, no line about
@@ -185,24 +188,17 @@ export function script(
   if (facts.org > 0)
     lines.push({ kind: "guide", key: "roomsOpen" }, { kind: "org" });
   lines.push({ kind: "guide", key: "how" }, { kind: "how" });
-  if (live.online) {
-    lines.push({ kind: "guide", key: "tryMention" });
-    if (progress.mentioned)
-      lines.push(
-        { kind: "you", text: progress.mentioned },
-        { kind: "guide", key: "mentionSent" },
-      );
-    else lines.push({ kind: "mention" });
-  }
-  lines.push({ kind: "guide", key: "createAsk" }, { kind: "create" });
-  if (progress.created)
+  // The last step (Rafael, thread 346655ee): make a room, or pick one of yours. The welcome turns into that room, where
+  // your agent starts it (no "try @" step, no button to the rest of the app: it comes in around the room).
+  lines.push(
+    { kind: "guide", key: facts.rooms > 0 ? "createOrPick" : "createAsk" },
+    { kind: "create" },
+  );
+  if (progress.landed)
     lines.push(
-      { kind: "you", text: progress.created.title },
-      { kind: "guide", key: "created" },
-      { kind: "created" },
+      { kind: "you", text: progress.landed.title },
+      { kind: "guide", key: "landing" },
     );
-  if (live.online)
-    lines.push({ kind: "guide", key: "toInbox" }, { kind: "inbox" });
   return lines;
 }
 
@@ -212,7 +208,8 @@ export type HistoryLine =
   | { who: "you"; text: string };
 /** The welcome as the DM's history: each line reads on its own, with no card after it (Rafael). A line that led into
  *  a card says what came of it ("Você entrou em …", "Como funciona" with its points), or
- *  goes when nothing came of it (the prompt, the @ you did not send, the room you did not make). Your own lines stay ("Claude Code", "Pular por agora"). */
+ *  goes when nothing came of it (the prompt, the room you did not make or pick). Your own lines stay ("Claude Code",
+ *  "Pular por agora", the room). */
 export function historyOf(
   lines: readonly WelcomeLine[],
   had: { rooms: readonly string[]; joined: readonly string[] },
@@ -245,10 +242,9 @@ export function historyOf(
             rooms: list(had.joined),
           });
         return;
-      case "tryMention":
-        if (next?.kind !== "mention") out.push({ who: "guide", key: line.key });
-        return;
+      // The ask for a room reads on its own only with the room you gave after it ("Lançamento do Q1").
       case "createAsk":
+      case "createOrPick":
         if (next?.kind === "create" && after?.kind === "you")
           out.push({ who: "guide", key: line.key });
         return;
@@ -292,9 +288,9 @@ export function revealOf(
   progress: Pick<WelcomeProgress, "finished" | "skipped">,
   shown: readonly WelcomeLine[],
 ): WelcomeReveal {
+  if (progress.finished) return "all";
   // On "Pular" the product comes in after the guide answered it, not before.
-  if (progress.finished && (!progress.skipped || said(shown, "skipped")))
-    return "all";
+  if (progress.skipped && said(shown, "skipped")) return "all";
   if (shown.some((l) => l.kind === "how")) return 2;
   if (said(shown, "roomsIn") || said(shown, "roomsOpen")) return 1;
   return 0;
@@ -306,17 +302,16 @@ export function revealOf(
 export const READ_BASE_MS = 600,
   READ_WORD_MS = 25,
   READ_MAX_MS = 1600,
-  /** One more second before a new part of the conversation (your rooms, the company's, how it works, the first @,
-   *  making a room, the end), so one part is read before the next comes in. */
+  /** One more second before a new part of the conversation (your rooms, the company's, how it works, the room to
+   *  start in), so one part is read before the next comes in. */
   SECTION_MS = 1000;
 export const SECTION_KEYS: ReadonlySet<WelcomeCopyKey> =
   new Set<WelcomeCopyKey>([
     "roomsIn",
     "roomsOpen",
     "how",
-    "tryMention",
     "createAsk",
-    "toInbox",
+    "createOrPick",
   ]);
 export function lineDelay(
   line: WelcomeLine,

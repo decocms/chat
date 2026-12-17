@@ -6,6 +6,7 @@ import type { AgentGrant, AgentsResult } from "../../../shared/schemas";
 import { createRoomApi } from "../../app/transport";
 import { createAgentsApi } from "../agents/api";
 import { createHomeApi } from "../home/api";
+import { welcomeLanding, type Landing } from "./landing";
 import {
   EMPTY_PROGRESS,
   NO_LIVE,
@@ -28,14 +29,21 @@ export type WelcomeSession = {
   state: Readable<WelcomeSnapshot>;
   pick(agent: WelcomeAgent): void;
   skip(): void;
-  /** The guide's last step: the first run is over, the product shows. */
-  finish(): void;
   /** One tap: your computer's app opens the picked agent in your Inbox room. */
   connect(): Promise<void>;
   created(room: { id: string; title: string }): void;
-  /** Your first @ to your agent: sent in your Inbox room (where your agents work with you), then kept. Throws when the
-   *  room refuses it. */
-  mention(text: string): Promise<void>;
+  /** The last step: you made or picked a room, the first run is over and the welcome turns into that room. With your
+   *  agent online it gets a seat there that is on (yours already, or one tap's worth: a computer of yours whose app can
+   *  open it) and your request (`kickoff(@name)`, posted as you: your own messages wake your agents). The room shows how
+   *  that went (welcomeLanding). */
+  land(
+    room: { id: string; title: string },
+    how: {
+      made: boolean;
+      idea: string;
+      kickoff: ((agent: string) => string) | null;
+    },
+  ): void;
   /** A message to your Inbox room (where your agents answer), from the DM's composer after the welcome: @chat reads no
    *  message, so the composer sends where somebody does. Throws when the room refuses it. */
   toInbox(text: string): Promise<void>;
@@ -117,21 +125,10 @@ export function createWelcomeSession(
       const now = get(state).progress;
       save({ ...now, pick: agent, pickedAt: Date.now(), skipped: false });
     },
+    // Pular: the product comes in (revealOf), and the guide goes on to the rooms and the last step; the first run is
+    // over when you land in a room.
     skip() {
-      save({ ...get(state).progress, skipped: true, finished: true });
-      try {
-        storage?.setItem(WELCOME_DONE_KEY, email);
-      } catch {
-        /* No storage: the next load starts clean again. */
-      }
-    },
-    finish() {
-      save({ ...get(state).progress, finished: true });
-      try {
-        storage?.setItem(WELCOME_DONE_KEY, email);
-      } catch {
-        /* No storage: the next load starts clean again. */
-      }
+      save({ ...get(state).progress, skipped: true });
     },
     async connect() {
       const { progress, live } = get(state);
@@ -151,9 +148,71 @@ export function createWelcomeSession(
     created(room) {
       save({ ...get(state).progress, created: room });
     },
-    async mention(text) {
-      await toInbox(text);
-      save({ ...get(state).progress, mentioned: text });
+    land(room, how) {
+      const { progress, live } = get(state);
+      save({ ...progress, landed: room, finished: true });
+      try {
+        storage?.setItem(WELCOME_DONE_KEY, email);
+      } catch {
+        /* No storage: the next load starts clean again. */
+      }
+      const kind = progress.pick;
+      const agent: Landing["agent"] =
+        kind && live.online && how.kickoff
+          ? { kind, name: live.online, status: "calling", sentAt: 0 }
+          : null;
+      welcomeLanding.set({
+        room: room.id,
+        title: room.title,
+        made: how.made,
+        idea: how.idea,
+        at: Date.now(),
+        agent,
+        doc: false,
+        closed: false,
+      });
+      if (!agent || !kind || !how.kickoff) return;
+      const kickoff = how.kickoff;
+      const settle = (patch: Partial<NonNullable<Landing["agent"]>>) =>
+        welcomeLanding.update((l) =>
+          l && l.room === room.id && l.agent
+            ? { ...l, agent: { ...l.agent, ...patch } }
+            : l,
+        );
+      void (async () => {
+        const signal = AbortSignal.timeout(20_000);
+        try {
+          // Your agent's seat in the room: on if it is off; made on a computer whose app can open it; else none (the
+          // request waits in the room for when you turn it on).
+          const here = await agentsApi.room(room.id, signal);
+          const seat = (here.mine ?? []).find((a) => a.kind === kind);
+          let name = seat?.name ?? agent.name,
+            reach = !!seat;
+          if (seat && !seat.on)
+            await agentsApi.delivery(
+              room.id,
+              { on: true, agent: seat.id },
+              signal,
+            );
+          else if (!seat && live.machine) {
+            const made = await agentsApi.addAgent(
+              room.id,
+              { machine: live.machine.id, kind },
+              signal,
+            );
+            name = made.name ?? name;
+            reach = true;
+          }
+          await post(room.id, kickoff(name));
+          settle({
+            name,
+            status: reach ? "called" : "away",
+            sentAt: Date.now(),
+          });
+        } catch {
+          settle({ status: "failed" });
+        }
+      })();
     },
     toInbox,
     watch(every = POLL_MS) {

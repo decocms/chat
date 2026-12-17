@@ -33,6 +33,7 @@
   import { setupPrompt } from "../smart-inbox/agents";
   import { welcomeText, type WelcomeCopyKey } from "./copy";
   import ConnectCard from "./ConnectCard.svelte";
+  import { welcomeLanding } from "./landing";
   import {
     AGENT_NAME,
     ORG_SEARCH_AT,
@@ -71,7 +72,6 @@
     oninbox,
     onrooms,
     onreveal,
-    onfinish,
     onover,
     phone = false,
   }: {
@@ -86,11 +86,9 @@
     onrooms: () => void;
     /** How much of the product shows around the conversation (AppShell draws it). */
     onreveal?: (reveal: WelcomeReveal) => void;
-    /** "Ver o deco.chat todo" was pressed (a phone leaves the conversation for its Inbox). */
-    onfinish?: () => void;
     /** The conversation turned into your DM with @chat (or back): the sidebar's row follows it. */
     onover?: (over: boolean) => void;
-    /** A phone: the conversation alone, and its end goes to the phone's Inbox. */
+    /** A phone: the conversation alone. */
     phone?: boolean;
   } = $props();
   const view = untrack(() => session.state);
@@ -111,7 +109,10 @@
   // make here does not count: the lines already said stay as they are.
   const facts = $derived<WelcomeFacts>({
     rooms: roomCards(me.books).filter(
-      (r) => !joined.has(r.id) && r.id !== progress.created?.id,
+      (r) =>
+        !joined.has(r.id) &&
+        r.id !== progress.created?.id &&
+        r.id !== progress.landed?.id,
     ).length,
     org: open === null ? null : open.length,
   });
@@ -159,10 +160,7 @@
       case "rooms":
       case "org":
       case "how":
-      case "mention":
       case "create":
-      case "created":
-      case "inbox":
         return "";
       default: {
         const never: never = item;
@@ -170,53 +168,21 @@
       }
     }
   }
-  const reveal = $derived(revealOf(progress, visible));
-  // The first run is over and the guide said its last line: the conversation is your DM with @chat from here (its
-  // header, the DM's foot), with what was said kept above as its first messages.
-  const over = $derived(
-    progress.finished && (overAtOpen || shown >= lines.length),
-  );
+  // Leaving for the room you landed in: what shows around the conversation stays as it was (the room's reveal is the
+  // shell's, around the room), so nothing slides in here in the 250 ms before it goes.
+  let leaving = $state<WelcomeReveal | null>(null);
+  // From the tap on a room to the room: what shows stays as it was before the tap (the sidebar does not come in here
+  // only to go again; it comes in around the room).
+  let held = $state<WelcomeReveal | null>(null);
+  const reveal = $derived(leaving ?? held ?? revealOf(progress, visible));
+  // A conversation that was over when it opened is your DM with @chat (its header, the DM's foot), with what was said
+  // kept as its first messages. The first run itself ends in a room (land), not here.
+  const over = $derived(overAtOpen);
   $effect(() => {
     onover?.(over);
   });
-  // The end, in three phases: the welcome; "settling" (350 ms, none with reduced motion): the column widens to the
-  // room's chat column, the cards fold, the gaps close to the chat's and the composer comes up; then "dm": the room's
-  // own chat (Chat.svelte) with the same lines. A conversation that was over before (a reload) opens as "dm".
-  const SETTLE_MS = 350;
-  let phase = $state<"welcome" | "settling" | "dm">(
-    overAtOpen ? "dm" : "welcome",
-  );
-  let settle: ReturnType<typeof setTimeout> | undefined;
-  $effect(() => {
-    if (!over) return;
-    untrack(() => {
-      if (phase !== "welcome") return;
-      phase = "settling";
-      settle = setTimeout(() => void toDm(), reduced.current ? 0 : SETTLE_MS);
-    });
-  });
-  onDestroy(() => clearTimeout(settle));
-  /** The swap to the room's chat, which sits at the foot of its column as a room's does: the first line is measured
-   *  before and after, and the chat slides from where the welcome's lines were down to its place (FLIP, 300 ms). */
-  async function toDm() {
-    const first = scroller?.querySelector<HTMLElement>(
-      '[data-welcome-line="0"]',
-    );
-    const from = first?.getBoundingClientRect().top;
-    phase = "dm";
-    await tick();
-    const timeline = scroller?.querySelector<HTMLElement>(
-      "[data-chat-timeline]",
-    );
-    const row = timeline?.querySelector<HTMLElement>("[data-chat-row]");
-    if (!timeline || !row || from === undefined || reduced.current) return;
-    const delta = from - row.getBoundingClientRect().top;
-    if (Math.abs(delta) < 1) return;
-    timeline.animate(
-      [{ transform: `translateY(${delta}px)` }, { transform: "none" }],
-      { duration: 300, easing: "cubic-bezier(0.215, 0.61, 0.355, 1)" },
-    );
-  }
+  // A finished conversation opens as the DM: the room's own chat (Chat.svelte) with the same lines.
+  const phase: "welcome" | "dm" = overAtOpen ? "dm" : "welcome";
   $effect(() => {
     onreveal?.(reveal);
   });
@@ -342,6 +308,13 @@
     openFile: () => {},
   } as unknown as ChatActions;
   const rooms = $derived(roomCards(me.books));
+  // The rooms to pick at the last step: yours, and the company's you joined here.
+  const picks = $derived([
+    ...rooms,
+    ...(open ?? [])
+      .filter((r) => joined.has(r.id) && !rooms.some((o) => o.id === r.id))
+      .map((r) => ({ id: r.id, title: r.title })),
+  ]);
   const prompt = setupPrompt(location.origin);
   let copied = $state<"idle" | "done" | "failed">("idle");
   // How the wait for your agent looks (Rafael, msg 427): `?waiting=a|b|c`; the mix by default.
@@ -414,32 +387,54 @@
     making = "busy";
     try {
       const made = await home.startRoom(text, AbortSignal.timeout(30_000));
-      session.created({ id: made.id, title: suggestTitle(text) || text });
+      const room = { id: made.id, title: suggestTitle(text) || text };
+      session.created(room);
       onrooms();
       making = "idle";
+      land(room, true, text);
     } catch {
       making = "failed";
     }
   }
-  // A first @: sent to your agent in your Inbox (session.mention).
-  let ask = $state(""),
-    asking = $state<"idle" | "busy" | "failed">("idle");
-  const handle = $derived(`@${live.online ?? progress.pick ?? "claude"}`);
-  $effect(() => {
-    if (!ask && live.online) ask = `${handle} `;
-  });
-  async function mention(event: SubmitEvent) {
-    event.preventDefault();
-    const text = ask.trim();
-    if (!text || text === handle || asking === "busy") return;
-    asking = "busy";
-    try {
-      await session.mention(text);
-      asking = "idle";
-    } catch {
-      asking = "failed";
-    }
+  // The last step: the room you made or picked. The guide says it takes you there, then the welcome fades and the room
+  // opens; your agent is called there with your request (session.land), or @chat welcomes you there when you skipped.
+  let going = $state<string | null>(null);
+  function land(room: { id: string; title: string }, made = false, about = "") {
+    if (going || progress.landed) return;
+    going = room.id;
+    held = revealOf(progress, visible);
+    session.land(room, {
+      made,
+      idea: about,
+      kickoff: live.online
+        ? (agent) =>
+            say(made ? "kickoffMade" : "kickoffPicked", { agent, idea: about })
+        : null,
+    });
   }
+  // After the guide's last line: 600 ms to read it, the welcome fades (250 ms), then the room. At once with reduced
+  // motion.
+  $effect(() => {
+    const room = progress.landed;
+    if (!room || overAtOpen || shown < lines.length) return;
+    const wait = reduced.current ? 0 : 600;
+    const timer = setTimeout(() => {
+      leaving = untrack(() => held ?? revealOf(progress, visible));
+      fade = setTimeout(
+        () => {
+          // The reveal around the room counts from when the room opens.
+          welcomeLanding.update((l) =>
+            l && l.room === room.id ? { ...l, at: Date.now() } : l,
+          );
+          onopen(room.id);
+        },
+        reduced.current ? 0 : 250,
+      );
+    }, wait);
+    return () => clearTimeout(timer);
+  });
+  let fade: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(fade));
   // Your agent's state is read by the app's shell (AppShell runs session.watch), so the sidebar's row knows it too.
   onMount(() => {
     account
@@ -779,7 +774,8 @@
       {#each rooms as room (room.id)}<li>
           <button
             type="button"
-            onclick={() => onopen(room.id)}
+            onclick={() => land({ id: room.id, title: room.title ?? "" })}
+            disabled={!!going}
             class="group flex w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
           >
             <Avatar
@@ -835,7 +831,10 @@
                 size="sm"
                 variant={inside ? "default" : "outline"}
                 disabled={joining === room.id}
-                onclick={() => (inside ? onopen(room.id) : void join(room.id))}
+                onclick={() =>
+                  inside
+                    ? land({ id: room.id, title: room.title })
+                    : void join(room.id)}
                 >{#if joining === room.id}<Spinner class="size-3.5" />{/if}{say(
                   inside ? "open" : "join",
                 )}</Button
@@ -858,26 +857,8 @@
           />{say(entry.key)}
         </li>{/each}
     </ul>
-  {:else if item.kind === "mention"}
-    {#snippet field()}<input
-        bind:value={ask}
-        aria-label={say("tryMention")}
-        placeholder={say("mentionHint")}
-        class="h-9 w-full border-0 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
-      />{/snippet}
-    {#snippet action()}<Button
-        type="submit"
-        disabled={!ask.trim() || ask.trim() === handle || asking === "busy"}
-        >{#if asking === "busy"}<Spinner class="size-4" />{/if}{say(
-          "send",
-        )}</Button
-      >{/snippet}
-    {@render pill(agentFace, mention, field, action)}
-    {#if asking === "failed"}<p class="m-0 pt-2 text-xs text-destructive">
-        {say("failed")}
-      </p>{/if}
   {:else if item.kind === "create"}
-    {#if !progress.created}
+    {#if !progress.created && !progress.landed}
       {#snippet face()}<Avatar
           subject={{ kind: "room", title: suggested || "·" }}
           size="sm"
@@ -903,29 +884,23 @@
       {@render pill(face, make, field, action)}
       {#if making === "failed"}<p class="m-0 pt-2 text-xs text-destructive">
           {say("failed")}
-        </p>{/if}{/if}
-  {:else if item.kind === "created" && progress.created}
-    {@const made = progress.created}
-    <div>
-      <Button variant="outline" onclick={() => onopen(made.id)}
-        ><Avatar
-          subject={{ kind: "room", title: made.title }}
-          size="2xs"
-        />{say("openRoom")}</Button
-      >
-    </div>
-  {:else if item.kind === "inbox"}
-    <div>
-      {#if progress.finished}<Button onclick={oninbox}
-          ><Icon icon="inbox-01" size={16} />{say("openInbox")}</Button
-        >{:else}<Button
-          data-welcome-finish
-          onclick={() => {
-            session.finish();
-            onfinish?.();
-          }}><Icon icon="arrow-right" size={16} />{say("seeAll")}</Button
-        >{/if}
-    </div>
+        </p>{/if}
+      <!-- Or one of your rooms, one tap: the welcome ends there the same way. -->
+      {#if picks.length}<div class="flex max-w-xl flex-col gap-2 pt-3">
+          <p class="m-0 text-xs text-muted-foreground">{say("pickOne")}</p>
+          <div class="flex flex-wrap gap-2" data-welcome-picks>
+            {#each picks as room (room.id)}<Button
+                variant="outline"
+                size="sm"
+                disabled={!!going || making === "busy"}
+                onclick={() => land({ id: room.id, title: room.title ?? "" })}
+                ><Avatar
+                  subject={{ kind: "room", title: room.title ?? "" }}
+                  size="2xs"
+                />{room.title}</Button
+              >{/each}
+          </div>
+        </div>{/if}{/if}
   {/if}
 {/snippet}
 
@@ -980,7 +955,7 @@
         variant="ghost"
         class="ml-auto shrink-0"
         data-welcome-to-inbox
-        onclick={() => onfinish?.()}
+        onclick={oninbox}
         ><Icon icon="inbox-01" size={16} />{say("dmEnd")}</Button
       >{/if}
   </header>
@@ -1004,21 +979,15 @@
     </div>{:else}
     <div
       bind:this={scroller}
+      data-welcome-leaving={leaving !== null || undefined}
       class={[
-        "min-h-0 flex-1 overflow-y-auto transition-[padding] duration-300 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
-        phase === "settling" && "px-4 md:px-6",
+        "min-h-0 flex-1 overflow-y-auto transition-[opacity,translate] duration-250 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
+        leaving !== null && "-translate-y-2 opacity-0",
       ]}
     >
       <!-- The first run's column starts at the top of the page and grows down, as ChatGPT's first run (msg 394). At the
-         end it widens to the room's full chat column (its auto margins follow the max-width), and the cards fold. -->
-      <div
-        class={[
-          "mx-auto flex flex-col transition-[max-width,padding] duration-300 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
-          phase === "settling"
-            ? "max-w-full px-0 pt-9 pb-6"
-            : "max-w-2xl px-3 pt-9 pb-32",
-        ]}
-      >
+         end it fades, and the room you made or picked opens in its place. -->
+      <div class="mx-auto flex max-w-2xl flex-col px-3 pt-9 pb-32">
         {#each visible as item, i (i)}
           {@const message = messages[i]}
           {@const after = message ? before(i) : undefined}
@@ -1033,7 +1002,7 @@
               "scroll-mt-4 animate-in transition-[padding] duration-300 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:0.5rem] motion-reduce:animate-none motion-reduce:transition-none",
               i > 0 &&
                 (!message || (after && continues(after, message))) &&
-                (phase === "settling" ? "pt-0" : BLOCK_GAP),
+                BLOCK_GAP,
             ]}
           >
             {#if message}<Message
@@ -1045,43 +1014,21 @@
                 still
               />{/if}
             {#if item.kind !== "guide" && item.kind !== "you"}
-              <!-- A card goes in the body column of the message above it (the chat's row shape). At the end it folds
-                 (its row to 0, faded): the DM's history keeps only what was said. -->
-              <div
-                class={[
-                  "grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-300 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
-                  phase === "settling"
-                    ? "grid-rows-[0fr] opacity-0"
-                    : "grid-rows-[1fr]",
-                ]}
-                inert={phase !== "welcome"}
-              >
-                <!-- Clipped only while it folds: at rest a clip cuts the focus rings, borders and shadows at the card's
-                     edges (Rafael: "cortando cards e inputs"). -->
-                <div
-                  class={["min-h-0", phase !== "welcome" && "overflow-hidden"]}
-                >
-                  <div class={[MESSAGE_ROW, "px-3"]}>
-                    <div class={MESSAGE_AVATAR}></div>
-                    <div class="min-w-0 flex-1">{@render line(item)}</div>
-                  </div>
-                </div>
+              <!-- A card goes in the body column of the message above it (the chat's row shape). Nothing around it
+                   clips: a clip cut the focus rings, borders and shadows at the card's edges (Rafael: "cortando cards e
+                   inputs"). min-w-0 keeps a card in its column on a phone. -->
+              <div class={[MESSAGE_ROW, "px-3"]} inert={leaving !== null}>
+                <div class={MESSAGE_AVATAR}></div>
+                <div class="min-w-0 flex-1">{@render line(item)}</div>
               </div>{/if}
           </div>
         {/each}
       </div>
     </div>{/if}
-  <!-- The app's composer comes up under the DM (its row grows from 0, 300 ms; at once with reduced motion). @chat
-       reads no message (it answers nothing, and its channel is receive-only: src/chatChannel.ts), so what you send
-       goes to your Inbox, where your agents answer; the line over the composer says so, and the Inbox opens. -->
-  <div
-    class={[
-      "grid shrink-0 transition-[grid-template-rows] duration-300 ease-(--vb-ease-out-cubic) motion-reduce:transition-none",
-      phase === "welcome" ? "grid-rows-[0fr]" : "grid-rows-[1fr]",
-    ]}
-    inert={phase === "welcome"}
-  >
-    <div class="min-h-0 overflow-hidden" data-welcome-composer>
+  <!-- Under the DM, the app's composer. @chat reads no message (it answers nothing, and its channel is receive-only:
+       src/chatChannel.ts), so what you send goes to your Inbox, where your agents answer; the line over the composer
+       says so, and the Inbox opens. -->
+  {#if phase === "dm"}<div class="shrink-0" data-welcome-composer>
       <p
         class="m-0 px-4 pt-2 text-center text-xs text-muted-foreground md:px-6"
       >
@@ -1097,6 +1044,5 @@
         navigate={() => {}}
         agents={dmAgents}
       />
-    </div>
-  </div>
+    </div>{/if}
 </section>
