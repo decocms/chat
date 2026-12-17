@@ -2,7 +2,12 @@
 // turn it off again. Only room apps (apps/<name>.html); an MCP connection's app has no such link.
 import { client } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
-import { ErrorBody, OkResult, ShareResult } from "../../../shared/schemas";
+import {
+  ErrorBody,
+  OkResult,
+  ShareResult,
+  ShareState,
+} from "../../../shared/schemas";
 import { copyChatText } from "../chat/clipboard";
 import type { NoticeAction } from "../room-sidebar/threadActions";
 
@@ -26,6 +31,14 @@ async function answer<T>(
 export const createShareApi = (fetcher?: FetchLike) => {
   const share = client("/", fetcher).api.share;
   return {
+    /** Your live link to the app, or null: what the top bar's "Privado / Público" shows. */
+    state: async (roomId: string, fileId: string) =>
+      (
+        await answer(
+          await share.$get({ query: { book: roomId, fid: fileId } }),
+          ShareState,
+        )
+      ).link,
     share: async (roomId: string, fileId: string) =>
       answer(
         await share.$post({ json: { book: roomId, fid: fileId } }),
@@ -42,7 +55,7 @@ export const createShareApi = (fetcher?: FetchLike) => {
 };
 
 /** Makes (or gets again) the link, copies it and says so. A browser that refuses the copy after the request (Safari
- *  wants a fresh click) gets "Copiar link" on the notice instead. */
+ *  wants a fresh click) gets "Copiar link" on the notice instead. The link, or null when none was made. */
 export async function shareRoomApp(
   roomId: string,
   fileId: string,
@@ -52,7 +65,7 @@ export async function shareRoomApp(
     say: (text: string, action?: NoticeAction) => void;
     copy?: (text: string) => Promise<void>;
   },
-): Promise<boolean> {
+): Promise<ShareResult | null> {
   const { t, say, copy = copyChatText } = ports;
   const api = createShareApi(ports.fetcher);
   let link: ShareResult;
@@ -64,7 +77,7 @@ export async function shareRoomApp(
         error: error instanceof Error ? error.message : String(error),
       }),
     );
-    return false;
+    return null;
   }
   const off: NoticeAction = {
     label: t("Desativar link"),
@@ -77,7 +90,7 @@ export async function shareRoomApp(
   try {
     await copy(link.url);
     say(t("Link copiado. Qualquer pessoa com o link vê este app."), off);
-    return true;
+    return link;
   } catch {
     say(t("Link criado. Qualquer pessoa com o link vê este app."), {
       label: t("Copiar link"),
@@ -91,6 +104,34 @@ export async function shareRoomApp(
           () => say(t("Não consegui copiar o link.")),
         ),
     });
-    return false;
+    return link;
   }
+}
+
+/** The "Privado / Público" select in a room app's top bar: reads the state, Público makes and copies the link,
+ *  Privado turns it off (the public page then shows "Ops, nada aqui ainda"). */
+export type AppShare = {
+  state(fileId: string): Promise<ShareResult | null>;
+  publish(fileId: string): Promise<ShareResult | null>;
+  unpublish(token: string): Promise<boolean>;
+};
+
+export function createAppShare(
+  roomId: string,
+  ports: {
+    fetcher?: FetchLike;
+    t: (text: string, vars?: Record<string, string | number>) => string;
+    say: (text: string, action?: NoticeAction) => void;
+  },
+): AppShare {
+  const api = createShareApi(ports.fetcher);
+  return {
+    state: (fileId) => api.state(roomId, fileId).catch(() => null),
+    publish: (fileId) => shareRoomApp(roomId, fileId, ports),
+    unpublish: (token) =>
+      api.revoke(token).then(
+        () => (ports.say(ports.t("Link desativado")), true),
+        () => (ports.say(ports.t("Não consegui desativar o link.")), false),
+      ),
+  };
 }

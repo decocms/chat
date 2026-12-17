@@ -13,6 +13,7 @@
     type AppTarget,
   } from "./model";
   import AppFrame from "./AppFrame.svelte";
+  import ShareSelect from "./ShareSelect.svelte";
   import { externalFileURL } from "../file-viewer/model";
   import Button from "../../lib/studio/Button.svelte";
   import Input from "../../lib/studio/Input.svelte";
@@ -168,6 +169,11 @@
               >
                 {app?.title || target.tool}
               </h2>
+              {#if props.share && app && "file" in app}<ShareSelect
+                  share={props.share}
+                  fileId={app.file.id}
+                  t={props.t}
+                />{/if}
               <IconButton
                 label={pin ? props.t("Desafixar") : props.t("Fixar na lateral")}
                 tooltipSide="bottom"

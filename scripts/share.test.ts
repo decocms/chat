@@ -17,8 +17,13 @@ mock.module("cloudflare:workers", () => ({
   env: {},
 }));
 const { Book } = await import("../src/book");
-const { FILE_SHARES_SCHEMA, createShare, mountPublicShares, revokeShare } =
-  await import("../src/share");
+const {
+  FILE_SHARES_SCHEMA,
+  createShare,
+  findShare,
+  mountPublicShares,
+  revokeShare,
+} = await import("../src/share");
 const { chatChannelRoom, channelWrite } = await import("../src/chatChannel");
 
 const OWNER = "ana@deco.test",
@@ -262,7 +267,11 @@ test("anyone opens the link: the app's name only, the app in a sandbox, no sessi
 test("a revoked link, an unknown one, a deleted app or room, and a maker who left all answer 404", async () => {
   const w = world();
   const gone = async (token: string) => {
-    expect((await w.get(`/s/${token}`)).status).toBe(404);
+    const page = await w.get(`/s/${token}`);
+    expect(page.status).toBe(404);
+    expect(page.headers.get("cache-control")).toBe("no-store");
+    expect(page.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(await page.text()).toContain("Ops, nada aqui ainda");
     expect((await w.get(`/s/${token}/raw`)).status).toBe(404);
   };
   await gone("x".repeat(43));
@@ -294,6 +303,18 @@ test("a revoked link, an unknown one, a deleted app or room, and a maker who lef
   const room = tokenOf(await w2.share(OWNER, "a1"));
   w2.d1.run(`UPDATE books SET deleted_at = 1`);
   expect((await w2.get(`/s/${room}`)).status).toBe(404);
+});
+
+test("the top bar reads your live link, never makes one; none once it is off or for a non-member", async () => {
+  const w = world();
+  const find = (email: string) => findShare(w.env, email, ORIGIN, ROOM, "a1");
+  expect(await find(OTHER)).toBeNull();
+  const link = await w.share(OTHER, "a1");
+  expect(await find(OTHER)).toEqual(link);
+  expect(await find(OWNER)).toBeNull();
+  expect(await find(OUTSIDER)).toBeNull();
+  await revokeShare(w.env, OTHER, tokenOf(link));
+  expect(await find(OTHER)).toBeNull();
 });
 
 test("the owner of a receive-only chat channel shares its apps; nobody else does", async () => {

@@ -171,6 +171,9 @@ export const ShareBody = z.object({
 /** The public link (`<origin>/s/<token>`) and its token, for DELETE /api/share/:token. */
 export const ShareResult = z.object({ url: z.string(), token: z.string() });
 export type ShareResult = z.infer<typeof ShareResult>;
+/** GET /api/share: your live link to that app, or null (private). */
+export const ShareState = z.object({ link: z.nullable(ShareResult) });
+export type ShareState = z.infer<typeof ShareState>;
 
 export const OkResult = z.object({ ok: z.literal(true) });
 export type OkResult = z.infer<typeof OkResult>;

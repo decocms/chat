@@ -181,6 +181,7 @@ import {
   FileSourceBody,
   ShareBody,
   ShareResult,
+  ShareState,
   RoomOrgBody,
   OrgRoomsSeenBody,
   type SmartInboxResult,
@@ -433,6 +434,8 @@ export interface ApiServices {
   shareApp(roomId: string, fileId: string): Promise<ShareResult | ShareFail>;
   /** Turns a public app link off for good: its maker or the room's owner only (src/share.ts). */
   unshareApp(token: string): Promise<{ book: string } | ShareFail>;
+  /** Your live link to a room app, or null: the "Privado / Público" select of the app's top bar (src/share.ts). */
+  sharedApp(roomId: string, fileId: string): Promise<ShareResult | null>;
   /** Your whole rail in order (rooms and your folders, src/railFolders.ts); "bad" = a room not yours, or twice. */
   saveRail(items: readonly RailItem[]): Promise<"ok" | "bad">;
   /** A folder of yours: its name and color. False = no such folder of yours. */
@@ -1101,6 +1104,20 @@ export const api = roomPosts
     svc.track("app_shared", { book, file: fid });
     return c.json(r satisfies ShareResult, 200);
   })
+  .get(
+    "/api/share",
+    validator("query", (value, c) => {
+      const r = ShareBody.safeParse(value);
+      return r.success
+        ? r.data
+        : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    }),
+    async (c) => {
+      const { book, fid } = c.req.valid("query");
+      const link = await c.get("svc").sharedApp(book, fid);
+      return c.json({ link } satisfies ShareState, 200);
+    },
+  )
   .delete("/api/share/:token", async (c) => {
     const svc = c.get("svc"),
       r = await svc.unshareApp(c.req.param("token"));

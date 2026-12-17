@@ -76,6 +76,24 @@ export async function createShare(
   return { url: `${origin}/s/${token}`, token };
 }
 
+/** GET /api/share?book=&fid=: your live link to a room app, or null (none yet, or not your room). For the
+ *  "Privado / Público" select in the app's top bar: it shows the state and never makes a link. */
+export async function findShare(
+  env: Env,
+  email: string,
+  origin: string,
+  book: string,
+  fid: string,
+): Promise<ShareResult | null> {
+  if (!(await isMember(env.DB, book, email))) return null;
+  const row = await env.DB.prepare(
+    `SELECT token FROM file_shares WHERE book_id = ? AND file_id = ? AND created_by = ? AND revoked_at IS NULL`,
+  )
+    .bind(book, fid, email)
+    .first<{ token: string }>();
+  return row ? { url: `${origin}/s/${row.token}`, token: row.token } : null;
+}
+
 /** DELETE /api/share/:token: the person who made the link, or the room's owner, turns it off for good. Anyone else, and
  *  a link that is unknown or already off, gets the same 404. */
 export async function revokeShare(
@@ -125,8 +143,19 @@ const PUBLIC_HEADERS = {
 
 function missing(c: Context<Ctx>) {
   const en = reqLang(c.req.raw) === "en";
+  const [title, text, home] = en
+    ? [
+        "Oops, nothing here yet",
+        "This link is private now, or the app was removed.",
+        "Go to deco.chat",
+      ]
+    : [
+        "Ops, nada aqui ainda",
+        "Este link ficou privado ou o app foi removido.",
+        "Ir para o deco.chat",
+      ];
   return c.html(
-    `<!doctype html><html lang="${en ? "en" : "pt-BR"}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>deco.chat</title><body style="font:16px system-ui,sans-serif;max-width:460px;margin:60px auto;padding:0 20px;color-scheme:light dark"><h1 style="font-size:22px">${en ? "This link is off" : "Este link não está mais ativo"}</h1><p>${en ? "The app was removed or its link was turned off." : "O app foi removido ou o link foi desativado."}</p><p><a href="/">deco.chat</a></p></body></html>`,
+    `<!doctype html><html lang="${en ? "en" : "pt-BR"}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${title} · deco.chat</title><style>html{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}main{max-width:360px}img{width:64px;height:64px;border-radius:16px}h1{font-size:22px;margin:20px 0 8px}p{margin:0 0 24px;opacity:.7}a{display:inline-block;padding:10px 18px;border-radius:999px;background:#d0ec1a;color:#07401a;font-weight:600;text-decoration:none}</style><body><main><img src="/icon-192.png" alt=""><h1>${title}</h1><p>${text}</p><a href="/">${home}</a></main></body></html>`,
     404,
     { ...PUBLIC_HEADERS, "cache-control": "no-store" },
   );
