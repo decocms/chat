@@ -50,7 +50,6 @@
   import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
   import SmartAgents from "../smart-inbox/SmartAgents.svelte";
   import SmartUsage from "../smart-inbox/SmartUsage.svelte";
-  import SmartReviewHint from "../smart-inbox/SmartReviewHint.svelte";
   import { homeText } from "../home/copy";
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
@@ -683,8 +682,7 @@
   // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
   // shell's user center the same way, from this view's own connection (no second socket).
   $effect(() => {
-    // Not the smart Inbox: no agents' box there (the shell draws none).
-    if (smartRoom || (!conversation && !beside)) return;
+    if (!conversation && !smartRoom && !beside) return;
     dmFoot.set(dmAgents);
     return () => {
       if (get(dmFoot) === dmAgents) dmFoot.set(null);
@@ -768,6 +766,7 @@
         ago={$view.sidebar.vb.ago}
         phone={$geometry.mobile}
         {queuePanel}
+        onsummary={smartRoom ? () => openAgents("agents") : undefined}
       />
     </div>{:else if $view}<div class="px-1.5 empty:hidden">
       <AgentPresenceRows
@@ -980,12 +979,6 @@
             $view?.chat?.actions.forward
               ? copyForward($view.chat.actions.forward)
               : Promise.resolve(false)}
-        />{/if}{#if smartRoom && $view.trigger && $view.header.thread === "main" && !forwarding && !channelRoom}<!-- With no agent of yours on here: a slim banner over the box; it takes no height. --><SmartReviewHint
-          owner={$view.trigger.owner}
-          account={$personal.me?.email}
-          room={$view.composer.room.id}
-          lang={services.language === "en" ? "en" : "pt"}
-          onopen={() => openAgents("agents")}
         />{/if}{#if channelRoom}{#if !forwarding}<p
             data-receive-only
             class="px-4 py-3 text-center text-sm text-muted-foreground"
@@ -1238,14 +1231,13 @@
     lang={services.language === "en" ? "en" : "pt"}
     phone={$geometry.mobile}
   />{/if}
-<!-- The top bar's button for "Seus agents", on a phone and on a computer: the smart Inbox's sidebar has no agents' box
-     (Pamela, 2026-12-17: it duplicated the banner over the composer). -->
+<!-- Phone: the bar's button for "Seus agents" (a computer has the box over your name). -->
 {#snippet smartAgentsButton()}<IconButton
     label={homeText(services.language, "smartAgentButton")}
     tooltipSide="bottom"
     data-smart-agents-button
     size="icon"
-    class="size-10 shrink-0 rounded-full text-muted-foreground hover:text-foreground md:size-9"
+    class="size-10 shrink-0 rounded-full md:hidden"
     onclick={() => openAgents("agents")}
     ><Icon icon="cpu-chip-01" size={20} /></IconButton
   >{/snippet}

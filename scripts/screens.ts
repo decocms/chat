@@ -7311,11 +7311,11 @@ async function forYouEmptyScreens(
 /**
  * The smart Inbox v5 (--smart-inbox, approved mock smart-inbox-v5): at 1440 px in light and dark, the rail's cube opens
  * it in the home's frame, with the sidebar's Conversas (threads and rooms, newest first) and DMs, the agent's review in
- * the chat, and the doc "Hoje" with "Uso da semana" (no "Precisa de você" and no agents' box or questions at the
- * sidebar's foot: chat's summary has them); "Seus agents" from the top bar's button (Agents: today's list of agents)
- * and from the usage card (Uso e ritmo). At 390 px in light and dark, the foot bar's
+ * the chat, and the doc "Hoje" with "Uso da semana" (no "Precisa de você" and no agents' questions at the sidebar's
+ * foot: chat's summary has them); "Seus agents" from the box over your name (Agents: today's list of agents) and
+ * from the usage card (Uso e ritmo). At 390 px in light and dark, the foot bar's
  * Inbox (the room, no usage), Threads and Salas, and "Seus agents" from the bar on both tabs. Then a normal person with
- * no agent (everyone has it since 2026-12-15) at 1440 px and 390 px in light and dark: their own Inbox with the banner over the composer. The run fails if Equipe shows, if a tab or the usage card is
+ * no agent (everyone has it since 2026-12-15) at 1440 px and 390 px in light and dark: their own Inbox with "Seu agent · Conectar" at the sidebar's foot. The run fails if Equipe shows, if a tab or the usage card is
  * missing, or if the phone's Inbox starts with the usage. The
  * waits, threads, agents and usage are test data (the local D1, a test agent, faked answers).
  */
@@ -7589,23 +7589,24 @@ async function smartInboxScreens(
     await desk.locator("[data-smart-usage=card]:visible").waitFor();
     await desk.locator("[data-conversa-room]:visible").first().waitFor();
     await desk.locator("[data-thread-inbox-row]:visible").nth(2).waitFor();
-    // No "Precisa de você" in the doc pane and no agents' box or agents' questions at the sidebar's foot: chat's
-    // summary has them (Pamela, 2026-12-17, "Tira os repetidos").
+    // No "Precisa de você" in the doc pane and no agents' questions at the sidebar's foot: chat's summary has them
+    // (Pamela, 2026-12-17, "Tira os repetidos"). The agents' box over your name stays.
     for (const gone of [
       "[data-wait]",
-      "[data-agent-footer]",
       "[data-agent-ask]",
       "[data-inbox-shortcut]",
     ])
       assert.equal(await desk.locator(`${gone}:visible`).count(), 0, gone);
+    await desk.locator("[data-agent-footer]:visible").waitFor();
     await take(desk, `smart-v5-conversas-${scheme}-1440.png`);
     await desk.locator("[data-home-tab=dms]").click();
     await desk.locator("[data-dm-nav]:visible").waitFor();
     await take(desk, `smart-v5-dms-${scheme}-1440.png`);
     await desk.locator("[data-home-tab=all]").click();
     {
-      // "Seus agents" from the top bar's button: Agents (today's list, AgentRows), then Uso e ritmo from the usage card.
-      await desk.locator("[data-smart-agents-button]:visible").click();
+      // "Seus agents" from the box over your name: Agents (today's list, AgentRows), then Uso e ritmo from the usage
+      // card.
+      await desk.locator("[data-agent-summary]:visible").click();
       await desk.locator("[data-smart-agents]").waitFor();
       for (const state of ["listening", "working", "off"])
         assert.ok(
@@ -7688,8 +7689,15 @@ async function smartInboxScreens(
       }
       await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
       assert.notEqual(new URL(page.url()).pathname, `/b/${mine}`);
-      // With no agent on: the banner over the composer.
-      await page.locator("[data-smart-review-hint]:visible").waitFor();
+      // With no agent: the sidebar foot's "Seu agent · Conectar" on a computer, as in any room (no banner: Pamela,
+      // 2026-12-17); the bar's agent button on a phone.
+      await page
+        .locator(
+          width < 900
+            ? "[data-smart-agents-button]:visible"
+            : "[data-agent-footer] [data-agent-connect]:visible",
+        )
+        .waitFor();
       if (width < 900) {
         // A phone's Inbox starts with the chat; its Doc shows "Hoje".
         await page.locator("[data-phone-tabs]").waitFor();
@@ -7715,9 +7723,9 @@ async function smartInboxScreens(
 /**
  * chat's summary of the day in the smart Inbox (--inbox-brief, approved mock 7e0ce96a fluxo-1..4): at 1440 px and 390 px
  * in light and dark, the summary (Precisa de você, Parecem concluídas with its proof, Paradas with "Lembrar Bia"), the
- * quiet line under the composer, then at 1440 px "Triar agora" one row at a time (receipts on top) and its end. The run
+ * sidebar foot's "Seu agent · Conectar" (a computer; no banner over the composer), then at 1440 px "Triar agora" one row at a time (receipts on top) and its end. The run
  * fails if a group is missing, the summary is posted twice, or anything around it repeats it (a "Precisa de você" list,
- * the agents' box or the agents' questions at the sidebar's foot). Then a room (a phone: the home) shows the agents'
+ * or the agents' questions at the sidebar's foot). Then a room (a phone: the home) shows the agents'
  * questions as one line, "2 precisam de você · Abrir Inbox", that opens the Inbox. The rooms, threads, waits and
  * for_you rows are test data (the local D1).
  */
@@ -7879,19 +7887,25 @@ async function inboxBriefScreens(
         "[data-brief-stuck]",
       ])
         assert.ok(await brief.locator(group).count(), `summary: no ${group}`);
-      await page.locator("[data-smart-review-hint]:visible").waitFor();
       // No priority pill in the sidebar's rows (Pamela, 2026-12-17): the priority shows only in the summary.
       assert.equal(await page.locator("[data-inbox-priority]").count(), 0);
       // Nothing around the summary repeats it (Pamela, 2026-12-17, "Tira os repetidos"): no "Precisa de você" in the
-      // doc pane, no agents' box and no agents' questions at the sidebar's foot. "Seus agents" is the top bar's button.
+      // doc pane and no agents' questions at the sidebar's foot. No banner over the composer either (Pamela,
+      // 2026-12-17: the default): with no agent, the sidebar foot's "Seu agent · Conectar" as in any room (a
+      // computer), the bar's agent button (a phone).
       for (const gone of [
         "[data-wait]",
-        "[data-agent-footer]",
         "[data-agent-ask]",
         "[data-inbox-shortcut]",
       ])
         assert.equal(await page.locator(`${gone}:visible`).count(), 0, gone);
-      await page.locator("[data-smart-agents-button]:visible").waitFor();
+      await page
+        .locator(
+          width < 900
+            ? "[data-smart-agents-button]:visible"
+            : "[data-agent-footer] [data-agent-connect]:visible",
+        )
+        .waitFor();
       await take(page, `inbox-brief-${scheme}-${width}.png`);
       if (width > 900) {
         await brief.locator("[data-brief-done-proofs]").click();
@@ -7921,30 +7935,10 @@ async function inboxBriefScreens(
             path: join(out, `inbox-brief-doc-header-${scheme}-${width}.png`),
           });
         shots.push(`inbox-brief-doc-header-${scheme}-${width}.png`);
-        // The agent banner takes no height: its × leaves the composer where it was, and it stays closed on a reload.
-        const composer = page.locator("[data-composer]:visible").first();
-        const before = await composer.boundingBox();
-        await page.locator("[data-smart-review-hint]").screenshot({
-          path: join(out, `inbox-brief-agent-banner-${scheme}-${width}.png`),
+        await page.locator("[data-agent-footer]:visible").screenshot({
+          path: join(out, `inbox-brief-agent-foot-${scheme}-${width}.png`),
         });
-        shots.push(`inbox-brief-agent-banner-${scheme}-${width}.png`);
-        await page.locator("[data-smart-review-hint-close]").click();
-        await page
-          .locator("[data-smart-review-hint]")
-          .waitFor({ state: "detached" });
-        assert.deepEqual(
-          await composer.boundingBox(),
-          before,
-          "the banner moved the composer",
-        );
-        await page.reload({ waitUntil: "networkidle" });
-        await brief.waitFor();
-        await page.waitForTimeout(1000);
-        assert.equal(
-          await page.locator("[data-smart-review-hint]").count(),
-          0,
-          "the closed banner came back",
-        );
+        shots.push(`inbox-brief-agent-foot-${scheme}-${width}.png`);
       }
       // Outside the Inbox your agents' two questions are one quiet line, "2 precisam de você · Abrir Inbox", that
       // answers nothing and opens the Inbox: a room's sidebar on a computer, the home's user center on a phone.

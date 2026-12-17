@@ -19,7 +19,6 @@ mock.module("cloudflare:workers", () => ({
 const { Book } = await import("../src/book");
 const { openSmartInbox, reviewDay, reviewDue } =
   await import("../src/smartInbox");
-const { reviewLinked } = await import("../web/features/smart-inbox/agents");
 const { briefOf } = await import("../shared/inboxBrief");
 const OWNER = "ana@example.test";
 const ROOM = "si" + "a".repeat(20);
@@ -131,10 +130,6 @@ test("the day's review: due once a day (São Paulo), not after an agent's post t
   expect(reviewDue({ ...base, marker: "2026-12-14", linked: 1 })).toBe("wake");
   expect(reviewDue({ ...base, reviewed: true, linked: 1 })).toBe("done");
   expect(reviewDue({ ...base, linked: 0 })).toBe("no_agent");
-  // The app's hint reads the same rule: an agent of yours on here.
-  expect(reviewLinked({ mine: [] })).toBe(false);
-  expect(reviewLinked({ mine: [{ on: false }] as never })).toBe(false);
-  expect(reviewLinked({ mine: [{ on: true }] as never })).toBe(true);
 });
 
 test("opening wakes the owner's agents once a day: one 'Revisão do dia' that names each agent on here", async () => {

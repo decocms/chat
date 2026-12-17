@@ -639,8 +639,7 @@
                       .smartInbox?.()
                       .catch(() => {});
                 }}
-              />{/if}{/if}{#if (dmRoute || listRoute) && !smartRoomDesk}<!-- Not in the smart Inbox: its sidebar has no agents' box (Pamela, 2026-12-17: the banner over the
-              composer and the top bar's button have it). One node for the whole DM visit (and for a thread the Inbox opened beside its list), DM → DM too: the open DM's agents (dmFoot.ts), or their
+              />{/if}{/if}{#if dmRoute || listRoute}<!-- One node for the whole DM visit (and for a thread the Inbox opened beside its list), DM → DM too: the open DM's agents (dmFoot.ts), or their
               skeleton while the next DM's land, never nothing (Gimenes: the section blinked). -->
             <div data-dm-agents>
               {#if $dmFoot}{@render $dmFoot()}{:else}<div
