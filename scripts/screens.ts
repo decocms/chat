@@ -9311,14 +9311,12 @@ async function spacingScreens(
   };
   await post("/api/me", { name: "Ana Souza" });
   await post("/api/me", { name: "Bruno Lima" }, bruno);
-  await post("/api/me/read-receipts", { on: true }, bruno);
   const { id: room } = await post("/api/books", { title: "Espaçamento" });
   await post(`/api/books/${room}/members`, { email: bruno });
   await post(`/api/books/${room}/invite`, { yes: true }, bruno);
   // Carla only reads: her face stays under the last message she saw, the one the reply then follows.
   const carla = `carla-${Date.now().toString(36)}@example.test`;
   await post("/api/me", { name: "Carla Dias" }, carla);
-  await post("/api/me/read-receipts", { on: true }, carla);
   await post(`/api/books/${room}/members`, { email: carla });
   await post(`/api/books/${room}/invite`, { yes: true }, carla);
   const say = (text: string, email = ana) =>
@@ -11936,11 +11934,8 @@ async function permissionCardScreens(
 }
 
 /**
- * Read receipts (--receipts): people's "seen" faces beside agents', and the DM setting. In a new room, Ana (the test
- * email) writes, her test agent reads it and Bruno opens the room: the message shows Bruno and the agent, and the
- * popover names them. The agent then replies while Bruno is away, and Bruno's face moves to the reply live when he
- * opens the room again. In their DM, Bruno turns "Confirmação de leitura" off: Ana sees no face on her message, and
- * when he turns it back on his face comes back without a reload. The run fails if a face count is not the expected one.
+ * Read receipts (--receipts): a person's face appears beside the agent's in a room and follows the last read
+ * message. In a DM, Bruno opens the conversation and his face appears live under Ana's message.
  */
 /** `@claude` in a person's message is a chip of their agent: "@claude" in the composer and to them, "claude de Ana Souza"
  *  (pt) and "Ana Souza's claude" (en) to another person. The stored text stays `@claude`. */
@@ -12146,7 +12141,6 @@ async function receiptsScreens(
   };
   await post("/api/me", { name: "Ana Souza" });
   await post("/api/me", { name: "Bruno Lima" }, bruno);
-  await post("/api/me/read-receipts", { on: true }, bruno);
   const { id: room } = await post("/api/books", { title: "Projeto Aurora" });
   await post(`/api/books/${room}/members`, { email: bruno });
   await post(`/api/books/${room}/invite`, { yes: true }, bruno);
@@ -12466,33 +12460,17 @@ async function receiptsScreens(
   await shot(phoneSeen, "receipts-one-agent-390.png");
   await phoneSeen.context().close();
 
-  // The DM: reciprocal, enforced by the server.
+  // The DM shows Bruno's read point after he opens the conversation.
   const secret = (await Bun.file(".dev.vars").text()).match(
     /^SESSION_SECRET=["']?([^"'\n]+)/m,
   )?.[1];
   if (!secret) throw new Error("receipts: SESSION_SECRET is not in .dev.vars");
   const dm = await dmId({ SESSION_SECRET: secret } as never, ana, bruno);
-  await post("/api/me/read-receipts", { on: false }, bruno);
-  const settings = await (await as(bruno, 1440)).newPage();
-  await settings.goto(`${base}/settings`, { waitUntil: "networkidle" });
-  const row = settings.locator("[data-read-receipts-setting]");
-  await row.scrollIntoViewIfNeeded();
-  if (
-    (await row.locator('[role="switch"]').getAttribute("aria-checked")) !==
-    "false"
-  )
-    throw new Error("receipts: the setting does not show off");
-  await shot(settings, "receipts-setting-1440.png");
-  await settings.context().close();
   await desk.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
   await send(desk, "Bruno, te mandei o link do layout no grupo.");
   await visit(`/b/${dm}`);
-  await desk.waitForTimeout(3000);
-  await expectFaces(desk, "link do layout", 0);
-  await shot(desk, "receipts-dm-off-1440.png");
-  await post("/api/me/read-receipts", { on: true }, bruno);
   await expectFaces(desk, "link do layout", 1);
-  await shot(desk, "receipts-dm-on-1440.png");
+  await shot(desk, "receipts-dm-1440.png");
   // Only people saw it: one group, no labels.
   await desk
     .locator("[data-chat-message]", { hasText: "link do layout" })
@@ -12564,17 +12542,8 @@ async function dmUnreadScreens(
 }
 
 /**
- * "Sent via" (--sent-via, shared/sentVia.ts): the app a message was sent from, after its time ("· via Decochat for
- * iOS"), like "Twitter for iPhone". "Mostrar de onde envio minhas mensagens" is on by default: first a new test person
- * opens Settings › Account at 1440 px (Portuguese), and its users row and its switch must be on. Then the test email
- * (setting on) sends a message from the web composer (web), posts one with `sent_via: "ios"` (as the iOS app does), and
- * its test agent posts through the CLI (x-deco-chat-cli) with its model ("via Decochat CLI · Claude Opus 5.5"). Then
- * the setting goes off and, once the room's copy of it is old (src/book.ts SENT_VIA_TTL_MS, 30 s), one more message
- * from the composer has no label. The setting goes on again, and it saves the room and Settings › Account with the row
- * on, at 1440 px (Portuguese) and 390 px (English), light and dark. At the end the setting is on, the default. The run
- * fails if the new person's row or switch is off, if a label is missing, has other text or is cut, if it is not next
- * to the time at 1440 px or on its own line under the name at 390 px (without the dot), if the message sent with the
- * setting off has one, or if the row is missing or off.
+ * "Sent via" (--sent-via): captures message sources from web, iOS and the CLI agent, and the account
+ * without the retired switches. A message with no known source has no label.
  */
 async function sentViaScreens(
   browser: import("playwright").Browser,
@@ -12593,180 +12562,122 @@ async function sentViaScreens(
       throw new Error(`sent-via: ${path} answered ${response.status}`);
     return (await response.json()) as Record<string, unknown>;
   };
-  const setVia = async (on: boolean) => {
-    if ((await post("/api/me/message-via", { on })).on !== on)
-      throw new Error(`sent-via: the setting did not save ${on}`);
-  };
-  const title = (lang: "pt" | "en") =>
-    lang === "en"
-      ? "Show where I send messages from"
-      : "Mostrar de onde envio minhas mensagens";
-  // A new person, who never touched the setting: their users row is made with it on, and Settings shows it on.
-  const fresh = `nova-${Date.now().toString(36)}@example.test`;
-  const freshContext = await browser.newContext({
+  // The deco-chat CLI says its version; the oldest one that the room tools take is enough here.
+  const agent = await connectTestAgent(email, "Claude Code (test)", {
+    "x-deco-chat-cli": MIN_CLI,
+  });
+  const { room_id } = (await agent("create_room", {
+    title: "De onde veio",
+  })) as { room_id: string };
+  await agent.switchOn(room_id);
+  const model = "Claude Opus 5.5";
+  const writer = await browser.newPage({
     viewport: { width: 1440, height: 900 },
     locale: "pt-BR",
   });
-  await freshContext.addCookies([{ name: "dev_as", value: fresh, url: base }]);
-  // No first-run dialog over the page (web/features/onboarding).
-  await freshContext.addInitScript(() =>
-    localStorage.setItem("vb.obDone", "1"),
-  );
-  try {
-    const page = await freshContext.newPage();
-    await page.goto(`${base}/settings`, { waitUntil: "networkidle" });
-    const row = page.locator("[data-message-via-setting]");
-    await row.waitFor({ timeout: 10000 });
-    await row.evaluate((node) => node.scrollIntoView({ block: "center" }));
-    await page.waitForTimeout(400);
-    if (!(await row.textContent())?.includes(title("pt")))
-      throw new Error(`sent-via new person: the row has no "${title("pt")}"`);
-    if (
-      (await row.locator('[role="switch"]').getAttribute("aria-checked")) !==
-      "true"
-    )
-      throw new Error("sent-via new person: the setting's row is not on");
-    await page.screenshot({
-      path: join(out, "sent-via-settings-new-1440.png"),
-    });
-    shots.push("sent-via-settings-new-1440.png");
-    const stored = (
-      JSON.parse(
-        await $`bunx wrangler d1 execute chat --local --json --command ${`SELECT show_message_via AS v FROM users WHERE email = '${fresh}'`}`.text(),
-      ) as { results: { v: number | null }[] }[]
-    )[0]?.results[0]?.v;
-    if (stored !== 1)
-      throw new Error(
-        `sent-via new person: users.show_message_via is ${stored}, not 1`,
-      );
-  } finally {
-    await freshContext.close();
-  }
-  try {
-    await setVia(true);
-    // The deco-chat CLI says its version; the oldest one that the room tools take is enough here.
-    const agent = await connectTestAgent(email, "Claude Code (test)", {
-      "x-deco-chat-cli": MIN_CLI,
-    });
-    const { room_id } = (await agent("create_room", {
-      title: "De onde veio",
-    })) as { room_id: string };
-    await agent.switchOn(room_id);
-    const model = "Claude Opus 5.5";
-    const writer = await browser.newPage({
-      viewport: { width: 1440, height: 900 },
-      locale: "pt-BR",
-    });
-    await writer.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
-    // The agent's posts come between the test email's, so each message starts a group and has its own name line.
-    const messages: [text: string, label: string | null][] = [
-      ["Mandei esta do computador.", "via Decochat for Web"],
-      ["Li. Rodo os testes e volto.", `via Decochat CLI · ${model}`],
-      ["E esta do celular, a caminho.", "via Decochat for iOS"],
-      ["Os testes passaram.", `via Decochat CLI · ${model}`],
-      ["Desliguei a opção: esta vai sem o app.", null],
-    ];
-    await send(writer, messages[0][0]);
-    await agent("post", { room_id, text: messages[1][0], model });
-    await post(`/api/books/${room_id}/post`, {
-      text: messages[2][0],
-      thread: "main",
-      sent_via: "ios",
-    });
-    await agent("post", { room_id, text: messages[3][0], model });
-    await setVia(false);
-    // The room reads the setting again only when its copy is 30 s old (src/book.ts SENT_VIA_TTL_MS).
-    await writer.waitForTimeout(31_000);
-    await send(writer, messages[4][0]);
-    await writer.close();
-    await setVia(true);
-    for (const [width, lang] of [
-      [1440, "pt"],
-      [390, "en"],
-    ] as const)
-      for (const scheme of ["light", "dark"] as const) {
-        const phone = width < 500;
-        const context = await browser.newContext({
-          viewport: { width, height: phone ? 844 : 900 },
-          locale: lang === "en" ? "en-US" : "pt-BR",
-          colorScheme: scheme,
-          ...(phone ? { isMobile: true, hasTouch: true } : {}),
+  await writer.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  // The agent's posts come between the test email's, so each message starts a group and has its own name line.
+  const messages: [text: string, label: string | null][] = [
+    ["Mandei esta do computador.", "via Decochat for Web"],
+    ["Li. Rodo os testes e volto.", `via Decochat CLI · ${model}`],
+    ["E esta do celular, a caminho.", "via Decochat for iOS"],
+    ["Os testes passaram.", `via Decochat CLI · ${model}`],
+    ["Mensagem de um cliente sem origem informada.", null],
+  ];
+  await send(writer, messages[0][0]);
+  await agent("post", { room_id, text: messages[1][0], model });
+  await post(`/api/books/${room_id}/post`, {
+    text: messages[2][0],
+    thread: "main",
+    sent_via: "ios",
+  });
+  await agent("post", { room_id, text: messages[3][0], model });
+  await post(`/api/books/${room_id}/post`, {
+    text: messages[4][0],
+    thread: "main",
+  });
+  await writer.close();
+  for (const [width, lang] of [
+    [1440, "pt"],
+    [390, "en"],
+  ] as const)
+    for (const scheme of ["light", "dark"] as const) {
+      const phone = width < 500;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        locale: lang === "en" ? "en-US" : "pt-BR",
+        colorScheme: scheme,
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      const tag = `${scheme}-${width}`;
+      await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+      await page
+        .locator("[data-chat-message]", { hasText: messages[4][0] })
+        .waitFor({ timeout: 10000 });
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, `sent-via-room-${tag}.png`) });
+      shots.push(`sent-via-room-${tag}.png`);
+      for (const [text, label] of messages) {
+        const message = page.locator("[data-chat-message]", {
+          hasText: text,
         });
-        const page = await context.newPage();
-        const tag = `${scheme}-${width}`;
-        await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
-        await page
-          .locator("[data-chat-message]", { hasText: messages[4][0] })
-          .waitFor({ timeout: 10000 });
-        await page.mouse.move(0, 0);
-        await page.waitForTimeout(400);
-        await page.screenshot({ path: join(out, `sent-via-room-${tag}.png`) });
-        shots.push(`sent-via-room-${tag}.png`);
-        for (const [text, label] of messages) {
-          const message = page.locator("[data-chat-message]", {
-            hasText: text,
-          });
-          const via = message.locator("[data-sent-via]");
-          if (label === null) {
-            if (await via.count())
-              throw new Error(
-                `sent-via ${tag}: "${text}" was sent with the setting off and has a label`,
-              );
-            continue;
-          }
-          if ((await via.count()) !== 1)
-            throw new Error(`sent-via ${tag}: "${text}" has no label`);
-          // What shows: "· via …" next to the time; on the phone, the line under the name, without the dot.
-          const shown = await via.evaluate((node) => ({
-            text: (node as HTMLElement).innerText.replace(/\s+/g, " ").trim(),
-            cut: node.scrollWidth > node.clientWidth,
-          }));
-          const wanted = phone ? label : `· ${label}`;
-          if (shown.text !== wanted || shown.cut)
+        const via = message.locator("[data-sent-via]");
+        if (label === null) {
+          if (await via.count())
             throw new Error(
-              `sent-via ${tag}: "${text}" shows "${shown.text}"${shown.cut ? " (cut)" : ""}, not "${wanted}"`,
+              `sent-via ${tag}: "${text}" has a label without a known source`,
             );
-          const [time, box] = await Promise.all([
-            message.locator("[data-message-head] time").first().boundingBox(),
-            via.boundingBox(),
-          ]);
-          const placed =
-            !!time &&
-            !!box &&
-            (phone
-              ? box.y >= time.y + time.height - 2
-              : Math.abs(time.y + time.height / 2 - (box.y + box.height / 2)) <=
-                2);
-          if (!placed)
-            throw new Error(
-              `sent-via ${tag}: the label of "${text}" is not ${phone ? "under the name" : "next to the time"}`,
-            );
+          continue;
         }
-        await page.goto(`${base}/settings`, { waitUntil: "networkidle" });
-        const row = page.locator("[data-message-via-setting]");
-        await row.waitFor({ timeout: 10000 });
-        await row.evaluate((node) => node.scrollIntoView({ block: "center" }));
-        await page.waitForTimeout(400);
-        if (!(await row.textContent())?.includes(title(lang)))
+        if ((await via.count()) !== 1)
+          throw new Error(`sent-via ${tag}: "${text}" has no label`);
+        // What shows: "· via …" next to the time; on the phone, the line under the name, without the dot.
+        const shown = await via.evaluate((node) => ({
+          text: (node as HTMLElement).innerText.replace(/\s+/g, " ").trim(),
+          cut: node.scrollWidth > node.clientWidth,
+        }));
+        const wanted = phone ? label : `· ${label}`;
+        if (shown.text !== wanted || shown.cut)
           throw new Error(
-            `sent-via ${tag}: the setting's row has no "${title(lang)}"`,
+            `sent-via ${tag}: "${text}" shows "${shown.text}"${shown.cut ? " (cut)" : ""}, not "${wanted}"`,
           );
-        if (
-          (await row
-            .locator('[role="switch"]')
-            .getAttribute("aria-checked")) !== "true"
-        )
-          throw new Error(`sent-via ${tag}: the setting's row is not on`);
-        await page.screenshot({
-          path: join(out, `sent-via-settings-${tag}.png`),
-        });
-        shots.push(`sent-via-settings-${tag}.png`);
-        await context.close();
+        const [time, box] = await Promise.all([
+          message.locator("[data-message-head] time").first().boundingBox(),
+          via.boundingBox(),
+        ]);
+        const placed =
+          !!time &&
+          !!box &&
+          (phone
+            ? box.y >= time.y + time.height - 2
+            : Math.abs(time.y + time.height / 2 - (box.y + box.height / 2)) <=
+              2);
+        if (!placed)
+          throw new Error(
+            `sent-via ${tag}: the label of "${text}" is not ${phone ? "under the name" : "next to the time"}`,
+          );
       }
-  } finally {
-    // On by default: the test email ends as a new person starts.
-    await setVia(true);
-  }
+      await page.goto(`${base}/settings`, { waitUntil: "networkidle" });
+      const account = page.locator(
+        'section[aria-label="Account"], section[aria-label="Conta"]',
+      );
+      await account.scrollIntoViewIfNeeded();
+      if (
+        await account
+          .locator("[data-message-via-setting], [data-read-receipts-setting]")
+          .count()
+      )
+        throw new Error(
+          `sent-via ${tag}: the account still has a retired switch`,
+        );
+      await page.screenshot({
+        path: join(out, `sent-via-settings-${tag}.png`),
+      });
+      shots.push(`sent-via-settings-${tag}.png`);
+      await context.close();
+    }
 }
 
 /** --pinned: the starred rooms on the rail under the cube (PinnedRooms), in the order of the stars, and the hover list

@@ -3914,40 +3914,6 @@ describe("chat", () => {
     ).toBe("Visto por Claude de reader6@test.com");
     expect(target.querySelectorAll("[data-message-footer]")).toHaveLength(1);
   }, 30_000);
-  test("the read receipts setting is on by default, saves the switch and goes back when saving fails", async () => {
-    const target = window.document.createElement("div");
-    window.document.body.append(target);
-    const saved: boolean[] = [];
-    let fail = false;
-    const view = mountView("readReceipts", target, {
-      on: true,
-      lang: "pt",
-      save: async (on: boolean) => {
-        saved.push(on);
-        return fail ? null : on;
-      },
-    });
-    active.push(view);
-    const row = target.querySelector<HTMLElement>(
-      "[data-read-receipts-setting]",
-    )!;
-    expect(row.textContent).toContain("Confirmação de leitura");
-    expect(row.textContent).toContain("Nas salas aparece sempre");
-    const toggle = row.querySelector<HTMLButtonElement>('[role="switch"]')!;
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    toggle.click();
-    await tick();
-    flushSync();
-    expect(saved).toEqual([false]);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    fail = true;
-    toggle.click();
-    await tick();
-    flushSync();
-    expect(saved).toEqual([false, true]);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(row.querySelector('[role="alert"]') === null).toBe(false);
-  });
   test("Aprovar tudo in Settings: shows its state and turns it off", async () => {
     const target = window.document.createElement("div");
     window.document.body.append(target);
@@ -3969,41 +3935,6 @@ describe("chat", () => {
     flushSync();
     expect(saved).toEqual([false]);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-  });
-  test("Mostrar de onde envio minhas mensagens: in Portuguese and English, saves the switch", async () => {
-    const target = window.document.createElement("div");
-    window.document.body.append(target);
-    const saved: boolean[] = [];
-    const view = mountView("messageVia", target, {
-      on: true,
-      lang: "pt",
-      save: async (on: boolean) => (saved.push(on), on),
-    });
-    active.push(view);
-    const row = target.querySelector<HTMLElement>(
-      "[data-message-via-setting]",
-    )!;
-    expect(row.textContent).toContain("Mostrar de onde envio minhas mensagens");
-    expect(row.textContent).toContain("via Decochat for iOS");
-    const toggle = row.querySelector<HTMLButtonElement>('[role="switch"]')!;
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    toggle.click();
-    await tick();
-    flushSync();
-    expect(saved).toEqual([false]);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    const english = window.document.createElement("div");
-    window.document.body.append(english);
-    active.push(
-      mountView("messageVia", english, {
-        on: false,
-        lang: "en",
-        save: async (on: boolean) => on,
-      }),
-    );
-    expect(
-      english.querySelector("[data-message-via-setting]")?.textContent,
-    ).toContain("Show where I send messages from");
   });
   test("people and agents share one seen stack: no badge on a person, not yourself, names in the tooltip", async () => {
     const person = (id: number, author: string, text: string) => ({
@@ -9526,16 +9457,13 @@ describe("account", () => {
     flushSync();
     expect(document.body.textContent).not.toContain("Private A");
   });
-  test("Mostrar de onde envio minhas mensagens is on by default: a me without show_message_via shows the switch on", async () => {
-    // The fixture's me (home-fixtures) has no show_message_via: an older cache, or a server before the field.
+  test("Account leaves out the former read receipts and message source switches", async () => {
     await account();
-    expect(
-      document
-        .querySelector(
-          '[data-account] [data-message-via-setting] [role="switch"]',
-        )
-        ?.getAttribute("aria-checked"),
-    ).toBe("true");
+    const panel = document.querySelector("[data-account]");
+    expect(panel).not.toBeNull();
+    expect(panel?.querySelector("[data-read-receipts-setting]")).toBeNull();
+    expect(panel?.querySelector("[data-message-via-setting]")).toBeNull();
+    expect(panel?.querySelector("[data-auto-approve-setting]")).not.toBeNull();
   });
   test("unsupported device lock is explicit, never invokes a prompt and has an accessible label", async () => {
     await account();
