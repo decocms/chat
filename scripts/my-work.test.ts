@@ -10,6 +10,7 @@ mock.module("cloudflare:workers", () => ({
   env: {},
 }));
 const { myWork } = await import("../src/myWork");
+const { FOR_YOU_SCHEMA } = await import("../src/forYou");
 const { TOOLS } = await import("../src/agent");
 
 const ANA = "ana@deco.cx",
@@ -19,6 +20,7 @@ const ORIGIN = "https://chat.example";
 function world() {
   const sqlite = new Database(":memory:");
   for (const q of [
+    ...FOR_YOU_SCHEMA,
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT)`,
     `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, owner TEXT, updated_at INTEGER, deleted_at INTEGER)`,
     `CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER, opened_at INTEGER, PRIMARY KEY (book_id, email))`,
