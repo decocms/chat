@@ -424,8 +424,10 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       errors: [],
       generated_at: "2026-11-29T00:00:00.000Z",
     }),
-    growthMetrics: async (window) => ({
+    growthMetrics: async (window, segment, since) => ({
       window,
+      segment,
+      since: since == null ? null : new Date(since).toISOString(),
       days: [],
       totals: {
         people: 10,
@@ -445,6 +447,26 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       sources: [],
       utm: [],
       generated_at: "2026-11-24T00:00:00.000Z",
+    }),
+    externalPeople: async (since) => ({
+      since: since == null ? null : new Date(since).toISOString(),
+      window_days: 91,
+      people: [
+        {
+          email: "ana@acme.com",
+          name: "Ana",
+          signup_at: "2026-12-14T12:00:00.000Z",
+          step: "message",
+          last_seen: "2026-12-15T12:00:00.000Z",
+          active_days_7d: 2,
+          active_days_14d: 2,
+          human_messages: 4,
+          agent_messages: 0,
+          rooms: 1,
+          agent_client: null,
+        },
+      ],
+      generated_at: "2026-12-16T00:00:00.000Z",
     }),
     aiSpend: async () => ({
       recorded: {
@@ -2129,6 +2151,53 @@ test("growth: only in the report rooms, for their members, 30 days by default", 
   const outsider = fixture({ isMember: async () => false });
   expect(
     (await outsider.app.request("/api/metrics/growth?room=report")).status,
+  ).toBe(403);
+});
+
+test("growth: segment=external and since reach the service; bad values are a 400", async () => {
+  const { app } = fixture();
+  const r = await app.request(
+    "/api/metrics/growth?room=report&segment=external&since=2026-12-14",
+  );
+  expect(r.status).toBe(200);
+  const body = await r.json();
+  expect(body.segment).toBe("external");
+  expect(body.since).toBe("2026-12-14T03:00:00.000Z");
+  const plain = await (
+    await app.request("/api/metrics/growth?room=report")
+  ).json();
+  expect(plain.segment).toBe("all");
+  expect(plain.since).toBeNull();
+  expect(
+    (await app.request("/api/metrics/growth?room=report&segment=internal"))
+      .status,
+  ).toBe(400);
+  expect(
+    (await app.request("/api/metrics/growth?room=report&since=ontem")).status,
+  ).toBe(400);
+});
+
+test("external people: same access as growth (report rooms, members only), since as a cohort", async () => {
+  const { app } = fixture();
+  const r = await app.request(
+    "/api/metrics/external-people?room=report&since=2026-12-14",
+  );
+  expect(r.status).toBe(200);
+  const body = await r.json();
+  expect(body.since).toBe("2026-12-14T03:00:00.000Z");
+  expect(body.people[0].email).toBe("ana@acme.com");
+  expect(
+    (await app.request("/api/metrics/external-people?room=report&since=x"))
+      .status,
+  ).toBe(400);
+  expect(
+    (await app.request("/api/metrics/external-people?room=other")).status,
+  ).toBe(403);
+  expect((await app.request("/api/metrics/external-people")).status).toBe(403);
+  const outsider = fixture({ isMember: async () => false });
+  expect(
+    (await outsider.app.request("/api/metrics/external-people?room=report"))
+      .status,
   ).toBe(403);
 });
 

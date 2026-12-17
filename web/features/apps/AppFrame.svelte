@@ -184,8 +184,8 @@
         .run((signal) => props.api.file(fileId, signal), APP_FILE_TIMEOUT)
         .catch(membershipError),
     call: callRemote,
-    metric: (kind, roomOnly, days) =>
-      props.metric(kind, roomOnly, days).catch((error: unknown) => {
+    metric: (kind, roomOnly, days, filter) =>
+      props.metric(kind, roomOnly, days, filter).catch((error: unknown) => {
         if (error instanceof AppsFailure && error.sessionDenied)
           props.owner.revoke();
         throw error;

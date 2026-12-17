@@ -456,7 +456,7 @@ test("room tools list and run only the deco_chat_ names", async () => {
     true,
   );
   const r = room();
-  const metrics: string[] = [];
+  const metrics: unknown[] = [];
   const tools = createRoomAppTools({
     room: () => r,
     current: () => true,
@@ -467,14 +467,36 @@ test("room tools list and run only the deco_chat_ names", async () => {
     file: noFile,
     connections: async () => [],
     call: async () => toolOutput(""),
-    metric: async (kind) => {
-      metrics.push(kind);
+    metric: async (kind, _roomOnly, days, filter) => {
+      metrics.push([kind, days, filter]);
       return {};
     },
   });
   expect((await tools("deco_chat_read", {})).isError).toBeFalsy();
   expect((await tools("deco_chat_growth", {})).isError).toBeFalsy();
-  expect(metrics).toEqual(["growth"]);
+  expect(
+    (
+      await tools("deco_chat_growth", {
+        days: 7,
+        segment: "external",
+        since: "2026-12-14",
+      })
+    ).isError,
+  ).toBeFalsy();
+  // A segment or since the tool does not know is left out, not sent.
+  expect(
+    (await tools("deco_chat_growth", { segment: "deco", since: "ontem" }))
+      .isError,
+  ).toBeFalsy();
+  expect(
+    (await tools("deco_chat_external_people", { since: "2026-12-14" })).isError,
+  ).toBeFalsy();
+  expect(metrics).toEqual([
+    ["growth", 30, {}],
+    ["growth", 7, { segment: "external", since: "2026-12-14" }],
+    ["growth", 30, {}],
+    ["external_people", 30, { since: "2026-12-14" }],
+  ]);
   expect((await tools("deco_chat_unknown", {})).isError).toBe(true);
 });
 test("opaque iframe policy requires exact live source, null origin and unchanged owner together", async () => {
