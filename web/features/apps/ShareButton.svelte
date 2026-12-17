@@ -66,14 +66,14 @@
         class={cn(
           "relative inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 font-sans text-xs font-medium transition-colors",
           link
-            ? "bg-[#d0ec1a] text-[#0b3f1f] hover:bg-[#c3df0e]"
+            ? "bg-primary text-primary-foreground hover:bg-primary/90"
             : "text-muted-foreground hover:bg-accent hover:text-foreground",
           className,
         )}
         ><Icon icon="link-01" size={16} />{#if link}<span>{t("Público")}</span
           ><span
             aria-hidden="true"
-            class="absolute -top-0.5 -right-0.5 size-2 rounded-full border border-background bg-[#0b3f1f]"
+            class="absolute -top-0.5 -right-0.5 size-2 rounded-full border border-background bg-primary-foreground"
           ></span>{/if}</button
       >{/snippet}
   </PopoverTrigger><PopoverContent
@@ -117,7 +117,7 @@
         /><button
           type="button"
           data-app-share-copy
-          class="h-8 rounded-lg bg-[#0b3f1f] px-3 text-xs font-medium text-white"
+          class="h-8 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground"
           onclick={() => void copyChatText(link.url)}>{t("Copiar")}</button
         >
       </div>
