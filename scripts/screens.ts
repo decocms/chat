@@ -6587,7 +6587,8 @@ async function webhookIdentityScreens(
 /**
  * The web as the desktop app (--thread-parity, Pamela 2026-12-17): the room's thread rows with their tasks as "d/n" at
  * the end of the preview line and no progress bar (5/10 muted, 2/2 green, none without tasks, a done thread never
- * green), and ⋮ in a thread with "Copiar link da thread" before "Renomear thread". At 1440 and 390 px, light and dark.
+ * green), and the phone's ⋮ in a thread with "Copiar link da thread" before "Renomear thread". At 1440 and 390 px,
+ * light and dark.
  * `--before` (a dev server of main) takes the same screens and skips the checks.
  * The run fails if a row draws a bar, a count is wrong, or the link item is missing or copies another link.
  */
@@ -6742,6 +6743,14 @@ async function threadParityScreens(
       await page.goto(`${base}/b/${id}?t=${open}`, {
         waitUntil: "networkidle",
       });
+      if (!phone) {
+        // A computer with hover has no ⋮ in the bar (the panes are in the side panel); its thread link is the sidebar
+        // row's menu. The ⋮ with the link is the phone's (and a computer's with no hover: the DOM test covers it).
+        await page.mouse.move(0, 0);
+        await shot("thread");
+        await context.close();
+        continue;
+      }
       const more = phone ? "[data-phone-more]" : "[data-desktop-more]";
       const menu = phone
         ? "[data-phone-more-menu]"
