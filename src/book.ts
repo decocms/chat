@@ -4421,6 +4421,9 @@ export class Book extends DurableObject<Env> {
     thread: string,
     /** From pingUnread: the conversation is unread for them now, so the app draws its red number with the chime. */
     unread = false,
+    /** From pingUnread: the conversation was already unread for them, and a new message is addressed to them. The
+     *  Android app then adds it to the conversation's notification instead of starting it over (FCM `again: "1"`). */
+    again = false,
   ) {
     const bookId = this.get("book_id");
     if (!bookId) return;
@@ -4473,6 +4476,7 @@ export class Book extends DurableObject<Env> {
         book: bookId,
         thread: thread || "main",
         msg: msgId,
+        ...(again ? { again: true as const } : {}),
       };
       const [web, fcm] = await Promise.all([
         pushTo(this.env, g.to, push),
@@ -7917,13 +7921,21 @@ export class Book extends DurableObject<Env> {
    *  nothing, and D1 gets one u row per person that changed (the projection that /api/me counts). An action (a task in
    *  review, your agent's question: `action`) has no new message, so it does not need one to be unread. The push
    *  (`push`) goes to the same people, only on this change: a conversation already unread for you does not push again
-   *  (the icon's number did not change either). */
+   *  (the icon's number did not change either). Except `again` (Viktor, 2026-12-17): the people the message is
+   *  addressed to (an @mention, @room, a reply to their message) get the push and the alert also when it was already
+   *  unread for them, as long as they have not read past it or stopped following the thread. That alert has no
+   *  `unread` (nothing changed), and nothing is written to D1 for them. */
   pingUnread(
     emails: string[],
     thread: string,
     pingId: number,
     row: { topic: string; author: string; text: string; ts: number },
-    opts: { action?: boolean; poke?: boolean; push?: UnreadPush } = {},
+    opts: {
+      action?: boolean;
+      poke?: boolean;
+      push?: UnreadPush;
+      again?: readonly string[];
+    } = {},
   ): Promise<void> {
     const bookId = this.get("book_id");
     if (!bookId || !emails.length) return Promise.resolve();
@@ -7942,14 +7954,43 @@ export class Book extends DurableObject<Env> {
       )
       .toArray()
       .map((r) => r.email);
-    if (!to.length) return Promise.resolve();
     const push = opts.push;
-    if (push)
-      this.ctx.waitUntil(
-        this.notify(to, push.title, push.body, push.msg, thread, true).catch(
-          (e) => console.error("unread push", String(e)),
-        ),
-      );
+    const changed = new Set(to);
+    const repeat = opts.again?.filter((e) => !changed.has(e)) ?? [];
+    // Already unread for them (ping_id set) and not read past this message: one more alert, no other change.
+    const again =
+      push && repeat.length
+        ? this.sql
+            .exec<{ email: string }>(
+              `SELECT email FROM thread_reads r WHERE thread = ?1 AND ping_id IS NOT NULL
+                 AND coalesce(last_id, 0) < ?2 AND email IN (SELECT value FROM json_each(?3))
+                 AND NOT EXISTS (SELECT 1 FROM thread_dismissals d
+                   WHERE d.email = r.email AND d.thread = ?1 AND (d.dismissed = 1 OR d.marker > ?2))`,
+              thread,
+              pingId,
+              JSON.stringify(repeat),
+            )
+            .toArray()
+            .map((r) => r.email)
+        : [];
+    // Two calls, so each person gets one alert: `to` became unread now, `again` already was.
+    for (const [who, unread] of [
+      [to, true],
+      [again, false],
+    ] as const)
+      if (push && who.length)
+        this.ctx.waitUntil(
+          this.notify(
+            who,
+            push.title,
+            push.body,
+            push.msg,
+            thread,
+            unread,
+            !unread,
+          ).catch((e) => console.error("unread push", String(e))),
+        );
+    if (!to.length) return Promise.resolve();
     return this.unreadD1(async () => {
       await this.env.DB.prepare(
         // raw-text: flattened where bound (flatText below)
@@ -8090,8 +8131,10 @@ export class Book extends DurableObject<Env> {
   /** A message went into a conversation: who it is addressed to (shared/threadForYou.ts unreadWaitTargets: who it
    *  @mentions, everyone for @room, the author of the message it replies to, the other side of a DM; a reminder, its
    *  for_who) gets it as unread for them (pingUnread), with the push: one u row per conversation and person, however
-   *  many messages, written only when it changes. Not who looks at the conversation now, nor its author for their own message, nor a
-   *  done thread. Reading it clears it (readThread), and so does done (epicsChanged). Only this message is read. */
+   *  many messages, written only when it changes. An @mention, @room or a reply also pushes who it names when the
+   *  conversation is already unread for them (pingUnread `again`). Not who looks at the conversation now, nor its
+   *  author for their own message, nor a done thread. Reading it clears it (readThread), and so does done
+   *  (epicsChanged). Only this message is read. */
   async unreadWaits(
     m: Parameters<Book["addrInput"]>[1],
     members: string[],
@@ -8197,6 +8240,10 @@ export class Book extends DurableObject<Env> {
           )
           .toArray()[0]
       : undefined;
+    const repliedTo =
+      replied && !replied.kind && replied.author !== "ai"
+        ? replied.author
+        : null;
     const to = unreadWaitTargets({
       done: false,
       last: {
@@ -8205,16 +8252,18 @@ export class Book extends DurableObject<Env> {
         mentions,
       },
       people: allowed,
-      repliedTo:
-        replied && !replied.kind && replied.author !== "ai"
-          ? replied.author
-          : null,
+      repliedTo,
       room: !!refs?.room,
       dm: this.isDm,
     });
     // Written after the refs await: a read that came first wins (pingUnread only changes a row not read past m.id).
+    // An @mention, @room or a reply alerts again when the conversation is already unread (Viktor, 2026-12-17); a
+    // DM's line alerts only when it makes the conversation unread.
     return this.pingUnread(to, m.thread, m.id, row, {
       push: withPush ? push : undefined,
+      again: to.filter(
+        (e) => !!refs?.room || mentions.includes(e) || e === repliedTo,
+      ),
     });
   }
   /** The threads with a message this person has not seen (not theirs, not quiet, not a reminder for someone else), except `open`, the one they look at. Like the room's unread dot, an agent's line counts, even their own
