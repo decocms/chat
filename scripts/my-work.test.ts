@@ -30,11 +30,9 @@ function world() {
        PRIMARY KEY (email, book_id, msg_id))`,
     `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, usage TEXT)`,
     // The Inbox's threads (src/forYou.ts): Ana's in Produto (one of them done), and one of Bia's in Segredo.
-    `CREATE TABLE for_you (book_id TEXT, thread TEXT, email TEXT, why TEXT, topic TEXT, creator TEXT,
-       creator_agent INTEGER, creator_via TEXT, last_id INTEGER, last_author TEXT, last_kind TEXT, last_name TEXT,
-       last_via TEXT, last_text TEXT, ts INTEGER, done INTEGER, status TEXT, tasks_done INTEGER, tasks_total INTEGER,
-       PRIMARY KEY (book_id, thread, email))`,
-    `INSERT INTO for_you VALUES
+    `INSERT INTO for_you (book_id, thread, email, why, topic, creator, creator_agent, creator_via,
+       last_id, last_author, last_kind, last_name, last_via, last_text, ts, done, status, tasks_done, tasks_total)
+       VALUES
        ('prod', 'e1', '${ANA}', '["need","wrote"]', 'Pagamentos com Pix', '${ANA}', 0, NULL, 10, '${BIA}', NULL, NULL, NULL, 'Pix parcelado entra?', 1000, 0, 'doing', 0, 0),
        ('prod', 'e5', '${ANA}', '["agent"]', 'Review #1308', NULL, 0, NULL, 30, '${ANA}', 'agent', 'claude', NULL, 'Aprovado, pode fechar', 3000, 0, 'review', 0, 0),
        ('prod', 'e6', '${ANA}', '["wrote"]', 'Antigo', '${ANA}', 0, NULL, 31, '${ANA}', NULL, NULL, NULL, 'feito', 500, 1, 'done', 0, 0),
