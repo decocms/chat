@@ -217,6 +217,13 @@ export const AGENT_RULES = {
     "- @vibe grades the document (`doc_notes`) and the threads and tasks (`vibe_notes`) in approximately one minute. Run `read_room` again and correct what it flagged. Then tell your human that the room is ready.",
   ),
 
+  // `read_room.doc_draft`, only while the room document is empty or only the server's seed.
+  "room-doc-draft": lines(
+    "- `doc_draft` in `read_room`: the room document is empty or has only its seed (a title and one line about what the room is for). Do this only if your human is `doc_draft.room_owner`, or if that person has no agent in the room.",
+    "- Write a draft with `update_doc`: what the room is for, what is in scope, what is out of scope, and how you will know that it worked. Use only what is in the room and the project.",
+    "- Then post in main: @mention `doc_draft.room_owner` and ask them to review the draft. Do this one time: when the document has more than the seed, `doc_draft` is not there.",
+  ),
+
   "live-page": lines(
     "When you work on a web page with other people in a thread:",
     "",

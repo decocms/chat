@@ -12,6 +12,7 @@ import {
   seatsOf,
 } from "../src/roomAgents";
 import { entityColumns, toEntities } from "./agentEntityFixture";
+import { AGENT_RULES } from "../shared/agentRules";
 mock.module("cloudflare:workers", () => ({
   DurableObject: class {
     ctx: unknown;
@@ -1057,4 +1058,29 @@ test("a webhook mention of a role with no agent running it writes nothing and po
   expect(f.db.query(`SELECT count(*) AS n FROM router_log`).get()).toEqual({
     n: 0,
   });
+});
+
+test("read_room: doc_draft asks for a draft of the room doc only while it is empty or a seed", async () => {
+  const f = fixture();
+  for (const q of [
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, owner TEXT)`,
+    `CREATE TABLE IF NOT EXISTS members (book_id TEXT, email TEXT)`,
+    `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
+  ])
+    f.db.run(q);
+  f.db.run(`INSERT INTO books VALUES (?, 'Room', ?)`, [ROOM, ME]);
+  f.db.run(`INSERT OR IGNORE INTO members VALUES (?, ?)`, [ROOM, ME]);
+  f.db.run(`INSERT INTO users VALUES (?, 'Me', 'me')`, [ME]);
+  f.seat("claude");
+  const draft = async () =>
+    (await f.book.agentRead(ROOM, 0, ME, { agents: ["claude"], me: "claude" }))
+      .doc_draft;
+  expect(await draft()).toEqual({
+    rule: AGENT_RULES["room-doc-draft"],
+    room_owner: "@me",
+  });
+  f.book.set("doc", "# Room\n\n**Para que serve:** lançar o app\n");
+  expect((await draft())?.room_owner).toBe("@me");
+  f.book.set("doc", "# Room\n\n## Escopo\n- o app\n");
+  expect(await draft()).toBeUndefined();
 });

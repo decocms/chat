@@ -408,6 +408,34 @@ const epicKey = (t: string) =>
     .trim();
 
 const DEFAULT_TITLE = "Nova sala";
+/** The room doc's seed stays under the 120 characters where @vibe's grade says "doc quase vazio" (Book.grade). */
+const ROOM_SEED_MAX = 119;
+const roomSeedLabel = (en: boolean) =>
+  en ? "**What it's for:**" : "**Para que serve:**";
+/** The room doc's seed, from the room's title and the first message of a person in main: no model call. The title
+ *  is left out while it is the default name (classify renames it later). "" when the message has no words. */
+export const roomDocSeed = (title: string, first: string, en = false) => {
+  const why = plainLine(first, 1000);
+  if (!why) return "";
+  const t = plainLine(title, 60);
+  const head = t && t !== DEFAULT_TITLE ? `# ${t}\n\n` : "";
+  const label = `${roomSeedLabel(en)} `;
+  const room = ROOM_SEED_MAX - head.length - label.length;
+  const cut =
+    why.length > room
+      ? `${why
+          .slice(0, room - 1)
+          .replace(/[\uD800-\uDBFF]$/, "")
+          .trimEnd()}…`
+      : why;
+  return `${head}${label}${cut}\n`;
+};
+/** Is the room doc empty or only a seed (a title and the "what it's for" line)? Then agents draft it (read_room). */
+export const isRoomDocSeed = (doc: string) =>
+  !doc
+    .replace(/^#[^\n]*$/m, "")
+    .replace(/^\*\*(Para que serve|What it's for):\*\*[^\n]*$/m, "")
+    .trim();
 /** The tag of a socket that only carries the call (Book.isCallSocket). */
 const CALL_SOCKET = "call";
 /** A socket from the Home Inbox's open item (/ws/:id?peek=1): the whole room, live, but looking is not reading. */
@@ -5778,6 +5806,12 @@ export class Book extends DurableObject<Env> {
       }
       this.reopenIfDone(thread);
     }
+    if (thread === "main" && msg)
+      this.ctx.waitUntil(
+        this.seedRoomDoc(text, msg.id).catch((e) =>
+          console.error("room doc seed", String(e)),
+        ),
+      );
     this.ctx.waitUntil(
       this.routerActions({
         id: msg?.id ?? 0,
@@ -5786,6 +5820,28 @@ export class Book extends DurableObject<Env> {
         text,
       }).catch((e) => console.error("router actions", String(e))),
     );
+  }
+  /** The room doc never stays empty after the first message of a person in main (a thread's doc starts with its
+   *  goal, epicDocSeed): a short seed from that message (roomDocSeed). Never over a doc that somebody wrote, and not
+   *  in a DM, a chat channel or a smart Inbox. */
+  async seedRoomDoc(text: string, msgId: number) {
+    const empty = () => !(this.get("doc") ?? "").trim();
+    if (this.isDm || this.isSmartInbox || !empty()) return;
+    const earlier = this.sql
+      .exec(
+        `SELECT 1 FROM messages WHERE thread = 'main' AND kind IS NULL AND author LIKE '%@%' AND id < ? LIMIT 1`,
+        msgId,
+      )
+      .toArray().length;
+    const id = this.get("book_id");
+    if (earlier || !id) return;
+    const book = await this.env.DB.prepare(
+      `SELECT title FROM books WHERE id = ?`,
+    )
+      .bind(id)
+      .first<{ title: string }>();
+    const seed = roomDocSeed(book?.title ?? "", flatText(text), this.en);
+    if (seed && empty()) this.setDoc(seed, "ai");
   }
   openThread(thread: string) {
     return (
@@ -8724,6 +8780,22 @@ export class Book extends DurableObject<Env> {
     const lastId =
       (this.sql.exec(`SELECT max(id) AS id FROM messages`).one()
         .id as number) ?? 0;
+    // The room doc is empty or only the server's seed (roomDocSeed): the agents get the rule to draft it, and whom
+    // to ask for the review. The owner is read only then.
+    const draftOwner =
+      !this.isDm && !this.isSmartInbox && isRoomDocSeed(this.get("doc") ?? "")
+        ? await this.env.DB.prepare(`SELECT owner FROM books WHERE id = ?`)
+            .bind(bookId)
+            .first<{ owner: string | null }>()
+            .then((r) =>
+              r?.owner
+                ? tagPeople.handles[r.owner]
+                  ? `@${tagPeople.handles[r.owner]}`
+                  : who(r.owner)
+                : null,
+            )
+            .catch(() => null)
+        : null;
     return {
       // Rides on every read (Gui #2617: a Claude on an older skill answered a question in the chat): the rule reaches
       // every listener the moment the server changes, whatever plugin version it started with.
@@ -8779,6 +8851,10 @@ export class Book extends DurableObject<Env> {
         to.docOf === "main" ? 200_000 : 20_000,
       ),
       doc_notes: this.docNotes(),
+      // The room doc is empty or only the server's seed (roomDocSeed): the agents get the rule to draft it.
+      doc_draft: draftOwner
+        ? { rule: AGENT_RULES["room-doc-draft"], room_owner: draftOwner }
+        : undefined,
       epics: epics.map((e) => ({
         id: e.id,
         title: e.title,

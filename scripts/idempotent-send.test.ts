@@ -82,8 +82,9 @@ function fixture() {
   );
   book.set("book_id", room);
   // What runs after an insert: counted, so a repeat can show that none of it ran again.
-  const effects = { reopen: 0, intent: 0, wake: 0 };
+  const effects = { reopen: 0, intent: 0, wake: 0, seed: 0 };
   book.reopenIfDone = () => void effects.reopen++;
+  book.seedRoomDoc = async () => void effects.seed++;
   book.routerActions = async () => {
     effects.intent++;
     return { action: null, via: null, p: 0, cost: 0, asked: [], read: {} };
@@ -163,7 +164,7 @@ test("the same client_id twice makes one message, one push and one round of side
     f.rows()[0].id,
   ]);
   expect({ ...f.effects, tracked: f.tracked.length }).toEqual(after);
-  expect(f.effects).toEqual({ reopen: 1, intent: 1, wake: 1 });
+  expect(f.effects).toEqual({ reopen: 1, intent: 1, wake: 1, seed: 1 });
 });
 
 test("the same client_id with another text is refused and stores nothing", async () => {
