@@ -554,6 +554,10 @@
   $effect(() => {
     if (conversation) untrack(() => layout.concealDocument());
   });
+  // A DM or a group is a conversation, not a room: the card and the launcher say so (Valls, DMs on the side panel).
+  const panelHeading = $derived(
+    services.t(conversation ? "Abrir nesta conversa" : "Abrir nesta sala"),
+  );
   // Desktop: the right panel's items, for the card beside the chat (no pane open) and the panel's tabs (Valls, side
   // panel preview). The same list in a DM, without the Doc and Equipe.
   const panelItems = $derived.by(() => {
@@ -777,12 +781,12 @@
       />{/if}{/if}{/snippet}
 {#snippet idle()}<SidePanelCard
     items={panelItems}
-    label={services.t("Abrir nesta sala")}
+    label={panelHeading}
     onpick={pickFromCard}
   />{/snippet}
 {#snippet launcher()}<SidePanelLauncher
     items={panelItems}
-    label={services.t("Abrir nesta sala")}
+    label={panelHeading}
     onpick={pickFromLauncher}
     onclose={() => {
       if (current() && layout.read().documentVisible) layout.toggleDocument();
