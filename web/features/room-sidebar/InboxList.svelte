@@ -1,5 +1,7 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
+  import AvatarStack from "../../lib/components/AvatarStack.svelte";
+  import FilterChip from "../../lib/components/FilterChip.svelte";
   // The room's threads as an inbox: chips, then one row per thread (inbox.ts).
   import type { Room } from "../../../shared/room";
   import { agentVia } from "../../lib/components/agent";
@@ -32,7 +34,10 @@
     inboxWindow,
     inboxDiff,
     inboxChips,
+    inboxLanding,
     inboxLoading,
+    openThreads,
+    type InboxFace,
     markParts,
     keepForYou,
     nextTask,
@@ -98,9 +103,36 @@
   });
   // Every row in one order (inboxOrder) and each chip's count.
   const whole = $derived(inboxView(allRows, "all"));
-  // v7: "Pra você" and "Done" show only with threads; a chip that went away hands over to "Pra você", then "Todas".
-  const chipState = $derived(inboxChips(whole.counts, filter));
-  const active = $derived(chipState.selected);
+  // The three chips always show (inboxChips). A room opens on the chip you last picked, or on "Todas" when "Pra você"
+  // has nothing (inboxLanding): once per room, when its threads are there. Later changes in the room (you close its
+  // last thread for you) do not move you: "Pra você" then shows its empty state.
+  let picked = $state<InboxFilter>("you");
+  // The room whose landing chip is decided: from then on `filter` is the chip.
+  let landed = $state("");
+  const landing = $derived(
+    inboxLoading(room) ? picked : inboxLanding(picked, whole.counts),
+  );
+  $effect(() => {
+    const id = room.id,
+      wait = inboxLoading(room),
+      chip = landing;
+    untrack(() => {
+      if (wait || landed === id) return;
+      landed = id;
+      filter = chip;
+    });
+  });
+  function pick(key: InboxFilter) {
+    landed = room.id;
+    filter = picked = key;
+  }
+  const active = $derived(landed === room.id ? filter : landing);
+  // "Pra você" with nothing in it: the room's open threads, and who posted in them last (openThreads).
+  const open = $derived(
+    active === "you" && !whole.counts.you
+      ? openThreads(whole.rows, room.messages, isBot)
+      : null,
+  );
   // A chip filters the rows' data, and the list draws only the part on screen (inboxWindow): a switch makes about 30
   // rows, whatever the room's size (Gimenes: the chips felt slow; a room with 600 threads crashed the tab).
   const passes = (row: InboxRowData, key: InboxFilter) =>
@@ -505,11 +537,14 @@
       }),
     );
   });
-  const chips = $derived([
-    ["you", vb.t("Pra você")],
-    ["all", vb.t("Todas")],
-    ["done", vb.t("Done")],
-  ] as const);
+  // Always the three, in inboxChips' order.
+  const label = (key: InboxFilter) =>
+    key === "you"
+      ? vb.t("Pra você")
+      : key === "all"
+        ? vb.t("Todas")
+        : vb.t("Done");
+  const chips = $derived(inboxChips().map((key) => [key, label(key)] as const));
 </script>
 
 <svelte:window onkeydown={onwindowkey} />
@@ -518,6 +553,26 @@
 )}{#each markParts(text, query) as part, index (index)}{#if part.hit}<mark
         class="rounded-[3px] bg-warning/20 px-px text-inherit">{part.text}</mark
       >{:else}{part.text}{/if}{/each}{/snippet}
+{#snippet openFace(face: InboxFace)}{#if face.kind === "person"}<Avatar
+      subject={{
+        kind: "person",
+        email: face.author,
+        version: vb.avatarVersion(face.author),
+      }}
+      size="xs"
+      class="size-[18px] ring-2 ring-sidebar-accent"
+    />{:else if face.kind === "bot"}<Avatar
+      subject={{ kind: "bot" }}
+      size="xs"
+      class="size-[18px] ring-2 ring-sidebar-accent"
+    />{:else}<Avatar
+      subject={face.kind === "vibe"
+        ? { kind: "agent", mark: "✦" }
+        : { kind: "agent", via: face.message ? agentVia(face.message) : null }}
+      size="xs"
+      tint
+      class="size-[18px] ring-2 ring-sidebar-accent"
+    />{/if}{/snippet}
 <div data-sidebar-inbox class="-mx-2 flex min-h-0 min-w-0 flex-1 flex-col">
   <div class="relative flex h-8 shrink-0 items-center gap-1.5 px-3 pb-2">
     <div
@@ -528,19 +583,10 @@
       inert={searching}
       role="tablist"
     >
-      {#each chips.filter(([key]) => loading || chipState.chips.includes(key)) as [key, label] (key)}<button
-          type="button"
-          role="tab"
-          aria-selected={active === key}
+      {#each chips as [key, label] (key)}<FilterChip
+          active={active === key}
           data-inbox-chip={key}
-          class={cn(
-            // As tall as the magnifier and pin buttons beside them (26px): one compact row.
-            "flex h-[26px] shrink-0 cursor-pointer items-center rounded-full whitespace-nowrap border border-sidebar-border px-2 text-[11px] leading-none",
-            active === key
-              ? "bg-foreground text-background"
-              : "bg-muted text-foreground hover:bg-accent",
-          )}
-          onclick={() => (filter = key)}>{label}</button
+          onclick={() => pick(key)}>{label}</FilterChip
         >{/each}
     </div>
     <div
@@ -643,7 +689,11 @@
   >
     <!-- Results ↔ list: one short fade (CSS), not a cut. -->
     {#key searching}<div
-        class="flex min-w-0 flex-col animate-in duration-150 fade-in motion-reduce:animate-none"
+        class={cn(
+          "flex min-w-0 flex-col animate-in duration-150 fade-in motion-reduce:animate-none",
+          // The empty "Pra você" sits in the middle of the list's area.
+          !searching && !loading && open && "flex-1",
+        )}
       >
         {#if searching}{#if !searchActive({ text: query, person: "" })}<p
               class="px-3 py-6 text-center text-[13px] text-muted-foreground"
@@ -715,15 +765,38 @@
                     ></span
                   ></button
                 >{/each}{/if}{/if}{:else if loading}<InboxSkeleton
-          />{:else if !shown.length}<p
+          />{:else if open && !shown.length}<div
+            data-inbox-empty="you"
+            class="flex flex-1 flex-col items-center justify-center gap-2.5 px-3 py-6"
+          >
+            <p
+              class="m-0 text-center text-[13px] leading-5 text-muted-foreground"
+            >
+              {vb.t("Nada esperando você")}
+            </p>
+            {#if open.count}{@const openLabel =
+                open.count === 1
+                  ? vb.t("1 thread aberta")
+                  : vb.t("{n} threads abertas", { n: open.count })}<button
+                type="button"
+                data-inbox-open-threads
+                aria-label={vb.t("Ver {label} em Todas", { label: openLabel })}
+                class="inline-flex h-7 cursor-pointer items-center gap-2 rounded-full border-0 bg-sidebar-accent/70 pr-2.5 pl-1.5 font-sans text-xs leading-4 text-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                onclick={() => pick("all")}
+                >{#if open.faces.length}<AvatarStack
+                    size="pill"
+                    items={open.faces}
+                    key={(face) => face.key}
+                    face={openFace}
+                  />{/if}<span>{openLabel}</span></button
+              >{/if}
+          </div>{:else if !shown.length}<p
             data-inbox-empty
             class="px-3 py-6 text-center text-[13px] text-muted-foreground"
           >
             {!room.epics.length
               ? vb.t("Nenhuma conversa ainda")
-              : active === "you"
-                ? vb.t("Nada pra você agora.")
-                : vb.t("Nenhuma thread aqui.")}
+              : vb.t("Nenhuma thread aqui.")}
           </p>{:else}<div
             bind:this={list}
             data-inbox-list

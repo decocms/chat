@@ -13,8 +13,14 @@
   let props: ComposerProps = $props();
   const scope = $derived(`${props.room.me}:${props.room.id}:${props.thread}`);
   // Your Claude's questions that wait on you here take the composer's place (ComposerAsk). Its last option, "Outra
-  // coisa…" (or Esc), gives the turn to the composer: what you type there is a reply to the question, so it answers it.
-  // An answer the room took drops its question at once; the room's update confirms it.
+  // coisa…", gives the turn to the composer: what you type there is a reply to the question, so it answers it. Its x
+  // (or Esc) closes them without an answer. An answer or a close the room took drops its question at once; the room's
+  // update confirms it. A question older than ASK_LIFE_MS leaves by itself (asks.ts composerAsks): `now` moves on.
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => (now = Date.now()), 30_000);
+    return () => clearInterval(timer);
+  });
   let sent = $state<number[]>([]);
   const entry = $derived(
     props.drafts.entry({
@@ -29,7 +35,7 @@
   const asks = $derived(
     props.hidden
       ? []
-      : composerAsks(props.room, props.thread).filter(
+      : composerAsks(props.room, props.thread, now).filter(
           (ask) =>
             !sent.includes(ask.id) &&
             !$unsent.some((item) => item.replyId === ask.id),
@@ -148,6 +154,7 @@
         {asks}
         {waits}
         onresolve={resolved}
+        onclose={() => (opened = "")}
         room={props.room}
         vb={props.vb}
         request={props.request}

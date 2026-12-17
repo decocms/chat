@@ -346,7 +346,7 @@ export function createPwaService() {
           const notification = new Notification(title(message), {
             body: (flatText(message.text) || "📎").slice(0, 180),
             tag: `vb-${room.id}`,
-            icon: "/apple-touch-icon.png",
+            icon: "/apple-touch-icon.png?v=deco",
           });
           notification.onclick = () => {
             if (active) window.focus();
@@ -361,7 +361,7 @@ export function createPwaService() {
               await reg.showNotification(title(message), {
                 body: (flatText(message.text) || "📎").slice(0, 180),
                 tag: `vb-${room.id}`,
-                icon: "/apple-touch-icon.png",
+                icon: "/apple-touch-icon.png?v=deco",
                 data: {
                   url: `/b/${room.id}${message.thread && message.thread !== "main" ? `?t=${encodeURIComponent(message.thread)}` : ""}#m${message.id}`,
                 },

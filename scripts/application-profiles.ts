@@ -470,12 +470,22 @@ async function keyboardOverlays(
   if (byRail) {
     await railInbox.focus();
     await page.keyboard.press("Enter");
-    await page.waitForURL((url) => url.pathname === "/");
+    await page.waitForURL((url) =>
+      /^\/(?:b\/si[0-9a-f]{20})?$/.test(url.pathname),
+    );
   } else {
     await page.goto(new URL("/?inbox", roomUrl).href);
-    await page.waitForURL((url) => url.searchParams.has("inbox"));
+    // A computer's `/?inbox` with no thread open lands in the smart Inbox's room (Pamela, 2026-12-17), in place of
+    // that page; a phone keeps the Inbox's page.
+    await page.waitForURL((url) =>
+      phone
+        ? url.searchParams.has("inbox")
+        : /^\/b\/si[0-9a-f]{20}$/.test(url.pathname),
+    );
   }
-  const homeInbox = page.locator("[data-home-inbox]");
+  const homeInbox = page.locator(
+    phone ? "[data-home-inbox]" : "[data-home-dms]",
+  );
   await expect(homeInbox).toBeVisible();
   // Phones at inbox zero get the reward instead of an empty list (#502): the
   // cube, "All caught up" and the home's ask box. Earlier profiles read the
@@ -483,7 +493,7 @@ async function keyboardOverlays(
   // settled (zero, or the list once loaded) and check the one it shows.
   const zeroState = homeInbox.locator("[data-home-inbox-zero]"),
     list = homeInbox.locator(
-      phone ? "[data-home-phone-inbox]" : "[data-home-desk]",
+      phone ? "[data-home-phone-inbox]" : "[data-home-sidebar]",
     );
   let atZero = false;
   if (phone) {
@@ -513,8 +523,8 @@ async function keyboardOverlays(
     }),
   ).toHaveCount(0);
   // The Inbox is one list of threads with no row action (Gimenes, mock inbox-ux): no "Resolve all". No ask box
-  // anywhere (Gimenes, 2026-12-11). On a desktop the list is the smart Inbox's sidebar (Todas at `/?inbox`) and
-  // Pamela's notice is beside it.
+  // anywhere (Gimenes, 2026-12-11). On a desktop the list is the smart Inbox's sidebar (Pra você), beside the smart
+  // Inbox's room: no old landing (HomeNotice).
   await expect(page.locator("[data-inbox-controls]")).toHaveCount(0);
   await expect(homeInbox.locator("[data-home-ask]")).toHaveCount(0);
   if (!phone) {
@@ -523,7 +533,7 @@ async function keyboardOverlays(
         "data-home-sidebar",
         "all",
       );
-    await expect(homeInbox.locator("[data-home-notice]")).toBeVisible();
+    await expect(page.locator("[data-home-notice]")).toHaveCount(0);
   }
   await axe(page, "global Inbox open", evidence);
   await page.goBack();
@@ -620,7 +630,15 @@ export async function auditApplicationProfiles(
               waitUntil: "domcontentloaded",
               timeout: 120_000,
             });
-            await expect(page.locator('[data-view="home"]')).toBeVisible();
+            // A computer's `/` lands in the smart Inbox's room, beside Pra você | DMs (#1352, Pamela 2026-12-17);
+            // a phone keeps its Home.
+            const homeView =
+              profile.width > 900 ? "[data-home-dms]" : '[data-view="home"]';
+            if (profile.width > 900)
+              await page.waitForURL((url) =>
+                /^\/b\/si[0-9a-f]{20}$/.test(url.pathname),
+              );
+            await expect(page.locator(homeView)).toBeVisible();
             // Phones: a Home with conversations hides the global bar and draws its own.
             const homeBar =
               profile.width <= 900 &&
@@ -651,7 +669,7 @@ export async function auditApplicationProfiles(
               );
             evidence.paneFonts.push({
               surface: "Home",
-              evidence: await typography(page, '[data-view="home"]', false),
+              evidence: await typography(page, homeView, false),
             });
             evidence.palettes.push({
               surface: "Home",

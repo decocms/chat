@@ -17,6 +17,7 @@
   import { roomIcon, switcherDms } from "../home/model";
   import { homeText } from "../home/copy";
   import { roomDocumentOpen, roomDocumentWidth } from "../room-layout/preview";
+  import { isChatChannelId } from "../../../shared/dm";
   import { MESSAGE_AVATAR, MESSAGE_ROW } from "./shape";
   import type { BrowserApplicationServices } from "../application/browser";
   /** A room that is still connecting, drawn in the room's own frame (the cells of
@@ -42,6 +43,8 @@
   const personal = untrack(() => services.personal.state);
   // A DM's (or a group conversation's) sidebar is your DM list, already known: draw it for real, so it stays put.
   const dm = $derived(!!roomId && isConversationRoom($personal.me, roomId));
+  // The chat channel is receive-only: no call and no composer, as the room will open.
+  const channel = $derived(!!roomId && isChatChannelId(roomId));
   // The app shell draws what is at the left (the DM list, or the Home's list): this is the right half.
   const half = $derived(dm || beside);
   // Phone: a room's main thread reads its icon and name, like RoomHeader.
@@ -198,9 +201,9 @@
               en,
             )}</span
           >{/each}{/if}
-      <span class="grid size-8 shrink-0 place-items-center"
-        ><Icon icon="phone" size={18} class="text-muted-foreground" /></span
-      >
+      {#if !channel}<span class="grid size-8 shrink-0 place-items-center"
+          ><Icon icon="phone" size={18} class="text-muted-foreground" /></span
+        >{/if}
       <span class="grid size-8 shrink-0 place-items-center"
         ><Icon
           icon="dots-vertical"
@@ -331,22 +334,22 @@
         class="shrink-0 max-md:pb-[env(safe-area-inset-bottom)]"
       >
         <!-- The composer's own shape (composer/shape.ts), so nothing moves when it loads. -->
-        <div class={["max-md:contents", COMPOSER_SLOT]}>
-          <div class={COMPOSER_FRAME}>
-            <div
-              class={[
-                "flex items-center gap-2 text-muted-foreground",
-                COMPOSER_BOX,
-                COMPOSER_ROW,
-              ]}
-            >
-              <span class="min-w-0 flex-1 truncate pl-2.5"
-                >{t("Mensagem…")}</span
+        {#if !channel}<div class={["max-md:contents", COMPOSER_SLOT]}>
+            <div class={COMPOSER_FRAME}>
+              <div
+                class={[
+                  "flex items-center gap-2 text-muted-foreground",
+                  COMPOSER_BOX,
+                  COMPOSER_ROW,
+                ]}
               >
-              <Skeleton class="h-8 w-16 rounded-full" />
+                <span class="min-w-0 flex-1 truncate pl-2.5"
+                  >{t("Mensagem…")}</span
+                >
+                <Skeleton class="h-8 w-16 rounded-full" />
+              </div>
             </div>
-          </div>
-        </div>
+          </div>{/if}
       </div>
     </main>
 

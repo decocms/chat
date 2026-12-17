@@ -29,6 +29,7 @@
   } from "../room-sidebar/model";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import type { SidebarProps } from "../../app/sidebar";
+  import { isChatChannelId } from "../../../shared/dm";
   import { dmPeer, roomAvatarVersion } from "../room-scope/model";
   import { isPanelToggleKey, phoneMenuPanes } from "./panelViews";
   import { sidePanelLauncher } from "./sidePanel";
@@ -291,10 +292,14 @@
   );
   // Phone: never hide the room's main actions in ⋮ (Gui #6295): Doc and Pessoas are always buttons in the bar. A
   // computer shows every pane on the card beside the chat (SidePanelCard).
+  // The chat channel (src/chatChannel.ts) is receive-only: no app to add and no reminder to set.
+  const unused = (pane: string) =>
+    isChatChannelId(header.room.id) &&
+    (pane === "apps" || pane === "reminders");
   const BAR_PANES: readonly DocumentPane[] = ["doc", "people"];
   const phonePanes = $derived(
     phoneMenuPanes(conversation)
-      .filter((pane) => !(solo && pane === "people"))
+      .filter((pane) => !(solo && pane === "people") && !unused(pane))
       .map((pane) => ({
         pane,
         label: paneLabel(pane, en),

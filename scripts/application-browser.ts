@@ -689,8 +689,11 @@ try {
   await step(
     "Home → room/thread/Back with app-owned room and thread drafts",
     async () => {
+      // A computer's `/` lands in the smart Inbox's room, in place of `/` in the history (#1352, Pamela 2026-12-17).
+      const smartInbox = /\/b\/si[0-9a-f]{20}(?:[?#]|$)/;
       await a.goto(`${base}/`);
-      await expect(a.locator('[data-view="home"]')).toBeVisible();
+      await a.waitForURL(smartInbox);
+      await expect(a.locator("[data-home-tabs]")).toBeVisible();
       const freshVersion = MeResult.parse(
         await (await owner.context.request.get(`${base}/api/me`)).json(),
       ).v;
@@ -719,7 +722,6 @@ try {
       await expect(composer).toHaveValue(`Root draft ${token}`);
       // The rail's cube is your smart Inbox (everyone since 2026-12-15): "Inbox", or "Inbox · an agent is working"
       // while a room's agent is busy (#502). It opens your own room, made on the first open, beside Conversas | DMs.
-      const smartInbox = /\/b\/si[0-9a-f]{20}(?:[?#]|$)/;
       await a
         .locator('[data-view="room-navigation"]')
         .getByRole("button", { name: /^Inbox(?: · an agent is working)?$/ })

@@ -16,7 +16,7 @@ export type ChatMessage = Message & {
   /** A run of two or more approved permissions of one agent (chat/model.ts foldMessages), the oldest first: this row
    *  is the first of them, drawn as one line that opens into each one's line. */
   approvals?: ChatMessage[];
-  /** A run of one or more system lines in a row (presence lines and @vibe's reminders, chat/model.ts foldMessages),
+  /** A run of one or more system lines in a row (presence lines and chat's reminders, chat/model.ts foldMessages),
    *  the oldest first: this row is the first of them, drawn as one small line whose popover lists each line. */
   system?: ChatMessage[];
   /** A message you sent that the room did not echo yet (composer/outbox.ts): only on this device. */
@@ -75,6 +75,8 @@ export type ChatActions = {
     text: string;
   }) => void;
   openApp?: (target: import("../features/apps/model").AppTarget) => void;
+  /** The link button on a room app's card: who sees it (web/features/apps/share.ts). None: the card has no button. */
+  appShare?: import("../features/apps/share").AppShare;
   /** Iframe geometry/consent/lifetime are component-owned. */
   mountEmbed?: (
     frame: HTMLIFrameElement,

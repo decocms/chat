@@ -35,7 +35,7 @@
           class="mx-auto w-full max-w-2xl space-y-4 p-6 font-sans text-sm leading-6 text-foreground"
         >
           <p class="m-0 text-xs text-muted-foreground">
-            ✦ {vb.t("O @vibe sugere uma thread")}
+            ✦ {vb.t("O chat sugere uma thread")}
           </p>
           <h3 class="m-0 text-base leading-6 font-semibold">
             {suggestion.title}

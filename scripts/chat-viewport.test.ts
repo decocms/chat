@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { createChatSurface } from "../web/features/chat-viewport/surface";
-import type { Room, RoomEvent, Message } from "../shared/room";
+import {
+  ASK_LIFE_MS,
+  type Room,
+  type RoomEvent,
+  type Message,
+} from "../shared/room";
 import { reduceRoom } from "../shared/replica/reduce";
 import { REPLICA_MAX_MESSAGES, savedRoom } from "../shared/replica/storage";
 import type { RoomCommand } from "../shared/commands";
@@ -244,6 +249,7 @@ test("a new snapshot discards the cached projection even when the room and threa
     kind: "agent",
     text: "⏸ Seu Claude pede permissão: **Bash** · Test",
     choices: JSON.stringify({ options: ["Aprovar", "Negar"] }),
+    ts: Date.now(), // a question older than ASK_LIFE_MS is closed by its age
   };
   const reply: Message = { ...message(3), text: "Aprovar", reply_to: 2 };
   const other = { ...message(4), thread: "other" };
@@ -266,6 +272,32 @@ test("a new snapshot discards the cached projection even when the room and threa
   expect(ids()).toEqual([]);
   h.view.dispose();
 });
+test("a question that passes ASK_LIFE_MS shows its line without a room update", async () => {
+  const h = harness();
+  const ask: Message = {
+    ...message(2),
+    author: "a@test",
+    kind: "agent",
+    text: "⏸ Seu Claude pede permissão: **Bash** · Test",
+    choices: JSON.stringify({ options: ["Aprovar", "Negar"] }),
+    ts: Date.now() - ASK_LIFE_MS + 20,
+  };
+  const value = {
+    ...room(0),
+    members: ["a@test", "b@test"],
+    messages: [message(1), ask],
+  };
+  const ids = () => h.view.selection().list.map((message) => message.id);
+  h.sync(value);
+  expect(ids()).toEqual([1]); // The composer holds the question.
+  const renders = h.renders.length;
+  await Bun.sleep(40);
+  // The same snapshot: only the deadline's timer draws the line.
+  h.time.flush();
+  expect(h.renders.slice(renders)).toEqual(["stay"]);
+  expect(ids()).toEqual([1, 2]);
+  h.view.dispose();
+});
 test("an origin loaded in the next snapshot updates the visibility of its reply", () => {
   const h = harness();
   const reply = { ...message(3), reply_to: 2, author: "b@test" };
@@ -282,6 +314,7 @@ test("an origin loaded in the next snapshot updates the visibility of its reply"
     kind: "agent",
     text: "⏸ Seu Claude pede permissão: **Bash** · Test",
     choices: JSON.stringify({ options: ["Aprovar", "Negar"] }),
+    ts: Date.now(), // a question older than ASK_LIFE_MS is closed by its age
   };
   h.sync({ ...value, origins: [ask] });
   expect(h.view.selection().list.map((message) => message.id)).toEqual([1]);

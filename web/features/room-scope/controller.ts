@@ -39,6 +39,7 @@ import type { AppsAuthority } from "../apps/authority";
 import { createFilesSession } from "../files/session";
 import { createFileChipIndex } from "../rich-text/fileIndex";
 import { createSideFileSession, type SideFileInput } from "../file-viewer/side";
+import { SHARE_NOTICE_MS, createAppShare } from "../apps/share";
 import { createFileViewer } from "../file-viewer/session";
 import {
   createFileReadApi,
@@ -1167,6 +1168,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           t,
           lang,
           openLink: browser.openExternal,
+          share: createAppShare(value.id, {
+            fetcher: browser.fetcher,
+            t,
+            say: (text, action) => {
+              if (current())
+                showNotice(
+                  text,
+                  action ? SHARE_NOTICE_MS : 2500,
+                  action ?? null,
+                );
+            },
+          }),
           metric: (kind, roomOnly, days) =>
             appRequests.run((signal) =>
               guardApp(metrics(kind, scope.roomId, roomOnly, signal, days)),
@@ -1297,6 +1310,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           openApp: (target) => {
             if (owned()) openApp(target);
           },
+          appShare: createAppShare(value.id, {
+            fetcher: browser.fetcher,
+            t,
+            say: (text, action) => {
+              if (current())
+                showNotice(
+                  text,
+                  action ? SHARE_NOTICE_MS : 2500,
+                  action ?? null,
+                );
+            },
+          }),
           openFile: (file) => {
             if (owned()) openFile(file);
           },

@@ -46,7 +46,7 @@
   import CallSidebarRow from "../call/CallSidebarRow.svelte";
   import CallPanel from "../call/CallPanel.svelte";
   import { callHub } from "../call/hub";
-  import { isSmartInboxId } from "../../../shared/dm";
+  import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
   import WaitsForYou from "../smart-inbox/WaitsForYou.svelte";
   import SmartAgents from "../smart-inbox/SmartAgents.svelte";
   import SmartUsage from "../smart-inbox/SmartUsage.svelte";
@@ -125,6 +125,8 @@
   // shell's sidebar, Conversas | DMs, and your agents' box over your name), with its doc "Hoje" open beside the chat.
   // Only its owner gets in (src/smartInbox.ts): the room's id says it, also before /api/me answers.
   const smartRoom = isSmartInboxId(captured.roomId);
+  // The chat channel (src/chatChannel.ts): nobody writes there, so a line takes the composer's place.
+  const channelRoom = isChatChannelId(captured.roomId);
   // "Seus agents" (SmartAgents): opened from the agents' box, the phone bar's button, or the doc's usage card.
   let agentsOpen = $state(false),
     agentsTab = $state<"agents" | "usage">("agents");
@@ -578,6 +580,7 @@
       conversation,
       solo: smartRoom,
       en: services.language === "en",
+      channel: channelRoom,
       sideFileName: $view.toolbar.sideFileName,
       tasks: epic
         ? {
@@ -984,11 +987,16 @@
             $view?.chat?.actions.forward
               ? copyForward($view.chat.actions.forward)
               : Promise.resolve(false)}
-        />{/if}<Composer
-        {...$view.composer}
-        hidden={$view.composer.hidden || forwarding}
-        onsend={() => services.pwa.offerOnSend()}
-      />{/if}{/snippet}
+        />{/if}{#if channelRoom}{#if !forwarding}<p
+            data-receive-only
+            class="px-4 py-3 text-center text-sm text-muted-foreground"
+          >
+            {services.t("Esta conversa é só para receber.")}
+          </p>{/if}{:else}<Composer
+          {...$view.composer}
+          hidden={$view.composer.hidden || forwarding}
+          onsend={() => services.pwa.offerOnSend()}
+        />{/if}{/if}{/snippet}
   <!-- Desktop: the panel is a column with its own header (SidePanelHeader: chips, "+", expand, ◫). -->
   {#snippet documentToolbar()}{/snippet}
   {#snippet document()}{#if $view}

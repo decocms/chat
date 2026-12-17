@@ -1,6 +1,6 @@
 // The call's own lines (a message by "ai" with tag recorder, shared/call.ts CALL_NOTE_TAG: the recording's summary,
 // the recorder's notices, a transcript line whose speaker is not one person of the call) in the real Chat, compiled and
-// run in Happy DOM: they show as the call's (a phone and "Call"), never with @vibe's name or cube. @vibe's own lines
+// run in Happy DOM: they show as the call's (a phone and "Call"), never with chat's name or cube. chat's own lines
 // keep both.
 // Run with: bun test --conditions=browser scripts/call-notes-dom.test.ts
 import { afterEach, expect, test } from "bun:test";
@@ -199,7 +199,7 @@ const ai = (
 const row = (target: HTMLElement, id: number) =>
   target.querySelector(`[data-chat-message='${id}']`)!;
 
-test("the recording's summary and an unattributed transcript line show as the call's, not as @vibe", async () => {
+test("the recording's summary and an unattributed transcript line show as the call's, not as chat", async () => {
   const h = render(
     room([
       message(1, "bom dia"),
@@ -222,8 +222,8 @@ test("the recording's summary and an unattributed transcript line show as the ca
     const m = row(h.target, id);
     expect(m.querySelector("[data-message-author]")?.textContent).toBe("Call");
     expect(m.querySelector("[data-call-note-avatar]")).not.toBeNull();
-    expect(m.querySelector('[data-avatar="vibe"]')).toBeNull();
-    expect(m.textContent).not.toContain("@vibe");
+    expect(m.querySelector('[data-avatar="chat"]')).toBeNull();
+    expect(m.textContent).not.toContain("@chat");
   }
   expect(row(h.target, 2).textContent).toContain(
     "https://recording.example/r/1",
@@ -250,18 +250,36 @@ test("a reply to a call line quotes it as the call's", async () => {
   expect(quote?.textContent).toContain("Call");
   expect(quote?.textContent).not.toContain("@Call");
   expect(quote?.querySelector("[data-call-note-avatar]")).not.toBeNull();
-  expect(quote?.textContent).not.toContain("@vibe");
-  expect(quote?.querySelector('[data-avatar="vibe"]')).toBeNull();
+  expect(quote?.textContent).not.toContain("@chat");
+  expect(quote?.querySelector('[data-avatar="chat"]')).toBeNull();
 });
 
-test("@vibe's own line keeps its name and cube", async () => {
+test("chat's own line keeps its name and app icon", async () => {
   const h = render(
     room([ai(1, "fulano pediu pra entrar nesta sala.")]),
     vb("claude"),
   );
   await settle();
   const m = row(h.target, 1);
-  expect(m.querySelector("[data-message-author]")?.textContent).toBe("@vibe");
-  expect(m.querySelector('[data-avatar="vibe"]')).not.toBeNull();
+  expect(m.querySelector("[data-message-author]")?.textContent).toBe("chat");
+  expect(m.querySelector('[data-avatar="chat"]')).not.toBeNull();
   expect(m.querySelector("[data-call-note-avatar]")).toBeNull();
+});
+
+test("the system shows as chat and quotes it with one @", async () => {
+  const h = render(
+    room([
+      ai(1, "fulano pediu pra entrar nesta sala."),
+      { ...message(2, "ok"), reply_to: 1 },
+    ]),
+    vb("claude"),
+  );
+  await settle();
+  expect(
+    row(h.target, 1).querySelector("[data-message-author]")?.textContent,
+  ).toBe("chat");
+  const quote = h.target.querySelector('[data-quote="1"]');
+  expect(quote?.textContent).toContain("@chat");
+  expect(quote?.textContent).not.toContain("@@chat");
+  expect(quote?.querySelector('[data-avatar="chat"]')).not.toBeNull();
 });

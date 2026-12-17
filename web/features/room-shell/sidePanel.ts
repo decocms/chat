@@ -48,6 +48,8 @@ export function sidePanelItems(input: {
   conversation: boolean;
   solo: boolean;
   en: boolean;
+  /** The chat channel (src/chatChannel.ts) is receive-only: no app to add and no reminder to set. */
+  channel?: boolean;
   sideFileName?: string;
   tasks?: { done: number; total: number };
   reminders?: number;
@@ -55,7 +57,8 @@ export function sidePanelItems(input: {
   const panes: DocumentPane[] = PANEL_PANES.filter(
     (pane) =>
       !(input.conversation && (pane === "doc" || pane === "people")) &&
-      !(input.solo && pane === "people"),
+      !(input.solo && pane === "people") &&
+      !(input.channel && (pane === "apps" || pane === "reminders")),
   );
   if (input.sideFileName) panes.push("view");
   return panes.map((pane) => ({

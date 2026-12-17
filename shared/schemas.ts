@@ -163,6 +163,18 @@ export const ForwardedBody = z.object({
  *  Worker writes it as the `file_source_mode` event of the file's room. */
 export const FileSourceBody = z.object({ mode: z.enum(["rendered", "code"]) });
 
+/** "Compartilhar" on a room app's card (src/share.ts): a public, read-only link to that app's HTML. */
+export const ShareBody = z.object({
+  book: z.string().check(z.regex(/^[a-z0-9]{6,40}$/)),
+  fid: z.string().check(z.regex(/^[0-9a-f]{1,64}$/)),
+});
+/** The public link (`<origin>/s/<token>`) and its token, for DELETE /api/share/:token. */
+export const ShareResult = z.object({ url: z.string(), token: z.string() });
+export type ShareResult = z.infer<typeof ShareResult>;
+/** GET /api/share: your live link to that app, or null (private). */
+export const ShareState = z.object({ link: z.nullable(ShareResult) });
+export type ShareState = z.infer<typeof ShareState>;
+
 export const OkResult = z.object({ ok: z.literal(true) });
 export type OkResult = z.infer<typeof OkResult>;
 /** `key`: the VAPID public key for web push (null = off). `fcm`: the server can send to the Android app (FCM). */
@@ -1045,6 +1057,8 @@ export const MeData = z.object({
   /** "Mostrar de onde envio minhas mensagens" (Settings → Account): your new messages, and your agents', store the app
    *  they were sent from (messages.sent_via). On unless turned off. Absent from older caches (= on). */
   show_message_via: z.optional(z.boolean()),
+  /** The chat's private stale-thread alerts. Absent from older caches (off). */
+  vibe_stale_alerts: z.optional(z.boolean()),
   /** How many DMs you archived: the DM list links to the Archive when there is one. Absent from older caches. */
   archived_dms: z.optional(z.number()),
 });
@@ -1696,6 +1710,7 @@ export type AutoApproveResult = z.infer<typeof AutoApproveResult>;
 export const MessageViaBody = z.object({ on: z.boolean() });
 export const MessageViaResult = z.object({ on: z.boolean() });
 export type MessageViaResult = z.infer<typeof MessageViaResult>;
+export const VibeStaleAlertsBody = z.object({ on: z.boolean() });
 export const ReadReceiptsResult = z.object({ on: z.boolean() });
 export type ReadReceiptsResult = z.infer<typeof ReadReceiptsResult>;
 export const ProfileSettingsResult = z.object({

@@ -35,7 +35,9 @@ let d = ""; process.stdin.on("data", (c) => (d += c)).on("end", async () => {
   // A question left unanswered in the room went to the terminal: close it there (also when Claude Code ends this hook).
   let open = null;
   const close = () => { if (open) call("permission_close", { message_id: open }); open = null; };
-  process.on("SIGTERM", () => { close(); process.exit(0); });
+  // SIGHUP too: a closed terminal (or the runner ending one, cli/killTree.ts: hangup first) killed this hook with no
+  // close, and the question held the composer in the room (Valls, Dec 2026). The same three as permission.sh.
+  for (const s of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(s, () => { close(); process.exit(0); });
   // Claude Code does not end this hook when the person answers in the terminal or the app: it writes the tool_result to
   // the transcript. Watch for the result of this question (the last AskUserQuestion call there) and close the room one.
   // The call may reach the transcript after this hook starts: read from a little before the start, each time.

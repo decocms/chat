@@ -23,6 +23,12 @@ import { cookieLang, reqLang } from "./lang";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { ensureAgent, markDelivered, openMade, unreadRooms } from "./agent";
 import { roomAccess, roomMeta } from "./access";
+import { CHANNEL_REFUSED } from "../shared/dm";
+import {
+  channelFileRoute,
+  channelSendRoute,
+  channelWrite,
+} from "./chatChannel";
 import { openDm } from "./dm";
 import { authPage, connectionSignedOutPage } from "./auth-page";
 import {
@@ -41,6 +47,7 @@ import { growthReport, productReport } from "./reports";
 import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
+import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
 import { mountConnections } from "./mcpconn";
 import { validUnsub } from "./mentionmail";
 import { sendDigests } from "./digest";
@@ -299,8 +306,13 @@ const SCHEMA = [
   ...RUM_SCHEMA,
   // The Inbox's threads (src/forYou.ts): every thread that is for a person, across their rooms, written by the rooms.
   ...FOR_YOU_SCHEMA,
+  // Public links to a room app (src/share.ts).
+  ...FILE_SHARES_SCHEMA,
 ];
 let schemaReady: Promise<unknown> | undefined;
+let schemaRetry:
+  | { at: number; run: (db: D1Database) => Promise<void> }
+  | undefined;
 // Columns added after launch; ALTER fails harmlessly once they exist.
 const ALTERS = [
   `ALTER TABLE sandboxes ADD COLUMN provider TEXT`,
@@ -422,19 +434,62 @@ const POST_ALTERS = [
   ROOM_AGENTS_NAME_INDEX,
   `CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)`,
 ];
+// This column is read by every uncached /api/me response. Check it before recording the schema version.
+const STALE_ALERTS_ALTER = `ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER`;
+const SCHEMA_RETRY_MS = 1_000;
 // Only when the schema text changed since the last run (a cold isolate used to send ~60 DDL writes to the primary).
 const schemaKey = (alters: string[]) => {
   let h = 0;
-  for (const ch of [...SCHEMA, ...alters, ...POST_ALTERS].join(";"))
+  for (const ch of [
+    ...SCHEMA,
+    ...alters,
+    ...POST_ALTERS,
+    STALE_ALERTS_ALTER,
+  ].join(";"))
     h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
   return String(h);
 };
-export const ensureSchema = (db: D1Database) =>
-  (schemaReady ??= db
+export const ensureSchema = (db: D1Database) => {
+  if (schemaRetry && Date.now() >= schemaRetry.at) {
+    const { run } = schemaRetry;
+    schemaRetry = undefined;
+    schemaReady = run(db);
+  }
+  return (schemaReady ??= db
     .prepare(`SELECT v FROM schema_v WHERE k = 'main'`)
     .first<{ v: string }>()
     .catch(() => null)
     .then((row) => (row?.v === schemaKey(ALTERS) ? undefined : migrate(db))));
+};
+async function finishSchema(db: D1Database, indexesReady: boolean) {
+  try {
+    await db.prepare(STALE_ALERTS_ALTER).run();
+  } catch (error) {
+    // Another isolate or an older deploy may already have added the column.
+    try {
+      await db.prepare(`SELECT vibe_stale_alerts FROM users LIMIT 0`).first();
+    } catch {
+      console.error("STALE_ALERTS_ALTER", String(error));
+      schemaRetry = {
+        at: Date.now() + SCHEMA_RETRY_MS,
+        run: (db) => finishSchema(db, indexesReady),
+      };
+      return;
+    }
+  }
+  if (indexesReady) await markSchema(db);
+}
+async function markSchema(db: D1Database) {
+  try {
+    await db
+      .prepare(`INSERT OR REPLACE INTO schema_v (k, v) VALUES ('main', ?)`)
+      .bind(schemaKey(ALTERS))
+      .run();
+  } catch (error) {
+    console.error("SCHEMA_V", String(error));
+    schemaRetry = { at: Date.now() + SCHEMA_RETRY_MS, run: markSchema };
+  }
+}
 const migrate = (db: D1Database) =>
   db
     .batch(SCHEMA.map((s) => db.prepare(s)))
@@ -455,18 +510,16 @@ const migrate = (db: D1Database) =>
         )
         .run(),
     )
-    // A POST_ALTERS statement that fails does not stop the request: 'main' stays unmarked, so the next cold isolate tries again.
     .then(async () => {
+      let indexesReady = true;
       try {
         for (const q of POST_ALTERS) await db.prepare(q).run();
       } catch (e) {
         console.error("POST_ALTERS", String(e));
-        return;
+        indexesReady = false;
       }
-      await db
-        .prepare(`INSERT OR REPLACE INTO schema_v (k, v) VALUES ('main', ?)`)
-        .bind(schemaKey(ALTERS))
-        .run();
+      // The setting can work even if an index failed. Leave the schema unmarked so the next cold isolate retries the indexes.
+      await finishSchema(db, indexesReady);
     });
 
 const app = new Hono<Ctx>();
@@ -759,12 +812,17 @@ app.get("/a/:id", async (c) => {
 
 // Agent file upload by link (MCP upload_link): PUT the raw bytes once, within 10 minutes. The token is the gate.
 // Incoming webhooks: public, the token is the key (src/hooks.ts).
+// The one writer of the chat channels (src/chatChannel.ts): the admin token only, never a person's session.
+app.post("/api/admin/chat-channel/files", channelFileRoute);
+app.post("/api/admin/chat-channel/send", channelSendRoute);
 app.post("/hooks/:id/:token", hookRoute);
 app.post("/hooks/:id", hookRoute);
 // A channel bot's answer: public, its token (Bearer) is the key (src/channelBot.ts).
 app.post("/bot/:id/rooms/:room/post", botPostRoute);
 app.post("/bot/:id/rooms/:room/ack", botAckRoute);
 app.post("/bot/:id/rooms/:room/thread", botThreadRoute);
+// A room app's public link (src/share.ts): no session, before the sign-in check below.
+mountPublicShares(app);
 
 app.put("/api/upload/:token", async (c) => {
   const db = c.env.DB;
@@ -1069,6 +1127,8 @@ app.use("*", async (c, next) => {
     );
   }
   c.set("email", email);
+  if (channelWrite(c.req.method, new URL(c.req.url).pathname))
+    return c.json({ error: CHANNEL_REFUSED }, 403);
   await next();
   // The content API sends its own account pokes.
   if (
@@ -1277,7 +1337,7 @@ app.get("/api/books/:id/files/:fid", async (c) => {
     !ranged &&
     c.req.query("esc") === "1" &&
     "body" in obj &&
-    (obj.httpMetadata?.contentType ?? "").startsWith("text/html")
+    (headers.get("content-type") ?? "").startsWith("text/html")
   ) {
     headers.delete("content-length");
     return new Response(

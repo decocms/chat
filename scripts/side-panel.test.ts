@@ -39,6 +39,17 @@ test("a DM has no Doc and no Equipe; the smart Inbox has no Equipe; a file besid
   expect(
     panes(sidePanelItems({ conversation: false, solo: true, en: false })),
   ).toEqual(["doc", "files", "apps", "reminders"]);
+  // The receive-only chat channel: no app to add and no reminder to set.
+  expect(
+    panes(
+      sidePanelItems({
+        conversation: true,
+        solo: false,
+        en: false,
+        channel: true,
+      }),
+    ),
+  ).toEqual(["files"]);
   const withFile = sidePanelItems({
     conversation: false,
     solo: false,

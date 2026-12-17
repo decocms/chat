@@ -186,8 +186,10 @@ test("direct application shell renders Home/Archive and the required room snippe
   ).not.toBeNull();
   h.services.actions.home();
   await flush();
-  // A desktop's Home is the Caixa de entrada once you have rooms (Gimenes #3967).
-  await waitForView(target, "[data-home-inbox]");
+  // A desktop's Home, once you have rooms, lands in the smart Inbox's room (Pamela, 2026-12-17), in place of `/`.
+  await flush();
+  expect(new URL(h.href()).pathname).toBe(`/b/si${"0".repeat(20)}`);
+  expect(target.querySelector("[data-test-room-snippet]")).not.toBeNull();
   expect(target.querySelector("[data-app-navigation]")).toBe(navigation);
   flushSync(() => {
     void unmount(component);
@@ -206,7 +208,11 @@ async function desktopHomeMe(answer: (read: number) => Promise<Response>) {
   const { createHomeApi } = await import("../web/features/home/api");
   let reads = 0;
   const api = createHomeApi(() => answer(++reads));
-  const h = shellFixture({ me: api.me });
+  // The smart Inbox never answers here: these tests stay on `/` (its spinner), about /api/me.
+  const h = shellFixture({
+    me: api.me,
+    smartInbox: () => new Promise(() => {}),
+  });
   const target = document.createElement("div");
   document.body.append(target);
   const component = flushSync(() =>
@@ -334,9 +340,10 @@ test("Inbox → a DM → another DM → Inbox keeps the one DM list: the same no
     })),
   );
   await flush();
-  expect(target.querySelector("[data-home-dms] [data-test-dm-foot]")).toBe(
-    null,
-  ); // home: no room, no room agents
+  // Home lands in the smart Inbox's room (Pamela, 2026-12-17): a room, so its agents show too.
+  expect(
+    target.querySelector("[data-home-dms] [data-test-dm-foot]")?.textContent,
+  ).toBe("Your agents");
   h.services.actions.navigate({ roomId: "dm000000000000000000aa" });
   await flush();
   expect(
@@ -582,7 +589,12 @@ test("a phone's Settings bar is only a back: it returns to the page you came fro
   expect(back.className.split(/\s+/)).toContain("md:hidden");
   back.click();
   expect(from.h.backs).toEqual(["https://deco-chat.test/settings"]);
-  // Settings loaded first: nothing of this app to go back to, so back goes Home.
+  // Settings loaded first: nothing of this app to go back to, so back goes Home. On a phone: a computer's `/` lands
+  // in the smart Inbox (Pamela, 2026-12-17).
+  environment.happyDOM.setViewport({ width: 390, height: 844 });
+  cleanups.push(() =>
+    environment.happyDOM.setViewport({ width: 1024, height: 768 }),
+  );
   const direct = await open("https://deco-chat.test/settings");
   await waitForView(document, "#account-name");
   direct.target
@@ -643,7 +655,7 @@ test("connected old creator controls cannot edit or submit a replacement opening
   expect(creates).toBe(1);
   expect(h.href()).toContain("/b/bbbbbb");
 });
-test("Home waits use one avatar language: people circles, agents and @vibe squares", async () => {
+test("Home waits use one avatar language: people circles, agents and chat squares", async () => {
   const wait = (ref: string, author: string, author_name: string) => ({
     book_id: "aaaaaa",
     room: "Room",
@@ -657,21 +669,21 @@ test("Home waits use one avatar language: people circles, agents and @vibe squar
   });
   const waits = [
     wait("m1", "friend@test", "Friend"),
-    wait("m2", "ai", "@vibe"),
+    wait("m2", "ai", "chat"),
     wait("a3", "me@test", "Me"),
   ];
   const expected = [
     ["person", ""],
-    ["vibe", ""],
+    ["chat", ""],
     ["agent", "✻"],
   ];
-  // Agent marks say so (data-avatar), @vibe is its cube; any other Studio avatar is a person only when round.
+  // Agent marks say so (data-avatar), chat uses the app icon; any other Studio avatar is a person only when round.
   const shapes = (root: ParentNode) =>
     [...root.querySelectorAll("[data-avatar], [data-slot=avatar]")].map((el) =>
       el.getAttribute("data-avatar") === "agent"
         ? ["agent", el.textContent?.trim()]
-        : el.getAttribute("data-avatar") === "vibe"
-          ? ["vibe", ""]
+        : el.getAttribute("data-avatar") === "chat"
+          ? ["chat", ""]
           : [el.classList.contains("rounded-full") ? "person" : "", ""],
     );
   const home = document.createElement("div");
@@ -2581,7 +2593,12 @@ function inboxThread(
 }
 /** The Home's Inbox in the app shell, with the room it opens drawn by the real RoomShell. */
 async function inboxShell(overrides: Partial<HomeApi> = {}) {
-  const h = shellFixture(overrides),
+  // `/?inbox` with nothing open opens the smart Inbox (AppShell): here it never answers unless a test says so, so the
+  // list page stays (its spinner beside the list).
+  const h = shellFixture({
+      smartInbox: () => new Promise(() => {}),
+      ...overrides,
+    }),
     resources = createRoomResources();
   const browser: RoomScopeBrowser = {
     origin: "https://deco-chat.test",
@@ -2738,16 +2755,18 @@ test("home Inbox: one list of your threads, open first, with the room's name and
   expect(!!rows()[1]!.querySelector("[data-state-badge]")).toBe(false);
   // Conversas' tab carries the same number (SmartSidebar), not a header of its own.
   expect(h.target.querySelector("[data-inbox-nav-count]")).toBe(null);
-  // No action on a row (no ✓, no dismiss), and nothing opens by itself: Pamela's notice is beside the list.
+  // No action on a row (no ✓, no dismiss), and no thread opens by itself: the smart Inbox is beside the list (`/?inbox`
+  // lands there, Pamela 2026-12-17), not the old notice.
   expect(h.target.querySelectorAll("[data-inbox-resolve]").length).toBe(0);
   expect(
     h.target.querySelector("[data-home-workspace] [data-room-layout]"),
   ).toBe(null);
-  const notice = h.target.querySelector("[data-home-notice]");
-  expect(notice?.getAttribute("data-unread")).toBe("1");
+  expect(h.target.querySelector("[data-home-notice]")).toBe(null);
   expect(
-    notice?.querySelector('[data-notice-thread="aaaaaa/e1"]')?.textContent,
-  ).toBe("Pagamentos");
+    h.target
+      .querySelector("[data-home-workspace] [data-smart-landing]")
+      ?.getAttribute("data-smart-landing"),
+  ).toBe("opening");
 });
 
 test("home sidebar (the smart Inbox, everyone): /?inbox is Conversas, j/k walk it, the DMs tab swaps the list in the same sidebar; one row component for both", async () => {
@@ -3198,7 +3217,7 @@ test("home Inbox: a message you send in the open thread leaves its row where it 
   expect(get(h.services.personal.state).me?.counts?.aaaaaa).toBeUndefined();
 });
 
-test("home Inbox: Done in the open thread's status lets its row go and opens the next thread (the one above when it was the last, the notice when none is left)", async () => {
+test("home Inbox: Done in the open thread's status lets its row go and opens the next thread (the one above when it was the last, the smart Inbox when none is left)", async () => {
   const [a, b, c] = ["11111111", "22222222", "33333333"];
   const threads = [
     { id: a, title: "A" },
@@ -3251,7 +3270,7 @@ test("home Inbox: Done in the open thread's status lets its row go and opens the
   expect(h.href()).toBe(`https://deco-chat.test/b/aaaaaa?t=${a}&inbox=1`);
   h.publish(inboxRoom(threads));
   await flush();
-  // None is left: the Inbox's empty list, with Pamela's notice beside it.
+  // None is left: `/?inbox`, the Inbox's empty list, with the smart Inbox opening beside it.
   await done();
   expect(h.rows()).toEqual([]);
   expect(h.href()).toBe("https://deco-chat.test/?inbox");
@@ -4640,49 +4659,140 @@ test("a phone's chat row in a call: the green speaker on its avatar and who is i
   expect(row("bbbbbb").querySelector('[data-room-badge="call"]')).toBeNull();
   expect(row("bbbbbb").textContent).not.toContain("Na call");
 });
-test("Conversas' red number is a centered pill, the count up to 99 and 99+ above; a room row opens beside the list (Gimenes #12763)", async () => {
-  const h = shellFixture({
-    inboxThreads: async () => ({ threads: [] }),
+test("the Inbox's tabs (Pra você | DMs) are the room sidebar's filter pills with no summed unread number; each row keeps its own (Pamela, as the desktop app, chat-desktop#210)", async () => {
+  const b = `dm${"b".repeat(20)}`;
+  let unread = 18;
+  const h = await inboxShell({
+    me: async () =>
+      me({
+        books: [
+          room("aaaaaa"),
+          room(b, {
+            dm: 1,
+            updated_at: 5,
+            last_human_id: 5,
+            read_id: 1,
+            members: "me@test.com,b@test.com",
+          }),
+        ],
+        counts: { aaaaaa: { e1: unread } },
+      }),
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "e1", title: "Pagamentos", ts: 3 })],
+    }),
   });
-  h.canonical(me({ books: [room("aaaaaa")], counts: { aaaaaa: { e1: 7 } } }));
-  const target = document.createElement("div");
-  document.body.append(target);
-  const component = flushSync(() =>
-    mount(ApplicationShellHarness, {
-      target,
-      props: { services: h.services, effects: h.effects },
-    }),
-  );
-  cleanups.push(() =>
-    flushSync(() => {
-      void unmount(component);
-    }),
-  );
+  await h.services.personal.refresh();
   await flush();
-  h.services.actions.navigate({ roomId: "dm000000000000000000aa" });
-  await waitForView(target, "[data-home-tabs]");
-  await waitForView(target, "[data-home-tab=all] [data-home-tab-count]");
-  const badge = () =>
-    target.querySelector("[data-home-tab=all] [data-home-tab-count]")!;
-  expect(badge().textContent).toBe("7");
-  for (const name of ["inline-flex", "items-center", "justify-center", "h-4"])
-    expect(badge().classList.contains(name)).toBe(true);
-  for (const [n, text] of [
-    [99, "99"],
-    [100, "99+"],
-    [1500, "99+"],
-  ] as const) {
-    h.canonical(me({ books: [room("aaaaaa")], counts: { aaaaaa: { e1: n } } }));
-    await h.services.personal.refresh();
-    await flush();
-    expect(badge().textContent).toBe(text);
-  }
-  target.querySelector<HTMLButtonElement>("[data-home-tab=all]")!.click();
+  await waitForView(h.target, "[data-home-tabs]");
+  await waitForView(h.target, "[data-thread-inbox-row]");
+  const tabs = () => [
+    ...h.target.querySelectorAll<HTMLElement>("[data-home-tab]"),
+  ];
+  const noCount = () => {
+    expect(h.target.querySelector("[data-home-tab-count]")).toBeNull();
+    // The label only (English in this test's browser).
+    expect(tabs().map((tab) => tab.textContent?.trim())).toEqual([
+      "For you",
+      "DMs",
+    ]);
+  };
+  // The room sidebar's filter pills (FilterChip, InboxList's chips): separate round pills in a tablist, the chosen
+  // one filled, the other muted with a border. No segmented control.
+  const pills = () => {
+    const list = h.target.querySelector("[data-home-tabs]")!;
+    expect(list.getAttribute("role")).toBe("tablist");
+    expect(list.querySelector("[data-slot=toggle-group-item]")).toBeNull();
+    return tabs().map((tab) => ({
+      tab: tab.getAttribute("data-home-tab"),
+      role: tab.getAttribute("role"),
+      selected: tab.getAttribute("aria-selected"),
+      round: tab.classList.contains("rounded-full"),
+      bordered: tab.classList.contains("border"),
+      filled: tab.classList.contains("bg-foreground"),
+    }));
+  };
+  const pill = (tab: string, on: boolean) => ({
+    tab,
+    role: "tab",
+    selected: String(on),
+    round: true,
+    bordered: true,
+    filled: on,
+  });
+  expect(pills()).toEqual([pill("all", true), pill("dms", false)]);
+  // 18 unread in a thread and an unread DM: no number on Pra você nor on DMs.
+  noCount();
+  // The thread's row keeps its own red number.
+  expect(
+    h.target.querySelector(
+      '[data-thread-inbox-row="aaaaaa/e1"] [data-state-badge]',
+    ),
+  ).not.toBeNull();
+  // Also on DMs, and with more than 99.
+  h.target.querySelector<HTMLButtonElement>("[data-home-tab=dms]")!.click();
   await flush();
+  expect(pills()).toEqual([pill("all", false), pill("dms", true)]);
+  noCount();
+  unread = 150;
+  await h.services.personal.refresh();
+  await flush();
+  noCount();
+  h.target.querySelector<HTMLButtonElement>("[data-home-tab=all]")!.click();
+  await flush();
+  noCount();
   // One list of the threads you follow (Gimenes #12773): no rooms among them, no "Esperam por você" /
   // "Só acompanhando" parts.
-  expect(target.querySelector("[data-conversa-room]")).toBeNull();
-  expect(target.querySelector("[data-inbox-section]")).toBeNull();
+  expect(h.target.querySelector("[data-conversa-room]")).toBeNull();
+  expect(h.target.querySelector("[data-inbox-section]")).toBeNull();
+});
+
+test('the Inbox\'s DMs tab is Pra você\'s pattern: one list by time with the same row, "Você" among them, no "Conversas" header (Pamela, as the desktop app, chat-desktop#210)', async () => {
+  const own = "dm000000000000000000aa";
+  const b = `dm${"b".repeat(20)}`,
+    c = `dm${"c".repeat(20)}`;
+  const h = await inboxShell({
+    me: async () =>
+      me({
+        books: [
+          room("aaaaaa"),
+          room(b, { dm: 1, updated_at: 30, members: "me@test.com,b@test.com" }),
+          room(own, {
+            dm: 1,
+            updated_at: 20,
+            last_by: "me@test.com",
+            last_text: "lembrar do deploy",
+            members: "me@test.com",
+          }),
+          // Unread, but the oldest: DMs is by time only (Gimenes #12851), not unread first.
+          room(c, {
+            dm: 1,
+            updated_at: 5,
+            last_human_id: 5,
+            read_id: 1,
+            members: "me@test.com,c@test.com",
+          }),
+        ],
+      }),
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "e1", title: "Pagamentos", ts: 10 })],
+    }),
+  });
+  await h.services.personal.refresh();
+  await flush();
+  h.target.querySelector<HTMLButtonElement>("[data-home-tab=dms]")!.click();
+  await flush();
+  await waitForView(h.target, "[data-home-pane=dms] li[data-dm]");
+  const pane = h.target.querySelector("[data-home-pane=dms]")!;
+  const rows = [...pane.querySelectorAll<HTMLElement>("li[data-dm]")];
+  expect(rows.map((row) => row.dataset.dm)).toEqual([b, own, c]);
+  // "Você" is a row of the list, not pinned over it.
+  expect(rows[1]!.textContent).toContain(h.services.t("Você"));
+  // The same row as Pra você's DMs (ConversationRow, InboxRow's lines).
+  for (const row of rows)
+    expect(row.querySelector("[data-inbox-title-line]")).not.toBeNull();
+  // No "Conversas" header.
+  expect(pane.textContent).not.toContain("Conversations");
+  expect(pane.textContent).not.toContain("Conversas");
 });
 
 test("Conversas shows a thread's unsent draft as the room's list does, and not on the thread open beside it (Gimenes #12809)", async () => {
@@ -4767,11 +4877,10 @@ test("the Inbox's sidebar is Todas | DMs: Todas mixes the followed threads and t
     "aaaaaa/e2",
     `dm${"c".repeat(20)}`,
   ]);
-  // The unread pill on Todas: the thread and the DM.
+  // No unread number on Todas (Pamela, as the desktop app): the rows have their own.
   expect(
-    h.target.querySelector("[data-home-tab=all] [data-home-tab-count]")
-      ?.textContent,
-  ).toBe("3");
+    h.target.querySelector("[data-home-tab=all] [data-home-tab-count]"),
+  ).toBeNull();
   // A DM's row opens the DM in the home's frame, beside the list: the sidebar stays on Todas.
   h.target
     .querySelector<HTMLElement>(
@@ -4839,7 +4948,7 @@ test('Todas lists your own DM ("Você") among the threads and DMs by time, with 
   expect(new URL(h.href()).pathname).toBe(`/b/${own}`);
 });
 
-test("Todas has the unread pill and is always unread first, then by time; no sort toggle; the + for a new DM sits on both tabs; DMs by time (Gimenes #12837, #12851, #12887)", async () => {
+test("Todas has no unread pill and is always unread first, then by time; no sort toggle; the + for a new DM sits on both tabs; DMs by time (Gimenes #12837, #12851, #12887)", async () => {
   const dm = (letter: string, updated_at: number, last_human_id: number) =>
     room(`dm${letter.repeat(20)}`, {
       dm: 1,
@@ -4867,8 +4976,8 @@ test("Todas has the unread pill and is always unread first, then by time; no sor
   const pill = (tab: string) =>
     h.target.querySelector(`[data-home-tab=${tab}] [data-home-tab-count]`)
       ?.textContent;
-  expect(pill("all")).toBe("2");
-  // No number on DMs: the DMs are counted in Todas (Gimenes #12860).
+  // No number on the tabs (Pamela, as the desktop app): the rows have their own.
+  expect(pill("all")).toBeUndefined();
   expect(pill("dms")).toBeUndefined();
   const order = () =>
     [
@@ -5085,4 +5194,143 @@ test("room search shares only a recent first page across outer whitespace edits"
   reads[4]!.page.resolve(answer(9));
   await flush();
   expect(target.querySelector("[data-search-hit]")).toBeNull();
+});
+
+test("DMs from a thread the Inbox opened: the DMs beside the smart Inbox, not the old Inbox landing; no Favoritos in the DMs tab (Pamela, as the desktop app)", async () => {
+  const b = `dm${"b".repeat(20)}`;
+  const smart = "si" + "0".repeat(20);
+  const h = await inboxShell({
+    me: async () =>
+      me({
+        books: [
+          room("aaaaaa", { favorite_at: 10 }),
+          room(b, { dm: 1, updated_at: 30, members: "me@test.com,b@test.com" }),
+        ],
+      }),
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "e1", title: "Pagamentos", ts: 10 })],
+    }),
+    smartInbox: async () => ({ id: smart }),
+  });
+  await h.services.personal.refresh();
+  await flush();
+  // Pra você, then a thread from it: it opens beside the list.
+  await h.open("aaaaaa/e1", inboxRoom([{ id: "e1", title: "Pagamentos" }]));
+  h.target.querySelector<HTMLButtonElement>("[data-home-tab=dms]")!.click();
+  await flush();
+  await flush();
+  // The smart Inbox's room (the rail's cube), not `/` with the old landing ("Quarta-feira com 2 novidades").
+  expect(new URL(h.href()).pathname).toBe(`/b/${smart}`);
+  expect(h.target.querySelector("[data-home-notice]")).toBeNull();
+  await waitForView(h.target, "[data-home-pane=dms] li[data-dm]");
+  expect(
+    h.target
+      .querySelector("[data-home-tab=dms]")
+      ?.getAttribute("aria-selected"),
+  ).toBe("true");
+  expect(h.target.querySelector("[data-favorite-rooms]")).toBeNull();
+  // On the home with no room open the DMs tab has no Favoritos either (the desktop's dm_tab).
+  h.services.actions.navigate("https://deco-chat.test/");
+  await flush();
+  await waitForView(h.target, "[data-home-pane=dms] li[data-dm]");
+  expect(
+    h.target.querySelector("[data-home-pane=dms] [data-dm-nav]"),
+  ).not.toBeNull();
+  expect(h.target.querySelector("[data-favorite-rooms]")).toBeNull();
+});
+
+test("a computer's `/` lands in the smart Inbox's room, not the old landing (HomeNotice); if it cannot open, why and a retry; a phone keeps `/` (Pamela, 2026-12-17)", async () => {
+  const smart = "si" + "0".repeat(20);
+  let fails = true;
+  const h = shellFixture({
+    me: async () => me({ books: [room("aaaaaa")] }),
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "e1", title: "Pagamentos", ts: 3 })],
+    }),
+    smartInbox: async () => {
+      if (fails) throw new Error("down");
+      return { id: smart };
+    },
+  });
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() =>
+    mount(ApplicationShellHarness, {
+      target,
+      props: { services: h.services, effects: h.effects },
+    }),
+  );
+  cleanups.push(() =>
+    flushSync(() => {
+      void unmount(component);
+    }),
+  );
+  await flush();
+  h.services.actions.home();
+  await flush();
+  // The smart Inbox could not open: why, and a retry. Never the old "Quarta-feira com N novidades".
+  await waitForView(target, '[data-smart-landing="failed"]');
+  expect(target.querySelector("[data-home-notice]")).toBeNull();
+  expect(new URL(h.href()).pathname).toBe("/");
+  fails = false;
+  [...target.querySelectorAll<HTMLButtonElement>("[data-smart-landing] button")]
+    .find((button) => button.textContent?.trim() === "Try again")!
+    .click();
+  await flush();
+  await flush();
+  // In place of `/`: the smart Inbox's room, with the sidebar's list beside it.
+  expect(new URL(h.href()).pathname).toBe(`/b/${smart}`);
+  expect(target.querySelector("[data-home-notice]")).toBeNull();
+  expect(target.querySelector("[data-home-tabs]")).not.toBeNull();
+  // The list's keys work there too: j focuses the first row.
+  await waitForView(
+    target,
+    "[data-home-pane][data-active] [data-thread-inbox-row]",
+  );
+  window.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }),
+  );
+  await flush();
+  expect(document.activeElement?.hasAttribute("data-thread-inbox-row")).toBe(
+    true,
+  );
+  // Back to `/` again: it opens at once.
+  h.services.actions.home();
+  await flush();
+  await flush();
+  expect(new URL(h.href()).pathname).toBe(`/b/${smart}`);
+});
+
+test("a phone's `/` stays the phone's home: it does not open the smart Inbox (Pamela, 2026-12-17)", async () => {
+  environment.happyDOM.setViewport({ width: 390, height: 844 });
+  cleanups.push(() =>
+    environment.happyDOM.setViewport({ width: 1024, height: 768 }),
+  );
+  let opened = 0;
+  const h = shellFixture({
+    me: async () => me({ books: [room("aaaaaa")] }),
+    smartInbox: async () => {
+      opened++;
+      return { id: "si" + "0".repeat(20) };
+    },
+  });
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() =>
+    mount(ApplicationShellHarness, {
+      target,
+      props: { services: h.services, effects: h.effects },
+    }),
+  );
+  cleanups.push(() =>
+    flushSync(() => {
+      void unmount(component);
+    }),
+  );
+  await flush();
+  h.services.actions.home();
+  await flush();
+  await flush();
+  expect(new URL(h.href()).pathname).toBe("/");
+  expect(opened).toBe(0);
 });

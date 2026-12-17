@@ -2,7 +2,6 @@
   import { AUTH_REQUEST_TIMEOUT } from "../auth/owner";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy } from "svelte";
-  import VibeCube from "../home/VibeCube.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import {
@@ -15,6 +14,7 @@
   import {
     matchesSearch,
     mergeHits,
+    NO_SEARCH,
     roomSearch,
     searchActive,
     searchOf,
@@ -93,6 +93,8 @@
     abort: AbortController | null = null;
   let pending:
     (SearchFilter & { roomId: string; me: string; until: number }) | undefined;
+  /** The search of the server's last first page: the empty line names its words, not the words typed since. */
+  let searched = $state<SearchFilter>(NO_SEARCH);
   const local = $derived(
     active ? messages.filter((m) => matchesSearch(m, filter)) : [],
   );
@@ -161,6 +163,7 @@
       ask(next, undefined, (result) => {
         pending = undefined;
         loading = false;
+        searched = next;
         if (!result) return;
         remote = result.messages.map(toHit);
         more = result.more;
@@ -242,8 +245,9 @@
           data-search-hit={hit.id}
           class="flex w-full cursor-pointer gap-3 rounded-lg border-0 bg-transparent p-2.5 text-left font-sans text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
           onclick={() => onjump(hit.id, hit.thread)}
-          ><!-- Who wrote it, drawn as in the chat: @vibe's ✦, an agent's tile with its person in the corner, or the person. -->
-          {#if hit.author === "ai"}<VibeCube
+          ><!-- Who wrote it, drawn as in the chat: the chat icon, an agent's tile with its person in the corner, or the person. -->
+          {#if hit.author === "ai"}<Avatar
+              subject={{ kind: "chat" }}
               size="sm"
               class="text-sm"
             />{:else if isBot(hit)}<Avatar
@@ -287,7 +291,7 @@
                     AGENT_NAMES[agentProvider(agentVia(hit))],
                 ]}
                 >{hit.author === "ai"
-                  ? "@vibe"
+                  ? "chat"
                   : isBot(hit)
                     ? hit.agent_name || vb.t("Webhook")
                     : hit.kind === "agent"
@@ -328,7 +332,11 @@
     {#if active && !loading && !hits.length}<li
         class="px-4 py-10 text-center text-muted-foreground"
       >
-        {vb.t("Nada encontrado nesta sala")}
+        <span class="line-clamp-2 break-words"
+          >{searchActive({ text: searched.text, person: "" })
+            ? vb.t("Nada encontrado para “{q}”", { q: searched.text })
+            : vb.t("Nada encontrado nesta sala")}</span
+        >
       </li>{/if}
   </ol>
 </section>

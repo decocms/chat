@@ -237,7 +237,7 @@
     </h2>{/if}
   {#if suggestion}<span
       class="min-w-0 shrink-[2] truncate text-xs text-muted-foreground"
-      >✦ {t("sugestão do @vibe")}</span
+      >✦ {t("sugestão do chat")}</span
     >{/if}
   {#if epic}<EpicActions
       {epic}

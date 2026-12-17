@@ -1,0 +1,134 @@
+// The pid of the Claude Code or Codex that runs a listen: the hub keeps the session live while that pid runs
+// (src/agentPresence.ts applyLiveSessions). A wrong pid ends the agent: on Windows (Circulei, Dec 2026, Git Bash)
+// `ps -o` failed, the listen sent its parent shell, the shell ended with the listen, and the agent went off and then
+// unlinked. Windows reads the process table once with PowerShell (CIM). When no claude or codex is found (or the table
+// can't be read), the answer is the listen's parent, as before: never a far ancestor (Windows Terminal, explorer) that
+// outlives the Claude and would keep a dead agent listening.
+// That parent is not enough on Windows: Claude Code runs a background listen through a shell whose parent has already
+// exited, so no walk reaches claude.exe, and the shell ends with the listen at every wake: the agent went off 6-13 s
+// after each wake (Hugo, Dec 2026). Such a listen also sends its Claude's transcript, and the hub keeps it live while
+// that transcript is written (listenerAlive).
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/** A process: its parent, and its executable (macOS/Linux: `ps -o comm=`; Windows: Name and CommandLine). */
+export type Proc = { ppid: number; exe: string; command?: string };
+
+const CLIENT = /(^|[\\/])(claude|codex)(\.exe)?$/i;
+/** Claude Code or Codex run as a script (npm install: node.exe …\@anthropic-ai\claude-code\cli.js). */
+const CLIENT_SCRIPT = /@anthropic-ai[\\/]claude-code[\\/]|@openai[\\/]codex[\\/]/i;
+/** Walk up from `start` to the first claude or codex, else undefined. `parent` returns null (or throws) when it can't
+ *  read a pid: the walk stops there. */
+export function agentPid(start: number, parent: (pid: number) => Proc | null): number | undefined {
+  let pid = start;
+  try {
+    for (let i = 0; i < 8 && pid > 1; i++) {
+      const p = parent(pid);
+      if (!p) break;
+      if (CLIENT.test(p.exe) || CLIENT_SCRIPT.test(p.command ?? "")) return pid;
+      pid = p.ppid;
+    }
+  } catch {}
+  return undefined;
+}
+
+/** Windows' process table (Get-CimInstance Win32_Process) by pid; null when PowerShell can't read it. */
+export function winProcesses(run = (): string =>
+  execFileSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress",
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true, timeout: 15_000, maxBuffer: 64 << 20 },
+  )): Map<number, Proc> | null {
+  try {
+    const raw = JSON.parse(run()) as unknown;
+    const rows = (Array.isArray(raw) ? raw : [raw]) as { ProcessId?: unknown; ParentProcessId?: unknown; Name?: unknown; CommandLine?: unknown }[];
+    const out = new Map<number, Proc>();
+    for (const r of rows)
+      if (Number.isSafeInteger(r?.ProcessId) && Number.isSafeInteger(r?.ParentProcessId))
+        out.set(r.ProcessId as number, {
+          ppid: r.ParentProcessId as number,
+          exe: typeof r.Name === "string" ? r.Name : "",
+          ...(typeof r.CommandLine === "string" ? { command: r.CommandLine } : {}),
+        });
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** The real system's process table as `parent` reads it: Windows reads CIM once, macOS/Linux ask `ps` per pid. */
+function systemParent(): (pid: number) => Proc | null {
+  if (process.platform === "win32") {
+    const table = winProcesses();
+    return (pid) => table?.get(pid) ?? null;
+  }
+  return (pid) => {
+    const [ppid, ...exe] = execFileSync("ps", ["-o", "ppid=,comm=", "-p", String(pid)], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .trim()
+      .split(/\s+/);
+    return { ppid: Number(ppid), exe: exe.join(" ") };
+  };
+}
+
+/** This process's claude or codex (see agentPid), with the real system; undefined when none runs it. */
+export const ownAgentPid = (): number | undefined => agentPid(process.ppid, systemParent());
+
+/** The transcript of Claude Code session `sid` (<config>/projects/<folder>/<sid>.jsonl), or undefined. */
+export function claudeTranscript(
+  sid: string | undefined,
+  base = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
+): string | undefined {
+  if (!sid || !/^[\w-]+$/.test(sid)) return undefined;
+  const dir = join(base, "projects");
+  try {
+    for (const folder of readdirSync(dir)) {
+      const file = join(dir, folder, `${sid}.jsonl`);
+      if (existsSync(file)) return file;
+    }
+  } catch {}
+  return undefined;
+}
+
+/** A transcript written this recently is a Claude at work. Long enough for one slow tool call (a test suite, a build);
+ *  a Claude that exited goes off this long after its last write. */
+export const TRANSCRIPT_FRESH_MS = 15 * 60_000;
+
+/** A session the hub keeps live: the pid of its Claude (or of the listen's parent), and `log`, its transcript, when the
+ *  listen found no Claude above it. */
+export type Listener = { pid: number; book?: string; log?: string };
+
+/** Whether the hub keeps a listener live at `now`: its pid runs, or its transcript was written within
+ *  TRANSCRIPT_FRESH_MS. */
+export function listenerAlive(
+  l: Listener,
+  now: number,
+  alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  mtime = (file: string): number | undefined => {
+    try {
+      return statSync(file).mtimeMs;
+    } catch {
+      return undefined;
+    }
+  },
+): boolean {
+  if (alive(l.pid)) return true;
+  const written = l.log ? mtime(l.log) : undefined;
+  return written !== undefined && now - written < TRANSCRIPT_FRESH_MS;
+}

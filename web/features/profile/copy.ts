@@ -38,6 +38,9 @@ const pt = {
   manageBot: "Gerenciar",
   agentBy: "de @{owner}",
   agentBot: "Bot instalado nesta sala",
+  systemRole: "Perfil oficial do deco.chat",
+  systemDescription:
+    "Avisos da sala, pedidos de acesso e lembretes aparecem aqui.",
   botCreatedBy: "Criado por {who}",
   botCreatedAt: "Criado em {date}",
   agentOn: "ligado",
@@ -101,6 +104,8 @@ const en: Record<keyof typeof pt, string> = {
   manageBot: "Manage",
   agentBy: "by @{owner}",
   agentBot: "Bot installed in this room",
+  systemRole: "Official deco.chat profile",
+  systemDescription: "Room updates, access requests and reminders appear here.",
   botCreatedBy: "Created by {who}",
   botCreatedAt: "Created on {date}",
   agentOn: "on",

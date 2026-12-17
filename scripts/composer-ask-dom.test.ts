@@ -116,16 +116,18 @@ const PERMISSION =
   "⏸ Seu Claude pede permissão: **Bash** · Publica o tema\n`shopify theme push --live`\n\nSó vale a resposta da sua conta logada aqui.";
 const QUESTION =
   "❓ Seu Claude pergunta · **Código**\nQual vai ser o código do cupom?";
+/** A minute ago: a question older than ASK_LIFE_MS leaves the composer by itself. */
+const NOW = Date.now() - 60_000;
 const ask = (
   id: number,
   text: string,
   options: string[],
-  extra: { multi?: boolean; closed?: boolean } = {},
+  extra: { multi?: boolean; closed?: boolean | string } = {},
 ): Message => ({
   id,
   thread: "main",
   author: "me@test",
-  ts: 1_000 + id,
+  ts: NOW + id,
   text,
   kind: "agent",
   choices: JSON.stringify({ options, ...extra }),
@@ -134,7 +136,7 @@ const reply = (id: number, to: number, text: string): Message => ({
   id,
   thread: "main",
   author: "me@test",
-  ts: 2_000 + id,
+  ts: NOW + 1_000 + id,
   text,
   kind: null,
   reply_to: to,
@@ -305,6 +307,21 @@ describe("the model", () => {
     });
     expect(askDone(room, at(5))?.state).toBe("approved");
     expect(askDone(room, at(7))).toMatchObject({ state: "denied", label: "" });
+  });
+
+  test("the runner's question from a terminal menu shows its question, not only its options", () => {
+    expect(
+      askView(
+        ask(1, "❓ Seu Claude pergunta no terminal: Qual é o próximo passo?", [
+          "A",
+          "B",
+        ]),
+      ),
+    ).toEqual({
+      kind: "question",
+      header: "",
+      body: "Qual é o próximo passo?",
+    });
   });
 
   test("only the answer that the compact line says leaves the body; a second reply to the question stays", () => {
@@ -508,12 +525,12 @@ describe("the composer becomes the request", () => {
     expect(h.texts()).toEqual([[10, "CIRCULEI15"]]);
   });
 
-  test("Esc in the options is Outra coisa…; Esc in the composer (or the pill) goes back to the request", async () => {
+  test("Esc in the composer (or the pill) goes back to the request", async () => {
     const h = renderComposer(
       roomWith([ask(10, PERMISSION, ["Aprovar", "Negar"])]),
     );
     await settle();
-    press("Escape", document.body);
+    press("3", document.body);
     await settle();
     expect(askShown(h.target)).toBe(false);
     expect(composerHidden(h.target)).toBe(false);
@@ -528,6 +545,7 @@ describe("the composer becomes the request", () => {
     expect(composerHidden(h.target)).toBe(true);
     press("3", document.body);
     await settle();
+    expect(askShown(h.target)).toBe(false);
     h.q<HTMLElement>("[data-ask-pill]")!.click();
     await settle();
     expect(askShown(h.target)).toBe(true);
@@ -748,6 +766,80 @@ describe("the composer becomes the request", () => {
       [10, "BLACK15"],
       [12, "Aprovar"],
     ]);
+  });
+
+  test("the x closes the question without an answer: the room gets ask.dismiss and the composer is back", async () => {
+    const h = renderComposer(
+      roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
+    );
+    await settle();
+    expect(askShown(h.target)).toBe(true);
+    h.q<HTMLButtonElement>("[data-ask-close]")!.click();
+    await settle();
+    expect(h.sent).toEqual([{ t: "ask.dismiss", id: 10 }]);
+    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(composerHidden(h.target)).toBe(false);
+    expect(h.q("[data-ask-pill]")).toBeNull();
+  });
+
+  test("Esc closes every question of the slider, and nothing is typed or answered", async () => {
+    const h = renderComposer(
+      roomWith([
+        ask(10, QUESTION, ["BLACK15", "LOJA15"]),
+        ask(12, PERMISSION, ["Aprovar", "Negar"]),
+      ]),
+    );
+    await settle();
+    press("Escape", document.body);
+    await settle();
+    expect(h.sent).toEqual([
+      { t: "ask.dismiss", id: 10 },
+      { t: "ask.dismiss", id: 12 },
+    ]);
+    expect(h.texts().filter((t) => t.length)).toEqual([]);
+    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(composerHidden(h.target)).toBe(false);
+    expect(h.q<HTMLTextAreaElement>("[data-composer] textarea")!.value).toBe(
+      "",
+    );
+  });
+
+  test("a close the room refuses keeps the question and says so", async () => {
+    const h = renderComposer(
+      roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
+      async () => ({ ok: false, error: "offline" }),
+    );
+    await settle();
+    press("Escape", document.body);
+    await settle();
+    expect(askShown(h.target)).toBe(true);
+    expect(h.q('[role="alert"]')?.textContent).toContain("Não deu pra fechar");
+  });
+
+  test("a question closed as dismissed stays closed on reload: a compact line, not the composer", () => {
+    const room = roomWith([
+      ask(10, QUESTION, ["BLACK15", "LOJA15"], { closed: "dismissed" }),
+    ]);
+    expect(composerAsks(room, "main")).toEqual([]);
+    expect(askDone(room, room.messages[0]!)?.state).toBe("dismissed");
+    expect(threadBody(room, room.messages).map((m) => m.id)).toEqual([10]);
+  });
+
+  test("a question older than its life (the session or the runner ended with no close) leaves the composer", async () => {
+    const old = {
+      ...ask(10, QUESTION, ["BLACK15", "LOJA15"]),
+      ts: Date.now() - 16 * 60_000,
+    };
+    const room = roomWith([old]);
+    expect(composerAsks(room, "main")).toEqual([]);
+    expect(askDone(room, old)?.state).toBe("terminal");
+    expect(
+      composerAsks(room, "main", old.ts + 60_000).map((m) => m.id),
+    ).toEqual([10]);
+    const h = renderComposer(room);
+    await settle();
+    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(composerHidden(h.target)).toBe(false);
   });
 
   test("a question answered elsewhere leaves the slider", async () => {
@@ -985,6 +1077,32 @@ describe("the thread's waits on you in the same bar (waits/doneAction.ts)", () =
     await settle();
     expect(h.q("[data-done-undo]")).toBeNull();
     expect(h.q("[data-ask-pill]")).not.toBeNull();
+    expect(resolved).toEqual([]);
+  });
+  test("Esc (or the x) on a wait folds it back to its pill, and nothing is resolved", async () => {
+    const resolved: string[] = [];
+    const h = renderComposer(roomWith([ask(7)]), undefined, "main", {
+      waits: [wait("m7")],
+      resolveWait: async (ref) => {
+        resolved.push(ref);
+        return true;
+      },
+    });
+    await settle();
+    for (const close of [
+      () => press("Escape", document.body),
+      () => h.q<HTMLButtonElement>("[data-ask-close]")!.click(),
+    ]) {
+      h.q("[data-ask-pill]")!.click();
+      await settle();
+      expect(askShown(h.target)).toBe(true);
+      close();
+      await settle();
+      expect(askShown(h.target)).toBe(false);
+      expect(composerHidden(h.target)).toBe(false);
+      expect(h.q("[data-ask-pill]")).not.toBeNull();
+    }
+    expect(h.sent).toEqual([]);
     expect(resolved).toEqual([]);
   });
   test("Responder replies to the message in the composer", async () => {

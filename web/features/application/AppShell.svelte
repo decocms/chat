@@ -16,14 +16,18 @@
   import { createApplicationInbox } from "./inbox";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
+  import PaneLoading from "../../lib/components/PaneLoading.svelte";
+  import ErrorState from "../../lib/components/ErrorState.svelte";
+  import { moveKey, stepKey } from "./listKeys";
   import type { ComposerDrafts } from "../composer/drafts";
   import InboxNav from "./InboxNav.svelte";
   import NewMessage from "../app-navigation/NewMessage.svelte";
+  import PinnedRooms from "./PinnedRooms.svelte";
   import SmartSidebar, {
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
   import { inboxNeedsYou } from "../waits/model";
-  import { isConversationRoom, unreadDms } from "../home/model";
+  import { isConversationRoom } from "../home/model";
   import { isSmartInboxId } from "../../../shared/dm";
   import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
   import { waitsByAction } from "../smart-inbox/groups";
@@ -238,15 +242,6 @@
       ? "all"
       : smartPick,
   );
-  const smartDmsUnread = $derived(
-    unreadDms(
-      $personal.me,
-      $personal.seen,
-      $application.route.kind === "room"
-        ? $application.route.target.roomId
-        : null,
-    ).length,
-  );
   function pickSmart(tab: SmartSidebarTab) {
     if (!current()) return;
     smartPick = tab;
@@ -255,7 +250,8 @@
     } catch {
       /* No storage: the tab resets on the next load. */
     }
-    // Out of a thread that a list opened, or `/?inbox`: the home, with the DMs.
+    // Out of a thread that a list opened, or `/?inbox`: the home, with the DMs. A computer's `/` lands in the smart
+    // Inbox (below), so the DMs are beside it, as the rail's cube opens it (Pamela: not the old Inbox landing).
     if (
       tab === "dms" &&
       smartMode !== "dms" &&
@@ -263,6 +259,55 @@
         ($application.route.kind === "home" && !!$application.route.inbox))
     )
       services.actions.home();
+  }
+  // A computer's `/` and `/?inbox` with no thread open land in the smart Inbox, as the rail's cube opens it (Pamela,
+  // 2026-12-17: `/` drew the old Inbox landing, HomeNotice, "Quarta-feira com N novidades"). In place of that page in
+  // the history, so Back does not come back to it. While it opens: a spinner; when it cannot open: why, and a retry.
+  // Someone with no rooms yet keeps the Home (its first steps); a phone keeps its list at `/`.
+  let smartLanding = $state<"opening" | "failed" | null>(null);
+  const deskLanding = $derived(
+    homeInbox && !listRoute && $application.route.kind === "home",
+  );
+  function openSmartLanding() {
+    const smartInbox = services.navigation.callbacks.smartInbox;
+    if (!smartInbox || !current()) {
+      smartLanding = "failed";
+      return;
+    }
+    // Out of `/?inbox` (a thread closed, the last one done): the list stays Pra você.
+    if ($application.route.kind === "home" && $application.route.inbox)
+      smartPick = "all";
+    smartLanding = "opening";
+    smartInbox(true).then(
+      () => {
+        if (smartLanding === "opening") smartLanding = null;
+      },
+      () => {
+        if (current()) smartLanding = "failed";
+      },
+    );
+  }
+  $effect(() => {
+    if (
+      deskLanding &&
+      !$application.sessionDenied &&
+      $personal.me &&
+      !phone.current
+    ) {
+      if (untrack(() => smartLanding) === null)
+        untrack(() => openSmartLanding());
+    } else untrack(() => (smartLanding = null));
+  });
+  // The smart Inbox's room on a computer: the sidebar's list keeps its keys (HomeDesk's on the list page).
+  const smartRoomDesk = $derived(
+    !phone.current &&
+      $application.route.kind === "room" &&
+      isSmartInboxId($application.route.target.roomId),
+  );
+  function smartKeys(event: KeyboardEvent) {
+    if (!smartRoomDesk || event.defaultPrevented || !current()) return;
+    if (stepKey(event)) return;
+    moveKey(event);
   }
   // The smart Inbox on a phone (approved mock v5, from Pamela's "uma navegação", #1225): one bar at the foot of the home
   // and of the smart Inbox, Inbox · Threads · Salas. Inbox is the smart Inbox's room; Threads and Salas are the home's
@@ -443,6 +488,23 @@
 </script>
 
 <!-- The room the Inbox opened, beside its list (HomeDesk): the same room view as a room route. -->
+<svelte:window onkeydown={smartKeys} />
+<!-- Beside the Inbox's list with no thread open, on a computer: the smart Inbox opening (`/` lands there), or why it
+  could not open, with a retry. No old landing (HomeNotice). -->
+{#snippet smartLandingView()}{#if smartLanding === "failed"}<div
+      data-smart-landing="failed"
+      class="flex h-full min-h-0 items-center justify-center p-4"
+    >
+      <div class="max-w-md">
+        <ErrorState
+          title={services.t("Não foi possível abrir o Inbox.")}
+          onretry={() => openSmartLanding()}
+          retryLabel={services.t("Tentar de novo")}
+        />
+      </div>
+    </div>{:else}<div data-smart-landing="opening" class="h-full min-h-0">
+      <PaneLoading label={services.t("Abrindo o Inbox…")} />
+    </div>{/if}{/snippet}
 {#snippet listRoomView(list: ApplicationRoomList)}{@render roomSnippet({
     services,
     list,
@@ -483,7 +545,11 @@
         onreload={() => {
           if (current()) services.actions.reload();
         }}
-      />{/if}
+        >{#snippet pinned()}<PinnedRooms
+            {services}
+            {ago}
+          />{/snippet}</AppNavigation
+      >{/if}
     {#if $personal.me && framed}<!-- Desktop: one framed surface under the DM list and the page,
       the same as a room's (RoomLayoutFrame), so the list doesn't jump when you go from a DM back home. -->
       <div
@@ -513,7 +579,6 @@
             }}
           />{:else if !phone.current}<SmartSidebar
             mode={smartMode}
-            allCount={inboxNeedsYou($personal.me).count + smartDmsUnread}
             t={services.t}
             onpick={pickSmart}
             >{#snippet action()}{#if $personal.me}<NewMessage
@@ -530,7 +595,8 @@
                 controller={services.navigation}
                 lang={services.language}
                 header={false}
-              /><!-- DMs: by time only, whatever the toggle says (Gimenes #12851). -->{/snippet}</SmartSidebar
+                flat
+              /><!-- DMs: by time only (Gimenes #12851), "Você" among them (Pamela, as the desktop app). -->{/snippet}</SmartSidebar
           >{:else}<DmNav
             controller={services.navigation}
             lang={services.language}
@@ -610,6 +676,7 @@
             owner={inbox}
             {services}
             room={listRoomView}
+            idle={smartLandingView}
           />{:else}<DeferredRouteStatus
             phase={$homeInboxModuleView.phase}
             lang={services.language}

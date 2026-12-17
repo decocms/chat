@@ -214,13 +214,13 @@ export async function adminOverview(env: Pick<Env, "DB">, daysIn?: number) {
       .prepare(
         `SELECT b.id, b.title, b.folder, b.owner, b.created_at, b.updated_at,
            (SELECT count(*) FROM members m WHERE m.book_id = b.id) AS members
-         FROM books b WHERE b.dm IS NULL AND b.id NOT GLOB 'si*' ORDER BY b.updated_at DESC LIMIT 20`,
+         FROM books b WHERE b.dm IS NULL AND b.id NOT GLOB 'si*' AND b.id NOT GLOB 'ch*' ORDER BY b.updated_at DESC LIMIT 20`,
       )
       .all<Record<string, unknown>>(),
     db
       .prepare(
         `SELECT b.id, b.title, b.owner, b.created_at, (SELECT count(*) FROM members m WHERE m.book_id = b.id) AS members
-         FROM books b WHERE b.dm IS NULL AND b.id NOT GLOB 'si*' ORDER BY b.created_at DESC LIMIT 10`,
+         FROM books b WHERE b.dm IS NULL AND b.id NOT GLOB 'si*' AND b.id NOT GLOB 'ch*' ORDER BY b.created_at DESC LIMIT 10`,
       )
       .all<Record<string, unknown>>(),
   ]);
@@ -287,7 +287,7 @@ export async function adminOverview(env: Pick<Env, "DB">, daysIn?: number) {
       { step: "Convidou alguém", n: people((e) => e.name === "invite_sent") },
       { step: "Conectou agent", n: people((e) => e.name === "agent_connected") },
       { step: "Agent agiu na sala", n: people((e) => e.name === "agent_call" && e.dims.tool !== "inbox") },
-      { step: "Chamou o @vibe", n: people((e) => e.name === "ai_run") },
+      { step: "Chamou o chat", n: people((e) => e.name === "ai_run") },
     ],
     // Per model, named. Costs exist only for runs tracked after per-model tracking (null before).
     ai: [...new Set(llm.map(modelOf))]
