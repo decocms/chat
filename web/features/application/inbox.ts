@@ -311,9 +311,9 @@ export function createApplicationInbox(
     ) {
       if (!owns(binding)) return;
       const ok = await dismissThreadNotification(
-        ({ id, client_id }) =>
-          services.actions.dismissThread(row.book_id, id, client_id),
+        (command) => services.actions.dismissThread(row.book_id, command),
         row.thread,
+        row.last?.id ?? 0,
         (text) => {
           if (owns(binding)) say(text);
         },

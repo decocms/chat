@@ -30,6 +30,7 @@ import { createAppsAuthority } from "../apps/authority";
 import { createApplicationPersonalChannel } from "./personal-channel";
 import { createRoomConnection } from "../../app/roomConnection";
 import type { ContentRpcClient } from "../../../shared/contentRpc";
+import type { RoomCommand } from "../../../shared/commands";
 import {
   createDataflowHub,
   createHttpCallChannel,
@@ -959,12 +960,15 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       };
     },
     actions: {
-      async dismissThread(room: string, id: string, clientId: string) {
+      async dismissThread(
+        room: string,
+        command: Extract<RoomCommand, { t: "thread.dismiss" }>,
+      ) {
         if (!options.contentRpc)
           return { ok: false as const, error: "offline" };
         const response = await options.contentRpc.call("room.command", {
           room,
-          command: { t: "thread.dismiss", id, client_id: clientId },
+          command,
         });
         return response.ok
           ? { ok: true as const }

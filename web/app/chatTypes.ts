@@ -97,7 +97,7 @@ export type ChatActions = {
    *  who can (shared/threadKill.ts). None: the card has no menu. */
   threadMenu?: {
     copy: (id: string) => void;
-    dismiss: (id: string) => void;
+    dismiss: (id: string, seenId: number) => void;
     kill: (id: string) => void;
   };
   navigate: (id: number, thread?: string) => void;

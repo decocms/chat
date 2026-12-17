@@ -1346,11 +1346,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   t,
                 );
             },
-            dismiss: (id) => {
+            dismiss: (id, seenId) => {
               if (owned())
                 void dismissThreadNotification(
                   threadRequest,
                   id,
+                  seenId,
                   (text) => showNotice(text, 2500),
                   t,
                 );

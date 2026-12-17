@@ -116,6 +116,7 @@
     trigger: HTMLElement;
     point: MenuPoint;
     keyboard: boolean;
+    seenId: number;
   } | null>(null);
   // The thread whose Webhooks dialog is open (ThreadMenu's "Webhooks"), "main" for the room's own conversation.
   let hooksFor = $state<string | null>(null);
@@ -148,6 +149,11 @@
         trigger,
         point: point ?? { x: box.left + 12, y: box.bottom },
         keyboard: !point,
+        seenId: room.messages.reduce(
+          (last, message) =>
+            message.thread === id ? Math.max(last, message.id) : last,
+          0,
+        ),
       };
     };
   // Opened from the keyboard, the focus goes back to the row. After a pointer, it does not: the row's
@@ -439,7 +445,8 @@
         t={vb.t}
       />{/snippet}
     <MutationStatus {owner} t={vb.t} />
-    {#key menu}{#if menu && menuEpic}{@const epic = menuEpic}<ThreadMenu
+    {#key menu}{#if menu && menuEpic}{@const epic = menuEpic}{@const seenId =
+          menu.seenId}<ThreadMenu
           {epic}
           point={menu.point}
           t={vb.t}
@@ -448,7 +455,14 @@
           ondismiss={!epic.done &&
           room.members.includes(room.me) &&
           !room.dismissedThreads?.includes(epic.id)
-            ? () => void dismissThreadNotification(request, epic.id, say, vb.t)
+            ? () =>
+                void dismissThreadNotification(
+                  request,
+                  epic.id,
+                  seenId,
+                  say,
+                  vb.t,
+                )
             : undefined}
           onstatus={() => void toggleThreadDone(owner, epic, "menu", say, vb.t)}
           onhooks={isSmartInboxId(room.id)

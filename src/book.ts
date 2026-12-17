@@ -623,7 +623,7 @@ export class Book extends DurableObject<Env> {
       DROP TABLE IF EXISTS routed;
       CREATE INDEX IF NOT EXISTS message_edits_msg ON message_edits (msg_id, ts);
       CREATE TABLE IF NOT EXISTS thread_reads (email TEXT, thread TEXT, last_id INTEGER, PRIMARY KEY (email, thread));
-      CREATE TABLE IF NOT EXISTS thread_dismissals (email TEXT, thread TEXT, marker INTEGER, dismissed INTEGER, synced INTEGER, PRIMARY KEY (email, thread));
+      CREATE TABLE IF NOT EXISTS thread_dismissals (email TEXT, thread TEXT, marker INTEGER, dismissed INTEGER, synced INTEGER, revision INTEGER, PRIMARY KEY (email, thread));
       CREATE TABLE IF NOT EXISTS for_you_people (thread TEXT, email TEXT, why TEXT, PRIMARY KEY (thread, email));
       CREATE TABLE IF NOT EXISTS for_you_heads (thread TEXT PRIMARY KEY, sig TEXT, esig TEXT);
       CREATE TABLE IF NOT EXISTS latency_seen (msg_id INTEGER, email TEXT, stage TEXT, PRIMARY KEY (msg_id, email, stage));
@@ -695,6 +695,7 @@ export class Book extends DurableObject<Env> {
       // "Unread for you" (pingUnread): the id of the message (or the thread's newest, for a task or a question that
       // arrived) that made the conversation unread for this person; NULL = read. -1 = moved from unread_waits.
       ["thread_reads", "ping_id INTEGER"],
+      ["thread_dismissals", "revision INTEGER"],
       // The app a message was sent from (shared/sentVia.ts), only when its author shows it. Written once, at the insert.
       ["messages", "sent_via TEXT"],
       // A quiet line (addMessage extra.quiet): never the room list's last line (relast). Not `quiet`: the wire's boolean.
@@ -2941,6 +2942,7 @@ export class Book extends DurableObject<Env> {
     email: string,
     thread: string,
     clientId: string,
+    seenId?: number,
   ) {
     const [names, noticeId] = await Promise.all([
       this.names(),
@@ -2956,6 +2958,12 @@ export class Book extends DurableObject<Env> {
       )
       .toArray().length;
     if (!recent && !this.dismissedThreads(email).includes(thread)) {
+      const seen = this.sql.exec<{ id: number | null }>(
+        `SELECT max(id) AS id FROM messages WHERE thread = ? AND id <= ? AND ${VISIBLE_SQL()}`,
+        thread,
+        seenId ?? Number.MAX_SAFE_INTEGER,
+        email,
+      ).one().id ?? 0;
       // A regular system line for every reader. The at sign is an instruction to the reader.
       const who = (names[email] || email.split("@")[0]!).replaceAll("@", "＠");
       const text = this.en
@@ -2968,13 +2976,15 @@ export class Book extends DurableObject<Env> {
       });
       if (!line) return new Refused("notice unavailable");
       this.sql.exec(
-        `INSERT INTO thread_dismissals (email, thread, marker, dismissed, synced) VALUES (?, ?, ?, 1, 0)
-         ON CONFLICT (email, thread) DO UPDATE SET marker = excluded.marker, dismissed = 1, synced = 0`,
+        `INSERT INTO thread_dismissals (email, thread, marker, dismissed, synced, revision) VALUES (?, ?, ?, 1, 0, ?)
+         ON CONFLICT (email, thread) DO UPDATE SET marker = excluded.marker, dismissed = 1, synced = 0,
+           revision = max(coalesce(thread_dismissals.revision, thread_dismissals.marker) + 1, excluded.revision)`,
         email,
         thread,
+        seen + 1,
         line.id,
       );
-      this.readThread(email, thread, line.id);
+      this.readThread(email, thread, seen, line.id);
       this.threadFollowChanged(email);
       this.ctx.waitUntil(
         track(this.env, "thread_dismiss", {
@@ -2985,7 +2995,7 @@ export class Book extends DurableObject<Env> {
     }
     await this.syncThreadDismissals();
   }
-  /** Only a new post can restore following. Its id also protects a later dismissal from slow mention resolution. */
+  /** A post the menu had not shown can restore following, even if its mention resolved after dismissal. */
   private restoreThreadFollowing(
     line: { thread: string; id: number } & Parameters<typeof threadReason>[0],
     candidates: readonly string[],
@@ -2997,12 +3007,12 @@ export class Book extends DurableObject<Env> {
     if (!emails.length) return;
     const restored = this.sql
       .exec<{ email: string }>(
-        `UPDATE thread_dismissals SET marker = ?, dismissed = 0, synced = 0
-         WHERE thread = ? AND dismissed = 1 AND marker < ? AND email IN (SELECT value FROM json_each(?))
+        `UPDATE thread_dismissals
+         SET marker = ?1, dismissed = 0, synced = 0, revision = max(coalesce(revision, marker) + 1, ?1)
+         WHERE thread = ?2 AND dismissed = 1 AND marker <= ?1 AND email IN (SELECT value FROM json_each(?3))
          RETURNING email`,
         line.id,
         line.thread,
-        line.id,
         JSON.stringify(emails),
       )
       .toArray();
@@ -3026,25 +3036,27 @@ export class Book extends DurableObject<Env> {
       const book = this.get("book_id");
       if (!book || this.deleted) return;
       const rows = this.sql
-        .exec<{ email: string; thread: string; marker: number; dismissed: number }>(
-          `SELECT email, thread, marker, dismissed FROM thread_dismissals WHERE synced = 0 LIMIT 25`,
+        .exec<{ email: string; thread: string; marker: number; dismissed: number; revision: number }>(
+          `SELECT email, thread, marker, dismissed, coalesce(revision, marker) AS revision
+           FROM thread_dismissals WHERE synced = 0 LIMIT 25`,
         )
         .toArray();
       if (!rows.length) return;
       const db = this.env.DB;
       try {
         await db.batch(
-          rows.flatMap(({ email, thread, marker, dismissed }) => [
+          rows.flatMap(({ email, thread, marker, dismissed, revision }) => [
             db.prepare(
-              `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed)
-               SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at IS NULL)
-               ON CONFLICT (book_id, thread, email) DO UPDATE SET marker = excluded.marker, dismissed = excluded.dismissed
-               WHERE thread_dismissals.marker <= excluded.marker`,
-            ).bind(book, thread, email, marker, dismissed),
+              `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision)
+               SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at IS NULL)
+               ON CONFLICT (book_id, thread, email) DO UPDATE SET marker = excluded.marker,
+                 dismissed = excluded.dismissed, revision = excluded.revision
+               WHERE coalesce(thread_dismissals.revision, thread_dismissals.marker) <= excluded.revision`,
+            ).bind(book, thread, email, marker, dismissed, revision),
             ...(dismissed
               ? [db.prepare(
                   `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref = ? AND coalesce(last_id, 0) <= ?`,
-                ).bind(book, email, unreadWaitRef(thread), marker)]
+                ).bind(book, email, unreadWaitRef(thread), revision)]
               : []),
           ]),
         );
@@ -3052,12 +3064,12 @@ export class Book extends DurableObject<Env> {
         await this.wakeAt(Date.now() + 5_000);
         throw error;
       }
-      for (const { email, thread, marker } of rows)
+      for (const { email, thread, revision } of rows)
         this.sql.exec(
-          `UPDATE thread_dismissals SET synced = 1 WHERE email = ? AND thread = ? AND marker = ?`,
+          `UPDATE thread_dismissals SET synced = 1 WHERE email = ? AND thread = ? AND coalesce(revision, marker) = ?`,
           email,
           thread,
-          marker,
+          revision,
         );
       await poke(this.env, rows.map(({ email }) => email), { t: "me" });
       if (rows.length === 25) await this.wakeAt(Date.now() + 1_000);
@@ -7830,13 +7842,14 @@ export class Book extends DurableObject<Env> {
    *  row "*" is where the person started to be tracked; nothing before it is new to them. Reading up to the message
    *  that made the conversation unread for you (ping_id) reads it: its u row leaves D1. A heartbeat with nothing new
    *  writes nothing (both statements are conditional). */
-  readThread(email: string, thread: string, upto?: number) {
+  readThread(email: string, thread: string, upto?: number, clearThrough?: number) {
     const id =
       upto ??
       (this.sql
         .exec(`SELECT max(id) AS id FROM messages WHERE thread = ?`, thread)
         .one().id as number | null) ??
       0;
+    const unreadThrough = clearThrough ?? id;
     if (id)
       this.sql.exec(
         `INSERT INTO thread_reads (email, thread, last_id) VALUES (?, ?, ?)
@@ -7851,11 +7864,11 @@ export class Book extends DurableObject<Env> {
           `UPDATE thread_reads SET ping_id = NULL WHERE email = ? AND thread = ? AND ping_id <= ? RETURNING email`,
           email,
           thread,
-          id,
+          unreadThrough,
         )
         .toArray().length
     )
-      this.clearUnreadWait(email, thread, id);
+      this.clearUnreadWait(email, thread, unreadThrough);
   }
   /** The u rows in D1 are written in the room's order (one queue per room): a read never runs before the write it
    *  reads, whatever D1's latency. */
@@ -12767,7 +12780,7 @@ export class Book extends DurableObject<Env> {
         return this.readThread(email, thread);
       }
       case "thread.dismiss": {
-        const outcome = await this.dismissThread(email, m.id, m.client_id);
+        const outcome = await this.dismissThread(email, m.id, m.client_id, m.seen_id);
         if (outcome instanceof Refused) return outcome;
         return this.sendTo([ws], {
           t: "threadFollow",

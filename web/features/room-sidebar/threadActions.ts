@@ -32,12 +32,14 @@ export async function dismissThreadNotification(
     command: Extract<RoomCommand, { t: "thread.dismiss" }>,
   ) => Promise<CommandOutcome>,
   id: string,
+  seenId: number,
   say: (text: string) => void,
   t: (text: string) => string,
 ) {
   const result = await request({
     t: "thread.dismiss",
     id,
+    seen_id: seenId,
     client_id:
       crypto.randomUUID?.() ??
       Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) =>

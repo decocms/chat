@@ -18,7 +18,7 @@ export const FOR_YOU_SCHEMA = [
     PRIMARY KEY (book_id, thread, email))`,
   `CREATE INDEX IF NOT EXISTS for_you_email ON for_you (email, done, ts)`,
   `CREATE TABLE IF NOT EXISTS thread_dismissals (book_id TEXT, thread TEXT, email TEXT, marker INTEGER,
-    dismissed INTEGER, PRIMARY KEY (book_id, thread, email))`,
+    dismissed INTEGER, revision INTEGER, PRIMARY KEY (book_id, thread, email))`,
 ];
 
 const FOLLOWING_SQL = (alias: "f" | "w") => `NOT EXISTS (

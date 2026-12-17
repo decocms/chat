@@ -381,6 +381,7 @@ const ALTERS = [
   `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`,
   `ALTER TABLE users ADD COLUMN read_receipts INTEGER`,
   `ALTER TABLE users ADD COLUMN auto_approve INTEGER`,
+  `ALTER TABLE thread_dismissals ADD COLUMN revision INTEGER`,
   // Settings → Account "Mostrar de onde envio minhas mensagens" (shared/sentVia.ts): on unless 0 (the owner, Dec 2026).
   // Production's column was added with DEFAULT 0 and SQLite cannot change a default, so each INSERT INTO users sets 1.
   `ALTER TABLE users ADD COLUMN show_message_via INTEGER DEFAULT 1`,

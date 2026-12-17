@@ -38,21 +38,30 @@
       }),
   );
   // A card's menu (ThreadMenu): a right-click, a long press or Shift+F10 on the card, like a thread row in the sidebar.
-  let menu = $state<{ id: string; point: MenuPoint } | null>(null);
+  let menu = $state<{ id: string; point: MenuPoint; seenId: number } | null>(
+    null,
+  );
   const menuEpic = $derived(
     menu ? epics.find((epic) => epic.id === menu!.id) : undefined,
   );
   const openMenu =
-    (id: string) => (trigger: HTMLElement, point?: MenuPoint) => {
+    (id: string, seenId: number) =>
+    (trigger: HTMLElement, point?: MenuPoint) => {
       const box = trigger.getBoundingClientRect();
-      menu = { id, point: point ?? { x: box.left + 12, y: box.bottom } };
+      menu = {
+        id,
+        seenId,
+        point: point ?? { x: box.left + 12, y: box.bottom },
+      };
     };
 </script>
 
 {#each cards as { epic, files, last, count } (epic.id)}
   <div
     class="contents"
-    use:roomMenuTrigger={actions.threadMenu ? openMenu(epic.id) : undefined}
+    use:roomMenuTrigger={actions.threadMenu
+      ? openMenu(epic.id, last?.id ?? 0)
+      : undefined}
   >
     <Button
       variant="outline"
@@ -122,7 +131,8 @@
     </div>{/if}
 {/each}
 {#key menu}{#if menu && menuEpic && actions.threadMenu}{@const epic =
-      menuEpic}{@const port = actions.threadMenu}<ThreadMenu
+      menuEpic}{@const port = actions.threadMenu}{@const seenId =
+      menu.seenId}<ThreadMenu
       {epic}
       point={menu.point}
       t={vb.t}
@@ -134,7 +144,7 @@
       ondismiss={!epic.done &&
       room.members.includes(room.me) &&
       !room.dismissedThreads?.includes(epic.id)
-        ? () => port.dismiss(epic.id)
+        ? () => port.dismiss(epic.id, seenId)
         : undefined}
       onkill={canKillThread(epic, room.me)
         ? () => {

@@ -515,6 +515,54 @@ test("dismissing a thread removes its notification and Inbox row until a new men
   expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
 });
 
+test("a mention newer than the Inbox preview restores following even when it resolves after dismissal", async () => {
+  const f = fixture();
+  const thread = await f.thread("Deploy");
+  const shown = await f.say(thread, voce, "Aguardando.");
+  const resolveRefs = f.book.refsOf.bind(f.book);
+  const resolving = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  f.book.refsOf = async (text, author) => {
+    if (text.includes("Hora do deploy")) {
+      resolving.resolve();
+      await resume.promise;
+    }
+    return resolveRefs(text, author);
+  };
+  const mention = f.book.addMessage(thread, ana, "@voce Hora do deploy.");
+  try {
+    await resolving.promise;
+    expect(f.news()).toEqual([]);
+    expect(
+      await f.book.httpCommand("room01", voce, {
+        t: "thread.dismiss",
+        id: thread,
+        client_id: "dismiss-from-preview",
+        seen_id: shown.id,
+      }),
+    ).toMatchObject({ ok: true });
+    expect(inbox(f, voce)).toEqual([]);
+    const dismissed = f.db
+      .query(`SELECT revision FROM thread_dismissals WHERE thread = ? AND email = ?`)
+      .get(thread, voce) as { revision: number };
+    expect(dismissed.revision).toBeGreaterThan(mention.id);
+    resume.resolve();
+    await f.settle();
+    expect(f.news()).toEqual([`voce:u${thread}`]);
+    expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
+    expect(
+      f.db.query(`SELECT marker, dismissed, revision FROM thread_dismissals WHERE thread = ? AND email = ?`)
+        .get(thread, voce),
+    ).toEqual({
+      marker: mention.id,
+      dismissed: 0,
+      revision: dismissed.revision + 1,
+    });
+  } finally {
+    resume.resolve();
+  }
+});
+
 test("a person who leaves the room leaves the mirror, so a rejoin is written again", async () => {
   const f = fixture();
   const t = await f.thread("Saída");
