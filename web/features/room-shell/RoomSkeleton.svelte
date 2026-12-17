@@ -17,7 +17,9 @@
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { isConversationRoom, roomIcon, switcherDms } from "../home/model";
   import { homeText } from "../home/copy";
+  import { createRoomLayoutBrowser } from "../room-layout/browser";
   import { roomDocumentOpen, roomDocumentWidth } from "../room-layout/preview";
+  import { restingPane } from "../room-layout/restingPane";
   import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
   import {
     HEADER_BUTTON,
@@ -84,10 +86,13 @@
   const en = $derived(services.language === "en");
   const t = (text: string, vars?: Record<string, string | number>) =>
     services.t(text, vars);
-  // The pane as the room will open it: closed if you left it closed (room-layout/model.ts, Gimenes #3938).
-  const documentOpen = roomDocumentOpen(
-    typeof window === "undefined" ? undefined : window,
+  const browser = typeof window === "undefined" ? undefined : window;
+  // The pane as the room will open it (Gimenes #3938). The smart Inbox only has its doc.
+  const documentOpen = roomDocumentOpen(browser);
+  const savedPane = restingPane(
+    browser ? createRoomLayoutBrowser(browser).storage : null,
   );
+  const documentPane = $derived(solo ? "doc" : savedPane);
   // The main thread's top bar holds the room's search where the thread's name was (RoomHeader, #318).
   const searchLabel = $derived(
     dm
@@ -402,7 +407,7 @@
     {#if !half && documentOpen}<section
         data-room-skeleton-document
         aria-hidden="true"
-        use:roomDocumentWidth
+        use:roomDocumentWidth={documentPane}
         class="pointer-events-none hidden min-h-0 animate-room-document-width flex-col border-l border-border md:col-start-3 md:row-span-2 md:row-start-1 md:flex"
       >
         <div
@@ -413,7 +418,10 @@
               HEADER_PANEL_TAB,
               "flex shrink-0 items-center gap-1.5 border-border bg-card px-2.5 font-medium text-card-foreground",
             ]}
-            ><Icon icon={paneIcons.doc} size={14} />{paneLabel("doc", en)}<Icon
+            ><Icon icon={paneIcons[documentPane]} size={14} />{paneLabel(
+              documentPane,
+              en,
+            )}<Icon
               icon="x"
               size={14}
               class="ml-2 text-muted-foreground"
@@ -421,7 +429,10 @@
           >
           {@render desktopIcon("plus", "w-8")}
           <span class="flex-1"></span>
-          {@render desktopIcon("expand-01", "w-8")}
+          {#if documentPane === "doc"}{@render desktopIcon(
+              "expand-01",
+              "w-8",
+            )}{/if}
           {@render desktopIcon("layout-right", "w-8")}
         </div>
         <div class="flex flex-col gap-3 px-4 pt-4">

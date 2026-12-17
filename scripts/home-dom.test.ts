@@ -1145,30 +1145,50 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
     expect(active()).toEqual(["doc"]);
   }
 });
-test("a room panel tab measures only when its label or active state changes", async () => {
+test("a room panel tab remeasures when its label, active state or font changes", async () => {
   const { markSqueezed } = await import("../web/features/room-shell/sidePanel");
   const tab = document.createElement("span");
   const title = document.createElement("span");
   title.setAttribute("data-side-panel-chip-title", "");
   tab.append(title);
+  const fonts = new window.EventTarget();
+  const previousFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: fonts,
+  });
+  cleanups.push(() => {
+    if (previousFonts) Object.defineProperty(document, "fonts", previousFonts);
+    else Reflect.deleteProperty(document, "fonts");
+  });
   let reads = 0;
+  let titleWidth = 80;
   Object.defineProperty(title, "scrollWidth", {
     get: () => {
       reads++;
-      return 80;
+      return titleWidth;
     },
   });
   tab.getBoundingClientRect = () => ({ width: 100 }) as DOMRect;
   const action = markSqueezed(tab, { label: "Files", active: false });
-  cleanups.push(() => action.destroy());
-  expect(reads).toBe(1);
-  expect(tab.hasAttribute("data-squeezed")).toBe(true);
-  action.update({ label: "Files", active: false });
-  expect(reads).toBe(1);
-  action.update({ label: "Files 3", active: false });
-  expect(reads).toBe(2);
-  action.update({ label: "Files 3", active: true });
-  expect(reads).toBe(3);
+  try {
+    expect(reads).toBe(1);
+    expect(tab.hasAttribute("data-squeezed")).toBe(true);
+    titleWidth = 20;
+    action.update({ label: "Files", active: false });
+    expect(reads).toBe(1);
+    fonts.dispatchEvent(new Event("loadingdone"));
+    expect(reads).toBe(2);
+    expect(tab.hasAttribute("data-squeezed")).toBe(false);
+    action.update({ label: "Files 3", active: false });
+    expect(reads).toBe(3);
+    action.update({ label: "Files 3", active: true });
+    expect(reads).toBe(4);
+  } finally {
+    action.destroy();
+  }
+  fonts.dispatchEvent(new Event("loadingdone"));
+  expect(reads).toBe(4);
 });
 
 test("on a phone the open doc's button closes the doc, and the composer stays usable under it (Gui #11950)", async () => {
@@ -3687,20 +3707,20 @@ test("a DM still loading draws your real DM list beside the placeholder chat; a 
   expect(room.querySelector("[data-dm-nav]")).toBe(null);
 });
 
-test("a room still loading draws its pane open or closed as the room will open it (vb.docClosed)", async () => {
+test("a room still loading draws the saved Doc or Team pane when open", async () => {
   const { default: RoomSkeleton } =
     await import("../web/features/room-shell/RoomSkeleton.svelte");
   const h = shellFixture();
   h.services.start();
   await h.services.personal.refresh();
   cleanups.push(() => h.services.dispose());
-  const draw = async () => {
+  const draw = async (roomId = "aaaaaa") => {
     const target = document.createElement("div");
     document.body.append(target);
     const component = flushSync(() =>
       mount(RoomSkeleton, {
         target,
-        props: { roomId: "aaaaaa", services: h.services, onhome: () => {} },
+        props: { roomId, services: h.services, onhome: () => {} },
       }),
     );
     cleanups.push(() => {
@@ -3712,7 +3732,11 @@ test("a room still loading draws its pane open or closed as the room will open i
     await flush();
     return target;
   };
-  cleanups.push(() => localStorage.removeItem("vb.docClosed"));
+  cleanups.push(() => {
+    localStorage.removeItem("vb.docClosed");
+    localStorage.removeItem("vb.restingPane");
+  });
+  localStorage.setItem("vb.restingPane", "doc");
   localStorage.setItem("vb.docClosed", "1");
   const closed = await draw();
   const closedHeader = closed.querySelector("[data-room-skeleton-header]")!;
@@ -3730,6 +3754,22 @@ test("a room still loading draws its pane open or closed as the room will open i
   expect(pane.querySelector('use[href$="#layout-right"]')).not.toBeNull();
   expect(pane.querySelector('use[href$="#plus"]')).not.toBeNull();
   expect(pane.querySelector('use[href$="#expand-01"]')).not.toBeNull();
+  expect(pane.querySelector('use[href$="#file-02"]')).not.toBeNull();
+  localStorage.setItem("vb.restingPane", "people");
+  const team = (await draw()).querySelector("[data-room-skeleton-document]")!;
+  expect(team.querySelector('use[href$="#users-01"]')).not.toBeNull();
+  expect(team.querySelector('use[href$="#expand-01"]')).toBeNull();
+  expect(team.querySelector('use[href$="#layout-right"]')).not.toBeNull();
+  const inbox = (await draw(`si${"a".repeat(20)}`)).querySelector(
+    "[data-room-skeleton-document]",
+  )!;
+  expect(inbox.querySelector('use[href$="#file-02"]')).not.toBeNull();
+  expect(inbox.querySelector('use[href$="#expand-01"]')).not.toBeNull();
+  expect(
+    (await draw(`dm${"a".repeat(20)}`)).querySelector(
+      "[data-room-skeleton-document]",
+    ),
+  ).toBeNull();
   // The room's main thread has a search field in place of a second room name.
   expect(loading.textContent).not.toContain(h.services.t("Sala principal"));
   // The room's actions are in the sidebar's top row, not in the top bar.

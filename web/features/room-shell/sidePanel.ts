@@ -292,6 +292,9 @@ export function markSqueezed(
   const observer =
     typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
   observer?.observe(node);
+  // Font swaps can change the title's scroll width without resizing the tab.
+  const fonts = node.ownerDocument.fonts;
+  fonts?.addEventListener("loadingdone", check);
   check();
   return {
     update(next: { label: string; active: boolean }) {
@@ -303,6 +306,7 @@ export function markSqueezed(
     },
     destroy() {
       observer?.disconnect();
+      fonts?.removeEventListener("loadingdone", check);
     },
   };
 }
