@@ -1049,6 +1049,7 @@ test("a computer shows Doc and Equipe as visible buttons, never only in ⋮ (Gui
   expect(at("[data-side-panel-add]")).toBe(null);
   const card = at("[data-side-panel-card]")!;
   expect(card.textContent).toContain("Open in this room");
+  expect(card.querySelector('[class*="bg-project-"]')).not.toBeNull();
   expect(
     [...card.querySelectorAll("[data-room-pane-button]")].map((button) =>
       button.getAttribute("data-room-pane-button"),
@@ -1261,13 +1262,12 @@ test("◫ slides the column open and shut: the column stays drawn while it shuts
     h.target.querySelector<HTMLElement>(selector);
   const toggle = () => at("[data-room-panel-toggle]")!;
   const column = () => at("[data-room-document]")!;
-  const settle = async () => {
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    await flush();
-  };
+  const composer = at("[data-room-composer] [data-composer]");
+  const settled = () =>
+    waitForView(h.target, "[data-room-document]:not([data-column-sliding])");
   if (toggle().getAttribute("aria-pressed") === "true") {
     toggle().click();
-    await settle();
+    await settled();
   }
   expect(column().classList.contains("hidden")).toBe(true);
   expect(at("[data-side-panel-card]") !== null).toBe(true);
@@ -1275,17 +1275,29 @@ test("◫ slides the column open and shut: the column stays drawn while it shuts
   toggle().click();
   await flush();
   expect(column().classList.contains("hidden")).toBe(false);
+  expect(column().dataset.columnSliding).toBe("open");
   expect(at("[data-side-panel-card]")).toBe(null);
   expect(at("[data-room-document] [data-side-panel-header]") !== null).toBe(
     true,
   );
-  await settle();
-  // ◫ again: right after it the column is still drawn (it slides shut), with no card yet; then it is gone, the card back.
-  at("[data-side-panel-header] [data-room-panel-toggle]")!.click();
+  await settled();
+  at('[data-side-panel-tab-close="doc"]')!.click();
+  await flush();
+  expect(at("[data-side-panel-launcher]")).not.toBeNull();
+  const close = at("[data-side-panel-header] [data-room-panel-toggle]")!;
+  close.focus();
+  close.click();
   await flush();
   expect(column().classList.contains("hidden")).toBe(false);
+  expect(column().dataset.columnSliding).toBe("close");
+  expect(column().hasAttribute("inert")).toBe(true);
+  expect(at("[data-side-panel-launcher]")).not.toBeNull();
+  expect(at("[data-side-panel-chip]")).toBeNull();
   expect(at("[data-side-panel-card]")).toBe(null);
-  await settle();
+  const open = at("[data-room-bar] [data-room-panel-toggle]");
+  expect(document.activeElement).toBe(open);
+  expect(at("[data-room-composer] [data-composer]")).toBe(composer);
+  await settled();
   expect(column().classList.contains("hidden")).toBe(true);
   expect(at("[data-side-panel-card]") !== null).toBe(true);
 });

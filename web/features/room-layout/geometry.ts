@@ -274,7 +274,8 @@ export function createRoomGeometry(options: {
     const open = value.documentVisible;
     if (value.mobile) {
       stopColumnMotion();
-      columnOpen = open;
+      // A phone has a sheet, so the next desktop layout starts at its resting width.
+      columnOpen = null;
       if (columnSliding) setSliding(null);
       return;
     }
@@ -410,8 +411,14 @@ export function createRoomGeometry(options: {
     sync(options.read());
   };
   const motionChanged = () => {
-    if (current() && reduced.matches && shown)
-      settle(options.read().sheet === "doc" ? 1 : 0);
+    if (!current() || !reduced.matches) return;
+    const value = options.read();
+    if (shown) settle(value.sheet === "doc" ? 1 : 0);
+    if (columnSliding) {
+      columnOpen = null;
+      followColumn(value);
+      measure();
+    }
   };
   const escape = (event: KeyboardEvent) => {
     if (

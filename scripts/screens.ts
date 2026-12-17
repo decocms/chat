@@ -8432,8 +8432,7 @@ async function sidePanelScreens(
       });
       await shot("side-panel-people-wide-light-1440.png");
     }
-    // Each chip's × closes it; the last one leaves the column on the launcher (Valls, msg 217), with every pane as a
-    // tile, floating over the room (no column); the top bar's ◫ closes it and the card comes back.
+    // The last × leaves the launcher in the column. The column's ◫ closes it and brings the card back.
     for (const pane of ["doc", "files", "people"]) {
       await desk.locator(`[data-side-panel-chip="${pane}"]`).hover();
       await desk.locator(`[data-side-panel-tab-close="${pane}"]`).click();
@@ -8443,11 +8442,49 @@ async function sidePanelScreens(
     }
     const launcher = desk.locator("[data-side-panel-launcher]");
     await launcher.waitFor();
-    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
+    await desk
+      .locator("[data-side-panel-header] [data-room-panel-toggle]")
+      .click();
     await card.waitFor();
     // ◫ with no tab open: the launcher again.
-    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
+    const widths = await desk.evaluate(async () => {
+      const column = document.querySelector<HTMLElement>(
+        "[data-room-document]",
+      )!;
+      const open = document.querySelector<HTMLElement>(
+        "[data-room-bar] [data-room-panel-toggle]",
+      )!;
+      const widths: number[] = [];
+      open.click();
+      const deadline = performance.now() + 1_500;
+      while (performance.now() < deadline) {
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => resolve()),
+        );
+        widths.push(column.getBoundingClientRect().width);
+        if (column.dataset.columnSliding !== "open" && widths.at(-1)! > 0)
+          break;
+      }
+      return widths;
+    });
+    const finalWidth = widths.at(-1) ?? 0;
+    if (!widths.some((width) => width > 1 && width < finalWidth - 1))
+      throw new Error(
+        `the launcher column did not slide open: ${widths.join()}`,
+      );
     await launcher.waitFor();
+    const composerConfined = await desk
+      .locator("[data-room-composer]")
+      .evaluate((composer) => {
+        const column = document.querySelector<HTMLElement>(
+          "[data-room-document]",
+        )!;
+        return (
+          composer.getBoundingClientRect().right <=
+          column.getBoundingClientRect().left + 1
+        );
+      });
+    if (!composerConfined) throw new Error("the composer overlaps the column");
     const tiles = await launcher
       .locator("[data-side-panel-launcher-item]")
       .evaluateAll((nodes) =>
@@ -8596,6 +8633,28 @@ async function sidePanelScreens(
     path: join(out, "side-panel-narrow-open-1100.png"),
   });
   shots.push("side-panel-narrow-open-1100.png");
+  await small
+    .locator("[data-side-panel-header] [data-room-panel-toggle]")
+    .click();
+  await small.locator("[data-room-document]").waitFor({ state: "hidden" });
+  // Open Doc on a phone, then return to desktop with the same room still mounted.
+  await small.setViewportSize({ width: 390, height: 800 });
+  await small.locator('[data-room-bar] [data-room-pane-button="doc"]').click();
+  await small.locator('[data-room-layout][data-sheet="doc"]').waitFor();
+  await small.setViewportSize({ width: 1100, height: 800 });
+  await small.waitForFunction(() => {
+    const column = document.querySelector<HTMLElement>("[data-room-document]");
+    const content = document.querySelector<HTMLElement>(
+      "[data-room-document-content]",
+    );
+    return (
+      column &&
+      content &&
+      column.querySelector("[data-side-panel-header]") &&
+      column.getBoundingClientRect().width > 250 &&
+      getComputedStyle(content).opacity === "1"
+    );
+  });
   await narrow.close();
   // The phone does not change: Doc and Equipe in the bar, the rest in ⋮.
   const phoneContext = await browser.newContext({

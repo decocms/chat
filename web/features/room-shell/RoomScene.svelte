@@ -587,6 +587,14 @@
   );
   const shownPane = $derived($geometry.pane);
   const panelShown = $derived($geometry.documentVisible);
+  // Keep the launcher and its empty tab bar together until the column has closed.
+  let launcherBeforeClose = $state(false);
+  $effect.pre(() => {
+    if (panelShown) launcherBeforeClose = launching;
+  });
+  const showLauncher = $derived(
+    launching || ($geometry.columnSliding === "close" && launcherBeforeClose),
+  );
   // Full screen belongs to an open pane: the panel closing (◫, ⌥⌘B) or the launcher taking the column ends it, so a
   // pane opened later comes back beside the chat, not over it.
   $effect(() => {
@@ -609,11 +617,22 @@
     } else if (shown) launcherPane = pane;
   });
   const panelTabs = $derived(
-    launching
+    showLauncher
       ? []
       : sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane),
   );
   const panelExtra = $derived(sidePanelExtra(panelItems, panelTabs));
+  function closePanel(from: HTMLElement) {
+    if (!current() || !layout.read().documentVisible) return;
+    const room = from.closest("[data-room-layout]");
+    layout.toggleDocument();
+    void tick().then(() => {
+      if (!current()) return;
+      room
+        ?.querySelector<HTMLElement>("[data-room-bar] [data-room-panel-toggle]")
+        ?.focus();
+    });
+  }
   // A pane that opens (a click, a link, a bot's row, the panel button) stays a tab. Not the search: it goes away when
   // its words are cleared.
   $effect(() => {
@@ -784,20 +803,16 @@
     items={panelItems}
     label={services.t("Abrir nesta sala")}
     onpick={pickFromLauncher}
-    onclose={() => {
-      if (current() && layout.read().documentVisible) layout.toggleDocument();
-    }}
+    onclose={closePanel}
   />{/snippet}
 {#snippet panelHeader()}<SidePanelHeader
     panel={{
       chips: panelTabs,
       extra: panelExtra,
-      current: launching ? null : $geometry.pane,
+      current: showLauncher ? null : $geometry.pane,
       onpick: pickPanel,
       onclose: closePanelTab,
-      onclosepanel: () => {
-        if (current() && layout.read().documentVisible) layout.toggleDocument();
-      },
+      onclosepanel: closePanel,
       back: $view
         ? {
             label:
@@ -819,7 +834,7 @@
   noSidebar={conversation || beside || smartRoom}
   idle={$view && panelItems.length ? idle : undefined}
   panelHeader={$view && panelItems.length ? panelHeader : undefined}
-  launcher={$view && launching ? launcher : undefined}
+  launcher={$view && showLauncher ? launcher : undefined}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
 >

@@ -40,12 +40,6 @@
   const columnShown = $derived(
     rightVisible || (!$view.mobile && $view.columnSliding === "close"),
   );
-  // The launcher the column showed when it began to shut: it stays while it slides (RoomScene drops it at once).
-  let keptLauncher = $state(untrack(() => props.launcher));
-  $effect.pre(() => {
-    if (rightVisible) keptLauncher = props.launcher;
-  });
-  const columnLauncher = $derived(rightVisible ? props.launcher : keptLauncher);
   // The column has opened or shut once: from then on the card fades in when it comes back (not on the first draw).
   let columnMoved = $state(false);
   $effect(() => {
@@ -366,8 +360,9 @@
       </div>{/if}
     <section
       bind:this={documentCell}
-      inert={props.overlayOpen || !docLive}
+      inert={props.overlayOpen || !docLive || $view.columnSliding === "close"}
       data-room-document
+      data-column-sliding={$view.columnSliding ?? undefined}
       class={[
         "relative",
         "min-h-0 min-w-0 flex-col overflow-hidden",
@@ -390,16 +385,16 @@
         ]}
       >
         {#if props.panelHeader && !$view.mobile && columnShown}{@render props.panelHeader()}{/if}
-        {#if columnLauncher && !$view.mobile && columnShown}<div
+        {#if props.launcher && !$view.mobile && columnShown}<div
             class="flex min-h-0 flex-1 flex-col overflow-auto overscroll-contain"
           >
-            {@render columnLauncher()}
+            {@render props.launcher()}
           </div>{/if}
         <!-- The pane stays mounted under the launcher, so its state is kept for the next pick. -->
         <div
           class={[
             "min-h-0 flex-1 flex-col overflow-auto overscroll-contain",
-            columnLauncher && !$view.mobile && columnShown ? "hidden" : "flex",
+            props.launcher && !$view.mobile && columnShown ? "hidden" : "flex",
           ]}
         >
           {@render props.document()}
