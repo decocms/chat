@@ -111,7 +111,7 @@ function fixture(bookId: string) {
       .receiptsFor()
       .filter((r) => !r.person)
       .map((r) => r.email);
-  return { book, off, on, people, agents };
+  return { book, off, people, agents };
 }
 
 test("a person's read point is a receipt for the room, read and delivered alike, never for @vibe", async () => {
