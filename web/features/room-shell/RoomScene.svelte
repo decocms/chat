@@ -32,6 +32,7 @@
   import AgentTrigger from "../agents/AgentTrigger.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
   import AgentFoot from "../agents/AgentFoot.svelte";
+  import AgentQueue from "../agents/AgentQueue.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
   import ThreadFiles from "../file-viewer/ThreadFiles.svelte";
   import NotifyOffer from "../notifications/NotifyOffer.svelte";
@@ -81,10 +82,6 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import Collapsible from "../../lib/studio/Collapsible.svelte";
-  import CollapsibleContent from "../../lib/studio/CollapsibleContent.svelte";
-  import CollapsibleTrigger from "../../lib/studio/CollapsibleTrigger.svelte";
-  import { roomAgentText } from "../agents/roomCopy";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import { viewerText } from "../file-viewer/copy";
   import { createDeferredModule } from "../deferred-view/module";
@@ -330,6 +327,9 @@
       /\s+/,
     )[0] ?? "";
   provideRichFileIndex(owner.richFiles);
+  /** Equipe: your agents with their switches, opened from your row (a popover there, a bottom sheet on a phone). */
+  let selfOpen = $state(false),
+    selfAnchor = $state<HTMLElement | null>(null);
   // Every agent card in this room reads the room's own roster, presence and acks (no request of its own).
   provideAgentRoom({
     get me() {
@@ -440,16 +440,6 @@
       ),
     ),
     appsView = appsModule.state;
-  const agentsModule = untrack(() =>
-      createDeferredModule(
-        () =>
-          import("../agents/AgentsPane.svelte").then(
-            (module) => module.default,
-          ),
-        { current },
-      ),
-    ),
-    agentsView = agentsModule.state;
   const sideModule = untrack(() =>
     createDeferredModule(
       () =>
@@ -475,7 +465,6 @@
     Decisions = $derived($decisionsView.component),
     Reminders = $derived($remindersView.component),
     AppsPanel = $derived($appsView.component),
-    AgentsPane = $derived($agentsView.component),
     FileViewer = $derived($viewerView.component);
   const viewerState = owner.viewer.state;
   const documentShown = $derived(
@@ -491,7 +480,6 @@
       if ($geometry.pane === "doc" && $docDecisionsOpen)
         void decisionsModule.ensure();
       if ($geometry.pane === "reminders") void remindersModule.ensure();
-      if ($geometry.pane === "people") void agentsModule.ensure();
     }
     if ($viewerState.open) void viewerModule.ensure();
   });
@@ -532,7 +520,6 @@
     decisionsModule.dispose();
     remindersModule.dispose();
     appsModule.dispose();
-    agentsModule.dispose();
     viewerModule.dispose();
     sideModule.dispose();
     owner.dispose();
@@ -727,52 +714,26 @@
       onclose={fill ? closeStage : undefined}
       t={services.t}
     />{/if}{/snippet}
-{#snippet mine()}{#if $view?.trigger}<div data-team-mine>
-      <div class="ml-9">
-        <AgentFoot
-          owner={$view.trigger.owner}
-          onopen={$view.trigger.onopen}
-          origin={$view.trigger.origin ?? ""}
-          lang={$view.trigger.lang}
-          queue={$view.trigger.queue}
-          ago={$view.sidebar.vb.ago}
-          phone={$geometry.mobile}
-          inline
-        />
-      </div>
-      {#if $view.agents}<Collapsible>
-          <CollapsibleTrigger>
-            {#snippet child({ props })}<Button
-                {...props}
-                variant="ghost"
-                size="sm"
-                data-team-more
-                class="group ml-9 w-[calc(100%-2.25rem)] justify-start px-2.5 font-normal text-muted-foreground"
-                ><Icon
-                  icon="chevron-right"
-                  class="size-4 transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
-                />{roomAgentText(
-                  services.language === "en" ? "en" : "pt",
-                  "moreAgent",
-                )}</Button
-              >{/snippet}
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            {#if AgentsPane}<AgentsPane
-                {...$view.agents}
-                embedded
-              />{:else}<DeferredViewStatus
-                phase={$agentsView.phase}
-                lang={services.language}
-                label="Agents"
-                retry={() => {
-                  void agentsModule.retry();
-                }}
-                {current}
-              />{/if}
-          </CollapsibleContent>
-        </Collapsible>{/if}
+{#snippet mine()}{#if $view?.trigger}<div data-team-mine class="ml-11">
+      <AgentFoot
+        owner={$view.trigger.owner}
+        onopen={$view.trigger.onopen}
+        origin={$view.trigger.origin ?? ""}
+        lang={$view.trigger.lang}
+        queue={$view.trigger.queue}
+        ago={$view.sidebar.vb.ago}
+        phone={$geometry.mobile}
+        {queuePanel}
+        connect
+        bind:mine={selfOpen}
+        anchor={selfAnchor}
+        room={$view.sidebar.room.book.title}
+      />
     </div>{/if}{/snippet}
+<!-- "Fila e status" at the foot of "Conectar agent": what you asked here that no agent closed, and your rules. -->
+{#snippet queuePanel()}{#if $view?.agents}<AgentQueue
+      {...$view.agents}
+    />{/if}{/snippet}
 {#snippet callBeside()}{@render callStage(true)}{/snippet}
 <!-- A DM on a computer: the shell's user center draws this room's agents (dmFoot.ts), as the room sidebar's foot did. -->
 {#snippet dmAgents()}{#if $view?.trigger}<div
@@ -787,6 +748,7 @@
         queue={$view.trigger.queue}
         ago={$view.sidebar.vb.ago}
         phone={$geometry.mobile}
+        {queuePanel}
       />
     </div>{:else if $view}<div class="px-1.5 empty:hidden">
       <AgentPresenceRows
@@ -916,6 +878,7 @@
                   queue={$view.trigger.queue}
                   ago={$view.sidebar.vb.ago}
                   phone={$geometry.mobile}
+                  {queuePanel}
                 />{/if}
             </div>{:else}{@render rows?.()}{/if}{#if $personal.me && !collapsed}<AccountRow
               me={$personal.me}
@@ -1113,14 +1076,20 @@
           />{/if}
       </div>
       <!-- Equipe beside the chat (desktop), or in the doc sheet (phone), like Discord's member list: each person with
-           their agents under the name. Under your own name: your agents with their switches, "Conectar agent", and
-           what the Agents pane had (queue, setup, cloud), so that pane is gone (Gui, thread 8590b528). -->
+           their agents as marks on the right of the row, and only "Conectar agent" under yours. A click on your row opens
+           your agents with their switches (mock v4); the queue is in "Conectar agent" (Pamela, mock v3). -->
       {#if $geometry.pane === "people"}<div data-pane-people class="min-h-0">
           <PhoneRoomSection
             part="people"
             sidebar={$view.sidebar}
             members
             mine={$view.trigger ? mine : undefined}
+            onself={$view.trigger
+              ? (anchor) => {
+                  selfAnchor = anchor;
+                  selfOpen = true;
+                }
+              : undefined}
           />
         </div>{/if}
       {#if $geometry.pane === "search"}<RoomSearch
