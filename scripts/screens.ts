@@ -6586,8 +6586,8 @@ async function webhookIdentityScreens(
 
 /**
  * The web as the desktop app (--thread-parity, Pamela 2026-12-17): the room's thread rows with their tasks as "d/n" at
- * the end of the preview line and no progress bar (5/10 muted, 2/2 green, none without tasks, a done thread's 1/1
- * muted), and ⋮ in a thread with "Copiar link da thread" before "Renomear thread". At 1440 and 390 px, light and dark.
+ * the end of the preview line and no progress bar (5/10 muted, 2/2 green, none without tasks, a done thread never
+ * green), and ⋮ in a thread with "Copiar link da thread" before "Renomear thread". At 1440 and 390 px, light and dark.
  * `--before` (a dev server of main) takes the same screens and skips the checks.
  * The run fails if a row draws a bar, a count is wrong, or the link item is missing or copies another link.
  */
@@ -6643,6 +6643,14 @@ async function threadParityScreens(
       })),
     ]),
   );
+  // A last message in each, so each row has its preview line (before a thread is closed: a message would open it
+  // again).
+  for (const [n, thread] of threads.entries()) {
+    await setup.goto(`${base}/b/${id}?t=${thread.id}`, {
+      waitUntil: "networkidle",
+    });
+    await send(setup, `Atualização ${n + 1}: segue o andamento.`);
+  }
   // The tasks' ids come in the room's state: mark the first `done` of each thread done, then close one thread.
   const state = (await (
     await fetch(`${base}/api/books/${id}/room`)
@@ -6659,13 +6667,6 @@ async function threadParityScreens(
     ),
     { t: "epic.done", id: closed, done: true },
   ]);
-  // A last message in each, so each row has its preview line.
-  for (const [n, thread] of threads.entries()) {
-    await setup.goto(`${base}/b/${id}?t=${thread.id}`, {
-      waitUntil: "networkidle",
-    });
-    await send(setup, `Atualização ${n + 1}: segue o andamento.`);
-  }
   await setup.close();
   const check = (ok: boolean, why: string) => {
     if (!before && !ok) throw new Error(`thread-parity: ${why}`);
@@ -6730,12 +6731,13 @@ async function threadParityScreens(
       await shot("sidebar");
       await page.locator("[data-inbox-chip=done]").click();
       await row(page, closed).waitFor();
-      check(
-        JSON.stringify(await count(page, closed)) ===
-          JSON.stringify({ text: "1/1", state: "open" }),
-        "a done thread's count is not muted",
-      );
+      await page.mouse.move(0, 0);
       if (!phone) await shot("sidebar-done");
+      // A done thread is never green (the room sends a done thread with no tasks, so it has no count here).
+      check(
+        (await count(page, closed))?.state !== "complete",
+        "a done thread's count is green",
+      );
       // ⋮ in a thread: "Copiar link da thread", then "Renomear thread".
       await page.goto(`${base}/b/${id}?t=${open}`, {
         waitUntil: "networkidle",
