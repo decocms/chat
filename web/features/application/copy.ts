@@ -247,6 +247,9 @@ const EN: Readonly<Record<string, string>> = {
   Compartilhar: "Share",
   "Não consegui criar o link: {error}": "Couldn't create the link: {error}",
   "Desativar link": "Turn off link",
+  Privado: "Private",
+  Público: "Public",
+  "Quem vê este app": "Who can see this app",
   "Link desativado": "Link turned off",
   "Não consegui desativar o link.": "Couldn't turn off the link.",
   "Link copiado. Qualquer pessoa com o link vê este app.":

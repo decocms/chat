@@ -241,6 +241,10 @@ function fixture(overrides: Partial<ApiServices> = {}) {
         : { url: `https://chat.test/s/${room}-${fid}`, token: "t" },
     unshareApp: async (token) =>
       token === "t" ? { book: "aaaaaa" } : { error: "not found", status: 404 },
+    sharedApp: async (room, fid) =>
+      fid === "ab12"
+        ? { url: `https://chat.test/s/${room}-${fid}`, token: "t" }
+        : null,
     setRoomOrg: async (_room, open) => ({ org: open ? "example.com" : null }),
     saveRail: async (items) =>
       items.some((item) => "room" in item && item.room === "not-mine")
@@ -1217,6 +1221,15 @@ test("Compartilhar: a room app's public link, its errors as they come, and its r
     { book: "aaaaaa", fid: "../x" },
   ])
     expect((await f.json("/api/share", bad)).status).toBe(400);
+  // The top bar's "Privado / Público": the live link, or null; never makes one.
+  const state = await f.app.request("/api/share?book=aaaaaa&fid=ab12");
+  expect(await state.json()).toEqual({
+    link: { url: "https://chat.test/s/aaaaaa-ab12", token: "t" },
+  });
+  expect(
+    await (await f.app.request("/api/share?book=aaaaaa&fid=cd34")).json(),
+  ).toEqual({ link: null });
+  expect((await f.app.request("/api/share?book=AA&fid=ab12")).status).toBe(400);
   expect(
     (await f.app.request("/api/share/t", { method: "DELETE" })).status,
   ).toBe(200);
