@@ -75,6 +75,8 @@ export type ChatActions = {
     text: string;
   }) => void;
   openApp?: (target: import("../features/apps/model").AppTarget) => void;
+  /** "Compartilhar" on a room app's card: its public link (web/features/apps/share.ts). None: the card has no button. */
+  shareApp?: (file: Attachment) => void;
   /** Iframe geometry/consent/lifetime are component-owned. */
   mountEmbed?: (
     frame: HTMLIFrameElement,

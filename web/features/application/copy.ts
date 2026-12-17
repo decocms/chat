@@ -244,6 +244,15 @@ const EN: Readonly<Record<string, string>> = {
   "Copiar link": "Copy link",
   "Copiar o link desta mensagem": "Copy a link to this message",
   "Link copiado": "Link copied",
+  Compartilhar: "Share",
+  "Não consegui criar o link: {error}": "Couldn't create the link: {error}",
+  "Desativar link": "Turn off link",
+  "Link desativado": "Link turned off",
+  "Não consegui desativar o link.": "Couldn't turn off the link.",
+  "Link copiado. Qualquer pessoa com o link vê este app.":
+    "Link copied. Anyone with the link can see this app.",
+  "Link criado. Qualquer pessoa com o link vê este app.":
+    "Link created. Anyone with the link can see this app.",
   "Caixa de entrada": "Inbox",
   "Caixa de entrada: o que espera por você": "Inbox: what's waiting on you",
   Todas: "All",

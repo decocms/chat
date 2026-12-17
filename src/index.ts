@@ -47,6 +47,7 @@ import { growthReport, productReport } from "./reports";
 import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
+import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
 import { mountConnections } from "./mcpconn";
 import { validUnsub } from "./mentionmail";
 import { sendDigests } from "./digest";
@@ -305,6 +306,8 @@ const SCHEMA = [
   ...RUM_SCHEMA,
   // The Inbox's threads (src/forYou.ts): every thread that is for a person, across their rooms, written by the rooms.
   ...FOR_YOU_SCHEMA,
+  // Public links to a room app (src/share.ts).
+  ...FILE_SHARES_SCHEMA,
 ];
 let schemaReady: Promise<unknown> | undefined;
 let schemaRetry:
@@ -818,6 +821,8 @@ app.post("/hooks/:id", hookRoute);
 app.post("/bot/:id/rooms/:room/post", botPostRoute);
 app.post("/bot/:id/rooms/:room/ack", botAckRoute);
 app.post("/bot/:id/rooms/:room/thread", botThreadRoute);
+// A room app's public link (src/share.ts): no session, before the sign-in check below.
+mountPublicShares(app);
 
 app.put("/api/upload/:token", async (c) => {
   const db = c.env.DB;

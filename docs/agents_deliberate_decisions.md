@@ -7160,4 +7160,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A room-level switch gives room owners control over everyone's alerts. The old global switch also controls unrelated automatic posts.
 - Risk: medium. People can own many already-stalled threads. The existing limit of three notices per room per hour still applies.
 - Undo: Turn the setting off for the account. Existing notices stay in the owner's history.
+
+### 2026-12-16 · gimenes/app-public-share · Public room app links: the choices inside the brief
+
+- Agent: claude-opus-5-5
+- Context: The owner selected a public "Share" link for room apps only, served on chat.decocms.com, with no tool calls (deco.chat DM). The brief gave the table, the routes and the page. Some details were open.
+- Decision:
+  - The token is stored in plain text (the `file_shares` primary key), not as a hash, so a second "Compartilhar" on the same app gives the same link. It is a read link to one file, not a credential.
+  - The public page answers the app's `ui/initialize` and `ping` with a success (an empty host context) and every other JSON-RPC request with the error "not available in a shared link". Thus an app that waits for the handshake still draws, and a tool call fails at once instead of hanging.
+  - A link also stops when its maker leaves the room, so a person who was removed does not keep room content public.
+  - A deleted file is gone for a link, also when the room's owner made it (the room's own file route still shows it to the owner).
+  - Revoke in the UI is the notice's "Desativar link" button, right after "Compartilhar". There is no list of links. The API (`DELETE /api/share/:token`) has it for later.
+  - The page: `cache-control: no-store` (a revoke works on the next visit); the raw HTML: `private, max-age=60`. Both `noindex`.
+  - Analytics: `app_shared`, `app_unshared` (with the person) and `app_share_viewed` (no person) in `events`.
+- Other options: A hashed token with a new link for each share (more links to revoke). No answer to the app's requests (some apps hang on connect). A list of shared links in the room (more UI; can come later).
+- Risk: low
+- Undo: Revert the commit. The `file_shares` table can stay; no other code reads it.
 - Status: open
