@@ -9,8 +9,9 @@
    * The composer's place in the Inbox, "chat" (mock chat-inbox-v3, item 2). With no agent of yours on here, a quiet bar
    * takes the input's place: "Ligue seu agent para conversar aqui", that the notices and the summary arrive anyway, and
    * "Ligar", the same way in as the sidebar's "Seu agent · Conectar" (AgentAddWizard). With an agent on: the composer,
-   * "Fale com @<agent>…". While the room's agents are not read yet: the composer, so nothing jumps for the person with
-   * an agent.
+   * "Fale com @<agent>…". While the room's agents are not read yet: an empty place of the bar's height, so neither
+   * one is drawn and then swapped (a composer taken away mid-transition cancels its animation). If they cannot be
+   * read: the composer.
    */
   let {
     owner,
@@ -65,7 +66,11 @@
       {phone}
       {origin}
       {ago}
-    />{/if}{:else}{@render composer(
+    />{/if}{:else if mode.kind === "unknown" && !$view.readError}<div
+    data-smart-composer-wait
+    aria-hidden="true"
+    class="mx-3 mb-3 h-[60px] md:mx-4"
+  ></div>{:else}{@render composer(
     mode.kind === "on"
       ? t("Fale com @{name}…", { name: mode.name })
       : undefined,
