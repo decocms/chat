@@ -151,7 +151,7 @@
     };
   // Opened from the keyboard, the focus goes back to the row. After a pointer, it does not: the row's
   // tooltip opens on focus and stays open over the list. The focus goes back after the draw: "Marcar como feita" moves
-  // the row under the open threads (inboxOrder), and a row that moves loses its focus.
+  // a row between filters, and a row that moves can lose its focus.
   function closeMenu() {
     const trigger = menu?.keyboard ? menu.trigger : null;
     menu = null;

@@ -7243,3 +7243,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. Tests and one class.
 - Undo: Revert this commit.
 - Status: open
+
+### 2026-12-17 · fix/inbox-unread-recency-897 · Share the Inbox conversation order
+
+- Agent: Codex
+- Context: Gimenes asked for the Inbox, DMs and room conversations to put unread first and sort each group by latest activity.
+- Decision: Use one comparison function in the conversation lists, including the phone's Salas. Open rows follow the same order as the other rows. The room's existing filters still determine which threads appear in each chip.
+- Other options: Keep the previous fixed position of the open row or the separate done group in Todas. Either option can put an older conversation above a newer one in the same read group.
+- Risk: low
+- Undo: Revert this change.
+- Status: open
