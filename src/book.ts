@@ -8117,7 +8117,7 @@ export class Book extends DurableObject<Env> {
     )
       this.restoreThreadFollowing({ ...m, mentions }, mentions);
     // A card (a poll, an app's line) is no news, like the room's unread dot (unreadThreads); a webhook's card is its news.
-    if ((epic.done ?? 0) > 0 || (self.card && self.agent_kind !== WEBHOOK_KIND))
+    if (epic.done || (self.card && self.agent_kind !== WEBHOOK_KIND))
       return;
     const seen = new Set(this.threadViewers(m.thread));
     // Your own message is not news to you; your agent's is only when it mentions you or replies to you.
