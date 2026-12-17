@@ -802,6 +802,7 @@
 {#snippet launcher()}<SidePanelLauncher
     items={panelItems}
     label={services.t("Abrir nesta sala")}
+    active={panelShown}
     onpick={pickFromLauncher}
     onclose={closePanel}
   />{/snippet}

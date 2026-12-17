@@ -209,8 +209,7 @@ export function createRoomGeometry(options: {
   }
   const COLUMN_SLIDE_MS = 220,
     COLUMN_FADE_DELAY_MS = 60,
-    COLUMN_FADE_OUT_MS = 120,
-    ROOM_COLUMN_REVEAL_PX = 4000;
+    COLUMN_FADE_OUT_MS = 120;
   let columnOpen: boolean | null = null,
     columnSliding: "open" | "close" | null = null,
     columnMotion: number | null = null,
@@ -221,7 +220,11 @@ export function createRoomGeometry(options: {
     revealed = fraction;
     faded = opacity;
     const width = teamShown ?? options.read().documentWidth;
-    reveal.set(fraction >= 1 ? 1 : (fraction * width) / ROOM_COLUMN_REVEAL_PX);
+    reveal.set(
+      fraction >= 1
+        ? 1
+        : (fraction * width) / Math.max(DOCUMENT_MIN, rootWidth),
+    );
     contentFade?.set(opacity);
   }
   function stopColumnMotion() {

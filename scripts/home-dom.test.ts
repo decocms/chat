@@ -1309,6 +1309,19 @@ test("◫ slides the column open and shut: the column stays drawn while it shuts
   await tick();
   expect(document.activeElement).toBe(toggle());
   expect(at("[data-room-composer] [data-composer]")).toBe(composer);
+  const launcher = at("[data-side-panel-launcher]");
+  flushSync(() => toggle().click());
+  expect(column().dataset.columnSliding).toBe("open");
+  expect(at("[data-side-panel-launcher]")).toBe(launcher);
+  await tick();
+  expect(document.activeElement).toBe(
+    at('[data-side-panel-launcher-item="doc"]'),
+  );
+  await waitForView(
+    h.target,
+    "[data-room-document]:not(.hidden):not([data-column-sliding])",
+  );
+  at(closeToggle)!.click();
   await closed();
   expect(column().classList.contains("hidden")).toBe(true);
   expect(at("[data-side-panel-card]") !== null).toBe(true);

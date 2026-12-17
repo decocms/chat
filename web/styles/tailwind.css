@@ -904,13 +904,13 @@
       width: max(260px, calc(100cqw - 388px));
     }
   }
-  /* 0..1 maps to a max-width of 0..4000px (geometry.ts: ROOM_COLUMN_REVEAL_PX). */
+  /* Match the room width and minimum pane width in geometry.ts. */
   @keyframes vb-room-column-reveal {
     from {
       max-width: 0;
     }
     to {
-      max-width: 4000px;
+      max-width: max(260px, 100cqw);
     }
   }
   @keyframes vb-room-column-fade {

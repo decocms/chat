@@ -53,12 +53,13 @@
   const columned = $derived(split);
   // Desktop, no pane open: the card with the panel's items sits inside the chat's surface, at its top right, under the
   // top bar (Valls, mock 1-so-chat). The surface and the bar run over its column.
-  const carded = $derived(
-    !!props.idle &&
-      !$view.mobile &&
-      !columnShown &&
-      !props.overlayOpen &&
-      !(!$view.mobile && !!props.stage),
+  const cardAvailable = $derived(
+    !!props.idle && !$view.mobile && !props.overlayOpen && !props.stage,
+  );
+  const carded = $derived(cardAvailable && !columnShown);
+  // Keep the card's minimum column width during the slide on rooms that show it.
+  const reserveCardWidth = $derived(
+    cardAvailable && $view.columnSliding !== null,
   );
   // Expand: the pane fills the room and the composer floats over its foot.
   const focus = $derived($paneFocus && columned);
@@ -346,17 +347,20 @@
     >
       {@render props.documentToolbar()}
     </div>
-    {#if carded}<!-- No pane open: the card with every item of the panel, inside the chat's surface. A narrow room
+    {#if carded || reserveCardWidth}<!-- No pane open: the card with every item of the panel, inside the chat's surface. A narrow room
         keeps only the top bar's panel button. Once the column has shut it fades in (its content faded out). -->
       <div
-        data-room-side-card
+        data-room-side-card={carded ? "" : undefined}
+        inert={!carded}
         class={[
           "z-10 col-start-3 row-start-2 row-end-6 mt-4 mr-6 hidden w-60 self-start @6xl:block",
-          columnMoved &&
+          !carded && "invisible",
+          carded &&
+            columnMoved &&
             "animate-in duration-150 [--tw-enter-opacity:0] motion-reduce:animate-none",
         ]}
       >
-        {@render props.idle!()}
+        {#if carded}{@render props.idle!()}{/if}
       </div>{/if}
     <section
       bind:this={documentCell}

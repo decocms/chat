@@ -1,23 +1,26 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { DocumentPane } from "../documents/types";
   import { launcherTint, type SidePanelItem } from "./sidePanel";
   let {
     items,
     label,
+    active,
     onpick,
     onclose,
   }: {
     items: readonly SidePanelItem[];
     /** The section's heading ("Abrir nesta sala"), also the launcher's accessible name. */
     label: string;
+    active: boolean;
     onpick(pane: DocumentPane): void;
     /** Esc: the column closes (as its ◫ does), and the keyboard goes back to the room bar's ◫. */
     onclose(from: HTMLElement): void;
   } = $props();
   // Opened with ◫ (or the last tab's ×, whose button is gone): the keyboard goes to the first pane, not past the chat
   // and the composer that come before the launcher in the page.
-  function takeFocus(node: HTMLElement) {
+  function takeFocus(node: HTMLElement, interactive: boolean) {
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -25,16 +28,27 @@
       onclose(node);
     }
     node.addEventListener("keydown", closeOnEscape);
-    const from = document.activeElement;
-    if (
-      !from ||
-      from === document.body ||
-      from.closest("[data-room-panel-toggle]")
-    )
-      node
-        .querySelector<HTMLElement>("[data-side-panel-launcher-item]")
-        ?.focus();
+    function focusFirstTile() {
+      if (!interactive || !node.isConnected) return;
+      const from = node.ownerDocument.activeElement;
+      const room = node.closest("[data-room-layout]");
+      if (
+        !from ||
+        from === node.ownerDocument.body ||
+        (from.closest("[data-room-panel-toggle]") &&
+          from.closest("[data-room-layout]") === room)
+      )
+        node
+          .querySelector<HTMLElement>("[data-side-panel-launcher-item]")
+          ?.focus();
+    }
+    focusFirstTile();
     return {
+      update(active: boolean) {
+        const reopened = active && !interactive;
+        interactive = active;
+        if (reopened) void tick().then(focusFirstTile);
+      },
       destroy: () => node.removeEventListener("keydown", closeOnEscape),
     };
   }
@@ -45,7 +59,7 @@
 <nav
   data-side-panel-launcher
   aria-label={label}
-  use:takeFocus
+  use:takeFocus={active}
   class="flex min-h-full w-full items-center justify-center px-6 py-10"
 >
   <section class="flex w-full max-w-sm flex-col gap-2">

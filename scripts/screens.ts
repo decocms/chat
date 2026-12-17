@@ -8368,6 +8368,52 @@ async function sidePanelScreens(
       await desk.screenshot({ path: join(out, file) });
       shots.push(file);
     };
+    const slidePanel = async (direction: "open" | "close") => {
+      const frames = await desk.evaluate(async (direction) => {
+        const column = document.querySelector<HTMLElement>(
+          "[data-room-document]",
+        )!;
+        const composer = document.querySelector<HTMLElement>(
+          "[data-room-composer]",
+        )!;
+        const bar = direction === "open" ? "room-bar" : "side-panel-header";
+        const button = document.querySelector<HTMLElement>(
+          `[data-${bar}] [data-room-panel-toggle]`,
+        )!;
+        const sample = () => ({
+          column: column.getBoundingClientRect().width,
+          composer: composer.getBoundingClientRect().width,
+        });
+        const frames = [sample()];
+        button.click();
+        const deadline = performance.now() + 1_500;
+        while (performance.now() < deadline) {
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => resolve()),
+          );
+          frames.push(sample());
+          const open = frames.at(-1)!.column > 0;
+          if (!column.dataset.columnSliding && open === (direction === "open"))
+            break;
+        }
+        return frames;
+      }, direction);
+      const maximum = Math.max(frames[0]!.column, frames.at(-1)!.column);
+      if (!frames.some(({ column }) => column > 1 && column < maximum - 1))
+        throw new Error(`the launcher column did not slide ${direction}`);
+      const sign = direction === "open" ? 1 : -1;
+      if (
+        frames
+          .slice(1)
+          .some(
+            ({ composer }, index) =>
+              sign * (composer - frames[index]!.composer) > 1,
+          )
+      )
+        throw new Error(
+          `the composer changed direction as the panel slid ${direction}`,
+        );
+    };
     await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
     const toggle = desk.locator("[data-room-panel-toggle]");
     await toggle.waitFor();
@@ -8442,36 +8488,10 @@ async function sidePanelScreens(
     }
     const launcher = desk.locator("[data-side-panel-launcher]");
     await launcher.waitFor();
-    await desk
-      .locator("[data-side-panel-header] [data-room-panel-toggle]")
-      .click();
+    await slidePanel("close");
     await card.waitFor();
     // ◫ with no tab open: the launcher again.
-    const widths = await desk.evaluate(async () => {
-      const column = document.querySelector<HTMLElement>(
-        "[data-room-document]",
-      )!;
-      const open = document.querySelector<HTMLElement>(
-        "[data-room-bar] [data-room-panel-toggle]",
-      )!;
-      const widths: number[] = [];
-      open.click();
-      const deadline = performance.now() + 1_500;
-      while (performance.now() < deadline) {
-        await new Promise<void>((resolve) =>
-          requestAnimationFrame(() => resolve()),
-        );
-        widths.push(column.getBoundingClientRect().width);
-        if (column.dataset.columnSliding !== "open" && widths.at(-1)! > 0)
-          break;
-      }
-      return widths;
-    });
-    const finalWidth = widths.at(-1) ?? 0;
-    if (!widths.some((width) => width > 1 && width < finalWidth - 1))
-      throw new Error(
-        `the launcher column did not slide open: ${widths.join()}`,
-      );
+    await slidePanel("open");
     await launcher.waitFor();
     const composerConfined = await desk
       .locator("[data-room-composer]")
