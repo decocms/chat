@@ -1091,6 +1091,7 @@
             part="people"
             sidebar={$view.sidebar}
             members
+            phone={$geometry.mobile}
             mine={$view.trigger ? mine : undefined}
             onself={$view.trigger
               ? (anchor) => {

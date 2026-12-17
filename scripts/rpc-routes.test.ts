@@ -479,14 +479,9 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       note: "n",
     }),
     setProfilePublic: async (on) => ({ handle: "test", public: on }),
-    setReadReceipts: async (on) => ({ on }),
     setAutoApprove: async (on) => ({ on }),
     setVibeStaleAlerts: async (on) => {
       saved.push({ table: "vibe_stale_alerts", value: String(on) });
-      return { on };
-    },
-    setMessageVia: async (on) => {
-      saved.push({ table: "message_via", value: String(on) });
       return { on };
     },
     setHandle: async (handle) =>
@@ -635,19 +630,18 @@ test("post: the app it was sent from goes to the room checked; Android Auto's vi
   ]);
 });
 
-test("POST /api/me/message-via: { on } as auto-approve, saved and answered; another body is a 400", async () => {
+test("legacy account routes report always on and do not save a preference", async () => {
   const f = fixture();
-  const on = await f.json("/api/me/message-via", { on: true });
-  expect(on.status).toBe(200);
-  expect(await on.json()).toEqual({ on: true });
-  const off = await f.json("/api/me/message-via", { on: false });
-  expect(await off.json()).toEqual({ on: false });
-  for (const body of [{}, { on: "yes" }, { show_message_via: true }])
-    expect((await f.json("/api/me/message-via", body)).status).toBe(400);
-  expect(f.saved.filter((s) => s.table === "message_via")).toEqual([
-    { table: "message_via", value: "true" },
-    { table: "message_via", value: "false" },
-  ]);
+  for (const route of ["/api/me/message-via", "/api/me/read-receipts"]) {
+    for (const on of [true, false]) {
+      const response = await f.json(route, { on });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ on: true });
+    }
+    for (const body of [{}, { on: "yes" }])
+      expect((await f.json(route, body)).status).toBe(400);
+  }
+  expect(f.saved).toEqual([]);
 });
 
 test("POST /api/me/vibe-stale-alerts saves a strict boolean for the signed-in person", async () => {

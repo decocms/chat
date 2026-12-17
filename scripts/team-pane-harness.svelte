@@ -9,9 +9,11 @@
   let {
     sidebar,
     owner,
+    phone = false,
   }: {
     sidebar: ComponentProps<typeof PhoneRoomSection>["sidebar"];
     owner: ComponentProps<typeof AgentFoot>["owner"];
+    phone?: boolean;
   } = $props();
 </script>
 
@@ -31,6 +33,7 @@
   part="people"
   {sidebar}
   members
+  {phone}
   {mine}
   onself={(row) => {
     anchor = row;

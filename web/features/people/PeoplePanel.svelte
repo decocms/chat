@@ -24,6 +24,11 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
+  import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
+  import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
+  import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
+  import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
+  import { studioType } from "../../lib/components/type";
   import { cn } from "../../lib/studio/utils";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import BotsSection from "../hooks/BotsSection.svelte";
@@ -41,6 +46,7 @@
     hideSelf = false,
     onopen,
     members = false,
+    phone = false,
   }: {
     room: PeopleRoom;
     friends?: string[];
@@ -54,7 +60,7 @@
     };
     /** Under a person's row (the sidebar: their agents; Equipe: "Conectar agent" under yours). */
     agents?: Snippet<[string]>;
-    /** On the right of a person's row (Equipe): their agents' marks (AgentMarks). */
+    /** On the right of a person's row (Equipe): their agents' chip (AgentMarks). */
     marks?: Snippet<[string]>;
     /** The word after your own name in the members pane ("você"). */
     you?: string;
@@ -70,6 +76,8 @@
     /** The pane beside the chat, like Discord's member list: Online / Offline / Invited with counts, bigger
      * faces, offline people dimmed. */
     members?: boolean;
+    /** A phone (members pane): ⋮ on each row with "Abrir conversa" and "Remover da sala". */
+    phone?: boolean;
   } = $props();
   const session = untrack(() => createPeopleSession(room.id));
   /** "Aberta pra @<domain>": a member with a company email opens the room to that domain (never a DM). */
@@ -355,7 +363,60 @@
           }}>{vb.t("reenviar")}</Button
         >{/if}
     {/if}
-    {#if canRemove(room, email)}<IconButton
+    {#if members && !pending && phone}{#if email !== room.me && (onopen || canRemove(room, email))}<!-- A phone: ⋮ with the row's two actions, as on iOS and Android (Pamela, mock "B" v3). -->
+        <DropdownMenu>
+          <DropdownMenuTrigger>
+            {#snippet child({ props })}<IconButton
+                {...props}
+                size="icon-sm"
+                class="shrink-0 text-muted-foreground"
+                data-person-menu={email}
+                label={vb.t("Mais ações para {name}", { name: label(email) })}
+                ><Icon icon="dots-vertical" /></IconButton
+              >{/snippet}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            sideOffset={4}
+            data-person-actions={email}
+            class={cn(studioType, "w-60")}
+          >
+            {#if onopen}<DropdownMenuItem onSelect={() => void open(email)}
+                ><Icon icon="message-circle-01" />{vb.t(
+                  "Abrir conversa com {name}",
+                  { name: label(email) },
+                )}</DropdownMenuItem
+              >{/if}
+            {#if canRemove(room, email)}<DropdownMenuItem
+                variant="destructive"
+                data-remove={email}
+                disabled={!!$view.pending[email]}
+                onSelect={() => {
+                  const button = root?.querySelector<HTMLElement>(
+                    `[data-person-menu="${CSS.escape(email)}"]`,
+                  );
+                  if (button) confirm(email, "remove", button);
+                }}
+                ><Icon icon="user-minus-01" />{vb.t(
+                  "Remover da sala",
+                )}</DropdownMenuItem
+              >{/if}
+          </DropdownMenuContent>
+        </DropdownMenu>{/if}{:else if members && !pending}<!-- The remove button keeps its place on every row, so the
+         row does not move on hover; never on your own row (Pamela, mock "B" v3). -->
+      <span data-remove-slot class="flex size-6 shrink-0"
+        >{#if canRemove(room, email)}<IconButton
+            variant="ghost-destructive"
+            size="icon-xs"
+            class="invisible group-hover/member:visible group-focus-within/member:visible focus-visible:visible [@media(hover:none)]:visible"
+            data-remove={email}
+            label={vb.t("Remover da sala")}
+            tooltipSide="bottom"
+            disabled={!!$view.pending[email]}
+            onclick={(event) => confirm(email, "remove", event.currentTarget)}
+            ><Icon icon="user-minus-01" /></IconButton
+          >{/if}</span
+      >{:else if canRemove(room, email)}<IconButton
         variant="ghost-destructive"
         size="icon-xs"
         class={quiet}

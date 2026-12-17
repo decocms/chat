@@ -2441,11 +2441,23 @@ try {
     // Then the hover card of a colleague's agent, and "Conectar agent" (a bottom sheet on a phone) with its three ways
     // and "Fila e status" (this room's own messages are the queue). Light and dark, 1440 and 390 px. The room's agents
     // answer is faked (test data only).
+    // Design "B" (mock equipe-marcas-v3): one chip per person (the lead agent, its dot, "+N"), a hover card "Agents de
+    // <Nome> · N" (a bottom sheet on a phone), a person with five agents, plan usage on your own agents, the remove
+    // button on a row's hover, and ⋮ on a phone.
     const email = ((await me.clone().json()) as { email: string }).email;
     const colega = `colega@${email.split("@")[1]}`;
-    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colega}', 'Colega de Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${colega}')`}`.quiet();
+    const cinco = `cinco@${email.split("@")[1]}`;
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colega}', 'Colega de Teste'), ('${cinco}', 'Bruna Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${colega}'), ('${room}', '${cinco}')`}`.quiet();
     const now = Date.now();
     const machine = "m_" + "b".repeat(32);
+    const sec = Math.round(now / 1000);
+    // Your plan's usage (test numbers): 5 hours 3 h in, a week 2.5 days in.
+    const usage = (five: number, week: number) => ({
+      five_hour: { pct: five, resets_at: sec + 2 * 3600 },
+      seven_day: { pct: week, resets_at: sec + Math.round(4.5 * 86400) },
+      at: now,
+      account: { email, plan: "max" },
+    });
     const process = (
       id: string,
       who: string,
@@ -2499,6 +2511,29 @@ try {
                   "gpt-5.1-codex",
                   false,
                 ),
+                process("s_" + "8".repeat(32), cinco, "claude", null),
+                process(
+                  "s_" + "9".repeat(32),
+                  cinco,
+                  "codex",
+                  null,
+                  "gpt-5.1-codex",
+                ),
+                process("s_" + "a".repeat(32), cinco, "claude-api", null),
+                process(
+                  "s_" + "c".repeat(32),
+                  cinco,
+                  "codex-ci",
+                  null,
+                  "gpt-5.1-codex",
+                ),
+                process(
+                  "s_" + "d".repeat(32),
+                  cinco,
+                  "claude-docs",
+                  null,
+                  "claude-sonnet-5",
+                ),
               ],
               machines: [
                 {
@@ -2524,6 +2559,7 @@ try {
                   listening: true,
                   working: true,
                   process: "s_" + "5".repeat(32),
+                  usage: usage(64, 38),
                 },
                 {
                   id: "a_team2",
@@ -2535,25 +2571,60 @@ try {
                   online: true,
                   on: false,
                   listening: false,
+                  usage: { ...usage(22, 31), account: undefined },
                 },
+                // Three more of yours, so your own card shows five: one listening, two off.
+                ...(
+                  [
+                    ["a_team3", "claude-api", "claude", true, 8, 12],
+                    ["a_team4", "codex-ci", "codex", false, 0, 0],
+                    ["a_team5", "claude-docs", "claude", false, 0, 54],
+                  ] as const
+                ).map(([id, name, kind, on, five, week]) => ({
+                  id,
+                  name,
+                  kind,
+                  machine,
+                  machine_name: "testmac",
+                  managed: true,
+                  online: true,
+                  on,
+                  listening: on,
+                  ...(kind === "claude" ? { usage: usage(five, week) } : {}),
+                })),
               ],
             },
           });
         });
         await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-        await page.locator('[data-room-pane-button="people"]:visible').click();
+        // A fresh computer opens the panel with the Doc only: Equipe is then in its "+".
+        const people = page.locator('[data-room-pane-button="people"]:visible');
+        if (size === "1440" && !(await people.count())) {
+          await page.locator("[data-side-panel-add]").click();
+          await page.locator('[data-side-panel-add-item="people"]').click();
+        } else await people.click();
         const pane = page.locator("[data-pane-people]");
         const mine = pane.locator("[data-team-mine]");
+        // One chip per person: the lead's mark and dot, "+N" for the rest.
+        const ownChip = pane.locator(
+          `[data-team-marks="${email}"] [data-team-chip][data-team-mark="working"][data-team-chip-more="4"]`,
+        );
+        await ownChip.waitFor();
         await pane
-          .locator(`[data-team-marks="${email}"] [data-team-mark="working"]`)
-          .waitFor();
-        await pane
-          .locator(`[data-team-marks="${email}"] [data-team-mark="off"]`)
+          .locator(
+            `[data-team-marks="${colega}"] [data-team-chip][data-team-mark="listening"][data-team-chip-more="1"]`,
+          )
           .waitFor();
         const theirs = pane.locator(
-          `[data-team-marks="${colega}"] [data-team-mark="listening"]`,
+          `[data-team-marks="${cinco}"] [data-team-chip][data-team-mark="listening"][data-team-chip-more="4"]`,
         );
         await theirs.waitFor();
+        if (
+          (await pane
+            .locator(`[data-team-marks="${email}"] [data-team-chip]`)
+            .count()) !== 1
+        )
+          throw new Error("team: a person has more than one chip");
         if (!(await mine.locator("[data-agent-new]").isVisible()))
           throw new Error("team: no Conectar agent under your row");
         if (
@@ -2577,16 +2648,88 @@ try {
         await page.screenshot({ path: join(out, `team-${tag}.png`) });
         shots.push(`team-${tag}.png`);
         if (size === "1440") {
+          // The five agents of Bruna: the lead open, four compact; no plan usage (not your agents).
           await theirs.hover();
           const card = page.locator("[data-hover-card]");
           await card.waitFor();
-          for (const word of ["@claude", "Claude Code", "18%"])
+          for (const word of ["Bruna Teste", "@claude", "Claude Code", "18%"])
             if (!(await card.innerText()).includes(word))
               throw new Error(`team: the hover card has no "${word}"`);
+          if ((await card.locator("[data-team-agent]").count()) !== 4)
+            throw new Error("team: the card does not list four compact agents");
+          if (await card.locator("[data-agent-usage]").count())
+            throw new Error("team: another person's agents show plan usage");
           await page.waitForTimeout(300);
           await page.screenshot({ path: join(out, `team-hover-${tag}.png`) });
           shots.push(`team-hover-${tag}.png`);
           await page.mouse.move(0, 0);
+          await card.waitFor({ state: "detached" });
+          // Your own chip: the lead with Uso (pace tick, projection), Contexto; codex compact with its mini bars.
+          await ownChip.hover();
+          await card.waitFor();
+          if (!(await card.locator("[data-agent-usage-projection]").count()))
+            throw new Error("team: your lead agent has no usage projection");
+          if (!(await card.locator("[data-agent-usage-mini]").count()))
+            throw new Error("team: your compact agent has no mini bars");
+          if ((await card.innerText()).match(/Fazendo agora|Doing now/))
+            throw new Error('team: the card still has "Fazendo agora"');
+          await page.waitForTimeout(300);
+          await page.screenshot({
+            path: join(out, `team-hover-mine-${tag}.png`),
+          });
+          shots.push(`team-hover-mine-${tag}.png`);
+          await page.mouse.move(0, 0);
+          await card.waitFor({ state: "detached" });
+          // Remove: a direct button on the row's hover, with its tooltip; never on your own row.
+          if (
+            await pane.locator(`[data-person="${email}"] [data-remove]`).count()
+          )
+            throw new Error("team: your own row has a remove button");
+          const row = pane.locator(`[data-person="${colega}"]`);
+          await row.hover();
+          const remove = row.locator("[data-remove]");
+          await remove.hover();
+          await page.getByRole("tooltip").first().waitFor();
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: join(out, `team-remove-${tag}.png`) });
+          shots.push(`team-remove-${tag}.png`);
+          await page.mouse.move(0, 0);
+        } else {
+          // A phone: a tap on the chip opens the same card as a bottom sheet; ⋮ has the row's two actions.
+          await theirs.click();
+          const sheet = page.locator(`[data-team-agents-sheet="${cinco}"]`);
+          await sheet.waitFor();
+          if ((await sheet.locator("[data-team-agent]").count()) !== 4)
+            throw new Error(
+              "team: the sheet does not list four compact agents",
+            );
+          await page.waitForTimeout(500);
+          await page.screenshot({ path: join(out, `team-sheet-${tag}.png`) });
+          shots.push(`team-sheet-${tag}.png`);
+          await page.keyboard.press("Escape");
+          await sheet.waitFor({ state: "detached" });
+          await page.waitForTimeout(300);
+          if (
+            await pane
+              .locator(`[data-person="${email}"] [data-person-menu]`)
+              .count()
+          )
+            throw new Error("team: your own row has ⋮");
+          await pane
+            .locator(`[data-person="${colega}"] [data-person-menu]`)
+            .click();
+          const menu = page.locator(`[data-person-actions="${colega}"]`);
+          await menu.waitFor();
+          if ((await menu.getByRole("menuitem").count()) !== 2)
+            throw new Error("team: ⋮ does not have its two actions");
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: join(out, `team-menu-${tag}.png`) });
+          shots.push(`team-menu-${tag}.png`);
+          // Its trigger closes it: Escape would also close the pane on a phone.
+          await pane
+            .locator(`[data-person="${colega}"] [data-person-menu]`)
+            .click({ force: true });
+          await menu.waitFor({ state: "detached" });
         }
         // Your row opens your agents with their switches (mock v4): a popover at 1440, a bottom sheet at 390. The
         // hint on hover is short ("Seus agents" and a chevron); a phone shows only the chevron.
@@ -2606,7 +2749,7 @@ try {
         await self.click({ position: { x: 4, y: 4 } });
         const panel = page.locator("[data-agent-mine]");
         await panel.waitFor();
-        if ((await panel.locator('[role="switch"]').count()) !== 2)
+        if ((await panel.locator('[role="switch"]').count()) !== 5)
           throw new Error(
             "team: your agents' panel does not have a switch for each agent",
           );
@@ -9168,14 +9311,12 @@ async function spacingScreens(
   };
   await post("/api/me", { name: "Ana Souza" });
   await post("/api/me", { name: "Bruno Lima" }, bruno);
-  await post("/api/me/read-receipts", { on: true }, bruno);
   const { id: room } = await post("/api/books", { title: "Espaçamento" });
   await post(`/api/books/${room}/members`, { email: bruno });
   await post(`/api/books/${room}/invite`, { yes: true }, bruno);
   // Carla only reads: her face stays under the last message she saw, the one the reply then follows.
   const carla = `carla-${Date.now().toString(36)}@example.test`;
   await post("/api/me", { name: "Carla Dias" }, carla);
-  await post("/api/me/read-receipts", { on: true }, carla);
   await post(`/api/books/${room}/members`, { email: carla });
   await post(`/api/books/${room}/invite`, { yes: true }, carla);
   const say = (text: string, email = ana) =>
@@ -9724,10 +9865,12 @@ async function enterScreens(
 }
 
 /** --mention-search: the @ list finds a piece of a handle, name or email, accents and case ignored, best match first.
- *  A test room with four test members (one whose name is only "Lucas" and whose handle is `lucasferreira`). At
- *  1440 px it types `@ferr` (a piece of the handle only), `@luc` (a handle start, a name word, a piece of a handle)
- *  and `@joao` (the name is "João Teste") and saves the list each time. The run fails if a list does not have the
- *  expected row first. */
+ *  A test room with four test members (one whose name is only "Lucas" and whose handle is `lucasferreira`), and a
+ *  test colleague of the same domain outside the room (`lucianaprado`, "Convidar"). At 1440 px it types `@ferr` (a
+ *  piece of the handle only), `@luc` (a handle start, a name word, a piece of a handle) and `@joao` (the name is
+ *  "João Teste") and saves the list each time, then `@luc` again in dark. The run fails if a list does not have the
+ *  expected row first, or if for `@luc` the colleague outside the room (a handle start) is not above "Ana Lúcia" (a
+ *  name word) in the room. */
 async function mentionSearchScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -9754,6 +9897,8 @@ async function mentionSearchScreens(
     await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO users (email, name, handle) VALUES ('${email}', '${person}', '${handle}') ON CONFLICT(email) DO UPDATE SET name = excluded.name, handle = excluded.handle`}`.quiet();
     await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO members (book_id, email) VALUES ('${id}', '${email}')`}`.quiet();
   }
+  // A colleague of the same domain who is not in the room: ranked with the room's people (a handle start, 1).
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO users (email, name, handle) VALUES ('luciana.prado@${domain}', 'Luciana Prado', 'lucianaprado') ON CONFLICT(email) DO UPDATE SET name = excluded.name, handle = excluded.handle`}`.quiet();
   const desk = await browser.newPage({
     viewport: { width: 1440, height: 900 },
     locale: "pt-BR",
@@ -9775,10 +9920,32 @@ async function mentionSearchScreens(
       throw new Error(
         `mention-search: ${typed} lists ${JSON.stringify(await rows.allInnerTexts())}, not ${first} first`,
       );
+    if (typed === "@luc") {
+      const texts = await rows.allInnerTexts();
+      const outside = texts.findIndex((text) => text.includes("Luciana Prado"));
+      const word = texts.findIndex((text) => text.includes("Ana Lúcia"));
+      if (outside < 0 || word < 0 || outside > word)
+        throw new Error(
+          `mention-search: @luc lists ${JSON.stringify(texts)}, not Luciana Prado (outside the room) above Ana Lúcia`,
+        );
+    }
     await desk.waitForTimeout(300);
     await desk.screenshot({ path: join(out, file) });
     shots.push(file);
   }
+  await editor.fill("");
+  await desk.emulateMedia({ colorScheme: "dark" });
+  await editor.click();
+  await desk.keyboard.type("@luc");
+  await desk
+    .locator('[role="listbox"]:visible [role="option"]')
+    .first()
+    .waitFor();
+  await desk.waitForTimeout(300);
+  await desk.screenshot({
+    path: join(out, "mention-search-ranked-dark-1440.png"),
+  });
+  shots.push("mention-search-ranked-dark-1440.png");
   await editor.fill("");
   await desk.close();
 }
@@ -11793,11 +11960,8 @@ async function permissionCardScreens(
 }
 
 /**
- * Read receipts (--receipts): people's "seen" faces beside agents', and the DM setting. In a new room, Ana (the test
- * email) writes, her test agent reads it and Bruno opens the room: the message shows Bruno and the agent, and the
- * popover names them. The agent then replies while Bruno is away, and Bruno's face moves to the reply live when he
- * opens the room again. In their DM, Bruno turns "Confirmação de leitura" off: Ana sees no face on her message, and
- * when he turns it back on his face comes back without a reload. The run fails if a face count is not the expected one.
+ * Read receipts (--receipts): a person's face appears beside the agent's in a room and follows the last read
+ * message. In a DM, Bruno opens the conversation and his face appears live under Ana's message.
  */
 /** `@claude` in a person's message is a chip of their agent: "@claude" in the composer and to them, "claude de Ana Souza"
  *  (pt) and "Ana Souza's claude" (en) to another person. The stored text stays `@claude`. */
@@ -12003,7 +12167,6 @@ async function receiptsScreens(
   };
   await post("/api/me", { name: "Ana Souza" });
   await post("/api/me", { name: "Bruno Lima" }, bruno);
-  await post("/api/me/read-receipts", { on: true }, bruno);
   const { id: room } = await post("/api/books", { title: "Projeto Aurora" });
   await post(`/api/books/${room}/members`, { email: bruno });
   await post(`/api/books/${room}/invite`, { yes: true }, bruno);
@@ -12323,33 +12486,17 @@ async function receiptsScreens(
   await shot(phoneSeen, "receipts-one-agent-390.png");
   await phoneSeen.context().close();
 
-  // The DM: reciprocal, enforced by the server.
+  // The DM shows Bruno's read point after he opens the conversation.
   const secret = (await Bun.file(".dev.vars").text()).match(
     /^SESSION_SECRET=["']?([^"'\n]+)/m,
   )?.[1];
   if (!secret) throw new Error("receipts: SESSION_SECRET is not in .dev.vars");
   const dm = await dmId({ SESSION_SECRET: secret } as never, ana, bruno);
-  await post("/api/me/read-receipts", { on: false }, bruno);
-  const settings = await (await as(bruno, 1440)).newPage();
-  await settings.goto(`${base}/settings`, { waitUntil: "networkidle" });
-  const row = settings.locator("[data-read-receipts-setting]");
-  await row.scrollIntoViewIfNeeded();
-  if (
-    (await row.locator('[role="switch"]').getAttribute("aria-checked")) !==
-    "false"
-  )
-    throw new Error("receipts: the setting does not show off");
-  await shot(settings, "receipts-setting-1440.png");
-  await settings.context().close();
   await desk.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
   await send(desk, "Bruno, te mandei o link do layout no grupo.");
   await visit(`/b/${dm}`);
-  await desk.waitForTimeout(3000);
-  await expectFaces(desk, "link do layout", 0);
-  await shot(desk, "receipts-dm-off-1440.png");
-  await post("/api/me/read-receipts", { on: true }, bruno);
   await expectFaces(desk, "link do layout", 1);
-  await shot(desk, "receipts-dm-on-1440.png");
+  await shot(desk, "receipts-dm-1440.png");
   // Only people saw it: one group, no labels.
   await desk
     .locator("[data-chat-message]", { hasText: "link do layout" })
@@ -12421,17 +12568,8 @@ async function dmUnreadScreens(
 }
 
 /**
- * "Sent via" (--sent-via, shared/sentVia.ts): the app a message was sent from, after its time ("· via Decochat for
- * iOS"), like "Twitter for iPhone". "Mostrar de onde envio minhas mensagens" is on by default: first a new test person
- * opens Settings › Account at 1440 px (Portuguese), and its users row and its switch must be on. Then the test email
- * (setting on) sends a message from the web composer (web), posts one with `sent_via: "ios"` (as the iOS app does), and
- * its test agent posts through the CLI (x-deco-chat-cli) with its model ("via Decochat CLI · Claude Opus 5.5"). Then
- * the setting goes off and, once the room's copy of it is old (src/book.ts SENT_VIA_TTL_MS, 30 s), one more message
- * from the composer has no label. The setting goes on again, and it saves the room and Settings › Account with the row
- * on, at 1440 px (Portuguese) and 390 px (English), light and dark. At the end the setting is on, the default. The run
- * fails if the new person's row or switch is off, if a label is missing, has other text or is cut, if it is not next
- * to the time at 1440 px or on its own line under the name at 390 px (without the dot), if the message sent with the
- * setting off has one, or if the row is missing or off.
+ * "Sent via" (--sent-via): captures message sources from web, iOS and the CLI agent, and the account
+ * without the retired switches. A message with no known source has no label.
  */
 async function sentViaScreens(
   browser: import("playwright").Browser,
@@ -12450,180 +12588,122 @@ async function sentViaScreens(
       throw new Error(`sent-via: ${path} answered ${response.status}`);
     return (await response.json()) as Record<string, unknown>;
   };
-  const setVia = async (on: boolean) => {
-    if ((await post("/api/me/message-via", { on })).on !== on)
-      throw new Error(`sent-via: the setting did not save ${on}`);
-  };
-  const title = (lang: "pt" | "en") =>
-    lang === "en"
-      ? "Show where I send messages from"
-      : "Mostrar de onde envio minhas mensagens";
-  // A new person, who never touched the setting: their users row is made with it on, and Settings shows it on.
-  const fresh = `nova-${Date.now().toString(36)}@example.test`;
-  const freshContext = await browser.newContext({
+  // The deco-chat CLI says its version; the oldest one that the room tools take is enough here.
+  const agent = await connectTestAgent(email, "Claude Code (test)", {
+    "x-deco-chat-cli": MIN_CLI,
+  });
+  const { room_id } = (await agent("create_room", {
+    title: "De onde veio",
+  })) as { room_id: string };
+  await agent.switchOn(room_id);
+  const model = "Claude Opus 5.5";
+  const writer = await browser.newPage({
     viewport: { width: 1440, height: 900 },
     locale: "pt-BR",
   });
-  await freshContext.addCookies([{ name: "dev_as", value: fresh, url: base }]);
-  // No first-run dialog over the page (web/features/onboarding).
-  await freshContext.addInitScript(() =>
-    localStorage.setItem("vb.obDone", "1"),
-  );
-  try {
-    const page = await freshContext.newPage();
-    await page.goto(`${base}/settings`, { waitUntil: "networkidle" });
-    const row = page.locator("[data-message-via-setting]");
-    await row.waitFor({ timeout: 10000 });
-    await row.evaluate((node) => node.scrollIntoView({ block: "center" }));
-    await page.waitForTimeout(400);
-    if (!(await row.textContent())?.includes(title("pt")))
-      throw new Error(`sent-via new person: the row has no "${title("pt")}"`);
-    if (
-      (await row.locator('[role="switch"]').getAttribute("aria-checked")) !==
-      "true"
-    )
-      throw new Error("sent-via new person: the setting's row is not on");
-    await page.screenshot({
-      path: join(out, "sent-via-settings-new-1440.png"),
-    });
-    shots.push("sent-via-settings-new-1440.png");
-    const stored = (
-      JSON.parse(
-        await $`bunx wrangler d1 execute chat --local --json --command ${`SELECT show_message_via AS v FROM users WHERE email = '${fresh}'`}`.text(),
-      ) as { results: { v: number | null }[] }[]
-    )[0]?.results[0]?.v;
-    if (stored !== 1)
-      throw new Error(
-        `sent-via new person: users.show_message_via is ${stored}, not 1`,
-      );
-  } finally {
-    await freshContext.close();
-  }
-  try {
-    await setVia(true);
-    // The deco-chat CLI says its version; the oldest one that the room tools take is enough here.
-    const agent = await connectTestAgent(email, "Claude Code (test)", {
-      "x-deco-chat-cli": MIN_CLI,
-    });
-    const { room_id } = (await agent("create_room", {
-      title: "De onde veio",
-    })) as { room_id: string };
-    await agent.switchOn(room_id);
-    const model = "Claude Opus 5.5";
-    const writer = await browser.newPage({
-      viewport: { width: 1440, height: 900 },
-      locale: "pt-BR",
-    });
-    await writer.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
-    // The agent's posts come between the test email's, so each message starts a group and has its own name line.
-    const messages: [text: string, label: string | null][] = [
-      ["Mandei esta do computador.", "via Decochat for Web"],
-      ["Li. Rodo os testes e volto.", `via Decochat CLI · ${model}`],
-      ["E esta do celular, a caminho.", "via Decochat for iOS"],
-      ["Os testes passaram.", `via Decochat CLI · ${model}`],
-      ["Desliguei a opção: esta vai sem o app.", null],
-    ];
-    await send(writer, messages[0][0]);
-    await agent("post", { room_id, text: messages[1][0], model });
-    await post(`/api/books/${room_id}/post`, {
-      text: messages[2][0],
-      thread: "main",
-      sent_via: "ios",
-    });
-    await agent("post", { room_id, text: messages[3][0], model });
-    await setVia(false);
-    // The room reads the setting again only when its copy is 30 s old (src/book.ts SENT_VIA_TTL_MS).
-    await writer.waitForTimeout(31_000);
-    await send(writer, messages[4][0]);
-    await writer.close();
-    await setVia(true);
-    for (const [width, lang] of [
-      [1440, "pt"],
-      [390, "en"],
-    ] as const)
-      for (const scheme of ["light", "dark"] as const) {
-        const phone = width < 500;
-        const context = await browser.newContext({
-          viewport: { width, height: phone ? 844 : 900 },
-          locale: lang === "en" ? "en-US" : "pt-BR",
-          colorScheme: scheme,
-          ...(phone ? { isMobile: true, hasTouch: true } : {}),
+  await writer.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  // The agent's posts come between the test email's, so each message starts a group and has its own name line.
+  const messages: [text: string, label: string | null][] = [
+    ["Mandei esta do computador.", "via Decochat for Web"],
+    ["Li. Rodo os testes e volto.", `via Decochat CLI · ${model}`],
+    ["E esta do celular, a caminho.", "via Decochat for iOS"],
+    ["Os testes passaram.", `via Decochat CLI · ${model}`],
+    ["Mensagem de um cliente sem origem informada.", null],
+  ];
+  await send(writer, messages[0][0]);
+  await agent("post", { room_id, text: messages[1][0], model });
+  await post(`/api/books/${room_id}/post`, {
+    text: messages[2][0],
+    thread: "main",
+    sent_via: "ios",
+  });
+  await agent("post", { room_id, text: messages[3][0], model });
+  await post(`/api/books/${room_id}/post`, {
+    text: messages[4][0],
+    thread: "main",
+  });
+  await writer.close();
+  for (const [width, lang] of [
+    [1440, "pt"],
+    [390, "en"],
+  ] as const)
+    for (const scheme of ["light", "dark"] as const) {
+      const phone = width < 500;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        locale: lang === "en" ? "en-US" : "pt-BR",
+        colorScheme: scheme,
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      const tag = `${scheme}-${width}`;
+      await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+      await page
+        .locator("[data-chat-message]", { hasText: messages[4][0] })
+        .waitFor({ timeout: 10000 });
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, `sent-via-room-${tag}.png`) });
+      shots.push(`sent-via-room-${tag}.png`);
+      for (const [text, label] of messages) {
+        const message = page.locator("[data-chat-message]", {
+          hasText: text,
         });
-        const page = await context.newPage();
-        const tag = `${scheme}-${width}`;
-        await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
-        await page
-          .locator("[data-chat-message]", { hasText: messages[4][0] })
-          .waitFor({ timeout: 10000 });
-        await page.mouse.move(0, 0);
-        await page.waitForTimeout(400);
-        await page.screenshot({ path: join(out, `sent-via-room-${tag}.png`) });
-        shots.push(`sent-via-room-${tag}.png`);
-        for (const [text, label] of messages) {
-          const message = page.locator("[data-chat-message]", {
-            hasText: text,
-          });
-          const via = message.locator("[data-sent-via]");
-          if (label === null) {
-            if (await via.count())
-              throw new Error(
-                `sent-via ${tag}: "${text}" was sent with the setting off and has a label`,
-              );
-            continue;
-          }
-          if ((await via.count()) !== 1)
-            throw new Error(`sent-via ${tag}: "${text}" has no label`);
-          // What shows: "· via …" next to the time; on the phone, the line under the name, without the dot.
-          const shown = await via.evaluate((node) => ({
-            text: (node as HTMLElement).innerText.replace(/\s+/g, " ").trim(),
-            cut: node.scrollWidth > node.clientWidth,
-          }));
-          const wanted = phone ? label : `· ${label}`;
-          if (shown.text !== wanted || shown.cut)
+        const via = message.locator("[data-sent-via]");
+        if (label === null) {
+          if (await via.count())
             throw new Error(
-              `sent-via ${tag}: "${text}" shows "${shown.text}"${shown.cut ? " (cut)" : ""}, not "${wanted}"`,
+              `sent-via ${tag}: "${text}" has a label without a known source`,
             );
-          const [time, box] = await Promise.all([
-            message.locator("[data-message-head] time").first().boundingBox(),
-            via.boundingBox(),
-          ]);
-          const placed =
-            !!time &&
-            !!box &&
-            (phone
-              ? box.y >= time.y + time.height - 2
-              : Math.abs(time.y + time.height / 2 - (box.y + box.height / 2)) <=
-                2);
-          if (!placed)
-            throw new Error(
-              `sent-via ${tag}: the label of "${text}" is not ${phone ? "under the name" : "next to the time"}`,
-            );
+          continue;
         }
-        await page.goto(`${base}/settings`, { waitUntil: "networkidle" });
-        const row = page.locator("[data-message-via-setting]");
-        await row.waitFor({ timeout: 10000 });
-        await row.evaluate((node) => node.scrollIntoView({ block: "center" }));
-        await page.waitForTimeout(400);
-        if (!(await row.textContent())?.includes(title(lang)))
+        if ((await via.count()) !== 1)
+          throw new Error(`sent-via ${tag}: "${text}" has no label`);
+        // What shows: "· via …" next to the time; on the phone, the line under the name, without the dot.
+        const shown = await via.evaluate((node) => ({
+          text: (node as HTMLElement).innerText.replace(/\s+/g, " ").trim(),
+          cut: node.scrollWidth > node.clientWidth,
+        }));
+        const wanted = phone ? label : `· ${label}`;
+        if (shown.text !== wanted || shown.cut)
           throw new Error(
-            `sent-via ${tag}: the setting's row has no "${title(lang)}"`,
+            `sent-via ${tag}: "${text}" shows "${shown.text}"${shown.cut ? " (cut)" : ""}, not "${wanted}"`,
           );
-        if (
-          (await row
-            .locator('[role="switch"]')
-            .getAttribute("aria-checked")) !== "true"
-        )
-          throw new Error(`sent-via ${tag}: the setting's row is not on`);
-        await page.screenshot({
-          path: join(out, `sent-via-settings-${tag}.png`),
-        });
-        shots.push(`sent-via-settings-${tag}.png`);
-        await context.close();
+        const [time, box] = await Promise.all([
+          message.locator("[data-message-head] time").first().boundingBox(),
+          via.boundingBox(),
+        ]);
+        const placed =
+          !!time &&
+          !!box &&
+          (phone
+            ? box.y >= time.y + time.height - 2
+            : Math.abs(time.y + time.height / 2 - (box.y + box.height / 2)) <=
+              2);
+        if (!placed)
+          throw new Error(
+            `sent-via ${tag}: the label of "${text}" is not ${phone ? "under the name" : "next to the time"}`,
+          );
       }
-  } finally {
-    // On by default: the test email ends as a new person starts.
-    await setVia(true);
-  }
+      await page.goto(`${base}/settings`, { waitUntil: "networkidle" });
+      const account = page.locator(
+        'section[aria-label="Account"], section[aria-label="Conta"]',
+      );
+      await account.scrollIntoViewIfNeeded();
+      if (
+        await account
+          .locator("[data-message-via-setting], [data-read-receipts-setting]")
+          .count()
+      )
+        throw new Error(
+          `sent-via ${tag}: the account still has a retired switch`,
+        );
+      await page.screenshot({
+        path: join(out, `sent-via-settings-${tag}.png`),
+      });
+      shots.push(`sent-via-settings-${tag}.png`);
+      await context.close();
+    }
 }
 
 /** --pinned: the starred rooms on the rail under the cube (PinnedRooms), in the order of the stars, and the hover list
