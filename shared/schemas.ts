@@ -991,6 +991,9 @@ export const MePerson = z.object({
   rooms: z.array(z.string()),
   /** A colleague: your company email domain, with no room shared (Gimenes #5006). */
   domain: z.optional(z.boolean()),
+  /** Their @handle (users.handle): the composer's @ list finds a colleague outside the room by it. Absent from an
+   *  older server or cache. */
+  handle: z.optional(str),
 });
 export type MePerson = z.infer<typeof MePerson>;
 /** Writing to someone: `id` = the DM, open now; no id = it went as a message request. */

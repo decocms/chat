@@ -264,7 +264,7 @@ export async function meFor(
     // People you share a room with (both joined), for "Nova mensagem": the rooms you share, most recent first.
     db
       .prepare(
-        `SELECT y.email, u.name, u.avatar, max(k.updated_at) AS last,
+        `SELECT y.email, u.name, u.avatar, u.handle, max(k.updated_at) AS last,
               (SELECT json_group_array(t) FROM (SELECT k2.title AS t FROM members x2 JOIN members y2 ON y2.book_id = x2.book_id
                  JOIN books k2 ON k2.id = x2.book_id AND k2.dm IS NULL WHERE x2.email = ?1 AND y2.email = y.email ORDER BY k2.updated_at DESC LIMIT 2)) AS rooms
          FROM members x JOIN members y ON y.book_id = x.book_id AND y.email != x.email
@@ -276,6 +276,7 @@ export async function meFor(
         email: string;
         name: string | null;
         avatar: number | null;
+        handle: string | null;
         rooms: string;
       }>(),
     readProfile().catch((error) => {
@@ -288,10 +289,15 @@ export async function meFor(
     domain
       ? db
           .prepare(
-            `SELECT u.email, u.name, u.avatar FROM users u, json_each(?2) d WHERE u.email LIKE '%@' || d.value AND u.email != ?1 ORDER BY coalesce(u.name, u.email) LIMIT 200`,
+            `SELECT u.email, u.name, u.avatar, u.handle FROM users u, json_each(?2) d WHERE u.email LIKE '%@' || d.value AND u.email != ?1 ORDER BY coalesce(u.name, u.email) LIMIT 200`,
           )
           .bind(email, domains)
-          .all<{ email: string; name: string | null; avatar: number | null }>()
+          .all<{
+            email: string;
+            name: string | null;
+            avatar: number | null;
+            handle: string | null;
+          }>()
           .then((r) => r.results)
       : Promise.resolve([]),
     railFolders(db, email),
