@@ -23,6 +23,12 @@
   import type { ComposerDrafts } from "../composer/drafts";
   import InboxNav from "./InboxNav.svelte";
   import NewMessage from "../app-navigation/NewMessage.svelte";
+  import {
+    broadcastComposerOpen,
+    openBroadcastComposer,
+  } from "../broadcasts/composer";
+  import BroadcastComposer from "../broadcasts/BroadcastComposer.svelte";
+  import { createBroadcastApi } from "../broadcasts/api";
   import PinnedRooms from "./PinnedRooms.svelte";
   import SmartSidebar, {
     type SmartSidebarTab,
@@ -36,6 +42,10 @@
   import { waitsByAction } from "../smart-inbox/groups";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
   import type { Room } from "../../../shared/room";
+  import {
+    rememberSmartInboxId,
+    smartInboxId as askSmartInboxId,
+  } from "../smart-inbox/inboxId";
   import SettingsNav from "../app-navigation/SettingsNav.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
@@ -400,24 +410,32 @@
       ? $room.room
       : undefined,
   );
-  // The smart Inbox's id, asked once (it is not among /api/me's books): the room the Inbox opens, made the first time.
-  let smartInboxId = $state<string | null>(null);
+  // The smart Inbox's id (it is not among /api/me's books): kept in this browser per account, and one shared request
+  // for the landing and the sidebar (inboxId.ts). A remount or a route change asks nothing more, and never cancels it.
+  const account = $derived(
+    phone.current ? null : ($personal.me?.email ?? null),
+  );
+  let smartInboxFound = $state<{ account: string; id: string } | null>(null);
+  const smartInboxId = $derived(
+    account && smartInboxFound?.account === account ? smartInboxFound.id : null,
+  );
   $effect(() => {
-    if (phone.current || !$personal.me || smartInboxId) return;
+    if (!account || smartInboxId) return;
     if (smartRoomDesk && $application.route.kind === "room") {
-      smartInboxId = $application.route.target.roomId;
+      const id = $application.route.target.roomId;
+      rememberSmartInboxId(account, id);
+      smartInboxFound = { account, id };
       return;
     }
-    const controller = new AbortController();
-    services.personal.api.smartInbox(controller.signal).then(
-      ({ id }) => {
-        if (current()) smartInboxId ??= id;
+    const asking = account;
+    void askSmartInboxId(asking, services.personal.api.smartInbox).then(
+      (id) => {
+        if (current()) smartInboxFound = { account: asking, id };
       },
       () => {
-        /* Offline: asked again when the account changes. */
+        /* Offline: asked again on the next account or route change. */
       },
     );
-    return () => controller.abort();
   });
   const smartSearchRoom = $derived.by(() => {
     if (phone.current) return undefined;
@@ -686,6 +704,22 @@
       $application.route.kind === "room" &&
       $application.route.target.roomId === landedRoom,
   );
+
+  // A broadcast was sent: its thread in your smart Inbox opens ("Comunicado: …", sent to N people). Its delivery goes
+  // on in the background; nothing opens when the read fails.
+  const broadcastApi = createBroadcastApi();
+  function openSentBroadcast(id: string) {
+    void broadcastApi
+      .get(id, AbortSignal.timeout(15_000))
+      .then(({ broadcast }) => {
+        if (broadcast.tracker && current())
+          services.actions.navigate({
+            roomId: broadcast.tracker.book_id,
+            thread: broadcast.tracker.thread,
+          });
+      })
+      .catch(() => {});
+  }
   const home = $derived<HomeBridge>({
     pwa: services.pwa,
     personal: services.personal,
@@ -957,6 +991,7 @@
                   onconnect={services.navigation.callbacks.connect}
                   ondismiss={services.navigation.callbacks.dismiss}
                   ongroup={services.navigation.callbacks.group}
+                  onbroadcast={openBroadcastComposer}
                 />{/if}{/snippet}{#snippet chats()}<InboxNav
                 owner={inbox}
                 {services}
@@ -1169,5 +1204,14 @@
   {#if $personal.me}<Tour
       {tour}
       lang={services.language === "en" ? "en" : "pt"}
+    />{/if}
+  <!-- "Novo comunicado" (the + of a new DM): one dialog over any page, its draft kept until it is sent. -->
+  {#if $personal.me}<BroadcastComposer
+      bind:open={$broadcastComposerOpen}
+      me={$personal.me}
+      lang={services.language === "en" ? "en" : "pt"}
+      t={services.t}
+      api={broadcastApi}
+      onsent={openSentBroadcast}
     />{/if}
 </div>

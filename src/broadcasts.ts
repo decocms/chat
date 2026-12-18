@@ -117,6 +117,56 @@ export async function reachable(
   return out;
 }
 
+/** The sender's own company domains (the canonical one and its verified aliases): the only domains an audience may
+ *  name (resolveAudience). None on a free provider. */
+export async function ownDomains(db: D1Database, sender: string) {
+  const canonical = await orgDomain(db, sender.toLowerCase());
+  return canonical ? orgDomainsOf(db, canonical) : [];
+}
+
+/** The most people one search returns (GET /api/broadcasts/people). */
+export const PEOPLE_SEARCH_MAX = 20;
+
+/** The create screen's search: people with an account whom `sender` can DM without a request (the rule of
+ *  `reachable`: a colleague on one of their company domains, a connection, or someone they share a room with) and
+ *  whose name, handle or email has every word of `q`. It reads D1, so it goes past the 200 people of /api/me. Never
+ *  the sender, never a bot (`.invalid`). Two characters at least. */
+export async function searchPeople(
+  db: D1Database,
+  sender: string,
+  q: string,
+  limit = PEOPLE_SEARCH_MAX,
+): Promise<Person[]> {
+  const me = sender.toLowerCase();
+  const words = q
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 5)
+    .map((w) => w.slice(0, 60));
+  if (words.join("").length < 2) return [];
+  const domains = await ownDomains(db, me);
+  const rows = await db
+    .prepare(
+      `SELECT u.email, u.name, u.avatar FROM users u
+       WHERE u.email != ?1 AND u.email NOT LIKE '%.invalid'
+         AND NOT EXISTS (SELECT 1 FROM json_each(?2) w
+                         WHERE instr(lower(coalesce(u.name, '') || ' ' || coalesce(u.handle, '') || ' ' || u.email), w.value) = 0)
+         AND (EXISTS (SELECT 1 FROM json_each(?3) d WHERE u.email LIKE '%@' || d.value)
+              OR EXISTS (SELECT 1 FROM friends f WHERE f.a = ?1 AND f.b = u.email AND ${MUTUAL})
+              OR EXISTS (SELECT 1 FROM members x JOIN members y ON y.book_id = x.book_id JOIN books k ON k.id = x.book_id AND k.dm IS NULL
+                         WHERE x.email = ?1 AND y.email = u.email))
+       ORDER BY lower(coalesce(u.name, u.email)) LIMIT ?4`,
+    )
+    .bind(me, JSON.stringify(words), JSON.stringify(domains), limit)
+    .all<Person>();
+  return rows.results.map((r) => ({
+    email: r.email.toLowerCase(),
+    name: r.name ?? null,
+    avatar: r.avatar ?? null,
+  }));
+}
+
 /** The people of an audience, and who is left out and why. A domain must be one of the sender's own company domains
  *  (never a free provider, never another company's), and a room one they are a member of (not a DM, a smart Inbox or
  *  a chat channel). Everyone must pass the DM rule: no message request goes out as a broadcast. */

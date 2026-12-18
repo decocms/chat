@@ -127,6 +127,10 @@ export const EpicSchema = z.object({
   pinned: opt(bool),
   /** Who can kill the thread (shared/threadKill.ts): absent = only its owner. */
   can_kill: opt(strings),
+  /** A broadcast's thread in a DM (shared/broadcast.ts): its mode ("done" Feito or "ack" Ciente; read anything else
+   *  as "done"), its due day (YYYY-MM-DD) and its sender. Its recipient owns its one task. It stays after the
+   *  recipient's c wait is gone, so the thread's card still knows what to say. Only in a DM; absent elsewhere. */
+  broadcast: opt(z.object({ mode: str, due: maybe(str), sender: str })),
 });
 export type Epic = z.infer<typeof EpicSchema>;
 export const AttachmentSchema = z.object({

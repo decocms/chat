@@ -15,6 +15,7 @@ import type { z } from "zod/mini";
 import { isChatChannelId, isDmId, isSmartInboxId } from "./dm";
 import { flatChars } from "./inline/flatten";
 import { threadWait } from "./threadWait";
+import { broadcastWait } from "./broadcast";
 
 /** The key of the brief in its message's card state. */
 export const BRIEF_STATE_KEY = "inbox_brief";
@@ -23,12 +24,16 @@ export const STUCK_MS = 2 * 864e5;
 /** The most rows of each group that the brief keeps (its card state must stay under 20 KB, shared/card.ts). */
 export const BRIEF_MAX = { needs: 12, done: 40, stuck: 5 } as const;
 
-export type BriefVerb = "decide" | "approve" | "review" | "reply";
+/** do and confirm: a broadcast to mark done ("Feito") or read ("Ciente"), shared/broadcast.ts. */
+export type BriefVerb =
+  "decide" | "approve" | "review" | "do" | "confirm" | "reply";
 /** decide first: an agent is blocked on it. */
 export const VERB_ORDER: readonly BriefVerb[] = [
   "decide",
   "approve",
   "review",
+  "do",
+  "confirm",
   "reply",
 ];
 
@@ -99,9 +104,12 @@ export function saidDone(text: string): string | null {
 }
 
 /** What you do about a wait (MeWait.ref): your agent's question is decide (approve when it asks permission), a task
- *  in review is review, an ask or a conversation addressed to you is reply. null: not a need (e, d). */
+ *  in review is review, a broadcast is do (confirm when it only asks you to read it), an ask or a conversation
+ *  addressed to you is reply. null: not a need (e, d). */
 export function waitVerb(wait: Pick<Wait, "ref" | "text">): BriefVerb | null {
   const kind = wait.ref[0];
+  if (kind === "c")
+    return broadcastWait(wait)?.mode === "ack" ? "confirm" : "do";
   if (kind === "a" || kind === "b")
     return /permiss/i.test(wait.text) ? "approve" : "decide"; // raw-text: the ⏸ line of a wait (its opener), not a message's mention
   if (kind === "t") return "review";
@@ -109,9 +117,12 @@ export function waitVerb(wait: Pick<Wait, "ref" | "text">): BriefVerb | null {
   return null;
 }
 
-/** A room that is never in the brief: this Inbox, the chat channel, and DMs (the sidebar's DMs tab has them). */
-const outside = (book: string) =>
-  isSmartInboxId(book) || isChatChannelId(book) || isDmId(book);
+/** A room that is never in the brief: this Inbox, the chat channel, and DMs (the sidebar's DMs tab has them). A
+ *  broadcast's thread is in a DM, but it is a task for you: its c wait is in the brief. */
+const outside = (book: string, wait?: Pick<Wait, "ref" | "thread">) =>
+  isSmartInboxId(book) ||
+  isChatChannelId(book) ||
+  (isDmId(book) && !(wait?.ref.startsWith("c") && wait.thread !== "main"));
 
 const firstName = (name: string | null | undefined, email: string) =>
   (name?.trim() || email.split("@")[0] || "").split(/\s+/)[0]!;
@@ -135,7 +146,7 @@ export function classifyBrief(input: {
   const needs = new Map<string, BriefNeed>();
   const doneWaits = new Map<string, Wait>();
   for (const w of input.waits) {
-    if (outside(w.book_id)) continue;
+    if (outside(w.book_id, w)) continue;
     const thread = w.thread || "main";
     const key = `${w.book_id}/${thread}`;
     if (hidden(key)) continue;
@@ -153,7 +164,8 @@ export function classifyBrief(input: {
         : w.author === me
           ? undefined
           : firstName(w.author_name, w.author);
-    const line = w.ref.startsWith("u")
+    // A u wait says nothing, and a c wait's text is machine-readable (mode|due): the thread's title says it.
+    const line = /^[uc]/.test(w.ref)
       ? undefined
       : flatChars(
           w.text // raw-text: waits.text, flattened when written; cut flat here
@@ -317,6 +329,8 @@ const T = {
       decide: "decidir",
       approve: "aprovar",
       review: "revisar",
+      do: "fazer",
+      confirm: "confirmar",
       reply: "responder",
     },
     waits: (who: string) => `espera ${who}`,
@@ -337,6 +351,8 @@ const T = {
       decide: "decide",
       approve: "approve",
       review: "review",
+      do: "do",
+      confirm: "confirm",
       reply: "reply",
     },
     waits: (who: string) => `waiting on ${who}`,

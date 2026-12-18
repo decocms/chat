@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -347,8 +347,6 @@ try {
             json: {
               connected: false,
               claude: false,
-              studio: false,
-              studio_orgs: [],
               sandboxes: [],
             },
           })
@@ -2044,166 +2042,9 @@ try {
     shots.push("hints-1440.png");
     await field.fill("");
   }
-  if (flag("studio")) {
-    // Studio agents (Settings › Cloud): the deco Studio card before and after connecting, and an agent in the room.
-    // Needs `bun scripts/studio-mock.ts` and STUDIO_ORIGIN=http://127.0.0.1:8798 in .dev.vars.
-    const cloud = await browser.newPage({
-      viewport: { width: 1440, height: 900 },
-    });
-    const card = cloud.locator("[data-studio-connection]");
-    const shot = async (file: string) => {
-      await card.scrollIntoViewIfNeeded();
-      await cloud.mouse.move(0, 0);
-      await cloud.waitForTimeout(400);
-      await cloud.screenshot({ path: join(out, file) });
-      shots.push(file);
-    };
-    // A second run starts from "not connected" again.
-    await fetch(`${base}/api/studio`, {
-      method: "DELETE",
-      headers: { origin: base },
-    });
-    await cloud.goto(`${base}/settings?room=${room}#cloud`, {
-      waitUntil: "networkidle",
-    });
-    await card.waitFor();
-    await shot("studio-disconnected-1440.png");
-    await card.locator('a[href^="/api/studio/signin"]').click();
-    await cloud.locator("[data-studio-create]").waitFor();
-    await shot("studio-connected-1440.png");
-    // The organization is picked in its searchable list; its projects load right after.
-    await cloud.locator("[data-studio-org] button").click();
-    await cloud.getByRole("option", { name: "Example Org" }).click();
-    await cloud.locator("[data-studio-projects] button").waitFor();
-    await cloud.locator("[data-studio-create]").click();
-    await cloud
-      .locator("[data-sandbox-id]", { hasText: "org-example-agent" })
-      .waitFor();
-    await cloud.waitForTimeout(1500);
-    await shot("studio-agent-1440.png");
-    // The owner names the agent in the room: the mock must receive that one message.
-    await send(desk, "@org-example-agent liste as tarefas abertas.");
-    await desk.waitForTimeout(1500);
-    const sent = (
-      (await (
-        await fetch(
-          `${process.env.STUDIO_ORIGIN ?? "http://127.0.0.1:8798"}/_log`,
-        )
-      ).json()) as { path: string; body: unknown }[]
-    ).filter(
-      (call) =>
-        call.path.endsWith("/messages") &&
-        JSON.stringify(call.body).includes(`room_id ${room}`),
-    ).length;
-    if (sent !== 1)
-      throw new Error(`the Studio mock received ${sent} messages, not 1`);
-    // A project's agent: it takes the project's title in Studio as its name and @handle.
-    await cloud.locator("[data-studio-projects] button").click();
-    await cloud.getByRole("option", { name: "Example Store" }).click();
-    await cloud.locator("[data-studio-create]").click();
-    const project = cloud.locator("[data-sandbox-id]", {
-      hasText: "example-store",
-    });
-    await project.waitFor();
-    await cloud.waitForTimeout(1500);
-    await project.scrollIntoViewIfNeeded();
-    await cloud.screenshot({
-      path: join(out, "studio-project-agent-1440.png"),
-    });
-    shots.push("studio-project-agent-1440.png");
-    // The two confirmations: remove one agent from the room, remove the Studio connection.
-    const remove = /^(Remove|Remover)$/;
-    const dialog = cloud.getByRole("alertdialog").or(cloud.getByRole("dialog"));
-    await project.getByRole("button", { name: remove }).click();
-    await dialog.first().waitFor();
-    await cloud.waitForTimeout(400);
-    await cloud.screenshot({ path: join(out, "studio-remove-agent-1440.png") });
-    shots.push("studio-remove-agent-1440.png");
-    await cloud.keyboard.press("Escape");
-    await dialog.first().waitFor({ state: "hidden" });
-    await card.getByRole("button", { name: remove }).click();
-    await dialog.first().waitFor();
-    await cloud.waitForTimeout(400);
-    await cloud.screenshot({
-      path: join(out, "studio-remove-connection-1440.png"),
-    });
-    shots.push("studio-remove-connection-1440.png");
-    await cloud.keyboard.press("Escape");
-    await cloud.close();
-    const phone = await browser.newPage({
-      viewport: { width: 390, height: 844 },
-    });
-    await phone.goto(`${base}/settings?room=${room}#cloud`, {
-      waitUntil: "networkidle",
-    });
-    await phone.locator("[data-studio-create]").waitFor();
-    await phone.locator("[data-studio-connection]").scrollIntoViewIfNeeded();
-    await phone.waitForTimeout(600);
-    await phone.screenshot({ path: join(out, "studio-390.png") });
-    shots.push("studio-390.png");
-    await phone.close();
-  }
   if (flag("settings")) {
-    // Settings › Cloud agents: the section stays drawn while /api/me refreshes, and each state of the Studio
-    // pickers. The Studio reads go through the Worker with the person's grant, so the page's own routes are
-    // stubbed here with fake test organizations and projects: no Studio (or its mock) is needed.
-    const orgs = [
-      "Example Org",
-      "Exemplo Testes",
-      "Demo Org Alpha",
-      "Demo Org Beta",
-      "Fixture Labs",
-      "Sample Agency",
-      "Test Org Empty",
-      "Test Org Error",
-      "Test Org Slow",
-      "Placeholder Co",
-      "Org de Exemplo",
-      "Mock Studio Team",
-    ].map((title) => ({
-      slug: title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-      name: title,
-    }));
-    const projects = Array.from({ length: 24 }, (_, i) => ({
-      id: `vir_test_${i + 1}`,
-      title: [
-        "Example Store",
-        "Example Blog",
-        "Test Landing Page",
-        "Demo Checkout",
-        "Sample Docs",
-        "Fixture Dashboard",
-      ][i % 6]!.concat(i < 6 ? "" : ` ${Math.floor(i / 6) + 1}`),
-    }));
-    let release = () => {};
-    const stub = async (page: Page) => {
-      await page.route("**/api/books/*/sandboxes", (route) =>
-        route.request().method() === "GET"
-          ? route.fulfill({
-              json: {
-                connected: false,
-                claude: false,
-                studio: true,
-                studio_orgs: orgs,
-                sandboxes: [],
-              },
-            })
-          : route.fallback(),
-      );
-      await page.route("**/api/studio/orgs/*/projects", async (route) => {
-        const org = new URL(route.request().url()).pathname.split("/")[4];
-        if (org === "test-org-error")
-          return route.fulfill({
-            status: 502,
-            json: { error: "studio unavailable (test)" },
-          });
-        if (org === "test-org-slow")
-          await new Promise<void>((resolve) => (release = resolve));
-        return route.fulfill({
-          json: { projects: org === "test-org-empty" ? [] : projects },
-        });
-      });
-    };
+    // Settings › Cloud agents: the section stays drawn while /api/me refreshes. The sandboxes read is stubbed, so the
+    // page needs no freestyle account.
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
       [390, 844, "390"],
@@ -2212,40 +2053,22 @@ try {
         viewport: { width, height },
         ...(width < 800 ? { isMobile: true, hasTouch: true } : {}),
       });
-      await stub(page);
-      const studio = page.locator("[data-studio-connection]");
-      // Puts a part at the top of its scrolled page, under the phone's bar.
-      const top = (at: typeof studio) =>
-        at.evaluate((node) => {
-          node.scrollIntoView({ block: "start" });
-          let box = node.parentElement;
-          while (box && box.scrollHeight <= box.clientHeight)
-            box = box.parentElement;
-          (box ?? document.scrollingElement)?.scrollBy(0, -72);
-        });
-      const shot = async (file: string, at = studio) => {
-        await top(at);
-        await page.mouse.move(0, 0);
-        await page.waitForTimeout(400);
-        await page.screenshot({ path: join(out, `${file}-${tag}.png`) });
-        shots.push(`${file}-${tag}.png`);
-      };
-      const closed = () =>
-        page.getByRole("option").first().waitFor({ state: "detached" });
-      const pick = async (org: string) => {
-        await page.locator("[data-studio-org] button").click();
-        await page.getByRole("option", { name: org, exact: true }).click();
-        await closed();
-      };
+      await page.route("**/api/books/*/sandboxes", (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({
+              json: { connected: false, claude: false, sandboxes: [] },
+            })
+          : route.fallback(),
+      );
       await page.goto(`${base}/settings?room=${room}#cloud`, {
         waitUntil: "networkidle",
       });
       const section = page.locator("#cloud");
-      await studio.waitFor();
       // The cloud agents section, then a /api/me refresh: it must keep the same panel and the typed text.
       const field = page
         .locator("[data-sandboxes] input[type=password]")
         .first();
+      await field.waitFor();
       await field.fill("texto de teste");
       await page.evaluate(() => {
         const panel = document.querySelector("[data-sandboxes]");
@@ -2269,36 +2092,17 @@ try {
         throw new Error("the cloud agents panel was drawn again");
       await field.fill("");
       await field.blur();
-      await shot("cloud", section);
-      await shot("studio-org-closed");
-      await page.locator("[data-studio-org] button").click();
-      await page.keyboard.type("demo");
-      await page.getByRole("option", { name: "Demo Org Beta" }).waitFor();
-      await shot("studio-org-search");
-      await page.keyboard.press("Escape");
-      await closed();
-      await pick("Test Org Slow");
-      await page.locator('[data-studio-projects] [role="status"]').waitFor();
-      await shot("studio-projects-loading");
-      release();
-      await pick("Example Org");
-      // The card at the top of the page, so the list opens under the field and the organization stays in view.
-      await top(studio);
-      await page.locator("[data-studio-projects] button").click();
-      await page.getByRole("option", { name: "Fixture Dashboard 4" }).waitFor();
-      await shot("studio-projects");
-      await page.keyboard.press("Escape");
-      await closed();
-      await pick("Test Org Empty");
-      await page
-        .locator("[data-studio-projects]", {
-          hasText: /no projects|não tem projetos/,
-        })
-        .waitFor();
-      await shot("studio-projects-empty");
-      await pick("Test Org Error");
-      await page.locator('[data-studio-projects] [role="alert"]').waitFor();
-      await shot("studio-projects-error");
+      await section.evaluate((node) => {
+        node.scrollIntoView({ block: "start" });
+        let box = node.parentElement;
+        while (box && box.scrollHeight <= box.clientHeight)
+          box = box.parentElement;
+        (box ?? document.scrollingElement)?.scrollBy(0, -72);
+      });
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, `cloud-${tag}.png`) });
+      shots.push(`cloud-${tag}.png`);
       await page.close();
     }
   }
@@ -3576,6 +3380,7 @@ try {
   if (flag("dm-search")) await dmSearchScreens(browser, shots);
   if (flag("sidebar-search")) await sidebarSearchScreens(browser, shots);
   if (flag("inbox-crumb-video")) await inboxCrumbVideo(browser, shots);
+  if (flag("dock-video")) await dockVideo(browser);
   if (flag("done-avatar")) await doneAvatarScreens(browser, shots);
   if (flag("for-you-empty")) await forYouEmptyScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
@@ -3617,6 +3422,7 @@ try {
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
+  if (flag("broadcast")) await broadcastScreens(browser, shots);
   if (flag("mention-me")) await mentionMeScreens(browser, shots, room);
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
   if (flag("inbox-brief")) await inboxBriefScreens(browser, shots);
@@ -3787,6 +3593,77 @@ try {
     await wide.screenshot({ path: join(out, "center-room-1440.png") });
     shots.push("center-room-1440.png");
     await context.close();
+  }
+  if (flag("release-notes")) {
+    // "Nova versão" with what is new (thread d0c3fe39), as the desktop app's update card: /api/me says another
+    // version and /auth/app's newest release has notes (chat-desktop's release-notes/1.11.161.json; test data only).
+    // At 1440 px, light and dark, pt and en, closed and open: the room with the user center's row and a close view.
+    const notes = [
+      {
+        version: "1.11.161",
+        pt: [
+          "Resumo do dia no Inbox, com triagem",
+          "Inbox junta threads e DMs, não lidas primeiro",
+          "Canal oficial do chat e links públicos de apps",
+        ],
+        en: [
+          "Daily summary in your Inbox, with triage",
+          "Inbox mixes threads and DMs, unread first",
+          "Official chat channel and public app links",
+        ],
+      },
+    ];
+    for (const [scheme, locale] of [
+      ["light", "pt-BR"],
+      ["dark", "pt-BR"],
+      ["light", "en-US"],
+    ] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale,
+      });
+      const wide = await context.newPage();
+      await wide.route(/\/api\/me(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const me = (await response.json()) as Record<string, unknown>;
+        await route.fulfill({ response, json: { ...me, v: "screens-new" } });
+      });
+      await wide.route(/\/auth\/app(\?|$)/, (route) =>
+        route.fulfill({
+          json: {
+            version: "1.11.161",
+            tag: "v1.11.161",
+            assets: {},
+            notes,
+          },
+        }),
+      );
+      await wide.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      const row = wide.locator("[data-user-center] [data-view='update']");
+      const toggle = row.locator("[data-release-toggle]");
+      await toggle.waitFor();
+      await wide.waitForTimeout(500);
+      const tag = `${scheme}${locale === "en-US" ? "-en" : ""}`;
+      // Closed (as it comes), then open on "Ver novidades".
+      for (const state of ["closed", "open"] as const) {
+        if (state === "open") {
+          await toggle.click();
+          await row.locator("[data-release-notes]").waitFor();
+          await wide.mouse.move(700, 300);
+          await wide.waitForTimeout(300);
+        }
+        await wide.screenshot({
+          path: join(out, `release-notes-${state}-${tag}-1440.png`),
+        });
+        shots.push(`release-notes-${state}-${tag}-1440.png`);
+        await row.screenshot({
+          path: join(out, `release-notes-row-${state}-${tag}-1440.png`),
+        });
+        shots.push(`release-notes-row-${state}-${tag}-1440.png`);
+      }
+      await context.close();
+    }
   }
   if (flag("mention-badge")) {
     // A thread's slot (Gimenes, 2026-12-18): an @ when someone mentioned you there (an m wait), else the number; at
@@ -8957,6 +8834,15 @@ async function sidebarSearchScreens(
       locale: "pt-BR",
     });
     const page = await context.newPage();
+    // The smart Inbox's id is asked once per account (inboxId.ts): #1429 asked on each remount, ~4x the POSTs.
+    let smartInboxPosts = 0;
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === "/api/smart-inbox"
+      )
+        smartInboxPosts++;
+    });
     for (const [where, path, bar, tooltip] of views) {
       await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
       const open = page.locator(`${bar} [data-inbox-search-open]`).first();
@@ -8994,6 +8880,10 @@ async function sidebarSearchScreens(
         shots.push(file);
       }
     }
+    assert(
+      smartInboxPosts <= 1,
+      `sidebar-search: ${smartInboxPosts} POST /api/smart-inbox across ${views.length} views, not at most 1`,
+    );
     await context.close();
   }
 }
@@ -9043,6 +8933,101 @@ async function inboxCrumbVideo(
   const file = "inbox-crumb-1440.webm";
   await video?.saveAs(join(out, file));
   shots.push(file);
+}
+
+// A video at 1440 of the right dock (the side panel, Doc open) open → close → open → close (Gimenes, 2026-12-18). The
+// dock fades and slides with transform and opacity only (compositor), and the chat column changes its width once per
+// toggle, never on each frame. The run fails if the chat column has more than one width in a toggle, or the dock's
+// transition is not on translate and opacity.
+async function dockVideo(browser: import("playwright").Browser) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const colleague = `bia@${email.split("@")[1] ?? ""}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const id = await threadRoom(
+    "Sala do dock",
+    [
+      { id: "d0000d01", title: "Revisar o fluxo de cadastro", status: "doing" },
+      { id: "d0000d02", title: "Preparar a demo de sexta", theirs: true },
+    ],
+    setup,
+    colleague,
+  );
+  await setup.close();
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+    recordVideo: {
+      dir: join(out, "dock-video"),
+      size: { width: 1440, height: 900 },
+    },
+  });
+  const page = await context.newPage();
+  await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  const toggle = page.locator("[data-room-panel-toggle]").first();
+  await toggle.waitFor();
+  if ((await toggle.getAttribute("aria-pressed")) === "true") {
+    await toggle.click();
+    await page.waitForTimeout(600);
+  }
+  await page
+    .locator('[data-side-panel-card] [data-room-pane-button="doc"]')
+    .click();
+  await page.locator("[data-side-panel-header]").waitFor();
+  await page.waitForTimeout(800);
+  // Click ◫ and sample, on each frame for 700 ms, the chat column's width and the dock's opacity.
+  const toggleDock = (direction: "open" | "close") =>
+    page.evaluate(async (direction) => {
+      const bar = direction === "open" ? "room-bar" : "side-panel-header";
+      document
+        .querySelector<HTMLElement>(`[data-${bar}] [data-room-panel-toggle]`)!
+        .click();
+      const chat = document.querySelector<HTMLElement>("[data-room-chat]")!;
+      const dock = document.querySelector<HTMLElement>("[data-room-document]")!;
+      const widths: number[] = [],
+        opacities: number[] = [];
+      const end = performance.now() + 700;
+      while (performance.now() < end) {
+        await new Promise<void>((done) => requestAnimationFrame(() => done()));
+        widths.push(Math.round(chat.getBoundingClientRect().width));
+        opacities.push(Number(getComputedStyle(dock).opacity));
+      }
+      return {
+        widths: [...new Set(widths)],
+        faded: opacities.some((value) => value > 0.02 && value < 0.98),
+        transition: getComputedStyle(dock).transitionProperty,
+      };
+    }, direction);
+  for (const direction of ["close", "open", "close", "open"] as const) {
+    const { widths, faded, transition } = await toggleDock(direction);
+    console.log(
+      `dock ${direction}: chat widths ${widths.join(" → ")}, faded ${faded}, transition ${transition}`,
+    );
+    if (!process.env.DOCK_BEFORE) {
+      assert(
+        widths.length <= 2,
+        `dock ${direction}: the chat column had ${widths.length} widths (${widths.join(", ")}), not one change`,
+      );
+      assert(faded, `dock ${direction}: the dock did not fade`);
+      assert(
+        transition
+          .split(",")
+          .every((name) => ["translate", "opacity"].includes(name.trim())),
+        `dock ${direction}: the dock transitions ${transition}, not translate and opacity`,
+      );
+    }
+    await page.waitForTimeout(700);
+  }
+  const video = page.video();
+  await context.close();
+  const file = `dock-1440${process.env.DOCK_BEFORE ? "-before" : ""}.webm`;
+  await video?.saveAs(join(out, file));
+  await rm(join(out, "dock-video"), { recursive: true, force: true });
+  videos.push(file);
 }
 
 async function unreadOnlyScreens(
@@ -9582,6 +9567,7 @@ async function sidePanelScreens(
         const sample = () => ({
           column: column.getBoundingClientRect().width,
           composer: composer.getBoundingClientRect().width,
+          opacity: Number(getComputedStyle(column).opacity),
         });
         const frames = [sample()];
         button.click();
@@ -9591,15 +9577,20 @@ async function sidePanelScreens(
             requestAnimationFrame(() => resolve()),
           );
           frames.push(sample());
-          const open = frames.at(-1)!.column > 0;
-          if (!column.dataset.columnSliding && open === (direction === "open"))
+          const last = frames.at(-1)!,
+            open = last.column > 0;
+          if (
+            !column.dataset.columnSliding &&
+            open === (direction === "open") &&
+            (!open || last.opacity >= 0.98)
+          )
             break;
         }
         return frames;
       }, direction);
-      const maximum = Math.max(frames[0]!.column, frames.at(-1)!.column);
-      if (!frames.some(({ column }) => column > 1 && column < maximum - 1))
-        throw new Error(`the launcher column did not slide ${direction}`);
+      // The column fades and slides (translate and opacity); its width changes at once (Gimenes, 2026-12-18).
+      if (!frames.some(({ opacity }) => opacity > 0.02 && opacity < 0.98))
+        throw new Error(`the launcher column did not fade ${direction}`);
       const sign = direction === "open" ? 1 : -1;
       if (
         frames
@@ -10905,6 +10896,253 @@ async function enterScreens(
   await desk.screenshot({ path: join(out, "enter-sent-1440.png") });
   shots.push("enter-sent-1440.png");
   await desk.close();
+}
+
+/**
+ * "Novo comunicado" (--broadcast, shared/broadcast.ts). Three test colleagues on the test email's domain (Bia, Caio,
+ * Dani), Bia and Caio in a room "Produto". At 1440 px and 390 px, light and dark: the + opens the create screen, the
+ * room's chip and Dani (by the search) make the list, Caio is taken out ("Excluídos" with "Desfazer"), then the
+ * message step with Feito and a due day. At 1440 px light it sends: the 5 s "Desfazer", then the broadcast's thread in
+ * the smart Inbox. Then, as Bia, at each size and theme: the Inbox row ("Comunicado de …"), the DM's line with the
+ * thread's card, and the thread with its card and "Marcar como feito"; after the click, the thread with "Feito". The
+ * run fails if the list does not have the two people, Caio is not left out, the send does not reach Bia, the Inbox
+ * row is not a broadcast's, or the card does not turn to Feito.
+ */
+async function broadcastScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const headers = (email?: string) => ({
+    "content-type": "application/json",
+    origin: base,
+    ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+  });
+  const call = async <T>(path: string, body?: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: headers(email),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as T;
+  };
+  const { email: owner } = (await me.clone().json()) as { email: string };
+  const domain = owner.split("@")[1] ?? "example.test";
+  const [bia, caio, dani] = ["bia", "caio", "dani"].map(
+    (who) => `${who}@${domain}`,
+  ) as [string, string, string];
+  await call("/api/me", { name: "Ana Souza" });
+  for (const [email, name] of [
+    [bia, "Bia Lima"],
+    [caio, "Caio Reis"],
+    [dani, "Dani Melo"],
+  ] as const)
+    await call("/api/me", { name }, email);
+  const { id: product } = await call<{ id: string }>("/api/books", {
+    title: "Produto",
+  });
+  for (const email of [bia, caio]) {
+    await call(`/api/books/${product}/members`, { email });
+    await call(`/api/books/${product}/invite`, { yes: true }, email);
+  }
+  const combos = [
+    [1440, "light"],
+    [1440, "dark"],
+    [390, "light"],
+    [390, "dark"],
+  ] as const;
+  const open = async (width: number, scheme: "light" | "dark", as?: string) => {
+    const phone = width === 390;
+    const context = await browser.newContext({
+      viewport: phone ? { width, height: 844 } : { width, height: 900 },
+      isMobile: phone,
+      hasTouch: phone,
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    if (as)
+      await context.addCookies([
+        { name: "dev_as", value: encodeURIComponent(as), url: base },
+      ]);
+    return { context, page: await context.newPage(), phone };
+  };
+  // A new account's first visit opens the welcome tour ("Bem-vindo ao deco.chat"), which covers the DM's thread card.
+  const skipTour = async (page: Page) => {
+    const skip = page.getByRole("button", { name: /^(Pular|Skip)$/ }).first();
+    try {
+      await skip.waitFor({ timeout: 3000 });
+      await skip.click();
+      await skip.waitFor({ state: "hidden" });
+    } catch {}
+  };
+
+  // A preview row shows plain text: no Markdown marks (a broadcast's first line is bold).
+  const plainPreviews = async (page: Page) => {
+    const texts = await page
+      .locator("[data-inbox-preview-text]")
+      .allInnerTexts();
+    assert.ok(
+      texts.every((text) => !/\*\*|__/.test(text)),
+      `broadcast: a preview shows Markdown: ${texts.join(" | ")}`,
+    );
+  };
+  const shot = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+
+  // The sender: the create screen at each size and theme; the send once, at 1440 px light.
+  for (const [width, scheme] of combos) {
+    const { context, page, phone } = await open(width, scheme);
+    const suffix = `${scheme}-${width}`;
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await skipTour(page);
+    const plus = page
+      .locator(phone ? "[data-home-new]" : "[data-new-message]")
+      .first();
+    await plus.click();
+    await page.locator("[data-new-broadcast]").click();
+    const dialog = page.locator("[data-broadcast-composer]");
+    await dialog.waitFor();
+    await page.locator(`[data-broadcast-add-room="${product}"]`).click();
+    await page.locator("#broadcast-to").fill("dani");
+    await page.locator(`[data-broadcast-add-person="${dani}"]`).click();
+    await page.locator(`[data-broadcast-recipient="${bia}"]`).waitFor();
+    await page.locator(`[data-broadcast-recipient="${dani}"]`).waitFor();
+    await page.locator(`[data-broadcast-exclude="${caio}"]`).click();
+    await page.locator(`[data-broadcast-restore="${caio}"]`).waitFor();
+    const listed = await page
+      .locator("[data-broadcast-recipient]")
+      .evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute("data-broadcast-recipient")),
+      );
+    assert.deepEqual(
+      listed.sort(),
+      [bia, dani].sort(),
+      `broadcast: the list is ${listed.join(", ")}`,
+    );
+    assert.match(
+      (await page.locator("[data-broadcast-count]").innerText()).trim(),
+      /^2 pessoas$/,
+    );
+    await shot(page, `broadcast-audience-${suffix}.png`);
+    await page.locator("[data-broadcast-next]").click();
+    await page.locator("#broadcast-title").fill("Ligar o 2FA até sexta");
+    await page
+      .locator("#broadcast-body")
+      .fill(
+        "Todo mundo precisa ligar o 2FA no Google até sexta. O passo a passo está no doc da sala.",
+      );
+    await page.locator("[data-broadcast-due]").click();
+    // The last day of the month on screen that the calendar allows.
+    await page
+      .locator("[data-bits-day]:not([data-disabled]):not([data-outside-month])")
+      .last()
+      .click();
+    await shot(page, `broadcast-write-${suffix}.png`);
+    if (width === 1440 && scheme === "light") {
+      await page.locator("[data-broadcast-send]").click();
+      await page.locator("[data-broadcast-undo]").waitFor();
+      await shot(page, `broadcast-undo-${suffix}.png`);
+      await page.locator("[data-broadcast-composer]").waitFor({
+        state: "detached",
+        timeout: 15_000,
+      });
+      await page
+        .locator("[data-chat-message]", { hasText: "Ligar o 2FA até sexta" })
+        .first()
+        .waitFor({ timeout: 15_000 });
+      await shot(page, `broadcast-sent-${suffix}.png`);
+    }
+    await context.close();
+  }
+
+  // The delivery runs on the sender's smart Inbox alarm: wait for Bia's thread.
+  const { broadcasts } = await call<{ broadcasts: { id: string }[] }>(
+    "/api/broadcasts",
+  );
+  const id = broadcasts[0]?.id;
+  if (!id) throw new Error("broadcast: nothing was sent");
+  let target: { book_id: string; thread: string } | null = null;
+  for (let i = 0; i < 40 && !target; i++) {
+    const detail = await call<{
+      recipients: {
+        email: string;
+        book_id: string | null;
+        thread: string | null;
+      }[];
+    }>(`/api/broadcasts/${id}`);
+    const row = detail.recipients.find((r) => r.email === bia);
+    if (row?.book_id && row.thread)
+      target = { book_id: row.book_id, thread: row.thread };
+    else await Bun.sleep(500);
+  }
+  if (!target) throw new Error("broadcast: it never reached Bia");
+  const { book_id: dm, thread } = target;
+
+  // The recipient (Bia): the Inbox row, the DM's line and the thread's card, then Feito.
+  for (const [width, scheme] of combos) {
+    const { context, page, phone } = await open(width, scheme, bia);
+    const suffix = `${scheme}-${width}`;
+    if (!phone) {
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      await skipTour(page);
+      const row = page.locator(
+        `[data-thread-inbox-row$="/${thread}"][data-inbox-waiting="broadcast"]`,
+      );
+      await row.first().waitFor({ timeout: 10_000 });
+      await plainPreviews(page);
+      await shot(page, `broadcast-inbox-${suffix}.png`);
+    }
+    await page.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+    await skipTour(page);
+    await page.locator(`[data-thread-card="${thread}"]`).waitFor();
+    await page.locator("[data-thread-card-broadcast]").first().waitFor();
+    if (!phone) await plainPreviews(page);
+    await shot(page, `broadcast-dm-${suffix}.png`);
+    await page.locator(`[data-thread-card="${thread}"]`).click();
+    await page.locator('[data-broadcast-card="open"]').waitFor();
+    await page.locator("[data-broadcast-done-button]").waitFor();
+    await shot(page, `broadcast-thread-${suffix}.png`);
+    await context.close();
+  }
+  {
+    const { context, page } = await open(1440, "light", bia);
+    await page.goto(`${base}/b/${dm}?t=${thread}`, {
+      waitUntil: "networkidle",
+    });
+    await skipTour(page);
+    await page.locator("[data-broadcast-done-button]").click();
+    await page
+      .locator('[data-broadcast-card="done"]')
+      .waitFor({ timeout: 10_000 });
+    await context.close();
+  }
+  for (const [width, scheme] of combos) {
+    const { context, page } = await open(width, scheme, bia);
+    await page.goto(`${base}/b/${dm}?t=${thread}`, {
+      waitUntil: "networkidle",
+    });
+    await skipTour(page);
+    await page.locator('[data-broadcast-card="done"]').waitFor();
+    // The thread's end names Bia, a person, not "Agent fez".
+    assert.match(
+      await page.locator("[data-chat-end]").innerText(),
+      /Bia.* fez isso/,
+    );
+    await shot(page, `broadcast-done-${scheme}-${width}.png`);
+    await context.close();
+  }
+  const after = await call<{ recipients: { email: string; status: string }[] }>(
+    `/api/broadcasts/${id}`,
+  );
+  assert.equal(
+    after.recipients.find((r) => r.email === bia)?.status,
+    "done",
+    "broadcast: Bia's Feito did not reach the sender's list",
+  );
 }
 
 /** --mention-search: the @ list finds a piece of a handle, name or email, accents and case ignored, best match first.

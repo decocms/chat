@@ -26,6 +26,7 @@
   } from "./threadInbox";
   import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
+  import { dueLabel } from "../broadcasts/model";
   let {
     rows,
     drafts,
@@ -261,9 +262,25 @@
               : [t("Pedem algo a você"), t("Responder")]
             : ask.kind === "review"
               ? [t("Sua tarefa está em revisão"), t("Revisar a tarefa")]
-              : ask.kind === "stale"
-                ? [t("Parada há 3 dias"), t("Decidir o próximo passo")]
-                : [t("Pronta pra fechar"), t("Marcar como feita")];
+              : ask.kind === "broadcast"
+                ? [
+                    [
+                      t("Comunicado de {name}", { name: who ?? "" }),
+                      ask.broadcast?.due
+                        ? t("prazo {date}", {
+                            date: dueLabel(ask.broadcast.due, lang),
+                          })
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
+                    ask.broadcast?.mode === "ack"
+                      ? t("Marcar como ciente")
+                      : t("Marcar como feito"),
+                  ]
+                : ask.kind === "stale"
+                  ? [t("Parada há 3 dias"), t("Decidir o próximo passo")]
+                  : [t("Pronta pra fechar"), t("Marcar como feita")];
     return {
       reason,
       text: ask.text,

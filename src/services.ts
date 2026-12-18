@@ -43,9 +43,11 @@ import {
   createBroadcast,
   listBroadcasts,
   nudgeBroadcast,
+  ownDomains,
   previewOf,
   QUIET_BROADCAST_DM_SQL,
   resolveAudience,
+  searchPeople,
 } from "./broadcasts";
 import { findSecret } from "./secrets";
 import {
@@ -94,7 +96,6 @@ import {
 import { pushTo } from "./webpush";
 import { fcmOn, fcmTo } from "./fcm";
 import { checkFreestyleKey, sandboxOps, saveKey } from "./sandbox";
-import { studioProjects, studioSignOut } from "./studioSandbox";
 import { connOps } from "./mcpconn";
 import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
@@ -1034,6 +1035,8 @@ export function services(
       close: (id) => closeBroadcast(env, email, id),
       check: (roomId, task) =>
         bookStub(env, roomId).broadcastCheck(roomId, email, task),
+      domains: () => ownDomains(env.DB, email),
+      people: (q) => searchPeople(env.DB, email, q),
     },
     openGroup: async (emails) => {
       const out = await openGroup(
@@ -1088,11 +1091,6 @@ export function services(
       (await env.LOGIN_LIMIT.limit({ key })).success,
     saveSecret: (table, value) => saveKey(env, email, value, table),
     checkFreestyleKey: (key) => checkFreestyleKey(env, key),
-    studio: {
-      disconnect: () => studioSignOut(env, email),
-      projects: (org) =>
-        studioProjects(env, new URL(req0.url).origin, email, org),
-    },
     listenFresh: LISTEN_FRESH,
     hubSockets: async () => {
       const r = await env.PEOPLE.get(

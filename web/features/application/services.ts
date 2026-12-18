@@ -1,3 +1,4 @@
+import { smartInboxId } from "../smart-inbox/inboxId";
 import { restingPane } from "../room-layout/restingPane";
 import { get, readonly, writable } from "svelte/store";
 import { createHomeApi, type HomeApi } from "../home/api";
@@ -372,9 +373,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       inbox: () => navigate("/?inbox"),
       smartInbox: async (replace = false) => {
         const from = browser.href();
-        const { id } = await personal.api.smartInbox(
-          AbortSignal.timeout(15_000),
-        );
+        const account = get(personal.state).me?.email;
+        // One request per account, shared with the sidebar's search (inboxId.ts).
+        const id = account
+          ? await smartInboxId(account, personal.api.smartInbox)
+          : (await personal.api.smartInbox(AbortSignal.timeout(15_000))).id;
         // In place of a page you already left: nothing (you went elsewhere while it opened).
         if (replace && browser.href() !== from) return;
         navigate({ roomId: id, document: true }, replace);

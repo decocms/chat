@@ -94,7 +94,6 @@ import {
   type RefreshConnectionResult,
   type CreateSandboxResult,
   type SandboxesResult,
-  type StudioProjectsResult,
   type SandboxSetupResult,
   type SandboxTerminalResult,
   AgentLimits,
@@ -200,6 +199,8 @@ import {
   type BroadcastResult,
   type BroadcastNudgeResult,
   type BroadcastAudience,
+  type BroadcastDomainsResult,
+  type BroadcastPeopleResult,
   type RoomOrgResult,
   type OrgRoomsResult,
   type UploadFileResult,
@@ -505,6 +506,10 @@ export interface ApiServices {
     close(id: string): Promise<"ok" | "not_found" | "closed">;
     /** ✓ on a broadcast's wait (c<task>) in your Inbox: its room marks it done (Book.broadcastCheck). */
     check(roomId: string, task: string): Promise<boolean>;
+    /** Your own company's domains, for the create screen's chips (src/broadcasts.ts ownDomains). */
+    domains(): Promise<string[]>;
+    /** People you can DM without a request whose name, handle or email has `q` (src/broadcasts.ts searchPeople). */
+    people(q: string): Promise<BroadcastPeopleResult["people"]>;
   };
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
   startRoom(text: string): Promise<unknown | false>;
@@ -519,12 +524,6 @@ export interface ApiServices {
   ): Promise<void>;
   /** Ask freestyle whether this API key works: null = it does, else freestyle's reason. */
   checkFreestyleKey(key: string): Promise<string | null>;
-  /** The person's deco Studio connection (Studio agents, src/studioSandbox.ts). */
-  studio: {
-    disconnect(): Promise<void>;
-    /** The projects of one of the person's Studio organizations. null = Studio is not connected. Throws Studio's error. */
-    projects(org: string): Promise<StudioProjectsResult["projects"] | null>;
-  };
   /** How recent a listener's last call must be to count as listening (ms). */
   listenFresh: number;
   /** The signed-in person's own sandboxes (by id + email); room membership is checked by the route. */
@@ -534,7 +533,6 @@ export interface ApiServices {
     create(
       roomId: string,
       name: string,
-      studio?: { org: string; project?: string },
     ): Promise<{ id: string; vm_id: string; name: string }>;
     /** null = done; "not_found"; else freestyle's error. */
     power(sid: string, act: "pause" | "start"): Promise<string | null>;
@@ -1600,7 +1598,7 @@ export const roomApi = accountApi
     else if (machine) {
       const sandbox = (
         await svc.sqlAll(
-          `SELECT id, name FROM sandboxes WHERE book_id = ? AND email = ?`,
+          `SELECT id, name FROM sandboxes WHERE book_id = ? AND email = ? AND provider IS NULL`,
           id,
           email,
         )
@@ -2140,6 +2138,30 @@ export const homeApi = roomApi
     if (!out.repeat) svc.track("broadcast_sent", { count: out.total });
     return c.json(out satisfies BroadcastCreateResult, 200);
   })
+  // The create screen opens: your company's domains for its chips. Its event says the screen was opened.
+  .get("/api/broadcasts/domains", async (c) => {
+    const svc = c.get("svc"),
+      domains = await svc.broadcasts.domains();
+    svc.track("broadcast_compose", { domains: domains.length });
+    return c.json({ domains } satisfies BroadcastDomainsResult, 200);
+  })
+  // The create screen's people search: only people you can DM without a request, past the 200 of /api/me.
+  .get(
+    "/api/broadcasts/people",
+    validator("query", (value, c) => {
+      const r = SearchQuery.safeParse({
+        q: Array.isArray(value.q) ? value.q[0] : value.q,
+      });
+      return r.success
+        ? r.data
+        : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    }),
+    async (c) => {
+      const q = (c.req.valid("query").q ?? "").trim().slice(0, 120);
+      const people = q.length < 2 ? [] : await c.get("svc").broadcasts.people(q);
+      return c.json({ people } satisfies BroadcastPeopleResult, 200);
+    },
+  )
   .get("/api/broadcasts", async (c) =>
     c.json(
       (await c.get("svc").broadcasts.list()) satisfies BroadcastsResult,
@@ -2285,48 +2307,6 @@ export const keysApi = homeApi
       .sql(`DELETE FROM freestyle_keys WHERE email = ?`, c.get("email"));
     return c.json(ok, 200);
   })
-  // The person's deco Studio connection (Studio agents). Connecting is a browser sign-in: GET /api/studio/signin.
-  .delete("/api/studio", async (c) => {
-    await c.get("svc").studio.disconnect();
-    return c.json(ok, 200);
-  })
-  // The projects of one Studio organization: the picker lists them, so nobody types a project id.
-  .get("/api/studio/orgs/:org/projects", async (c) => {
-    const svc = c.get("svc"),
-      org = c.req.param("org");
-    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(org))
-      return c.json(
-        {
-          error: svc.en
-            ? "Pick a Studio organization."
-            : "Escolha uma organização do Studio.",
-        } satisfies ErrorBody,
-        400,
-      );
-    try {
-      const projects = await svc.studio.projects(org);
-      if (projects === null)
-        return c.json(
-          {
-            error: svc.en
-              ? "Connect your deco Studio account first."
-              : "Conecte sua conta do deco Studio primeiro.",
-          } satisfies ErrorBody,
-          409,
-        );
-      svc.track("studio_projects_listed");
-      return c.json({ projects } satisfies StudioProjectsResult, 200);
-    } catch {
-      return c.json(
-        {
-          error: svc.en
-            ? "Studio did not answer with the projects. Try again."
-            : "O Studio não respondeu com os projetos. Tente de novo.",
-        } satisfies ErrorBody,
-        502,
-      );
-    }
-  })
   // The person's Claude subscription token (from `claude setup-token` in their own terminal): sandboxes start logged in.
   .post("/api/claude-token", body(ClaudeTokenBody), async (c) => {
     const svc = c.get("svc");
@@ -2423,7 +2403,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       // Everyone's cloud sandboxes in this room, as last seen by their owner's list (src/sandbox.ts): they cost money.
       // Its switch: its seat (none = on, src/delivery.ts).
       svc.sqlAll(
-        `SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id AND ${LIVE_SEAT("ra")}), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? ORDER BY s.created_at`,
+        `SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id AND ${LIVE_SEAT("ra")}), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? AND s.provider IS NULL ORDER BY s.created_at`,
         id,
       ),
       // Your agents in this room (src/agentEntity.ts), one row each: the runner's (managed) and the ones a session opened
@@ -2745,7 +2725,7 @@ export const sandboxApi = agentsApi
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     try {
       const input = c.req.valid("json");
-      const r = await svc.sandboxes.create(id, input.name ?? "", input.studio);
+      const r = await svc.sandboxes.create(id, input.name ?? "");
       return c.json(
         { ok: true as const, ...r } satisfies CreateSandboxResult,
         200,
