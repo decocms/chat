@@ -8068,3 +8068,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-18 · inbox-topbar-no-close · No ✕ in the Inbox chat's top bar; status first on the right
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (thread e29d6c87, msg 3100) asked to remove the ✕ from the top bar of the chats in the Inbox. In msg 3102 he asked to move the thread's status selector (A fazer, Em revisão, Feito…) to the left-most place of the top bar's buttons on the right.
+- Decision:
+  - The ✕ removed is `data-inbox-close` (RoomHeader, a thread open beside the Inbox's list on a computer), not the panel's ✕. Esc still closes the thread (HomeDesk; it goes to `/?inbox`, the smart Inbox's room), and the list stays in the sidebar to pick another row or "chat". `ApplicationRoomList.onclose` stays, for Esc. The phone never drew this ✕ (`md:inline-flex`, and a phone opens the room alone with ←), so the phone has no change.
+  - The status control moves out of RoomBarTitle into RoomHeader, as the first item of the right group (`data-header-status`), in the room and beside the Inbox's list. It keeps its menu, tooltip and ⌘⇧E; a narrow bar still shows only its icon. Phones still have no status control (#4065): the phone bar's right slot is full (◫/⋮, search), so it stays as it is.
+  - `--inbox-room` and `--topbar` fail if the ✕ shows, if the status is not the first button on the right (light and dark), or if Esc does not close the thread.
+- Other options: Keep a ✕ on a computer and only hide it (it is the only mouse way back to nothing open; the list's rows and "chat" stay). Put the status after the view controls of a call.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

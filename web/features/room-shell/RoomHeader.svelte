@@ -8,6 +8,7 @@
   import Separator from "../../lib/studio/Separator.svelte";
   import RoomBarTitle from "./RoomBarTitle.svelte";
   import RoomActions from "../room-sidebar/RoomActions.svelte";
+  import EpicActions from "../room-sidebar/EpicActions.svelte";
   import type { ComposerDrafts } from "../composer/drafts";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { MediaQuery } from "svelte/reactivity";
@@ -121,8 +122,8 @@
     onstartcallplain?: () => void;
     /** Desktop, a room you are in: "Convidar pessoas" right after Pessoas opens the invite modal. */
     oninvite?: (trigger: HTMLElement) => void;
-    /** Desktop, drawn beside the Home's list: the room's name before the thread (a link to it in the room), ✕ at the end; the panes
-     *  in ⋮ and no call or invite (a narrow column); Done moves the list on. */
+    /** Desktop, drawn beside the Home's list: the room's name before the thread (a link to it in the room), no ✕ (Esc closes
+     *  the thread, HomeDesk; Gimenes msg 3100); the panes in ⋮ and no call or invite (a narrow column); Done moves the list on. */
     list?: ApplicationRoomList;
     /** A room of one person (the smart Inbox, src/smartInbox.ts): no Pessoas pane (approved mock, item 5). */
     solo?: boolean;
@@ -192,6 +193,10 @@
   // A room's main thread (not a DM, not an epic or a view).
   const roomMain = $derived(
     !conversation && threadTitle(header.room, header.thread) === undefined,
+  );
+  /** The open thread's epic: its status control leads the bar's buttons on the right. */
+  const statusEpic = $derived(
+    header.room.epics.find((item) => item.id === header.thread),
   );
   const roomCrumb = $derived(!conversation && header.thread !== "main");
   const unsentChanges = untrack(() => drafts?.unsentChanges);
@@ -640,6 +645,19 @@
     </div>
   </div>
   <div class="contents md:flex md:min-w-0 md:shrink md:items-center md:gap-1">
+    {#if statusEpic && !soloMain}<!-- The thread's status (A fazer … Feito) is the first of the buttons on the right, in the room
+         and beside the Home's list (Gimenes msg 3102). A narrow bar keeps only its icon. Phones have none (#4065). -->
+      <div
+        data-header-status
+        class="hidden shrink-0 items-center @max-xl/room-topbar:[--epic-status-detail:none] @max-xl/room-topbar:[--epic-status-padding:0px] @max-xl/room-topbar:[--epic-status-width:calc(var(--spacing)*8)] md:flex"
+      >
+        <EpicActions
+          epic={statusEpic}
+          owner={header.owner}
+          t={header.vb.t}
+          ondone={list ? () => list.ondone(statusEpic.id) : undefined}
+        />
+      </div>{/if}
     {#if viewControls}<div
         data-header-view-controls
         class="hidden shrink-0 items-center gap-1 md:flex"
@@ -764,16 +782,6 @@
             ></DropdownMenu
           >{/if}
       </div>{/if}
-    {#if list}<!-- Beside the Home's list: ✕ closes the thread, the list stays (Esc too, HomeDesk). --><IconButton
-        data-inbox-close
-        label={t("Fechar")}
-        tooltipSide="bottom"
-        size={HEADER_ICON_BUTTON}
-        class="hidden shrink-0 text-muted-foreground hover:text-foreground md:inline-flex"
-        onclick={(event) => {
-          if (live(event)) list.onclose();
-        }}><Icon icon="x" size={16} /></IconButton
-      >{/if}
     <!-- In a thread the top bar keeps only ← and the title (A, msg 2985): "Seus agents" stays on the Inbox's main. -->
     {#if $geometry.mobile && agents && !threadBar}{@render agents()}{/if}
     {#if $geometry.mobile && !threadBar}{#each phoneBar as item (item.pane)}<IconButton

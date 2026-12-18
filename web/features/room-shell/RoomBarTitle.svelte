@@ -8,7 +8,6 @@
   import type { SidebarBridge } from "../../app/sidebar";
   import { suggestionAt, threadTitle } from "../room-sidebar/model";
   import type { RoomMutations } from "../room-sidebar/session";
-  import EpicActions from "../room-sidebar/EpicActions.svelte";
   import MutationStatus from "../room-sidebar/MutationStatus.svelte";
   import { dmPeer } from "../room-scope/model";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -24,8 +23,8 @@
   } from "../room-sidebar/threadActions";
   /**
    * The desktop top bar names the room, then the thread when one is open.
-   * The room's name links back to the main thread, and its thread's status
-   * follows the title (EpicActions).
+   * The room's name links back to the main thread. The thread's status is
+   * the first of the bar's buttons on the right (RoomHeader, Gimenes msg 3102).
    * Beside the Home's list a click on the title opens the thread in its room,
    * and only the pencil right after it renames. In the room a click on the
    * title renames it, as the pencil does (Gimenes #12231). The pencil shows on
@@ -50,7 +49,7 @@
     /** The main thread has an unsent draft while a different thread is open. */
     mainDraft?: boolean;
     /** Beside the Home's list (no room sidebar names the room): the room's name (a link to the room) before the title,
-     *  and the title is a link to the thread in its room, without the list (Gimenes #12194). Its Done moves the list on. */
+     *  and the title is a link to the thread in its room, without the list (Gimenes #12194). */
     list?: ApplicationRoomList;
     roomIcon?: string | null;
     lang?: "pt" | "en";
@@ -121,12 +120,7 @@
 
 <div
   data-room-bar-title
-  class={[
-    "@container flex min-w-0 flex-1 items-center gap-1 font-sans text-sm text-foreground",
-    "@max-xl/room-topbar:[--epic-status-width:calc(var(--spacing)*8)]",
-    "@max-xl/room-topbar:[--epic-status-padding:0px]",
-    "@max-xl/room-topbar:[--epic-status-detail:none]",
-  ]}
+  class="@container flex min-w-0 flex-1 items-center gap-1 font-sans text-sm text-foreground"
 >
   {#if crumb}<!-- The room's icon and name link to the room itself, its main view without the list (Gimenes). --><a
       data-nav
@@ -272,11 +266,5 @@
       class="min-w-0 shrink-[2] truncate text-xs text-muted-foreground"
       >✦ {t("sugestão do chat")}</span
     >{/if}
-  {#if epic}<EpicActions
-      {epic}
-      {owner}
-      {t}
-      ondone={list ? () => list.ondone(epic.id) : undefined}
-    />{/if}
   <MutationStatus {owner} {t} />
 </div>

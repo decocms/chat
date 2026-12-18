@@ -4274,6 +4274,13 @@ try {
         /inbox=1/,
         "the Inbox opens the room beside the list",
       );
+      // No ✕ in the Inbox chat's top bar (Gimenes msg 3100): Esc closes the thread, the list stays beside it.
+      assert.equal(
+        await page.locator("[data-room-bar] [data-inbox-close]").count(),
+        0,
+        `the Inbox chat's top bar has a ✕ (${scheme})`,
+      );
+      await assertStatusLeadsRight(page, `Inbox chat, ${scheme}`);
       await page.waitForTimeout(600);
       await page.screenshot({
         path: join(out, `inbox-room-1440-${scheme}.png`),
@@ -4294,6 +4301,17 @@ try {
         await page.waitForTimeout(600);
         await page.screenshot({ path: join(out, "inbox-room-done-1440.png") });
         shots.push("inbox-room-done-1440.png");
+      }
+      if (scheme === "dark") {
+        // With no ✕, Esc (out of the composer, no tooltip open) closes the thread: the list stays, and beside it
+        // the smart Inbox, as with nothing open.
+        await page.mouse.move(900, 400);
+        await page.waitForTimeout(300);
+        await page.evaluate(() =>
+          (document.activeElement as HTMLElement | null)?.blur(),
+        );
+        await page.keyboard.press("Escape");
+        await page.waitForURL((url) => !url.searchParams.has("inbox"));
       }
       await context.close();
     }
@@ -10611,6 +10629,38 @@ async function sidePanelScreens(
  * bar's panel button closes the panel, and in a thread ← goes back to the main thread.
  * The run fails if the name scrolls away, a pane does not open or close, or ← does not open the main thread.
  */
+// The thread's status is the first of the top bar's buttons on the right (Gimenes msg 3102): left of every other
+// visible button there, and right of the title.
+async function assertStatusLeadsRight(page: Page, where: string) {
+  const bar = page.locator("[data-room-bar]:visible").first();
+  const status = bar.locator("[data-header-status] [data-epic-status]");
+  await status.waitFor();
+  const look = await bar.evaluate((root) => {
+    const pill = root.querySelector("[data-header-status] [data-epic-status]");
+    const title = root.querySelector("[data-header-title]");
+    const group = root.querySelector("[data-header-status]")?.parentElement;
+    if (!pill || !title || !group) return null;
+    const left = pill.getBoundingClientRect().left;
+    const others = [...group.querySelectorAll("button, a")]
+      .filter((node) => !node.closest("[data-header-status]"))
+      .filter((node) => (node as HTMLElement).offsetParent !== null)
+      .map((node) => node.getBoundingClientRect().left);
+    return {
+      first: others.every((x) => x > left),
+      count: others.length,
+      afterTitle: title.getBoundingClientRect().right <= left + 1,
+      inTitle: !!title.querySelector("[data-epic-status]"),
+    };
+  });
+  assert.ok(look, `${where}: no status in the bar's buttons on the right`);
+  assert.ok(
+    look.first,
+    `${where}: the status is not the first button on the right`,
+  );
+  assert.ok(look.afterTitle, `${where}: the status is not right of the title`);
+  assert.ok(!look.inTitle, `${where}: the status is still beside the title`);
+}
+
 async function topbarScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -10726,6 +10776,7 @@ async function topbarScreens(
     // On a computer the way back is the room's crumb in the top bar (#1385); ← is only on a phone.
     const crumb = desk.locator("[data-room-bar] [data-room-home]");
     await crumb.waitFor();
+    await assertStatusLeadsRight(desk, `room thread, ${scheme}`);
     await shot("topbar-thread-1440.png");
     await crumb.click();
     await desk.waitForURL((url) => !url.href.includes(thread));
