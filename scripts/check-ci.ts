@@ -11,12 +11,14 @@ import project from "../package.json";
 // contention test:build intermittently failed with "Could not resolve
 // ./style.css" for a file it had just written (1 in 8 parallel runs, 0 in 40
 // alone).
-const commands = project.scripts["check:ci"].split(/\s*&&\s*/).map((command) => {
-  const match = /^bun run ([\w:.-]+)$/.exec(command);
-  const name = match?.[1];
-  if (!name) throw new Error(`Unsupported check command: ${command}`);
-  return name;
-});
+const commands = project.scripts["check:ci"]
+  .split(/\s*&&\s*/)
+  .map((command) => {
+    const match = /^bun run ([\w:.-]+)$/.exec(command);
+    const name = match?.[1];
+    if (!name) throw new Error(`Unsupported check command: ${command}`);
+    return name;
+  });
 
 type Result = { name: string; code: number; output: string; ms: number };
 async function run(name: string): Promise<Result> {
