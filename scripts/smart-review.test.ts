@@ -314,6 +314,24 @@ test("a later open the same day keeps the greeting of the hour it was posted at"
   expect(f.briefs()).toHaveLength(1);
   expect(f.briefs()[0]?.text).toMatch(/^Boa tarde\b/);
   expect(f.briefs()[0]?.text).toContain("2 precisam de você");
+  // A summary posted before its meta kept `at` ({day, id, sig}): the greeting of the message's own ts.
+  const book = f.book as unknown as {
+    get(k: string): string | null;
+    set(k: string, v: string): void;
+  };
+  const { at: _at, ...old } = JSON.parse(book.get("inbox_brief")!);
+  book.set("inbox_brief", JSON.stringify(old));
+  const id = f.briefs()[0]!.id;
+  const ts = Date.parse("2026-12-17T09:05:00-03:00");
+  (f.book as unknown as { sql: { exec(q: string, ...p: number[]): unknown } }).sql.exec(
+    `UPDATE messages SET ts = ? WHERE id = ?`,
+    ts,
+    id,
+  );
+  f.waits.push(wait("t3", "e3"));
+  expect(await f.book.inboxBrief(ROOM, OWNER, false, evening + 60e3)).toBe("updated");
+  expect(f.briefs()[0]?.text).toMatch(/^Bom dia\b/);
+  expect(f.briefs()[0]?.text).toContain("3 precisam de você");
 });
 
 test("two opens at once post one summary, and a room that is not a smart Inbox gets none", async () => {
