@@ -12,8 +12,8 @@ const SUBS = new Set(["call", "listen", "status", "tools", "describe"]);
 // jq options that read a file (-f, --from-file, --slurpfile, --rawfile, -L) or take values that shift its positional
 // arguments (--arg, --argjson, --args, --jsonargs, --indent): left to ask rather than parsed.
 const JQ_ASK = /^(--from-file|--slurpfile|--rawfile|--library-path|--arg|--argjson|--args|--jsonargs|--indent)$|^-[a-zA-Z]*[fL]/;
-// jq builtins that read beyond its input: the environment (env, $ENV) and modules from disk (include, import).
-const JQ_FILTER_ASK = /\benv\b|\$ENV|\binput_filename\b|\binclude\b|\bimport\b/;
+// jq builtins that read beyond its input: the environment (env, $ENV, $ ENV) and modules from disk (include, import).
+const JQ_FILTER_ASK = /\benv\b|\binput_filename\b|\binclude\b|\bimport\b/i;
 
 // A segment's words as the shell passes them (quotes removed). segments() already refused $, backticks and \ in "".
 export function words(seg) {
@@ -35,7 +35,8 @@ export function words(seg) {
 function jqFilterOnly(args) {
   let filters = 0;
   for (const a of args) {
-    if (JQ_ASK.test(a)) return false;
+    // `--` ends the options: a filter after it may start with - and would skip the check below.
+    if (a === "--" || JQ_ASK.test(a)) return false;
     if (a.startsWith("-")) continue;
     if (++filters > 1 || JQ_FILTER_ASK.test(a)) return false;
   }
@@ -49,7 +50,8 @@ export function segments(cmd) {
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
     if (q === "'") { cur += c; if (c === "'") q = null; continue; }
-    if (c === "\\") { if (q === '"' || i + 1 >= cmd.length) return null; cur += c + cmd[++i]; continue; }
+    // A backslash outside '…' (an escape, or \⏎ that sh deletes, joining words the hook would read apart): ask.
+    if (c === "\\") return null;
     if (c === "$" || c === "`") return null;
     if (q === '"') { cur += c; if (c === '"') q = null; continue; }
     if (c === "'" || c === '"') { q = c; cur += c; continue; }
