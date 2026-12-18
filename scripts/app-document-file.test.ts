@@ -15,6 +15,7 @@ function fixture() {
   let member = true,
     signedIn = true,
     type = "text/html",
+    hidden = false,
     missing = false;
   const reads: { kind: string; value: unknown }[] = [];
   const writes: string[] = [];
@@ -39,6 +40,14 @@ function fixture() {
           },
         };
       },
+    },
+    BOOK: {
+      idFromName: (name: string) => name,
+      get: () => ({
+        async fileHidden() {
+          return hidden;
+        },
+      }),
     },
     FILES: {
       async get(key: string) {
@@ -71,6 +80,7 @@ function fixture() {
     member: (v: boolean) => (member = v),
     signedIn: (v: boolean) => (signedIn = v),
     type: (v: string) => (type = v),
+    hidden: () => (hidden = true),
     missing: () => (missing = true),
     request(
       body: BodyInit = `nonce=${nonce}`,
@@ -154,6 +164,14 @@ test("unauthenticated, foreign/missing Origin, cross-site and departed members n
     expect(f.writes).toEqual([]);
     expect(await res.text()).not.toContain(nonce);
   }
+});
+test("a file of a deleted message answers 404 and its bytes are never read", async () => {
+  const f = fixture();
+  f.hidden();
+  const res = await f.request();
+  expect(res.status).toBe(404);
+  expect(f.reads.some((x) => x.kind === "r2")).toBe(false);
+  expect(await res.text()).not.toContain("Controlled app");
 });
 test("strict nonce form rejects duplicates, extra fields, invalid/oversized encoding, multipart/File, query and Range", async () => {
   for (const [body, headers, query] of [

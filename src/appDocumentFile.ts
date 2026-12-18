@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import type { Ctx } from "./index";
-import { isMember, fileHeaders } from "./rooms";
+import { bookStub, isMember, fileHeaders } from "./rooms";
 import {
   AppDocumentClaim,
   withAppDocumentBootstrap,
@@ -78,6 +78,8 @@ export function mountAppDocumentFiles(app: Hono<Ctx>) {
     const id = c.req.param("id");
     if (!(await isMember(c.env.DB, id, email)))
       return c.json({ error: "forbidden" }, 403);
+    if (await bookStub(c.env, id).fileHidden(id, c.req.param("fid"), email))
+      return c.notFound();
     const obj = await c.env.FILES.get(`${id}/${c.req.param("fid")}`);
     if (!obj) return c.notFound();
     // File identity and approved stored HTML stay authoritative; this endpoint never accepts HTML input.
