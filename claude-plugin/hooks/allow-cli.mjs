@@ -2,11 +2,42 @@
 // is approved without a prompt, so a Claude talking to its room doesn't stop at the terminal (or post a ⏸ ask).
 // Anything that could run something else is left to the normal permission flow: $(…), backticks, $VAR, redirections,
 // background &, subshells, or any other program in the chain.
+// Nothing that reads a file of this computer is approved either: a Claude that room content talked into it would send
+// the file to the room with no prompt. So `upload <file>`, a call's `@file` data and `jq` with a file keep their prompt.
 import { pathToFileURL } from "node:url";
 
 const CLI = new Set(["deco-chat"]);
 const OK = new Set([...CLI, "jq", "cd"]);
-const SUBS = new Set(["call", "listen", "upload", "status", "tools", "describe"]);
+const SUBS = new Set(["call", "listen", "status", "tools", "describe"]);
+// jq options that read a file (-f, --from-file, --slurpfile, --rawfile, -L) or take values that shift its positional
+// arguments (--arg, --argjson, --args, --jsonargs, --indent): left to ask rather than parsed.
+const JQ_ASK = /^(--from-file|--slurpfile|--rawfile|--library-path|--arg|--argjson|--args|--jsonargs|--indent)$|^-[a-zA-Z]*[fL]/;
+
+// A segment's words as the shell passes them (quotes removed). segments() already refused $, backticks and \ in "".
+export function words(seg) {
+  const out = [];
+  let cur = null, q = null;
+  for (let i = 0; i < seg.length; i++) {
+    const c = seg[i];
+    if (q) { if (c === q) q = null; else cur += c; continue; }
+    if (c === "'" || c === '"') { q = c; cur ??= ""; continue; }
+    if (c === "\\") { cur = (cur ?? "") + (seg[++i] ?? ""); continue; }
+    if (/\s/.test(c)) { if (cur !== null) out.push(cur), (cur = null); continue; }
+    cur = (cur ?? "") + c;
+  }
+  if (cur !== null) out.push(cur);
+  return out;
+}
+
+// jq only as a filter on what deco-chat printed: one filter and no file.
+function jqFilterOnly(args) {
+  let filters = 0;
+  for (const a of args) {
+    if (JQ_ASK.test(a)) return false;
+    if (!a.startsWith("-") && ++filters > 1) return false;
+  }
+  return true;
+}
 
 // Splits a shell command into segments (on unquoted && || ; | and newlines). Returns null when it can't vouch for it.
 export function segments(cmd) {
@@ -37,12 +68,17 @@ export function allowed(cmd) {
   if (!segs || !segs.length) return false;
   let vb = false;
   for (const s of segs) {
-    const [prog, sub, tool] = s.split(/\s+/);
+    const w = words(s);
+    const [prog = "", sub, tool] = w;
     const name = [...CLI].find((n) => prog.endsWith(`/${n}`)) ?? prog;
     if (!OK.has(name)) return false;
+    if (name === "jq" && !jqFilterOnly(w.slice(1))) return false;
     if (!CLI.has(name)) continue;
-    // Not login/logout (could point the session at another origin), statusline (runs a command), herdr/update.
+    // Not login/logout (could point the session at another origin), statusline (runs a command), herdr/update,
+    // upload (sends a file of this computer).
     if (!SUBS.has(sub)) return false;
+    // `@file` / `--data=@file`: the CLI reads that file and sends it (`@-`, stdin, is what the pipe gave it).
+    if (w.some((a) => /^(--?[\w-]+=)?@(?!-$)/.test(a))) return false;
     // Running commands in a cloud sandbox is not "talking to the room": that keeps its prompt.
     if (sub === "call" && /^['"]?sandbox_/.test(tool || "")) return false;
     vb = true;
