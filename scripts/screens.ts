@@ -3482,6 +3482,7 @@ try {
   if (flag("searchlink")) await searchLinkScreens(browser, shots);
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
+  if (flag("swipe-images")) await swipeImageScreens(browser, shots);
   if (flag("thread-parity")) await threadParityScreens(browser, shots);
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
@@ -4924,6 +4925,122 @@ async function forwardScreens(
   await phone.locator("[data-forward-copy]").tap();
   await copied(phone, false);
   await shot(phone, "forward-copied-390.png");
+}
+
+/**
+ * Swipe to reply on images (--swipe-images, Gimenes): a message with two images, at 390 px with touch. A right swipe
+ * that starts on an image opens the reply in the composer (light and dark); a vertical swipe on it does not; a tap on
+ * it still opens the viewer. The run fails if one of these is not true.
+ */
+async function swipeImageScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const made = await fetch(`${base}/api/books`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({ title: "Fotos do evento" }),
+  });
+  if (!made.ok) throw new Error(`create room: ${made.status}`);
+  const { id } = (await made.json()) as { id: string };
+  const desk = await browser.newPage();
+  await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  // Two images drawn here: test data only.
+  const drawn = (label: string, color: string) =>
+    desk.evaluate(
+      ({ label, color }) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 480;
+        canvas.height = 320;
+        const g = canvas.getContext("2d")!;
+        g.fillStyle = color;
+        g.fillRect(0, 0, 480, 320);
+        g.fillStyle = "#1f2a10";
+        g.font = "bold 40px sans-serif";
+        g.fillText(label, 40, 170);
+        return canvas.toDataURL("image/png").split(",")[1]!;
+      },
+      { label, color },
+    );
+  await desk.locator('[data-composer] input[type="file"]').setInputFiles([
+    {
+      name: "palco.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(await drawn("Palco", "#e8f5d0"), "base64"),
+    },
+    {
+      name: "plateia.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(await drawn("Plateia", "#d0e4f5"), "base64"),
+    },
+  ]);
+  // Sent only once the uploads end (the composer refuses a send with a file on its way).
+  await desk.waitForTimeout(2000);
+  await send(desk, "Fotos da montagem de hoje.");
+  await desk.close();
+
+  for (const scheme of ["light", "dark"] as const) {
+    const phone = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      colorScheme: scheme,
+    });
+    await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    const image = phone
+      .locator("[data-chat-message]", { hasText: "Fotos da montagem" })
+      .locator("[data-message-image]");
+    if ((await image.count()) !== 2)
+      throw new Error("swipe-images: the message does not show two images");
+    await image.nth(1).scrollIntoViewIfNeeded();
+    await phone.waitForTimeout(400);
+    const box = (await image.nth(1).boundingBox())!;
+    const cdp = await phone.context().newCDPSession(phone);
+    const drag = async (dx: number, dy: number) => {
+      const x = box.x + 24,
+        y = box.y + box.height / 2;
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x, y }],
+      });
+      for (let i = 1; i <= 10; i++) {
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x: x + (dx * i) / 10, y: y + (dy * i) / 10 }],
+        });
+        await phone.waitForTimeout(16);
+      }
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+      await phone.waitForTimeout(400);
+    };
+    const reply = phone.locator("[data-composer-reply]:visible");
+    const viewer = phone.locator("[role=dialog]:visible");
+    if (scheme === "light") {
+      await drag(0, -120);
+      if (await reply.count())
+        throw new Error("swipe-images: a vertical swipe on an image replied");
+      await image.nth(1).scrollIntoViewIfNeeded();
+      await image.first().tap();
+      await viewer.first().waitFor();
+      if (await reply.count())
+        throw new Error("swipe-images: a tap on an image replied");
+      await phone.keyboard.press("Escape");
+      await viewer.first().waitFor({ state: "detached" });
+    }
+    await drag(120, 0);
+    if (!(await reply.count()))
+      throw new Error("swipe-images: a right swipe on an image did not reply");
+    if (await viewer.count())
+      throw new Error("swipe-images: a right swipe on an image opened it");
+    await phone.waitForTimeout(400);
+    const file = `swipe-image-reply-${scheme}-390.png`;
+    await phone.screenshot({ path: join(out, file) });
+    shots.push(file);
+    await phone.close();
+  }
 }
 
 /**
