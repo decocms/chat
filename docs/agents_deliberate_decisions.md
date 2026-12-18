@@ -7426,3 +7426,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-17 · fix/long-message-css-1854 · Clip chat messages on first paint
+
+- Agent: Codex
+- Context: Gimenes asked to use CSS for the fold and avoid drawing a message open to measure it.
+- Decision: CSS caps the closed body immediately and uses intrinsic sizes for its transition. An asynchronous size observer shows the disclosure for bodies that exceed the cap. An intersection observer controls focus and playback at the clip boundary.
+- Other options: Keep the measured Web Animations transition, which needs layout reads on toggle and resize. Scroll state queries need a scroll container. The fold clips without adding a second scroll area.
+- Risk: low. An engine without intrinsic size transitions changes height at once.
+- Undo: Revert the commit.
+- Status: open

@@ -1644,29 +1644,81 @@ describe("chat", () => {
       },
     };
   }
-  test("a long message folds its media, reveals its controls after motion and starts keyboard focus in the open content", async () => {
+  test("CSS caps the message before observation and releases clipped media and keyboard focus after opening", async () => {
     const originalResizeObserver = globalThis.ResizeObserver;
     const originalMatchMedia = window.matchMedia;
+    const originalCss = Object.getOwnPropertyDescriptor(window, "CSS");
+    const originalIntersection = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "IntersectionObserver",
+    );
+    let intrinsicSize = true;
+    Object.defineProperty(window, "CSS", {
+      configurable: true,
+      value: { supports: () => intrinsicSize },
+    });
+    let reduce = false;
     window.matchMedia = (query) => {
       const list = originalMatchMedia.call(window, query);
       if (query.includes("prefers-reduced-motion"))
-        Object.defineProperty(list, "matches", { value: false });
+        Object.defineProperty(list, "matches", { value: reduce });
       return list;
     };
-    const observations = new Map<Element, () => void>();
+    const observations = new Map<Element, (blockSize: number) => void>();
     globalThis.ResizeObserver = class extends originalResizeObserver {
       constructor(private notify: ResizeObserverCallback) {
         super(notify);
       }
       override observe(target: Element) {
-        observations.set(target, () =>
-          this.notify([{ target } as ResizeObserverEntry], this),
+        observations.set(target, (blockSize) =>
+          this.notify(
+            [
+              {
+                target,
+                contentRect: target.getBoundingClientRect(),
+                borderBoxSize: [{ blockSize, inlineSize: 0 }],
+                contentBoxSize: [],
+                devicePixelContentBoxSize: [],
+              },
+            ],
+            this,
+          ),
         );
       }
       override unobserve(target: Element) {
         observations.delete(target);
       }
     };
+    const intersections = new Map<Element, (ratio: number) => void>();
+    Object.defineProperty(globalThis, "IntersectionObserver", {
+      configurable: true,
+      value: class {
+        private targets = new Set<Element>();
+        constructor(private notify: IntersectionObserverCallback) {}
+        observe(target: Element) {
+          this.targets.add(target);
+          intersections.set(target, (ratio) =>
+            this.notify(
+              [
+                {
+                  target,
+                  isIntersecting: ratio > 0,
+                  intersectionRatio: ratio,
+                } as IntersectionObserverEntry,
+              ],
+              this as unknown as IntersectionObserver,
+            ),
+          );
+        }
+        unobserve(target: Element) {
+          this.targets.delete(target);
+          intersections.delete(target);
+        }
+        disconnect() {
+          for (const target of this.targets) this.unobserve(target);
+        }
+      },
+    });
     try {
       const files = [
         {
@@ -1700,7 +1752,10 @@ describe("chat", () => {
           ...fixture(),
           messages: [
             {
-              ...message(1, "Long message"),
+              ...message(
+                1,
+                "Long message with a [visible link](https://example.test/).",
+              ),
               files,
               reactions: { "👍": ["me@test"] },
             },
@@ -1733,27 +1788,15 @@ describe("chat", () => {
       const short = target.querySelector<HTMLElement>(
         "#m2 [data-message-fold-content]",
       )!;
-      for (const cap of target.querySelectorAll("[data-message-fold-limit]")) {
-        Object.defineProperty(cap, "offsetHeight", { value: 188 });
-      }
-      let height = 310,
-        visibleHeight = 188,
-        playing = false;
+      const link = body.querySelector<HTMLElement>(
+        'a[href="https://example.test/"]',
+      )!;
+      expect(fold.classList.contains("max-h-47")).toBe(true);
+      expect(fold.classList.contains("overflow-clip")).toBe(true);
+      expect(row.querySelector("[data-message-fold-toggle]")).toBeNull();
+
+      let playing = false;
       const pauses: number[] = [];
-      const animations: {
-        keyframes: Keyframe[];
-        onfinish?: () => Promise<void>;
-        cancel(): void;
-      }[] = [];
-      Object.defineProperty(body, "offsetHeight", { get: () => height });
-      Object.defineProperty(fold, "offsetHeight", { get: () => visibleHeight });
-      Object.defineProperty(fold, "animate", {
-        value: (keyframes: Keyframe[]) => {
-          const animation = { keyframes, cancel() {} };
-          animations.push(animation);
-          return animation;
-        },
-      });
       Object.defineProperty(video, "paused", { get: () => !playing });
       Object.defineProperty(video, "pause", {
         value: () => {
@@ -1761,19 +1804,16 @@ describe("chat", () => {
           playing = false;
         },
       });
-      Object.defineProperty(video, "getClientRects", {
-        value: () => [new DOMRect(0, 160, 180, 140)],
-      });
-      Object.defineProperty(short, "offsetHeight", { value: 30 });
-      Object.defineProperty(image, "getClientRects", {
-        value: () => [new DOMRect(0, 120, 180, 100)],
-      });
-      Object.defineProperty(app, "getClientRects", {
-        value: () => [new DOMRect(0, 230, 180, 30)],
-      });
-      observations.get(body)!();
-      observations.get(short)!();
+      for (const cap of target.querySelectorAll("[data-message-fold-limit]"))
+        observations.get(cap)!(188);
+      observations.get(body)!(310);
+      observations.get(short)!(30);
       flushSync();
+      intersections.get(link)!(1);
+      intersections.get(image)!(0.5);
+      intersections.get(video)!(0);
+      intersections.get(app)!(0);
+      expect(link.hasAttribute("inert")).toBe(false);
 
       const toggle = row.querySelector<HTMLButtonElement>(
         "[data-message-fold-toggle]",
@@ -1797,22 +1837,15 @@ describe("chat", () => {
       expect(toggle.getAttribute("aria-expanded")).toBe("true");
       expect(image.hasAttribute("inert")).toBe(true);
       expect(app.hasAttribute("inert")).toBe(true);
-      expect(animations[0]?.keyframes).toEqual([
-        { height: "188px" },
-        { height: "310px" },
-      ]);
-
-      // A late image or card can enlarge the body while it is opening.
-      visibleHeight = 250;
-      height = 350;
-      observations.get(body)!();
-      flushSync();
-      expect(animations[1]?.keyframes).toEqual([
-        { height: "250px" },
-        { height: "350px" },
-      ]);
-      visibleHeight = height;
-      await animations[1]!.onfinish!();
+      expect(fold.classList.contains("transition-[block-size]")).toBe(true);
+      expect(fold.classList.contains("max-h-47")).toBe(false);
+      const finish = () => {
+        const complete = new Event("transitionend", { bubbles: true });
+        Object.defineProperty(complete, "propertyName", { value: "height" });
+        fold.dispatchEvent(complete);
+        flushSync();
+      };
+      finish();
       expect(image.hasAttribute("inert")).toBe(false);
       expect(app.hasAttribute("inert")).toBe(false);
       expect(document.activeElement === body).toBe(false);
@@ -1826,10 +1859,10 @@ describe("chat", () => {
       toggle.click();
       flushSync();
       expect(app.hasAttribute("inert")).toBe(true);
+      intersections.get(video)!(0.5);
       expect(pauses).toEqual([12]);
       expect(video.currentTime).toBe(12);
-      visibleHeight = 188;
-      await animations.at(-1)!.onfinish!();
+      finish();
 
       // A keyboard activation starts forward tab order inside the body after the controls are available.
       toggle.focus();
@@ -1837,8 +1870,7 @@ describe("chat", () => {
       flushSync();
       expect(document.activeElement === toggle).toBe(true);
       expect(app.hasAttribute("inert")).toBe(true);
-      visibleHeight = height;
-      await animations.at(-1)!.onfinish!();
+      finish();
       await tick();
       expect(document.activeElement === body).toBe(true);
       expect(app.hasAttribute("inert")).toBe(false);
@@ -1848,8 +1880,19 @@ describe("chat", () => {
       row.dispatchEvent(new CustomEvent("vb:message-unfold"));
       expect(toggle.getAttribute("aria-expanded")).toBe("true");
       expect(app.hasAttribute("inert")).toBe(false);
-      height = 170;
-      observations.get(body)!();
+      reduce = true;
+      toggle.click();
+      flushSync();
+      expect(fold.classList.contains("max-h-47")).toBe(true);
+      expect(fold.classList.contains("transition-[block-size]")).toBe(false);
+      reduce = false;
+      intrinsicSize = false;
+      toggle.click();
+      flushSync();
+      expect(fold.classList.contains("max-h-47")).toBe(false);
+      expect(fold.classList.contains("transition-[block-size]")).toBe(false);
+      expect(app.hasAttribute("inert")).toBe(false);
+      observations.get(body)!(170);
       flushSync();
       expect(row.querySelector("[data-message-fold-toggle]")).toBeNull();
       expect(
@@ -1861,7 +1904,16 @@ describe("chat", () => {
       ).toBe(true);
     } finally {
       document.getSelection()?.removeAllRanges();
+      if (originalCss) Object.defineProperty(window, "CSS", originalCss);
+      else Reflect.deleteProperty(window, "CSS");
       window.matchMedia = originalMatchMedia;
+      if (originalIntersection)
+        Object.defineProperty(
+          globalThis,
+          "IntersectionObserver",
+          originalIntersection,
+        );
+      else Reflect.deleteProperty(globalThis, "IntersectionObserver");
       globalThis.ResizeObserver = originalResizeObserver;
     }
   });

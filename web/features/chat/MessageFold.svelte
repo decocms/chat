@@ -2,22 +2,28 @@
   // The chat can show 300 rows. Share their resize observer, and release its targets as the window moves.
   let observer: ResizeObserver | undefined;
   let observed = 0;
-  const measures = new WeakMap<Element, () => void>();
+  const measures = new WeakMap<Element, (entry: ResizeObserverEntry) => void>();
   function observe(
     content: HTMLElement,
     limit: HTMLElement,
-    measure: () => void,
+    changed: (overflows: boolean) => void,
   ) {
     observer ??= new ResizeObserver((entries) => {
-      // Both the content and the limit can resize in the same batch.
-      const changed = new Set(
-        entries.map(({ target }) => measures.get(target)),
-      );
-      for (const update of changed) update?.();
+      for (const entry of entries) measures.get(entry.target)?.(entry);
     });
+    let bodySize: number | undefined;
+    let capSize: number | undefined;
+    const measure = (entry: ResizeObserverEntry) => {
+      const size =
+        entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+      if (entry.target === content) bodySize = size;
+      else capSize = size;
+      if (bodySize !== undefined && capSize !== undefined)
+        changed(bodySize > capSize);
+    };
     for (const node of [content, limit]) {
       measures.set(node, measure);
-      observer.observe(node);
+      observer.observe(node, { box: "border-box" });
     }
     observed++;
     return () => {
@@ -64,81 +70,98 @@
   let long = $state(false);
   let expanded = $state(false);
   let moving = $state(false);
-  let animation: Animation | undefined;
-  let targetHeight = 0;
-  let finishAt = 0;
+  let motionGuard: ReturnType<typeof setTimeout> | undefined;
   let focusRevealed = false;
   const foldable = $derived(enabled && long);
-  const clipped = $derived(foldable && !expanded);
-  const blocked = new Set<Element>();
-  let syncControls: (() => void) | undefined;
+  const capped = $derived(enabled && !expanded);
+  const restrict = $derived(foldable && (capped || moving));
 
   $effect(() => {
     if (!enabled || !content || !limit) return;
-    const body = content;
-    const cap = limit;
-    return observe(body, cap, () => {
-      long = body.offsetHeight > cap.offsetHeight;
-      const height = expanded ? body.offsetHeight : cap.offsetHeight;
-      if (long && animation && height !== targetHeight)
-        animateHeight(height, Math.max(1, finishAt - performance.now()));
-      syncControls?.();
+    return observe(content, limit, (overflows) => {
+      long = overflows;
     });
   });
 
-  function restoreControls() {
-    for (const node of blocked) node.removeAttribute("inert");
-    blocked.clear();
-  }
-
   $effect(() => {
-    if (!foldable || (expanded && !moving) || !content || !limit) return;
+    if (!restrict || !content || !viewport) return;
     const body = content;
-    const cap = limit;
-    const sync = () => {
-      const end = body.getBoundingClientRect().top + cap.offsetHeight;
-      const hidden = new Set(
-        [...body.querySelectorAll(INTERACTIVE)].filter((control) =>
-          [...control.getClientRects()].some((rect) => rect.bottom > end),
-        ),
-      );
-      for (const node of blocked) {
-        if (hidden.has(node)) continue;
-        node.removeAttribute("inert");
-        blocked.delete(node);
+    const root = viewport;
+    const observedControls = new Set<Element>();
+    const blocked = new Set<Element>();
+    const release = (node: Element) => {
+      if (blocked.delete(node)) node.removeAttribute("inert");
+    };
+    const block = (node: Element) => {
+      if (node.hasAttribute("inert")) return;
+      node.setAttribute("inert", "");
+      blocked.add(node);
+    };
+    let visibility: IntersectionObserver | undefined;
+    const reconcile = () => {
+      const controls = new Set(body.querySelectorAll(INTERACTIVE));
+      for (const node of observedControls) {
+        if (controls.has(node)) continue;
+        visibility?.unobserve(node);
+        observedControls.delete(node);
+        release(node);
       }
-      const focused = body.ownerDocument.activeElement;
-      for (const node of hidden) {
-        if (node.closest("[inert]")) continue;
-        if (node.contains(focused)) button?.focus({ preventScroll: true });
-        if (node instanceof HTMLMediaElement && !node.paused) node.pause();
-        node.setAttribute("inert", "");
-        blocked.add(node);
+      for (const control of controls) {
+        if (observedControls.has(control)) continue;
+        if (typeof IntersectionObserver !== "undefined") {
+          visibility ??= new IntersectionObserver(
+            (entries) => {
+              for (const entry of entries) {
+                const node = entry.target;
+                if (!observedControls.has(node)) continue;
+                if (entry.isIntersecting && entry.intersectionRatio === 1) {
+                  release(node);
+                  continue;
+                }
+                if (node.contains(body.ownerDocument.activeElement))
+                  button?.focus({ preventScroll: true });
+                if (node instanceof HTMLMediaElement && !node.paused)
+                  node.pause();
+                block(node);
+              }
+            },
+            { root, threshold: 1 },
+          );
+          visibility.observe(control);
+        }
+        // New controls wait for the clip report. Keep an existing focus until the report says it is clipped.
+        if (!control.contains(body.ownerDocument.activeElement)) block(control);
+        observedControls.add(control);
       }
     };
-    sync();
-    syncControls = sync;
-    // Cards can replace their controls without changing their height.
-    const changes = new MutationObserver(sync);
-    changes.observe(body, { childList: true, subtree: true });
+    reconcile();
+    // A card can replace controls at the same height.
+    const changes = new MutationObserver(reconcile);
+    changes.observe(body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["tabindex", "controls", "contenteditable", "role"],
+    });
     return () => {
       changes.disconnect();
-      syncControls = undefined;
-      restoreControls();
+      visibility?.disconnect();
+      observedControls.clear();
+      for (const node of blocked) release(node);
     };
   });
 
-  function stopAnimation() {
-    animation?.cancel();
-    animation = undefined;
+  function stopMotion() {
+    clearTimeout(motionGuard);
     moving = false;
   }
 
-  async function focusAfterOpen() {
+  async function finishMotion() {
+    stopMotion();
     if (!focusRevealed) return;
     focusRevealed = false;
     await tick();
-    // Let Tab start in the content, and keep focus where the reader moved it during the animation.
+    // Start the next Tab inside the open content. Keep focus where the reader moved it during the transition.
     if (
       expanded &&
       !moving &&
@@ -148,48 +171,35 @@
       content?.focus();
   }
 
-  function animateHeight(to: number, duration = FOLD_MS) {
-    if (!viewport) return;
-    const from = viewport.offsetHeight;
-    stopAnimation();
-    const reduce = viewport.ownerDocument.defaultView?.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    moving = !reduce && from !== to && typeof viewport.animate === "function";
-    if (!moving) {
-      void focusAfterOpen();
-      return;
-    }
-    targetHeight = to;
-    finishAt = performance.now() + duration;
-    const current = viewport.animate(
-      [{ height: `${from}px` }, { height: `${to}px` }],
-      {
-        duration,
-        easing: "cubic-bezier(.22,.78,.23,1)",
-        fill: "forwards",
-      },
-    );
-    animation = current;
-    current.onfinish = async () => {
-      if (animation !== current) return;
-      moving = false;
-      await tick();
-      if (animation !== current) return;
-      stopAnimation();
-      void focusAfterOpen();
-    };
-  }
-
   function toggle(keyboard = false) {
-    if (!foldable || selecting || !content || !limit) return;
+    if (!foldable || selecting) return;
+    stopMotion();
     expanded = !expanded;
     focusRevealed = expanded && keyboard;
-    animateHeight(expanded ? content.offsetHeight : limit.offsetHeight);
+    const view = viewport?.ownerDocument.defaultView;
+    moving =
+      !!view?.CSS?.supports("block-size", "calc-size(auto, min(size, 1px))") &&
+      !view.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (moving) {
+      // When a reflow or motion preference cancels the transition there is no transitionend event.
+      motionGuard = setTimeout(finishMotion, FOLD_MS + 50);
+    } else void finishMotion();
+  }
+
+  function endTransition(event: TransitionEvent) {
+    if (
+      moving &&
+      event.target === viewport &&
+      (event.propertyName === "block-size" || event.propertyName === "height")
+    )
+      void finishMotion();
   }
 
   $effect(() => {
-    if (!foldable) stopAnimation();
+    if (!foldable) {
+      focusRevealed = false;
+      stopMotion();
+    }
   });
 
   $effect(() => {
@@ -228,26 +238,34 @@
       if (expanded && !moving) return;
       flushSync(() => {
         focusRevealed = false;
-        stopAnimation();
+        stopMotion();
         expanded = true;
       });
     };
     row.addEventListener("vb:message-unfold", reveal);
     return () => row.removeEventListener("vb:message-unfold", reveal);
   });
-  $effect(() => () => animation?.cancel());
+  $effect(() => () => clearTimeout(motionGuard));
 </script>
 
 <div
   {id}
   data-message-fold
-  data-message-collapsed={clipped || undefined}
+  data-message-collapsed={(foldable && capped) || undefined}
   bind:this={viewport}
+  ontransitionend={endTransition}
   class={[
     enabled && "relative",
-    (clipped || moving) && "overflow-clip",
-    clipped && !moving && "max-h-47",
-    clipped &&
+    (capped || moving) && "overflow-clip",
+    capped &&
+      "max-h-47 supports-[block-size:calc-size(auto,min(size,1px))]:max-h-none supports-[block-size:calc-size(auto,min(size,1px))]:[block-size:calc-size(auto,min(size,calc(var(--spacing)*47)))]",
+    enabled &&
+      expanded &&
+      "supports-[block-size:calc-size(auto,min(size,1px))]:[block-size:calc-size(auto,size)]",
+    moving &&
+      "transition-[block-size] duration-320 ease-[cubic-bezier(.22,.78,.23,1)] motion-reduce:transition-none",
+    foldable &&
+      capped &&
       "mask-[linear-gradient(to_bottom,#000_calc(100%-3.5rem),transparent)]",
   ]}
 >
