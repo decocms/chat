@@ -8080,4 +8080,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Keep a ✕ on a computer and only hide it (it is the only mouse way back to nothing open; the list's rows and "chat" stay). Put the status after the view controls of a call.
 - Risk: low
 - Undo: Revert the commit.
+
+### 2026-12-18 · fix/inbox-one-chat · One Inbox: chat's notices go into the Inbox, the channels move once
+
+- Agent: Claude Opus 5.5
+- Context: The retros of 2026-12-17 were sent to each person's chat channel (`ch…`). Since #1379 (Pamela) the Inbox "chat" showed only copies of the channel (`mirrorChannel`), and a first open copied the 3 newest, so Gimenes's Inbox showed 3 of his 41. Gimenes (deco.chat 38fcd452, msg 3122): "Gostaria de unificar os dois mundos. Ter somente o Inbox, ... mover as mensagens para lá e remover o legado". How to do it was not given.
+- Decision: `POST /api/admin/chat-channel/send` and `/files` keep their paths and bodies and write in the person's smart Inbox (`Book.inboxNotice`, made when missing; unread and pushed, no agent wakes; `client_id` `chat-notice-k-<key>`, the same "Aviso oficial"). The mirror is gone (`mirrorChannel`, `MIRROR_FIRST`, `Book.chatMirror`, `channelSince`, the `chat_mirror` meta, the channel's creation and its `/api/me` row). A one-time move (`moveChannels`: `POST /api/admin/chat-channel/move {dry}` with the admin token, or the `chat_channel_move` tool in a report room, since the agent has no admin token) copies every chat message of each channel into its owner's Inbox, oldest first, with its time and files (R2 bytes copied under the Inbox with the same file id, the file row in the Inbox), as quiet lines keyed `chat-notice-<channel id>`, the key the mirror used, so the mirror's copies are not doubled and a second run copies nothing. The moved lines get ids after what the Inbox has, so they show after its newer lines, each with its own day. The pinned "chat" reads the Inbox's own row of `/api/me` (listed once it has a line that is not quiet, as a DM with chat, as the channel was). The `ch…` rooms stay, read-only, with their guards (`isChatChannelId` in `closedRoom`, `channelWrite`, `CHANNEL_COMMANDS`), because the mirror's copies link to them and deleting them needs Gimenes's yes.
+- Other options: Reading the channel live from the Inbox (a second way to draw messages, more of #1379 changed). Keeping the mirror with all of history (two rooms for one conversation). Deleting the channels now (not approved).
+- Risk: medium (prod data copied; native apps see the Inbox row in `/api/me` instead of the channel's)
+- Undo: Revert the pull request; the moved lines are quiet copies and can stay.
 - Status: open

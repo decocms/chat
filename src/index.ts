@@ -26,6 +26,7 @@ import { roomAccess, roomMeta } from "./access";
 import { CHANNEL_REFUSED } from "../shared/dm";
 import {
   channelFileRoute,
+  channelMoveRoute,
   channelSendRoute,
   channelWrite,
 } from "./chatChannel";
@@ -879,9 +880,10 @@ app.get("/a/:id", async (c) => {
 
 // Agent file upload by link (MCP upload_link): PUT the raw bytes once, within 10 minutes. The token is the gate.
 // Incoming webhooks: public, the token is the key (src/hooks.ts).
-// The one writer of the chat channels (src/chatChannel.ts): the admin token only, never a person's session.
+// chat's notices, written in the person's smart Inbox (src/chatChannel.ts): the admin token only, never a session.
 app.post("/api/admin/chat-channel/files", channelFileRoute);
 app.post("/api/admin/chat-channel/send", channelSendRoute);
+app.post("/api/admin/chat-channel/move", channelMoveRoute);
 app.post("/hooks/:id/:token", hookRoute);
 app.post("/hooks/:id", hookRoute);
 // A channel bot's answer: public, its token (Bearer) is the key (src/channelBot.ts).

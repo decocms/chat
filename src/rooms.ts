@@ -407,10 +407,9 @@ export async function storeFile(
   rawName: string,
   authority?: { requireMember: true },
   en = false,
-  /** Only the chat channel's own route (src/chatChannel.ts) puts files there. */
-  fromChannel = false,
 ): Promise<StoredFile> {
-  if (isChatChannelId(bookId) && !fromChannel) throw new Error(CHANNEL_REFUSED);
+  // A legacy chat channel is read-only (src/chatChannel.ts).
+  if (isChatChannelId(bookId)) throw new Error(CHANNEL_REFUSED);
   type = uploadType(type, rawName);
   if (!body.byteLength || body.byteLength > maxBytes(type))
     throw new Error(sizeError(type, en));
@@ -487,7 +486,6 @@ export async function storeFile(
       body: JSON.stringify(meta),
       headers: {
         ...(authority ? { "x-require-member": "true" } : {}),
-        ...(fromChannel ? { "x-chat-channel": "true" } : {}),
       },
     },
   );

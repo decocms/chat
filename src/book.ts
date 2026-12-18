@@ -510,8 +510,6 @@ const BRIEF_SNOOZE_KEY = "inbox_brief_snooze";
 /** "Não fechar" on a "parece concluída" row: key (book/thread) → when (ms). Not offered as done again before a newer
  *  line (shared/inboxBrief.ts classifyBrief `kept`). */
 const BRIEF_KEEP_KEY = "inbox_brief_keep";
-/** The last chat channel message id that this smart Inbox copied (Book.chatMirror). */
-const CHAT_MIRROR_KEY = "chat_mirror";
 /** Who each stuck thread waits on, as found before (src/inboxBrief.ts WhoCache). */
 const BRIEF_WHO_KEY = "inbox_brief_who";
 /** A poll's options as stored: trimmed, cut to their limit, the empty ones dropped, at most POLL_MAX_OPTIONS. */
@@ -3988,7 +3986,7 @@ export class Book extends DurableObject<Env> {
   get isDm() {
     return isDmId(this.get("book_id") ?? "") || this.isChannel;
   }
-  /** A person's chat channel (src/chatChannel.ts): only channelSend writes in it. */
+  /** A person's legacy chat channel (src/chatChannel.ts): read-only since its messages moved to the smart Inbox. */
   get isChannel() {
     return isChatChannelId(this.get("book_id") ?? "");
   }
@@ -5188,10 +5186,11 @@ export class Book extends DurableObject<Env> {
     );
   }
 
-  private channelSending = false;
-  /** chat's message in a person's channel (src/chatChannel.ts): the one way in. `key` makes a retry answer the first
-   *  message. No agent wakes; the owner gets it unread, with a push, unless they look at it now or archived it. */
-  async channelSend(
+  /** chat's notice in a person's smart Inbox (src/chatChannel.ts, the admin route): the one conversation "chat"
+   *  (Gimenes, msg 3122: one Inbox, no separate channel). `key` makes a retry answer the first message. An "Aviso
+   *  oficial" (client_id CHAT_NOTICE_PREFIX + "k-" + key). No agent wakes; the owner gets it unread, with a push,
+   *  unless they look at it now. */
+  async inboxNotice(
     bookId: string,
     owner: string,
     key: string,
@@ -5201,31 +5200,21 @@ export class Book extends DurableObject<Env> {
     { ok: true; id: number; repeat?: true } | { ok: false; error: string }
   > {
     this.bind(bookId);
-    if (!this.isChannel) return { ok: false, error: "not a chat channel" };
-    const archived = !!(await this.env.DB.prepare(
-      `SELECT 1 FROM members WHERE book_id = ? AND email = ? AND archived_at IS NOT NULL`,
-    )
-      .bind(bookId, owner)
-      .first());
+    if (!this.isSmartInbox) return { ok: false, error: "not a smart Inbox" };
     const files = this.files().filter((f) => fileIds.includes(f.id));
     if (files.length < new Set(fileIds).size)
-      return { ok: false, error: "files: a file is not in this channel" };
+      return { ok: false, error: "files: a file is not in this Inbox" };
+    const clientId = `${CHAT_NOTICE_PREFIX}k-${key}`;
     // No wait from here to the insert: two retries at once write one message.
-    const first = this.byClientId("ai", null, key, text);
+    const first = this.byClientId("ai", null, clientId, text);
     if (first instanceof Refused) return { ok: false, error: first.error };
     if (first) return { ok: true, id: first.id, repeat: true };
-    this.channelSending = true;
-    let m: Msg;
-    try {
-      m = this.addMessage("main", "ai", text, {
-        files,
-        clientId: key,
-        noWake: true,
-        noPush: true,
-      });
-    } finally {
-      this.channelSending = false;
-    }
+    const m = this.addMessage("main", "ai", text, {
+      files,
+      clientId,
+      noWake: true,
+      noPush: true,
+    });
     if (!this.threadViewers("main").includes(owner))
       await this.pingUnread(
         [owner],
@@ -5234,107 +5223,94 @@ export class Book extends DurableObject<Env> {
         { topic: "", author: "ai", text, ts: m.ts },
         {
           poke: true,
-          push: archived
-            ? undefined
-            : {
-                title: () => CHANNEL_NAME,
-                body: flatText(text).replace(/\s+/g, " "),
-                msg: m.id,
-              },
+          push: {
+            title: () => CHANNEL_NAME,
+            body: flatText(text).replace(/\s+/g, " "),
+            msg: m.id,
+          },
         },
       );
     return { ok: true, id: m.id };
   }
-  /** chat's messages in this channel after `after`, oldest first (at most `limit`, the newest ones): what the owner's
-   *  smart Inbox copies (src/smartInbox.ts mirrorChannel). Deleted ones are left out. */
-  channelSince(
+  /** Every chat message of this legacy chat channel, oldest first, with its files: what the one-time move into the
+   *  owner's smart Inbox copies (src/smartInbox.ts moveChannel). Deleted ones are left out. */
+  channelExport(
     bookId: string,
-    after: number,
-    limit = 20,
-  ): { id: number; text: string; files: number }[] {
+  ): { id: number; text: string; ts: number; files: FileMeta[] }[] {
     this.bind(bookId);
     if (!this.isChannel) return [];
+    return this.messageRows(
+      this.sql
+        .exec(
+          `SELECT * FROM messages WHERE author = 'ai' AND deleted IS NULL ORDER BY id`,
+        )
+        .toArray(),
+    ).map((m) => ({
+      id: m.id,
+      text: m.text ?? "", // raw-text: copied as is into the smart Inbox (importNotices), the same message
+      ts: m.ts,
+      files: m.files ?? [],
+    }));
+  }
+  /** Which of a legacy channel's messages this smart Inbox has already: the copies the old mirror made and earlier runs
+   *  of the move, by their client_id (CHAT_NOTICE_PREFIX + the channel's id). */
+  noticesHeld(bookId: string): number[] {
+    this.bind(bookId);
     return this.sql
-      .exec<{ id: number; text: string | null; files: string | null }>(
-        `SELECT id, text, files FROM messages WHERE author = 'ai' AND id > ? AND deleted IS NULL ORDER BY id DESC LIMIT ?`,
-        after,
-        Math.max(1, Math.min(limit, 50)),
+      .exec<{ client_id: string }>(
+        `SELECT client_id FROM messages WHERE author = 'ai' AND client_id GLOB ?`,
+        `${CHAT_NOTICE_PREFIX}[0-9]*`,
       )
       .toArray()
-      .reverse()
-      .map((r) => ({
-        id: r.id,
-        text: r.text ?? "", // raw-text: copied as is into the smart Inbox (chatMirror), the same message
-        files: r.files ? (JSON.parse(r.files) as unknown[]).length : 0,
-      }));
+      .map((r) => Number(r.client_id.slice(CHAT_NOTICE_PREFIX.length)))
+      .filter((n) => Number.isInteger(n) && n > 0);
   }
-  /** The last chat channel message that this smart Inbox copied (0: none yet). */
-  chatMirrorMark(bookId: string): number {
-    this.bind(bookId);
-    return Number(this.get(CHAT_MIRROR_KEY) ?? 0) || 0;
-  }
-  /** Copies chat's channel messages into this smart Inbox (src/smartInbox.ts mirrorChannel), so the person reads one
-   *  conversation, "chat": each one as chat's line, with client_id CHAT_NOTICE_PREFIX + its channel id (one copy, also
-   *  when two opens run at once) and, when it had files, a link to it in the channel. Quiet: no unread, no push (the
-   *  channel already notified), no agent wakes. Returns how many it posted. */
-  chatMirror(
+  /** The one-time move (Gimenes, msg 3122): a legacy channel's messages into this smart Inbox, oldest first, each with
+   *  its original time and files (their bytes were copied under this room first: src/smartInbox.ts moveChannel). One
+   *  copy each (client_id CHAT_NOTICE_PREFIX + its channel id, as the old mirror's), so a second run copies nothing.
+   *  Quiet: no unread, no push, no agent wakes (the person was notified when it was first sent). Returns how many. */
+  importNotices(
     bookId: string,
-    channel: string,
-    items: readonly { id: number; text: string; files: number }[],
-    origin: string,
-    en: boolean,
+    items: readonly { id: number; text: string; ts: number; files: FileMeta[] }[],
   ): number {
     this.bind(bookId);
-    if (!this.isSmartInbox || this.deleted || !isChatChannelId(channel))
-      return 0;
+    if (!this.isSmartInbox || this.deleted) return 0;
     let posted = 0;
-    let mark = this.chatMirrorMark(bookId);
     for (const item of items) {
-      if (item.id <= mark) continue;
-      mark = item.id;
       const key = `${CHAT_NOTICE_PREFIX}${item.id}`;
-      // No wait from the check to the insert: a second open at the same time finds it.
       if (this.byClientId("ai", null, key, item.text)) continue; // raw-text: the copy's own text, for its dedupe
-      if (!item.text.trim() && !item.files) continue; // raw-text: an empty notice with no file is not copied
-      const card = item.files
-        ? cardOf(
-            {
-              root: "c",
-              elements: {
-                c: { type: "Card", props: {}, children: ["a"] },
-                a: { type: "Actions", props: {}, children: ["b"] },
-                b: {
-                  type: "LinkButton",
-                  props: {
-                    label: en ? "See the files" : "Ver os arquivos",
-                    url: `${origin}/b/${channel}#m${item.id}`,
-                  },
-                  children: [],
-                },
-              },
-            },
-            bookId,
-          )
-        : undefined;
-      this.addMessage(
+      if (!item.text.trim() && !item.files.length) continue; // raw-text: an empty notice with no file is not copied
+      for (const f of item.files)
+        this.sql.exec(
+          `INSERT OR IGNORE INTO files (id, name, type, size, author, ts) VALUES (?, ?, ?, ?, ?, ?)`,
+          f.id,
+          f.name,
+          f.type,
+          f.size,
+          f.author,
+          f.ts,
+        );
+      const m = this.addMessage(
         "main",
         "ai",
         item.text /* raw-text: a copy of the channel's message */,
         {
+          files: item.files,
           clientId: key,
           quiet: true,
           noWake: true,
           noPush: true,
-          ...(card ? { card } : {}),
         },
       );
+      // Its original time: the day it was sent, not the day it moved.
+      this.sql.exec(`UPDATE messages SET ts = ? WHERE id = ?`, item.ts, m.id);
       posted++;
     }
-    this.set(CHAT_MIRROR_KEY, String(mark));
     return posted;
   }
-  /** The file that this key put in the channel; with `id`, keeps it under the key (the first one stays). */
-  channelFile(bookId: string, key: string, id?: string): string | null {
+  /** The file that this key put in the smart Inbox (the admin route); with `id`, keeps it under the key (the first one
+   *  stays). */
+  noticeFile(bookId: string, key: string, id?: string): string | null {
     this.bind(bookId);
     const kept = this.get(`channel_file:${key}`);
     if (kept || !id) return kept;
@@ -5401,9 +5377,8 @@ export class Book extends DurableObject<Env> {
       !(extra.quiet && (extra.tag === "call" || extra.kind === "transcript"))
     )
       throw new Error(ROOM_ARCHIVED);
-    // A chat channel takes messages from channelSend only.
-    if (this.isChannel && !this.channelSending)
-      throw new Error(CHANNEL_REFUSED);
+    // A legacy chat channel is read-only: chat writes in the smart Inbox now (Gimenes, msg 3122).
+    if (this.isChannel) throw new Error(CHANNEL_REFUSED);
     // Every message is stored with its mentions as links (Gimenes, thread c9941b41): this is the one place they are all
     // written, so no writer can skip it. Idempotent: a writer that linked already gets the same text.
     text = this.linkNow(text, author);
@@ -13688,7 +13663,7 @@ export class Book extends DurableObject<Env> {
     if (this.deleted) return new Response("room deleted", { status: 410 });
     if (url.pathname === "/file") {
       const to = url.searchParams.get("book") ?? "";
-      if (isChatChannelId(to) && req.headers.get("x-chat-channel") !== "true")
+      if (isChatChannelId(to))
         return Response.json({ error: CHANNEL_REFUSED }, { status: 403 });
       const parsed = AttachmentSchema.safeParse(
         await req.json().catch(() => null),

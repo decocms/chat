@@ -8905,30 +8905,53 @@ async function inboxBriefScreens(
       )
       .join(", ")}`,
   );
-  // --inbox-chat: chat's official notice, written in the chat channel by the admin route (local token of .dev.vars),
-  // reaches the Inbox ("chat") too (src/smartInbox.ts mirrorChannel).
-  const notice = async (to: string) => {
-    if (!chat) return;
+  // --inbox-chat: chat's official notices, written in the person's Inbox ("chat") by the admin route (local token of
+  // .dev.vars; src/chatChannel.ts). Carla gets older ones first (one with a file, as the retros of 2026-12-17 had), so
+  // the Inbox shows its history (Gimenes, msg 3122: one Inbox, no separate channel).
+  const admin = async (path: string, init: RequestInit) => {
     const vars = readFileSync(".dev.vars", "utf8");
     const token = /^MCP_AUTH_TOKEN=(.+)$/m.exec(vars)?.[1]?.trim();
     if (!token)
       throw new Error("--inbox-chat needs MCP_AUTH_TOKEN in .dev.vars");
-    const response = await fetch(`${base}/api/admin/chat-channel/send`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        email: to,
-        key: `inbox-chat-${to.split("@")[0]}-v1`,
-        text: "O Inbox agora mora no chat: avisos, novidades e o seu resumo do dia numa conversa só.",
-      }),
+    const response = await fetch(`${base}${path}`, {
+      ...init,
+      headers: { ...init.headers, authorization: `Bearer ${token}` },
     });
     if (!response.ok)
-      throw new Error(
-        `chat-channel/send: ${response.status} ${await response.text()}`,
-      );
+      throw new Error(`${path}: ${response.status} ${await response.text()}`);
+    return (await response.json()) as { file_id?: string; room_id?: string };
+  };
+  const send = (to: string, key: string, text: string, files?: string[]) =>
+    admin("/api/admin/chat-channel/send", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: to, key, text, files }),
+    });
+  const notice = async (to: string) => {
+    if (!chat) return;
+    await send(
+      to,
+      `inbox-chat-${to.split("@")[0]}-v1`,
+      "O Inbox agora mora no chat: avisos, novidades e o seu resumo do dia numa conversa só.",
+    );
+  };
+  const history = [
+    "Sua retro da semana está pronta: o que foi entregue, o que travou e o próximo passo.",
+    "Lembrete: a retro fica aqui no chat, junto com os outros avisos.",
+  ];
+  const olderNotices = async (to: string) => {
+    if (!chat) return;
+    const name = to.split("@")[0];
+    const { file_id } = await admin(
+      `/api/admin/chat-channel/files?email=${encodeURIComponent(to)}&name=retro.html&key=inbox-chat-${name}-retro-file`,
+      {
+        method: "POST",
+        headers: { "content-type": "text/html" },
+        body: "<!doctype html><title>Retro</title><h1>Retro da semana</h1>",
+      },
+    );
+    await send(to, `inbox-chat-${name}-retro`, history[0]!, [file_id!]);
+    await send(to, `inbox-chat-${name}-retro-note`, history[1]!);
   };
   await notice(email);
   await call("/api/me", { name: "Ana Lima" }); // makes /api/me read D1 again
@@ -8944,6 +8967,7 @@ async function inboxBriefScreens(
     // the official notice, the summary ("só você vê"), and the notice bar in the composer's place.
     const carla = "carla@example.test";
     await call("/api/me", { name: "Carla Dias" }, carla);
+    await olderNotices(carla);
     await notice(carla);
     const { id: carlaInbox } = await call("/api/smart-inbox", {}, carla);
     for (const scheme of ["light", "dark"] as const)
@@ -8971,12 +8995,53 @@ async function inboxBriefScreens(
           .waitFor({ timeout: 45_000 });
         await page.locator("[data-chat-notice]:visible").first().waitFor();
         await page.locator("[data-smart-agent-off]:visible").waitFor();
+        // The older notices are in the Inbox's own chat, in order, the file with its message (no separate channel).
+        const older = page.locator("[data-chat-message]:visible", {
+          hasText: history[0]!,
+        });
+        await older.waitFor();
+        assert.ok(
+          await older.getByText("retro.html").count(),
+          "the retro's file is in the Inbox",
+        );
+        const ids = await Promise.all(
+          [...history, "O Inbox agora mora no chat"].map(async (text) =>
+            Number(
+              await page
+                .locator("[data-chat-message]:visible", { hasText: text })
+                .last()
+                .getAttribute("data-chat-message"),
+            ),
+          ),
+        );
+        assert.deepEqual(
+          ids,
+          [...ids].sort((x, y) => x - y),
+          "the notices in the order they were sent",
+        );
+        // The Inbox's chat is as wide as a thread's: the same timeline (Chat.svelte), the same column.
+        if (width > 900) {
+          const timeline = await page
+            .locator("[data-chat-timeline]:visible")
+            .boundingBox();
+          const column = await page
+            .locator("[data-room-chat]:visible")
+            .boundingBox();
+          assert.ok(
+            timeline &&
+              column &&
+              Math.abs(column.width - timeline.width - 48) <= 2,
+            `timeline ${timeline?.width} in column ${column?.width}: not a thread's gutters`,
+          );
+        }
         assert.equal(
           (await page.locator("[data-chat-private]:visible").count()) > 0,
           true,
           "the summary says only you see it",
         );
         await take(page, `inbox-chat-default-${scheme}-${width}.png`);
+        await older.scrollIntoViewIfNeeded();
+        await take(page, `inbox-chat-history-${scheme}-${width}.png`);
         await context.close();
       }
   }

@@ -36,15 +36,14 @@
   } from "../smart-inbox/SmartSidebar.svelte";
   import { inboxNeedsYou } from "../waits/model";
   import {
-    chatChannelRow,
+    inboxChatRow,
     isConversationRoom,
     personName,
     personVersion,
-    unreadCount,
   } from "../home/model";
   import InboxSearchResults from "../room-sidebar/InboxSearchResults.svelte";
   import type { SearchFilter } from "../chat/roomSearch";
-  import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
+  import { isSmartInboxId } from "../../../shared/dm";
   import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
   import { waitsByAction } from "../smart-inbox/groups";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
@@ -405,17 +404,6 @@
       $application.route.kind === "room" &&
       isSmartInboxId($application.route.target.roomId),
   );
-  // The Inbox, "chat", has chat's notices of the chat channel (src/smartInbox.ts mirrorChannel): open, it reads them
-  // there, so the channel's row (the pinned "chat"'s dot) is read too.
-  $effect(() => {
-    if (!smartRoomDesk && !smartPhoneRoom) return;
-    const channel = chatChannelRow($personal.me);
-    if (
-      channel &&
-      unreadCount(channel, $personal.seen[channel.id] ?? 0) !== null
-    )
-      untrack(() => services.navigation.markRead(channel.id));
-  });
   // The sidebar bar's search (SmartSidebar, its last button) is always there on a computer (Gimenes, 2026-12-18: one
   // search, in the sidebar's bar). Only what it searches changes: the open DM or group ("Buscar na conversa"), else
   // the smart Inbox's room ("Buscar no Inbox"): open, or by its id under the home, `/?inbox` and a thread the Inbox
@@ -675,9 +663,7 @@
         )
       : "connect",
   );
-  const hasChannel = $derived(
-    !!$personal.me?.books.some((b) => isChatChannelId(b.id)),
-  );
+  const hasChannel = $derived(!!inboxChatRow($personal.me));
   const welcomeFirstRun = $derived(
     welcomeFirst &&
       $application.route.kind === "home" &&

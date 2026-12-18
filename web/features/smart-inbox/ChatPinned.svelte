@@ -4,14 +4,14 @@
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import InboxItem from "../room-sidebar/InboxRow.svelte";
   import { shortAgo } from "../room-sidebar/inbox";
-  import { chatChannelRow, unreadCount } from "../home/model";
+  import { inboxChatRow, unreadCount } from "../home/model";
   import { createApplicationCopy } from "../application/copy";
   import { homeText } from "../home/copy";
   /**
    * "chat" pinned on top of the sidebar's two tabs, Pra você and DMs (mock chat-inbox-v3, item 4): the Inbox is this
-   * one conversation (the smart Inbox's room, with chat's notices copied in, src/smartInbox.ts mirrorChannel). Its line
-   * and its red dot come from the chat channel's row of /api/me (the notices are written there); with no notice yet, what
-   * the Inbox holds. A click opens the Inbox, as the rail's cube does.
+   * one conversation (the smart Inbox's room, where chat's notices are written: src/chatChannel.ts). Its line and its red
+   * dot come from the Inbox's row of /api/me, once it has a line; before that, what the Inbox holds. A click opens the
+   * Inbox, as the rail's cube does.
    */
   let {
     me,
@@ -30,7 +30,7 @@
     onopen: () => void;
   } = $props();
   const t = $derived(createApplicationCopy(lang));
-  const channel = $derived(chatChannelRow(me));
+  const channel = $derived(inboxChatRow(me));
   const fresh = $derived(
     !!channel &&
       !selected &&

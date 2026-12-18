@@ -59,7 +59,7 @@ import {
   CHANNEL_NAME,
   closedRoom,
   groupPeople,
-  isChatChannelId,
+  isSmartInboxId,
   MUTUAL,
 } from "../shared/dm";
 import { orgDomain, orgDomainsOf } from "./orgDomains";
@@ -301,10 +301,11 @@ export async function meFor(
          (SELECT u.avatar FROM members p JOIN users u ON u.email = p.email WHERE b.dm IS NOT NULL AND p.book_id = b.id AND p.email != m.email) AS peer_avatar
        FROM books b JOIN members m ON m.book_id = b.id
        LEFT JOIN human_reads r ON r.email = m.email AND r.book_id = b.id
-       -- A smart Inbox (src/smartInbox.ts) opens from its own button: it is in no list of rooms. A room archived for
+       -- A smart Inbox (src/smartInbox.ts) is listed once it has a line: the pinned "chat" reads its last line and unread.
+       -- A legacy chat channel (src/chatChannel.ts) is not: its messages moved into the Inbox. A room archived for
        -- everyone (books.archived_at) is only in /api/archived.
        -- A DM that has only your own broadcasts' lines (src/broadcasts.ts) stays out of your list until someone writes there.
-       WHERE m.email = ? AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.id NOT GLOB 'si*' AND (b.id NOT GLOB 'ch*' OR b.last_by IS NOT NULL) AND (b.dm IS NULL OR (b.last_msg_id IS NOT NULL AND NOT ${QUIET_BROADCAST_DM_SQL})) ORDER BY b.updated_at DESC`,
+       WHERE m.email = ? AND m.archived_at IS NULL AND b.archived_at IS NULL AND (b.id NOT GLOB 'si*' OR b.last_by IS NOT NULL) AND b.id NOT GLOB 'ch*' AND (b.dm IS NULL OR (b.last_msg_id IS NOT NULL AND NOT ${QUIET_BROADCAST_DM_SQL})) ORDER BY b.updated_at DESC`,
       )
       .bind(email)
       .all(),
@@ -394,9 +395,9 @@ export async function meFor(
   const language = asLang(selectedLanguage ?? me?.lang ?? reqLang(req));
   const tombstone = language === "en" ? "Message deleted" : "Mensagem apagada";
   for (const b of books.results) if (b.last_deleted) b.last_text = tombstone; // raw-text: written, not read: the tombstone
-  // Your chat channel (src/chatChannel.ts) is listed as a DM with chat, once it has a message.
+  // Your smart Inbox is listed as a DM with chat, once it has a line: the pinned "chat" (web ChatPinned).
   for (const b of books.results)
-    if (isChatChannelId(String(b.id))) {
+    if (isSmartInboxId(String(b.id))) {
       b.dm = 1;
       b.members = `${email},ai`;
       b.peer_name = CHANNEL_NAME;
