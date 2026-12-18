@@ -17,12 +17,12 @@ function arrived(room: Room, file: { id: string; ts: number }) {
 /** Resolves when the message an upload of `file` was posted with is in the tab's room, at once when it is there. A
  *  room app waits for it before it reads the room, so its first deco_chat_read has that message: the file can come
  *  first (fileAdd as a live event, or a files read when an agent opens the app), the message by a fetch that may
- *  end later. After `ms` it asks for the message when fileAdd named it (`fetch`) and resolves when that ends or
+ *  end later. After `ms` it asks for the message when fileAdd named it (`ask`) and resolves when that ends or
  *  after `ms` more: a lost fetch never holds the app. */
 export function uploadMessage(
   state: Readable<{ room: Room | null }>,
   file: { id: string; ts: number },
-  fetch: (msg: UploadMessage) => Promise<unknown>,
+  ask: (msg: UploadMessage) => Promise<unknown>,
   ms = UPLOAD_MESSAGE_WAIT_MS,
 ): Promise<void> {
   return new Promise((resolve) => {
@@ -45,7 +45,7 @@ export function uploadMessage(
     timer = setTimeout(() => {
       if (!waiting) return done();
       timer = setTimeout(done, ms);
-      void fetch(waiting).then(done, done);
+      void ask(waiting).then(done, done);
     }, ms);
   });
 }
