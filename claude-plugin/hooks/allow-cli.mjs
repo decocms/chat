@@ -12,6 +12,8 @@ const SUBS = new Set(["call", "listen", "status", "tools", "describe"]);
 // jq options that read a file (-f, --from-file, --slurpfile, --rawfile, -L) or take values that shift its positional
 // arguments (--arg, --argjson, --args, --jsonargs, --indent): left to ask rather than parsed.
 const JQ_ASK = /^(--from-file|--slurpfile|--rawfile|--library-path|--arg|--argjson|--args|--jsonargs|--indent)$|^-[a-zA-Z]*[fL]/;
+// jq builtins that read beyond its input: the environment (env, $ENV) and modules from disk (include, import).
+const JQ_FILTER_ASK = /\benv\b|\$ENV|\binput_filename\b|\binclude\b|\bimport\b/;
 
 // A segment's words as the shell passes them (quotes removed). segments() already refused $, backticks and \ in "".
 export function words(seg) {
@@ -34,7 +36,8 @@ function jqFilterOnly(args) {
   let filters = 0;
   for (const a of args) {
     if (JQ_ASK.test(a)) return false;
-    if (!a.startsWith("-") && ++filters > 1) return false;
+    if (a.startsWith("-")) continue;
+    if (++filters > 1 || JQ_FILTER_ASK.test(a)) return false;
   }
   return true;
 }
@@ -55,7 +58,8 @@ export function segments(cmd) {
       if ((c === "&" || c === "|") && cmd[i + 1] === c) i++;
       segs.push(cur); cur = ""; continue;
     }
-    if ("<>(){}".includes(c) && !q) return null;
+    // # starts a comment in sh, and the quotes in it are not quotes: what follows the comment's line would run.
+    if ("<>(){}#".includes(c) && !q) return null;
     cur += c;
   }
   if (q) return null;
