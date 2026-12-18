@@ -307,8 +307,11 @@
       $application.route.kind === "room" &&
       isSmartInboxId($application.route.target.roomId),
   );
+  // The sidebar bar's search (SmartSidebar, its last button) searches the open room on a computer: the smart Inbox's,
+  // or a DM's or a group's. A DM's bar has no search (Gimenes, 2026-12-18: one search, in the sidebar's bar).
   const smartSearchRoom = $derived(
-    smartRoomDesk &&
+    !phone.current &&
+      dmRoute &&
       $application.route.kind === "room" &&
       $room.room?.id === $application.route.target.roomId
       ? $room.room
@@ -620,6 +623,12 @@
             t={services.t}
             onpick={pickSmart}
             search={smartSearchRoom ? inboxSearch : undefined}
+            searchLabel={smartRoomDesk
+              ? services.t("Buscar no Inbox")
+              : services.t("Buscar na conversa")}
+            searchTooltip={smartRoomDesk
+              ? services.t("Buscar no Inbox (/)")
+              : services.t("Buscar na conversa (/)")}
             searchPeople={smartSearchRoom
               ? {
                   me: smartSearchRoom.me,

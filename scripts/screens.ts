@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3497,6 +3497,7 @@ try {
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("unread-only")) await unreadOnlyScreens(browser, shots);
   if (flag("sidebar-bar")) await sidebarBarScreens(browser, shots);
+  if (flag("dm-search")) await dmSearchScreens(browser, shots);
   if (flag("done-avatar")) await doneAvatarScreens(browser, shots);
   if (flag("for-you-empty")) await forYouEmptyScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
@@ -8559,6 +8560,66 @@ async function sidebarBarScreens(
         Math.abs(last(room).right - last(inbox).right) < 1,
       `the search buttons differ: room ${JSON.stringify(last(room))}, inbox ${JSON.stringify(last(inbox))}`,
     );
+    await context.close();
+  }
+}
+
+// A DM's search is only the last button of the sidebar's bar, "Buscar na conversa (/)", as a room's (Gimenes,
+// 2026-12-18): the DM's bar has no search field, and "/" opens the sidebar's. Local D1 only.
+async function dmSearchScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const colleague = `bia@${email.split("@")[1] ?? ""}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const secret = (await Bun.file(".dev.vars").text()).match(
+    /^SESSION_SECRET=["']?([^"'\n]+)/m,
+  )?.[1];
+  if (!secret) throw new Error("dm-search: SESSION_SECRET is not in .dev.vars");
+  const dm = await dmId({ SESSION_SECRET: secret } as never, email, colleague);
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    const page = await context.newPage();
+    await page.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+    if (scheme === "light") await send(page, "Oi! Mensagem de teste na DM.");
+    const bar = "[data-home-sidebar]";
+    const open = page.locator(`${bar} [data-inbox-search-open]`);
+    await open.waitFor();
+    assert(
+      (await page
+        .locator("[data-room-bar] [data-room-search-field]")
+        .count()) === 0,
+      "dm-search: the DM's bar still has a search field",
+    );
+    await page.mouse.move(900, 600);
+    await page.waitForTimeout(400);
+    await open.hover();
+    await page.locator("[data-slot=tooltip-content]").waitFor();
+    const tip = await page.locator("[data-slot=tooltip-content]").innerText();
+    assert(
+      tip.includes("Buscar na conversa (/)"),
+      `dm-search: the tooltip is "${tip}"`,
+    );
+    await page.waitForTimeout(300);
+    const file = `dm-search-1440-${scheme}.png`;
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+    await page.mouse.move(900, 600);
+    await page.locator("body").click({ position: { x: 900, y: 300 } });
+    await page.keyboard.press("/");
+    await page.locator(`${bar} [data-inbox-search] input`).waitFor();
+    await page.keyboard.type("teste");
+    await page.waitForTimeout(800);
+    const typed = `dm-search-open-1440-${scheme}.png`;
+    await page.screenshot({ path: join(out, typed) });
+    shots.push(typed);
     await context.close();
   }
 }
