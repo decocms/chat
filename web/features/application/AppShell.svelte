@@ -36,6 +36,10 @@
   import { waitsByAction } from "../smart-inbox/groups";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
   import type { Room } from "../../../shared/room";
+  import {
+    rememberSmartInboxId,
+    smartInboxId as askSmartInboxId,
+  } from "../smart-inbox/inboxId";
   import SettingsNav from "../app-navigation/SettingsNav.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
@@ -400,24 +404,32 @@
       ? $room.room
       : undefined,
   );
-  // The smart Inbox's id, asked once (it is not among /api/me's books): the room the Inbox opens, made the first time.
-  let smartInboxId = $state<string | null>(null);
+  // The smart Inbox's id (it is not among /api/me's books): kept in this browser per account, and one shared request
+  // for the landing and the sidebar (inboxId.ts). A remount or a route change asks nothing more, and never cancels it.
+  const account = $derived(
+    phone.current ? null : ($personal.me?.email ?? null),
+  );
+  let smartInboxFound = $state<{ account: string; id: string } | null>(null);
+  const smartInboxId = $derived(
+    account && smartInboxFound?.account === account ? smartInboxFound.id : null,
+  );
   $effect(() => {
-    if (phone.current || !$personal.me || smartInboxId) return;
+    if (!account || smartInboxId) return;
     if (smartRoomDesk && $application.route.kind === "room") {
-      smartInboxId = $application.route.target.roomId;
+      const id = $application.route.target.roomId;
+      rememberSmartInboxId(account, id);
+      smartInboxFound = { account, id };
       return;
     }
-    const controller = new AbortController();
-    services.personal.api.smartInbox(controller.signal).then(
-      ({ id }) => {
-        if (current()) smartInboxId ??= id;
+    const asking = account;
+    void askSmartInboxId(asking, services.personal.api.smartInbox).then(
+      (id) => {
+        if (current()) smartInboxFound = { account: asking, id };
       },
       () => {
-        /* Offline: asked again when the account changes. */
+        /* Offline: asked again on the next account or route change. */
       },
     );
-    return () => controller.abort();
   });
   const smartSearchRoom = $derived.by(() => {
     if (phone.current) return undefined;
