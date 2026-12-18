@@ -213,6 +213,7 @@ In a room's thread (from a room or from the smart Inbox), the foot bar is the th
    - Mais (`dots-horizontal`) has "Copiar link da thread", "Renomear thread", "Matar thread" and the call ("Iniciar chamada", "Call sem gravar").
 3. Chat (`message-dots-square`, Gimenes msg 3063) is in the middle and is always the main item: it is open (filled, with the bar) while the conversation shows, and a tap on it goes back to the conversation. A tap on Doc or Busca opens that pane in the doc sheet and makes it the open item; a tap on it again goes back to the chat.
 4. The composer sits right on the bar (the room layout's tab-bar row keeps the bar's place). While the keyboard is open, the bar and its row hide: the keyboard is the visual viewport ending over 150 px above the layout viewport while a text field has the focus (`watchKeyboard`, `data-keyboard` on `<html>`), not the focus alone. The bar comes back as soon as the keyboard goes, however it goes (blur, Done, a swipe, back), and a tap on the composer does not move it (Gimenes, df22340d msg 3238).
+5. Every item of a menu on a phone (`DropdownMenuItem` under `md`: Mais, Apps and the other phone menus) is at least 44 px tall, a finger's target (Apple HIG; Gimenes, df22340d msg 3266). Use the `--spacing-touch` token (`max-md:min-h-touch`). A computer keeps the compact items.
 
 ### The message box and the doc
 

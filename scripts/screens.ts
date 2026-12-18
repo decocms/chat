@@ -3983,7 +3983,8 @@ try {
     // open. The top bar keeps only ← and the title. At 390 px, light and dark, a room's thread and an Inbox thread,
     // with Chat open, Doc open and Arquivos open from Apps. The run fails if a tap on the composer moves it or hides the bar, the bar shows over a (faked) keyboard or does not come back when it goes without a blur, anything is typed (msg 3238), if the open item is not filled or has no bar, another item is
     // filled or has a bar, the top bar has a button after the title, a tap on the title opens anything (no threads
-    // drawer, msg 3135; light and dark, `phone-title-tap-*`), or the composer is not right on the bar.
+    // drawer, msg 3135; light and dark, `phone-title-tap-*`), a Mais item is under 44 px tall (msg 3266, `phone-more-*`), or the
+    // composer is not right on the bar.
     const seed = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
@@ -4149,6 +4150,41 @@ try {
           path: join(out, `phone-title-tap-${where}-${scheme}-390.png`),
         });
         shots.push(`phone-title-tap-${where}-${scheme}-390.png`);
+        // Mais: every item is a finger's target, at least 44 px tall (Apple HIG; Gimenes, df22340d msg 3266).
+        await bar.locator('[data-phone-thread-item="more"]').click();
+        const more = page.locator("[data-phone-more-item]");
+        await more.first().waitFor();
+        await page.waitForTimeout(400);
+        const heights = await more.evaluateAll((items) =>
+          items.map((item) => item.getBoundingClientRect().height),
+        );
+        assert.ok(heights.length > 0, `${where}: Mais has no items`);
+        for (const height of heights)
+          assert.ok(
+            height >= 44,
+            `${where}: a Mais item is ${height}px tall (under 44)`,
+          );
+        const menuBox = (await page
+          .locator('[role="menu"]:has([data-phone-more-item])')
+          .boundingBox())!;
+        await page.screenshot({
+          path: join(out, `phone-more-${where}-${scheme}-390.png`),
+          clip: {
+            x: Math.max(0, menuBox.x - 16),
+            y: Math.max(0, menuBox.y - 16),
+            width: Math.min(
+              390 - Math.max(0, menuBox.x - 16),
+              menuBox.width + 32,
+            ),
+            height: Math.min(
+              844 - Math.max(0, menuBox.y - 16),
+              menuBox.height + 100,
+            ),
+          },
+        });
+        shots.push(`phone-more-${where}-${scheme}-390.png`);
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(300);
         const composer = (await page
           .locator("[data-room-composer]")
           .boundingBox())!;
