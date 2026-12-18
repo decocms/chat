@@ -10,6 +10,7 @@ import { isSmartInboxId } from "../../../shared/dm";
 import { urgentThreadWait, threadWait } from "../../../shared/threadWait";
 import type { StateBadgeInput } from "../waits/badge";
 import { messageIdentity, plainWaitText } from "../home/model";
+import type { ThreadDismissal } from "../home/personal";
 
 type MeWait = MeResult["waits"][number];
 
@@ -128,7 +129,7 @@ export function threadInboxRows(
   threads: readonly InboxThread[],
   me: Pick<MeResult, "waits" | "counts"> | null | undefined,
   activity: Readonly<Record<string, number>> = {},
-  dismissals?: ReadonlyMap<string, unknown>,
+  dismissals?: ReadonlyMap<string, ThreadDismissal>,
 ): ThreadInboxRow[] {
   const seen = new Set<string>();
   const waitsByThread = new Map<string, MeWait[]>();
@@ -145,6 +146,19 @@ export function threadInboxRows(
     count: threadNeedsYou(counts, item.book_id, item.thread),
     waits: waitsByThread.get(threadKey(item)) ?? [],
   });
+  const hidden = (key: string, item: InboxThread) => {
+    const action = dismissals?.get(key);
+    if (!action) return false;
+    if (action.confirmed) return true;
+    return (
+      Math.max(item.ts, activity[key] ?? 0) <= action.at &&
+      (item.last?.id ?? 0) <= action.seenId &&
+      !(waitsByThread.get(key) ?? []).some((wait) => {
+        const id = messageIdentity(/^m(\d+)$/.exec(wait.ref)?.[1]);
+        return id !== undefined && id > action.seenId;
+      })
+    );
+  };
   const rows: ThreadInboxRow[] = [];
   for (const read of threads) {
     // The smart Inbox's own threads are not "for you" elsewhere: it is where you read the others.
@@ -163,7 +177,7 @@ export function threadInboxRows(
     const done = item.done || status === "done";
     // The Inbox lists open threads only (Gimenes: no done section).
     if (done) continue;
-    if (dismissals?.has(key)) continue;
+    if (hidden(key, item)) continue;
     const here = hereFor(item);
     rows.push({
       key,
@@ -216,7 +230,7 @@ export function threadInboxRows(
       status: "todo",
       tasks: { done: 0, total: 0 },
     };
-    if (dismissals?.has(key)) continue;
+    if (hidden(key, item)) continue;
     rows.push({
       key,
       item,

@@ -15,6 +15,7 @@ import {
   threadReasons,
 } from "../../../shared/threadForYou";
 import type { BadgeWait, StateBadgeInput } from "../waits/badge";
+import type { ThreadDismissal } from "../home/personal";
 
 export type InboxFilter = "you" | "all" | "done";
 export type InboxRow = {
@@ -307,7 +308,7 @@ export type ScopedForYou = {
   loading: boolean;
   more?: () => void;
   paging: boolean;
-  dismissals?: ReadonlySet<string>;
+  dismissals?: ReadonlyMap<string, ThreadDismissal>;
   dismiss?: (
     thread: string,
     seenId: number,
@@ -321,10 +322,16 @@ export function scopedForYou(
   preview: ReadonlySet<string>,
 ): boolean {
   const id = row.epic.id;
+  const action = scope.dismissals?.get(id);
+  if (
+    action &&
+    (action.confirmed ||
+      (row.at <= action.at && (row.lastId ?? 0) <= action.seenId))
+  )
+    return false;
   return (
     !row.done &&
     !row.dismissed &&
-    !scope.dismissals?.has(id) &&
     (scope.ids.has(id) || row.need || preview.has(id))
   );
 }

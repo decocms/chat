@@ -422,7 +422,9 @@ test("the pinned rooms' hover lists: one whole-list read (via=pins) per 30 s for
 
 test("optimistic not interested hides only the captured activity", () => {
   const key = "aaaaaa/e1";
-  const pending = new Map([[key, { seenId: 1, at: 1 }]]);
+  const pending = new Map([
+    [key, { confirmed: false as const, seenId: 1, at: 1 }],
+  ]);
   const row = thread({ thread: "e1", ts: 1 });
   expect(threadInboxRows([row], null, {}, pending)).toEqual([]);
   expect(
@@ -434,4 +436,9 @@ test("optimistic not interested hides only the captured activity", () => {
       (item) => item.key,
     ),
   ).toEqual([key]);
+
+  const confirmed = new Map([[key, { confirmed: true as const, revision: 7 }]]);
+  expect(
+    threadInboxRows([row], { waits: [mention] }, { [key]: 2 }, confirmed),
+  ).toEqual([]);
 });

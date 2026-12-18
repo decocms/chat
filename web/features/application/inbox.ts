@@ -384,7 +384,7 @@ export function createApplicationInbox(
     },
     async dismiss(
       binding: InboxBinding,
-      row: Pick<InboxThread, "book_id" | "thread">,
+      row: Pick<InboxThread, "book_id" | "thread" | "ts">,
       seenId: number,
       say: (text: string) => void,
       t: (text: string) => string,
@@ -392,7 +392,7 @@ export function createApplicationInbox(
       if (!owns(binding)) return;
       const key = threadKey(row);
       if (get(dismissals).has(key)) return;
-      const pending: ThreadDismissal = { confirmed: false };
+      const pending: ThreadDismissal = { confirmed: false, seenId, at: row.ts };
       const sameAccount = () =>
         services.active() &&
         get(services.personal.state).identityRevision === binding.revision &&

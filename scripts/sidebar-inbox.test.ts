@@ -802,7 +802,7 @@ test("a partial room page retains a bounded replica preview and never revives a 
     previewLimit: 2,
     loading: false,
     paging: false,
-    dismissals: new Set(["c"]),
+    dismissals: new Map([["c", { confirmed: true as const, revision: 7 }]]),
   };
   const preview = scopedForYouPreview(sorted, page);
   expect([...preview]).toEqual(["d", "c"]);
@@ -811,4 +811,23 @@ test("a partial room page retains a bounded replica preview and never revives a 
       .filter((row) => scopedForYou(row, page, preview))
       .map((row) => row.epic.id),
   ).toEqual(["d", "a"]);
+
+  const newest = sorted[0]!;
+  const pending = {
+    ...page,
+    dismissals: new Map([
+      [
+        newest.epic.id,
+        {
+          confirmed: false as const,
+          seenId: newest.lastId ?? 0,
+          at: newest.at,
+        },
+      ],
+    ]),
+  };
+  expect(scopedForYou(newest, pending, preview)).toBe(false);
+  expect(scopedForYou({ ...newest, at: newest.at + 1 }, pending, preview)).toBe(
+    true,
+  );
 });

@@ -220,22 +220,25 @@
             ($roomInboxView.phase === "loading" &&
               !$roomInboxView.threads.length),
           paging: $roomInboxView.more,
-          dismissals: new Set(
-            [...$roomDismissals.keys()]
-              .filter((key) => key.startsWith(`${captured.roomId}/`))
-              .map((key) => key.slice(captured.roomId.length + 1)),
+          dismissals: new Map(
+            [...$roomDismissals]
+              .filter(([key]) => key.startsWith(`${captured.roomId}/`))
+              .map(([key, action]) => [
+                key.slice(captured.roomId.length + 1),
+                action,
+              ]),
           ),
           dismiss: (
             thread: string,
             seenId: number,
-            _at: number,
+            at: number,
             say: (text: string) => void,
           ) => {
             const binding = get(roomInboxView).binding;
             if (!binding || !roomInbox.owns(binding)) return false;
             void roomInbox.dismiss(
               binding,
-              { book_id: captured.roomId, thread },
+              { book_id: captured.roomId, thread, ts: at },
               seenId,
               say,
               services.t,

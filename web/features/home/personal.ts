@@ -18,7 +18,9 @@ const ENSURE_MAX_AGE = 60_000;
 export const ACTIVITY_MS = 30_000;
 /** `${room}/${thread}`: the key of `state.activity`, as the Inbox's rows (threadInbox.ts threadKey). */
 const activityKey = (room: string, thread: string) => `${room}/${thread}`;
-export type ThreadDismissal = { confirmed: boolean; revision?: number };
+export type ThreadDismissal =
+  | { confirmed: false; seenId: number; at: number }
+  | { confirmed: true; revision?: number };
 export type PersonalInvalidation =
   { kind: "account" } | { kind: "agents"; book?: string };
 /** Account cache survives page changes. Page activation owns drafts' async effects, never the canonical cache. */
