@@ -38,6 +38,10 @@ function d1(db: Database, log: string[]) {
     const bound = (...params: (string | number | null)[]) => ({
       run: async () => {
         log.push(query);
+        if (query.includes("RETURNING email")) {
+          const results = db.query(query).all(...params);
+          return { results, meta: { changes: results.length } };
+        }
         return { meta: { changes: db.query(query).run(...params).changes } };
       },
       first: async () => db.query(query).get(...params) ?? null,
@@ -79,6 +83,7 @@ function fixture(
       last_human_id INTEGER, last_agent_id INTEGER, last_news_id INTEGER);
     CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER);
     CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, lang TEXT, uid TEXT);
+    CREATE TABLE notification_settings (email TEXT PRIMARY KEY, level TEXT NOT NULL);
     CREATE TABLE events (name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER);
     CREATE TABLE human_reads (email TEXT, book_id TEXT, last_id INTEGER, PRIMARY KEY (email, book_id));
     CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER, PRIMARY KEY (email, book_id, msg_id));
@@ -124,6 +129,7 @@ function fixture(
   };
   const pending: Promise<unknown>[] = [];
   const poked: string[] = [];
+  const followingProjected: { email: string; book: string }[] = [];
   const log: string[] = [];
   const ctx = {
     storage: { sql, getAlarm: async () => null, setAlarm: async () => {} },
@@ -140,8 +146,13 @@ function fixture(
       PEOPLE: {
         idFromName: (email: string) => email,
         get: (email: string) => ({
-          fetch: async () => {
+          fetch: async (url: string, init?: RequestInit) => {
             poked.push(email);
+            if (url === "https://person/poke" && typeof init?.body === "string") {
+              const event = JSON.parse(init.body);
+              if (event?.what === "threadFollowProjected")
+                followingProjected.push({ email, book: event.book });
+            }
             return new Response("ok");
           },
         }),
@@ -201,7 +212,19 @@ function fixture(
     await settle();
     return id;
   };
-  return { book, db, room, news, row, say, thread, settle, poked, log };
+  return {
+    book,
+    db,
+    room,
+    news,
+    row,
+    say,
+    thread,
+    settle,
+    poked,
+    followingProjected,
+    log,
+  };
 }
 
 type Row = {
@@ -460,8 +483,23 @@ test("dismissing a thread removes its notification and Inbox row until a new men
       id: thread,
       client_id,
     });
-  expect(await dismiss("dismiss-one")).toEqual({ ok: true, events: [] });
-  expect(await dismiss("dismiss-one")).toMatchObject({ ok: true });
+  const projectedFollow = () =>
+    f.db
+      .query<{ dismissed: number; revision: number }, [string, string]>(
+        `SELECT dismissed, coalesce(revision, marker) AS revision
+         FROM thread_dismissals WHERE email = ? AND thread = ?`,
+      )
+      .get(voce, thread);
+  const dismissed = await dismiss("dismiss-one");
+  if (!dismissed.ok) throw Error(dismissed.error);
+  const dismissedRevision = dismissed.dismiss_revision;
+  expect(typeof dismissedRevision).toBe("number");
+  expect(dismissed.events).toEqual([]);
+  expect(projectedFollow()).toEqual({
+    dismissed: 1,
+    revision: dismissedRevision,
+  });
+  expect(await dismiss("dismiss-one")).toStrictEqual(dismissed);
   expect(f.news()).toEqual([`bia:u${thread}`]);
   expect(inbox(f, voce)).toEqual([]);
   expect(inbox(f, bia).map((item) => item.thread)).toEqual([thread]);
@@ -483,8 +521,14 @@ test("dismissing a thread removes its notification and Inbox row until a new men
 
   await f.say(thread, ana, "@voce, terminou.");
   expect(f.news()).toContain(`voce:u${thread}`);
-  expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
-  expect(await dismiss("dismiss-one")).toMatchObject({ ok: true });
+  const restored = projectedFollow();
+  expect(restored?.dismissed).toBe(0);
+  expect(typeof restored?.revision).toBe("number");
+  expect(restored!.revision).toBeGreaterThan(dismissedRevision!);
+  expect(inbox(f, voce)).toMatchObject([
+    { thread, follow_revision: restored!.revision },
+  ]);
+  expect(await dismiss("dismiss-one")).toStrictEqual(dismissed);
   expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
 
   expect(await dismiss("dismiss-two")).toMatchObject({ ok: true });
@@ -527,7 +571,11 @@ test("the Inbox can dismiss a read thread when its row has no message preview", 
       client_id: "dismiss-read-without-preview",
       seen_id: 0,
     }),
-  ).toEqual({ ok: true, events: [] });
+  ).toMatchObject({
+    ok: true,
+    events: [],
+    dismiss_revision: expect.any(Number),
+  });
   expect(inbox(f, voce)).toEqual([]);
 });
 
@@ -557,7 +605,11 @@ test("dismissing without a preview checks new mentions against the caller's own 
   );
 
   await f.book.readThreadFor("room01", voce, thread);
-  expect(await dismiss()).toEqual({ ok: true, events: [] });
+  expect(await dismiss()).toMatchObject({
+    ok: true,
+    events: [],
+    dismiss_revision: expect.any(Number),
+  });
   expect(f.news()).toEqual([]);
   expect(inbox(f, voce).some((item) => item.thread === thread)).toBe(false);
 });
@@ -688,23 +740,68 @@ test("a newer private question protects only its own account from a stale dismis
       client_id: "dismiss-private-question",
       seen_id,
     });
-  expect(await dismiss(voce, shown.id)).toEqual({ ok: false, error: "thread changed" });
-  expect(await dismiss(bia, shown.id)).toEqual({ ok: true, events: [] });
+  expect(await dismiss(voce, shown.id)).toEqual({
+    ok: false,
+    error: "thread changed",
+  });
+  expect(await dismiss(bia, shown.id)).toMatchObject({
+    ok: true,
+    events: [],
+    dismiss_revision: expect.any(Number),
+  });
   expect(f.news()).toEqual([`voce:u${thread}`]);
   expect(f.row(voce, `a${ask.id}`)).toBeTruthy();
-  expect(await dismiss(voce, ask.id)).toEqual({ ok: true, events: [] });
+  expect(await dismiss(voce, ask.id)).toMatchObject({
+    ok: true,
+    events: [],
+    dismiss_revision: expect.any(Number),
+  });
   expect(f.news()).toEqual([]);
   expect(f.row(voce, `a${ask.id}`)).toBeTruthy();
 });
 
-test("a person who leaves the room leaves the mirror, so a rejoin is written again", async () => {
+test("a recovered For You row tells only its owner to refresh the room projection", async () => {
+  const f = fixture();
+  const thread = await f.thread("Retomar");
+  f.room
+    .query(`INSERT INTO for_you_retry (thread, scan, reasons) VALUES (?, 0, ?)`)
+    .run(thread, JSON.stringify([[bia, ["wrote"]], [dani, ["wrote"]]]));
+  f.db.query(`DELETE FROM members WHERE email = ?`).run(dani);
+  expect(who(f, thread).bia).toBeUndefined();
+  expect(f.followingProjected).toEqual([]);
+
+  await f.book.forYouFlush();
+  await f.settle();
+  expect(who(f, thread).bia).toEqual(["wrote"]);
+  expect(who(f, thread).dani).toBeUndefined();
+  expect(f.followingProjected).toEqual([{ email: bia, book: "room01" }]);
+
+  await f.book.forYouFlush();
+  await f.settle();
+  expect(f.followingProjected).toEqual([{ email: bia, book: "room01" }]);
+});
+
+test("a retry cannot restore a departed member's Inbox row, but joining can reproject it", async () => {
   const f = fixture();
   const t = await f.thread("Saída");
   await f.say(t, bia, "Oi");
-  await f.settle();
-  f.book.forYouMembers(people.filter((e) => e !== bia));
+  f.room
+    .query(`INSERT INTO for_you_retry (thread, scan, reasons) VALUES (?, 0, ?)`)
+    .run(t, JSON.stringify([[bia, ["wrote"]]]));
+  // In D1, membership and the person's rows are removed even if the room has a failed projection to retry.
+  f.db.query(`DELETE FROM members WHERE email = ?`).run(bia);
   f.db.query(`DELETE FROM for_you WHERE email = ?`).run(bia);
-  await f.say(t, ana, "Tchau");
+  f.book.forYouMembers(people.filter((e) => e !== bia));
+  await f.book.forYouFlush();
+  expect(who(f, t).bia).toBeUndefined();
+  expect(
+    f.room.query(`SELECT email FROM for_you_people WHERE email = ?`).get(bia),
+  ).toBeNull();
+
+  f.db
+    .query(`INSERT INTO members (book_id, email) VALUES ('room01', ?)`)
+    .run(bia);
+  f.book.forYouMembers(people, [bia]);
   await f.settle();
   expect(who(f, t).bia).toEqual(["wrote"]);
 });
@@ -808,3 +905,53 @@ test("pages: 10 open threads at a time with a cursor, every waiting thread on th
   expect(whole.threads.map((x) => x.thread)).toContain(done);
   expect(whole.threads).toHaveLength(14);
 }, 60_000);
+
+test("scoped Inbox filters page and priority waits to the room before applying their limits", async () => {
+  const a = fixture({ bookId: "roomA0" });
+  const older = await a.thread("A older");
+  await a.say(older, voce, "I follow this thread");
+  const newer = await a.thread("A newer");
+  await a.say(newer, voce, "And this one");
+  const b = fixture({ bookId: "roomB0", db: a.db });
+  const outside = await b.thread("Different room");
+  const post = await b.say(outside, voce, "Followed too");
+  await b.say(outside, ana, "Directed reply", { replyTo: post.id });
+  const env = {
+    DB: workerDb(a.db),
+  } as unknown as Parameters<typeof inboxThreads>[0];
+  const first = await inboxThreads(env, voce, undefined, {
+    limit: 1,
+    room: "roomA0",
+  });
+  expect(first.threads.map((row) => row.thread)).toEqual([newer]);
+  expect(first.next).toBeString();
+  expect(first.scope_complete).toBe(false);
+  const second = await inboxThreads(env, voce, undefined, {
+    limit: 1,
+    room: "roomA0",
+    cursor: first.next!,
+  });
+  expect(second.threads.map((row) => row.thread)).toEqual([older]);
+  const wrongRoom = await inboxThreads(env, voce, undefined, {
+    limit: 1,
+    room: "roomB0",
+    cursor: first.next!,
+  });
+  expect(wrongRoom).toEqual({ threads: [], next: null, scope_complete: false });
+});
+
+test("ordinary activity marks a followed thread unread only for the opted-in follower", async () => {
+  const f = fixture();
+  const t = await f.thread("Activity");
+  await f.say(t, voce, "I follow this thread");
+  await f.say(t, bia, "So do I");
+  f.db.exec(
+    `INSERT INTO notification_settings VALUES ('${voce}', 'activity'), ('${dani}', 'activity')`,
+  );
+  await f.say(t, ana, "New ordinary message");
+  expect(f.news()).toEqual([`voce:u${t}`]);
+  await f.say(t, voce, "Reading it clears the ping");
+  expect(f.news()).toEqual([]);
+  await f.say(t, voce, "My own agent is also activity", { kind: "agent" });
+  expect(f.news()).toEqual([`voce:u${t}`]);
+});

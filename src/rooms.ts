@@ -30,6 +30,9 @@ import {
   FOR_YOU_PAGE_MAX,
   FOR_YOU_PAGE_SQL,
   FOR_YOU_WAITING_SQL,
+  FOR_YOU_ROOM_GAPS_SQL,
+  FOR_YOU_ROOM_PAGE_SQL,
+  FOR_YOU_ROOM_WAITING_SQL,
   decodeCursor,
   encodeCursor,
   gapThreads,
@@ -692,7 +695,7 @@ export async function inboxThreads(
   env: Env,
   email: string,
   ctx?: { waitUntil(p: Promise<unknown>): void },
-  page?: { limit: number; cursor?: string },
+  page?: { limit: number; cursor?: string; room?: string },
 ): Promise<InboxThreadsResult> {
   if (page) return inboxThreadsPage(env, email, page, ctx);
   const filled = await fillForYou(env, email);
@@ -730,33 +733,44 @@ export async function inboxThreads(
 async function inboxThreadsPage(
   env: Env,
   email: string,
-  page: { limit: number; cursor?: string },
+  page: { limit: number; cursor?: string; room?: string },
   ctx?: { waitUntil(p: Promise<unknown>): void },
 ): Promise<InboxThreadsResult> {
   const limit = Math.max(1, Math.min(FOR_YOU_PAGE_MAX, Math.floor(page.limit)));
+  const { room } = page;
+  const scope = room ? { scope_complete: false } : {};
   const after = decodeCursor(page.cursor);
-  const read = env.DB.prepare(FOR_YOU_PAGE_SQL).bind(
+  if (room && after && room !== after.book)
+    return { threads: [], next: null, ...scope };
+  const read = env.DB.prepare(
+    room ? FOR_YOU_ROOM_PAGE_SQL : FOR_YOU_PAGE_SQL,
+  ).bind(
     email,
     after?.ts ?? null,
     after?.book ?? "",
     after?.thread ?? "",
     limit,
+    ...(room ? [room] : []),
   );
   if (after) {
     const rows = (await read.all<ForYouRow>()).results;
     return {
       threads: rows.map(inboxThread),
       next: pageNext(rows, limit),
+      ...scope,
     };
   }
-  const filled = await fillForYou(env, email);
+  const filled = room ? false : await fillForYou(env, email);
   const [pageRows, waiting] = await env.DB.batch<ForYouRow>([
     read,
-    env.DB.prepare(FOR_YOU_WAITING_SQL).bind(email),
+    env.DB.prepare(room ? FOR_YOU_ROOM_WAITING_SQL : FOR_YOU_WAITING_SQL).bind(
+      email,
+      ...(room ? [room] : []),
+    ),
   ]);
   const gaps = (
-    await env.DB.prepare(FOR_YOU_GAPS_SQL)
-      .bind(email, Date.now() - 15 * 60e3)
+    await env.DB.prepare(room ? FOR_YOU_ROOM_GAPS_SQL : FOR_YOU_GAPS_SQL)
+      .bind(email, Date.now() - 15 * 60e3, ...(room ? [room] : []))
       .all<ForYouGap>()
       .catch(() => ({ results: [] as ForYouGap[] }))
   ).results;
@@ -780,7 +794,7 @@ async function inboxThreadsPage(
     ctx.waitUntil(repair);
     ctx.waitUntil(tracked);
   } else await Promise.all([repair, tracked]);
-  return { threads, next: pageNext(rows, limit) };
+  return { threads, next: pageNext(rows, limit), ...scope };
 }
 const pageNext = (rows: readonly ForYouRow[], limit: number) => {
   const last = rows.at(-1);

@@ -306,6 +306,7 @@ const SCHEMA = [
   ...RUM_SCHEMA,
   // The Inbox's threads (src/forYou.ts): every thread that is for a person, across their rooms, written by the rooms.
   ...FOR_YOU_SCHEMA,
+  `CREATE TABLE IF NOT EXISTS notification_settings (email TEXT PRIMARY KEY, level TEXT NOT NULL)`,
   // Public links to a room app (src/share.ts).
   ...FILE_SHARES_SCHEMA,
 ];

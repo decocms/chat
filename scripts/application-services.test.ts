@@ -194,6 +194,7 @@ function fixture(
         logins: [],
       }),
       name: async (name) => ({ ok: true, name }),
+      notificationLevel: async (level) => ({ level }),
       avatar: async () => ({ ok: true, avatar: 1 }),
       connect: async () => ({ ok: true as const }),
       group: async () => ({ id: "group", invited: [] }),

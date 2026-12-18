@@ -6657,7 +6657,7 @@ describe("stable sidebar integration", () => {
       let menu = await threadMenu(rendered, "e");
       expect(menu.labels).toEqual([
         "Copiar link da thread",
-        "Dispensar notificações",
+        "Não tenho interesse",
         "Marcar como feita",
         "Webhooks",
       ]);
@@ -9530,6 +9530,7 @@ describe("account", () => {
           names.push(name);
           return pending.promise;
         },
+        notificationLevel: async (level) => ({ level }),
         avatar: async () => ({ ok: true, avatar: 1 }),
         connect: async () => ({ ok: true as const }),
         group: async () => ({ id: "group", invited: [] }),
