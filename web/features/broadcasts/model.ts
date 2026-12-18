@@ -1,8 +1,11 @@
 // Broadcasts ("Comunicados", shared/broadcast.ts) in the app: the create screen's draft and the recipient's labels.
-// Pure: no browser state. The screen is BroadcastComposer.svelte, the thread's card BroadcastCard.svelte.
+// Pure: no browser state. The screen is BroadcastComposer.svelte, the thread's card BroadcastCard.svelte, the
+// sender's tracking card BroadcastTracker.svelte and its "Ver todos" BroadcastPanel.svelte.
 import {
   BROADCAST_EXCLUDED,
   broadcastWait,
+  trackActive,
+  type BroadcastCounts,
   type BroadcastExcluded,
   type BroadcastMode,
 } from "../../../shared/broadcast";
@@ -10,6 +13,7 @@ import { closedRoom } from "../../../shared/dm";
 import type {
   BroadcastAudience,
   BroadcastPreviewResult,
+  BroadcastRecipient,
   MeResult,
 } from "../../../shared/schemas";
 import type { Epic } from "../../../shared/room";
@@ -210,6 +214,130 @@ export function broadcastCardState(
     done,
   };
 }
+
+// ---- the sender's tracking (BroadcastTracker.svelte, BroadcastPanel.svelte) ----
+
+/** "Ver todos"'s filters. "out": people out of the count (dismissed, not delivered, cancelled), shown only when any. */
+export type TrackFilter = "pending" | "done" | "replied" | "out";
+export const TRACK_FILTERS: readonly TrackFilter[] = [
+  "pending",
+  "done",
+  "replied",
+  "out",
+];
+type TrackRow = Pick<BroadcastRecipient, "status" | "replied_at">;
+/** The row is in this filter. Pendentes has the people on the way too (queued). */
+export function inFilter(row: TrackRow, filter: TrackFilter) {
+  switch (filter) {
+    case "pending":
+      return row.status === "pending" || row.status === "queued";
+    case "done":
+      return row.status === "done";
+    case "replied":
+      return !!row.replied_at;
+    case "out":
+      return (
+        row.status === "dismissed" ||
+        row.status === "failed" ||
+        row.status === "cancelled"
+      );
+  }
+}
+export function filterCounts(rows: readonly TrackRow[]) {
+  return Object.fromEntries(
+    TRACK_FILTERS.map((f) => [f, rows.filter((r) => inFilter(r, f)).length]),
+  ) as Record<TrackFilter, number>;
+}
+/** The filter "Ver todos" opens on: Pendentes while anyone is pending, else Feitos. */
+export const firstFilter = (
+  counts: Record<TrackFilter, number>,
+): TrackFilter =>
+  counts.pending ? "pending" : counts.done ? "done" : "replied";
+
+/** A time as the panel shows it: "14:02" today, "ter. 15:10" this week, "12/12 15:10" before. */
+export function whenLabel(ts: number, lang: "pt" | "en", now = Date.now()) {
+  const locale = lang === "en" ? "en-US" : "pt-BR";
+  const at = new Date(ts),
+    today = new Date(now);
+  const time = at.toLocaleTimeString(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  if (at.toDateString() === today.toDateString()) return time;
+  const day =
+    now - ts < 6 * 864e5
+      ? at.toLocaleDateString(locale, { weekday: "short" })
+      : at.toLocaleDateString(locale, { day: "2-digit", month: "2-digit" });
+  return `${day} ${time}`;
+}
+
+/** One person's state, as the panel's row says it: "feito sex. 10:02", "pendente · leu ter. 15:10", "pendente · não
+ *  leu", "dispensado", "não entregue". */
+export function recipientState(
+  row: Pick<BroadcastRecipient, "status" | "read_at" | "done_at" | "error">,
+  mode: BroadcastMode,
+  t: Copy,
+  when: (ts: number) => string,
+) {
+  switch (row.status) {
+    case "done":
+      if (!row.done_at) return mode === "ack" ? t("ciente") : t("feito");
+      return mode === "ack"
+        ? t("ciente {when}", { when: when(row.done_at) })
+        : t("feito {when}", { when: when(row.done_at) });
+    case "pending":
+      return `${t("pendente")} · ${
+        row.read_at
+          ? t("leu {when}", { when: when(row.read_at) })
+          : t("não leu")
+      }`;
+    case "queued":
+      return t("enviando");
+    case "dismissed":
+      return t("dispensado");
+    case "cancelled":
+      return t("não enviado: encerrado antes");
+    case "failed":
+      return row.error === "out_of_reach"
+        ? t("não entregue: fora do seu alcance")
+        : t("não entregue");
+  }
+}
+
+/** The card's count line, each side in its number: "1 feito · 2 pendentes", "2 cientes · 1 pendente". Pending has
+ *  the people on the way too (queued). */
+export function trackCountLabels(
+  c: BroadcastCounts,
+  mode: BroadcastMode,
+  t: Copy,
+) {
+  const n = c.done;
+  const waiting = c.pending + c.queued;
+  return {
+    done:
+      mode === "ack"
+        ? n === 1
+          ? t("1 ciente")
+          : t("{n} cientes", { n })
+        : n === 1
+          ? t("1 feito")
+          : t("{n} feitos", { n }),
+    waiting:
+      waiting === 1 ? t("1 pendente") : t("{n} pendentes", { n: waiting }),
+  };
+}
+
+/** How many people "Lembrar pendentes" reaches: the delivered people who are not done and were not dismissed (the
+ *  server's nudgeBroadcast). "Ver todos" passes its rows, which change at once on "Dispensar"; the card's counts
+ *  follow from the server a moment later. */
+export const nudgeCount = (
+  c: Pick<BroadcastCounts, "pending">,
+  rows?: readonly Pick<BroadcastRecipient, "status">[] | null,
+) => (rows ? rows.filter((r) => r.status === "pending").length : c.pending);
+
+/** The card's progress: done of the people still counted (0..100). */
+export const trackProgress = (c: BroadcastCounts) =>
+  (c.done / Math.max(1, trackActive(c))) * 100;
 
 /** The end of a done broadcast thread names who did it: its recipient, a person (only they mark it; src/book.ts
  *  refuses their agent), not "Agent fez". `null`: not a broadcast, or not done. */

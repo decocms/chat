@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3618,6 +3618,8 @@ try {
   if (flag("longmd")) await longMdScreens(browser, shots, room);
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
   if (flag("broadcast")) await broadcastScreens(browser, shots);
+  if (flag("broadcast-tracking"))
+    await broadcastTrackingScreens(browser, shots);
   if (flag("mention-me")) await mentionMeScreens(browser, shots, room);
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
   if (flag("inbox-brief")) await inboxBriefScreens(browser, shots);
@@ -11133,6 +11135,262 @@ async function broadcastScreens(
     "done",
     "broadcast: Bia's Feito did not reach the sender's list",
   );
+}
+
+/**
+ * The sender's tracking of a broadcast (--broadcast-tracking, shared/broadcast.ts). Three test colleagues on the test
+ * email's domain (Bia, Caio, Dani; Bia and Caio in a room "Produto"). The broadcast goes by the API; then Bia replies in
+ * her thread, Caio marks his done, Dani does nothing. At 1440 px and 390 px, light and dark: the tracking card in the
+ * sender's smart Inbox (1 feito, 2 pendentes), and "Ver todos" on Pendentes, Feitos and Com resposta. At 1440 px light:
+ * "Dispensar" Dani (with "Desfazer"), "Lembrar pendentes" after the click, the "Encerrar" confirm, and "Comunicado
+ * para a sala" from the room's menu with the room's chip in the create screen. The run fails if the card's counts or
+ * a filter's people are wrong, the reminder does not say when it works again, or the room's chip is not in the draft.
+ */
+async function broadcastTrackingScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const headers = (email?: string) => ({
+    "content-type": "application/json",
+    origin: base,
+    ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+  });
+  const call = async <T>(path: string, body?: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: headers(email),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as T;
+  };
+  const { email: owner } = (await me.clone().json()) as { email: string };
+  const domain = owner.split("@")[1] ?? "example.test";
+  const [bia, caio, dani] = ["bia", "caio", "dani"].map(
+    (who) => `${who}@${domain}`,
+  ) as [string, string, string];
+  await call("/api/me", { name: "Ana Souza" });
+  for (const [email, name] of [
+    [bia, "Bia Lima"],
+    [caio, "Caio Reis"],
+    [dani, "Dani Melo"],
+  ] as const)
+    await call("/api/me", { name }, email);
+  const { id: product } = await call<{ id: string }>("/api/books", {
+    title: "Produto",
+  });
+  for (const email of [bia, caio]) {
+    await call(`/api/books/${product}/members`, { email });
+    await call(`/api/books/${product}/invite`, { yes: true }, email);
+  }
+  const due = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
+  const { id } = await call<{ id: string }>("/api/broadcasts", {
+    client_id: crypto.randomUUID(),
+    title: "Ligar o 2FA até sexta",
+    body: "Todo mundo precisa ligar o 2FA no Google até sexta. O passo a passo está no doc da sala.",
+    mode: "done",
+    due,
+    audience: { people: [bia, caio, dani] },
+  });
+  type Detail = {
+    broadcast: { tracker: { book_id: string; thread: string } | null };
+    recipients: {
+      email: string;
+      status: string;
+      book_id: string | null;
+      thread: string | null;
+    }[];
+  };
+  let detail: Detail | null = null;
+  for (let i = 0; i < 40; i++) {
+    detail = await call<Detail>(`/api/broadcasts/${id}`);
+    if (
+      detail.broadcast.tracker &&
+      detail.recipients.every((r) => r.book_id && r.thread)
+    )
+      break;
+    await Bun.sleep(500);
+  }
+  const tracker = detail?.broadcast.tracker;
+  if (!tracker || !detail?.recipients.every((r) => r.thread))
+    throw new Error("broadcast-tracking: the delivery did not finish");
+  const of = (email: string) =>
+    detail!.recipients.find((r) => r.email === email)!;
+  const open = async (width: number, scheme: "light" | "dark", as?: string) => {
+    const phone = width === 390;
+    const context = await browser.newContext({
+      viewport: phone ? { width, height: 844 } : { width, height: 900 },
+      isMobile: phone,
+      hasTouch: phone,
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    if (as)
+      await context.addCookies([
+        { name: "dev_as", value: encodeURIComponent(as), url: base },
+      ]);
+    return { context, page: await context.newPage() };
+  };
+  // Bia replies, Caio marks it done (each in their own thread, as themselves).
+  for (const [email, command] of [
+    [
+      bia,
+      {
+        t: "msg",
+        thread: of(bia).thread,
+        text: "Liguei, mas o app pede outro código. Pode ajudar?",
+        client_id: crypto.randomUUID(),
+      },
+    ],
+    [caio, { t: "epic.status", id: of(caio).thread, status: "done" }],
+  ] as const) {
+    const { context, page } = await open(1440, "light", email);
+    const dm = of(email).book_id!;
+    await page.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+    await commands(page, dm, [command]);
+    await context.close();
+  }
+  const shot = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  // "Encerrar" keeps its line (the card's: with "Ver todos"; the panel's: with "Lembrar"), and "Lembrete enviado. De
+  // novo …" goes under the buttons.
+  const closeInLine = async (scope: Locator, anchor: string, where: string) => {
+    const [mate, close, next] = await Promise.all([
+      scope.locator(anchor).first().boundingBox(),
+      scope.locator("[data-broadcast-close]").first().boundingBox(),
+      scope.locator("[data-broadcast-nudge-next]").first().boundingBox(),
+    ]);
+    const mid = (box: { y: number; height: number }) => box.y + box.height / 2;
+    assert.ok(
+      mate && close && Math.abs(mid(mate) - mid(close)) < 4,
+      `broadcast-tracking: "Encerrar" left its line in the ${where}`,
+    );
+    assert.ok(
+      next && next.y >= close.y + close.height - 1,
+      `broadcast-tracking: the reminder's line is not under the buttons in the ${where}`,
+    );
+  };
+  const people = (page: Page) =>
+    page
+      .locator("[data-broadcast-person]")
+      .evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute("data-broadcast-person")).sort(),
+      );
+  const combos = [
+    [1440, "light"],
+    [1440, "dark"],
+    [390, "light"],
+    [390, "dark"],
+  ] as const;
+  const trackUrl = `${base}/b/${tracker.book_id}?t=${encodeURIComponent(tracker.thread)}`;
+  for (const [width, scheme] of combos) {
+    const { context, page } = await open(width, scheme);
+    const suffix = `${scheme}-${width}`;
+    await page.goto(trackUrl, { waitUntil: "networkidle" });
+    // The card changes on the smart Inbox's alarm, 2 s after the last change.
+    await page
+      .locator("[data-broadcast-counts]", { hasText: "1 feito · 2 pendentes" })
+      .first()
+      .waitFor({ timeout: 20_000 });
+    await shot(page, `broadcast-track-card-${suffix}.png`);
+    await page.locator("[data-broadcast-all]").first().click();
+    await page.locator("[data-broadcast-panel]").waitFor();
+    await page.locator("[data-broadcast-person]").first().waitFor();
+    assert.deepEqual(await people(page), [bia, dani].sort());
+    await shot(page, `broadcast-track-pending-${suffix}.png`);
+    await page.locator('[data-broadcast-filter="done"]').click();
+    assert.deepEqual(await people(page), [caio]);
+    await shot(page, `broadcast-track-done-${suffix}.png`);
+    await page.locator('[data-broadcast-filter="replied"]').click();
+    assert.deepEqual(await people(page), [bia]);
+    await page.locator("[data-broadcast-reply]").first().waitFor();
+    await shot(page, `broadcast-track-replied-${suffix}.png`);
+    await context.close();
+  }
+  {
+    const { context, page } = await open(1440, "light");
+    const suffix = "light-1440";
+    await page.goto(trackUrl, { waitUntil: "networkidle" });
+    await page.locator("[data-broadcast-all]").first().click();
+    await page.locator(`[data-broadcast-dismiss="${dani}"]`).click();
+    await page.locator("[data-broadcast-dismiss-undo]").waitFor();
+    // The reminder counts only who is still pending: Bia (Caio is done, Dani is out).
+    assert.match(
+      await page
+        .locator("[data-broadcast-panel] [data-broadcast-nudge]")
+        .innerText(),
+      /Lembrar 1 pendente$/,
+    );
+    await shot(page, `broadcast-track-dismissed-${suffix}.png`);
+    await page.locator("[data-broadcast-dismiss-undo]").click();
+    await page
+      .locator(
+        `[data-broadcast-person="${dani}"][data-broadcast-status="pending"]`,
+      )
+      .waitFor();
+    await page.locator("[data-broadcast-panel] [data-broadcast-nudge]").click();
+    await page
+      .locator("[data-broadcast-panel] [data-broadcast-nudge-next]")
+      .waitFor({ timeout: 10_000 });
+    await closeInLine(
+      page.locator("[data-broadcast-panel]"),
+      "[data-broadcast-nudge]",
+      "panel",
+    );
+    await shot(page, `broadcast-track-nudged-${suffix}.png`);
+    await page.keyboard.press("Escape");
+    await page.locator("[data-broadcast-panel]").waitFor({ state: "detached" });
+    const card = page.locator("[data-broadcast-track]").first();
+    await card.locator("[data-broadcast-nudge-next]").waitFor();
+    await closeInLine(card, "[data-broadcast-all]", "card");
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, `broadcast-track-nudged-card-${suffix}.png`);
+    await page.locator("[data-broadcast-close]").first().click();
+    await page.getByRole("alertdialog").waitFor();
+    await shot(page, `broadcast-track-close-${suffix}.png`);
+    await page.keyboard.press("Escape");
+    // "Comunicado para a sala": the room's menu opens the create screen with its chip.
+    await page.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
+    await page
+      .locator(`[data-room-id="${product}"]`)
+      .first()
+      .click({ button: "right" });
+    await page.locator(`[data-room-menu="${product}"]`).waitFor();
+    await shot(page, `broadcast-track-room-menu-${suffix}.png`);
+    await page.locator("[data-room-menu-broadcast]").click();
+    await page.locator("[data-broadcast-composer]").waitFor();
+    await page.locator(`[data-broadcast-recipient="${bia}"]`).waitFor();
+    assert.match(
+      await page.locator("[data-broadcast-chips]").innerText(),
+      /Produto/,
+    );
+    await shot(page, `broadcast-track-room-compose-${suffix}.png`);
+    await context.close();
+  }
+  // At 390 px, after the reminder: the card and "Ver todos" keep "Encerrar" on the buttons' line.
+  {
+    const { context, page } = await open(390, "light");
+    const suffix = "light-390";
+    await page.goto(trackUrl, { waitUntil: "networkidle" });
+    const card = page.locator("[data-broadcast-track]").first();
+    await card.locator("[data-broadcast-nudge-next]").waitFor();
+    await closeInLine(card, "[data-broadcast-all]", "card at 390 px");
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, `broadcast-track-nudged-card-${suffix}.png`);
+    await card.locator("[data-broadcast-all]").click();
+    await page.locator("[data-broadcast-person]").first().waitFor();
+    await closeInLine(
+      page.locator("[data-broadcast-panel]"),
+      "[data-broadcast-nudge]",
+      "panel at 390 px",
+    );
+    await shot(page, `broadcast-track-nudged-${suffix}.png`);
+    await context.close();
+  }
 }
 
 /** --mention-search: the @ list finds a piece of a handle, name or email, accents and case ignored, best match first.
