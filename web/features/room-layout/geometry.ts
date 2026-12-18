@@ -20,8 +20,7 @@ import type {
 
 /**
  * One mounted layout owns its observers, the width resize and genuine CSS playback. On phones it fades the doc pane
- * in where the chat was. The threads drawer is not here: it is a Drawer (lib/studio/drawer.ts), like every phone
- * drawer (Gimenes #6221).
+ * in where the chat was.
  */
 export function createRoomGeometry(options: {
   cells: RoomLayoutCells;

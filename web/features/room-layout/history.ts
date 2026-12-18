@@ -10,7 +10,7 @@ const marker = (value: unknown): { token: string; sheet: RoomSheet } | null => {
     !("token" in entry) ||
     !("sheet" in entry) ||
     typeof entry.token !== "string" ||
-    (entry.sheet !== "doc" && entry.sheet !== "side")
+    entry.sheet !== "doc"
   )
     return null;
   return { token: entry.token, sheet: entry.sheet };

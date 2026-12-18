@@ -2,7 +2,7 @@ import type { Snippet } from "svelte";
 import type { Readable } from "svelte/store";
 import type { DocumentPane } from "../documents/types";
 
-export type RoomSheet = "side" | "doc";
+export type RoomSheet = "doc";
 export type RoomLayoutState = {
   pane: DocumentPane;
   sheet: RoomSheet | null;
@@ -10,7 +10,7 @@ export type RoomLayoutState = {
   sidebarCollapsed: boolean;
   mobile: boolean;
   closingUnconfirmed: boolean;
-  /** The phone doc pane while it is shown or fading out (the threads drawer is a Drawer, not here). */
+  /** The phone doc pane while it is shown or fading out. */
   presentedSheet: "doc" | null;
   /** Desktop: the column shutting (◫); it stays drawn until its transition ends. */
   columnSliding: "close" | null;
@@ -106,7 +106,6 @@ export type RoomLayoutProps = {
   labels: {
     documentWidth: string;
     closeDocument: string;
-    closeSidebar: string;
     closeSheet: string;
     historyUnconfirmed: string;
     historyRetry: string;

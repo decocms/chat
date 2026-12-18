@@ -1,7 +1,5 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import Drawer from "../../lib/studio/Drawer.svelte";
-  import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
   import { paneFocus } from "./focus";
@@ -162,35 +160,8 @@
       $view.resizing && "cursor-col-resize select-none",
     ]}
   >
-    {#if $view.mobile}
-      <!-- Phones: the threads are a drawer from the top, the same Drawer as every phone drawer (Gimenes #6221).
-           Closing it goes through the room's history, so Back closes it too. -->
-      <Drawer
-        open={$view.active && $view.sheet === "side"}
-        onOpenChange={(open) => {
-          if (!open) owner.closeSheet();
-        }}
-      >
-        <DrawerContent
-          side="top"
-          fill
-          closeLabel={props.labels.closeSidebar}
-          aria-label={props.labels.closeSidebar}
-          data-room-sidebar
-          overlayProps={{
-            "data-room-scrim": "",
-            "aria-label": props.labels.closeSheet,
-          }}
-          surfaceClass="bg-sidebar text-sidebar-foreground"
-        >
-          <div
-            class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
-          >
-            {@render props.sidebar()}
-          </div>
-        </DrawerContent>
-      </Drawer>
-    {:else if !props.noSidebar}
+    <!-- Phones: no threads drawer (Gimenes, df22340d msg 3135): Back and the Home's Threads tab list the threads. -->
+    {#if !$view.mobile && !props.noSidebar}
       <aside
         data-room-sidebar
         class={[
@@ -220,7 +191,6 @@
       ></div>{/if}
     <div
       bind:this={header}
-      inert={$view.mobile && $view.sheet === "side"}
       data-room-header
       class={[
         // data-quiet-bar: the panel's ✕ was just clicked; no hover until the pointer moves (RoomScene's closePanel).
@@ -242,7 +212,7 @@
     <!-- No strip under the bar in the sheet (Gimenes #6117): the ⋮ switches panes. The cell stays for the layout, empty. -->
     <div
       bind:this={peek}
-      inert={props.overlayOpen || ($view.mobile && $view.sheet === "side")}
+      inert={props.overlayOpen}
       data-room-peek
       class={"hidden"}
     >
@@ -402,14 +372,12 @@
     </section>
     {#if tabs}<div
         data-room-tabbar
-        inert={$view.sheet === "side"}
         class="pointer-events-none z-30 col-start-2 row-start-6 min-w-0 [[data-room-layout]:has([data-room-composer]:focus-within)_&]:hidden"
       >
         {@render props.tabbar?.()}
       </div>{/if}
     {#if props.overlayOpen}<div
         data-room-inbox-surface
-        inert={$view.mobile && $view.sheet === "side"}
         class={[
           "z-30 col-start-2 col-end-4 row-end-6 min-h-0 min-w-0 overflow-hidden bg-background",
           // Under the top bar, which keeps its Inbox button pressed (phones) or runs across (desktop).

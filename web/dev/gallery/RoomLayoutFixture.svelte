@@ -41,7 +41,6 @@
   const labels = {
     documentWidth: "Document width",
     closeDocument: "Close document",
-    closeSidebar: "Close sidebar",
     closeSheet: "Close panel",
     historyUnconfirmed: "Panel Back is unconfirmed.",
     historyRetry: "Retry panel Back",
@@ -93,8 +92,6 @@
       >
     {:else}<Button size="sm" onclick={() => owner.openSheet("doc")}
         >Open document</Button
-      ><Button size="sm" onclick={() => owner.openSheet("side")}
-        >Open sidebar</Button
       >
       <Button size="sm" onclick={() => owner.setPane("doc", { open: true })}
         >Document pane</Button

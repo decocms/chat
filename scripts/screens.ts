@@ -3068,7 +3068,7 @@ try {
   }
   if (flag("threads")) {
     // The sidebar's tabs Mine, Open and Done (Viktor): one room with threads of each kind, one where none is yours and
-    // none is done. Each tab at 1440 px, and in the phone's drawer at 390 px.
+    // none is done. Each tab at 1440 px. Phones have no threads drawer (Gimenes, df22340d msg 3135).
     const domain =
       ((await me.clone().json()) as { email: string }).email.split("@")[1] ??
       "";
@@ -3119,18 +3119,12 @@ try {
       desk,
       colleague,
     );
-    const phone = await browser.newPage({
-      viewport: { width: 390, height: 844 },
-      isMobile: true,
-      hasTouch: true,
-    });
     for (const [id, tabs] of [
       [full, ["mine", "open", "done"]],
       [none, ["mine", "done"]],
     ] as const) {
       const empty = id === none ? "-empty" : "";
       await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-      await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
       for (const tab of tabs) {
         await desk.locator(`[data-threads-tab=${tab}]`).click();
         await desk.mouse.move(0, 0);
@@ -3139,16 +3133,6 @@ try {
           path: join(out, `threads-${tab}${empty}-1440.png`),
         });
         shots.push(`threads-${tab}${empty}-1440.png`);
-        // The drawer keeps the tab: the desktop's pick is stored per room on this device, the phone's is its own.
-        await phone.locator("[data-phone-title]").tap();
-        await phone.locator(`[data-threads-tab=${tab}]`).tap();
-        await phone.waitForTimeout(400);
-        await phone.screenshot({
-          path: join(out, `threads-${tab}${empty}-390.png`),
-        });
-        shots.push(`threads-${tab}${empty}-390.png`);
-        await phone.keyboard.press("Escape");
-        await phone.waitForTimeout(300);
       }
     }
   }
@@ -3221,8 +3205,9 @@ try {
     };
     for (const text of Object.values(links)) await post(text);
 
-    for (const width of [1440, 390]) {
-      const phone = width === 390;
+    // At 1440 px only: the order is the room sidebar's, and phones have no threads drawer (Gimenes, df22340d msg 3135).
+    for (const width of [1440]) {
+      const phone = (width as number) === 390;
       const context = await browser.newContext({
         viewport: phone
           ? { width: 390, height: 844 }
@@ -3997,7 +3982,8 @@ try {
     // thread and in the smart Inbox's. Apps lists the other panes (Equipe in a room, Arquivos…). Chat (the middle) is open while the conversation shows; Doc opens the doc and is
     // open. The top bar keeps only ← and the title. At 390 px, light and dark, a room's thread and an Inbox thread,
     // with Chat open, Doc open and Arquivos open from Apps. The run fails if the bar shows while the composer has the focus (the keyboard), if the open item is not filled or has no bar, another item is
-    // filled or has a bar, the top bar has a button after the title, or the composer is not right on the bar.
+    // filled or has a bar, the top bar has a button after the title, a tap on the title opens anything (no threads
+    // drawer, msg 3135; light and dark, `phone-title-tap-*`), or the composer is not right on the bar.
     const seed = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
@@ -4097,6 +4083,43 @@ try {
           0,
           `${where}: the top bar has buttons after the title`,
         );
+        // The title is only where you are (Gimenes, df22340d msg 3135): a tap on it opens nothing (no threads
+        // drawer, no sheet, no new address).
+        const title = page.locator("[data-room-bar] [data-phone-title]");
+        assert.equal(
+          await title.evaluate(
+            (node) => node.tagName === "BUTTON" || node.hasAttribute("onclick"),
+          ),
+          false,
+          `${where}: the title is a button`,
+        );
+        assert.equal(
+          await title.locator("use[href$='#chevron-down']").count(),
+          0,
+          `${where}: the title has a chevron`,
+        );
+        const address = page.url();
+        await title.tap();
+        await page.waitForTimeout(700);
+        assert.equal(
+          page.url(),
+          address,
+          `${where}: the title's tap navigates`,
+        );
+        assert.equal(
+          await page.locator("[data-room-layout]").getAttribute("data-sheet"),
+          null,
+          `${where}: the title's tap opens a sheet`,
+        );
+        assert.equal(
+          await page.locator("[data-room-sidebar], [data-room-scrim]").count(),
+          0,
+          `${where}: the title's tap opens the threads drawer`,
+        );
+        await page.screenshot({
+          path: join(out, `phone-title-tap-${where}-${scheme}-390.png`),
+        });
+        shots.push(`phone-title-tap-${where}-${scheme}-390.png`);
         const composer = (await page
           .locator("[data-room-composer]")
           .boundingBox())!;
@@ -7532,8 +7555,7 @@ async function threadParityScreens(
 /**
  * A thread row's menu in the room's inbox (--threadmenu): a right-click at 1440 px, "Copiar link da thread" and the
  * room's "Copiado", "Marcar como feita" (the row reads as done at once and stays in Todas, muted), then Todas with
- * "Reabrir thread". At 390 px a long press in the drawer opens the same menu (the thread does not open,
- * the drawer stays), then the status item.
+ * "Reabrir thread".
  * The run fails if the clipboard does not hold the thread's link or the thread is not under Todas.
  */
 async function threadMenuScreens(
@@ -7609,40 +7631,7 @@ async function threadMenuScreens(
   await desk.keyboard.press("Escape");
   await context.close();
 
-  // Phone: the drawer's rows, a long press on one.
-  const phone = await browser.newPage({
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-  });
-  const other = "c0000004";
-  await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  await phone.locator("[data-phone-title]").tap();
-  await phone.locator("[data-inbox-chip=all]").tap();
-  await row(phone, other).waitFor();
-  const box = (await row(phone, other).boundingBox())!;
-  const cdp = await phone.context().newCDPSession(phone);
-  await cdp.send("Input.dispatchTouchEvent", {
-    type: "touchStart",
-    touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
-  });
-  await phone.waitForTimeout(700);
-  await cdp.send("Input.dispatchTouchEvent", {
-    type: "touchEnd",
-    touchPoints: [],
-  });
-  await phone.locator(`[data-thread-menu="${other}"]`).waitFor();
-  await phone.waitForTimeout(300);
-  if (new URL(phone.url()).searchParams.get("t") === other)
-    throw new Error("long press: the thread opened under its menu");
-  await shot(phone, "threadmenu-longpress-390.png");
-  await phone
-    .locator(`[data-thread-menu="${other}"] [data-thread-menu-status=done]`)
-    .tap();
-  await phone.locator("[data-inbox-chip=all]").tap();
-  await row(phone, other).waitFor({ state: "visible" });
-  await shot(phone, "threadmenu-done-390.png");
-  await phone.close();
+  // Phones have no threads drawer (Gimenes, df22340d msg 3135): no long press on a row at 390 px.
 }
 
 /**
@@ -7650,7 +7639,7 @@ async function threadMenuScreens(
  * mistake. At 1440 px, a right-click on the thread's card in main shows "Matar thread" (danger), then a right-click on
  * its row in the sidebar; "Matar thread" there removes the row at once and the notice says "Thread morta" with
  * "Desfazer". "Desfazer" brings the row back; a second kill stays. The agent's post into the killed thread is refused
- * with thread_killed and a message for the agent. At 390 px a long press on a row in the drawer shows the same item.
+ * with thread_killed and a message for the agent.
  * The run fails if the row stays after the kill, does not come back after "Desfazer", or the agent's post is not
  * refused.
  */
@@ -7750,33 +7739,7 @@ async function killThreadScreens(
   console.log(`kill-thread: agent post refused: ${refused.message}`);
   await desk.close();
 
-  // Phone: a long press on the other thread's row in the drawer.
-  const phone = await browser.newPage({
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-    locale: "pt-BR",
-  });
-  await phone.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
-  await phone.locator("[data-phone-title]").tap();
-  await phone.locator("[data-inbox-chip=all]").tap();
-  await row(phone, keep).waitFor();
-  if (await row(phone, wrong).count())
-    throw new Error("kill-thread: the killed thread is in the phone's drawer");
-  const box = (await row(phone, keep).boundingBox())!;
-  const cdp = await phone.context().newCDPSession(phone);
-  await cdp.send("Input.dispatchTouchEvent", {
-    type: "touchStart",
-    touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
-  });
-  await phone.waitForTimeout(700);
-  await cdp.send("Input.dispatchTouchEvent", {
-    type: "touchEnd",
-    touchPoints: [],
-  });
-  await menu(phone, keep).locator("[data-thread-menu-kill]").waitFor();
-  await shot(phone, "kill-thread-menu-390.png");
-  await phone.close();
+  // Phones have no threads drawer (Gimenes, df22340d msg 3135): no row to long-press at 390 px.
 }
 
 /**
@@ -9655,7 +9618,7 @@ async function unreadOnlyScreens(
   const runs = [
     [1440, 900, "pt-BR", "light", "1440"],
     [1440, 900, "pt-BR", "dark", "dark-1440"],
-    [390, 844, "en-US", "light", "390"],
+    // No 390 px: phones have no threads drawer (Gimenes, df22340d msg 3135).
   ] as const;
   for (const [width, height, locale, scheme, tag] of runs) {
     const context = await browser.newContext({
@@ -9666,9 +9629,6 @@ async function unreadOnlyScreens(
     });
     const desk = await context.newPage();
     await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-    if (width < 900) {
-      await desk.locator("[data-phone-title]").tap();
-    }
     const toggle = desk.locator("[data-inbox-unread-only]:visible");
     await desk.locator("[data-inbox-chip=all]:visible").click();
     await desk.locator("[data-inbox-wrap]:visible").first().waitFor();
@@ -9690,15 +9650,6 @@ async function unreadOnlyScreens(
     await shot(`unread-only-on-${tag}.png`);
     // The choice stays in this browser.
     await desk.reload({ waitUntil: "networkidle" });
-    // A phone may come back with its drawer open: the title is inert then.
-    if (width < 900) {
-      await desk
-        .locator("[data-inbox-chip=all]:visible, [data-phone-title]:visible")
-        .first()
-        .waitFor();
-      if (!(await desk.locator("[data-inbox-chip=all]:visible").count()))
-        await desk.locator("[data-phone-title]").tap();
-    }
     await desk.locator("[data-inbox-chip=all]:visible").click();
     await desk.locator("[data-inbox-wrap]:visible").first().waitFor();
     await toggle.waitFor();
@@ -9714,7 +9665,7 @@ async function unreadOnlyScreens(
 /**
  * The digits of the room's inbox (--digits): at 1440 px, under each chip, the first 8 rows as drawn carry the keys of
  * 1 to 8 as a hint that shows only while the pointer is on the row, and the modifier with 2 opens the second row, also
- * from the composer. At 390 px the drawer shows no hint.
+ * from the composer.
  */
 async function digitScreens(
   browser: import("playwright").Browser,
@@ -9880,27 +9831,14 @@ async function digitScreens(
   await shot(desk, "digits-search-1440.png");
   await context.close();
 
-  // Phone: the drawer's rows have no digit.
-  const phone = await browser.newPage({
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-  });
-  await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  await phone.locator("[data-phone-title]").tap();
-  await phone.locator("[data-inbox-chip=all]").tap();
-  await phone.locator("[data-inbox-wrap]:visible").first().waitFor();
-  if (await phone.locator("[data-inbox-digit]:visible").count())
-    throw new Error("digits: the phone drawer shows a hint");
-  await shot(phone, "digits-390.png");
-  await phone.close();
+  // Phones have no threads drawer (Gimenes, df22340d msg 3135), so no rows to check at 390 px.
 }
 
 /**
  * The unsent drafts in the room's inbox (--drafts): at 1440 px in Portuguese, a thread with text in its composer shows
  * the pencil and "Rascunho: …" on its row after you open another thread, the room's name shows the pencil for the
  * main thread, and the open thread's row shows nothing. The marks stay after a reload (light and dark), and leave when
- * the draft is sent or erased. At 390 px in English the drawer's row shows "Draft: …".
+ * the draft is sent or erased.
  */
 async function draftScreens(
   browser: import("playwright").Browser,
@@ -10041,31 +9979,7 @@ async function draftScreens(
   await shot(desk, "drafts-sent-1440.png");
   await context.close();
 
-  // Phone, in English: the drawer's row shows the draft of the thread you left.
-  const phoneContext = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-    locale: "en-US",
-  });
-  const phone = await phoneContext.newPage();
-  await phone.goto(`${base}/b/${id}?t=${c}`, { waitUntil: "networkidle" });
-  const field = phone.locator("[data-composer] textarea:visible").first();
-  await field.tap();
-  await phone.keyboard.type("Still missing the last slide");
-  await phone.locator("[data-phone-title]").tap();
-  await phone.locator("[data-inbox-chip=all]").tap();
-  await row(phone, d).tap();
-  await opened(phone, d);
-  await phone.locator("[data-phone-title]").tap();
-  await expectDrafts(phone, "the phone drawer", {
-    [c]: "Draft: Still missing the last slide",
-    [d]: null,
-  });
-  await phone.waitForTimeout(400);
-  await phone.screenshot({ path: join(out, "drafts-390.png") });
-  shots.push("drafts-390.png");
-  await phoneContext.close();
+  // Phones have no threads drawer (Gimenes, df22340d msg 3135): no row to show a draft at 390 px.
 }
 
 /**

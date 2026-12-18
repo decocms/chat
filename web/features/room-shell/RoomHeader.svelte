@@ -526,15 +526,13 @@
             />{/if}</IconButton
         >{/snippet}</Snapshot
     >{/key}
-  <button
-    type="button"
+  <!-- Only the place you are in: no tap opens a list of the room's threads (Gimenes, df22340d msg 3135); ← goes back
+       to the room, and the Home's Threads tab lists them. -->
+  <div
     data-phone-title
-    aria-label={t("Trocar de conversa")}
-    class="flex min-w-0 flex-1 basis-0 cursor-pointer items-center justify-start gap-2 rounded-lg border-0 bg-transparent px-1.5 py-1 text-left font-sans text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
-    onclick={(event) => {
-      if (live(event)) header.onopenside();
-    }}
-    >{#if soloMain}<!-- The Inbox, "chat": chat's own picture. --><RoomAvatar
+    class="flex min-w-0 flex-1 basis-0 items-center justify-start gap-2 px-1.5 py-1 text-left font-sans text-foreground md:hidden"
+  >
+    {#if soloMain}<!-- The Inbox, "chat": chat's own picture. --><RoomAvatar
         title={CHANNEL_NAME}
         icon={null}
         person={{ email: "ai" }}
@@ -581,7 +579,7 @@
         ><span
           class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
           ><span data-phone-thread class="min-w-0 truncate">{phoneTitle}</span
-          ><Icon icon="chevron-down" size={16} class="shrink-0" /></span
+          ></span
         ></span
       >{:else}<span class="flex min-w-0 flex-col items-start"
         ><span
@@ -599,7 +597,7 @@
               : soloMain
                 ? CHANNEL_NAME
                 : phoneTitle}</span
-          ><Icon icon="chevron-down" size={16} class="shrink-0" /></span
+          ></span
         >{#if sheetPane || phoneSubtitle}<span
             data-phone-room
             class="flex max-w-full min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground"
@@ -611,8 +609,8 @@
               >{sheetPane ? header.room.book.title : phoneSubtitle}</span
             ></span
           >{/if}</span
-      >{/if}</button
-  >
+      >{/if}
+  </div>
   <!-- Desktop, one bar over chat and pane: what fills the middle (with the epic's actions), then the pane's tabs at the end. -->
   <div class="contents md:flex md:min-w-0 md:flex-1 md:items-center md:gap-1">
     <div

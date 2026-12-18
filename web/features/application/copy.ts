@@ -1011,7 +1011,6 @@ const EN: Readonly<Record<string, string>> = {
   "Fechar documento": "Close document",
   "Editar sala": "Edit room",
   "Editar sala…": "Edit room…",
-  "Trocar de conversa": "Switch conversation",
   "Trocar de sala": "Switch room",
   "Ir pro seu agent desta sala no herdr":
     "Go to your agent for this room in herdr",

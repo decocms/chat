@@ -60,9 +60,6 @@
     presence = { agents: [], sandboxes: [] },
     ontogglerail = () => {},
     onrenameroom = () => {},
-    onopenside = () => {},
-    mountSheetHandle,
-    hideSheetHandle = false,
     footer,
     call,
     callPanel,
@@ -169,9 +166,6 @@
     if (!active) return;
     if (vb.notice) vb.notice(text, action);
     else announcement = text;
-  }
-  function sheetHandle(node: HTMLElement) {
-    return { destroy: mountSheetHandle?.(node) };
   }
 </script>
 
@@ -284,13 +278,6 @@
         {@render footer?.(true)}
       </div>{/if}
   {:else}
-    {#if !hideSheetHandle}<button
-        type="button"
-        use:sheetHandle
-        aria-label={vb.t("Fechar")}
-        class="mx-auto h-5 w-12 shrink-0 cursor-pointer rounded-full border-0 bg-muted md:hidden"
-        onclick={onopenside}
-      ></button>{/if}
     <!-- No This room | All rooms tabs: the phone's Home lists every room (Gimenes #4071). -->
     {@render thisRoom()}
     {#snippet thisRoom()}{#if dm && appNavigation}<!-- A DM is only a conversation: its row, no threads, views or epics under it. -->
