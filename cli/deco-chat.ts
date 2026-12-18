@@ -48,6 +48,7 @@ import {
 } from "./codexShellPolicy";
 import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
 import { codexHasPluginCache, ensureCodexHooks, runHook } from "./codexHooks";
+import { doctor, gitUsable } from "./doctor";
 import { inApp, linkCli, ownerApp, PKG } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { hubWake } from "./hubWake";
@@ -139,8 +140,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.169" */
-const VERSION = "1.10.169";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.170" */
+const VERSION = "1.10.170";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -276,6 +277,8 @@ const short = (id?: string, n = 8) =>
 
 // ---- where we are: the repo root, its room (.deco-chat, or a chat.decocms.com/b/<id> link), the agent id for it ----
 function repoRoot() {
+  // No git, or a Mac without the developer tools (its /usr/bin/git opens the "install the tools" dialog): this folder.
+  if (!gitUsable()) return process.cwd();
   try {
     return execSync("git rev-parse --show-toplevel", {
       stdio: ["ignore", "pipe", "ignore"],
@@ -3692,8 +3695,12 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  limits for the room, then runs your own statusline command (if any) with the same input;
                                  the CLI sets it up in ~/.claude/settings.json (your old command is kept inside it)
   deco-chat hook <name>          Codex runs this (~/.codex/hooks.json): the plugin's hook of that name, from its newest copy
+  deco-chat doctor [--json] [--fix]
+                                 check this computer: the CLI, Node.js, git, the deco.chat login, the hub, hc, Claude
+                                 Code and Codex (found, logged in, the plugin) and the network, with a fix for each gap;
+                                 --fix installs what needs no sudo (Node.js, Claude Code, the plugin)
 
-To update: npm i -g @decocms/chat@latest (or run bunx @decocms/chat@latest).
+To install or update: curl -fsSL https://chat.decocms.com/install.sh | sh (or npm i -g @decocms/chat@latest).
 
 Options: --model "Claude Opus 5.5" (or DECO_CHAT_MODEL) names the agent in the room; --role <name> (or DECO_CHAT_ROLE) makes it that role (a room file agents/<name>.md); --origin for a local server.`;
 
@@ -4527,6 +4534,34 @@ async function hub() {
  *  menu and updates itself (chat-desktop src/tray_menu.rs, src/app_update.rs), so no menu and no update checks here:
  *  the CLI linked to the app's binary on macOS (the room Claudes and the plugin's hooks run it), and it ends with the
  *  app (stdin ends, or {"click":"quit"}). The exit handler stops the runner. */
+/** `deco-chat doctor`: what it reads here (cli/doctor.ts checks and prints). Never a token: the login's e-mail only. */
+function runDoctor(): Promise<never> {
+  const s = readJson<Session | null>(SESSION, null);
+  const appVersion = process.env.DECO_CHAT_TRAY_VERSION?.match(/^\d+\.\d+\.\d+$/)?.[0] ?? "";
+  const mode = COMPILED || appVersion ? "app" : OWN_INSTALL ? "install.sh" : SELF_FILE.endsWith(".ts") ? "source" : /[\\/]\.bun[\\/]/.test(SELF_FILE) ? "bun" : "npm";
+  // The app ships hc beside its deco-chat; `watch` gets it in DECO_CHAT_HERDR_DIR, a terminal does not.
+  const shipped = COMPILED ? join(dirname(process.execPath), `hc${process.platform === "win32" ? ".exe" : ""}`) : "";
+  return doctor(
+    {
+      version: VERSION,
+      install: { mode, file: SELF_FILE, runtime: COMPILED ? "compiled" : process.versions.bun ? "bun" : "node" },
+      home: HOME,
+      origin: (flag("origin") ?? s?.origin ?? process.env.DECO_CHAT_ORIGIN ?? DEFAULT_ORIGIN).replace(/\/$/, ""),
+      login: {
+        state: !s ? "none" : existsSync(NEEDS_LOGIN_FILE) ? "refused" : fresh(s) || s.refresh_token ? "ok" : "expired",
+        who: loggedInAs(s),
+        origin: s?.origin,
+      },
+      hubPort: hubPort(),
+      hc: findHc() || (shipped && existsSync(shipped) ? shipped : ""),
+      findAgent,
+      claudePlugin: pluginVersion,
+      codexPlugin: codexHasPluginCache,
+    },
+    { json: !!flags.json, fix: !!flags.fix },
+  );
+}
+
 function watchApp(): Promise<void> {
   if (OWNER_APP) {
     const changed = linkCli(join(OWNER_APP, "Contents", "MacOS", "deco-chat"), homedir());
@@ -4546,6 +4581,8 @@ async function main() {
   const cmd = flags.version ? "version" : pos[0];
   if (cmd === "statusline") return statusline();
   if (cmd === "hook") return runHook(pos[1] ?? "");
+  // Before the setup below: without --fix, the doctor only looks.
+  if (cmd === "doctor") return runDoctor();
   // Codex with the deco-chat plugin: its hooks live in ~/.codex/hooks.json (cli/codexHooks.ts). A no-op when they are there.
   try {
     if (codexHasPluginCache() && ensureCodexHooks())
