@@ -3818,8 +3818,8 @@ try {
     // line). The page's /api/me is faked (test data): 52 mention waits (Inbox) and 11 unread in one thread (Threads).
     // At 390 px, light and dark, it saves the bar's bottom 120 px. The run fails if a number is less than 2 px under
     // the bar's top line, or if the two numbers differ in height or in where they sit. The desktop rail's mark
-    // (RailPill, Gimenes chose B in df22340d): the open tab (Threads) has a 24×3 px bar, the tab with news (Inbox) an
-    // 8×3 px bar, Salas none; each 2 px above its tab's foot. The run fails if one is missing or not there.
+    // (RailPill, Gimenes chose B in df22340d): only the open tab (Threads) has a bar, 24×3 px, 2 px above its foot;
+    // Inbox (a number) and Salas have none (Gimenes, msg 2863). The run fails if it is missing, not there, or on another tab.
     const book = "ffffffffffff";
     const fake = (page: Page) =>
       page.route(/\/api\/me(\?|$)/, async (route) => {
@@ -3887,7 +3887,6 @@ try {
       );
       for (const [tab, state, width] of [
         ["threads", "selected", 24],
-        ["inbox", "human", 8],
       ] as const) {
         const button = (await bar
           .locator(`[data-phone-tab="${tab}"]`)
@@ -3910,9 +3909,13 @@ try {
         );
       }
       assert.equal(
-        await bar.locator('[data-phone-tab="rooms"] [data-rail-pill]').count(),
+        await bar
+          .locator(
+            '[data-phone-tab]:not([aria-current="page"]) [data-rail-pill]',
+          )
+          .count(),
         0,
-        "Salas has a bar without news",
+        "a tab other than the open one has a bar",
       );
       await page.screenshot({
         path: join(out, `phone-tabs-${scheme}-390.png`),
