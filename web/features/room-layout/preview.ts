@@ -1,11 +1,9 @@
-import { get } from "svelte/store";
 import { createRoomLayoutBrowser } from "./browser";
 import {
   documentClosedBefore,
   documentProgress,
   preferredDocumentWidth,
 } from "./model";
-import { TEAM_NARROW_WIDTH, teamWide } from "./teamWide";
 import { createRoomPlayback } from "./playback";
 import { MOBILE_QUERY } from "../../lib/breakpoints";
 
@@ -16,7 +14,7 @@ export function roomDocumentOpen(win: Window | null | undefined) {
   return !documentClosedBefore(createRoomLayoutBrowser(win).storage);
 }
 /** A loading room's doc cell at the width the room will open with: the same
- * stored preference (vb.docW), Team width and CSS animation as the real
+ * stored preference (vb.docW) and CSS animation as the real
  * layout's document cell (sidebar expanded, as a room always opens), so the
  * panels don't jump when the state lands. The node carries
  * `animate-room-document-width` and sits right in its inline-size container. */
@@ -39,11 +37,8 @@ export function roomDocumentWidth(node: HTMLElement, pane: "doc" | "people") {
       playback.suspend();
       return;
     }
-    const width =
-      pane === "people" && get(teamWide) === "a"
-        ? Math.min(preferred, TEAM_NARROW_WIDTH)
-        : preferred;
-    playback.set(documentProgress(width, root.clientWidth, false));
+    // One width for every pane (Gimenes msg 3035).
+    playback.set(documentProgress(preferred, root.clientWidth, false));
   };
   const observer = new ResizeObserver(measure);
   observer.observe(root);
