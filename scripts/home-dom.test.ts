@@ -4127,7 +4127,8 @@ test("a DM still loading draws your real DM list beside the placeholder chat; a 
 test("a room still loading draws the saved Doc or Team pane when open", async () => {
   const { default: RoomSkeleton } =
     await import("../web/features/room-shell/RoomSkeleton.svelte");
-  const book = room();
+  const roomTitle = "Operações";
+  const book = room("aaaaaa", { title: roomTitle });
   const h = shellFixture({ me: async () => me({ books: [book] }) });
   h.services.start();
   await h.services.personal.refresh();
@@ -4208,7 +4209,7 @@ test("a room still loading draws the saved Doc or Team pane when open", async ()
   const phoneTitle = pendingThread.querySelector("main header")!;
   const crumbIcon = phoneTitle.querySelector('use[href$="#chevron-right"]')!;
   const roomName = crumbIcon.parentElement?.previousElementSibling;
-  expect(roomName?.textContent).toBe(book.title);
+  expect(roomName?.textContent).toBe(roomTitle);
   expect(roomName?.parentElement?.parentElement?.childElementCount).toBe(1);
 });
 
