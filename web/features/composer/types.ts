@@ -23,6 +23,8 @@ export type ComposerAgent = Pick<
   kind?: string;
   /** Its `a_` id (refs plan, item 10); a sandbox has none. */
   agent_id?: string;
+  /** The tag that names it, from the server's roster (RosterAgent.handle). */
+  handle?: string;
 };
 /** Someone of your company email domain (/api/me people): `@` offers them with "Convidar" when not in the room. */
 export type ComposerColleague = Readonly<{

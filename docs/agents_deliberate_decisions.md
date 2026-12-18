@@ -7589,6 +7589,28 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. People and agents cannot start a thread in a DM today (the web's `canStartThread`, the agents' `start_thread`), so broadcasts make the first threads in DMs. The web opens a thread from its message, but the DM's sidebar lists no threads: the next pull request must check the web and the native clients. Until then, the web's thread Inbox ignores a `c` wait (`waitAsk`), and its older wait lists (`home/model.ts`, `roomInboxModel.ts`) show it as an ask.
 - Undo: Revert the commit. The D1 tables and the rooms' `broadcast_threads` stay, unused.
 
+### 2026-12-17 · feat/unique-handles · Unique @handles: the defaults that no one gave
+
+- Agent: claude-opus-5-5
+- Context: Viktor approved one @handle namespace for people and channel bots. He chose three rules: the person keeps the @ and the bot becomes `@<name>-bot`; one handle for each bot in all its rooms; and a plain `@name` calls a bot only through the resolver (refs). The proposal had seven more open questions. I used its recommendation where it gave one. He did not choose the details below.
+- Decision:
+  - `.`, `_` and `-` count as one character for uniqueness (`handleKey`): `dex.silva` blocks `dex-silva`. A mention still resolves by `foldHandle`, which keeps the punctuation.
+  - The reserved list is the proposal's list, with `deco`, `admin` and `suporte` (`RESERVED_HANDLES`), plus the agents' names (`AGENT_HANDLE`). The list is in code, not in table rows, so the web, the server and the tests read one list. People who already have a reserved handle keep it. The audit counts them, and a person decides.
+  - The fallback by email and by first name stays. It is used when no exact handle or agent full form matches, and it comes before a channel bot's handle (`resolveTag`). The namespace checks a bot's handle only against people's handles, so a bot named "Dex" could otherwise take `@dex` from a member `dex@…` whose handle is `dex-silva`, and get the lines meant for them (review of the PR). For the same reason a bot installed in a room where a member's email or first name reads as its name gets `-bot`.
+  - Renamed bots: no code sends a notice. The rename is a one-off step that a human runs (`scripts/handles-audit.ts --plan`). The notice is part of that step: a DM or email to the creator, and a line in each room of the bot. There is no `bot.renamed` event.
+  - When a person changes their handle, the old key is held for that person for `NAME_KEEP` (3 days), as agent names are. `/u/<old>` does not redirect.
+  - The handle is not made at login. It is still made on first use (`ensureHandle`). A person with no handle yet counts as their email's local part when a bot takes a name, so the person keeps their @.
+  - Bot install: if a person has the name, the bot gets `<name>-bot` (or `-bot-2`…) with no error, and the answer has `asked`. If another bot has the name, or the name is the full form of an agent in the room, the answer is 409 with a free `-bot` name as `suggestion` (first come, first served).
+  - Agents stay out of the table. Their full form is checked in each room against bots too (`collide.ts` reads a bot by its handle). There is no global check.
+  - The web @ list uses the roster's `handle` and still removes duplicates only among agents. A person and a bot with one tag (old data) both stay in the list until the one-off rename, because hiding the bot would leave no way to call it. The proposal said to remove duplicates in all rows.
+  - `read_room` now lists the room's channel bots in `participants.agents` with `full` = the bot's handle and `bot: true`.
+  - New file `src/handles.ts`. No existing module owns D1 handle writes for both people and bots.
+  - The backfill runs in `POST_ALTERS`, marked TEMPORARY, with `INSERT OR IGNORE`. People come first (oldest account first), then bots (each bot with the name it has in most rooms). A bot whose key a person has gets no row until the one-off rename.
+- Other options: Bots always have a suffix (option B of the proposal). Reserved words as table rows. Make the handle at login. Remove the fallback by email and by first name. A `bot.renamed` event. A 409 also when a person has the name (the approved rule says that the bot becomes `-bot`).
+- Risk: medium. Before the one-off rename, a bot that has the name of a person keeps that name. The person wins a plain `@name`, so that bot can be called only by a link. Production data stays the same until a human runs the plan.
+- Undo: Revert the commit. The `handles` table can stay, nothing else reads it.
+- Status: open
+
 ### 2026-12-17 · feat/long-message-fold-1799 · Clip one measured message body
 
 - Agent: Codex

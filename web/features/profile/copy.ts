@@ -23,7 +23,8 @@ const pt = {
   handle: "Seu @",
   handleHelp:
     "É como te chamam numa mensagem. Seu nome pode repetir; o @ é só seu.",
-  handleTaken: "Alguém já usa esse @.",
+  handleTaken: "@{handle} já está em uso.",
+  handleReserved: "@{handle} é reservado pelo deco.chat.",
   handleInvalid: "Use 2 a 24 letras, números, ponto, _ ou -.",
   handleSave: "Salvar",
   handleSaved: "Salvo",
@@ -89,7 +90,8 @@ const en: Record<keyof typeof pt, string> = {
   handle: "Your @",
   handleHelp:
     "How people call you in a message. Your name can repeat; your @ is yours alone.",
-  handleTaken: "Someone already uses that @.",
+  handleTaken: "@{handle} is already taken.",
+  handleReserved: "@{handle} is reserved by deco.chat.",
   handleInvalid: "Use 2 to 24 letters, numbers, dot, _ or -.",
   handleSave: "Save",
   handleSaved: "Saved",

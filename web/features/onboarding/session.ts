@@ -280,13 +280,12 @@ export function createOnboardingSession(
     editHandle(handle: string) {
       if (!current()) return;
       handleTouched = true;
-      // An @ that can't be one says so at once; "taken" waits for the server.
+      // An @ that can't be one, or a reserved one, says so at once; "taken" waits for the server.
       const check = checkHandle(handle);
       state.update((s) => ({
         ...s,
         handle,
-        note:
-          !check.ok && check.note === "invalid" && handle ? "invalid" : null,
+        note: !check.ok && check.note !== "taken" && handle ? check.note : null,
       }));
     },
     editSearch(search: string) {

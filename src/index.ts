@@ -49,6 +49,11 @@ import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
 import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
 import { BROADCAST_SCHEMA } from "./broadcasts";
+import {
+  HANDLES_BACKFILL,
+  HANDLES_OWNER_INDEX,
+  HANDLES_TABLE,
+} from "./handles";
 import { mountConnections } from "./mcpconn";
 import { validUnsub } from "./mentionmail";
 import { sendDigests } from "./digest";
@@ -313,6 +318,8 @@ const SCHEMA = [
   ...FILE_SHARES_SCHEMA,
   // Broadcasts ("Comunicados") and their recipients (src/broadcasts.ts).
   ...BROADCAST_SCHEMA,
+  // One namespace for the @handles of people and channel bots (src/handles.ts).
+  HANDLES_TABLE,
 ];
 let schemaReady: Promise<unknown> | undefined;
 let schemaRetry:
@@ -434,6 +441,10 @@ const POST_ALTERS = [
   AGENTS_CONN_INDEX,
   // The @name is unique among live seats only (soft delete, refs plan PR 4a).
   ROOM_AGENTS_NAME_INDEX,
+  HANDLES_OWNER_INDEX,
+  // TEMPORARY (unique handles PR; a follow-up PR removes it once it has run in production): fills `handles` from
+  // users.handle and the channel bots' seats. Idempotent, so it may run again with a later schema change.
+  ...HANDLES_BACKFILL,
   `CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)`,
 ];
 // This column is read by every uncached /api/me response. Check it before recording the schema version.

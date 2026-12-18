@@ -116,6 +116,7 @@ import {
   ReadReceiptsResult,
   SetHandleBody,
   type SetHandleResult,
+  type HandleTaken,
   type ProfileSettingsResult,
   ClaudeTokenBody,
   type ConnectedResult,
@@ -675,10 +676,14 @@ export interface ApiServices {
     level: NotificationLevel,
   ): Promise<NotificationLevelResult>;
   setVibeStaleAlerts(on: boolean): Promise<{ on: boolean }>;
-  /** Change your @handle (unique); "taken" when someone has it. */
+  /** Change your @handle (unique among people and bots); "taken" when someone has it, or it is reserved. */
   setHandle(
     handle: string,
-  ): Promise<{ handle: string } | { error: "invalid" | "taken" }>;
+  ): Promise<
+    | { handle: string }
+    | { error: "invalid" }
+    | { error: "taken"; taken_by: HandleTaken["taken_by"]; handle: string }
+  >;
   /** deco.chat's model spend (src/reports.ts aiSpend), only for members of the report rooms (METRICS_ROOMS). */
   reportRoom(roomId: string): boolean;
   aiSpend(): Promise<AiSpend>;
@@ -2446,13 +2451,13 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       // Every agent of the room, of every member (its @name for its person here): the app shows only these (an ack, a
       // "visto" face). A removed agent has no room row any more, so its old acks do not show "working" forever.
       svc.sqlAll(
-        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar FROM room_agents ra LEFT JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")} AND (m.email IS NOT NULL OR ra.kind = '${CHANNEL_KIND}')`, // a channel bot is in no room's members: its live seat is in the roster so the @ list offers it
+        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar, u.handle AS owner_handle FROM room_agents ra LEFT JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id LEFT JOIN users u ON u.email = ra.email WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")} AND (m.email IS NOT NULL OR ra.kind = '${CHANNEL_KIND}')`, // a channel bot is in no room's members: its live seat is in the roster so the @ list offers it
         id,
       ),
       // The room's other agents by id, removed or of a past member (roster_removed): only so their old messages and acks
       // show their name by id. The newest row of each id first.
       svc.sqlAll(
-        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar FROM room_agents ra WHERE ra.book_id = ?1 AND ra.agent_id IS NOT NULL /* removed seats too: names of old rows */
+        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar, u.handle AS owner_handle FROM room_agents ra LEFT JOIN users u ON u.email = ra.email WHERE ra.book_id = ?1 AND ra.agent_id IS NOT NULL /* removed seats too: names of old rows */
          ORDER BY ra.removed_at IS NULL DESC, ra.removed_at DESC LIMIT 500`,
         id,
       ),
@@ -3020,7 +3025,15 @@ export const hooksApi = connectionsApi
 
 // A room's channel bots (src/channelBot.ts): any member lists, installs and uninstalls them. The token and the signing
 // secret come once, in the answer to the install: no cache keeps them.
-const botFail = (r: BotFail) => ({ error: r.error }) satisfies ErrorBody;
+const botFail = (r: BotFail) =>
+  r.taken_by
+    ? ({
+        error: "handle_taken",
+        taken_by: r.taken_by,
+        ...(r.handle ? { handle: r.handle } : {}),
+        ...(r.suggestion ? { suggestion: r.suggestion } : {}),
+      } satisfies HandleTaken)
+    : ({ error: r.error } satisfies ErrorBody);
 export const botsApi = hooksApi
   .get("/api/books/:id/bots", async (c) => {
     const svc = c.get("svc"),
@@ -3212,10 +3225,16 @@ export const meApi = botsApi
   .post("/api/me/handle", body(SetHandleBody), async (c) => {
     const r = await c.get("svc").setHandle(c.req.valid("json").handle);
     if ("error" in r)
-      return c.json(
-        { error: r.error } satisfies ErrorBody,
-        r.error === "taken" ? 409 : 400,
-      );
+      return r.error === "taken"
+        ? c.json(
+            {
+              error: "handle_taken",
+              taken_by: r.taken_by,
+              handle: r.handle,
+            } satisfies HandleTaken,
+            409,
+          )
+        : c.json({ error: r.error } satisfies ErrorBody, 400);
     return c.json(r satisfies SetHandleResult, 200);
   });
 
