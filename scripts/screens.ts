@@ -3981,7 +3981,7 @@ try {
     // (PhoneBar), one order with Chat in the middle (msgs 3042, 3065): Doc · Apps · Chat · Busca · Mais, in a room's
     // thread and in the smart Inbox's. Apps lists the other panes (Equipe in a room, Arquivos…). Chat (the middle) is open while the conversation shows; Doc opens the doc and is
     // open. The top bar keeps only ← and the title. At 390 px, light and dark, a room's thread and an Inbox thread,
-    // with Chat open, Doc open and Arquivos open from Apps. The run fails if the bar shows while the composer has the focus (the keyboard), if the open item is not filled or has no bar, another item is
+    // with Chat open, Doc open and Arquivos open from Apps. The run fails if a tap on the composer moves it or hides the bar, the bar shows over a (faked) keyboard or does not come back when it goes without a blur, anything is typed (msg 3238), if the open item is not filled or has no bar, another item is
     // filled or has a bar, the top bar has a button after the title, a tap on the title opens anything (no threads
     // drawer, msg 3135; light and dark, `phone-title-tap-*`), or the composer is not right on the bar.
     const seed = await browser.newPage({
@@ -4037,6 +4037,35 @@ try {
           hasTouch: true,
           locale: "pt-BR",
           colorScheme: scheme,
+        });
+        // The keyboard, faked (msg 3238): `__keyboard(px)` shrinks the visual viewport to px tall, as a phone's
+        // keyboard does, and `__keyboard(null)` gives it back without a blur (iOS Done or a swipe, Android back).
+        await context.addInitScript(() => {
+          const real = window.visualViewport!;
+          const fake = new EventTarget() as EventTarget &
+            Record<string, unknown>;
+          let height: number | null = null;
+          for (const key of [
+            "width",
+            "offsetLeft",
+            "offsetTop",
+            "pageLeft",
+            "pageTop",
+            "scale",
+          ])
+            Object.defineProperty(fake, key, {
+              get: () => real[key as keyof VisualViewport],
+            });
+          Object.defineProperty(fake, "height", {
+            get: () => height ?? real.height,
+          });
+          Object.defineProperty(window, "visualViewport", { get: () => fake });
+          Object.assign(window, {
+            __keyboard(px: number | null) {
+              height = px;
+              fake.dispatchEvent(new Event("resize"));
+            },
+          });
         });
         const page = await context.newPage();
         await page.goto(`${base}/b/${room}?t=${id}`, {
@@ -4183,20 +4212,81 @@ try {
           "page",
           `${where}: Chat does not go back to the conversation`,
         );
-        // The keyboard: while the composer has the focus, the bar and its row hide. The Inbox ("chat", #1379) has no
-        // field until your agent is on, only its card.
+        // The keyboard (msg 3238): a tap on the composer does not move it (the bar hides with the keyboard, not the
+        // focus); the bar and its row hide while the keyboard is open and come back as soon as it goes without a blur;
+        // nothing is typed. The Inbox ("chat", #1379) has no field until your agent is on, only its card.
         const field = page
           .locator(
             "[data-room-composer] [contenteditable], [data-room-composer] textarea",
           )
           .first();
         if (where === "room") {
-          await field.focus();
+          const keyboard = (px: number | null) =>
+            page.evaluate(
+              (px) =>
+                (
+                  window as unknown as {
+                    __keyboard(px: number | null): void;
+                  }
+                ).__keyboard(px),
+              px,
+            );
+          const before = (await field.boundingBox())!;
+          await page.touchscreen.tap(
+            before.x + 40,
+            before.y + before.height - 4,
+          );
+          await page.waitForTimeout(200);
+          assert.ok(
+            await field.evaluate((node) => node === document.activeElement),
+            `${where}: the tap does not focus the composer`,
+          );
+          assert.equal(
+            (await field.boundingBox())!.y,
+            before.y,
+            `${where}: the composer moves under the finger at the tap`,
+          );
+          assert.ok(
+            await bar.isVisible(),
+            `${where}: the bar hides before the keyboard`,
+          );
+          await keyboard(500);
           await page.waitForTimeout(200);
           assert.ok(
             !(await bar.isVisible()),
             `${where}: the bar shows over the keyboard`,
           );
+          await page.screenshot({
+            path: join(out, `phone-keyboard-open-${scheme}-390.png`),
+          });
+          shots.push(`phone-keyboard-open-${scheme}-390.png`);
+          await keyboard(null);
+          await page.waitForTimeout(200);
+          assert.ok(
+            await field.evaluate((node) => node === document.activeElement),
+            `${where}: the composer lost the focus (the fake keyboard blurred it)`,
+          );
+          assert.ok(
+            await bar.isVisible(),
+            `${where}: the bar does not come back when the keyboard closes`,
+          );
+          const after = (await page
+            .locator("[data-room-composer]")
+            .boundingBox())!;
+          const shown = (await bar.boundingBox())!;
+          assert.ok(
+            Math.abs(after.y + after.height - shown.y) <= 2,
+            `${where}: the composer is not back on the bar (${after.y + after.height} vs ${shown.y})`,
+          );
+          assert.equal(
+            await field.inputValue(),
+            "",
+            `${where}: the keyboard typed in the composer`,
+          );
+          await page.screenshot({
+            path: join(out, `phone-keyboard-closed-${scheme}-390.png`),
+          });
+          shots.push(`phone-keyboard-closed-${scheme}-390.png`);
         }
         await context.close();
       }
