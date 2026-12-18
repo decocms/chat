@@ -7801,3 +7801,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The notes describe the app release, and most of them are web changes too. A deploy with no new notes shows the row as before.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · fix/dock-smooth · Right dock fades and slides, width at once
+
+- Agent: Claude Opus 5.5
+- Context: On a computer, ◫ opened and shut the right dock with a `max-width` animation that JavaScript sought on each frame. The chat column had a layout on each frame, and the slide jittered (Gimenes, 2026-12-18).
+- Decision: The column gets its full width at once when it opens, and keeps it until it is gone when it shuts. The column fades and moves 24 px (`translate-x-6`, 200 ms) with a CSS transition of `translate` and `opacity` only. It opens from `@starting-style`. It shuts with `columnSliding: "close"`, which ends on `transitionend`. Thus the chat changes its width once per toggle.
+- Other options: A full-width slide (`translate-x-full`) shows an empty area for longer. A `grid-template-columns` or `width` transition still makes a layout on each frame. A view transition takes a snapshot of the whole room.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

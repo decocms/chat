@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3576,6 +3576,7 @@ try {
   if (flag("dm-search")) await dmSearchScreens(browser, shots);
   if (flag("sidebar-search")) await sidebarSearchScreens(browser, shots);
   if (flag("inbox-crumb-video")) await inboxCrumbVideo(browser, shots);
+  if (flag("dock-video")) await dockVideo(browser);
   if (flag("done-avatar")) await doneAvatarScreens(browser, shots);
   if (flag("for-you-empty")) await forYouEmptyScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
@@ -9130,6 +9131,101 @@ async function inboxCrumbVideo(
   shots.push(file);
 }
 
+// A video at 1440 of the right dock (the side panel, Doc open) open → close → open → close (Gimenes, 2026-12-18). The
+// dock fades and slides with transform and opacity only (compositor), and the chat column changes its width once per
+// toggle, never on each frame. The run fails if the chat column has more than one width in a toggle, or the dock's
+// transition is not on translate and opacity.
+async function dockVideo(browser: import("playwright").Browser) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const colleague = `bia@${email.split("@")[1] ?? ""}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const id = await threadRoom(
+    "Sala do dock",
+    [
+      { id: "d0000d01", title: "Revisar o fluxo de cadastro", status: "doing" },
+      { id: "d0000d02", title: "Preparar a demo de sexta", theirs: true },
+    ],
+    setup,
+    colleague,
+  );
+  await setup.close();
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+    recordVideo: {
+      dir: join(out, "dock-video"),
+      size: { width: 1440, height: 900 },
+    },
+  });
+  const page = await context.newPage();
+  await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  const toggle = page.locator("[data-room-panel-toggle]").first();
+  await toggle.waitFor();
+  if ((await toggle.getAttribute("aria-pressed")) === "true") {
+    await toggle.click();
+    await page.waitForTimeout(600);
+  }
+  await page
+    .locator('[data-side-panel-card] [data-room-pane-button="doc"]')
+    .click();
+  await page.locator("[data-side-panel-header]").waitFor();
+  await page.waitForTimeout(800);
+  // Click ◫ and sample, on each frame for 700 ms, the chat column's width and the dock's opacity.
+  const toggleDock = (direction: "open" | "close") =>
+    page.evaluate(async (direction) => {
+      const bar = direction === "open" ? "room-bar" : "side-panel-header";
+      document
+        .querySelector<HTMLElement>(`[data-${bar}] [data-room-panel-toggle]`)!
+        .click();
+      const chat = document.querySelector<HTMLElement>("[data-room-chat]")!;
+      const dock = document.querySelector<HTMLElement>("[data-room-document]")!;
+      const widths: number[] = [],
+        opacities: number[] = [];
+      const end = performance.now() + 700;
+      while (performance.now() < end) {
+        await new Promise<void>((done) => requestAnimationFrame(() => done()));
+        widths.push(Math.round(chat.getBoundingClientRect().width));
+        opacities.push(Number(getComputedStyle(dock).opacity));
+      }
+      return {
+        widths: [...new Set(widths)],
+        faded: opacities.some((value) => value > 0.02 && value < 0.98),
+        transition: getComputedStyle(dock).transitionProperty,
+      };
+    }, direction);
+  for (const direction of ["close", "open", "close", "open"] as const) {
+    const { widths, faded, transition } = await toggleDock(direction);
+    console.log(
+      `dock ${direction}: chat widths ${widths.join(" → ")}, faded ${faded}, transition ${transition}`,
+    );
+    if (!process.env.DOCK_BEFORE) {
+      assert(
+        widths.length <= 2,
+        `dock ${direction}: the chat column had ${widths.length} widths (${widths.join(", ")}), not one change`,
+      );
+      assert(faded, `dock ${direction}: the dock did not fade`);
+      assert(
+        transition
+          .split(",")
+          .every((name) => ["translate", "opacity"].includes(name.trim())),
+        `dock ${direction}: the dock transitions ${transition}, not translate and opacity`,
+      );
+    }
+    await page.waitForTimeout(700);
+  }
+  const video = page.video();
+  await context.close();
+  const file = `dock-1440${process.env.DOCK_BEFORE ? "-before" : ""}.webm`;
+  await video?.saveAs(join(out, file));
+  await rm(join(out, "dock-video"), { recursive: true, force: true });
+  videos.push(file);
+}
+
 async function unreadOnlyScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -9667,6 +9763,7 @@ async function sidePanelScreens(
         const sample = () => ({
           column: column.getBoundingClientRect().width,
           composer: composer.getBoundingClientRect().width,
+          opacity: Number(getComputedStyle(column).opacity),
         });
         const frames = [sample()];
         button.click();
@@ -9676,15 +9773,20 @@ async function sidePanelScreens(
             requestAnimationFrame(() => resolve()),
           );
           frames.push(sample());
-          const open = frames.at(-1)!.column > 0;
-          if (!column.dataset.columnSliding && open === (direction === "open"))
+          const last = frames.at(-1)!,
+            open = last.column > 0;
+          if (
+            !column.dataset.columnSliding &&
+            open === (direction === "open") &&
+            (!open || last.opacity >= 0.98)
+          )
             break;
         }
         return frames;
       }, direction);
-      const maximum = Math.max(frames[0]!.column, frames.at(-1)!.column);
-      if (!frames.some(({ column }) => column > 1 && column < maximum - 1))
-        throw new Error(`the launcher column did not slide ${direction}`);
+      // The column fades and slides (translate and opacity); its width changes at once (Gimenes, 2026-12-18).
+      if (!frames.some(({ opacity }) => opacity > 0.02 && opacity < 0.98))
+        throw new Error(`the launcher column did not fade ${direction}`);
       const sign = direction === "open" ? 1 : -1;
       if (
         frames
