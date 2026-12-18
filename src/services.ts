@@ -35,7 +35,7 @@ import {
 } from "../shared/schemas";
 import { startRoom } from "./start-room";
 import { ARCHIVED_DMS_SQL } from "./archived";
-import { canDm, dmIds, openDm, openDmWith } from "./dm";
+import { canDm, dmIds, openDmWith } from "./dm";
 import { openSmartInbox } from "./smartInbox";
 import { findSecret } from "./secrets";
 import {
@@ -69,6 +69,7 @@ import {
   typesError,
   waitsFor,
   waitCountsFor,
+  openRoom,
 } from "./rooms";
 import { sendInviteEmail } from "./invite-mail";
 import { track } from "./track";
@@ -267,11 +268,13 @@ export async function meFor(
       .all(),
     invitesFor(db, email),
     // People you share a room with (both joined), for "Nova mensagem": the rooms you share, most recent first.
+    // For a single shared room, look up its title by rowid. This keeps long titles out of the GROUP BY sort.
     db
       .prepare(
         `SELECT y.email, u.name, u.avatar, u.handle, max(k.updated_at) AS last,
-              (SELECT json_group_array(t) FROM (SELECT k2.title AS t FROM members x2 JOIN members y2 ON y2.book_id = x2.book_id
-                 JOIN books k2 ON k2.id = x2.book_id AND k2.dm IS NULL WHERE x2.email = ?1 AND y2.email = y.email ORDER BY k2.updated_at DESC LIMIT 2)) AS rooms
+              CASE WHEN count(*) = 1 THEN json_array((SELECT title FROM books WHERE rowid = k.rowid))
+              ELSE (SELECT json_group_array(t) FROM (SELECT k2.title AS t FROM members x2 JOIN members y2 ON y2.book_id = x2.book_id
+                 JOIN books k2 ON k2.id = x2.book_id AND k2.dm IS NULL WHERE x2.email = ?1 AND y2.email = y.email ORDER BY k2.updated_at DESC LIMIT 2)) END AS rooms
          FROM members x JOIN members y ON y.book_id = x.book_id AND y.email != x.email
          JOIN books k ON k.id = x.book_id AND k.dm IS NULL LEFT JOIN users u ON u.email = y.email
         WHERE x.email = ?1 GROUP BY y.email ORDER BY last DESC LIMIT 200`,
@@ -569,10 +572,11 @@ export function services(
         return { online: out.online };
       },
       call: (roomId) => bookStub(env, roomId).callState(roomId),
-      // As /ws/:id: the first open of your DM makes it. Not for a CLI hub's grant (it only reads).
+      // As /ws/:id: the first open of your DM makes it, a room open to your company lets you in. Not for a CLI hub's
+      // grant (it only reads).
       ...(opts.agentRpc
         ? {}
-        : { openDm: (roomId: string) => openDm(env, roomId, email) }),
+        : { openRoom: (roomId: string) => openRoom(env, roomId, email) }),
     },
     roomState: (roomId, query) =>
       bookStub(env, roomId).roomState(roomId, email, query),

@@ -6,11 +6,11 @@
 <script lang="ts">
   import { tick, type ComponentProps, type Snippet } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import IconButton from "../../lib/studio/IconButton.svelte";
   import InboxSearchField from "../room-sidebar/InboxSearchField.svelte";
   import { NO_SEARCH, type SearchFilter } from "../chat/roomSearch";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import FilterChip from "../../lib/components/FilterChip.svelte";
+  import SidebarBarButton from "../../lib/components/SidebarBarButton.svelte";
   /**
    * The home's sidebar on a computer with the smart Inbox (approved mock v5): one row of filter pills at its
    * top, Pra você | DMs (Gimenes #12814, #12842; it was Conversas | DMs and a +). The rail's cube is the Inbox (the smart Inbox's room), so the
@@ -28,11 +28,13 @@
     dms,
     search,
     searchPeople,
+    searchLabel = t("Buscar no Inbox"),
+    searchTooltip = t("Buscar no Inbox (/)"),
   }: {
     mode: SmartSidebarTab;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     onpick: (tab: SmartSidebarTab) => void;
-    /** The + of a new DM (NewMessage), at the row's end on both tabs, never squeezed (Gimenes #12887). */
+    /** The + of a new DM (NewMessage), before the search on both tabs, never squeezed (Gimenes #12887). */
     action?: Snippet;
     /** A row above the lists (the welcome preview's "Boas-vindas", web/features/welcome). */
     top?: Snippet;
@@ -46,12 +48,16 @@
       ComponentProps<typeof InboxSearchField>,
       "me" | "members" | "vb"
     >;
+    /** The search's name and tooltip: the Inbox's, or the open DM's ("Buscar na conversa"; Gimenes, 2026-12-18). */
+    searchLabel?: string;
+    searchTooltip?: string;
   } = $props();
-  // Pra você | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM
-  // (#12887; Pra você is always unread first, then by time). The tabs are the room sidebar's filter pills (FilterChip,
+  // Pra você | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM and the search, always the last button
+  // (#12887; Pra você is always unread first, then by time). The buttons are the room sidebar's (SidebarBarButton, 26px),
+  // in the same place (Gimenes, 2026-12-18). The tabs are the room sidebar's filter pills (FilterChip,
   // as InboxList's), with no summed unread number (Pamela, as the desktop app, chat-desktop#210): the rows keep their
   // own numbers and the rail's cube its badge. Each pill is as wide as its label, never squeezed (#12792); the + is a
-  // 32px square at the row's end, never shrinking (#12873).
+  // 26px square before the search, never shrinking (#12873).
   // Where the list comes in from when the tab changes: from the right going to a tab on the right, else the left.
   let enter = $state<"left" | "right" | null>(null);
   let shown: SmartSidebarTab | null = null;
@@ -66,7 +72,7 @@
   let searching = $state(false),
     searchValue = $state(NO_SEARCH),
     searchSurface = $state<HTMLDivElement | null>(null),
-    searchTrigger = $state<HTMLElement | null>(null);
+    searchTrigger = $state<HTMLButtonElement | null>(null);
   $effect(() => {
     if (!search) {
       searching = false;
@@ -99,8 +105,16 @@
     searching = true;
   }
   const tabs = $derived([
-    { id: "all" as const, label: t("Pra você") },
-    { id: "dms" as const, label: t("DMs") },
+    {
+      id: "all" as const,
+      label: t("Pra você"),
+      tooltip: t("Threads e conversas para você, de todas as salas"),
+    },
+    {
+      id: "dms" as const,
+      label: t("DMs"),
+      tooltip: t("Suas mensagens diretas e grupos"),
+    },
   ]);
 </script>
 
@@ -111,7 +125,7 @@
   data-home-sidebar={mode}
   class="flex min-h-0 flex-1 flex-col"
 >
-  <SidebarHeader class="relative md:pr-2 md:pl-2">
+  <SidebarHeader class="relative md:px-3">
     {#if !searching}<div
         role="tablist"
         aria-label={t("Lista da barra lateral")}
@@ -120,33 +134,34 @@
       >
         {#each tabs as tab (tab.id)}<FilterChip
             active={mode === tab.id}
+            tooltip={tab.tooltip}
             data-home-tab={tab.id}
             onclick={() => {
               if (tab.id !== mode) onpick(tab.id);
             }}>{tab.label}</FilterChip
           >{/each}
       </div>
-      <span class="min-w-0 flex-1" aria-hidden="true"></span>
-      {#if search}<IconButton
-          bind:ref={searchTrigger}
-          size="icon"
-          label={t("Buscar no Inbox")}
-          data-inbox-search-open
-          aria-expanded={searching}
-          class="shrink-0 text-muted-foreground hover:text-foreground"
-          onclick={() => (searching = true)}
-          ><Icon icon="search-md" size={16} /></IconButton
-        >{/if}{#if action}<span
-          data-home-tabs-action
-          class="flex size-8 shrink-0 items-center justify-center [&_button]:size-8"
-          >{@render action()}</span
-        >{/if}{/if}
+      <div class="ml-auto flex shrink-0 gap-0.5">
+        {#if action}<span
+            data-home-tabs-action
+            class="flex shrink-0 [&_button]:size-[26px] [&_button]:rounded-lg [&_button]:text-muted-foreground [&_button]:hover:bg-sidebar-accent [&_button]:hover:text-foreground [&_svg]:size-[15px]"
+            >{@render action()}</span
+          >{/if}{#if search}<SidebarBarButton
+            bind:ref={searchTrigger}
+            label={searchLabel}
+            tooltip={searchTooltip}
+            data-inbox-search-open
+            aria-expanded={searching}
+            onclick={() => (searching = true)}
+            ><Icon icon="search-md" size={15} /></SidebarBarButton
+          >{/if}
+      </div>{/if}
     {#if search && searchPeople}<InboxSearchField
         open={searching}
         surface={searchSurface}
         bind:value={searchValue}
         {...searchPeople}
-        placeholder={t("Buscar no Inbox")}
+        placeholder={searchLabel}
         onclose={closeSearch}
       />{/if}
   </SidebarHeader>

@@ -5,6 +5,7 @@
   import InboxSearchResults from "./InboxSearchResults.svelte";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import FilterChip from "../../lib/components/FilterChip.svelte";
+  import SidebarBarButton from "../../lib/components/SidebarBarButton.svelte";
   // The room's threads as an inbox: chips, then one row per thread (inbox.ts).
   import type { Room } from "../../../shared/room";
   import { agentVia } from "../../lib/components/agent";
@@ -142,7 +143,7 @@
     missingPreview = missing;
   });
   const scopeLoading = $derived(!!scopedForYou?.loading && !whole.counts.you);
-  // The three chips always show (inboxChips). A room opens on the chip you last picked, or on "Todas" when "Pra você"
+  // The two chips always show (inboxChips). A room opens on the chip you last picked, or on "Todas" when "Pra você"
   // has nothing (inboxLanding): once per room, when its threads are there. Later changes in the room (you close its
   // last thread for you) do not move you: "Pra você" then shows its empty state.
   let picked = $state<InboxFilter>("you");
@@ -177,7 +178,7 @@
   // A chip filters the rows' data, and the list draws only the part on screen (inboxWindow): a switch makes about 30
   // rows, whatever the room's size (Gimenes: the chips felt slow; a room with 600 threads crashed the tab).
   const passes = (row: InboxRowData, key: InboxFilter) =>
-    key === "all" ? true : key === "done" ? row.done : row.forYou;
+    key === "all" ? true : row.forYou;
   // The "Não lidas" toggle beside the search: on, only the unread threads of the chip (inboxUnreadOnly). One choice
   // for every room, kept in this browser like the pins.
   const unreadKey = "vb:inboxUnreadOnly";
@@ -539,14 +540,16 @@
       }),
     );
   });
-  // Always the three, in inboxChips' order.
+  // Always the two, in inboxChips' order, each with its tooltip. Done threads stay in Todas (Gimenes: no Done chip).
   const label = (key: InboxFilter) =>
+    key === "you" ? vb.t("Pra você") : vb.t("Todas");
+  const tip = (key: InboxFilter) =>
     key === "you"
-      ? vb.t("Pra você")
-      : key === "all"
-        ? vb.t("Todas")
-        : vb.t("Done");
-  const chips = $derived(inboxChips().map((key) => [key, label(key)] as const));
+      ? vb.t("Threads que esperam por você")
+      : vb.t("Todas as threads da sala, feitas também");
+  const chips = $derived(
+    inboxChips().map((key) => [key, label(key), tip(key)] as const),
+  );
 </script>
 
 <svelte:window onkeydown={onwindowkey} />
@@ -584,8 +587,9 @@
       inert={searching}
       role="tablist"
     >
-      {#each chips as [key, label] (key)}<FilterChip
+      {#each chips as [key, label, tip] (key)}<FilterChip
           active={active === key}
+          tooltip={tip}
           data-inbox-chip={key}
           onclick={() => pick(key)}>{label}</FilterChip
         >{/each}
@@ -598,46 +602,34 @@
       inert={searching}
     >
       <!-- The filter toggle (inboxUnreadOnly), a toggle like the pins. A narrow sidebar keeps the chips whole: its
-           label goes to screen readers only there, and the tooltip stays. -->
-      <button
-        type="button"
+           label goes to screen readers only there, and the tooltip stays. Search is always the last button, as in
+           the Inbox's bar (SmartSidebar; Gimenes). -->
+      <SidebarBarButton
         data-inbox-unread-only
-        aria-pressed={unreadOnly}
-        title={vb.t("Só não lidas")}
-        class={cn(
-          "flex h-[26px] min-w-[26px] cursor-pointer items-center justify-center gap-1 rounded-lg border-0 px-1.5 text-[11px] leading-none whitespace-nowrap",
-          unreadOnly
-            ? "bg-foreground text-background"
-            : "bg-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
-        )}
+        pressed={unreadOnly}
+        label={vb.t("Não lidas")}
+        tooltip={vb.t("Só não lidas")}
         onclick={toggleUnread}
         ><Icon icon="mail-01" size={15} /><span class="@max-[20rem]:sr-only"
           >{vb.t("Não lidas")}</span
-        ></button
-      >
-      <button
-        type="button"
-        bind:this={searchTrigger}
+        ></SidebarBarButton
+      >{#if pinned}<SidebarBarButton
+          data-inbox-pins
+          pressed={pinsOpen}
+          label={vb.t("Mostrar fixados")}
+          tooltip={vb.t("Fixados")}
+          onclick={togglePins}
+          ><Icon icon="pin-02" size={15} /></SidebarBarButton
+        >{/if}<SidebarBarButton
+        bind:ref={searchTrigger}
         data-inbox-search-open
         aria-expanded={searching}
-        title={vb.t("Buscar (/)")}
-        aria-label={vb.t("Buscar")}
-        class="grid size-[26px] cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-foreground max-md:hidden"
-        onclick={openSearch}><Icon icon="search-md" size={15} /></button
-      >{#if pinned}<button
-          type="button"
-          data-inbox-pins
-          title={vb.t("Fixados")}
-          aria-label={vb.t("Mostrar fixados")}
-          aria-pressed={pinsOpen}
-          class={cn(
-            "grid size-[26px] cursor-pointer place-items-center rounded-lg border-0",
-            pinsOpen
-              ? "bg-foreground text-background"
-              : "bg-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
-          )}
-          onclick={togglePins}><Icon icon="pin-02" size={15} /></button
-        >{/if}
+        label={vb.t("Buscar")}
+        tooltip={vb.t("Buscar na sala (/)")}
+        class="max-md:hidden"
+        onclick={openSearch}
+        ><Icon icon="search-md" size={15} /></SidebarBarButton
+      >
     </div>
     <InboxSearchField
       open={searching}
@@ -827,8 +819,9 @@
                     badge={row.done
                       ? null
                       : {
-                          waits: vb.waitsIn(row.epic.id),
+                          waits: row.dismissed ? [] : vb.waitsIn(row.epic.id),
                           count: row.dismissed ? 0 : vb.needsYouIn(row.epic.id),
+                          level: vb.notificationLevel?.(),
                           // A thread for you has its news (u) in its number; any other is only bold, so the
                           // room's number stays the sum of its threads.
                           news: row.unread > 0,

@@ -1,5 +1,5 @@
 // The room sidebar as an in-room inbox: one row per thread (thread = epic), with the
-// chips "Pra você" / "Todas" / "Done". Pure: it reads the room the app already has (epics, loaded messages, receipts,
+// chips "Pra você" / "Todas". Pure: it reads the room the app already has (epics, loaded messages, receipts,
 // unread ids) and the waits on you (with the optimistic overlay), nothing from the server of its own.
 import type { Epic, EpicStatus, Message, Room } from "../../../shared/room";
 import { agentVia } from "../../lib/components/agent";
@@ -17,7 +17,8 @@ import {
 import type { BadgeWait, StateBadgeInput } from "../waits/badge";
 import type { ThreadDismissal } from "../home/personal";
 
-export type InboxFilter = "you" | "all" | "done";
+/** The room sidebar's chips. There is no "Done" chip (Gimenes, 2026-12-18): a done thread stays in "Todas", muted. */
+export type InboxFilter = "you" | "all";
 export type InboxRow = {
   epic: Epic;
   status: Exclude<EpicStatus, "dismissed">;
@@ -366,8 +367,7 @@ export function inboxView(rows: InboxRow[], filter: InboxFilter) {
     all: rows.length,
     done: rows.filter((row) => row.done).length,
   };
-  const pass = (row: InboxRow) =>
-    filter === "all" ? true : filter === "done" ? row.done : row.forYou;
+  const pass = (row: InboxRow) => (filter === "all" ? true : row.forYou);
   return { counts, rows: rows.filter(pass).sort(conversationOrder) };
 }
 
@@ -500,9 +500,10 @@ export function waitKinds(waits: readonly { ref: string }[]): WaitKind[] {
 export const nextTask = (epic: Pick<Epic, "tasks">) =>
   epic.tasks.find((task) => !task.done && task.status !== "done") ?? null;
 
-/** The chips (Pamela, 2026-12-16): "Pra você", "Todas" and "Done", always, in this order, with no count. An empty
- *  chip shows its empty state (InboxList), so the bar never changes its shape from room to room. */
-export const INBOX_CHIPS: readonly InboxFilter[] = ["you", "all", "done"];
+/** The chips (Pamela, 2026-12-16; Gimenes, 2026-12-18, without "Done"): "Pra você" and "Todas", always, in this
+ *  order, with no count. An empty chip shows its empty state (InboxList), so the bar never changes its shape from room
+ *  to room. */
+export const INBOX_CHIPS: readonly InboxFilter[] = ["you", "all"];
 export const inboxChips = (): readonly InboxFilter[] => INBOX_CHIPS;
 /** The chip a room opens on: the chip you last picked, but "Todas" when "Pra você" has nothing (Pamela, 2026-12-16).
  *  There is no per-room memory of the chip: the last pick follows you from room to room, as before. */

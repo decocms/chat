@@ -185,7 +185,10 @@
       {@const tone = node.mine
         ? "rounded-sm bg-brand-purple/25 px-1 font-semibold text-brand-purple-text"
         : "rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text"}
-      {#if node.who !== "ai"}
+      {#if node.who === "room"}<span data-rich-mention="room" class={tone}
+          >{node.text}</span
+        >
+      {:else if node.who !== "ai"}
         {@const person = node.who}
         <!-- A person's mention: a click opens their card (with "Send a message"), as their avatar does; the mouse
              resting on it only underlines it (Gimenes, thread 01699c39). -->

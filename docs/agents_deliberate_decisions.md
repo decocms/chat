@@ -7609,4 +7609,58 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: a fourth chip "Não lidas" (it would replace the chip, not combine with Pra você or Done); a toggle per room.
 - Risk: low. It is local and off by default.
 - Undo: revert the commit.
+
+### 2026-12-18 · feat/sidebar-mention-badge · Thread slot shows @ or number
+
+- Agent: Claude Code
+- Context: Gimenes asked for an `@` in the slot of a thread's badge when there is a mention, else the number, and only the `@` at "Só menções".
+- Decision: A mention is an `m<message>` wait in `/api/me` `waits` (the people a message tags, or that Jev reads as asked; reading past it or replying clears it). No server change. The `@` is the `at-sign` icon in the same red badge as the number (Gimenes asked for the red one). It applies to thread rows (the room sidebar's list, the closed sidebar's cards, the smart Inbox's Pra você and its room rows). The room's main row in the sidebar's header, a room's tile, a folder and the tray keep the number (another change is on the header). With no level in `/api/me`, the level is "mentions", as in Settings.
+- Other options: A new mention flag on the `u` wait (a server and native-client change). Compute the mention in the browser from the room's replica (only in an open room, not in Pra você). Put the `@` next to the number, as WhatsApp does (Gimenes asked for one slot).
+- Risk: medium. At "Só menções" (the default) a reply, a DM line, a task in review or an agent's question no longer shows a number on a thread row; the row is still bold. An `@mention` that Jev does not read as an ask, from an agent, has no `m` wait.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · feat/sidebar-topbar-search-right · One sidebar top bar for room and Inbox
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked that the room's and the Inbox's sidebar top bars have the same button size and place, search always last, tooltips on every button, no "Done" chip in a room, and "Pra você" and "DMs" in the Inbox.
+- Decision:
+  - A new `SidebarBarButton` (`web/lib/components/`): 26px high (as `FilterChip`), square for an icon, ghost and muted, filled when pressed, with a tooltip under it. No existing component has this size: `IconButton` is 24, 28 or 32px. The room's Não lidas, pins and search and the Inbox's search use it. The Inbox's `+` (`NewMessage`, an `IconButton`) is sized to 26px by its slot, so `NewMessage` does not change.
+  - `FilterChip` gets an optional `tooltip`. Both bars use 26px controls (not the 32px of the main top bar) and 12px of side padding (the room's value; the Inbox had 8px).
+  - Order: room is Pra você, Todas | Não lidas, pins, search. Inbox is Pra você, DMs | +, search. On a phone the room's search button stays hidden (the phone's top bar has search).
+  - "Done" is removed as a chip and from `InboxFilter`. A done thread stays in "Todas", muted, and its row menu still has "Reabrir thread". The "Todas" tooltip says that done threads are there.
+  - Tooltip texts: "Threads que esperam por você", "Todas as threads da sala, feitas também", "Threads e conversas para você, de todas as salas", "Suas mensagens diretas e grupos", "Buscar na sala (/)" (Gimenes), "Buscar no Inbox (/)", "Só não lidas", "Fixados".
+- Other options: use 32px controls in both bars (the main top bar's size; the pills would then be shorter than the buttons); keep a "Done" view in a menu.
+- Risk: low. Only the look of two bars and one filter change.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-17 · fix/web-origin-957 · One identity for the web client
+
+- Agent: Codex
+- Context: Gimenes asked for one web origin in message labels, stored data and reports, including when the site is installed.
+- Decision: Normalize legacy web app values on ingestion and on reads. Sum past rollup rows into the web cohort before calculating rates or percentiles. New messages and reports use the web origin. Keep device-dependent installation, navigation and notification capabilities.
+- Other options: Rewrite historical message and rollup rows. Normalization uses the existing storage and keeps new and old clients compatible during rollout.
+- Risk: low
+- Undo: Revert the change. Rows created after the change carry the web origin.
+- Status: open
+
+### 2026-12-16 · codex/people-single-room-13159 · Read one shared room by rowid
+
+- Agent: Codex
+- Context: The people query in `meFor` searches memberships again even for a single shared room.
+- Decision: Use the book rowid inside the same statement when exactly one room matches. Keep the existing query for two or more rooms.
+- Other options: Grouping with the title slowed the local test with long titles. Ranking all rooms changed results for equal timestamps.
+- Risk: medium
+- Undo: Restore the original subquery in `src/services.ts`. No migration is necessary.
+- Status: open
+
+### 2026-12-18 · fix/open-room-link-joins-company · Opening a company room's link joins you
+
+- Agent: Claude Opus 5.5
+- Context: Hugo opened a room to @deco.cx and sent its link to a colleague, who could not get in. Only the full `/b/<id>` page offered "Pedir acesso" (which lets a colleague in). A link opened inside the app (the room socket, `room.get`) or in the desktop answered "Sem acesso a esta sala. Peça para alguém de dentro te convidar." and never asked. A colleague who had asked before the room opened stayed on "Pedido enviado" for good.
+- Decision: The three gates that already make your DM on its first open (`/b/*`, `/ws/:id`, `room.get`) now call `openRoom` (`src/rooms.ts`): your DM, or a room open to your company (`openToMe`), which joins you as "Entrar" and "Pedir acesso" do (`joinRoom`, a `me` poke, `org_room_joined` with `at: "open"`). No client change: the web app, the desktop and iOS read the room again and get it.
+- Other options: A "Pedir acesso" button on the "Sem acesso" screen of the web and the desktop (two clients and a new "open to me" field for non-members, and the iOS client would still be stuck). Keep "Pedir acesso" on the page and fix only the in-app paths (the click adds nothing: the room is already open to you).
+- Risk: low. Opening the link of a room open to your company makes you a member, as a click on "Entrar" would. Someone removed from such a room comes back by its link, as they already could with "Pedir acesso".
+- Undo: Revert the commit.
 - Status: open

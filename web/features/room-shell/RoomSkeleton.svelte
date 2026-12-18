@@ -26,7 +26,6 @@
     HEADER_COMPACT_BUTTON,
     HEADER_COMPACT_LABEL,
     HEADER_CONTAINER,
-    HEADER_CONVERSATION_SEARCH,
     HEADER_ICON_BUTTON,
     HEADER_PANEL_TAB,
     HEADER_PANEL_TAB_CLOSE,
@@ -98,7 +97,6 @@
     browser ? createRoomLayoutBrowser(browser).storage : null,
   );
   const documentPane = $derived(solo ? "doc" : savedPane);
-  const searchLabel = $derived(t("Buscar na conversa"));
 </script>
 
 {#snippet mark(size: string, square = "")}
@@ -122,18 +120,6 @@
       "text-muted-foreground",
       extra,
     ]}><Icon {icon} size={18} /></span
-  >
-{/snippet}
-
-{#snippet desktopSearch(size: string)}
-  <span
-    class={[
-      "flex items-center gap-1.5 rounded-lg bg-muted text-muted-foreground",
-      size,
-    ]}
-    ><Icon icon="search-md" size={14} class="shrink-0" /><span
-      class="min-w-0 flex-1 truncate">{searchLabel}</span
-    ><Icon icon="user-01" size={14} class="mx-0.5 shrink-0" /></span
   >
 {/snippet}
 
@@ -173,18 +159,15 @@
           <div
             class="-mx-2 flex h-[52px] shrink-0 items-center border-b border-border pr-3"
           >
-            <InboxSkeleton
-              rows={0}
-              chips={[t("Pra você"), t("Todas"), t("Done")]}
-            />
+            <InboxSkeleton rows={0} chips={[t("Pra você"), t("Todas")]} />
             <div class="ml-auto flex shrink-0 gap-0.5">
               <Icon
-                icon="search-md"
+                icon="pin-02"
                 size={15}
                 class="m-1.5 text-muted-foreground"
               />
               <Icon
-                icon="pin-02"
+                icon="search-md"
                 size={15}
                 class="m-1.5 text-muted-foreground"
               />
@@ -261,9 +244,6 @@
           </span>
         {/if}
       </div>
-      {#if dm && !beside}{@render desktopSearch(
-          HEADER_CONVERSATION_SEARCH + " w-44",
-        )}{/if}
       {#if !half && !solo}{#each ["star-01", "link-01", "zap"] as const as icon (icon)}
           {@render desktopIcon(icon)}
         {/each}{/if}
