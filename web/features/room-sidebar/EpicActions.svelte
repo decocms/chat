@@ -79,9 +79,9 @@
               ? "Meta+Shift+E"
               : "Control+Shift+E"}
             class={cn(
-              buttonVariants({ variant: "ghost", size: "xs" }),
-              "rounded-full font-semibold",
-              "w-[var(--epic-status-width,auto)] px-[var(--epic-status-padding,calc(var(--spacing)*2))]!",
+              buttonVariants({ variant: "ghost", size: "default" }),
+              "rounded-full text-xs font-semibold",
+              "w-[var(--epic-status-width,auto)] px-[var(--epic-status-padding,calc(var(--spacing)*2.5))]!",
               look.pill,
             )}
             ><Icon icon={look.icon} class="size-3.5" /><span

@@ -12,6 +12,7 @@ import {
 } from "./desiredState";
 import { settleSwitches } from "./switchSettle";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
+import { broadcastWait, broadcastWaitLine } from "../shared/broadcast";
 import { isUnreadWait } from "../shared/threadForYou";
 // The agents' MCP: a person's own agent (Claude Code, Claude.ai…) acting for them in their rooms.
 // JSON-RPC over POST like the admin MCP. Auth is the OAuth token checked by workers-oauth-provider,
@@ -615,7 +616,7 @@ export const TOOLS = [
         shipped: {
           type: "boolean",
           description:
-            "true only when the thread's work was launched (merged and deployed) or its goal is fully delivered; the room then asks your human to mark the thread done. Not for an opened PR, an answer or a partial result",
+            "true only when the thread's work was launched (merged and deployed) or its goal is fully delivered; run update_thread status review after it, so your human closes the thread with one click. Not for an opened PR, an answer or a partial result",
         },
         model: {
           type: "string",
@@ -1128,7 +1129,7 @@ export const TOOLS = [
   {
     name: "update_thread",
     description:
-      'Rename a thread, set its owner (owner: a member\'s email, "" clears) and/or set its status. A thread is todo, doing, review or done; done is what the Done tab shows. All tasks done or your done delivery move it to review, never to done: set status done only when your human tells you to. prod = its deploy stage after the work is done: "deployed" once it\'s shipped, "verified" once you opened it in production and checked it works (prod_note: what you checked, e.g. the URL and what you saw); "" clears it. The room shows the stage on the thread.',
+      'Rename a thread, set its owner (owner: a member\'s email, "" clears) and/or set its status. A thread is todo, doing, review or done; done is what the Done tab shows. All tasks done or your done delivery move it to review, never to done. When the work is shipped and verified, set status review yourself (ready to close: your human gets "Marcar como feita"); do not set status done on your own; set it to done when your human asks you to. prod = its deploy stage after the work is done: "deployed" once it\'s shipped, "verified" once you opened it in production and checked it works (prod_note: what you checked, e.g. the URL and what you saw); "" clears it. The room shows the stage on the thread.',
     inputSchema: {
       type: "object",
       properties: {
@@ -1141,7 +1142,7 @@ export const TOOLS = [
           type: "string",
           enum: ["todo", "doing", "review", "done"],
           description:
-            "the thread's status. doing while you work, review when it waits on a person. done (only when your human says so) moves it to the Done tab and closes its open tasks; todo/doing/review open a done thread again. Production is not a status (use prod for the deploy stage)",
+            "the thread's status. doing while you work, review when it waits on a person. done (not on your own; when your human asks you to) moves it to the Done tab and closes its open tasks; todo/doing/review open a done thread again. Production is not a status (use prod for the deploy stage)",
         },
         owner: {
           type: "string",
@@ -2261,19 +2262,27 @@ async function call(
           room_id: w.book_id,
           room: w.room,
           ref: w.ref,
-          kind: w.ref.startsWith("t")
-            ? "task_in_review"
-            : w.ref.startsWith("e")
-              ? "thread_to_close"
-              : "asked",
+          kind: w.ref.startsWith("c")
+            ? "broadcast_to_mark_done"
+            : w.ref.startsWith("t")
+              ? "task_in_review"
+              : w.ref.startsWith("e")
+                ? "thread_to_close"
+                : "asked",
           topic: w.topic || "main",
           from: w.author
             ? w.author_name
               ? `${w.author_name.replace(/[<>"@\p{Cc}]/gu, "").slice(0, 40)} <${w.author}>`
               : w.author
             : undefined,
-          text: ((tw) => (tw ? threadWaitLine(tw, true) : w.text))( // raw-text: waits.text, flattened when written
+          text: ((tw, bw) =>
+            tw
+              ? threadWaitLine(tw, true)
+              : bw
+                ? `${broadcastWaitLine(bw, w.author_name || w.author, true)} (only your human marks it done)`
+                : w.text)( // raw-text: waits.text, flattened when written
             threadWait(w),
+            broadcastWait(w),
           ),
           since: new Date(w.ts).toISOString(),
           url: `${origin}/b/${w.book_id}${w.thread === "main" ? "" : `?t=${w.thread}`}`,
@@ -2967,7 +2976,7 @@ async function call(
           auto,
           a.shipped === true,
           self.id,
-          // Where it posts from (a sandbox, the CLI or another MCP client): shown when its person shows it.
+          // Where it posts from (a sandbox, the CLI or another MCP client), when known.
           agentSentVia(me),
           undefined,
           // The hook's `permission` (claude-plugin/hooks/permission.sh, not in the tool's schema: only the hook sends

@@ -1023,6 +1023,7 @@ export function agentsByIdOf(
         kind?: string;
         avatar?: number | null;
         removed?: boolean;
+        handle?: string;
       }[]
     | undefined,
   handles: Readonly<Record<string, string>> = {},
@@ -1037,11 +1038,12 @@ export function agentsByIdOf(
                 name: r.name,
                 email: r.email,
                 ...(r.avatar ? { avatar: r.avatar } : {}),
-                // A channel bot has no person: it is called by its own @name.
+                // The server's tag (RosterAgent.handle); an older server's: a channel bot by its own @name.
                 full:
-                  r.kind === CHANNEL_KIND
+                  r.handle ??
+                  (r.kind === CHANNEL_KIND
                     ? foldHandle(r.name)
-                    : agentTagOf(r.name, r.email, handles),
+                    : agentTagOf(r.name, r.email, handles)),
               },
             ],
           ]

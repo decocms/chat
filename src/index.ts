@@ -48,6 +48,12 @@ import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
 import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
+import { BROADCAST_SCHEMA } from "./broadcasts";
+import {
+  HANDLES_BACKFILL,
+  HANDLES_OWNER_INDEX,
+  HANDLES_TABLE,
+} from "./handles";
 import { mountConnections } from "./mcpconn";
 import { validUnsub } from "./mentionmail";
 import { sendDigests } from "./digest";
@@ -78,6 +84,7 @@ import {
   TYPES_ERROR,
   storeFile,
   waitsFor,
+  openRoom,
 } from "./rooms";
 import { requestContext, track } from "./track";
 import { recordOldRoute } from "./legacy";
@@ -306,8 +313,13 @@ const SCHEMA = [
   ...RUM_SCHEMA,
   // The Inbox's threads (src/forYou.ts): every thread that is for a person, across their rooms, written by the rooms.
   ...FOR_YOU_SCHEMA,
+  `CREATE TABLE IF NOT EXISTS notification_settings (email TEXT PRIMARY KEY, level TEXT NOT NULL)`,
   // Public links to a room app (src/share.ts).
   ...FILE_SHARES_SCHEMA,
+  // Broadcasts ("Comunicados") and their recipients (src/broadcasts.ts).
+  ...BROADCAST_SCHEMA,
+  // One namespace for the @handles of people and channel bots (src/handles.ts).
+  HANDLES_TABLE,
 ];
 let schemaReady: Promise<unknown> | undefined;
 let schemaRetry:
@@ -379,12 +391,8 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN in_call TEXT`,
   `ALTER TABLE books ADD COLUMN guide TEXT`,
   `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`,
-  `ALTER TABLE users ADD COLUMN read_receipts INTEGER`,
   `ALTER TABLE users ADD COLUMN auto_approve INTEGER`,
   `ALTER TABLE thread_dismissals ADD COLUMN revision INTEGER`,
-  // Settings → Account "Mostrar de onde envio minhas mensagens" (shared/sentVia.ts): on unless 0 (the owner, Dec 2026).
-  // Production's column was added with DEFAULT 0 and SQLite cannot change a default, so each INSERT INTO users sets 1.
-  `ALTER TABLE users ADD COLUMN show_message_via INTEGER DEFAULT 1`,
   ...AGENT_ENTITY_ALTERS,
   `ALTER TABLE router_log ADD COLUMN to_ids TEXT`,
   `ALTER TABLE router_log ADD COLUMN to_names TEXT`,
@@ -433,6 +441,10 @@ const POST_ALTERS = [
   AGENTS_CONN_INDEX,
   // The @name is unique among live seats only (soft delete, refs plan PR 4a).
   ROOM_AGENTS_NAME_INDEX,
+  HANDLES_OWNER_INDEX,
+  // TEMPORARY (unique handles PR; a follow-up PR removes it once it has run in production): fills `handles` from
+  // users.handle and the channel bots' seats. Idempotent, so it may run again with a later schema change.
+  ...HANDLES_BACKFILL,
   `CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)`,
 ];
 // This column is read by every uncached /api/me response. Check it before recording the schema version.
@@ -677,6 +689,9 @@ app.get("/login", async (c) => {
 });
 // The app is the home page (Nov 2026: the landing left this repo). Signed out: the login.
 app.get("/", async (c) => {
+  // The onboarding board (PR #1312) is a static page with no data (public/onboarding-flow/): no session needed.
+  if (c.req.query("preview") === "onboarding-flow")
+    return c.redirect("/onboarding-flow/");
   const email = await identify(c);
   return email ? pageview(c, await shell(c), email) : c.redirect("/login");
 });
@@ -705,8 +720,12 @@ app.get("/b/*", async (c) => {
   const email = await identify(c);
   const url = new URL(c.req.url);
   const id = url.pathname.match(/^\/b\/([a-z0-9]{6,40})/)?.[1] ?? "";
-  // Your DM with a friend (or your own) is made the first time either of you opens it (src/dm.ts).
-  if (email) await openDm(c.env, id, email);
+  // Your DM with a friend (or your own) is made the first time either of you opens it (src/dm.ts); a room open to your
+  // company lets you in (src/rooms.ts openRoom).
+  if (email)
+    await ((await isMember(c.env.DB, id, email))
+      ? openDm(c.env, id, email)
+      : openRoom(c.env, id, email));
   const { state, title, inviter } = await roomAccess(
     c.env.DB,
     id,
@@ -1118,7 +1137,7 @@ app.use("*", async (c, next) => {
     knownUsers.add(email);
     c.executionCtx.waitUntil(
       c.env.DB.prepare(
-        `INSERT OR IGNORE INTO users (email, created_at, uid, show_message_via) VALUES (?, ?, ${USER_UID}, 1)`,
+        `INSERT OR IGNORE INTO users (email, created_at, uid) VALUES (?, ?, ${USER_UID})`,
       )
         .bind(email, Date.now())
         .run()
@@ -1132,11 +1151,12 @@ app.use("*", async (c, next) => {
   if (channelWrite(c.req.method, new URL(c.req.url).pathname))
     return c.json({ error: CHANNEL_REFUSED }, 403);
   await next();
-  // The content API sends its own account pokes.
+  // The content API sends its own account pokes. Settings usage only writes analytics.
   if (
     c.req.method !== "GET" &&
     c.req.path.startsWith("/api/") &&
     c.req.path !== "/api/rpc" &&
+    c.req.path !== "/api/me/settings-usage" &&
     !isAppDocumentNavigation(c.req.raw) &&
     c.res.status < 400
   ) {
@@ -1393,10 +1413,10 @@ app.get("/ws/:id", async (c) => {
   const id = c.req.param("id");
   if (c.req.header("upgrade") !== "websocket")
     return c.text("expected websocket", 426);
-  // Not a member: maybe your DM, opened for the first time (src/dm.ts).
+  // Not a member: maybe your DM, opened for the first time, or a room open to your company (src/rooms.ts openRoom).
   if (
     !(await isMember(c.env.DB, id, c.get("email"))) &&
-    !(await openDm(c.env, id, c.get("email")))
+    !(await openRoom(c.env, id, c.get("email")))
   )
     return c.json({ error: "forbidden" }, 403);
   c.executionCtx.waitUntil(

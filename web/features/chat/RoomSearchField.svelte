@@ -15,7 +15,8 @@
   /**
    * The room's search field: the words, and a person picked from the room's members ("Filtrar por pessoa"). The
    * person shows as a chip before the words. Esc and the × clear both; Backspace in an empty field takes the person
-   * out. Desktop draws it in the top bar; a phone draws it at the top of the Search pane (docs/design.md).
+   * out. The sidebar's search (`onclose`: rooms, DMs, the Inbox) has no clear ×, only its close × (Gimenes, 2026-12-18).
+   * A phone draws it at the top of the Search pane, with the clear × (docs/design.md).
    */
   let {
     value,
@@ -25,6 +26,7 @@
     placeholder,
     vb,
     focus = false,
+    onclose,
     class: className = "",
   }: {
     value: SearchFilter;
@@ -39,6 +41,8 @@
     };
     /** Takes the focus when it is drawn (the phone's Search pane). */
     focus?: boolean;
+    /** The inline sidebar closes on Esc and returns focus to its opener. */
+    onclose?: () => void;
     class?: string;
   } = $props();
   let open = $state(false),
@@ -93,6 +97,8 @@
       ></span
     >{/if}<input
     bind:this={field}
+    data-inbox-search-input={onclose ? "" : undefined}
+    autocomplete="off"
     type="text"
     inputmode="search"
     value={value.text}
@@ -103,8 +109,13 @@
     onkeydown={(event) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onchange(NO_SEARCH);
-        event.currentTarget.blur();
+        if (onclose) {
+          event.stopPropagation();
+          onclose();
+        } else {
+          onchange(NO_SEARCH);
+          event.currentTarget.blur();
+        }
       } else if (
         event.key === "Backspace" &&
         value.person &&
@@ -114,7 +125,7 @@
         onchange({ ...value, person: "" });
       }
     }}
-  />{#if value.text || value.person}<IconButton
+  />{#if !onclose && (value.text || value.person)}<IconButton
       label={vb.t("Limpar busca")}
       tooltipSide="bottom"
       size="icon-xs"

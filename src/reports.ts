@@ -8,7 +8,7 @@
 //   message sends as the browsers saw them (D1 `send` events, shared/sendMetrics.ts) and the browser RUM rollup
 //   (src/rum.ts: errors, unclean exits, heap, Web Vitals, boot), which need no token.
 // Test people (shared/testPeople.ts) are left out. Check: bun scripts/reports-check.ts (formatting only).
-import { AiSpend, SendRecord, type GrowthMetrics, type InfraMonitor, type InfraWindow, type SendHealth } from "../shared/schemas";
+import { AiSpend, SendRecord, type GrowthMetrics, type GrowthSegment, type InfraMonitor, type InfraWindow, type SendHealth } from "../shared/schemas";
 import { SEND_ALERT, SEND_EVENT, newestSends, sendAlert, sendHealth, sendHours } from "../shared/sendMetrics";
 import { fitDims } from "./track";
 import { rumLine } from "./rum";
@@ -16,6 +16,7 @@ import { retention } from "./analytics";
 import type { Env } from "./index";
 import { publicHost } from "./host";
 import { notTestEmail } from "../shared/testPeople";
+import { externalEmail } from "../shared/internalPeople";
 import * as z from "zod/mini";
 import { WorkerAnalytics, WorkerDailyAnalytics, KindAnalytics, BytesAnalytics, readAnalyticsResponse, readZoneResponse, parseSpendKey, parseIssueDimensions, reportError } from "./report-analytics";
 
@@ -99,63 +100,79 @@ export async function growthReport(env: Env, now = Date.now()) {
     .join("\n");
 }
 
+/** Who the growth numbers count. since: ms; only people whose account was made from then on (a signup cohort). */
+export type GrowthFilter = { segment?: GrowthSegment; since?: number | null };
+
+/** SQL that is true when the person in `column` is in the filter, "1" without one. since is a number, never text. */
+export function personFilter(column: string, filter: GrowthFilter = {}) {
+  const parts: string[] = [];
+  if (filter.segment === "external") parts.push(externalEmail(column));
+  if (filter.since != null && Number.isFinite(filter.since))
+    parts.push(`${column} IN (SELECT email FROM users WHERE created_at >= ${Math.floor(filter.since)})`);
+  return parts.length ? `(${parts.join(" AND ")})` : "1";
+}
+
 const GROWTH_EVENTS = ["pageview", "login", "signup", "book_created", "agent_connected", "invite_sent", "message"] as const;
 
 /**
  * The growth app's numbers (apps/growth.html, deco_chat_growth): per São Paulo day for 2 × window days, the window's
  * funnel, totals, retention and sources. Counts only: no e-mail leaves this function. Test people are left out.
+ * With a filter (segment=external, since), each number counts only those people: anonymous rows (visitors before they
+ * log in) have no person, so visitors and sources count only the pageviews of signed-in people then.
  */
-export async function growthMetrics(env: Env, window: InfraWindow, now = Date.now()): Promise<GrowthMetrics> {
+export async function growthMetrics(env: Env, window: InfraWindow, now = Date.now(), filter: GrowthFilter = {}): Promise<GrowthMetrics> {
+  const P = (column: string) => personFilter(column, filter);
+  const PU = P("user");
   const end = yesterday(now).end + DAY; // the end of today
   const from = end - 2 * window * DAY, start = end - window * DAY;
   const bucket = `CAST((ts - ${BRT}) / ${DAY} AS INTEGER)`;
   const [events, people, active, agentMsgs, totals, rawRefs, utm, ret] = await Promise.all([
     env.DB.prepare(
       `SELECT ${bucket} AS d, name, count(*) AS n, count(DISTINCT coalesce(nullif(visitor, ''), user)) AS v FROM events
-       WHERE name IN (${GROWTH_EVENTS.map(() => "?").join(",")}) AND ts >= ? AND ts < ? AND ${NOT_TEST} GROUP BY d, name`,
+       WHERE name IN (${GROWTH_EVENTS.map(() => "?").join(",")}) AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY d, name`,
     )
       .bind(...GROWTH_EVENTS, from, end)
       .all<{ d: number; name: string; n: number; v: number }>(),
     // The funnel counts people, not events: one person makes many rooms.
     env.DB.prepare(
       `SELECT name, count(DISTINCT user) AS n FROM events
-       WHERE name IN ('login', 'signup', 'book_created', 'agent_connected') AND user != '' AND ts >= ? AND ts < ? AND ${NOT_TEST} GROUP BY name`,
+       WHERE name IN ('login', 'signup', 'book_created', 'agent_connected') AND user != '' AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY name`,
     )
       .bind(start, end)
       .all<{ name: string; n: number }>(),
     env.DB.prepare(
       `SELECT ${bucket} AS d, count(DISTINCT user) AS n FROM events
-       WHERE ts >= ? AND ts < ? AND user != '' AND name != 'login_code_sent' AND ${NOT_TEST} GROUP BY d`,
+       WHERE ts >= ? AND ts < ? AND user != '' AND name != 'login_code_sent' AND ${NOT_TEST} AND ${PU} GROUP BY d`,
     )
       .bind(from, end)
       .all<{ d: number; n: number }>(),
     env.DB.prepare(
       `SELECT ${bucket} AS d, count(*) AS n FROM events
-       WHERE name = 'message' AND json_extract(dims, '$.agent') = 1 AND ts >= ? AND ts < ? AND ${NOT_TEST} GROUP BY d`,
+       WHERE name = 'message' AND json_extract(dims, '$.agent') = 1 AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY d`,
     )
       .bind(from, end)
       .all<{ d: number; n: number }>(),
     env.DB.prepare(
       `SELECT
-         (SELECT count(*) FROM users WHERE ${notTestEmail("email")}) AS people,
-         (SELECT count(*) FROM books WHERE dm IS NULL) AS rooms,
-         (SELECT count(DISTINCT email) FROM agents WHERE seen_at >= ?1 AND ${notTestEmail("email")}) AS agent_people,
-         (SELECT count(DISTINCT email) FROM machines WHERE kind IN ('app', 'herdr', 'herdr-app') AND seen_at >= ?1 AND ${notTestEmail("email")}) AS app_people,
-         (SELECT count(DISTINCT email) FROM machines WHERE kind = 'cli' AND seen_at >= ?1 AND ${notTestEmail("email")}) AS cli_people`,
+         (SELECT count(*) FROM users WHERE ${notTestEmail("email")} AND ${P("email")}) AS people,
+         (SELECT count(*) FROM books WHERE dm IS NULL AND ${P("owner")}) AS rooms,
+         (SELECT count(DISTINCT email) FROM agents WHERE seen_at >= ?1 AND ${notTestEmail("email")} AND ${P("email")}) AS agent_people,
+         (SELECT count(DISTINCT email) FROM machines WHERE kind IN ('app', 'herdr', 'herdr-app') AND seen_at >= ?1 AND ${notTestEmail("email")} AND ${P("email")}) AS app_people,
+         (SELECT count(DISTINCT email) FROM machines WHERE kind = 'cli' AND seen_at >= ?1 AND ${notTestEmail("email")} AND ${P("email")}) AS cli_people`,
     )
       .bind(now - 7 * DAY)
       .first<{ people: number; rooms: number; agent_people: number; app_people: number; cli_people: number }>(),
     env.DB.prepare(
-      `SELECT json_extract(dims, '$.ref') AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? GROUP BY k ORDER BY v DESC LIMIT 200`,
+      `SELECT json_extract(dims, '$.ref') AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND ${PU} GROUP BY k ORDER BY v DESC LIMIT 200`,
     )
       .bind(start, end)
       .all<{ k: string | null; v: number }>(),
     env.DB.prepare(
-      `SELECT json_extract(dims, '$.utm') AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND json_extract(dims, '$.utm') IS NOT NULL GROUP BY k ORDER BY v DESC LIMIT 10`,
+      `SELECT json_extract(dims, '$.utm') AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND json_extract(dims, '$.utm') IS NOT NULL AND ${PU} GROUP BY k ORDER BY v DESC LIMIT 10`,
     )
       .bind(start, end)
       .all<{ k: string | null; v: number }>(),
-    retention(env),
+    retention(env, P, now),
   ]);
   const first = Math.floor((from - BRT) / DAY);
   const days = Array.from({ length: 2 * window }, (_, i) => {
@@ -184,6 +201,8 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
   );
   return {
     window,
+    segment: filter.segment ?? "all",
+    since: filter.since != null ? new Date(filter.since).toISOString().slice(0, 10) : null,
     days,
     totals: {
       people: totals?.people ?? 0,

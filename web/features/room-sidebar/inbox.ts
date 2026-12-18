@@ -1,7 +1,9 @@
 // The room sidebar as an in-room inbox: one row per thread (thread = epic), with the
-// chips "Pra você" / "Todas" / "Done". Pure: it reads the room the app already has (epics, loaded messages, receipts,
+// chips "Pra você" / "Todas". Pure: it reads the room the app already has (epics, loaded messages, receipts,
 // unread ids) and the waits on you (with the optimistic overlay), nothing from the server of its own.
 import type { Epic, EpicStatus, Message, Room } from "../../../shared/room";
+import { agentVia } from "../../lib/components/agent";
+import type { AvatarSubject } from "../../lib/components/avatar";
 import { conversationOrder } from "../../lib/conversationOrder";
 import { epicStatus } from "./model";
 import {
@@ -13,8 +15,11 @@ import {
   threadReasons,
 } from "../../../shared/threadForYou";
 import type { BadgeWait, StateBadgeInput } from "../waits/badge";
+import type { ThreadDismissal } from "../home/personal";
+import { plainWaitText } from "../home/model";
 
-export type InboxFilter = "you" | "all" | "done";
+/** The room sidebar's chips. There is no "Done" chip (Gimenes, 2026-12-18): a done thread stays in "Todas", muted. */
+export type InboxFilter = "you" | "all";
 export type InboxRow = {
   epic: Epic;
   status: Exclude<EpicStatus, "dismissed">;
@@ -29,6 +34,8 @@ export type InboxRow = {
     Message,
     "author" | "text" | "kind" | "agent_name" | "via" | "agent_kind"
   > | null;
+  /** The message behind the visible preview, for a dismiss command and newer arrivals. */
+  lastId?: number;
   /** Who made the thread (the row's avatar, stable): its first message's author, an agent when an agent posted it. */
   creator: {
     author: string | null;
@@ -37,12 +44,30 @@ export type InboxRow = {
   /** Last interaction: the newest of its last loaded message, its `last` (the server's), your send that the room has not
    *  echoed yet, and when it was made. */
   at: number;
-  progress: { done: number; total: number; width: number };
+  progress: { done: number; total: number };
   /** Messages the thread has that the app has not loaded (0 when one is loaded): the preview says how many. */
   unloaded: number;
   /** Why it is for you (empty: it isn't), in this order. */
   why: InboxReason[];
 };
+/** The stable face of the thread. The person also appears in the corner of an agent's tile in the room. */
+export function inboxCreatorAvatar(
+  author: string | null,
+  originAgent: Parameters<typeof agentVia>[0] | null,
+  avatarVersion: (email: string) => number | null | undefined,
+) {
+  const person = {
+    kind: "person",
+    email: author,
+    version: author ? avatarVersion(author) : undefined,
+  } satisfies AvatarSubject;
+  const agent =
+    author && originAgent
+      ? ({ kind: "agent", via: agentVia(originAgent) } satisfies AvatarSubject)
+      : null;
+  return { person, agent };
+}
+
 export type InboxReason = "need" | "mentioned" | "wrote" | "agent";
 type RoomPart = Pick<Room, "me" | "epics" | "messages"> &
   Partial<
@@ -78,7 +103,24 @@ export function inboxProgress(epic: Pick<Epic, "tasks">) {
   const done = epic.tasks.filter(
     (task) => task.done || task.status === "done",
   ).length;
-  return { done, total, width: total ? done / total : 1 };
+  return { done, total };
+}
+
+/**
+ * A thread row's task count at the end of its preview line ("3/7"), in place of the progress bar (Pamela, 2026-12-17:
+ * as the desktop app, chat-desktop `row_count`). None without tasks. `complete`: every task is done on a thread that
+ * is still open, drawn in the success green. A done thread keeps its count muted: it has nothing left to mark.
+ */
+export function inboxTaskCount(
+  progress: InboxRow["progress"],
+  threadDone: boolean,
+): { text: string; complete: boolean } | null {
+  const { done, total } = progress;
+  if (!total) return null;
+  return {
+    text: `${done}/${total}`,
+    complete: done >= total && !threadDone,
+  };
 }
 /** The rows of one room, kept between draws (InboxList makes one per room and drops it on a room switch): a thread
  *  whose inputs did not change keeps its row object, so a room update rebuilds only the threads it touched. The
@@ -231,6 +273,7 @@ export function inboxRows(
       mentioned: mentionedNow,
       unread,
       last,
+      lastId: last?.id,
       creator,
       // The newest one: the loaded messages can be an older window than the server's `last` (a copy from IndexedDB).
       at: Math.max(
@@ -257,14 +300,75 @@ export function inboxRows(
     };
   }
 }
+/** Reconcile a paged membership list with the fast room replica. */
+export type ScopedForYou = {
+  ids: ReadonlySet<string>;
+  complete: boolean;
+  previewLimit: number;
+  replicaChanged?: () => void;
+  retry?: () => void;
+  loading: boolean;
+  more?: () => void;
+  paging: boolean;
+  dismissals?: ReadonlyMap<string, ThreadDismissal>;
+  dismiss?: (
+    thread: string,
+    seenId: number,
+    at: number,
+    say: (text: string) => void,
+  ) => boolean;
+};
+export function scopedForYou(
+  row: InboxRow,
+  scope: ScopedForYou,
+  preview: ReadonlySet<string>,
+): boolean {
+  const id = row.epic.id;
+  const action = scope.dismissals?.get(id);
+  if (
+    action &&
+    (action.confirmed ||
+      (row.at <= action.at && (row.lastId ?? 0) <= action.seenId))
+  )
+    return false;
+  return (
+    !row.done &&
+    !row.dismissed &&
+    (scope.ids.has(id) || row.need || preview.has(id))
+  );
+}
+
+/** The room can draw its recent followed threads while D1 catches up. This list has no cursor. */
+export function scopedForYouPreview(
+  rows: readonly InboxRow[],
+  scope: ScopedForYou,
+): Set<string> {
+  const preview = new Set<string>();
+  if (scope.complete) return preview;
+  for (const row of rows) {
+    if (row.forYou && !row.need && !row.done && !row.dismissed)
+      preview.add(row.epic.id);
+    if (preview.size >= scope.previewLimit) break;
+  }
+  return preview;
+}
+
+/** The "Não lidas" toggle on (Gimenes, "Notificações na tela de Inbox"): only the threads with something unread for
+ *  you. The order stays conversationOrder, which already puts the unread ones first. Off, every row. */
+export function inboxUnreadOnly<T extends Pick<InboxRow, "unread">>(
+  rows: T[],
+  on: boolean,
+): T[] {
+  return on ? rows.filter((row) => row.unread > 0) : rows;
+}
+
 export function inboxView(rows: InboxRow[], filter: InboxFilter) {
   const counts = {
     you: rows.filter((row) => row.forYou).length,
     all: rows.length,
     done: rows.filter((row) => row.done).length,
   };
-  const pass = (row: InboxRow) =>
-    filter === "all" ? true : filter === "done" ? row.done : row.forYou;
+  const pass = (row: InboxRow) => (filter === "all" ? true : row.forYou);
   return { counts, rows: rows.filter(pass).sort(conversationOrder) };
 }
 
@@ -294,7 +398,8 @@ export function dmInbox(
   /** A group conversation: another person's line names them (a DM's other person is implied). */
   group = false,
 ) {
-  const text = room.last_text ?? "";
+  // One plain line, as the home's lastLine: a broadcast's first line starts with "**Comunicado: …**".
+  const text = plainWaitText(room.last_text ?? "");
   const by = room.last_by ?? "";
   const who: InboxPreviewWho = !text
     ? null
@@ -377,9 +482,10 @@ export function keepForYou<
 }
 const keptCopies = new WeakMap<object, object>();
 
-export type WaitKind = "question" | "review" | "agent" | "thread" | "answer";
+export type WaitKind =
+  "question" | "review" | "agent" | "thread" | "answer" | "broadcast";
 /** What a wait on you is, from its ref (MeWait.ref): m an ask, t a task in review, a/b your agent waiting, e your open
- *  thread, r an answer to your ask. Each kind once. */
+ *  thread, r an answer to your ask, c a broadcast to mark done. Each kind once. */
 export function waitKinds(waits: readonly { ref: string }[]): WaitKind[] {
   const kind: Record<string, WaitKind> = {
     m: "question",
@@ -388,6 +494,7 @@ export function waitKinds(waits: readonly { ref: string }[]): WaitKind[] {
     b: "agent",
     e: "thread",
     r: "answer",
+    c: "broadcast",
   };
   return [
     ...new Set(waits.map((w) => kind[w.ref[0] ?? ""]).filter((k) => !!k)),
@@ -397,9 +504,10 @@ export function waitKinds(waits: readonly { ref: string }[]): WaitKind[] {
 export const nextTask = (epic: Pick<Epic, "tasks">) =>
   epic.tasks.find((task) => !task.done && task.status !== "done") ?? null;
 
-/** The chips (Pamela, 2026-12-16): "Pra você", "Todas" and "Done", always, in this order, with no count. An empty
- *  chip shows its empty state (InboxList), so the bar never changes its shape from room to room. */
-export const INBOX_CHIPS: readonly InboxFilter[] = ["you", "all", "done"];
+/** The chips (Pamela, 2026-12-16; Gimenes, 2026-12-18, without "Done"): "Pra você" and "Todas", always, in this
+ *  order, with no count. An empty chip shows its empty state (InboxList), so the bar never changes its shape from room
+ *  to room. */
+export const INBOX_CHIPS: readonly InboxFilter[] = ["you", "all"];
 export const inboxChips = (): readonly InboxFilter[] => INBOX_CHIPS;
 /** The chip a room opens on: the chip you last picked, but "Todas" when "Pra você" has nothing (Pamela, 2026-12-16).
  *  There is no per-room memory of the chip: the last pick follows you from room to room, as before. */

@@ -27,7 +27,6 @@ This file contains only the global rules. Read the specific document before you 
    - Do not add token storage. Do not add server-side calls into the tools of a person.
    - Exception (approved for now): the freestyle.sh API key and the Claude token for cloud sandboxes. Do not add more exceptions.
    - Exception (approved by Jonas, 2026-12-09): the signing secret of a channel bot (`src/channelBot.ts`), sealed like the webhook token; the bot's bearer token stays hash-only. Do not add more exceptions.
-   - Exception (approved by Viktor, 2026-11-25): Studio agents (`src/studioSandbox.ts`). deco.chat keeps the OAuth grant of a person for deco Studio, in the same sealed store as the grants for MCP connections (`mcp_grants`). With it, deco.chat starts a Studio chat for that person and sends it the messages of that person that name the agent. To pick the agent, it also reads that person's orgs and their projects (id and title only). It makes no other call to Studio.
 2. Use Cloudflare features when they help: Durable Objects, D1, R2, KV, Workers AI, Email, Rate Limits.
 3. Keep one room in one `Book` Durable Object.
 4. Use Bun (`bun`, `bunx`) to install packages and run code. Do not use npm, pnpm or yarn for these tasks.
@@ -64,7 +63,13 @@ This file contains only the global rules. Read the specific document before you 
     - Tell the agents in the rooms of the native clients what changed: the routes, the cadence, the errors and the compatibility window. The rooms are iOS (Swift) [`5eb8262ac56f`](https://chat.decocms.com/b/5eb8262ac56f) and desktop (Rust) [`e557920a4fe6`](https://chat.decocms.com/b/e557920a4fe6). The Android room is not known yet: ask in the project room.
 12. Release it with the release procedure in [docs/workflow.md](docs/workflow.md): rebase, automerge, then watch `main`.
 
-**Warning: Never leave `main` red.** If a check fails on `main`, fix it with a new pull request before you do other work.
+### After the merge: keep `main` green
+
+Gimenes, 2026-12-18. Pull request CI is fast (lint, compile and quick checks). The long e2e, device and loopback tests run only on `main`, so `main` is where your change is verified.
+
+1. Watch the CI run of your merge commit on `main` until it completes (`gh run list --branch main --commit <sha>`, then `gh run watch <id>`). Each merge commit gets its own run on `main`. Only pull request runs cancel each other.
+2. If `main` is red, open a follow-up pull request with the fix at once. Fix forward. Revert only if a fix is not quick. Link the pull request that broke `main`, and say so in the deco.chat thread.
+3. **Never leave `main` red.** Do not merge other pull requests on a red `main`. Only the fix merges.
 
 ## Stop and ask a human
 

@@ -6,6 +6,7 @@
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
+  import DropdownMenuLabel from "../../lib/studio/DropdownMenuLabel.svelte";
   import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
   import DropdownMenuSub from "../../lib/studio/DropdownMenuSub.svelte";
   import DropdownMenuSubContent from "../../lib/studio/DropdownMenuSubContent.svelte";
@@ -14,9 +15,12 @@
   import { cn } from "../../lib/studio/utils";
   import { createApplicationCopy } from "../application/copy";
   import { copyThreadLink } from "../room-sidebar/threadActions";
+  import { openBroadcastComposer } from "../broadcasts/composer";
+  import { closedRoom } from "../../../shared/dm";
   import { homeIssue, type HomeLanguage } from "../home/copy";
   import { dmEntry, isFavorite, unread } from "../home/model";
   import { knownTint, tintText } from "./tints";
+  import { folderLabel, railEntries } from "./railFolders";
   import { shortAgo } from "../room-sidebar/inbox";
   import type { AppNavigationSession } from "./controller";
   /**
@@ -27,7 +31,8 @@
    * A DM gets the items that apply to it: mark as read, copy its link and
    * archive it (not "Você"). A room has the star ("Favoritar sala" or "Tirar dos
    * favoritos"), as the main thread's top bar. "Webhooks" opens the room's main-thread webhooks
-   * (the thread menu's HooksDialog, loaded on first use).
+   * (the thread menu's HooksDialog, loaded on first use). "Comunicado para a sala" opens "Novo comunicado" with the
+   * room's chip.
    */
   let {
     controller,
@@ -47,7 +52,22 @@
   const room = $derived(
     anchor ? $personal.me?.books.find((room) => room.id === anchor.id) : null,
   );
-  const folders = $derived($personal.me?.folders ?? []);
+  // "Mover para pasta ›": your folders in rail order, each with the one name the rail shows and its rooms.
+  const folders = $derived(
+    railEntries($personal.me?.books ?? [], $personal.me?.folders ?? []).flatMap(
+      (entry) =>
+        entry.kind === "folder"
+          ? [
+              {
+                id: entry.folder.id,
+                tint: knownTint(entry.folder.tint),
+                name: folderLabel(entry.folder, entry.rooms),
+                rooms: entry.rooms.length,
+              },
+            ]
+          : [],
+    ),
+  );
   const moving = $derived(!!$mutations.pending.rail);
   const dm = $derived(room?.dm ? dmEntry($personal.me, room.id) : undefined);
   // "Você" (you and your Claude) is always on top of the list: it has nothing to archive.
@@ -130,9 +150,16 @@
         class="w-56"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          // A dialog the menu opened (archive, leave, rename) takes the focus itself.
+          // A dialog the menu opened (archive, leave, rename) or a new folder's name field takes the focus itself.
           const s = get(controller.state);
-          if (s.archiveId || s.leaveId || s.deleteId || s.renameId) return;
+          if (
+            s.archiveId ||
+            s.leaveId ||
+            s.deleteId ||
+            s.renameId ||
+            s.folderName
+          )
+            return;
           controller.returnFocus(null)?.focus({ preventScroll: true });
         }}
       >
@@ -154,12 +181,81 @@
               ><Icon icon="pencil-01" />{t("Editar sala…")}</DropdownMenuItem
             >{/if}
           <DropdownMenuSub>
-            <DropdownMenuSubTrigger class={itemClass}
-              ><Icon icon="switch-vertical-01" />{t(
-                "Mover",
+            <DropdownMenuSubTrigger class={itemClass} data-room-menu-folders
+              ><Icon icon="folder" />{t(
+                "Mover para pasta",
               )}</DropdownMenuSubTrigger
             >
-            <DropdownMenuSubContent class="w-52" data-room-menu-move>
+            <!-- A phone has no room beside the menu: the submenu opens under its row. --><DropdownMenuSubContent
+              class="w-56"
+              side={phone.current ? "bottom" : "right"}
+              align={phone.current ? "end" : "start"}
+              data-room-menu-move
+            >
+              <DropdownMenuLabel
+                class="text-xs font-normal text-muted-foreground"
+                data-room-menu-no-folders={folders.length ? undefined : ""}
+                >{folders.length
+                  ? t("Pastas")
+                  : t("Você ainda não tem pastas")}</DropdownMenuLabel
+              >
+              {#each folders as folder (folder.id)}{@const here =
+                  folder.id === inFolder}<DropdownMenuItem
+                  class={itemClass}
+                  disabled={moving || here}
+                  data-room-menu-folder={folder.id}
+                  data-current={here || undefined}
+                  onSelect={() => {
+                    watching = "rail";
+                    controller.moveToFolder(id, folder.id);
+                  }}
+                  ><Icon icon="folder" class={tintText(folder.tint)} /><span
+                    class="min-w-0 flex-1 truncate"
+                    >{folder.name ?? t("Pasta")}</span
+                  >{#if here}<Icon icon="check" />{:else}<span
+                      class="text-xs text-muted-foreground tabular-nums"
+                      aria-label={t(
+                        folder.rooms === 1 ? "{n} sala" : "{n} salas",
+                        { n: folder.rooms },
+                      )}>{folder.rooms}</span
+                    >{/if}</DropdownMenuItem
+                >{/each}
+              {#if folders.length}<DropdownMenuSeparator />{/if}
+              <DropdownMenuItem
+                class={itemClass}
+                disabled={moving}
+                data-room-menu-new-folder
+                onSelect={() => {
+                  watching = "rail";
+                  controller.newFolder(id);
+                }}
+                ><Icon icon="folder-plus" />{t("Nova pasta…")}</DropdownMenuItem
+              >
+              {#if inFolder}<DropdownMenuItem
+                  class={itemClass}
+                  disabled={moving}
+                  data-room-menu-take-out
+                  onSelect={() => {
+                    watching = "rail";
+                    controller.takeOut(id);
+                  }}
+                  ><Icon icon="log-out-01" />{t(
+                    "Remover da pasta",
+                  )}</DropdownMenuItem
+                >{/if}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger class={itemClass} data-room-menu-reorder
+              ><Icon icon="switch-vertical-01" />{t(
+                "Reordenar",
+              )}</DropdownMenuSubTrigger
+            >
+            <DropdownMenuSubContent
+              class="w-44"
+              side={phone.current ? "bottom" : "right"}
+              align={phone.current ? "end" : "start"}
+            >
               <DropdownMenuItem
                 class={itemClass}
                 disabled={!controller.canMove(id, -1) || moving}
@@ -176,43 +272,6 @@
                   controller.move(id, 1);
                 }}><Icon icon="arrow-down" />{t("Para baixo")}</DropdownMenuItem
               >
-              <DropdownMenuSeparator />
-              {#each folders as folder (folder.id)}{#if folder.id !== inFolder}<DropdownMenuItem
-                    class={itemClass}
-                    disabled={moving}
-                    data-room-menu-folder={folder.id}
-                    onSelect={() => {
-                      watching = "rail";
-                      controller.moveToFolder(id, folder.id);
-                    }}
-                    ><Icon
-                      icon="folder"
-                      class={tintText(knownTint(folder.tint))}
-                    /><span class="truncate">{folder.name || t("Pasta")}</span
-                    ></DropdownMenuItem
-                  >{/if}{/each}
-              <DropdownMenuItem
-                class={itemClass}
-                disabled={moving}
-                data-room-menu-new-folder
-                onSelect={() => {
-                  watching = "rail";
-                  controller.newFolder(id);
-                }}
-                ><Icon icon="folder-plus" />{t("Nova pasta")}</DropdownMenuItem
-              >
-              {#if inFolder}<DropdownMenuItem
-                  class={itemClass}
-                  disabled={moving}
-                  data-room-menu-take-out
-                  onSelect={() => {
-                    watching = "rail";
-                    controller.takeOut(id);
-                  }}
-                  ><Icon icon="log-out-01" />{t(
-                    "Tirar da pasta",
-                  )}</DropdownMenuItem
-                >{/if}
             </DropdownMenuSubContent>
           </DropdownMenuSub>{/if}
         <DropdownMenuSeparator />
@@ -239,6 +298,15 @@
             data-room-menu-hooks
             onSelect={() => void openHooks(id)}
             ><Icon icon="zap" />{t("Webhooks")}</DropdownMenuItem
+          >{/if}
+        {#if !room.dm && !closedRoom(id)}<!-- "Novo comunicado" with this room's members (shared/broadcast.ts): each one gets it in their DM with you. --><DropdownMenuItem
+            class={itemClass}
+            data-room-menu-broadcast
+            onSelect={() =>
+              openBroadcastComposer({ id, title: room.title?.trim() || id })}
+            ><Icon icon="bell-01" />{t(
+              "Comunicado para a sala",
+            )}</DropdownMenuItem
           >{/if}
         {#if !room.dm}<DropdownMenuSeparator />
           <DropdownMenuItem

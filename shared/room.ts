@@ -127,6 +127,10 @@ export const EpicSchema = z.object({
   pinned: opt(bool),
   /** Who can kill the thread (shared/threadKill.ts): absent = only its owner. */
   can_kill: opt(strings),
+  /** A broadcast's thread in a DM (shared/broadcast.ts): its mode ("done" Feito or "ack" Ciente; read anything else
+   *  as "done"), its due day (YYYY-MM-DD) and its sender. Its recipient owns its one task. It stays after the
+   *  recipient's c wait is gone, so the thread's card still knows what to say. Only in a DM; absent elsewhere. */
+  broadcast: opt(z.object({ mode: str, due: maybe(str), sender: str })),
 });
 export type Epic = z.infer<typeof EpicSchema>;
 export const AttachmentSchema = z.object({
@@ -199,8 +203,8 @@ export const MessageSchema = z.object({
   // message, or none: the text decides.
   agent_id: opt(str),
   refs: opt(MessageRefsSchema),
-  // The app it was sent from (shared/sentVia.ts SENT_VIA: "ios", "cli"…), stored only when its author shows it
-  // (users.show_message_via). Not `via`, which is an agent's model. Absent = none: an older message, or the setting off.
+  // The app it was sent from (shared/sentVia.ts SENT_VIA: "ios", "cli"…).
+  // Not `via`, which is an agent's model. Absent when the source is unknown.
   sent_via: maybe(str),
 });
 export type Message = z.infer<typeof MessageSchema>;

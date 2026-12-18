@@ -32,8 +32,8 @@ export type SidePanelBar = {
   current: DocumentPane | null;
   onpick(pane: DocumentPane): void;
   onclose(pane: DocumentPane): void;
-  /** The column header's ◫: the panel closes and the card comes back. */
-  onclosepanel(from: HTMLElement): void;
+  /** The column header's ✕: the panel closes and the card comes back. `by`: a key, a mouse, or another pointer. */
+  onclosepanel(from: HTMLElement, by: "keyboard" | "mouse" | "pointer"): void;
   /** Full screen: where the chat was (the thread's title, else the room's name), shown at the bar's left as the way
    * back (Valls). Its click leaves full screen. */
   back?: { label: string; onback(): void };

@@ -7,7 +7,7 @@
 // The app refuses a create, rename or handle change that breaks one. Existing data may already break one (`roomClashes`,
 // the audit): a token that hits both resolves to the person, and the agent's full form is ambiguous.
 import { foldHandle } from "../mention";
-import { agentTagOf, ownerHandle } from "./format";
+import { agentShownTag, ownerHandle } from "./format";
 
 export type NamesRoom = {
   /** The members, with their users.handle (null = none yet). */
@@ -22,9 +22,10 @@ export type Clash = {
   with: { person: string } | { agent: string };
 };
 
-/** An agent's full form in `room`, from its members' handles. */
+/** An agent's full form in `room`, from its members' handles; a channel bot's is its own @handle (the tag that names
+ *  it, shared/refs/resolve.ts agentTags), so a bot and an agent, or a bot and a member, never share a tag. */
 const fullOf = (room: NamesRoom, a: { email: string; name: string }) =>
-  agentTagOf(
+  agentShownTag(
     a.name,
     a.email,
     Object.fromEntries(room.people.map((p) => [p.email, p.handle])),

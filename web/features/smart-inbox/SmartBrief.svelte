@@ -124,7 +124,11 @@
         ? t("aprovar")
         : v === "review"
           ? t("revisar")
-          : t("responder");
+          : v === "do"
+            ? t("fazer")
+            : v === "confirm"
+              ? t("confirmar")
+              : t("responder");
   /** Why a row looks done, in a few words. */
   const proofText = (d: { proof: string; quote?: string }) =>
     d.proof === "said"

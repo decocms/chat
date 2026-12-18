@@ -37,6 +37,9 @@ export const VIBE_POST_KINDS = [
   "inbox_brief",
   /** A person made a choice to stop following a thread (Book.dismissThread). */
   "thread_dismiss",
+  /** A broadcast's own thread in its sender's smart Inbox and its grouped replies (Book.broadcastKick,
+   *  Book.broadcastReplied): stays on (VIBE_POSTS_ALWAYS). Only its owner reads that room. */
+  "broadcast",
 ] as const;
 export type VibePost = (typeof VIBE_POST_KINDS)[number];
 
@@ -46,6 +49,7 @@ export const VIBE_POSTS_ALWAYS: ReadonlySet<VibePost> = new Set<VibePost>([
   "move",
   "inbox_brief",
   "thread_dismiss",
+  "broadcast",
 ]);
 
 /** Can @vibe post this kind now? The two switches are independent. */
@@ -54,12 +58,15 @@ export const vibeMayPost = (
   on: boolean = VIBE_POSTS,
   reminders: boolean = VIBE_REMINDERS,
   staleNudgeOptIn = false,
+  verboseCloseOptIn = false,
 ) =>
   kind === "reminder"
     ? reminders
     : kind === "stale_nudge"
       ? staleNudgeOptIn
-      : on || VIBE_POSTS_ALWAYS.has(kind);
+      : on ||
+        (kind === "done_guess" && verboseCloseOptIn) ||
+        VIBE_POSTS_ALWAYS.has(kind);
 
 /** What save_reminder and list_reminders tell the agent while reminders do not post. */
 export const REMINDERS_PAUSED_NOTE =

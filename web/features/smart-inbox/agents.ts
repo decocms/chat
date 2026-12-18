@@ -7,6 +7,13 @@ import type { AgentsResult, RoomMachine } from "../../../shared/schemas";
 import { KIND_NAME, machineLabel, wizardCards } from "../agents/wizard";
 import { callableOf } from "../agents/model";
 
+/** The one line a person pastes into their own agent (Claude Code, Codex) to set deco.chat up (public/llms.txt). */
+export const setupPrompt = (origin: string) =>
+  `Read ${origin}/llms.txt and set up deco.chat for this project.`;
+/** A computer of yours runs the app's runner right now (`deco-chat watch`, with herdr): only then can deco.chat open an
+ *  agent there, so only then does "Seus agents" come before "Copiar prompt" (Gimenes, thread 346655ee). */
+export const runnerOnline = (data: Pick<AgentsResult, "machines">) =>
+  (data.machines ?? []).some((m) => m.online && m.kind !== "sandbox");
 /** The client's name (Claude Code, Codex) beside its logo. */
 export const clientName = (kind: AgentKind) => KIND_NAME[kind];
 

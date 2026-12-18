@@ -1,7 +1,7 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
   // The Inbox's list (Gimenes, Inbox v3): one row per thread that is for you, across your rooms, in the DM list's row
-  // (InboxRow, the same height, avatar and type): who spoke last with the room's tile in the corner, the title and
+  // (InboxRow, the same height, avatar and type): the thread's opener with the room's tile in the corner, the title and
   // the time, then "room · Name: preview" and the red number. Open threads only (Gimenes: no done section), in one
   // list, unread first and newest first within each group: the threads where you wrote, were mentioned or your agent spoke; one that
   // asks something of you (threadInbox.ts inboxAsk) carries its reason, request, priority and next action on its row. An agent's line names whose agent it
@@ -11,7 +11,7 @@
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { untrack, type Snippet } from "svelte";
-  import { inboxDiff } from "../room-sidebar/inbox";
+  import { inboxCreatorAvatar, inboxDiff } from "../room-sidebar/inbox";
   import { conversationOrder } from "../../lib/conversationOrder";
   import { createFlipList } from "../../lib/components/flipList";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
@@ -26,6 +26,7 @@
   } from "./threadInbox";
   import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
+  import { dueLabel } from "../broadcasts/model";
   let {
     rows,
     drafts,
@@ -117,20 +118,6 @@
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     });
   }
-  /** Who spoke last in the thread (its avatar): an agent, a person, else whoever opened it. */
-  const lastSpeaker = (
-    item: ThreadInboxRow["item"],
-  ):
-    | { kind: "agent"; via: string | undefined }
-    | { kind: "person"; email: string | undefined } => {
-    const last = item.last;
-    if (last?.kind === "agent")
-      return { kind: "agent", via: last.via ?? undefined };
-    if (last) return { kind: "person", email: last.author };
-    return item.creator_agent
-      ? { kind: "agent", via: item.creator_agent.via ?? undefined }
-      : { kind: "person", email: item.creator ?? undefined };
-  };
   const open = $derived(rows.filter((row) => !row.done));
   // A row that leaves (its thread marked done) goes out as the room sidebar's rows do (InboxList): the grid row to 0
   // and a fade, 200 ms, in its place; then it is gone. The rows under it close up with the collapse; a row that
@@ -275,9 +262,25 @@
               : [t("Pedem algo a você"), t("Responder")]
             : ask.kind === "review"
               ? [t("Sua tarefa está em revisão"), t("Revisar a tarefa")]
-              : ask.kind === "stale"
-                ? [t("Parada há 3 dias"), t("Decidir o próximo passo")]
-                : [t("Pronta pra fechar"), t("Marcar como feita")];
+              : ask.kind === "broadcast"
+                ? [
+                    [
+                      t("Comunicado de {name}", { name: who ?? "" }),
+                      ask.broadcast?.due
+                        ? t("prazo {date}", {
+                            date: dueLabel(ask.broadcast.due, lang),
+                          })
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
+                    ask.broadcast?.mode === "ack"
+                      ? t("Marcar como ciente")
+                      : t("Marcar como feito"),
+                  ]
+                : ask.kind === "stale"
+                  ? [t("Parada há 3 dias"), t("Decidir o próximo passo")]
+                  : [t("Pronta pra fechar"), t("Marcar como feita")];
     return {
       reason,
       text: ask.text,
@@ -392,8 +395,14 @@
       </div>{/if}
   </div>{/if}
 
-{#snippet line(row: ThreadInboxRow)}{@const item = row.item}{@const speaker =
-    lastSpeaker(item)}<InboxRow
+{#snippet line(row: ThreadInboxRow)}{@const item = row.item}{@const {
+    person,
+    agent,
+  } = inboxCreatorAvatar(
+    item.creator,
+    item.creator_agent,
+    avatarVersion,
+  )}<InboxRow
     data-thread-inbox-row={row.key}
     data-inbox-open=""
     data-done={row.done ? "" : undefined}
@@ -418,26 +427,14 @@
     menu={menuOwner && !row.done ? openMenu(row) : undefined}
     menuOpen={menu?.row.key === row.key && menu.binding === $menuState?.binding}
   >
-    {#snippet avatar()}<!-- Who spoke last (an agent: its mark), with the room's tile in the corner, as the rail draws
-        it. The DM list's avatar size (32px). --><span
-        data-inbox-speaker={speaker.kind}
-        class="relative block size-8 max-md:size-10"
-        >{#if speaker.kind === "agent"}<Avatar
-            subject={{ kind: "agent", via: speaker.via }}
-            size="base"
-            tint
-            class="size-8 text-base max-md:size-10 max-md:text-lg"
-          />{:else}<Avatar
-            subject={{
-              kind: "person",
-              email: speaker.email,
-              version: speaker.email
-                ? (avatarVersion(speaker.email) ?? undefined)
-                : undefined,
-            }}
-            size="xs"
-            class="size-8 max-md:size-10"
-          />{/if}<RoomAvatar
+    {#snippet avatar()}<span class="relative block size-8 max-md:size-10"
+        ><Avatar
+          subject={agent ?? person}
+          size={agent ? "base" : "xs"}
+          class={agent
+            ? "size-8 text-base max-md:size-10 max-md:text-lg"
+            : "size-8 max-md:size-10"}
+        /><RoomAvatar
           title={item.room}
           icon={roomIcon(item.book_id)}
           {lang}

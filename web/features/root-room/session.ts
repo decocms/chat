@@ -53,6 +53,7 @@ const TRANSIENT = new Set<RoomEvent["t"]>([
   "typingEnd",
   "delta",
   "online",
+  "threadActivity",
 ]);
 export function createRootRoomSession(options: {
   url(

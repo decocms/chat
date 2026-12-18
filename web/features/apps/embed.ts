@@ -118,9 +118,11 @@ export function mountChatApp(options: {
           throw Error("App is no longer active");
         return protocol.remoteToolResult(result.value.result);
       },
-      metric: (kind, roomOnly, days) =>
+      metric: (kind, roomOnly, days, filter) =>
         requests
-          .run((signal) => metrics(kind, roomId, roomOnly, signal, days))
+          .run((signal) =>
+            metrics(kind, roomId, roomOnly, signal, days, filter),
+          )
           .catch((error) => appSessionFailure(authority, error)),
       t: options.t,
     });

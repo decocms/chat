@@ -45,6 +45,10 @@ This document describes the content API and the ws-me data flow (the realtime da
    - A `state` event reads the room again (resumed, once for a burst of 500 ms).
    - Every command goes by `room.command`: the same commands as the room socket, with the same rules.
 
+### Read receipts and message sources
+
+Room members see read receipts in rooms and DMs. The `receipts` event and its cadence stay the same. New messages with a known source carry `sent_via`; older messages keep their stored fields. For released clients, `/api/me` reports both former switches as true, and the old POST routes `/api/me/read-receipts` and `/api/me/message-via` return `{ "on": true }` without changing any data.
+
 ### Catch-up
 
 - The `Person` keeps the newest 200 room events (`ROOM_LOG`, storage keys `e:<seq>`).
@@ -97,7 +101,7 @@ JSON-RPC 2.0 (<https://www.jsonrpc.org/specification>) over `POST /api/rpc`, wit
 | `room.here`        | `room`, `thread` (`"main"`), `here` (`true`), `peek?`, `reads?`                            | `{ online }`                                                                                           |
 | `call.get`         | `room`                                                                                     | The room socket's `call` event (who is in the call, the ring, the call's thread)                       |
 
-- `room.get` makes your DM when you open it for the first time (`openDm`, as `/ws/:id` did). Only for the app: a CLI hub's grant does not make DMs.
+- `room.get` makes your DM when you open it for the first time, and lets you into a room open to your company (`openRoom` in `src/rooms.ts`, as `/ws/:id` does). Only for the app: a CLI hub's grant does not make DMs or join rooms.
 - `room.here` with `peek: true` is a look at the room from the Home (the Inbox's open item). You get the live events of the room. You are not online, and the room does not read for you. A look never replaces the room that is open in a tab of the same person.
 - `room.here` with `peek: true` and `reads: true` is the Inbox's open thread. The room reads that thread for you, as a tab that shows it: what is there now and what arrives while it is open. No `u` wait and no push come for that thread. You are still not online, and the other threads of the room stay unread. With the data flow off, it is `/ws/:id?peek=1&reads=1`.
 

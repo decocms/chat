@@ -66,24 +66,8 @@ export function createRoomGeometry(options: {
     ),
     doc = createRoomPlayback(cells.document, () => "vb-room-pane", issue);
   const docWidth = createRoomPlayback(cells.document, widthName, issue);
-  // Desktop, ◫: the column slides open and shut (Valls). Its reveal (a max-width from 0) and its content, kept at the
-  // column's width (clipped, never squeezed) and fading in a little after the slide starts.
-  const reveal = createRoomPlayback(
-      cells.document,
-      () => "vb-room-column-reveal",
-      issue,
-    ),
-    content = cells.documentContent,
-    contentWidth = content
-      ? createRoomPlayback(content, widthName, issue)
-      : null,
-    contentFade = content
-      ? createRoomPlayback(content, () => "vb-room-column-fade", issue)
-      : null;
   const extraWidths = new Map<HTMLElement, RoomPlayback>();
-  const all: RoomPlayback[] = [viewport, doc, docWidth, reveal];
-  if (contentWidth) all.push(contentWidth);
-  if (contentFade) all.push(contentFade);
+  const all: RoomPlayback[] = [viewport, doc, docWidth];
   let resize: {
     id: number;
     input: HTMLInputElement;
@@ -193,85 +177,60 @@ export function createRoomGeometry(options: {
     // A column that slides shut is still drawn: it keeps its width until it is gone.
     const drawn =
       !value.mobile && (value.documentVisible || columnSliding === "close");
-    if (drawn) {
-      docWidth.set(progress);
-      contentWidth?.set(progress);
-      revealAt(revealed);
-    } else {
-      docWidth.suspend();
-      contentWidth?.suspend();
-      reveal.suspend();
-      contentFade?.suspend();
-    }
+    if (drawn) docWidth.set(progress);
+    else docWidth.suspend();
     for (const [node, player] of extraWidths) {
       if (value.mobile || !node.isConnected) player.suspend();
       else player.set(progress);
     }
   }
-  const COLUMN_SLIDE_MS = 220,
-    COLUMN_FADE_DELAY_MS = 60,
-    COLUMN_FADE_OUT_MS = 120;
+  // Desktop, ◫ (Gimenes, 2026-12-18): the column has its full width at once when it opens and until it is gone when it
+  // shuts, so the chat changes its width once per toggle, not on each frame. The column itself fades and slides a little
+  // with a CSS transition of translate and opacity only (RoomLayoutFrame.svelte), which the compositor runs: it opens
+  // from @starting-style, and it shuts with `columnSliding: "close"`, which keeps it drawn until its transitionend.
   let columnOpen: boolean | null = null,
-    columnSliding: "open" | "close" | null = null,
-    columnMotion: number | null = null,
-    revealed = 1,
-    faded = 1;
-  /** How much of the column shows (0..1 of its width) and how opaque its content is. */
-  function revealAt(fraction: number, opacity = faded) {
-    revealed = fraction;
-    faded = opacity;
-    const width = teamShown ?? options.read().documentWidth;
-    reveal.set(
-      fraction >= 1
-        ? 1
-        : (fraction * width) / Math.max(DOCUMENT_MIN, rootWidth),
-    );
-    contentFade?.set(opacity);
-  }
+    columnSliding: "close" | null = null,
+    columnCheck: number | null = null;
   function stopColumnMotion() {
-    if (columnMotion !== null) win.cancelAnimationFrame(columnMotion);
-    columnMotion = null;
+    if (columnCheck !== null) win.cancelAnimationFrame(columnCheck);
+    columnCheck = null;
   }
-  function setSliding(value: "open" | "close" | null) {
+  function setSliding(value: "close" | null) {
     columnSliding = value;
     if (options.read().columnSliding !== value)
       options.changed({ columnSliding: value });
   }
+  function columnShut() {
+    stopColumnMotion();
+    if (columnSliding !== "close") return;
+    setSliding(null);
+    docWidth.suspend();
+  }
+  const columnEnded = (event: TransitionEvent) => {
+    if (event.target === cells.document && event.propertyName === "opacity")
+      columnShut();
+  };
+  cells.document.addEventListener("transitionend", columnEnded);
+  cells.document.addEventListener("transitioncancel", columnEnded);
   function slideColumn(open: boolean) {
     stopColumnMotion();
-    setSliding(open ? "open" : "close");
-    const start = win.performance.now(),
-      from = revealed;
-    const run = () => {
-      columnMotion = null;
-      if (!current()) return;
-      const elapsed = win.performance.now() - start,
-        fraction = clamp(elapsed / COLUMN_SLIDE_MS, 0, 1),
-        eased = easeOut(fraction);
-      revealAt(
-        open ? from + (1 - from) * eased : from * (1 - eased),
-        open
-          ? clamp(
-              (elapsed - COLUMN_FADE_DELAY_MS) /
-                (COLUMN_SLIDE_MS - COLUMN_FADE_DELAY_MS),
-              0,
-              1,
-            )
-          : 1 - clamp(elapsed / COLUMN_FADE_OUT_MS, 0, 1),
-      );
-      if (fraction < 1) {
-        columnMotion = win.requestAnimationFrame(run);
-        return;
-      }
-      setSliding(null);
-      if (!open) {
-        reveal.suspend();
-        contentWidth?.suspend();
-        contentFade?.suspend();
-        docWidth.suspend();
-      }
-    };
-    run();
+    if (open) {
+      // A column that was shutting turns back: its transition reverses from where it is.
+      if (columnSliding) setSliding(null);
+      return;
+    }
+    setSliding("close");
+    // No transition started (the column was not drawn, or the browser has none): no transitionend will come.
+    columnCheck = win.requestAnimationFrame(() => {
+      columnCheck = null;
+      if (
+        columnSliding === "close" &&
+        !cells.document
+          .getAnimations()
+          .some((animation) => animation instanceof CSSTransition)
+      )
+        columnShut();
+    });
   }
   /** ◫ opened or shut the column: it slides, except on the first draw, on a phone and with reduced motion. */
   function followColumn(value: RoomLayoutState) {
@@ -289,7 +248,6 @@ export function createRoomGeometry(options: {
     if (first || reduced.matches) {
       stopColumnMotion();
       if (columnSliding) setSliding(null);
-      revealAt(open ? 1 : 0, 1);
       return;
     }
     slideColumn(open);
@@ -540,6 +498,8 @@ export function createRoomGeometry(options: {
       stopColumnMotion();
       releaseResize();
       observer.disconnect();
+      cells.document.removeEventListener("transitionend", columnEnded);
+      cells.document.removeEventListener("transitioncancel", columnEnded);
       for (const stop of [...stops]) stop();
       for (const owner of all) owner.dispose();
       for (const owner of extraWidths.values()) owner.dispose();

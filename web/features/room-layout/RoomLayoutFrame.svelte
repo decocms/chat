@@ -20,14 +20,11 @@
     documentToolbar = $state<HTMLDivElement>(),
     documentCell = $state<HTMLElement>(),
     documentContent = $state<HTMLDivElement>();
-  // The column's width and its reveal (◫ slides it open and shut, geometry.ts); its content keeps that width meanwhile.
+  // The column's width (geometry.ts seeks it). ◫ does not animate it: the column fades and slides in and out instead.
   const widthClass = $derived(
-    $view.sidebarCollapsed ? "animate-room-column-rail" : "animate-room-column",
-  );
-  const contentClass = $derived(
     $view.sidebarCollapsed
-      ? "animate-room-column-content-rail"
-      : "animate-room-column-content",
+      ? "animate-room-document-width-rail"
+      : "animate-room-document-width",
   );
   // The phone room's bottom bar: a sixth grid row, absent on desktop.
   const tabs = $derived($view.mobile && !!props.tabbar);
@@ -161,7 +158,7 @@
   <div
     bind:this={viewport}
     class={[
-      "relative grid w-full min-w-0 animate-room-viewport grid-rows-[auto_auto_auto_minmax(0,1fr)_auto] overflow-hidden [container-type:size]",
+      "relative grid w-full min-w-0 animate-room-viewport grid-rows-[auto_auto_auto_minmax(0,1fr)_auto] overflow-hidden [container-type:size] [container-name:room-layout]",
       tabs && "grid-rows-[auto_auto_auto_minmax(0,1fr)_auto_auto]!",
       $view.mobile
         ? "grid-cols-[0_minmax(0,1fr)_0] [&_input]:text-[16px] [&_textarea]:text-[17px] [&_select]:text-[16px]"
@@ -230,7 +227,8 @@
       inert={$view.mobile && $view.sheet === "side"}
       data-room-header
       class={[
-        "relative z-30 col-start-2 row-start-1 min-w-0",
+        // data-quiet-bar: the panel's ✕ was just clicked; no hover until the pointer moves (RoomScene's closePanel).
+        "relative z-30 col-start-2 row-start-1 min-w-0 [[data-quiet-bar]_&]:pointer-events-none",
         $view.mobile
           ? "max-h-[20cqh] overflow-y-auto overscroll-contain border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3"
           : [
@@ -372,20 +370,22 @@
         $view.mobile && "bg-background",
         columnShown ? "flex" : "hidden",
         paneClass,
+        // Desktop, ◫: translate and opacity only, so the compositor runs it and the chat has no layout on each frame. It
+        // comes in from @starting-style; on close it stays drawn until this transition ends (geometry.ts).
+        !$view.mobile && [
+          "transition-[translate,opacity] duration-200 ease-out starting:translate-x-6 starting:opacity-0 motion-reduce:transition-none",
+          $view.columnSliding === "close" && "translate-x-6 opacity-0 ease-in",
+        ],
         props.overlayOpen || ($view.mobile && !docPresented)
           ? "invisible"
           : "visible",
       ]}
     >
-      <!-- The column's content: at the column's width while it slides (the column clips it), at once full width in full
-           screen and on a phone. -->
+      <!-- The column's content, at the column's width. -->
       <div
         bind:this={documentContent}
         data-room-document-content
-        class={[
-          "flex min-h-0 shrink-0 flex-1 flex-col",
-          $view.mobile ? "w-full" : [contentClass, focus && "w-full!"],
-        ]}
+        class={["flex min-h-0 w-full shrink-0 flex-1 flex-col"]}
       >
         {#if props.panelHeader && !$view.mobile && columnShown}{@render props.panelHeader()}{/if}
         {#if props.launcher && !$view.mobile && columnShown}<div
