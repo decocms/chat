@@ -14,6 +14,7 @@
   import SystemLine from "./SystemLine.svelte";
   import ThreadCards from "../room-sidebar/ThreadCards.svelte";
   import BroadcastCard from "../broadcasts/BroadcastCard.svelte";
+  import { broadcastDoneLine } from "../broadcasts/model";
   import { isGroupBook } from "../room-scope/groupBook";
   import AskLine from "./AskLine.svelte";
   import AskRun from "./AskRun.svelte";
@@ -565,7 +566,9 @@
         data-chat-end
         class="mx-3 mt-4 space-y-1 rounded-surface border border-border p-4"
       >
-        <p class="m-0 font-medium">✓ {vb.t("Agent fez")}</p>
+        <p class="m-0 font-medium">
+          ✓ {broadcastDoneLine(epic, vb.t, vb.name) ?? vb.t("Agent fez")}
+        </p>
         <p class="m-0 text-xs text-muted-foreground">
           {vb.t("Escreva aqui pra continuar: ele reabre.")}
         </p>

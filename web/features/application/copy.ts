@@ -1763,6 +1763,7 @@ const EN: Readonly<Record<string, string>> = {
   "ver em “{thread}”": "see in “{thread}”",
   "{who} está fazendo isso": "{who} is on it",
   "{who} fez isso": "{who} did it",
+  "{who} está ciente": "{who} got it",
   "aguardando {who}": "waiting on {who}",
   "{who} parou": "{who} stopped",
   "lido por {who}": "read by {who}",

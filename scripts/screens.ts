@@ -10735,6 +10735,27 @@ async function broadcastScreens(
       ]);
     return { context, page: await context.newPage(), phone };
   };
+  // A new account's first visit opens the welcome tour ("Bem-vindo ao deco.chat"), which covers the DM's thread card.
+  const skipTour = async (page: Page) => {
+    const skip = page.getByRole("button", { name: /^(Pular|Skip)$/ }).first();
+    if (
+      await skip.waitFor({ timeout: 1500 }).then(
+        () => true,
+        () => false,
+      )
+    )
+      await skip.click();
+  };
+  // A preview row shows plain text: no Markdown marks (a broadcast's first line is bold).
+  const plainPreviews = async (page: Page) => {
+    const texts = await page
+      .locator("[data-inbox-preview-text]")
+      .allInnerTexts();
+    assert.ok(
+      texts.every((text) => !/\*\*|__/.test(text)),
+      `broadcast: a preview shows Markdown: ${texts.join(" | ")}`,
+    );
+  };
   const shot = async (page: Page, file: string) => {
     await page.mouse.move(0, 0);
     await page.waitForTimeout(400);
@@ -10747,6 +10768,7 @@ async function broadcastScreens(
     const { context, page, phone } = await open(width, scheme);
     const suffix = `${scheme}-${width}`;
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await skipTour(page);
     const plus = page
       .locator(phone ? "[data-home-new]" : "[data-new-message]")
       .first();
@@ -10836,15 +10858,19 @@ async function broadcastScreens(
     const suffix = `${scheme}-${width}`;
     if (!phone) {
       await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      await skipTour(page);
       const row = page.locator(
         `[data-thread-inbox-row$="/${thread}"][data-inbox-waiting="broadcast"]`,
       );
       await row.first().waitFor({ timeout: 10_000 });
+      await plainPreviews(page);
       await shot(page, `broadcast-inbox-${suffix}.png`);
     }
     await page.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+    await skipTour(page);
     await page.locator(`[data-thread-card="${thread}"]`).waitFor();
     await page.locator("[data-thread-card-broadcast]").first().waitFor();
+    if (!phone) await plainPreviews(page);
     await shot(page, `broadcast-dm-${suffix}.png`);
     await page.locator(`[data-thread-card="${thread}"]`).click();
     await page.locator('[data-broadcast-card="open"]').waitFor();
@@ -10857,6 +10883,7 @@ async function broadcastScreens(
     await page.goto(`${base}/b/${dm}?t=${thread}`, {
       waitUntil: "networkidle",
     });
+    await skipTour(page);
     await page.locator("[data-broadcast-done-button]").click();
     await page
       .locator('[data-broadcast-card="done"]')
@@ -10868,7 +10895,13 @@ async function broadcastScreens(
     await page.goto(`${base}/b/${dm}?t=${thread}`, {
       waitUntil: "networkidle",
     });
+    await skipTour(page);
     await page.locator('[data-broadcast-card="done"]').waitFor();
+    // The thread's end names Bia, a person, not "Agent fez".
+    assert.match(
+      await page.locator("[data-chat-end]").innerText(),
+      /Bia.* fez isso/,
+    );
     await shot(page, `broadcast-done-${scheme}-${width}.png`);
     await context.close();
   }

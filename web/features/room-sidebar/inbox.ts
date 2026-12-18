@@ -16,6 +16,7 @@ import {
 } from "../../../shared/threadForYou";
 import type { BadgeWait, StateBadgeInput } from "../waits/badge";
 import type { ThreadDismissal } from "../home/personal";
+import { plainWaitText } from "../home/model";
 
 /** The room sidebar's chips. There is no "Done" chip (Gimenes, 2026-12-18): a done thread stays in "Todas", muted. */
 export type InboxFilter = "you" | "all";
@@ -397,7 +398,8 @@ export function dmInbox(
   /** A group conversation: another person's line names them (a DM's other person is implied). */
   group = false,
 ) {
-  const text = room.last_text ?? "";
+  // One plain line, as the home's lastLine: a broadcast's first line starts with "**Comunicado: …**".
+  const text = plainWaitText(room.last_text ?? "");
   const by = room.last_by ?? "";
   const who: InboxPreviewWho = !text
     ? null

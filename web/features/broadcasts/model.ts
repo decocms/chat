@@ -210,3 +210,18 @@ export function broadcastCardState(
     done,
   };
 }
+
+/** The end of a done broadcast thread names who did it: its recipient, a person (only they mark it; src/book.ts
+ *  refuses their agent), not "Agent fez". `null`: not a broadcast, or not done. */
+export function broadcastDoneLine(
+  epic: Pick<Epic, "broadcast" | "tasks" | "done" | "status">,
+  t: Copy,
+  name: (email: string) => string,
+) {
+  const card = broadcastCardState(epic, "");
+  if (!card?.done || !card.recipient) return null;
+  const who = name(card.recipient);
+  return card.mode === "ack"
+    ? t("{who} está ciente", { who })
+    : t("{who} fez isso", { who });
+}
