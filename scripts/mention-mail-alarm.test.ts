@@ -179,3 +179,42 @@ test("findWaits: a person's mention link makes whose uid it is wait, not whose h
     [2, [carla]],
   ]);
 });
+
+test("preview_mention_email never mails another person's private line to its recipient", async () => {
+  const { book } = fixture();
+  const sent: { to: string; subject: string; text: string; html: string }[] =
+    [];
+  Object.assign((book as unknown as { env: object }).env, {
+    EMAIL: { send: async (m: (typeof sent)[number]) => void sent.push(m) },
+    SESSION_SECRET: "test-secret",
+  });
+  const insert = (id: number, text: string, privateTo: string | null) =>
+    book.sql.exec(
+      `INSERT INTO messages (id, thread, author, text, ts, private_to) VALUES (?, 'main', ?, ?, ?, ?)`,
+      id,
+      bruno,
+      text,
+      Date.now(),
+      privateTo,
+    );
+  insert(1, "public line", null);
+  insert(2, "private line for Carla only", carla);
+  insert(3, "private line for Ana", ana);
+  const mailed = () => sent.map((m) => m.text + m.html).join("\n");
+
+  // A message id that is private to someone else is refused, and nothing is sent.
+  const refused = await book.previewMentionMail("abcdef", ana, 2);
+  expect(refused.ok).toBe(false);
+  expect(sent).toEqual([]);
+
+  // The default pick skips lines that are private to others.
+  const picked = await book.previewMentionMail("abcdef", ana);
+  expect(picked).toMatchObject({ ok: true, message_id: 3 });
+  expect(mailed()).not.toContain("private line for Carla only");
+
+  // A queued mention reads only the lines its recipient may see.
+  sent.length = 0;
+  await book.mentionMail("abcdef", ana, "Ana", [1, 2]);
+  expect(mailed()).toContain("public line");
+  expect(mailed()).not.toContain("private line for Carla only");
+});
