@@ -88,6 +88,7 @@
     list,
     solo = false,
     agents,
+    cardOpens = false,
   }: {
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
@@ -116,6 +117,8 @@
     list?: ApplicationRoomList;
     /** A room of one person (the smart Inbox, src/smartInbox.ts): no Pessoas pane (approved mock, item 5). */
     solo?: boolean;
+    /** Desktop: the card beside the chat opens the panel where the room is wide enough (`@6xl` of the room layout), so ◫ hides there. */
+    cardOpens?: boolean;
     /** Phone: drawn before the panes (the smart Inbox's "Seus agents" button; a computer has the box over your name). */
     agents?: Snippet;
   } = $props();
@@ -662,14 +665,17 @@
                 )}</DropdownMenuItem
               ></DropdownMenuContent
             ></DropdownMenu
-          >{/if}{#if !split}<!-- The panel closed: ◫ at the bar's end opens it. Open, ◫ is in the panel's own header
-             (SidePanelHeader). --><IconButton
+          >{/if}{#if !split}<!-- The panel closed: ◫ at the bar's end opens it, only where the card beside the chat does
+             not show (a narrow room, a call beside the chat). Open, the panel's header has ✕ (SidePanelHeader, Gimenes,
+             2026-12-18). --><IconButton
             label={t("Abrir painel")}
             tooltipSide="bottom"
             data-room-panel-toggle
             aria-pressed="false"
             size={HEADER_ICON_BUTTON}
-            class="shrink-0 text-muted-foreground hover:text-foreground"
+            class={cardOpens
+              ? "shrink-0 text-muted-foreground hover:text-foreground @6xl/room-layout:hidden"
+              : "shrink-0 text-muted-foreground hover:text-foreground"}
             onclick={(event) => {
               if (live(event)) togglePanel();
             }}><Icon icon="layout-right" size={18} /></IconButton

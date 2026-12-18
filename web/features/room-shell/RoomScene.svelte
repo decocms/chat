@@ -726,15 +726,42 @@
       : sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane),
   );
   const panelExtra = $derived(sidePanelExtra(panelItems, panelTabs));
-  function closePanel(from: HTMLElement) {
+  // The panel's ✕ (or Esc on the launcher). Only a keyboard close moves the focus: to the bar's ◫ where the room is
+  // too narrow for the card, else to the composer. A pointer close moves no focus. After a mouse close the top bar,
+  // whose buttons now run under the pointer, takes no hover until the mouse moves, so no tooltip opens on its own
+  // (Gimenes, 2026-12-18). Not after a touch: a tap has no move, so the bar would miss the next tap.
+  function closePanel(
+    from: HTMLElement,
+    by: "keyboard" | "mouse" | "pointer" = "keyboard",
+  ) {
     if (!current() || !layout.read().documentVisible) return;
     const room = from.closest("[data-room-layout]");
     layout.toggleDocument();
+    if (by === "pointer") return;
+    if (by === "mouse") {
+      const win = room?.ownerDocument.defaultView;
+      if (!room || !win) return;
+      room.setAttribute("data-quiet-bar", "");
+      // The browser's own hover check after a layout change moves nothing (movement 0); a real move wakes the bar.
+      const wake = (event: PointerEvent) => {
+        if (!event.movementX && !event.movementY) return;
+        room.removeAttribute("data-quiet-bar");
+        win.removeEventListener("pointermove", wake, true);
+      };
+      win.addEventListener("pointermove", wake, true);
+      return;
+    }
     void tick().then(() => {
-      if (!current()) return;
-      room
-        ?.querySelector<HTMLElement>("[data-room-bar] [data-room-panel-toggle]")
-        ?.focus();
+      if (!current() || !room) return;
+      const toggle = room.querySelector<HTMLElement>(
+        "[data-room-bar] [data-room-panel-toggle]",
+      );
+      (toggle?.getClientRects().length
+        ? toggle
+        : room.querySelector<HTMLElement>(
+            '[data-room-composer] [contenteditable="true"], [data-room-composer] textarea',
+          )
+      )?.focus();
     });
   }
   // A pane that opens (a click, a link, a bot's row, the panel button) stays a tab. Not the search: it goes away when
@@ -1029,6 +1056,7 @@
             owner.actions.setPane(pane, { open: true, toggle: true });
         }}
         solo={isSmartInboxId(captured.roomId)}
+        cardOpens={!staged && panelItems.length > 0}
         agents={smartRoom && $view.trigger ? smartAgentsButton : undefined}
         oninvite={!conversation &&
         !isSmartInboxId(captured.roomId) &&

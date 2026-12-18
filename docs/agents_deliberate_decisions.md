@@ -7884,3 +7884,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-18 · fix/dock-close-x · Panel closes with ✕, the card opens it
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (thread e29d6c87, msg 2898): after "hide panel", the button went to the left with its tooltip on. He asked to remove the dock button, keep only an ✕ to close, and open from the card beside the chat.
+- Decision:
+  - The panel's header has ✕ ("Fechar painel") in place of ◫. The top bar's ◫ ("Abrir painel") hides where the card shows (`@6xl` of the room layout, no call beside the chat). It stays in a narrow room and beside a call, where nothing else opens the panel with the mouse. ⌥⌘B is unchanged.
+  - A click on ✕ moves no focus (before, the focus went to the bar's ◫ and opened its tooltip). From the keyboard, the focus goes to the bar's ◫, else to the composer.
+  - After a click on ✕, the top bar's buttons run under the pointer, and the browser's hover check opened their tooltip. The room gets `data-quiet-bar` and the bar takes no pointer events until a real pointer move (movement not 0).
+- Other options: Remove ◫ everywhere (a narrow room would have no way to open the panel with the mouse). A timer to keep tooltips shut (a guess).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
