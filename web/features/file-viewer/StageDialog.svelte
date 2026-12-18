@@ -23,6 +23,7 @@
     ref = $bindable(null),
     onkeydown,
     onCloseAutoFocus,
+    titleOnPhone = true,
     ...rest
   }: {
     open: boolean;
@@ -35,6 +36,8 @@
     ref?: HTMLElement | null;
     onkeydown?: (event: KeyboardEvent) => void;
     onCloseAutoFocus?: (event: Event) => void;
+    /** False: on a phone the title is only for screen readers, so the actions fit in the bar (Gimenes, df22340d). */
+    titleOnPhone?: boolean;
     [data: `data-${string}`]: unknown;
   } = $props();
 </script>
@@ -64,11 +67,14 @@
     {onCloseAutoFocus}
   >
     <DialogHeader
-      class="flex-row items-center gap-1 space-y-0 px-3 py-2 text-left"
+      class="flex-row items-center gap-1 space-y-0 px-3 py-2 text-left {titleOnPhone
+        ? ''
+        : 'max-md:justify-end'}"
     >
       <DialogTitle
-        class="min-w-0 flex-1 truncate font-sans text-call-foreground"
-        >{title}</DialogTitle
+        class="min-w-0 flex-1 truncate font-sans text-call-foreground {titleOnPhone
+          ? ''
+          : 'max-md:sr-only'}">{title}</DialogTitle
       >
       {@render actions?.()}
       <span class={stageDividerClass}></span>

@@ -69,6 +69,7 @@ import { browserDrafts } from "../composer/draftStore";
 import { browserOutbox } from "../composer/outbox";
 import { optimisticReactions } from "../chat/optimisticReactions";
 import { createRoomVisits, type RoomVisits } from "../navigation/recent";
+import { goBack } from "../navigation/back";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
@@ -985,6 +986,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       },
       navigate,
       home: () => navigate("/"),
+      /** The top bar's back: the page before, if it is in the app; else `fallback`, the parent route. */
+      back: (fallback: () => void) => goBack(browser.history, fallback),
       archived: () => navigate("/archived"),
       openAccount,
       logout,

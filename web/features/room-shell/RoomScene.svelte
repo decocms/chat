@@ -479,8 +479,12 @@
       layout.closeSheet();
       return;
     }
-    if (expectedThread !== "main") owner.actions.setThread("main");
-    else services.actions.home();
+    // The page before, when it is in the app (the Inbox, the room's list with its scroll); else the parent: the
+    // room's main chat from a thread, the Home from the main chat (navigation/back.ts, Gimenes df22340d).
+    services.actions.back(() => {
+      if (expectedThread !== "main") owner.actions.setThread("main");
+      else services.actions.home();
+    });
   }
   /** From the line over the composer while a pane hides the chat: the chat of the thread that the composer writes to. */
   function showChat() {

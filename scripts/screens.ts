@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -1550,6 +1550,81 @@ try {
     shots.push("image-fit-390.png");
     await desk.keyboard.press("Escape");
     await desk.locator("[data-image-preview]").waitFor({ state: "detached" });
+    await desk.setViewportSize({ width: 1440, height: 900 });
+  }
+  if (flag("image-versions")) {
+    // An image with three versions (the same name sent three times) in the full-screen viewer (Gimenes, df22340d):
+    // on a phone the bar has no file name, and the close, the version picker and the actions do not overlap.
+    for (const step of [1, 2, 3]) {
+      const data = await desk.evaluate((step) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1200;
+        canvas.height = 900;
+        const g = canvas.getContext("2d")!;
+        g.fillStyle = ["#dbe7ff", "#ffe4d6", "#dcf5e3"][step - 1]!;
+        g.fillRect(0, 0, 1200, 900);
+        g.fillStyle = "#1c2a4a";
+        g.font = "bold 72px sans-serif";
+        g.fillText(`Versão ${step}`, 80, 160);
+        return canvas.toDataURL("image/png").split(",")[1]!;
+      }, step);
+      await desk.locator('[data-composer] input[type="file"]').setInputFiles({
+        name: "mockup-da-home-com-nome-bem-comprido.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(data, "base64"),
+      });
+      await desk.waitForTimeout(1500);
+      await send(desk, `Mockup, versão ${step}`);
+    }
+    for (const [width, height, schemes] of [
+      [1440, 900, ["light"]],
+      [390, 844, ["light", "dark"]],
+      [360, 780, ["light"]],
+    ] as const) {
+      await desk.setViewportSize({ width, height });
+      for (const scheme of schemes) {
+        await desk.emulateMedia({ colorScheme: scheme });
+        await desk
+          .locator(
+            '[data-chat-message] img[alt="mockup-da-home-com-nome-bem-comprido.png"]',
+          )
+          .last()
+          .click();
+        const bar = desk.locator(
+          "[data-file-stage] [data-file-version-target]",
+        );
+        await bar.waitFor();
+        await desk.mouse.move(0, 0);
+        await desk.waitForTimeout(600);
+        // The bar's controls must not overlap or leave the window.
+        const boxes = await desk
+          .locator(
+            '[data-file-stage] [data-slot="dialog-header"] > :not(.sr-only)',
+          )
+          .evaluateAll((nodes) =>
+            nodes
+              .map((node) => node.getBoundingClientRect())
+              // The file name is only for screen readers on a phone (1 px).
+              .filter((box) => box.width > 1)
+              .map((box) => ({ left: box.left, right: box.right })),
+          );
+        for (const [i, box] of boxes.entries()) {
+          if (box.left < 0 || box.right > width)
+            throw new Error(`image-versions: a bar control leaves ${width}px`);
+          const next = boxes[i + 1];
+          if (next && next.left < box.right - 0.5)
+            throw new Error(
+              `image-versions: bar controls overlap at ${width}px`,
+            );
+        }
+        const file = `image-versions-${scheme}-${width}.png`;
+        await desk.screenshot({ path: join(out, file) });
+        shots.push(file);
+        await desk.keyboard.press("Escape");
+        await desk.locator("[data-file-stage]").waitFor({ state: "detached" });
+      }
+    }
+    await desk.emulateMedia({ colorScheme: "light" });
     await desk.setViewportSize({ width: 1440, height: 900 });
   }
   if (flag("thread")) {
@@ -3482,6 +3557,7 @@ try {
   if (flag("searchlink")) await searchLinkScreens(browser, shots);
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
+  if (flag("swipe-images")) await swipeImageScreens(browser, shots);
   if (flag("thread-parity")) await threadParityScreens(browser, shots);
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
@@ -3502,6 +3578,7 @@ try {
   if (flag("for-you-empty")) await forYouEmptyScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
+  if (flag("back")) await backScreens(browser, shots);
   if (flag("side-panel")) await sidePanelScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
   if (flag("pills")) await pillScreens(browser, shots);
@@ -4924,6 +5001,122 @@ async function forwardScreens(
   await phone.locator("[data-forward-copy]").tap();
   await copied(phone, false);
   await shot(phone, "forward-copied-390.png");
+}
+
+/**
+ * Swipe to reply on images (--swipe-images, Gimenes): a message with two images, at 390 px with touch. A right swipe
+ * that starts on an image opens the reply in the composer (light and dark); a vertical swipe on it does not; a tap on
+ * it still opens the viewer. The run fails if one of these is not true.
+ */
+async function swipeImageScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const made = await fetch(`${base}/api/books`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({ title: "Fotos do evento" }),
+  });
+  if (!made.ok) throw new Error(`create room: ${made.status}`);
+  const { id } = (await made.json()) as { id: string };
+  const desk = await browser.newPage();
+  await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  // Two images drawn here: test data only.
+  const drawn = (label: string, color: string) =>
+    desk.evaluate(
+      ({ label, color }) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 480;
+        canvas.height = 320;
+        const g = canvas.getContext("2d")!;
+        g.fillStyle = color;
+        g.fillRect(0, 0, 480, 320);
+        g.fillStyle = "#1f2a10";
+        g.font = "bold 40px sans-serif";
+        g.fillText(label, 40, 170);
+        return canvas.toDataURL("image/png").split(",")[1]!;
+      },
+      { label, color },
+    );
+  await desk.locator('[data-composer] input[type="file"]').setInputFiles([
+    {
+      name: "palco.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(await drawn("Palco", "#e8f5d0"), "base64"),
+    },
+    {
+      name: "plateia.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(await drawn("Plateia", "#d0e4f5"), "base64"),
+    },
+  ]);
+  // Sent only once the uploads end (the composer refuses a send with a file on its way).
+  await desk.waitForTimeout(2000);
+  await send(desk, "Fotos da montagem de hoje.");
+  await desk.close();
+
+  for (const scheme of ["light", "dark"] as const) {
+    const phone = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      colorScheme: scheme,
+    });
+    await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    const image = phone
+      .locator("[data-chat-message]", { hasText: "Fotos da montagem" })
+      .locator("[data-message-image]");
+    if ((await image.count()) !== 2)
+      throw new Error("swipe-images: the message does not show two images");
+    await image.nth(1).scrollIntoViewIfNeeded();
+    await phone.waitForTimeout(400);
+    const box = (await image.nth(1).boundingBox())!;
+    const cdp = await phone.context().newCDPSession(phone);
+    const drag = async (dx: number, dy: number) => {
+      const x = box.x + 24,
+        y = box.y + box.height / 2;
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x, y }],
+      });
+      for (let i = 1; i <= 10; i++) {
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x: x + (dx * i) / 10, y: y + (dy * i) / 10 }],
+        });
+        await phone.waitForTimeout(16);
+      }
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+      await phone.waitForTimeout(400);
+    };
+    const reply = phone.locator("[data-composer-reply]:visible");
+    const viewer = phone.locator("[role=dialog]:visible");
+    if (scheme === "light") {
+      await drag(0, -120);
+      if (await reply.count())
+        throw new Error("swipe-images: a vertical swipe on an image replied");
+      await image.nth(1).scrollIntoViewIfNeeded();
+      await image.first().tap();
+      await viewer.first().waitFor();
+      if (await reply.count())
+        throw new Error("swipe-images: a tap on an image replied");
+      await phone.keyboard.press("Escape");
+      await viewer.first().waitFor({ state: "detached" });
+    }
+    await drag(120, 0);
+    if (!(await reply.count()))
+      throw new Error("swipe-images: a right swipe on an image did not reply");
+    if (await viewer.count())
+      throw new Error("swipe-images: a right swipe on an image opened it");
+    await phone.waitForTimeout(400);
+    const file = `swipe-image-reply-${scheme}-390.png`;
+    await phone.screenshot({ path: join(out, file) });
+    shots.push(file);
+    await phone.close();
+  }
 }
 
 /**
@@ -9605,6 +9798,165 @@ async function topbarScreens(
   await phone.screenshot({ path: join(out, "topbar-phone-people-390.png") });
   shots.push("topbar-phone-people-390.png");
   await phoneContext.close();
+}
+
+/** --back: the top bar's back (← on a phone, the room's crumb on a computer) pops the history when the page before is in the app (Gimenes, thread df22340d). At 1440 px
+ *  and 390 px: Home → room → thread → ← (the room comes back with its sidebar's scroll, and no entry is added),
+ *  Inbox → thread → ← (the Inbox, not the room), and a link straight to a thread → ← (the room's main chat). The run
+ *  fails if a step lands on another page or if ← adds a history entry. */
+async function backScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 700 },
+  });
+  // The last row of the list: opening it keeps the list scrolled to its end.
+  const thread = "b0000001";
+  const id = await threadRoom(
+    "Sala do voltar",
+    Array.from({ length: 14 }, (_, i) => ({
+      id: `b00000${String(i + 1).padStart(2, "0")}`,
+      title: `Thread de teste ${i + 1}`,
+      theirs: i % 4 === 1,
+    })),
+    setup,
+    colleague,
+  );
+  await setup.close();
+  // An in-app move, as a link of the app does it (a[data-nav], AppShell's listenNavigation).
+  const go = (page: Page, href: string) =>
+    page.evaluate((target) => {
+      const link = document.createElement("a");
+      link.href = target;
+      link.dataset.nav = "";
+      document.body.append(link);
+      link.click();
+      link.remove();
+    }, href);
+  const path = (page: Page) =>
+    page.evaluate(() => location.pathname + location.search);
+  // The top bar's back: ← on a phone, the room's crumb on a computer.
+  const control =
+    "[data-phone-back]:visible, [data-room-bar-title] [data-room-home]:visible";
+  const back = async (page: Page) => {
+    const before = await page.evaluate(() => history.length);
+    await page.locator(control).click();
+    await page.waitForTimeout(600);
+    const after = await page.evaluate(() => history.length);
+    if (after !== before)
+      throw new Error(`← added a history entry (${before} → ${after})`);
+  };
+  for (const width of [1440, 390]) {
+    const phone = width < 768;
+    const context = await browser.newContext({
+      viewport: { width, height: phone ? 844 : 700 },
+      locale: "pt-BR",
+      ...(phone ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const page = await context.newPage();
+    const shot = async (file: string) => {
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    // 1. Home → room → thread → ←: the room, as it was.
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await go(page, `/b/${id}`);
+    await page.waitForURL((url) => url.pathname === `/b/${id}`);
+    await page.locator("[data-room-bar]:visible").first().waitFor();
+    // The room's thread list on the left (desktop): scrolled to its end, the scroll ← must keep.
+    let scrolled = -1;
+    if (!phone) {
+      await page.getByText("Thread de teste 8").first().waitFor();
+      // Every row drawn first, so the scroll's end does not move.
+      await page.waitForTimeout(1500);
+      scrolled = await page.evaluate(() => {
+        const list = [...document.querySelectorAll<HTMLElement>("*")].find(
+          (node) =>
+            node.getBoundingClientRect().left < 400 &&
+            node.scrollHeight > node.clientHeight + 40 &&
+            /auto|scroll/.test(getComputedStyle(node).overflowY) &&
+            !!node.textContent?.includes("Thread de teste"),
+        );
+        if (!list) return -1;
+        list.dataset.backList = "";
+        list.scrollTo(0, list.scrollHeight);
+        return list.scrollTop;
+      });
+      // The list draws more rows as it scrolls: go to its end until it stops growing.
+      for (let i = 0; i < 6; i++) {
+        await page.waitForTimeout(300);
+        scrolled = await page.evaluate(() => {
+          const list = document.querySelector<HTMLElement>("[data-back-list]");
+          list?.scrollTo(0, list.scrollHeight);
+          return list?.scrollTop ?? -1;
+        });
+      }
+      if (scrolled <= 0) throw new Error("no scrolled thread list");
+    }
+    await shot(`back-room-${width}.png`);
+    await go(page, `/b/${id}?t=${thread}`);
+    await page.waitForURL((url) => url.search.includes(thread));
+    await shot(`back-thread-${width}.png`);
+    await back(page);
+    if ((await path(page)) !== `/b/${id}`)
+      throw new Error(
+        `${width}: ← from the thread went to ${await path(page)}`,
+      );
+    if (!phone) {
+      const now = await page.evaluate(
+        () => document.querySelector("[data-back-list]")?.scrollTop ?? -1,
+      );
+      if (Math.abs(now - scrolled) > 2)
+        throw new Error(
+          `${width}: the sidebar's scroll was ${scrolled}, is ${now}`,
+        );
+    }
+    await shot(`back-room-again-${width}.png`);
+    // One more ←, on a phone (a computer has no back in the room's main chat): the Home, the page before the room.
+    if (phone) {
+      await back(page);
+      if ((await path(page)) !== "/")
+        throw new Error(
+          `${width}: ← from the room went to ${await path(page)}`,
+        );
+    } else await page.goBack();
+    // 2. Inbox → thread → ←: the Inbox.
+    await go(page, "/?inbox");
+    // A computer opens the smart Inbox's room from `/?inbox`: wait for the page it settles on.
+    await page.waitForTimeout(1500);
+    const inbox = await path(page);
+    await go(page, `/b/${id}?t=${thread}`);
+    await page.waitForURL((url) => url.search.includes(thread));
+    await back(page);
+    if ((await path(page)) !== inbox)
+      throw new Error(
+        `${width}: ← from a thread of the Inbox went to ${await path(page)}`,
+      );
+    await shot(`back-inbox-${width}.png`);
+    // 3. A link straight to a thread: no page before in the app, so ← goes to the room's main chat.
+    const fresh = await context.newPage();
+    await fresh.goto(`${base}/b/${id}?t=${thread}`, {
+      waitUntil: "networkidle",
+    });
+    await fresh.locator(control).waitFor();
+    await fresh.locator(control).click();
+    await fresh.waitForURL((url) => !url.search.includes(thread));
+    if ((await path(fresh)) !== `/b/${id}`)
+      throw new Error(
+        `${width}: ← from a deep link went to ${await path(fresh)}`,
+      );
+    await fresh.waitForTimeout(400);
+    await fresh.screenshot({ path: join(out, `back-deeplink-${width}.png`) });
+    shots.push(`back-deeplink-${width}.png`);
+    await context.close();
+  }
 }
 
 /** --choices: an agent asks the room with choices (not with the opener of claude-plugin/hooks/question.sh: those
