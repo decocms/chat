@@ -4018,6 +4018,13 @@ export async function handleAgentMcp(
     const now = Date.now();
     ctx.waitUntil(
       ownMachine(env.DB, sent, props.email)
+        // A call from a machine that was away (it slept) can come before its runner's check-in: it rearms here first,
+        // or the seen_at below would hide the return from machineBack (src/switchSettle.ts).
+        .then(async (mid) => {
+          if (await machineBack(env.DB, props.email, mid, now).catch((e) => (console.error("rearm", String(e)), 0)))
+            await poke(env, [props.email], { t: "agents", book: "*" });
+          return mid;
+        })
         .then((mid) =>
           env.DB.batch([
             env.DB.prepare(
