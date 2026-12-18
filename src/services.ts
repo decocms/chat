@@ -387,7 +387,7 @@ export async function meFor(
     email,
     friends.results.map((f) => String(f.email)),
   );
-  // lang_set = 1 marks the explicit choice: the browser's language is only a guess (src/lang.ts knownLang).
+  // lang_set = 1 marks the explicit choice: the browser's language is only a guess (src/lang.ts messageLang).
   const lang = selectedLanguage ?? (me?.lang ? null : reqLang(req));
   const rememberLanguage =
     me &&
