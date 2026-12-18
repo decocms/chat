@@ -162,16 +162,53 @@ async function withAgentNames(env: Env, rows: Record<string, unknown>[]) {
 /** You and `col` share a room (both joined, not a DM); binds ?1 = you. */
 const SHARED = (col: string) =>
   `EXISTS (SELECT 1 FROM members x JOIN members y ON y.book_id = x.book_id JOIN books k ON k.id = x.book_id AND k.dm IS NULL WHERE x.email = ?1 AND y.email = ${col})`;
-const roomTitles = (json: string) => {
-  try {
-    const list: unknown = JSON.parse(json);
-    return Array.isArray(list)
-      ? list.filter((t): t is string => typeof t === "string").slice(0, 2)
-      : [];
-  } catch {
-    return [];
-  }
+type SharedRow = {
+  email: string;
+  name: string | null;
+  avatar: number | null;
+  handle: string | null;
+  title: string | null;
+  updated_at: number | null;
 };
+type SharedPerson = Omit<SharedRow, "title" | "updated_at"> & {
+  last: number;
+  rooms: string[];
+};
+/** The people of your rooms from one row per (person, shared room): the 200 most recently active, each with the
+ *  titles of the 2 newest rooms you share. */
+export function sharedPeople(rows: SharedRow[]): SharedPerson[] {
+  const by = new Map<string, { p: SharedPerson; r: SharedRow[] }>();
+  for (const row of rows) {
+    const at = Number(row.updated_at ?? 0);
+    const e = by.get(row.email);
+    if (!e)
+      by.set(row.email, {
+        p: {
+          email: row.email,
+          name: row.name,
+          avatar: row.avatar,
+          handle: row.handle,
+          last: at,
+          rooms: [],
+        },
+        r: [row],
+      });
+    else {
+      e.r.push(row);
+      if (at > e.p.last) e.p.last = at;
+    }
+  }
+  return [...by.values()]
+    .sort((a, b) => b.p.last - a.p.last)
+    .slice(0, 200)
+    .map(({ p, r }) => ({
+      ...p,
+      rooms: r
+        .sort((a, b) => Number(b.updated_at ?? 0) - Number(a.updated_at ?? 0))
+        .slice(0, 2)
+        .flatMap((x) => (typeof x.title === "string" ? [x.title] : [])),
+    }));
+}
 
 export async function meFor(
   env: Env,
@@ -209,9 +246,7 @@ export async function meFor(
   const keptAt = Number(cached?.headers.get(ME_PEOPLE_AT));
   const kept =
     cached?.status === 404 && keptAt > 0
-      ? z
-          .array(MePerson)
-          .safeParse(await cached.json().catch(() => null))
+      ? z.array(MePerson).safeParse(await cached.json().catch(() => null))
       : null;
   const keptPeople = kept?.success ? kept.data : null;
   // Colleagues for "Nova mensagem": everyone with an account and your company email domain (shared/dm.ts), after the
@@ -295,35 +330,20 @@ export async function meFor(
       .all(),
     invitesFor(db, email),
     // People you share a room with (both joined), for "Nova mensagem": the rooms you share, most recent first.
-    // For a single shared room, look up its title by rowid. This keeps long titles out of the GROUP BY sort.
+    // One flat row per (person, shared room), grouped here (sharedPeople). A GROUP BY with a title subquery per
+    // person read ~10k rows a call for the people in the most rooms, and was the largest D1 cost.
     keptPeople
-      ? Promise.resolve({
-          results: [] as {
-            email: string;
-            name: string | null;
-            avatar: number | null;
-            handle: string | null;
-            rooms: string;
-          }[],
-        })
+      ? Promise.resolve([] as SharedPerson[])
       : db
-      .prepare(
-        `SELECT y.email, u.name, u.avatar, u.handle, max(k.updated_at) AS last,
-              CASE WHEN count(*) = 1 THEN json_array((SELECT title FROM books WHERE rowid = k.rowid))
-              ELSE (SELECT json_group_array(t) FROM (SELECT k2.title AS t FROM members x2 JOIN members y2 ON y2.book_id = x2.book_id
-                 JOIN books k2 ON k2.id = x2.book_id AND k2.dm IS NULL WHERE x2.email = ?1 AND y2.email = y.email ORDER BY k2.updated_at DESC LIMIT 2)) END AS rooms
+          .prepare(
+            `SELECT y.email, u.name, u.avatar, u.handle, k.title, k.updated_at
          FROM members x JOIN members y ON y.book_id = x.book_id AND y.email != x.email
          JOIN books k ON k.id = x.book_id AND k.dm IS NULL LEFT JOIN users u ON u.email = y.email
-        WHERE x.email = ?1 GROUP BY y.email ORDER BY last DESC LIMIT 200`,
-      )
-      .bind(email)
-      .all<{
-        email: string;
-        name: string | null;
-        avatar: number | null;
-        handle: string | null;
-        rooms: string;
-      }>(),
+        WHERE x.email = ?1`,
+          )
+          .bind(email)
+          .all<SharedRow>()
+          .then((r) => sharedPeople(r.results)),
     readProfile().catch((error) => {
       // Keep the account readable while the optional setting's migration retries.
       if (!/\bno such column: vibe_stale_alerts\b/i.test(String(error)))
@@ -348,7 +368,7 @@ export async function meFor(
     railFolders(db, email),
     waitCountsFor(db, email),
   ]);
-  const inRooms = new Set(people.results.map((r) => r.email));
+  const inRooms = new Set(people.map((r) => r.email));
   // Remember the language for emails sent later (mentions, invites): an explicit choice wins, else the browser's, once.
   // Your DM with each friend and your own ("Você"): src/dm.ts. An empty DM is left out of `books` above.
   const dms = await dmIds(
@@ -427,7 +447,7 @@ export async function meFor(
     people:
       keptPeople ??
       keep("people", MePerson, [
-        ...people.results.map((r) => ({ ...r, rooms: roomTitles(r.rooms) })),
+        ...people,
         ...colleagues
           .filter((r) => !inRooms.has(r.email))
           .map((r) => ({ ...r, rooms: [], domain: true })),
