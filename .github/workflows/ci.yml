@@ -1,8 +1,9 @@
 name: CI
 
-# Pull requests run `verify` (types, lint, unit and DOM tests): about a minute.
-# The real-browser suites (Chromium against a local Worker) run on main and on
-# demand ("Run workflow" on any branch), where they do not hold up a merge.
+# Pull requests run `verify` (types, lint, builds, format and the repository
+# gates in `check:ci`; no unit tests). Every real-browser suite (Chromium
+# against a local Worker) runs on main and on demand ("Run workflow" on any
+# branch), where it does not hold up a merge.
 on:
   pull_request:
   push:
@@ -12,11 +13,11 @@ on:
 permissions:
   contents: read
 
-# One run per branch: a newer push cancels the older run, on PRs and on main. Only the latest main commit is
-# checked; main-red ignores a cancelled run once main moved on.
+# On a PR, a newer push cancels the older run. On main, each commit gets its own run and none is cancelled, so
+# every merge is verified and a red run names the commit that broke main.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   NODE_OPTIONS: --max-old-space-size=4096
@@ -122,8 +123,9 @@ jobs:
           retention-days: 7
 
   # Paste and drag & drop of images into the composer (scripts/composer-paste-browser.ts), real Chromium against a
-  # local Worker. Short, so it also runs on pull requests (Gimenes: "a very important feature").
+  # local Worker. On main only, with the other browser suites (Gimenes: e2e tests on main only, in all repos).
   browser-composer-paste:
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -150,7 +152,7 @@ jobs:
           retention-days: 7
 
   # The one check to require: green when verify (and, where they ran, the
-  # browser jobs) passed. Jobs that did not run (pull requests) count as fine.
+  # browser jobs) passed. Jobs that did not run (pull requests) count as skipped, which is fine.
   ci:
     if: ${{ always() }}
     needs: [verify, browser-app, browser-ui, browser-composer-paste]

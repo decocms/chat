@@ -6,6 +6,7 @@ import type { AppsSession } from "./session";
 import type { Readable } from "svelte/store";
 import type { ConnectionMode } from "./directTypes";
 import type { AppDraft } from "./model";
+import type { AppShare } from "./share";
 export type AppBridgeModule = Pick<
   typeof import("./bridge"),
   "createRoomAppBridge" | "appToolInfo" | "remoteToolResult"
@@ -35,6 +36,8 @@ export type AppsProps = {
     days?: InfraWindow,
     filter?: AppMetricFilter,
   ): Promise<unknown>;
+  /** "Privado / Público" in a room app's top bar (web/features/apps/share.ts). None: no select. */
+  share?: AppShare;
   putInDocument?(target: { connection: string; tool: string }): void;
   /** Explicit browser dependency seam; production keeps its existing lazy SDK import. */
   loadBridge?(): Promise<AppBridgeModule>;

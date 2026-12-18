@@ -1,7 +1,10 @@
 // The one state badge (StateBadge.svelte) of a thread, a room, a DM or the tray (Gimenes, 04/12: notification =
 // unread). Pure. Three states: a red number (the conversations unread for you, shared/needsYou.ts), bold (unread but
 // not for you: the row's own `strong`, not a badge), or nothing. Every number is red (Gimenes #8854).
+// A thread's row with your notification level (`level`, Gimenes 2026-12-18): the same red badge holds an @ when someone
+// mentioned you there (an m wait), else the number; at "Só menções" only the @.
 import { needsYou } from "../../../shared/needsYou";
+import type { NotificationLevel } from "../../../shared/schemas";
 import type { IconName } from "../../lib/studio/icons";
 
 /** The kinds of what waits on you to act (the composer's bar draws their icon). */
@@ -16,8 +19,12 @@ export type StateBadgeInput = {
   unread?: number | "dot" | null;
   /** New messages in a thread that is not for you: only the tooltip's line (the row is bold). */
   news?: boolean;
+  /** Your notification level (/api/me, absent = "mentions"), on a thread's row only: an @ for a mention, else the
+   *  number; at "mentions", only the @. Left out (a room's tile, a folder, the tray): the number. */
+  level?: NotificationLevel;
 };
-export type StateBadgeModel = { kind: "wait"; count: number };
+export type StateBadgeModel =
+  { kind: "wait"; count: number } | { kind: "mention" };
 export type BadgeCopy = (pt: string, vars?: Record<string, number>) => string;
 
 export const BADGE_ICON: Record<BadgeKind, IconName> = {
@@ -31,13 +38,20 @@ export const BADGE_ICON: Record<BadgeKind, IconName> = {
  *  you (shared/needsYou.ts: 1 per conversation), else nothing. A conversation that is unread but not for you is bold
  *  on its row (the caller's `strong`), never a badge. No glyph, ring or pulse. */
 export function stateBadge(input: StateBadgeInput): StateBadgeModel | null {
+  // A mention: an m<message> wait (src/book.ts saveWaits: who a message @tags, or who Jev reads it as asking);
+  // reading past it or replying clears it.
+  if (input.level && input.waits?.some((wait) => wait.ref.startsWith("m")))
+    return { kind: "mention" };
+  if (input.level === "mentions") return null;
   const count = input.count ?? needsYou(input.waits ?? []);
   return count > 0 ? { kind: "wait", count } : null;
 }
 
 /** The badge's tooltip: why the number is there, in the app's language; a bold row says it has new messages. */
 export function badgeTip(input: StateBadgeInput, t: BadgeCopy): string[] {
-  const count = input.count ?? needsYou(input.waits ?? []);
+  const model = stateBadge(input);
+  if (model?.kind === "mention") return [t("Menção pra você")];
+  const count = model?.count ?? 0;
   if (count)
     return [
       count === 1
@@ -49,7 +63,9 @@ export function badgeTip(input: StateBadgeInput, t: BadgeCopy): string[] {
 
 /** The badge's label for a screen reader: "3 conversas não lidas pra você". */
 export function badgeLabel(input: StateBadgeInput, t: BadgeCopy): string {
-  const count = input.count ?? needsYou(input.waits ?? []);
+  const model = stateBadge(input);
+  if (model?.kind === "mention") return t("menção pra você");
+  const count = model?.count ?? 0;
   if (count)
     return count === 1
       ? t("1 conversa não lida pra você")

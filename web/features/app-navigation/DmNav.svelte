@@ -40,12 +40,13 @@
   import {
     dmEntries,
     groupEntries,
+    roomHasUnread,
     type DmEntry,
     type GroupEntry,
   } from "../home/model";
   import type { AppNavigationSession } from "./controller";
   import NewMessage from "./NewMessage.svelte";
-  import { anchorOf, holdOpen, type OpenAnchor } from "../application/holdOpen";
+  import { conversationOrder } from "../../lib/conversationOrder";
   import ConversationRow from "./ConversationRow.svelte";
   import Requests from "./Requests.svelte";
   import HomeRow from "./HomeRow.svelte";
@@ -54,7 +55,7 @@
   import FavoriteRooms from "./FavoriteRooms.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { roomMenuTrigger } from "./roomMenuTrigger";
-  import { inboxNeedsYou, NOTHING_HERE } from "../waits/model";
+  import { countsOf, inboxNeedsYou, NOTHING_HERE } from "../waits/model";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import { createFlipList } from "../../lib/components/flipList";
   import { untrack } from "svelte";
@@ -79,65 +80,41 @@
     /** Its own header ("Mensagens diretas" and +). The smart Inbox's sidebar draws one header over
      *  its two lists (SmartSidebar: Conversas | DMs, and the +), so this list has none there. */
     header?: boolean;
-    /** The smart Inbox's DMs tab (Pamela, as the desktop app, chat-desktop#210): Pra você's pattern, one list by
-     *  time with "Você" among the others by its time (always there: the tab is its shortcut), no "Conversas" header. */
+    /** The smart Inbox's DMs tab, with "Você" in the list and no "Conversas" header. */
     flat?: boolean;
   } = $props();
   const personal = $derived(controller.personal.state),
     nav = $derived(controller.state),
     company = $derived(controller.company);
   const dms = $derived(dmEntries($personal.me));
-  // "Conversas": the DMs you talked in and your group conversations (MeBook.group), newest first; `flat`, "Você" too.
-  const byTime = $derived(
-    [
-      ...(flat && dms ? [dms.self] : []).map((entry) => ({
-        dm: entry,
-        group: null,
-      })),
-      ...(dms?.talked ?? []).map((entry) => ({ dm: entry, group: null })),
-      ...groupEntries($personal.me).map((entry) => ({
-        dm: null,
-        group: entry,
-      })),
-    ].sort(
-      (a, b) =>
-        ((b.dm ?? b.group)?.room.updated_at ?? 0) -
-        ((a.dm ?? a.group)?.room.updated_at ?? 0),
-    ),
-  );
-  // By time only (Gimenes #12851).
-  const sortedConversations = $derived(byTime);
-  // The conversation open keeps its place while it is open (Gimenes #12846, application/holdOpen.ts).
-  const idOf = (row: (typeof byTime)[number]) =>
-    (row.dm ?? row.group)?.room.id ?? "";
-  let anchor = $state<OpenAnchor>(null);
-  let drawnConversations: typeof byTime = [];
-  $effect.pre(() => {
-    const key = $nav.roomId ?? null;
-    untrack(() => {
-      if (anchor?.key === key) return;
-      anchor = anchorOf(
-        drawnConversations.length ? drawnConversations : sortedConversations,
-        idOf,
-        key,
-      );
-    });
+  const current = $derived($nav.roomId ?? null);
+  const conversations = $derived.by(() => {
+    const counts = countsOf($personal.me);
+    const entries: ({ dm: DmEntry } | { group: GroupEntry })[] = [
+      ...[...(flat && dms ? [dms.self] : []), ...(dms?.talked ?? [])].map(
+        (dm) => ({ dm }),
+      ),
+      ...groupEntries($personal.me).map((group) => ({ group })),
+    ];
+    return entries
+      .map((item) => {
+        const room = ("dm" in item ? item.dm : item.group).room;
+        return {
+          item,
+          id: room.id,
+          at: room.updated_at ?? 0,
+          unread: roomHasUnread(
+            room,
+            counts,
+            $personal.seen[room.id] ?? 0,
+            current === room.id,
+          ),
+        };
+      })
+      .sort(conversationOrder);
   });
-  const conversations = $derived(
-    holdOpen(
-      sortedConversations,
-      idOf,
-      anchor && anchor.key === ($nav.roomId ?? null) ? anchor : null,
-    ),
-  );
-  $effect(() => {
-    drawnConversations = conversations;
-  });
-  // A conversation with a new message goes to the top, and the rows slide there (flipList.ts).
   let list = $state<HTMLElement | null>(null);
-  const order = $derived(
-    conversations.map((row) => (row.dm ?? row.group)?.room.id).join(),
-  );
+  const order = $derived(conversations.map((row) => row.id).join());
   const flip = createFlipList(() =>
     list ? list.querySelectorAll<HTMLElement>(":scope > li[data-dm]") : [],
   );
@@ -149,7 +126,6 @@
     void order;
     untrack(flip.play);
   });
-  const current = $derived($nav.roomId ?? null);
   const archivedDms = $derived($personal.me?.archived_dms ?? 0);
 </script>
 
@@ -223,7 +199,8 @@
         />{/if}</SidebarHeader
     >{/if}
   <!-- Favoritos only with the Inbox open (Pedro, #831): not in a room, a DM or Você. -->
-  {#if !current}<FavoriteRooms {controller} {lang} />{/if}
+  <!-- Not in the Inbox's DMs tab (`flat`): only the conversations, as the desktop app's dm_tab (Pamela, over #831 for this tab). -->
+  {#if !current && !flat}<FavoriteRooms {controller} {lang} />{/if}
   <!-- The DM rows go edge to edge (their own padding inside): the list reaches the sidebar's
        edges and the other rows keep their inset. -->
   <ul
@@ -259,9 +236,9 @@
       {#if conversations.length && !flat}<li class="mt-3">
           <SectionHeader title={homeText(lang, "dmConversations")} />
         </li>{/if}
-      {#each conversations as row ((row.dm ?? row.group)?.room.id)}{#if row.dm}{@render dm(
+      {#each conversations as { item: row, id } (id)}{#if "dm" in row}{@render dm(
             row.dm,
-          )}{:else if row.group}{@render group(row.group)}{/if}{/each}{/if}
+          )}{:else}{@render group(row.group)}{/if}{/each}{/if}
     <!-- The DMs you archived stay out of the list above; one row takes you to them in the Archive. -->
     {#if archivedDms}<li data-dm-archived class="mt-3">
         <RoomRow

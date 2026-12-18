@@ -16,7 +16,15 @@
    * "Configurações" names it in the header row, then the Home row, then the
    * page's sections as rows of the same size, with an icon like Home's.
    */
-  let { lang, onhome }: { lang: HomeLanguage; onhome: () => void } = $props();
+  let {
+    lang,
+    onhome,
+    onsection,
+  }: {
+    lang: HomeLanguage;
+    onhome: () => void;
+    onsection?: (section: "agents" | "cloud") => void;
+  } = $props();
   const icons: Record<SettingsSection, IconName> = {
     profile: "user-01",
     agents: "stars-01",
@@ -26,7 +34,12 @@
   let current = $state<SettingsSection>(
     SETTINGS_SECTIONS.find((id) => `#${id}` === location.hash) ?? "profile",
   );
+  const visited = new Set<SettingsSection>();
   function go(id: SettingsSection) {
+    if ((id === "agents" || id === "cloud") && !visited.has(id)) {
+      visited.add(id);
+      onsection?.(id);
+    }
     current = id;
     history.replaceState(history.state, "", `#${id}`);
     document

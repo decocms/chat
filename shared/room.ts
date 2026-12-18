@@ -199,8 +199,8 @@ export const MessageSchema = z.object({
   // message, or none: the text decides.
   agent_id: opt(str),
   refs: opt(MessageRefsSchema),
-  // The app it was sent from (shared/sentVia.ts SENT_VIA: "ios", "cli"…), stored only when its author shows it
-  // (users.show_message_via). Not `via`, which is an agent's model. Absent = none: an older message, or the setting off.
+  // The app it was sent from (shared/sentVia.ts SENT_VIA: "ios", "cli"…).
+  // Not `via`, which is an agent's model. Absent when the source is unknown.
   sent_via: maybe(str),
 });
 export type Message = z.infer<typeof MessageSchema>;
@@ -334,6 +334,8 @@ export const RoomSnapshotSchema = z.object({
   approveRules: opt(z.array(ApproveRuleSchema)),
   /** The threads with a message you have not seen there (Book.unreadThreads): the sidebar shows their names bolder. */
   unread: opt(strings),
+  /** The signed-in person's dismissed threads in this room. */
+  dismissedThreads: opt(strings),
   /** The open threads that are for you from all their messages (Book.forYouThreads), with why: you wrote there, you
    *  were mentioned there, your agent wrote or reacted there. The app holds only the newest few messages of a thread
    *  it has not opened, so the sidebar's "Pra você" reads this too. */

@@ -35,7 +35,7 @@
   import UpdateRow from "../user-center/UpdateRow.svelte";
   import UserCenter from "../user-center/UserCenter.svelte";
   import Requests from "../app-navigation/Requests.svelte";
-  import AskRow from "../user-center/AskRow.svelte";
+  import InboxShortcut from "../user-center/InboxShortcut.svelte";
   import CompanyRooms from "../app-navigation/CompanyRooms.svelte";
   import { corporateDomain } from "../../../shared/dm";
   import { userCenterCount } from "../user-center/count";
@@ -47,6 +47,7 @@
   import NewMessage from "../app-navigation/NewMessage.svelte";
   import { createApplicationCopy } from "../application/copy";
   import ThreadInbox from "../application/ThreadInbox.svelte";
+  import { setupPrompt } from "../smart-inbox/agents";
   import {
     inboxTarget,
     mentionedRooms,
@@ -76,6 +77,7 @@
     oncompanyclose,
     inbox,
     smartTab,
+    onsmartinbox,
   }: HomeBridge = $props();
   const account = $derived(personal.state);
   const pwaView = $derived(pwa.state);
@@ -275,9 +277,7 @@
       clearTimeout(agentTimer);
     };
   });
-  const setup = $derived(
-    `Read ${location.origin}/llms.txt and set up deco.chat for this project.`,
-  );
+  const setup = $derived(setupPrompt(location.origin));
   async function copy() {
     try {
       if (!navigator.clipboard) throw Error("unavailable");
@@ -435,15 +435,11 @@
             {lang}
             {onjoin}
             {onanswer}
-          /><AskRow
-            waits={$account.me.waits}
-            {lang}
-            onopen={onnavigate}
-            onanswered={() => {
-              personal.invalidate();
-              void personal.refresh();
-            }}
-          /></UserCenter
+          />{#if onsmartinbox}<InboxShortcut
+              waits={$account.me.waits}
+              {lang}
+              onopen={onsmartinbox}
+            />{/if}</UserCenter
         >
       </div>{/if}
     {#if listShown === "all"}<ChatList
@@ -477,6 +473,7 @@
               void inbox.loadMore(binding);
           }}
           empty={appText("Nada pra você agora.")}
+          menuOwner={inbox}
         />
       </nav>{/if}
   </main>

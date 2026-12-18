@@ -75,6 +75,8 @@ export type ChatActions = {
     text: string;
   }) => void;
   openApp?: (target: import("../features/apps/model").AppTarget) => void;
+  /** The link button on a room app's card: who sees it (web/features/apps/share.ts). None: the card has no button. */
+  appShare?: import("../features/apps/share").AppShare;
   /** Iframe geometry/consent/lifetime are component-owned. */
   mountEmbed?: (
     frame: HTMLIFrameElement,
@@ -93,13 +95,22 @@ export type ChatActions = {
   openThread?: (id: string) => void;
   /** The menu of a thread's card under its message (ThreadMenu): copy its link, and "Matar thread" for the people
    *  who can (shared/threadKill.ts). None: the card has no menu. */
-  threadMenu?: { copy: (id: string) => void; kill: (id: string) => void };
+  threadMenu?: {
+    copy: (id: string) => void;
+    dismiss: (id: string, seenId: number) => void;
+    kill: (id: string) => void;
+  };
   navigate: (id: number, thread?: string) => void;
   openFile: (file: Attachment) => void;
   openSideFile?: (file: Attachment) => void;
   sideFileName?: string;
   /** "Encaminhar" (forward): none where messages cannot be forwarded. */
   forward?: ForwardPort;
+  /** chat's summary of the day, only in your smart Inbox (web/features/smart-inbox/SmartBrief): what it does in your
+   *  other rooms. None: the summary is drawn as its plain card. */
+  inboxBrief?: import("../features/smart-inbox/brief").InboxBriefPort & {
+    icon?: (book: string) => string | null;
+  };
 };
 
 /** Real Chat props are also used by source-only tooling tests, which do not compile Svelte declarations. */

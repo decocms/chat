@@ -30,6 +30,9 @@ import {
   FOR_YOU_PAGE_MAX,
   FOR_YOU_PAGE_SQL,
   FOR_YOU_WAITING_SQL,
+  FOR_YOU_ROOM_GAPS_SQL,
+  FOR_YOU_ROOM_PAGE_SQL,
+  FOR_YOU_ROOM_WAITING_SQL,
   decodeCursor,
   encodeCursor,
   gapThreads,
@@ -40,7 +43,8 @@ import {
 import type { InboxThreadsResult } from "../shared/schemas";
 import { DECLINE_HOLD_MS } from "./inviteHold";
 import { closedRoom, groupPeople, groupTitle, isChatChannelId, isOwnerOnlyId, CHANNEL_REFUSED } from "../shared/dm";
-import { splitGroup } from "./dm";
+import { openDm, splitGroup } from "./dm";
+import { openToMe } from "./orgRooms";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
 // signed gives a session for it (src/calls.ts).
@@ -99,6 +103,20 @@ export async function joinRoom(env: Env, bookId: string, who: string) {
       user: who,
       dims: { at: "join", book: bookId, clashes },
     });
+}
+
+/** Someone not in `id` opens it (the /b/* page, the room socket, room.get): their DM is made (src/dm.ts openDm), and a
+ *  room open to their company lets them in, as "Entrar" and "Pedir acesso" do (src/orgRooms.ts). True when they are a
+ *  member now. */
+export async function openRoom(env: Env, id: string, email: string) {
+  if (await openDm(env, id, email)) return true;
+  if (!(await openToMe(env.DB, id, email))) return false;
+  await joinRoom(env, id, email);
+  await Promise.all([
+    poke(env, [email], { t: "me" }),
+    track(env, "org_room_joined", { user: email, dims: { book: id, at: "open" } }),
+  ]);
+  return true;
 }
 
 /** The invitee's answer: yes joins the room, no is kept (People shows "recusou") so the room can't ask again for a week. */
@@ -538,7 +556,9 @@ export const waitsFor = async (
     await db
       .prepare(
         // raw-text: waits.text, flattened when written
-        `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via
+        `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via,
+          (SELECT 1 FROM thread_dismissals d WHERE d.book_id = w.book_id AND d.thread = w.thread
+            AND d.email = w.email AND d.dismissed = 1) AS thread_dismissed
          FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
          LEFT JOIN users u ON u.email = w.author
          WHERE w.email = ? AND m.archived_at IS NULL AND (?2 IS NULL OR w.book_id = ?2)
@@ -557,6 +577,7 @@ export const waitsFor = async (
         ts: number;
         about: string | null;
         via: string | null;
+        thread_dismissed: 1 | null;
       }>()
   ).results;
 
@@ -689,7 +710,7 @@ export async function inboxThreads(
   env: Env,
   email: string,
   ctx?: { waitUntil(p: Promise<unknown>): void },
-  page?: { limit: number; cursor?: string },
+  page?: { limit: number; cursor?: string; room?: string },
 ): Promise<InboxThreadsResult> {
   if (page) return inboxThreadsPage(env, email, page, ctx);
   const filled = await fillForYou(env, email);
@@ -727,33 +748,44 @@ export async function inboxThreads(
 async function inboxThreadsPage(
   env: Env,
   email: string,
-  page: { limit: number; cursor?: string },
+  page: { limit: number; cursor?: string; room?: string },
   ctx?: { waitUntil(p: Promise<unknown>): void },
 ): Promise<InboxThreadsResult> {
   const limit = Math.max(1, Math.min(FOR_YOU_PAGE_MAX, Math.floor(page.limit)));
+  const { room } = page;
+  const scope = room ? { scope_complete: false } : {};
   const after = decodeCursor(page.cursor);
-  const read = env.DB.prepare(FOR_YOU_PAGE_SQL).bind(
+  if (room && after && room !== after.book)
+    return { threads: [], next: null, ...scope };
+  const read = env.DB.prepare(
+    room ? FOR_YOU_ROOM_PAGE_SQL : FOR_YOU_PAGE_SQL,
+  ).bind(
     email,
     after?.ts ?? null,
     after?.book ?? "",
     after?.thread ?? "",
     limit,
+    ...(room ? [room] : []),
   );
   if (after) {
     const rows = (await read.all<ForYouRow>()).results;
     return {
       threads: rows.map(inboxThread),
       next: pageNext(rows, limit),
+      ...scope,
     };
   }
-  const filled = await fillForYou(env, email);
+  const filled = room ? false : await fillForYou(env, email);
   const [pageRows, waiting] = await env.DB.batch<ForYouRow>([
     read,
-    env.DB.prepare(FOR_YOU_WAITING_SQL).bind(email),
+    env.DB.prepare(room ? FOR_YOU_ROOM_WAITING_SQL : FOR_YOU_WAITING_SQL).bind(
+      email,
+      ...(room ? [room] : []),
+    ),
   ]);
   const gaps = (
-    await env.DB.prepare(FOR_YOU_GAPS_SQL)
-      .bind(email, Date.now() - 15 * 60e3)
+    await env.DB.prepare(room ? FOR_YOU_ROOM_GAPS_SQL : FOR_YOU_GAPS_SQL)
+      .bind(email, Date.now() - 15 * 60e3, ...(room ? [room] : []))
       .all<ForYouGap>()
       .catch(() => ({ results: [] as ForYouGap[] }))
   ).results;
@@ -777,7 +809,7 @@ async function inboxThreadsPage(
     ctx.waitUntil(repair);
     ctx.waitUntil(tracked);
   } else await Promise.all([repair, tracked]);
-  return { threads, next: pageNext(rows, limit) };
+  return { threads, next: pageNext(rows, limit), ...scope };
 }
 const pageNext = (rows: readonly ForYouRow[], limit: number) => {
   const last = rows.at(-1);
@@ -961,6 +993,7 @@ export async function deleteRoom(
     each(`DELETE FROM waits WHERE book_id = ?1`),
     each(`DELETE FROM digest_items WHERE book_id = ?1`),
     each(`DELETE FROM for_you WHERE book_id = ?1`),
+    each(`DELETE FROM thread_dismissals WHERE book_id = ?1`),
     each(`DELETE FROM upload_links WHERE book_id = ?1`),
     each(
       `UPDATE room_agents SET removed_at = ?2 WHERE book_id = ?1 AND removed_at IS NULL`,

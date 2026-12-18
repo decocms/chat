@@ -1,6 +1,6 @@
 import type { DefaultTreeAdapterTypes as Tree } from "parse5";
 import { emojify } from "../../../shared/emoji";
-import { parseRefs } from "../../../shared/refs";
+import { parseRefs, ROOM_TAGS } from "../../../shared/refs";
 import { chipOf } from "../../../shared/inline/nodes";
 import { timeOf } from "../../../shared/inline/time";
 import { chatMoment, deviceLocale } from "../chat/time";
@@ -87,6 +87,18 @@ function mentions(text: string, context: RichContext): RichNode[] {
     ) {
       if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
       out.push({ kind: "mention", text: "chat", who: "ai", mine: false });
+      at = token.end;
+      continue;
+    }
+    // @room, @sala, @todos call everyone (shared/refs/resolve.ts): purple as a person's mention, with no card.
+    if (ROOM_TAGS.has(token.key)) {
+      if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
+      out.push({
+        kind: "mention",
+        text: `@${token.raw}`,
+        who: "room",
+        mine: false,
+      });
       at = token.end;
       continue;
     }

@@ -5,9 +5,18 @@ import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
 import { WEBHOOK_KIND } from "../../../shared/webhookBot";
 import { roomIconUrl } from "../../../shared/avatar";
+import { isSmartInboxId } from "../../../shared/dm";
+import { sendRoomCommandOnceHttp } from "../../app/roomReact";
+import { HomeFailure } from "../home/api";
+import type { InboxBriefPort } from "../smart-inbox/brief";
 import { classify } from "../optimistic";
 import { derived, get, readonly, writable } from "svelte/store";
-import type { Attachment, Room, RoomEvent } from "../../../shared/room";
+import type {
+  Attachment,
+  Message,
+  Room,
+  RoomEvent,
+} from "../../../shared/room";
 import type { RoomCommand, CommandOutcome } from "../../../shared/commands";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type {
@@ -39,6 +48,7 @@ import type { AppsAuthority } from "../apps/authority";
 import { createFilesSession } from "../files/session";
 import { createFileChipIndex } from "../rich-text/fileIndex";
 import { createSideFileSession, type SideFileInput } from "../file-viewer/side";
+import { SHARE_NOTICE_MS, createAppShare } from "../apps/share";
 import { createFileViewer } from "../file-viewer/session";
 import {
   createFileReadApi,
@@ -57,6 +67,7 @@ import { createRoomMutations } from "../room-sidebar/session";
 import {
   THREAD_KILL_UNDO_MS,
   copyThreadLink,
+  dismissThreadNotification,
   killThread,
   type NoticeAction,
 } from "../room-sidebar/threadActions";
@@ -628,6 +639,68 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       richNavigate({ kind: "thread", id: captured.thread });
     else if (selected() !== "main") pickThread("main");
   }
+  /** chat's summary of the day, only in your smart Inbox (web/features/smart-inbox/SmartBrief): it opens, concludes,
+   *  snoozes and reminds in your other rooms, through the Inbox's own routes. */
+  const briefPort:
+    (InboxBriefPort & { icon(book: string): string | null }) | null =
+    isSmartInboxId(scope.roomId)
+      ? {
+          icon: (book) =>
+            roomIconUrl(book, me()?.books.find((b) => b.id === book)?.icon) ??
+            null,
+          open: ({ book, thread, msg }) => {
+            const t = thread !== "main" ? thread : undefined;
+            openAppLink({
+              room: book,
+              ...(t ? { thread: t } : {}),
+              ...(msg ? { message: msg } : {}),
+              path: `/b/${encodeURIComponent(book)}${t ? `?t=${encodeURIComponent(t)}` : ""}${msg ? `#m${msg}` : ""}`,
+            });
+          },
+          done: async (rows) => {
+            const api = services.personal.api;
+            const threads = await Promise.all(
+              rows
+                .filter((r) => r.thread !== "main")
+                .map((r) =>
+                  api.threadDone(r.book, r.thread).then(
+                    () => true,
+                    // Done already (elsewhere, or by someone else): nothing left to do there.
+                    (e: unknown) =>
+                      e instanceof HomeFailure && e.status === 404,
+                  ),
+                ),
+            );
+            const refs = rows.flatMap((r) =>
+              (r.refs ?? []).map((ref) => ({
+                book_id: r.book,
+                ref,
+                ...(r.thread !== "main" ? { thread: r.thread } : {}),
+              })),
+            );
+            const cleared = refs.length
+              ? await api.resolveMany(refs).then(
+                  () => true,
+                  () => false,
+                )
+              : true;
+            if (threads.length || refs.length) void services.personal.refresh();
+            return cleared && threads.every(Boolean);
+          },
+          snooze: (row, until) =>
+            services.personal.api.smartSnooze(row.book, row.thread, until).then(
+              () => true,
+              () => false,
+            ),
+          remind: (row, text) =>
+            sendRoomCommandOnceHttp(row.book, row.thread, {
+              t: "msg",
+              thread: row.thread,
+              text,
+              client_id: crypto.randomUUID(),
+            }),
+        }
+      : null;
   const rich: RichActions = {
     navigate: navigateMessage,
     openAppLink,
@@ -1167,6 +1240,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           t,
           lang,
           openLink: browser.openExternal,
+          share: createAppShare(value.id, {
+            fetcher: browser.fetcher,
+            t,
+            say: (text, action) => {
+              if (current())
+                showNotice(
+                  text,
+                  action ? SHARE_NOTICE_MS : 2500,
+                  action ?? null,
+                );
+            },
+          }),
           metric: (kind, roomOnly, days, filter) =>
             appRequests.run((signal) =>
               guardApp(
@@ -1268,6 +1353,16 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   t,
                 );
             },
+            dismiss: (id, seenId) => {
+              if (owned())
+                void dismissThreadNotification(
+                  threadRequest,
+                  id,
+                  seenId,
+                  (text) => showNotice(text, 2500),
+                  t,
+                );
+            },
             kill: (id) => {
               if (!owned()) return;
               void killThread(
@@ -1299,6 +1394,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           openApp: (target) => {
             if (owned()) openApp(target);
           },
+          appShare: createAppShare(value.id, {
+            fetcher: browser.fetcher,
+            t,
+            say: (text, action) => {
+              if (current())
+                showNotice(
+                  text,
+                  action ? SHARE_NOTICE_MS : 2500,
+                  action ?? null,
+                );
+            },
+          }),
+          ...(briefPort ? { inboxBrief: briefPort } : {}),
           openFile: (file) => {
             if (owned()) openFile(file);
           },
@@ -1433,6 +1541,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           waitsInRoom: () => waits.filter((wait) => wait.book_id === value.id),
           needsYouIn: (target: string) =>
             threadNeedsYou(countsOf(me()), value.id, target),
+          notificationLevel: () => me()?.notification_level ?? "mentions",
           notice: (text: string, action?: NoticeAction) => {
             // A notice with a button stays long enough to reach it (THREAD_KILL_UNDO_MS).
             if (current())
@@ -1686,9 +1795,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           agents: agent
             ? {
                 owner: agent,
-                origin: browser.origin,
                 vb: { t, ago },
-                name,
                 onnavigate: navigateMessage,
                 lang,
               }
@@ -1772,6 +1879,29 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     else if (intent.target.app) openAppRoute(intent.target.app);
     project("stay");
   }
+  // A private activity notice can reach the dataflow before its message batch.
+  const activityNotices = new Set<number>();
+  const awaitingActivity = new Map<number, string>();
+  function notifyRoomMessage(
+    message: Message,
+    canonical: Room,
+    activity?: { chime: boolean },
+  ) {
+    services.pwa.notify(
+      message,
+      canonical,
+      selected(),
+      (handle) => roomMention(canonical, me(), handle),
+      (message) =>
+        notificationTitle({
+          from: notificationFrom(message),
+          name: name(message.author),
+          room: canonical.book.dm ? null : canonical.book.title,
+          en: lang === "en",
+        }),
+      activity,
+    );
+  }
   function transition(value: RootRoomTransition) {
     if (!current()) return;
     const event = value.event,
@@ -1825,20 +1955,44 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           { reason: event.reason },
         ),
       );
-    if (event.t === "msg") {
-      services.pwa.notify(
-        event.m,
-        canonical,
-        selected(),
-        (handle) => roomMention(canonical, me(), handle),
-        (message) =>
-          notificationTitle({
-            from: notificationFrom(message),
-            name: name(message.author),
-            room: canonical.book.dm ? null : canonical.book.title,
-            en: lang === "en",
-          }),
+    if (event.t === "threadActivity") {
+      if (activityNotices.has(event.msg)) return;
+      activityNotices.add(event.msg);
+      if (activityNotices.size > 500)
+        activityNotices.delete(activityNotices.values().next().value!);
+      if (
+        canonical.dismissedThreads?.includes(event.thread) ||
+        (browser.visible() && event.thread === selected())
+      )
+        return;
+      services.personal.alerted(canonical.id, event.thread);
+      if (!current()) return;
+      const message = canonical.messages.find(
+        (line) => line.id === event.msg && line.thread === event.thread,
       );
+      if (message && visibleMessage(canonical, message)) {
+        notifyRoomMessage(message, canonical, { chime: true });
+      } else if (!message) {
+        awaitingActivity.set(event.msg, event.thread);
+        if (awaitingActivity.size > 32)
+          awaitingActivity.delete(awaitingActivity.keys().next().value!);
+        services.pwa.alert();
+      }
+      return;
+    }
+    if (event.t === "msg") {
+      const activityThread = awaitingActivity.get(event.m.id);
+      if (activityThread) {
+        awaitingActivity.delete(event.m.id);
+        if (
+          activityThread === event.m.thread &&
+          !canonical.dismissedThreads?.includes(activityThread) &&
+          !(browser.visible() && activityThread === selected()) &&
+          visibleMessage(canonical, event.m)
+        )
+          notifyRoomMessage(event.m, canonical, { chime: false });
+      }
+      notifyRoomMessage(event.m, canonical);
       project(
         viewport.pinned() ||
           (event.m.author === canonical.me && event.m.kind !== "agent")

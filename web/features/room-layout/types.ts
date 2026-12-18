@@ -12,6 +12,8 @@ export type RoomLayoutState = {
   closingUnconfirmed: boolean;
   /** The phone doc pane while it is shown or fading out (the threads drawer is a Drawer, not here). */
   presentedSheet: "doc" | null;
+  /** Desktop: the column sliding open or shut (◫); while it shuts it stays drawn. */
+  columnSliding: "open" | "close" | null;
   documentWidth: number;
   documentMaximum: number;
   resizing: boolean;
@@ -29,6 +31,8 @@ export type RoomLayoutCells = {
   composer: HTMLElement;
   documentToolbar: HTMLElement;
   document: HTMLElement;
+  /** The desktop column's content: kept at the column's width and faded while the column slides. */
+  documentContent?: HTMLElement;
 };
 export type RoomLayoutController = {
   readonly state: Readable<RoomLayoutState>;
@@ -88,6 +92,12 @@ export type RoomLayoutProps = {
   tabbar?: Snippet;
   documentToolbar: Snippet;
   document: Snippet;
+  /** Desktop, no pane open: a card beside the chat with every item of the right panel (wide screens only). */
+  idle?: Snippet;
+  /** Desktop, the panel open: the column's own header (its chips, expand, ◫), at its top. */
+  panelHeader?: Snippet;
+  /** Desktop, the panel opened with no item picked: the launcher, in the column's place of the pane. */
+  launcher?: Snippet;
   overlay?: Snippet;
   overlayOpen?: boolean;
   /** Exact scroller attachment; cleanup must detach only this same node. */

@@ -119,11 +119,13 @@ export function swipeMessage(
     stopHold();
     release(false);
     const target = event.target;
+    // An image is a link to its viewer, but a swipe on it still replies (Gimenes): a message with two images is
+    // almost all images. A tap still opens the viewer: a finger that moves is not a click.
     if (
       callbacks.enabled === false ||
       !(target instanceof Element) ||
       target.closest(
-        "pre,table,iframe,[data-chat-embed],button,a,input,textarea,select",
+        "pre,table,iframe,[data-chat-embed],button,a:not([data-message-image]),input,textarea,select",
       ) ||
       event.touches.length !== 1
     )

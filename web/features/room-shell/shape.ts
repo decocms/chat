@@ -3,6 +3,27 @@
 // components and the skeleton both import these; change a shape here, not in
 // one of them. The composer's shape is in composer/shape.ts.
 
+/** The desktop top bar and its loading state use the same control sizes: our default Button, 32px, for every
+ *  control in the bar (Valls, 2026-12-17; it was 28px, Gimenes #1365, #1368). */
+export const HEADER_BUTTON = "default";
+/** The chat's header width excludes the dock when it has its own column. */
+export const HEADER_CONTAINER = "@container/room-topbar";
+export const HEADER_COMPACT_BUTTON =
+  "@max-xl/room-topbar:w-8 @max-xl/room-topbar:px-0!";
+export const HEADER_COMPACT_LABEL = "@max-xl/room-topbar:hidden";
+export const HEADER_TITLE_MIN = "min-w-24 @max-xl/room-topbar:min-w-16";
+export const HEADER_ICON_BUTTON = "icon";
+export const HEADER_PANEL_TAB = "h-8 rounded-lg border";
+/** The tab's padding is set to what the eye sees, not to the boxes (Valls): the 14px icon's glyph sits ~2.3px inside
+ *  its box and the × glyph 8.5px inside its 24px box (IconButton icon-xs), so pl-2.5 and the × at right-1 both put
+ *  the ink ~13.5px from the tab's edge, and pr-7 leaves as much air between the name and the × as between the icon
+ *  and the name (~8.5px). */
+export const HEADER_PANEL_TAB_CONTENT = "gap-1.5 pr-7 pl-2.5";
+/** The tab's ×: one place for the real tab (SidePanelHeader) and its loading state (RoomSkeleton). */
+export const HEADER_PANEL_TAB_CLOSE =
+  "absolute inset-y-0 right-1 my-auto size-6";
+export const HEADER_PHONE_ICON = "size-10 shrink-0 rounded-full";
+
 /** A message (chat/Message.svelte): the avatar column, then the body. */
 export const MESSAGE_ROW = "flex items-start gap-4";
 /** The avatar column of a message: 40px, also when a follow-up shows only the time. Never taller than the 40px avatar:

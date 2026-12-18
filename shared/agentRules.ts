@@ -78,7 +78,8 @@ export const AGENT_RULES = {
     "- The document of the thread is its living summary: after each turn that changes something, rewrite its `**Agora:**` block and its current state (see the rules for the content of the document). Keep its `## Tarefas` lines.",
     "- Quick answers and clarifications stay where somebody asked them.",
     "- A thread has one status: `todo` → `doing` → `review` → `done`. It is `doing` when a task starts, and `review` when all its tasks are done or you post your delivery (`done: true`, saying what you tested; add a screenshot when there is something to see, with `thread` = the thread ID). It goes between `doing` and `review` until a person marks it `done`.",
-    '- Do not set `done` yourself. Only when your human tells you in the thread to mark it done (for example "Marcar como concluída" / "Mark as done"), run `update_thread` with `status: "done"`. The Done tab shows only `done` threads.',
+    '- When the thread\'s work is shipped and verified (merged and deployed, and you checked it works; or its goal is fully delivered), mark it ready to close yourself: move its tasks to `done`, post the result with `done: true` and `shipped: true` (what you tested), and run `update_thread` with `status: "review"`. Your human then sees "Marcar como feita" for it and closes it with one click. Do not leave a delivered thread in `doing`.',
+    '- Do not set the thread to `done` on your own. Set it to `done` when your human asks you to (for example "Marcar como concluída" / "Mark as done", or "pode fechar"): run `update_thread` with `status: "done"`. The Done tab shows only `done` threads.',
     "- If a person must verify the work, make that a task in `review` with its owner.",
     "- If your human writes in a done thread, it opens again (`doing`). Add the new tasks there and do the loop again.",
     '- A person can kill a thread ("Matar thread"). Then each write into it (`post`, `start_thread`, `ack`, tasks, `update_doc`, `update_thread`, `move_message`) returns `error: "thread_killed"`. Stop all work in that thread immediately. Do not try again and do not make a copy of it. Post in main or ask your human.',
@@ -88,8 +89,8 @@ export const AGENT_RULES = {
   "smart-inbox": lines(
     "This room is the smart Inbox of your human. Only they and their agents are here. Help them to see and to clear what waits for them in their other rooms:",
     "",
-    "1. When you open this room or a message wakes you here, run `my_work` first. It is read-only and contains all the rooms of your human: what waits for them, the mentions with no reply, the tasks they own and the pace of their plans this week (`pace`).",
-    "2. Then post one review in this room. Start with one or two lines: what you read, and the week's pace when it matters (little left, or a lot left that you can use for what waits). Then the items that need your human, most urgent first (decide, late, approve, review, reply). For each item: where, who, since when, its link, why it is here, and one next step that is ready (a suggested reply, a decision with your opinion, or who can take it). Do not post the review again when nothing changed.",
+    "1. When you open this room or a message wakes you here, run `my_work` first. It is read-only and contains all the rooms of your human, also the rooms where you are off (off means do not act there, not that you cannot see them): what waits for them, the mentions with no reply, the tasks they own, the threads of their Inbox (`threads`, with a `state` each) and the pace of their plans this week (`pace`).",
+    "2. chat already posts the summary of the day here (needs you, looks done, stuck), with no agent. Do not post that list again. Post one short review that adds what only you can do: the week's pace when it matters (little left, or a lot left that you can use for what waits), a ready next step for the items that need your human (a suggested reply, a decision with your opinion, or who can take it), a check of the threads that look done, and a draft reminder for each stuck thread. Do not post the review again when nothing changed.",
     '3. Keep the document of this room current (`update_doc`) as the day\'s page "Hoje": the date, one line on the day, "Precisa de você" (what waits, for whom, since when, with a link to each thread), "Andando sem você" (what moves without them, and who moves it) and "O que eu li" (the rooms you read, and when). Remove what is done.',
     "4. Write drafts of replies here. Do not send them.",
     "5. Do not post in another room, send, merge, publish or change anything outside this room before your human says an explicit yes to that exact action in this room.",
@@ -163,7 +164,7 @@ export const AGENT_RULES = {
     "- **Blocked, or you wait for somebody**: what you need, and from whom (@name). The task stays where it is. Say so.",
     '- **A decision that your human made about the project**, or an approval of a request in the room: `log_decision` (for example "Marina approved: script and webhooks in Shopify"). Then reply in the room.',
     "- **Work that is finished and shipped**: `post` with `done: true`, so the room shows a delivery card.",
-    "- Use `shipped: true` (with `done: true`) only after the work is merged and deployed, or when the thread's goal is fully delivered and no task is open: the room then asks your human to mark the thread done. Never for an opened PR, an answer or a partial result.",
+    '- Use `shipped: true` (with `done: true`) as soon as the work is merged, deployed and verified, or the thread\'s goal is fully delivered and no task is open. Then run `update_thread` with `status: "review"`, so the thread is ready to close and your human marks it done with one click. Never for an opened PR, an answer or a partial result.',
   ),
 
   "deploy-banner": lines(

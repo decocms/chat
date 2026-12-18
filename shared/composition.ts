@@ -65,6 +65,8 @@ const INLINE_EXT: Readonly<Record<string, string>> = {
   mp4: "video/mp4",
   m4v: "video/mp4",
   mov: "video/quicktime",
+  html: "text/html",
+  htm: "text/html",
 };
 /** An image the app draws (chat, viewer, files); any other image is a file card. */
 export const previewImage = (type: string) =>
@@ -86,6 +88,14 @@ export function uploadType(type: string, name: string): string {
   if (Object.hasOwn(INLINE_EXT, ext)) return INLINE_EXT[ext]!;
   if (TEXT_EXT.test(name.trim()) || TEXT_TYPE.test(mime)) return "text/plain";
   return "application/octet-stream";
+}
+/** The type a stored file is shown and served as: an .html file stored as application/octet-stream (uploaded before
+ *  uploadType knew the extension) is HTML, so it opens in the viewer and is served with the HTML sandbox CSP. */
+export function servedType(type: string, name: string): string {
+  const mime = type.split(";")[0]!.trim().toLowerCase();
+  return mime === "application/octet-stream" && /\.html?$/i.test(name.trim())
+    ? "text/html"
+    : type;
 }
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_AUDIO_BYTES = 50 * 1024 * 1024;

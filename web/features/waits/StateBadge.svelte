@@ -16,6 +16,9 @@
    * states (Gimenes, 04/12: notification = unread): a red number of the conversations unread for you, bold (the row's
    * own text, not this badge), or nothing. Always red (Gimenes #8854); no glyph, ring or pulse. The label and the
    * tooltip say why the number is there. `tray`: 16px, ringed in the surface colour; `row`: 18px.
+   * A thread's row with `input.level` (Gimenes, 2026-12-18) shows an @ in the same red badge for a mention, in place
+   * of the number; at "Só menções" only the @ shows. The badge is in the mono font (CommitMono) and the @ is text in it,
+   * so the @ has the size and baseline of the digits (Gimenes: the at-sign icon looked bigger than the number).
    */
   let {
     input,
@@ -58,12 +61,15 @@
     role="img"
     aria-label={label}
     title={(tooltip && tip) || undefined}
-    data-state-badge="unread"
-    data-count={model.count}
+    data-state-badge={model.kind === "mention" ? "mention" : "unread"}
+    data-count={model.kind === "wait" ? model.count : undefined}
     class={cn(
-      "inline-flex shrink-0 items-center justify-center rounded-full bg-destructive leading-none font-semibold text-destructive-foreground tabular-nums",
+      "inline-flex shrink-0 items-center justify-center rounded-full bg-destructive leading-none font-mono font-semibold text-destructive-foreground tabular-nums",
       PILL[size],
       ring,
       className,
-    )}>{model.count > 99 ? "99+" : model.count}</span
+    )}
+    >{#if model.kind === "mention"}@{:else}{model.count > 99
+        ? "99+"
+        : model.count}{/if}</span
   >{/if}

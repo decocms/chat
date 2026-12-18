@@ -14,7 +14,6 @@ This document is language-neutral. The browser (TypeScript) and the CLI (TypeScr
 | The CLI hub's replicas             | [`cli/hubReplica.ts`](../cli/hubReplica.ts)                               |
 | Local read_room, shadow comparison | [`cli/replicaRead.ts`](../cli/replicaRead.ts)                             |
 | Privacy rule (private asks)        | [`shared/replica/privacy.ts`](../shared/replica/privacy.ts)               |
-| Contract test (both adapters)      | [`scripts/replica.test.ts`](../scripts/replica.test.ts)                   |
 
 The wire protocol is in [content-rpc.md](content-rpc.md). The room's events are in [`shared/events.ts`](../shared/events.ts) and [`shared/room.ts`](../shared/room.ts).
 
