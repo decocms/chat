@@ -13,6 +13,13 @@ export const HEADER_COMPACT_BUTTON =
 export const HEADER_COMPACT_LABEL = "@max-xl/room-topbar:hidden";
 export const HEADER_TITLE_MIN = "min-w-24 @max-xl/room-topbar:min-w-16";
 export const HEADER_ICON_BUTTON = "icon";
+/** The thread's status pill has one width whatever its status (128px: the widest, "Em revisão", is 126px), so the loading bar
+ *  reserves the same slot before the room says the status (Gimenes, msg 3287). A narrow bar keeps its icon, 32px. */
+export const HEADER_STATUS_WIDTH =
+  "[--epic-status-width:calc(var(--spacing)*32)] @max-xl/room-topbar:[--epic-status-width:calc(var(--spacing)*8)]";
+/** The status pill's slot in the loading bar (RoomSkeleton). */
+export const HEADER_STATUS_SLOT =
+  "h-8 w-32 shrink-0 rounded-full @max-xl/room-topbar:w-8";
 export const HEADER_PANEL_TAB = "h-8 rounded-lg border";
 /** The tab's padding is set to what the eye sees, not to the boxes (Valls): the 14px icon's glyph sits ~2.3px inside
  *  its box and the × glyph 8.5px inside its 24px box (IconButton icon-xs), so pl-2.5 and the × at right-1 both put

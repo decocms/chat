@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3386,6 +3386,7 @@ try {
   if (flag("for-you-empty")) await forYouEmptyScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
+  if (flag("topbar-cls")) await topbarClsScreens(browser, shots);
   if (flag("back")) await backScreens(browser, shots);
   if (flag("side-panel")) await sidePanelScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
@@ -11221,6 +11222,247 @@ async function topbarScreens(
   await phone.screenshot({ path: join(out, "topbar-phone-people-390.png") });
   shots.push("topbar-phone-people-390.png");
   await phoneContext.close();
+}
+
+/**
+ * --topbar-cls (Gimenes, deco.chat thread e29d6c87, msg 3287): the desktop top bar does not move from its loading
+ * state (RoomSkeleton) to the loaded room (RoomHeader). For a room's main thread, a room's thread, a thread the Inbox
+ * opened (`?inbox=1`) and a DM, at 1440 px and 1100 px (under the room's `@6xl`), light and dark, it holds the room's
+ * socket and slows `/api`, records each frame's controls on the right of the bar (x and width) and the page's
+ * `layout-shift` entries whose sources are in the bar, then lets the room load. The run fails if the loading bar has
+ * other slots than the loaded bar, a slot's x or width differs by more than 0.5 px, a control moves after the load, or
+ * the bar's CLS is 0.001 or more (`--before` prints the same numbers without failing). It saves the bar loading and
+ * loaded for the room's thread at 1440 px. Calls must be on (`REALTIME_SFU_APP_ID` and `REALTIME_SFU_APP_SECRET` in
+ * `.dev.vars`, any value): without them the loaded bar has no Call.
+ */
+async function topbarClsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const colleague = `bia@${email.split("@")[1] ?? ""}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const secret = (await Bun.file(".dev.vars").text()).match(
+    /^SESSION_SECRET=["']?([^"'\n]+)/m,
+  )?.[1];
+  if (!secret)
+    throw new Error("topbar-cls: SESSION_SECRET is not in .dev.vars");
+  const dm = await dmId({ SESSION_SECRET: secret } as never, email, colleague);
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const thread = "e0000f01";
+  const id = await threadRoom(
+    "Sala da topbar estável",
+    [
+      { id: thread, title: "Revisar o fluxo de cadastro", status: "doing" },
+      { id: "e0000f02", title: "Atualizar a página de preços" },
+    ],
+    setup,
+    colleague,
+  );
+  await setup.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+  await send(setup, "Oi! Mensagem de teste na DM.");
+  await setup.close();
+  const contexts = [
+    ["room-main", `/b/${id}`, id],
+    ["room-thread", `/b/${id}?t=${thread}`, id],
+    ["inbox-thread", `/b/${id}?t=${thread}&inbox=1`, id],
+    ["dm", `/b/${dm}`, dm],
+  ] as const;
+  type Frame = { kind: "skeleton" | "bar"; slots: [number, number][] };
+  const results: {
+    where: string;
+    cls: number;
+    skeleton: [number, number][];
+    loaded: [number, number][];
+    drift: number;
+    moved: number;
+  }[] = [];
+  const problems: string[] = [];
+  for (const scheme of ["light", "dark"] as const) {
+    for (const width of [1440, 1100]) {
+      for (const [where, path, room] of contexts) {
+        const context = await browser.newContext({
+          viewport: { width, height: 800 },
+          colorScheme: scheme,
+          locale: "pt-BR",
+        });
+        // Slow data: /api/me (what the home already knows) waits 400 ms; the room's data (the rest of /api and the
+        // socket's frames) waits until the script lets it go.
+        let release = () => {};
+        const gate = new Promise<void>((done) => (release = done));
+        await context.route("**/api/**", async (route) => {
+          if (new URL(route.request().url()).pathname === "/api/me")
+            await new Promise((done) => setTimeout(done, 400));
+          else await gate;
+          await route.continue().catch(() => {});
+        });
+        await context.routeWebSocket(
+          (url) =>
+            url.pathname === "/realtime" || url.pathname === `/ws/${room}`,
+          (socket) => {
+            const server = socket.connectToServer();
+            socket.onMessage((frame) => server.send(frame));
+            server.onMessage((frame) => {
+              void gate.then(() => socket.send(frame));
+            });
+          },
+        );
+        await context.addInitScript(() => {
+          const probe = {
+            cls: 0,
+            frames: [] as { kind: string; slots: number[][] }[],
+          };
+          (window as unknown as { __topbar: typeof probe }).__topbar = probe;
+          const inBar = (node: Node | null) => {
+            const element =
+              node instanceof Element ? node : (node?.parentElement ?? null);
+            return !!element?.closest(
+              "[data-room-bar], [data-room-skeleton-header]",
+            );
+          };
+          new PerformanceObserver((list) => {
+            for (const entry of list.getEntries() as (PerformanceEntry & {
+              value: number;
+              hadRecentInput: boolean;
+              sources?: { node?: Node | null }[];
+            })[]) {
+              if (entry.hadRecentInput) continue;
+              if (
+                (entry.sources ?? []).some((source) =>
+                  inBar(source.node ?? null),
+                )
+              )
+                probe.cls += entry.value;
+            }
+          }).observe({ type: "layout-shift", buffered: true });
+          const pick = "[data-bar-slot], button, a";
+          const sample = () => {
+            const header = [
+              ...document.querySelectorAll<HTMLElement>(
+                "[data-room-skeleton-header], [data-room-bar]",
+              ),
+            ].find(
+              (node) =>
+                node.offsetParent !== null &&
+                node.getBoundingClientRect().width > 0,
+            );
+            if (header) {
+              const slots = [...header.querySelectorAll<HTMLElement>(pick)]
+                .filter((node) => !node.closest("[data-header-title]"))
+                .filter((node) => !node.parentElement?.closest(pick))
+                .filter(
+                  (node) =>
+                    node.offsetParent !== null &&
+                    node.getBoundingClientRect().width > 0,
+                )
+                .map((node) => {
+                  const box = node.getBoundingClientRect();
+                  return [
+                    Math.round(box.x * 10) / 10,
+                    Math.round(box.width * 10) / 10,
+                  ];
+                });
+              const kind = header.hasAttribute("data-room-skeleton-header")
+                ? "skeleton"
+                : "bar";
+              const last = probe.frames.at(-1);
+              if (
+                !last ||
+                last.kind !== kind ||
+                JSON.stringify(last.slots) !== JSON.stringify(slots)
+              )
+                probe.frames.push({ kind, slots });
+            }
+            requestAnimationFrame(sample);
+          };
+          requestAnimationFrame(sample);
+        });
+        const page = await context.newPage();
+        await page.goto(`${base}${path}`, { waitUntil: "commit" });
+        const skeleton = page.locator("[data-room-skeleton-header]");
+        await skeleton.waitFor();
+        await page.waitForTimeout(800);
+        const crop = width === 1440 && where === "room-thread";
+        const head = (await skeleton.boundingBox())!;
+        const clip = {
+          x: head.x,
+          y: 0,
+          width: width - head.x,
+          height: head.y + head.height + 1,
+        };
+        if (crop) {
+          const file = `topbar-cls-loading-${scheme}.png`;
+          await page.screenshot({ path: join(out, file), clip });
+          shots.push(file);
+        }
+        release();
+        await page.locator("[data-room-bar]:visible").first().waitFor();
+        await page.waitForLoadState("networkidle");
+        await page.waitForTimeout(1500);
+        if (crop) {
+          const file = `topbar-cls-loaded-${scheme}.png`;
+          await page.screenshot({ path: join(out, file), clip });
+          shots.push(file);
+        }
+        const probe = (await page.evaluate(
+          () => (window as unknown as { __topbar: unknown }).__topbar,
+        )) as { cls: number; frames: Frame[] };
+        await context.close();
+        const label = `${where} ${width} ${scheme}`;
+        const skeletonSlots =
+          probe.frames.filter((frame) => frame.kind === "skeleton").at(-1)
+            ?.slots ?? [];
+        const bars = probe.frames.filter((frame) => frame.kind === "bar");
+        const loaded = bars.at(-1)?.slots ?? [];
+        const gap = (a: [number, number][], b: [number, number][]) =>
+          a.length !== b.length
+            ? Infinity
+            : Math.max(
+                0,
+                ...a.map((slot, i) =>
+                  Math.max(
+                    Math.abs(slot[0] - b[i]![0]),
+                    Math.abs(slot[1] - b[i]![1]),
+                  ),
+                ),
+              );
+        const drift = gap(skeletonSlots, loaded);
+        const moved = Math.max(0, ...bars.map((bar) => gap(bar.slots, loaded)));
+        results.push({
+          where: label,
+          cls: probe.cls,
+          skeleton: skeletonSlots,
+          loaded,
+          drift,
+          moved,
+        });
+        if (probe.cls >= 0.001)
+          problems.push(`${label}: the bar's CLS is ${probe.cls.toFixed(4)}`);
+        if (drift > 0.5)
+          problems.push(
+            `${label}: loading slots ${JSON.stringify(skeletonSlots)} != loaded ${JSON.stringify(loaded)}`,
+          );
+        if (moved > 0.5)
+          problems.push(
+            `${label}: a control moved after the load: ${JSON.stringify(bars.map((bar) => bar.slots))}`,
+          );
+      }
+    }
+  }
+  await Bun.write(
+    join(out, "topbar-cls.json"),
+    JSON.stringify(results, null, 2),
+  );
+  for (const result of results)
+    console.log(
+      `topbar-cls ${result.where}: CLS ${result.cls.toFixed(4)}, loading ${result.skeleton.length} slots, loaded ${result.loaded.length}, max drift ${result.drift === Infinity ? "slot count differs" : `${result.drift}px`}, moved after load ${result.moved === Infinity ? "slot count changed" : `${result.moved}px`}`,
+    );
+  if (!flag("before"))
+    assert.equal(problems.length, 0, `topbar-cls:\n${problems.join("\n")}`);
 }
 
 /** --back: the top bar's back (← on a phone, the room's crumb on a computer) pops the history when the page before is in the app (Gimenes, thread df22340d). At 1440 px
