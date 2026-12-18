@@ -65,6 +65,14 @@ The agent starts through the login shell (`$SHELL -ilc`), so it gets the person'
 
 `curl -fsSL https://chat.decocms.com/setup.sh | sh` installs the app from the newest release (`/api/tray/latest`, the link in `assets`). Set `DECO_CHAT_NO_TRAY=1` to skip it.
 
+Before the app, `setup.sh` checks what the agents need. It does not use sudo, and a step that fails gives a warning and does not stop the script:
+
+- Step 1 (no app): `install.sh` installs the CLI. Without Node.js 18+, it first puts Node.js in `~/.deco-chat/node`. It takes the newest LTS line from nodejs.org that runs on the computer, and checks the SHA-256 against `SHASUMS256.txt`. Set `DECO_CHAT_NO_NODE=1` to skip it.
+- Step 2: Claude Code or Codex. If neither is there, it installs Claude Code with Anthropic's installer (`https://claude.ai/install.sh`). Set `DECO_CHAT_NO_CLAUDE=1` to skip it. Then it installs the plugin (this needs git) and gives the login command if the agent is not logged in. The plugin's hooks need Node.js: without it, `install.sh --node-only` puts it in `~/.deco-chat/node`.
+- Step 3: herdr is optional. If herdr.dev fails, the login and the app still install.
+
+`deco-chat doctor` shows the same checks later, one line for each, with the fix. `--fix` installs Node.js, Claude Code and the plugin.
+
 People without a terminal use the download page, [chat.decocms.com/download](https://chat.decocms.com/download) (`web/features/download/`). It reads the newest release from `/auth/app` (the same edge cache as `/api/tray/latest`). It finds the system and the chip in the browser and shows a button for that file (`.dmg`, `.msi` or AppImage, and the `.deb` under the AppImage). If it cannot tell the chip of a Mac, it shows both `.dmg` files. It also shows the steps for the first start and the `setup.sh` line. If the release cannot be read, it links to the release page on GitHub. The web's "Instale o app" row links to it.
 
 | System  | What `public/setup.sh` does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |

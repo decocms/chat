@@ -64,7 +64,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v node >/dev/null 2>&1 && node \"${CLAUDE_PLUGIN_ROOT}/hooks/allow-cli.mjs\" || true",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/node.sh\" allow-cli.mjs",
             "timeout": 5
           }
         ]
@@ -75,7 +75,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v node >/dev/null 2>&1 && node \"${CLAUDE_PLUGIN_ROOT}/hooks/stop-listen.mjs\" || true",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/node.sh\" stop-listen.mjs",
             "timeout": 10
           }
         ]

@@ -6,6 +6,8 @@ import {
   AiSpend,
   InfraMonitor,
   GrowthMetrics,
+  ExternalPeople,
+  type GrowthSegment,
   CostsReport,
   type InfraWindow,
   RouterStats,
@@ -175,54 +177,76 @@ export function createAppsApi(roomId: string, fetcher?: FetchLike) {
 }
 export type AppsApi = ReturnType<typeof createAppsApi>;
 
-/** The report numbers a room app can read (deco_chat_ai_spend, deco_chat_router_stats, deco_chat_infra, deco_chat_growth, deco_chat_costs). */
-export type AppMetric = "spend" | "router" | "infra" | "growth" | "costs";
+/** The report numbers a room app can read (deco_chat_ai_spend, deco_chat_router_stats, deco_chat_infra, deco_chat_growth,
+ *  deco_chat_external_people, deco_chat_costs). */
+export type AppMetric =
+  "spend" | "router" | "infra" | "growth" | "external_people" | "costs";
+/** Who growth and external_people count: segment (growth only) and a signup cohort (since, YYYY-MM-DD). */
+export type AppMetricFilter = { segment?: GrowthSegment; since?: string };
 export function createAppMetrics(fetcher?: FetchLike) {
   const api = client("/", fetcher).api;
+  const cohort = (filter: AppMetricFilter) =>
+    filter.since ? { since: filter.since } : {};
   return async (
     kind: AppMetric,
     roomId: string,
     roomOnly: boolean,
     signal: AbortSignal,
     days: InfraWindow = 7,
+    filter: AppMetricFilter = {},
   ) =>
-    kind === "costs"
+    kind === "external_people"
       ? read(
-          await api.metrics.costs.$get(
-            { query: { room: roomId, days: String(days) } },
+          await api.metrics["external-people"].$get(
+            { query: { room: roomId, ...cohort(filter) } },
             { init: { signal, cache: "no-store" } },
           ),
-          CostsReport,
+          ExternalPeople,
         )
-      : kind === "growth"
+      : kind === "costs"
         ? read(
-            await api.metrics.growth.$get(
+            await api.metrics.costs.$get(
               { query: { room: roomId, days: String(days) } },
               { init: { signal, cache: "no-store" } },
             ),
-            GrowthMetrics,
+            CostsReport,
           )
-        : kind === "infra"
+        : kind === "growth"
           ? read(
-              await api.metrics.infra.$get(
-                { query: { room: roomId, days: String(days) } },
+              await api.metrics.growth.$get(
+                {
+                  query: {
+                    room: roomId,
+                    days: String(days),
+                    ...(filter.segment ? { segment: filter.segment } : {}),
+                    ...cohort(filter),
+                  },
+                },
                 { init: { signal, cache: "no-store" } },
               ),
-              InfraMonitor,
+              GrowthMetrics,
             )
-          : kind === "spend"
+          : kind === "infra"
             ? read(
-                await api.metrics["ai-spend"].$get(
-                  { query: { room: roomId } },
+                await api.metrics.infra.$get(
+                  { query: { room: roomId, days: String(days) } },
                   { init: { signal, cache: "no-store" } },
                 ),
-                AiSpend,
+                InfraMonitor,
               )
-            : read(
-                await api.router.stats.$get(
-                  { query: roomOnly ? { room: roomId } : {} },
-                  { init: { signal, cache: "no-store" } },
-                ),
-                RouterStats,
-              );
+            : kind === "spend"
+              ? read(
+                  await api.metrics["ai-spend"].$get(
+                    { query: { room: roomId } },
+                    { init: { signal, cache: "no-store" } },
+                  ),
+                  AiSpend,
+                )
+              : read(
+                  await api.router.stats.$get(
+                    { query: roomOnly ? { room: roomId } : {} },
+                    { init: { signal, cache: "no-store" } },
+                  ),
+                  RouterStats,
+                );
 }

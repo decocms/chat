@@ -102,6 +102,7 @@ import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
 import { setHandle, setProfilePublic } from "./profile";
 import { aiSpend, growthMetrics, infraMonitor, recordSends } from "./reports";
+import { externalPeople } from "./externalPeople";
 import { recordRum } from "./rum";
 import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
@@ -1189,7 +1190,9 @@ export function services(
       ctx.waitUntil(recordRum(env, report));
       return true;
     },
-    growthMetrics: (window) => growthMetrics(env, window),
+    growthMetrics: (window, segment, since) =>
+      growthMetrics(env, window, Date.now(), { segment, since }),
+    externalPeople: (since) => externalPeople(env, since),
     costs: (window) => costsReport(env, window),
   };
 }

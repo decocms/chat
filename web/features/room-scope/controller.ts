@@ -1252,9 +1252,11 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 );
             },
           }),
-          metric: (kind, roomOnly, days) =>
+          metric: (kind, roomOnly, days, filter) =>
             appRequests.run((signal) =>
-              guardApp(metrics(kind, scope.roomId, roomOnly, signal, days)),
+              guardApp(
+                metrics(kind, scope.roomId, roomOnly, signal, days, filter),
+              ),
             ),
           putInDocument: (target) => {
             if (!owned()) return;

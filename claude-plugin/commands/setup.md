@@ -6,7 +6,8 @@ argument-hint: "[room link or id, optional]"
 Set up deco.chat for the project in the current directory. Room: $ARGUMENTS. If it is empty, decide with me.
 
 1. **CLI.** Do all work through the `deco-chat` command in Bash.
-   - If `deco-chat status` fails with "command not found", install it: `npm i -g @decocms/chat`. Or use `curl -fsSL https://chat.decocms.com/install.sh | sh`, then call `~/.deco-chat/bin/deco-chat` if it is not on PATH.
+   - If `deco-chat status` fails with "command not found", install it: `curl -fsSL https://chat.decocms.com/install.sh | sh`. It needs no sudo, and it also installs Node.js when it is missing. If `deco-chat` is not on PATH after that, call `~/.deco-chat/bin/deco-chat`. On Windows, use `npm i -g @decocms/chat`.
+   - Run `deco-chat doctor`. For each line with ✗ or !, tell me the problem and its fix line. If I agree, run `deco-chat doctor --fix`: it installs what needs no sudo (Node.js, Claude Code, the plugin). The logins are mine.
    - If `status` shows `"logged_in": false`, ask me to type `! deco-chat login`. It opens the browser one time on each computer. Wait for me.
 2. **Permission.** Claude Code must permit `deco-chat` commands, so that you can read, post, acknowledge and move tasks without a prompt each time.
    - `deco-chat login` and `deco-chat watch` add `Bash(deco-chat:*)` to `permissions.allow` in `~/.claude/settings.json`. If it is still missing there, ask me to run `! deco-chat login` again. Do not edit your own permissions.
