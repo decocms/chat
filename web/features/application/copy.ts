@@ -1102,6 +1102,8 @@ const EN: Readonly<Record<string, string>> = {
   "{n} coisas esperando você aqui": "{n} things waiting on you here",
   "{who} está trabalhando aqui": "{who} is working here",
   "Recolher menu": "Collapse menu",
+  "Recolher mensagem": "Collapse message",
+  "Expandir mensagem": "Expand message",
   "nova thread": "new thread",
   Outro: "Other",
   Todos: "All",

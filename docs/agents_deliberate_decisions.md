@@ -7416,3 +7416,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. People get more alerts, only for messages that name them.
 - Undo: Do not pass `again` from `Book.unreadWaits`.
 - Status: open
+
+### 2026-12-17 · feat/long-message-fold-1799 · Clip one measured message body
+
+- Agent: Codex
+- Context: Gimenes approved the message mock with a fade for text, images and apps. The preview height needs to work with the actual message at any chat width.
+- Decision: `MessageFold` measures the natural height of the existing body. It animates between the preview and natural heights with Web Animations. It keeps partially clipped controls inert until visible.
+- Other options: A character count cannot measure attachments or text wrap. Rendering a second preview would mount the message body and its interactive content twice.
+- Risk: low.
+- Undo: Revert the commit.
+- Status: open
