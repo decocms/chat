@@ -692,6 +692,7 @@
     closeDocument:
       services.language === "en" ? "Close document" : "Fechar documento",
     closeSidebar: services.language === "en" ? "Close sidebar" : "Fechar menu",
+    threads: "Threads",
     closeSheet: services.t("Fechar"),
     historyUnconfirmed:
       services.language === "en"

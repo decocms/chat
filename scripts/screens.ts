@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3827,6 +3827,175 @@ try {
         );
         await context.close();
       }
+  }
+  if (flag("phone-threads-panel")) {
+    // The foot bar's Threads opens a panel like the other phone panes (Gimenes, df22340d msg 3364): under the top bar
+    // ("Threads", the room under it, ←), the foot bar kept with Threads open, and the room's threads in the home's
+    // thread rows (InboxRow). A room with 14 threads of Ana's, one unread (Bruno wrote last). At 390 px, light and dark,
+    // it saves the panel at its top and scrolled to its foot, then the home's Threads tab to compare. The run fails if
+    // the panel is a drawer (a scrim), the top bar does not say Threads, the open thread is not marked, the unread row
+    // is not bold, Threads is not the open item, or a tap on a row does not open it and close the panel.
+    const bruno = "bruno@example.test";
+    const post = async (path: string, body: unknown, email?: string) => {
+      const response = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: base,
+          ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(`${path}: ${response.status}`);
+      return (await response.json()) as { id?: string };
+    };
+    await post("/api/me", { name: "Ana Souza" });
+    const { id: room } = await post("/api/books", {
+      title: "Produto · Mobile & Design System",
+    });
+    await post(`/api/books/${room}/members`, { email: bruno });
+    await post("/api/me", { name: "Bruno Lima" }, bruno);
+    await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+    const titles = [
+      "Onboarding: revisar textos da primeira tela",
+      "Ícones do design system no Figma",
+      "Bug: badge some ao voltar do background",
+      "Dark mode nos cards de tarefa",
+      "Barra de abas no celular: ícones preenchidos e badges",
+      "Animação do drawer no Android",
+      "Release 2.14: checklist da loja",
+      "Tokens de espaçamento (4/8/12)",
+      "Pesquisa com 5 usuários do piloto",
+      "Empty states: ilustrações novas",
+      "Acessibilidade: contraste dos chips",
+      "Push: agrupar notificações por sala",
+      "Busca dentro da thread",
+      "Métricas de retenção da semana",
+    ];
+    const ids = titles.map(() => crypto.randomUUID().slice(0, 8));
+    const seed = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    // Oldest first, so the first titles are the newest.
+    for (const index of [...titles.keys()].reverse())
+      await commands(seed, room, [
+        { t: "epic", title: titles[index]!, id: ids[index]! },
+        {
+          t: "msg",
+          thread: ids[index]!,
+          text: [
+            "Subi uma primeira versão, dá uma olhada quando puder.",
+            "Ajustei o que a gente combinou ontem.",
+            "Preciso de um ok antes de seguir.",
+          ][index % 3]!,
+          client_id: crypto.randomUUID(),
+        },
+      ]);
+    await seed.close();
+    // Bruno replies in two threads: the second stays unread for Ana; the fourth Ana answers (read).
+    await post(
+      `/api/books/${room}/post`,
+      {
+        text: "Achei o vermelho do badge forte demais no dark.",
+        thread: ids[3],
+      },
+      bruno,
+    );
+    await post(`/api/books/${room}/post`, {
+      text: "Vou testar com o token novo.",
+      thread: ids[3],
+    });
+    await post(
+      `/api/books/${room}/post`,
+      {
+        text: "Mandei os SVGs novos, faltam só os de status.",
+        thread: ids[1],
+      },
+      bruno,
+    );
+    const open = ids[4]!;
+    for (const scheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${room}?t=${open}`, {
+        waitUntil: "networkidle",
+      });
+      const bar = page.locator("[data-phone-thread-bar]");
+      await bar.waitFor();
+      await bar.locator('[data-phone-thread-item="threads"]').tap();
+      const panel = page.locator("[data-room-threads-panel]");
+      await panel.locator(`[data-inbox-row="${ids[1]}"]`).waitFor();
+      await page.waitForTimeout(400);
+      assert.equal(
+        await page.locator("[data-room-scrim]").count(),
+        0,
+        "threads panel: a drawer's scrim shows",
+      );
+      assert.equal(
+        (
+          await page
+            .locator("[data-phone-title] [data-phone-thread]")
+            .innerText()
+        ).trim(),
+        "Threads",
+        "threads panel: the top bar does not say Threads",
+      );
+      assert.equal(
+        await panel
+          .locator(`[data-inbox-row="${open}"]`)
+          .getAttribute("aria-current"),
+        "page",
+        "threads panel: the open thread is not marked",
+      );
+      assert.ok(
+        await panel
+          .locator(`[data-inbox-row="${ids[1]}"] .font-semibold`)
+          .count(),
+        "threads panel: the unread thread is not bold",
+      );
+      assert.equal(
+        await bar
+          .locator('[data-phone-thread-item="threads"]')
+          .getAttribute("aria-current"),
+        "page",
+        "threads panel: Threads is not the open item",
+      );
+      await page.screenshot({
+        path: join(out, `phone-threads-panel-${scheme}-390.png`),
+      });
+      shots.push(`phone-threads-panel-${scheme}-390.png`);
+      // The whole list: Todas, scrolled to its foot.
+      await panel.locator('[data-inbox-chip="all"]').tap();
+      await panel.locator(`[data-inbox-row="${ids[13]}"]`).waitFor();
+      await panel.locator("[data-inbox-scroll]").evaluate((node) => {
+        node.scrollTop = node.scrollHeight;
+      });
+      await page.waitForTimeout(400);
+      await page.screenshot({
+        path: join(out, `phone-threads-panel-scrolled-${scheme}-390.png`),
+      });
+      shots.push(`phone-threads-panel-scrolled-${scheme}-390.png`);
+      await panel.locator(`[data-inbox-row="${ids[12]}"]`).tap();
+      await page.waitForURL(new RegExp(`t=${ids[12]}`));
+      await panel.waitFor({ state: "detached" });
+      // The home's Threads tab, to compare the rows.
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      await page.locator("[data-phone-tab=threads]").click();
+      await page.locator("[data-home-tab=threads]").waitFor();
+      await page.waitForTimeout(400);
+      await page.screenshot({
+        path: join(out, `phone-home-threads-${scheme}-390.png`),
+      });
+      shots.push(`phone-home-threads-${scheme}-390.png`);
+      await context.close();
+    }
   }
   if (flag("phone-tabs")) {
     // The phone's foot bar with numbers on Inbox and Threads (Gimenes, 2026-12-18: the red number touched the bar's top
