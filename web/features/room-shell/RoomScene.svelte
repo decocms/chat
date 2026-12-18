@@ -767,8 +767,8 @@
       : sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane),
   );
   const panelExtra = $derived(sidePanelExtra(panelItems, panelTabs));
-  // The panel's ✕ (or Esc on the launcher). Only a keyboard close moves the focus: to the bar's panel icon (its menu has
-  // the panel's items) where the room is too narrow for the card, else to the composer. A pointer close moves no focus. After a mouse close the top bar,
+  // The panel's ✕ (or Esc on the launcher). Only a keyboard close moves the focus: to the bar's ◫ (it opens the panel's
+  // list) where the room is too narrow for the card, else to the composer. A pointer close moves no focus. After a mouse close the top bar,
   // whose buttons now run under the pointer, takes no hover until the mouse moves, so no tooltip opens on its own
   // (Gimenes, 2026-12-18). Not after a touch: a tap has no move, so the bar would miss the next tap.
   function closePanel(
@@ -795,7 +795,7 @@
     void tick().then(() => {
       if (!current() || !room) return;
       const toggle = room.querySelector<HTMLElement>(
-        "[data-room-bar] [data-room-panel-menu]",
+        "[data-room-bar] [data-room-panel-toggle]",
       );
       (toggle?.getClientRects().length
         ? toggle
@@ -825,6 +825,14 @@
     owner.actions.setPane(pane, { open: true });
   }
   // The card: that pane, with Equipe as the second chip (Valls).
+  // ◫ where the card does not show: the panel opens on its list (the launcher), the card's items inside the panel
+  // (Gimenes msg 3032). It starts from no tabs, as the card does, so the list is always the panel's home here.
+  function openPanelList() {
+    if (!current() || layout.read().documentVisible) return;
+    sidePanelOpened.set([]);
+    sidePanelLauncher.set(true);
+    layout.toggleDocument();
+  }
   function pickFromCard(pane: DocumentPane) {
     if (!current()) return;
     sidePanelLauncher.set(false);
@@ -1098,11 +1106,8 @@
         }}
         solo={isSmartInboxId(captured.roomId)}
         cardOpens={!staged && panelItems.length > 0}
-        panelMenu={{
-          label: services.t("Abrir nesta sala"),
-          items: panelItems,
-          onpick: pickFromCard,
-        }}
+        hasPanel={panelItems.length > 0}
+        onopenlist={openPanelList}
         agents={smartRoom && $view.trigger ? smartAgentsButton : undefined}
         oninvite={!conversation &&
         !isSmartInboxId(captured.roomId) &&

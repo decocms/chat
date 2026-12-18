@@ -5,7 +5,6 @@
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
   import { paneFocus } from "./focus";
-  import { teamWide } from "./teamWide";
   import type { RoomLayoutProps, RoomLayoutCells } from "./types";
   let props: RoomLayoutProps = $props();
   const owner = untrack(() => props.controller),
@@ -60,9 +59,6 @@
   );
   // Expand: the pane fills the room and the composer floats over its foot.
   const focus = $derived($paneFocus && columned);
-  // Preview option A (the default, `?team=a`): Equipe narrows the column (geometry.ts slides its width); the stored
-  // width stays, so the Doc gets it back. No resize handle meanwhile.
-  const teamNarrow = $derived($teamWide === "a" && $view.pane === "people");
   // The call's stage takes the left of the chat column; the chat cells keep a fixed column at its right.
   const staged = $derived(!$view.mobile && !!props.stage);
   const beside = $derived(
@@ -434,11 +430,7 @@
       disabled={!$view.active || props.overlayOpen}
       aria-label={props.labels.documentWidth}
       data-room-width
-      class={!props.overlayOpen &&
-      !teamNarrow &&
-      !focus &&
-      !$view.mobile &&
-      rightVisible
+      class={!props.overlayOpen && !focus && !$view.mobile && rightVisible
         ? "z-30 col-start-3 row-start-1 row-end-6 my-2 -ml-1 h-auto w-2 cursor-col-resize touch-none appearance-none rounded-full border-0 bg-transparent bg-clip-content px-[3px] py-0 outline-none transition-colors duration-150 hover:bg-ring/50 focus-visible:bg-ring [&::-moz-range-thumb]:size-0 [&::-moz-range-thumb]:border-0 [&::-webkit-slider-thumb]:size-0 [&::-webkit-slider-thumb]:appearance-none"
         : "hidden"}
     />
