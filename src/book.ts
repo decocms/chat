@@ -3741,20 +3741,27 @@ export class Book extends DurableObject<Env> {
       briefCardSpec(brief, publicOrigin(this.env), en),
       bookId,
     );
-    const text = briefText(brief, en, now);
-    const kept = this.jsonMeta<{ day: string; id: number; sig: string }>(
-      BRIEF_KEY,
-    );
-    const there =
-      kept?.day === day &&
-      this.sql
-        .exec(
-          `SELECT 1 FROM messages WHERE id = ? AND author = 'ai' AND deleted IS NULL`,
-          kept.id,
-        )
-        .toArray().length > 0;
-    if (kept && there) {
+    const kept = this.jsonMeta<{
+      day: string;
+      id: number;
+      sig: string;
+      at?: number;
+    }>(BRIEF_KEY);
+    const row =
+      kept?.day === day
+        ? (this.sql
+            .exec(
+              `SELECT ts FROM messages WHERE id = ? AND author = 'ai' AND deleted IS NULL`,
+              kept.id,
+            )
+            .toArray()[0] as { ts: number } | undefined)
+        : undefined;
+    if (kept && row) {
       if (kept.sig === sig) return "same";
+      // The greeting stays the one of the hour it was posted at (the web's SmartBrief greets by the message's ts): a
+      // later open the same day replaces the counts, not "Boa tarde" with "Boa noite" on a 14:22 message.
+      const at = kept.at ?? row.ts;
+      const text = briefText(brief, en, at);
       const json = JSON.stringify(card);
       this.sql.exec(
         `UPDATE messages SET card = ?, text = ? WHERE id = ?`,
@@ -3764,18 +3771,18 @@ export class Book extends DurableObject<Env> {
       );
       this.broadcast({ t: "msgCard", id: kept.id, card: json });
       this.roomEvent("edit", kept.id);
-      this.set(BRIEF_KEY, JSON.stringify({ day, id: kept.id, sig }));
+      this.set(BRIEF_KEY, JSON.stringify({ day, id: kept.id, sig, at }));
       return "updated";
     }
     // Quiet: its owner is opening the room now. No agent wakes for it, no push.
-    const m = this.vibeSay("inbox_brief", "main", text, {
+    const m = this.vibeSay("inbox_brief", "main", briefText(brief, en, now), {
       card,
       quiet: true,
       noWake: true,
       noPush: true,
     });
     if (!m) return "same";
-    this.set(BRIEF_KEY, JSON.stringify({ day, id: m.id, sig }));
+    this.set(BRIEF_KEY, JSON.stringify({ day, id: m.id, sig, at: now }));
     this.ctx.waitUntil(
       track(this.env, "inbox_brief_posted", {
         user: owner,

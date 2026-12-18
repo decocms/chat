@@ -288,6 +288,34 @@ test("chat's summary needs no agent: posted once a day, kept current in place, a
   expect(f.briefs()[1]?.text).toMatch(/^Good (morning|afternoon|evening)/);
 });
 
+test("a later open the same day keeps the greeting of the hour it was posted at", async () => {
+  // Gui, 2026-12-17: posted at 14:22, its counts replaced on an open at 21:00, and it read "Boa noite" at 14:22.
+  const f = fixture();
+  const posted = Date.parse("2026-12-17T14:22:00-03:00");
+  const wait = (ref: string, thread: string) => ({
+    book_id: "abcdef123456",
+    room: "Produto",
+    ref,
+    thread,
+    topic: `Tópico ${thread}`,
+    author: "bia@example.test",
+    author_name: "Bia Lima",
+    text: "Revisar",
+    ts: posted - 3600e3,
+    about: null,
+    via: null,
+  });
+  f.waits.push(wait("t1", "e1"));
+  expect(await f.book.inboxBrief(ROOM, OWNER, false, posted)).toBe("posted");
+  expect(f.briefs()[0]?.text).toMatch(/^Boa tarde\b/);
+  f.waits.push(wait("t2", "e2"));
+  const evening = Date.parse("2026-12-17T21:00:00-03:00");
+  expect(await f.book.inboxBrief(ROOM, OWNER, false, evening)).toBe("updated");
+  expect(f.briefs()).toHaveLength(1);
+  expect(f.briefs()[0]?.text).toMatch(/^Boa tarde\b/);
+  expect(f.briefs()[0]?.text).toContain("2 precisam de você");
+});
+
 test("two opens at once post one summary, and a room that is not a smart Inbox gets none", async () => {
   const f = fixture();
   const both = await Promise.all([
