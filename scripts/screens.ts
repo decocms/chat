@@ -3938,7 +3938,7 @@ try {
     // The phone's foot bar with numbers on Inbox and Threads (Gimenes, 2026-12-18: the red number touched the bar's top
     // line). The page's /api/me is faked (test data): 52 mention waits (Inbox) and 11 unread in one thread (Threads).
     // At 390 px, light and dark, it saves the bar's bottom 120 px. The run fails if a number is less than 2 px under
-    // the bar's top line.
+    // the bar's top line, or if the two numbers differ in height or in where they sit.
     const book = "ffffffffffff";
     const fake = (page: Page) =>
       page.route(/\/api\/me(\?|$)/, async (route) => {
@@ -3978,13 +3978,32 @@ try {
       await bar.waitFor();
       await page.locator("[data-phone-tab-count]").nth(1).waitFor();
       const top = (await bar.boundingBox())!.y;
-      for (const count of await page.locator("[data-phone-tab-count]").all()) {
-        const y = (await count.boundingBox())!.y;
+      const boxes = await Promise.all(
+        (
+          await page.locator("[data-phone-tab-count] [data-state-badge]").all()
+        ).map(async (badge) => (await badge.boundingBox())!),
+      );
+      assert.equal(
+        boxes.length,
+        2,
+        "Inbox and Threads do not both have a number",
+      );
+      for (const box of boxes)
         assert.ok(
-          y - top >= 2,
-          `a number is ${y - top}px under the bar's top line`,
+          box.y - top >= 2,
+          `a number is ${box.y - top}px under the bar's top line`,
         );
-      }
+      const [inbox, threads] = boxes as [(typeof boxes)[0], (typeof boxes)[0]];
+      assert.equal(
+        inbox.height,
+        threads.height,
+        "the two numbers differ in height",
+      );
+      assert.equal(
+        inbox.y,
+        threads.y,
+        "the two numbers are not at the same height",
+      );
       await page.screenshot({
         path: join(out, `phone-tabs-${scheme}-390.png`),
         clip: { x: 0, y: 844 - 120, width: 390, height: 120 },
