@@ -123,7 +123,7 @@
     /** Desktop, a room you are in: "Convidar pessoas" right after Pessoas opens the invite modal. */
     oninvite?: (trigger: HTMLElement) => void;
     /** Desktop, drawn beside the Home's list: the room's name before the thread (a link to it in the room), no ✕ (Esc closes
-     *  the thread, HomeDesk; Gimenes msg 3100); the same buttons as the thread in the room (Gimenes msg 3140); Done moves the list on. */
+     *  the thread, HomeDesk; Gimenes msg 3100); the same buttons as the thread in the room but the star, only in a room (Gimenes msgs 3140, 3167); Done moves the list on. */
     list?: ApplicationRoomList;
     /** A room of one person (the smart Inbox, src/smartInbox.ts): no Pessoas pane (approved mock, item 5). */
     solo?: boolean;
@@ -674,7 +674,7 @@
             roomId={header.room.id}
             thread={header.thread}
             vb={header.vb}
-            {appNavigation}
+            appNavigation={list ? undefined : appNavigation}
             {current}
           />{/if}
         {#if oninvite && !conversation}<IconButton

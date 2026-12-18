@@ -4309,7 +4309,11 @@ try {
       const opened = threads[scheme === "light" ? 1 : 0]!.id;
       const inboxButtons = await barButtons(page);
       assert.equal(
-        await copiedFromBar(page, "Copiar link da thread"),
+        await copiedFromBar(
+          page,
+          "Copiar link da thread",
+          `bar-inbox-thread-${scheme}.png`,
+        ),
         `${base}/b/${product}?t=${opened}`,
         `the Inbox chat's link is not the thread's (${scheme})`,
       );
@@ -4321,13 +4325,38 @@ try {
         await room.locator("[data-room-bar] [data-room-home]").waitFor();
         await assertStatusLeadsRight(room, `room thread, ${scheme}`);
         await room.waitForTimeout(600);
+        // The same buttons, but the star: only in a room (Gimenes msg 3167).
+        const roomButtons = await barButtons(room);
+        const star = (name: string) =>
+          name === "Favoritar sala" || name === "Tirar dos favoritos";
+        assert.ok(
+          roomButtons.some(star),
+          `the room thread's bar has no star (${scheme})`,
+        );
+        assert.ok(
+          !inboxButtons.some(star),
+          `the Inbox chat's bar has the star (${scheme})`,
+        );
         assert.deepEqual(
           inboxButtons,
-          await barButtons(room),
+          roomButtons.filter((name) => !star(name)),
           `the Inbox chat's bar has other buttons than the thread in the room (${scheme})`,
         );
+        for (const name of [
+          "Copiar link da thread",
+          "Webhooks",
+          "Convidar pessoas",
+        ])
+          assert.ok(
+            inboxButtons.includes(name),
+            `the Inbox chat's bar has no ${name} (${scheme})`,
+          );
         assert.equal(
-          await copiedFromBar(room, "Copiar link da thread"),
+          await copiedFromBar(
+            room,
+            "Copiar link da thread",
+            `bar-room-thread-${scheme}.png`,
+          ),
           `${base}/b/${product}?t=${opened}`,
           `the room thread's link is not the thread's (${scheme})`,
         );
@@ -4339,7 +4368,11 @@ try {
         await room.locator("[data-room-bar] [data-room-home]").click();
         await room.waitForURL((url) => !url.searchParams.has("t"));
         assert.equal(
-          await copiedFromBar(room, "Copiar link da sala"),
+          await copiedFromBar(
+            room,
+            "Copiar link da sala",
+            `bar-room-main-${scheme}.png`,
+          ),
           `${base}/b/${product}`,
           `the room's main link is not the room's (${scheme})`,
         );
@@ -10612,14 +10645,24 @@ async function barButtons(page: Page) {
 }
 
 // The bar's link button: its name and what it copies.
-async function copiedFromBar(page: Page, name: string) {
-  const button = page
-    .locator("[data-room-bar]:visible")
-    .first()
-    .getByRole("button", { name, exact: true });
+async function copiedFromBar(page: Page, name: string, file?: string) {
+  const bar = page.locator("[data-room-bar]:visible").first();
+  const button = bar.getByRole("button", { name, exact: true });
   await button.click();
   await page.locator("aside[role=status]", { hasText: "Copiado" }).waitFor();
-  return page.evaluate(() => navigator.clipboard.readText());
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  if (file) {
+    // The bar alone, with the button's tooltip under it (its name), for the pull request.
+    await button.hover();
+    await page.getByRole("tooltip", { name }).waitFor();
+    await page.waitForTimeout(300);
+    const box = (await bar.boundingBox())!;
+    await page.screenshot({
+      path: join(out, file),
+      clip: { x: box.x, y: box.y, width: box.width, height: box.height + 36 },
+    });
+  }
+  return copied;
 }
 
 async function assertStatusLeadsRight(page: Page, where: string) {
