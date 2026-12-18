@@ -72,8 +72,8 @@
             /></span
           >{/if}</span
       >{tab.label}<!-- The desktop rail's mark, along the foot (Gimenes chose B, df22340d): a wide bar under the open
-        tab, a short one under a tab with news (a number); the open tab shows only its wide bar, as on the rail. --><RailPill
-        state={current === tab.id ? "selected" : tab.count ? "human" : "idle"}
+        tab only; news is the number, without a bar (Gimenes, msg 2863). --><RailPill
+        state={current === tab.id ? "selected" : "idle"}
         class="bottom-0.5 rounded-full"
       /></button
     >{/each}
