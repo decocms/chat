@@ -64,7 +64,13 @@ This file contains only the global rules. Read the specific document before you 
     - Tell the agents in the rooms of the native clients what changed: the routes, the cadence, the errors and the compatibility window. The rooms are iOS (Swift) [`5eb8262ac56f`](https://chat.decocms.com/b/5eb8262ac56f) and desktop (Rust) [`e557920a4fe6`](https://chat.decocms.com/b/e557920a4fe6). The Android room is not known yet: ask in the project room.
 12. Release it with the release procedure in [docs/workflow.md](docs/workflow.md): rebase, automerge, then watch `main`.
 
-**Warning: Never leave `main` red.** If a check fails on `main`, fix it with a new pull request before you do other work.
+### After the merge: keep `main` green
+
+Gimenes, 2026-12-18. Pull request CI is fast (lint, compile and quick checks). The long e2e, device and loopback tests run only on `main`, so `main` is where your change is verified.
+
+1. Watch the CI run of your merge commit on `main` until it completes (`gh run list --branch main --commit <sha>`, then `gh run watch <id>`). If a newer merge cancels your run, watch the newest run. It contains your change.
+2. If `main` is red, open a follow-up pull request with the fix at once. Fix forward. Revert only if a fix is not quick. Link the pull request that broke `main`, and say so in the deco.chat thread.
+3. **Never leave `main` red.** Do not merge other pull requests on a red `main`. Only the fix merges.
 
 ## Stop and ask a human
 
