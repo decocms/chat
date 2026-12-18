@@ -7717,6 +7717,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. After a reload of an in-app page, back still pops to the page before (the browser keeps the entry and its mark).
 - Undo: Revert the commit.
 - Status: open
+- Amended 2026-12-18 (fix/crumb-back-same-room): the computer's room crumb pops only when the page before is its own page, the room's main chat (`vbFrom`, the path and query that the router records on each push). From another room it follows its link. Otherwise a room opened from the rail, which reopens the thread you left, had no way to its main chat on a computer: the crumb took you back to the other room (main CI, application lifecycle audit). The phone's ←, the edge swipe and Settings still pop to any page of the app.
 
 ### 2026-12-17 · feat/folders-rename-move · Folder names, delete and undo without a new route
 
