@@ -305,6 +305,8 @@ const EN: Readonly<Record<string, string>> = {
   "Mensagens novas": "New messages",
   "Pra fazer": "To do",
   "Não lida pra você": "Unread, for you",
+  "Menção pra você": "You were mentioned",
+  "menção pra você": "you were mentioned",
   "1 conversa não lida pra você": "1 conversation unread for you",
   "{n} conversas não lidas pra você": "{n} conversations unread for you",
   "Só agents escreveram": "Only agents wrote",

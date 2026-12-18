@@ -827,8 +827,9 @@
                     badge={row.done
                       ? null
                       : {
-                          waits: vb.waitsIn(row.epic.id),
+                          waits: row.dismissed ? [] : vb.waitsIn(row.epic.id),
                           count: row.dismissed ? 0 : vb.needsYouIn(row.epic.id),
+                          level: vb.notificationLevel?.(),
                           // A thread for you has its news (u) in its number; any other is only bold, so the
                           // room's number stays the sum of its threads.
                           news: row.unread > 0,
