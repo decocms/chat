@@ -162,6 +162,16 @@ export function createRoomMutations(
         patch: patchOf(command),
       });
     },
+    /** A thread marked done here (its status control, ⌘⇧E, its row's menu) that the room's copy does not show yet:
+     *  the room's list opens the next thread (InboxList). One marked done by someone else has no edit here. */
+    markedDone(id: string): boolean {
+      return edits
+        .values()
+        .some(
+          (draw) =>
+            draw.kind === "edit" && draw.id === id && draw.patch.done === true,
+        );
+    },
     /** A thread killed here and not brought back yet: drawn as gone before the room's copy drops it. */
     killed(id: string): boolean {
       return edits

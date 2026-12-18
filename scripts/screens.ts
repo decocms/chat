@@ -3377,6 +3377,7 @@ try {
   if (flag("searchlink")) await searchLinkScreens(browser, shots);
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
+  if (flag("room-done-next")) await roomDoneNextScreens(browser, shots);
   if (flag("swipe-images")) await swipeImageScreens(browser, shots);
   if (flag("thread-parity")) await threadParityScreens(browser, shots);
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
@@ -7321,6 +7322,155 @@ async function threadParityScreens(
       await context.close();
     }
   }
+}
+
+/**
+ * Done opens the room's next thread (--room-done-next), as the Inbox does (#1173): a room with four open threads, in
+ * Todas at 1440 px. The second row is open and marked done with its status control: the row under it opens. Done by
+ * another tab (not here) does not move you. The last open row marked done with ⌘⇧E (Ctrl+Shift+E): the nearest open
+ * row above opens. The last open thread marked done with its row's menu: it stays open, nothing else is left.
+ * The run fails if another thread opens, or none does.
+ */
+async function roomDoneNextScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const desk = await context.newPage();
+  const id = await threadRoom(
+    "Sala com threads",
+    [
+      { id: "e0000001", title: "Revisar o fluxo de cadastro" },
+      { id: "e0000002", title: "Atualizar a página de preços" },
+      { id: "e0000003", title: "Preparar a demo de sexta" },
+      { id: "e0000004", title: "Escrever o guia de onboarding" },
+    ],
+    desk,
+    colleague,
+  );
+  const shot = async (file: string) => {
+    await desk.mouse.move(0, 0);
+    await desk.waitForTimeout(600);
+    await desk.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const rows = "[data-room-sidebar] [data-inbox-row]";
+  /** The list as drawn: each row's thread, and whether it is done. */
+  const list = () =>
+    desk.$$eval(rows, (all) =>
+      all.map((row) => ({
+        id: row.getAttribute("data-inbox-row")!,
+        done: row.hasAttribute("data-inbox-done"),
+      })),
+    );
+  const opened = () => new URL(desk.url()).searchParams.get("t");
+  /** The thread that must open when `thread` is done: the next open row, else the nearest open one above. */
+  const expected = (drawn: { id: string; done: boolean }[], thread: string) => {
+    const at = drawn.findIndex((row) => row.id === thread);
+    return (
+      drawn.slice(at + 1).find((row) => !row.done)?.id ??
+      drawn
+        .slice(0, at)
+        .reverse()
+        .find((row) => !row.done)?.id ??
+      null
+    );
+  };
+  const open = async (thread: string) => {
+    await desk
+      .locator(`[data-room-sidebar] [data-inbox-row="${thread}"]`)
+      .click();
+    await desk.waitForURL((url) => url.searchParams.get("t") === thread);
+    await desk.locator("[data-epic-status]").first().waitFor();
+  };
+  const opensNext = async (from: string, to: string, how: string) => {
+    await desk
+      .waitForURL((url) => url.searchParams.get("t") === to, { timeout: 5000 })
+      .catch(async () => {
+        await desk.screenshot({ path: join(out, "room-done-next-failed.png") });
+        throw new Error(
+          `${how}: ${to} did not open after ${from} was done (open: ${opened()})`,
+        );
+      });
+  };
+  await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  await desk.locator("[data-inbox-chip=all]").click();
+  await desk.locator(rows).nth(3).waitFor();
+
+  // 1. The second row, done with its status control: the row under it opens.
+  let drawn = await list();
+  const second = drawn[1]!.id;
+  await open(second);
+  await shot("room-done-next-1-open-1440.png");
+  await desk.locator("[data-epic-status]").first().click();
+  await desk.locator('[data-epic-status-choice="done"]').first().click();
+  const third = expected(drawn, second)!;
+  assert.equal(third, drawn[2]!.id, "the row under the second one");
+  await opensNext(second, third, "status control");
+  await shot("room-done-next-2-after-done-1440.png");
+
+  // 2. Done by another tab: this one does not move.
+  await desk
+    .locator(
+      `[data-room-sidebar] [data-inbox-row="${second}"][data-inbox-done]`,
+    )
+    .waitFor();
+  const other = await context.newPage();
+  await other.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  await commands(other, id, [{ t: "epic.status", id: third, status: "done" }]);
+  await other.close();
+  await desk
+    .locator(`[data-room-sidebar] [data-inbox-row="${third}"][data-inbox-done]`)
+    .waitFor();
+  await desk.waitForTimeout(1000);
+  assert.equal(opened(), third, "done by another tab moved this one");
+
+  // 3. The last open row, done with ⌘⇧E: the nearest open row above opens.
+  drawn = await list();
+  const openRows = drawn.filter((row) => !row.done);
+  assert.equal(openRows.length, 2, "two open threads are left");
+  const last = openRows.at(-1)!.id,
+    above = openRows[0]!.id;
+  assert.equal(expected(drawn, last), above);
+  assert.ok(
+    drawn.findIndex((row) => row.id === above) <
+      drawn.findIndex((row) => row.id === last),
+    "the open row left is above the last one",
+  );
+  await open(last);
+  // Opening a thread focuses its composer, which keeps ⌘⇧E for its code block: the key goes to the page.
+  await desk.evaluate(() =>
+    (document.activeElement as HTMLElement | null)?.blur(),
+  );
+  await desk.keyboard.press(
+    process.platform === "darwin" ? "Meta+Shift+E" : "Control+Shift+E",
+  );
+  await opensNext(last, above, "⌘⇧E");
+  await shot("room-done-next-3-above-1440.png");
+
+  // 4. The last open thread, done with its row's menu: nothing is left, it stays open.
+  await desk
+    .locator(`[data-room-sidebar] [data-inbox-row="${above}"]`)
+    .click({ button: "right" });
+  await desk
+    .locator(`[data-thread-menu="${above}"] [data-thread-menu-status=done]`)
+    .click();
+  await desk
+    .locator(`[data-room-sidebar] [data-inbox-row="${above}"][data-inbox-done]`)
+    .waitFor();
+  await desk.waitForTimeout(1000);
+  assert.equal(opened(), above, "a thread opened with none left");
+  await shot("room-done-next-4-none-left-1440.png");
+  await context.close();
 }
 
 /**

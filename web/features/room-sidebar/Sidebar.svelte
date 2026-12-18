@@ -318,6 +318,7 @@
           drafts={unsent}
           {sending}
           onopen={open}
+          markedDone={(id) => owner.markedDone(id)}
           {search}
           {onjump}
           {pinned}
