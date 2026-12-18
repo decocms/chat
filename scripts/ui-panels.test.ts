@@ -5688,39 +5688,7 @@ describe("stable sidebar integration", () => {
     expect(pins.querySelector("form")).toBe(null);
     rendered.destroy();
   });
-  test("on a desktop the room's name is the main thread: no separate row, no message count, what waits on you (Gimenes #3989)", async () => {
-    const room = fixture();
-    const h = sidebar(room, {
-      thread: "e",
-      vb: {
-        ...vb,
-        epicBusy: () => null,
-        waitsIn: (id: string) =>
-          id === "main" ? [{ ref: "umain", text: "", author: "" }] : [],
-        needsYouIn: (id: string) => (id === "main" ? 1 : 0),
-        waitsInRoom: () => [],
-      },
-    });
-    const name = h.target.querySelector<HTMLButtonElement>(
-      "button[data-room-home]",
-    )!;
-    expect(name.textContent).toContain(room.book.title);
-    expect(
-      name.querySelector<HTMLElement>("[data-state-badge]")?.dataset.count,
-    ).toBe("1");
-    expect(name.getAttribute("aria-current")).toBeNull();
-    // No row for the room in the thread list, on any screen; nothing in the sidebar opens a task board.
-    expect(h.target.querySelector("button[data-room-title]")).toBeNull();
-    expect(h.target.querySelector("[data-board-toggle]")).toBeNull();
-    expect(h.target.textContent).not.toContain("Sala principal");
-    name.click();
-    expect(h.opened).toEqual(["main"]);
-    h.view.update({ ...h.props, thread: "main" });
-    await tick();
-    flushSync();
-    expect(name.getAttribute("aria-current")).toBe("page");
-  });
-  test("an unsent draft marks its thread's row and the room's name as it is typed, not the open thread, and leaves with the text", async () => {
+  test("an unsent draft marks its thread's row as it is typed, not the open thread, and leaves with the text", async () => {
     const room = fixture();
     const drafts = createComposerDrafts();
     const id = room.epics[0]!.id;
@@ -5732,24 +5700,19 @@ describe("stable sidebar integration", () => {
     };
     const row = () =>
       h.target.querySelector(`[data-inbox-row="${id}"] [data-inbox-draft]`);
-    const main = () => h.target.querySelector("[data-main-draft]");
     expect(row()).toBeNull();
     drafts.entry(scope).edit("meio pensamento");
-    drafts.entry({ ...scope, thread: "main" }).edit("na principal");
     await settle();
     expect(row()?.textContent?.replace(/\s+/g, " ").trim()).toBe(
       "Rascunho: meio pensamento",
     );
-    // The main thread is open: its composer shows the draft, the room's name does not.
-    expect(main()).toBeNull();
     h.view.update({ ...h.props, thread: id });
     await settle();
     expect(row()).toBeNull();
-    expect(main()?.getAttribute("aria-label")).toBe("Rascunho não enviado");
-    expect(main()?.closest("button[data-room-home]")).not.toBeNull();
-    drafts.entry({ ...scope, thread: "main" }).edit("  ");
+    h.view.update({ ...h.props, thread: "main" });
+    drafts.entry(scope).edit("  ");
     await settle();
-    expect(main()).toBeNull();
+    expect(row()).toBeNull();
     h.destroy();
     drafts.dispose();
   });
@@ -6857,52 +6820,6 @@ describe("stable sidebar integration", () => {
     expect(notices.at(-1)?.text).toBe("Thread de volta");
     // The thread was not open: nothing navigated.
     expect(rendered.opened).toEqual([]);
-    rendered.destroy();
-  }, 30_000);
-  test("the room's name on top has no menu (Gimenes 10178): a right-click, a long press or Shift+F10 open nothing", async () => {
-    const rendered = sidebar(fixture(), {
-      vb: {
-        ...vb,
-        epicBusy: () => null,
-        waitsIn: () => [],
-        needsYouIn: () => 0,
-      },
-    });
-    const header =
-      rendered.target.querySelector<HTMLElement>("[data-room-home]")!;
-    expect(header.hasAttribute("aria-keyshortcuts")).toBe(false);
-    header.dispatchEvent(
-      new window.MouseEvent("contextmenu", {
-        bubbles: true,
-        cancelable: true,
-        clientX: 20,
-        clientY: 20,
-      }),
-    );
-    header.focus();
-    header.dispatchEvent(
-      new window.KeyboardEvent("keydown", {
-        key: "F10",
-        shiftKey: true,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    header.dispatchEvent(
-      new window.PointerEvent("pointerdown", {
-        bubbles: true,
-        pointerType: "touch",
-        clientX: 20,
-        clientY: 20,
-      }),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 550));
-    await settleMenu();
-    expect(window.document.querySelector("[data-thread-menu]")).toBeNull();
-    // Its buttons are right after it.
-    expect(header.nextElementSibling?.hasAttribute("data-room-actions")).toBe(
-      true,
-    );
     rendered.destroy();
   }, 30_000);
 });
@@ -9203,10 +9120,10 @@ describe("room sidebar header and suggestion ownership", () => {
     await tick();
     expect(commands).toHaveLength(1);
   }, 30_000);
-  test("desktop bar title names the view, never the room again; a DM names the person; only an epic has actions", () => {
+  test("desktop bar title names the room, then the thread; a DM names the person; only an epic has actions", () => {
     const room = fixture();
     for (const [r, extra, title, actions] of [
-      [room, {}, "Sala principal", false],
+      [room, {}, room.book.title, false],
       [room, { thread: "e" }, "Epic", true],
       [room, { thread: "gone" }, "Sala principal", false],
       [
@@ -9222,17 +9139,15 @@ describe("room sidebar header and suggestion ownership", () => {
       ).toBe(title);
       expect(!!target.querySelector("[data-epic-bar-actions]")).toBe(actions);
     }
-    // The header's search stands in for "Sala principal" (Gimenes #3902); an epic keeps its title.
-    expect(
-      barTitle(room, { quietLabel: false }).target.querySelector(
-        "[data-thread-title]",
-      ),
-    ).toBe(null);
-    expect(
-      barTitle(room, { thread: "e", quietLabel: false })
-        .target.querySelector("[data-thread-title]")
-        ?.textContent?.trim(),
-    ).toBe("Epic");
+    const main = barTitle(room).target;
+    expect(main.querySelector("[data-room-home]")).toBeNull();
+    const child = barTitle(room, { thread: "e" }).target;
+    expect(child.querySelector("[data-room-home]")?.getAttribute("href")).toBe(
+      `/b/${room.id}`,
+    );
+    expect(child.querySelector("[data-inbox-crumb-room]")?.textContent).toBe(
+      room.book.title,
+    );
     // In an epic: the status pill right after the title (Gimenes #3975). No ✎ and no 🗑.
     const { target } = barTitle(room, { thread: "e" });
     expect(

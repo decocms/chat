@@ -7446,3 +7446,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. An engine without intrinsic size transitions changes height at once.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-17 · feat/room-breadcrumb-inbox-search-1784 · Inline message search
+
+- Agent: Codex
+- Context: Gimenes asked for the room breadcrumb, closed sidebar search, and message search in the Inbox (#1784).
+- Decision: Reuse the same field and inline results in rooms and the smart Inbox. The field keeps the existing person filter and history pages.
+- Other options: A global message search would also search other rooms. The Inbox search uses its own room ID.
+- Risk: low.
+- Undo: Revert the commit.
+- Status: open

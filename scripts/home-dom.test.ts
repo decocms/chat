@@ -1360,7 +1360,7 @@ test("on a phone the open doc's button closes the doc, and the composer stays us
   await flush();
   expect(look()[1]).toBe("false");
 });
-test("the room's star, link and webhooks are always in the sidebar's top row after its name; the main top bar has no name and no buttons (Gimenes 9111186c, 10161)", async () => {
+test("the central bar names the room and keeps its actions in both the main thread and a thread (#1784)", async () => {
   const favorites: [string, boolean][] = [];
   const h = await actualRoomShell({
     favorite: async (id, on) => {
@@ -1371,28 +1371,34 @@ test("the room's star, link and webhooks are always in the sidebar's top row aft
   h.publish(h.canonical);
   await flush();
   const bar = () => h.target.querySelector<HTMLElement>("[data-room-bar]")!;
-  const side = () =>
-    h.target.querySelector<HTMLElement>(
-      "[data-room-sidebar-panel] [data-sidebar-header] [data-room-actions]",
-    );
   const placed = () => {
-    const actions = side()!;
-    expect(actions !== null).toBe(true);
-    // Right after the room's name, one set and one star on the screen, none in the top bar.
-    expect(actions.previousElementSibling?.hasAttribute("data-room-home")).toBe(
-      true,
-    );
-    expect(h.target.querySelectorAll("[data-room-actions]").length).toBe(1);
-    expect(h.target.querySelectorAll("[data-favorite-star]").length).toBe(1);
+    const actions = bar().querySelector("[data-room-actions]")!;
+    expect(actions).not.toBeNull();
+    expect(h.target.querySelectorAll("[data-room-actions]")).toHaveLength(1);
+    expect(h.target.querySelectorAll("[data-favorite-star]")).toHaveLength(1);
     expect(
-      bar().querySelector("[data-room-actions], [data-favorite-star]"),
-    ).toBe(null);
+      h.target.querySelector("[data-room-sidebar-panel] [data-room-home]"),
+    ).toBeNull();
     return actions;
   };
-  // The main thread: no name and no buttons in the top bar (not "Main thread" either).
   let actions = placed();
-  expect(bar().querySelector("[data-thread-title]")).toBe(null);
-  expect(bar().textContent).not.toContain(h.services.t("Sala principal"));
+  expect(bar().querySelector("[data-thread-title]")?.textContent?.trim()).toBe(
+    h.canonical.book.title,
+  );
+  expect(bar().querySelector("[data-room-home]")).toBeNull();
+  const sidebar = h.target.querySelector(
+    "[data-room-sidebar-panel] [data-sidebar-header]",
+  )!;
+  expect(
+    [...sidebar.querySelectorAll("[data-inbox-chip]")].map((chip) =>
+      chip.getAttribute("data-inbox-chip"),
+    ),
+  ).toEqual(["you", "all", "done"]);
+  expect(sidebar.querySelector("[data-inbox-pins]")).not.toBeNull();
+  expect(
+    sidebar.querySelector("[data-inbox-search]")?.hasAttribute("data-open"),
+  ).toBe(false);
+  expect(bar().querySelector("[data-room-search-field]")).toBeNull();
   const star = actions.querySelector<HTMLButtonElement>(
       '[data-favorite-star="aaaaaa"]',
     )!,
@@ -1416,7 +1422,7 @@ test("the room's star, link and webhooks are always in the sidebar's top row aft
   await flush();
   expect(favorites).toEqual([["aaaaaa", true]]);
   expect(
-    side()!
+    placed()
       .querySelector('[data-favorite-star="aaaaaa"]')!
       .getAttribute("aria-pressed"),
   ).toBe("true");
@@ -1466,13 +1472,24 @@ test("the room's star, link and webhooks are always in the sidebar's top row aft
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
   );
   await flush();
-  // A thread keeps its title in the top bar; the actions stay in the sidebar's row and act on the room.
+  // The room stays in the breadcrumb. A draft in the main thread follows it.
+  h.resources.composer
+    .entry({ account: h.canonical.me, roomId: h.canonical.id, thread: "main" })
+    .edit("Room draft");
   h.services.actions.navigate({ roomId: "aaaaaa", thread: "e" });
   await flush();
   await waitForView(h.target, "[data-room-bar] [data-thread-title]");
   expect(bar().querySelector("[data-thread-title]")!.textContent!.trim()).toBe(
     "Canonical epic",
   );
+  const home = bar().querySelector<HTMLAnchorElement>("[data-room-home]")!;
+  expect(home.getAttribute("href")).toBe("/b/aaaaaa");
+  expect(home.querySelector("[data-inbox-crumb-room]")?.textContent).toBe(
+    h.canonical.book.title,
+  );
+  expect(
+    home.querySelector("[data-main-draft]")?.getAttribute("aria-label"),
+  ).toBe(h.services.t("Rascunho não enviado"));
   actions = placed();
   copied.length = 0;
   actions.querySelector<HTMLButtonElement>("[data-main-copy-link]")!.click();
@@ -1807,6 +1824,8 @@ test("the room's name has no right-click menu: its buttons are beside it, and th
   const h = await actualRoomShell();
   h.publish(h.canonical);
   await flush();
+  h.services.actions.navigate({ roomId: "aaaaaa", thread: "e" });
+  await flush();
   const name = h.target.querySelector<HTMLElement>("[data-room-home]")!;
   const event = new MouseEvent("contextmenu", {
     bubbles: true,
@@ -1834,7 +1853,7 @@ test("the room's name has no right-click menu: its buttons are beside it, and th
   expect(
     [
       ...h.target.querySelectorAll(
-        "[data-sidebar-header] [data-room-actions] button",
+        "[data-room-bar] [data-room-actions] button",
       ),
     ].map(icon),
   ).toEqual(["star-01", "link-01", "zap"]);
@@ -2924,6 +2943,73 @@ const inboxRoom = (
   suggestions: [],
   ...extra,
 });
+test("smart Inbox searches messages in its own room and opens a result there", async () => {
+  const smart = "si" + "1".repeat(20);
+  const queries: [string, string][] = [];
+  const h = await inboxShell({
+    inboxThreads: async () => ({
+      threads: [inboxThread({ thread: "other", title: "Another room" })],
+    }),
+    roomSearch: async (roomId, filter) => {
+      queries.push([roomId, filter.text]);
+      return {
+        messages: [
+          {
+            id: 43,
+            thread: "main",
+            author: "ai",
+            ts: 1,
+            snippet: "Historic inbox note",
+            by_agent: true,
+            topic: null,
+            via: null,
+            files: [],
+          },
+        ],
+        more: false,
+      };
+    },
+  });
+  h.services.actions.navigate({ roomId: smart });
+  await flush();
+  h.publish(inboxRoom([], { book: { title: "Inbox", owner: "me@test.com" } }));
+  await waitForView(h.target, "[data-home-sidebar] [data-inbox-search-open]");
+  const toggle = h.target.querySelector<HTMLButtonElement>(
+    "[data-home-sidebar] [data-inbox-search-open]",
+  )!;
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  toggle.click();
+  await flush();
+  const field = h.target.querySelector<HTMLInputElement>(
+    "[data-home-sidebar] [data-inbox-search-input]",
+  )!;
+  field.value = "historic";
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  await waitForView(
+    h.target,
+    '[data-smart-search-results] [data-inbox-hit-message="43"]',
+  );
+  expect(queries).toEqual([[smart, "historic"]]);
+  expect(h.rows()).toEqual([]);
+  h.target
+    .querySelector<HTMLButtonElement>(
+      '[data-smart-search-results] [data-inbox-hit-message="43"]',
+    )!
+    .click();
+  await flush();
+  expect(h.href()).toBe(`https://deco-chat.test/b/${smart}#m43`);
+  field.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await flush();
+  expect(h.target.querySelector("[data-smart-search-results]")).toBeNull();
+  expect(h.rows()).toEqual(["aaaaaa/other"]);
+});
+
 test("home Inbox: one list of your threads, open first, with the room's name and no row action; nothing opens by itself", async () => {
   const unread = {
     book_id: "aaaaaa",
@@ -4081,14 +4167,15 @@ test("a room still loading draws the saved Doc or Team pane when open", async ()
       "[data-room-skeleton-document]",
     ),
   ).toBeNull();
-  // The room's main thread has a search field in place of a second room name.
+  // The sidebar's icons and the room's actions land in different bars.
   expect(loading.textContent).not.toContain(h.services.t("Sala principal"));
-  // The room's actions are in the sidebar's top row, not in the top bar.
+  expect(loading.querySelector('aside use[href$="#search-md"]')).not.toBeNull();
+  expect(loading.querySelector('aside use[href$="#pin-02"]')).not.toBeNull();
   for (const icon of ["star-01", "link-01", "zap"]) {
-    expect(loading.querySelector(`header use[href$="#${icon}"]`)).toBe(null);
-    expect(loading.querySelector(`aside use[href$="#${icon}"]`) !== null).toBe(
-      true,
-    );
+    expect(
+      loading.querySelector(`header use[href$="#${icon}"]`),
+    ).not.toBeNull();
+    expect(loading.querySelector(`aside use[href$="#${icon}"]`)).toBeNull();
   }
 });
 

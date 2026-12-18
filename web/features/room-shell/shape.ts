@@ -13,7 +13,6 @@ export const HEADER_COMPACT_BUTTON =
 export const HEADER_COMPACT_LABEL = "@max-xl/room-topbar:hidden";
 export const HEADER_TITLE_MIN = "min-w-24 @max-xl/room-topbar:min-w-16";
 export const HEADER_ICON_BUTTON = "icon";
-export const HEADER_ROOM_SEARCH = "mr-2 h-8 w-80 min-w-36 shrink! px-3";
 export const HEADER_CONVERSATION_SEARCH = "mr-1 h-8 px-3";
 export const HEADER_PANEL_TAB = "h-8 rounded-lg border";
 /** The tab's padding is set to what the eye sees, not to the boxes (Valls): the 14px icon's glyph sits ~2.3px inside

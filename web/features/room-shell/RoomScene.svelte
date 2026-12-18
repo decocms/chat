@@ -903,6 +903,7 @@
         {presentation}
         header={$view.header}
         appNavigation={$view.sidebar.appNavigation}
+        drafts={$view.sidebar.drafts}
         {layout}
         {current}
         {back}

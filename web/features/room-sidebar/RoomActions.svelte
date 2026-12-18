@@ -8,8 +8,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   /**
-   * The room's actions, always in the sidebar's top row right after the room's name, in every thread and in the
-   * main thread (Gimenes, thread 9111186c, msg 10161): the star (FavoriteStar), "Copiar link da sala" and
+   * The room's actions in the central bar, in every thread and in the main thread: the star (FavoriteStar), "Copiar link da sala" and
    * "Webhooks". The room's menus have the same actions in the same order and icons (ThreadMenu on the room's name,
    * RoomMenu in the rail): the same link (copyThreadLink) and the same dialog (HooksDialog of the main thread).
    */
@@ -50,7 +49,7 @@
     tooltipSide="bottom"
     data-main-copy-link
     size="icon"
-    class="shrink-0 text-muted-foreground hover:text-sidebar-foreground"
+    class="shrink-0 text-muted-foreground hover:text-foreground"
     onclick={() => {
       if (current()) void copyThreadLink(roomId, "main", say, vb.t);
     }}><Icon icon="link-01" size={16} /></IconButton
@@ -62,7 +61,7 @@
       size="icon"
       aria-haspopup="dialog"
       aria-expanded={hooksOpen}
-      class="shrink-0 text-muted-foreground hover:text-sidebar-foreground"
+      class="shrink-0 text-muted-foreground hover:text-foreground"
       onclick={() => {
         if (current()) hooksOpen = true;
       }}><Icon icon="zap" size={16} /></IconButton

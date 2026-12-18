@@ -32,7 +32,6 @@
     HEADER_PANEL_TAB_CLOSE,
     HEADER_PANEL_TAB_CONTENT,
     HEADER_PHONE_ICON,
-    HEADER_ROOM_SEARCH,
     HEADER_TITLE_MIN,
     MESSAGE_AVATAR,
     MESSAGE_ROW,
@@ -65,7 +64,7 @@
   const channel = $derived(!!roomId && isChatChannelId(roomId));
   const solo = $derived(!!roomId && isSmartInboxId(roomId));
   // The app shell draws what is at the left (the DM list, or the Home's list): this is the right half.
-  const half = $derived(dm || beside);
+  const half = $derived(dm || beside || solo);
   // Phone: a room's main thread reads its icon and name, like RoomHeader.
   const roomMain = $derived(thread === "main" && !dm);
   const room = $derived(
@@ -99,14 +98,7 @@
     browser ? createRoomLayoutBrowser(browser).storage : null,
   );
   const documentPane = $derived(solo ? "doc" : savedPane);
-  // The main thread's top bar holds the room's search where the thread's name was (RoomHeader, #318).
-  const searchLabel = $derived(
-    dm
-      ? t("Buscar na conversa")
-      : title
-        ? t("Buscar em {room}", { room: title })
-        : t("Buscar nesta sala"),
-  );
+  const searchLabel = $derived(t("Buscar na conversa"));
 </script>
 
 {#snippet mark(size: string, square = "")}
@@ -171,36 +163,35 @@
       half ? "md:rounded-r-surface" : "md:rounded-surface md:shadow-edge",
     ]}
   >
-    <!-- Sidebar: the room's name (the main thread), epics, Pinned, People, then
-       your Claude and you at its foot. -->
+    <!-- Sidebar: thread filters, search and pinned items. The room's name is in the central bar. -->
     <!-- A DM's list is AppShell's, drawn beside this already (the same instance as on the Inbox). -->
     {#if !half}<aside
         aria-hidden="true"
         class="hidden w-room-sidebar min-h-0 flex-col gap-6 border-r border-border bg-sidebar px-2 pb-2 text-sidebar-foreground md:row-span-2 md:flex"
       >
-        <div class="flex flex-col gap-3">
-          <!-- The room's name row (SidebarHeader) as it will land, then the inbox. -->
+        <div class="flex flex-col">
           <div
-            class="-mx-2 flex h-[52px] shrink-0 items-center gap-2 border-b border-border pr-2 pl-4 font-semibold"
+            class="-mx-2 flex h-[52px] shrink-0 items-center border-b border-border pr-3"
           >
-            {@render mark("size-6")}
-            {#if title}<span class="min-w-0 flex-1 truncate">{title}</span
-              >{:else}{@render line("w-32")}{/if}
-            <!-- RoomActions: star, link, webhooks. -->
-            {#each ["star-01", "link-01", "zap"] as const as icon (icon)}<span
-                class="grid size-8 shrink-0 place-items-center"
-                ><Icon {icon} size={16} class="text-muted-foreground" /></span
-              >{/each}
-          </div>
-          <!-- The inbox: its chips and rows as they will land (InboxList). -->
-          <div class="-mx-2 flex flex-col">
             <InboxSkeleton
-              chips={[
-                services.t("Pra você"),
-                services.t("Todas"),
-                services.t("Done"),
-              ]}
+              rows={0}
+              chips={[t("Pra você"), t("Todas"), t("Done")]}
             />
+            <div class="ml-auto flex shrink-0 gap-0.5">
+              <Icon
+                icon="search-md"
+                size={15}
+                class="m-1.5 text-muted-foreground"
+              />
+              <Icon
+                icon="pin-02"
+                size={15}
+                class="m-1.5 text-muted-foreground"
+              />
+            </div>
+          </div>
+          <div class="-mx-2 flex flex-col">
+            <InboxSkeleton />
           </div>
         </div>
         <div
@@ -245,11 +236,6 @@
         "pointer-events-none hidden min-w-0 items-center gap-1 border-b border-border pr-3 pl-5 md:col-start-2 md:row-start-1 md:flex",
       ]}
     >
-      {#if !beside && thread !== "main"}{@render desktopIcon(
-          "arrow-left",
-          "-ml-1",
-        )}{/if}
-      {#if !half && !solo}{@render desktopSearch(HEADER_ROOM_SEARCH)}{/if}
       <div class={["flex flex-1 items-center", HEADER_TITLE_MIN]}>
         {#if solo && thread === "main"}<span
             class="flex min-w-0 flex-col leading-5"
@@ -257,15 +243,30 @@
               class="truncate text-xs text-muted-foreground"
               >{t("Só você e seus agents veem")}</span
             ></span
-          >{:else if dm || thread !== "main"}{@render mark("size-6")}<span
-            class="flex min-w-0 flex-1 items-center px-2"
-            >{#if dm && title}<span class="truncate font-medium">{title}</span
-              >{:else}{@render line("w-40")}{/if}</span
-          >{/if}
+          >{:else}
+          {@render mark("size-6")}
+          <span class="flex min-w-0 items-center gap-1 pl-1">
+            {#if title}<span class="max-w-56 min-w-0 truncate font-medium"
+                >{title}</span
+              >
+            {:else}{@render line("w-24")}{/if}
+            {#if !dm && thread !== "main"}
+              <Icon
+                icon="chevron-right"
+                size={14}
+                class="shrink-0 text-subtle-foreground"
+              />
+              {@render line("w-40")}
+            {/if}
+          </span>
+        {/if}
       </div>
       {#if dm && !beside}{@render desktopSearch(
           HEADER_CONVERSATION_SEARCH + " w-44",
         )}{/if}
+      {#if !half && !solo}{#each ["star-01", "link-01", "zap"] as const as icon (icon)}
+          {@render desktopIcon(icon)}
+        {/each}{/if}
       {#if !half && !solo && member}{@render desktopIcon("user-plus-01")}{/if}
       {#if !beside && !channel && !room?.in_call}<span
           class={[
