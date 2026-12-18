@@ -494,10 +494,18 @@ test("dismissing a thread removes its notification and Inbox row until a new men
 
   await f.say(thread, ana, "@voce, terminou.");
   expect(f.news()).toContain(`voce:u${thread}`);
-  expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
-  expect(inbox(f, voce)[0]?.follow_revision).toBeGreaterThan(
-    dismissed.dismiss_revision!,
-  );
+  const restored = f.db
+    .query<{ dismissed: number; revision: number }, [string, string]>(
+      `SELECT dismissed, coalesce(revision, marker) AS revision
+       FROM thread_dismissals WHERE email = ? AND thread = ?`,
+    )
+    .get(voce, thread);
+  expect(restored).toMatchObject({ dismissed: 0, revision: expect.any(Number) });
+  expect(typeof dismissed.dismiss_revision).toBe("number");
+  expect(restored!.revision).toBeGreaterThan(dismissed.dismiss_revision!);
+  expect(inbox(f, voce)).toMatchObject([
+    { thread, follow_revision: restored!.revision },
+  ]);
   expect(await dismiss("dismiss-one")).toEqual(dismissed);
   expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
 

@@ -27,6 +27,8 @@ const FOLLOW_JOIN_SQL = (
 ) => `LEFT JOIN thread_dismissals follow
     ON follow.book_id = ${alias}.book_id AND follow.thread = ${alias}.thread AND follow.email = ${alias}.email`;
 const FOLLOWING_SQL = "coalesce(follow.dismissed, 0) = 0";
+const FOLLOW_REVISION_SQL =
+  "coalesce(follow.revision, follow.marker) AS follow_revision";
 
 /** The reasons in their one order, so a set compares as a string. */
 export const REASONS: readonly InboxThreadReason[] = [
@@ -163,7 +165,7 @@ export function scanReasons(
 }
 
 /** The read: the open threads (done = 0) or the done ones (1), newest first, in rooms you did not archive. */
-export const FOR_YOU_READ_SQL = `SELECT f.*, b.title AS room, u.name AS last_author_name, follow.revision AS follow_revision FROM for_you f
+export const FOR_YOU_READ_SQL = `SELECT f.*, b.title AS room, u.name AS last_author_name, ${FOLLOW_REVISION_SQL} FROM for_you f
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
   LEFT JOIN users u ON u.email = f.last_author
@@ -260,7 +262,7 @@ export function forYouEpicSig(
 const gapsSql = (
   room = false,
 ) => `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author,
-    u.name AS author_name, w.text, w.ts, w.last_id, follow.revision AS follow_revision -- raw-text: waits.text, flattened when written
+    u.name AS author_name, w.text, w.ts, w.last_id, ${FOLLOW_REVISION_SQL} -- raw-text: waits.text, flattened when written
   FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
   LEFT JOIN users u ON u.email = w.author
   ${FOLLOW_JOIN_SQL("w")}
@@ -344,7 +346,7 @@ export function gapThreads(gaps: readonly ForYouGap[]): InboxThread[] {
  *  or repeats a row while new ones arrive on top. */
 const pageSql = (
   room = false,
-) => `SELECT f.*, b.title AS room, u.name AS last_author_name, follow.revision AS follow_revision FROM for_you f
+) => `SELECT f.*, b.title AS room, u.name AS last_author_name, ${FOLLOW_REVISION_SQL} FROM for_you f
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
   LEFT JOIN users u ON u.email = f.last_author
@@ -360,7 +362,7 @@ export const FOR_YOU_ROOM_PAGE_SQL = pageSql(true);
  *  Inbox number always has its rows. */
 const waitingSql = (
   room = false,
-) => `SELECT DISTINCT f.*, b.title AS room, u.name AS last_author_name, follow.revision AS follow_revision FROM for_you f
+) => `SELECT DISTINCT f.*, b.title AS room, u.name AS last_author_name, ${FOLLOW_REVISION_SQL} FROM for_you f
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
   JOIN waits w ON w.book_id = f.book_id AND w.thread = f.thread AND w.email = f.email

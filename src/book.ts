@@ -1924,10 +1924,10 @@ export class Book extends DurableObject<Env> {
         });
         continue;
       }
-      const found =
-        scan || !known
-          ? await this.forYouScan(thread, epic.from_msg)
-          : new Map<string, InboxThreadReason[]>();
+      // The Inbox's gap repair materializes only the person it was requested for.
+      const found = scan
+        ? await this.forYouScan(thread, epic.from_msg)
+        : new Map<string, InboxThreadReason[]>();
       const people: { email: string; why: string }[] = [];
       for (const email of new Set([...found.keys(), ...add.keys()])) {
         const why = whyText([
