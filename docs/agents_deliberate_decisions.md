@@ -8118,3 +8118,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · fix/chat-row-same-component · The Inbox's "chat" is a ConversationRow
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat 38fcd452 msg 3126): the sidebar's pinned "chat" (ChatPinned, #1379) was drawn by a different component than the other rows, and was narrower. It wrapped InboxRow without the rows' edge-to-edge inset (`-mx-2`) and had its own red dot instead of the unread number.
+- Decision: ChatPinned draws `ConversationRow` (the DM and group row of DmNav and of Pra você) with the Inbox's room (`inboxChatRow`, #1460) as its DM, in a `-mx-2` wrapper as DmNav's `li`. ConversationRow takes four optional props for chat only: `title`, `href` (null: a button, the Inbox opens on click), `pinned` and `fallback` (the line before chat wrote anything). The unread is the rows' number (StateBadge), so InboxRow's `dot` prop, used only here, is gone. Before the Inbox has a line, the row's room is the DM stand-in (`standIn`, now exported). `--inbox-chat` asserts that chat's row has the same box (left, width, height, padding) as a thread row under it, and the same left, width and padding as a DM row on the DMs tab, in light and dark.
+- Other options: Keep InboxRow and only add the inset (two components would drift again). A dot for news without a number (the rows have none).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open

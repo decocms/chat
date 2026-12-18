@@ -1971,7 +1971,6 @@ const EN: Readonly<Record<string, string>> = {
     "Notices and your summary arrive even without an agent",
   "Fale com @{name}…": "Talk to @{name}…",
   Fixada: "Pinned",
-  Novidade: "Something new",
   "Comunicado de {name}": "Announcement from {name}",
   "prazo {date}": "due {date}",
   "Marcar como ciente": "Confirm you read it",

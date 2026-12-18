@@ -46,14 +46,10 @@
     shortcut = null,
     ask = null,
     pinned = null,
-    dot = null,
     ...rest
   }: {
     /** Pinned on top of its list (the Inbox's "chat"): a pin after the title, with these words for a screen reader. */
     pinned?: string | null;
-    /** Something new here that has no number (the Inbox's "chat": a notice, the summary): a red dot at the preview
-     *  line's end, with these words for a screen reader. */
-    dot?: string | null;
     /** A link (a DM) or, without it, a button (a thread). */
     href?: string;
     selected?: boolean;
@@ -211,13 +207,7 @@
           input={badge}
           {t}
           tooltip={!tip?.length}
-        />{/if}{#if dot}<span
-          data-inbox-dot
-          role="img"
-          aria-label={dot}
-          class="size-2 shrink-0 rounded-full bg-destructive"
-        ></span>{/if}{#if done}<span class="text-xs text-muted-foreground"
-          >✓</span
+        />{/if}{#if done}<span class="text-xs text-muted-foreground">✓</span
         >{/if}{#if tasks}<!-- The tasks under the time, last on the line (Pamela: the desktop's count, no bar). The tooltip says "{d}/{n} tarefas". --><span
           data-inbox-tasks={tasks.complete ? "complete" : "open"}
           class={cn(
