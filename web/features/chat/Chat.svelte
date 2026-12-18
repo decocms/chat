@@ -318,24 +318,31 @@
   <!-- At the foot of the chat (Gimenes, as in WhatsApp and iMessage): with few messages the conversation is next to
        the composer and the space is above it; a new message comes in at the bottom and the others move up. When it
        fills the chat it scrolls as before. `mt-auto` in the column of the scroller (RoomLayoutFrame, data-room-chat),
-       not justify-content: flex-end on the scroller, which makes the start of a long chat unreachable. -->
+       not justify-content: flex-end on the scroller, which makes the start of a long chat unreachable. The timeline is
+       at least as tall as the chat and puts its rows at its own foot (justify-end inside it, which keeps the start
+       reachable: it only grows), so its box does not move when older messages land above a short conversation and the
+       rows at the foot stay put (Gimenes, df22340d msg 3296: a DM's CLS). -->
   <section
     data-chat-timeline
-    class="mt-auto shrink-0 pb-6 font-sans text-sm text-foreground"
+    class="mt-auto flex min-h-full shrink-0 flex-col justify-end pb-6 font-sans text-sm text-foreground"
     oncopy={copySelection}
   >
     <!-- Older messages: a quiet line, not a button that stands out (Gimenes #6064). It loads them when it comes into
          view (an IntersectionObserver in chat-viewport/surface.ts, Gimenes #6078); a click does too. -->
-    {#if more}<div class="flex justify-center p-2">
-        <button
-          type="button"
-          id="olderBtn"
-          data-chat-older
-          aria-label={vb.t("Carregar mensagens anteriores")}
-          class="cursor-pointer rounded-md border-0 bg-transparent px-2 py-1 font-sans text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-          onclick={onloadolder}>{vb.t("Carregando…")}</button
+    <!-- One line per page of history: older messages land under it, and the next page gets a new line over them, so
+         the line never moves (a moved line counts as a layout shift, msg 3296). surface.ts observes the new one. -->
+    {#if more}{#key rows[0] ? rowKey(rows[0], room.me) : ""}<div
+          class="flex justify-center p-2"
         >
-      </div>{/if}
+          <button
+            type="button"
+            id="olderBtn"
+            data-chat-older
+            aria-label={vb.t("Carregar mensagens anteriores")}
+            class="cursor-pointer rounded-md border-0 bg-transparent px-2 py-1 font-sans text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            onclick={onloadolder}>{vb.t("Carregando…")}</button
+          >
+        </div>{/key}{/if}
     {#if origin}<div
         data-chat-origin
         class="mx-3 mt-3 mb-4 rounded-surface border border-border bg-muted/30"
