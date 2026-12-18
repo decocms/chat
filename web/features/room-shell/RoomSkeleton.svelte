@@ -173,18 +173,15 @@
           <div
             class="-mx-2 flex h-[52px] shrink-0 items-center border-b border-border pr-3"
           >
-            <InboxSkeleton
-              rows={0}
-              chips={[t("Pra você"), t("Todas"), t("Done")]}
-            />
+            <InboxSkeleton rows={0} chips={[t("Pra você"), t("Todas")]} />
             <div class="ml-auto flex shrink-0 gap-0.5">
               <Icon
-                icon="search-md"
+                icon="pin-02"
                 size={15}
                 class="m-1.5 text-muted-foreground"
               />
               <Icon
-                icon="pin-02"
+                icon="search-md"
                 size={15}
                 class="m-1.5 text-muted-foreground"
               />
