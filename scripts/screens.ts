@@ -8958,6 +8958,15 @@ async function sidebarSearchScreens(
       locale: "pt-BR",
     });
     const page = await context.newPage();
+    // The smart Inbox's id is asked once per account (inboxId.ts): #1429 asked on each remount, ~4x the POSTs.
+    let smartInboxPosts = 0;
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === "/api/smart-inbox"
+      )
+        smartInboxPosts++;
+    });
     for (const [where, path, bar, tooltip] of views) {
       await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
       const open = page.locator(`${bar} [data-inbox-search-open]`).first();
@@ -8995,6 +9004,10 @@ async function sidebarSearchScreens(
         shots.push(file);
       }
     }
+    assert(
+      smartInboxPosts <= 1,
+      `sidebar-search: ${smartInboxPosts} POST /api/smart-inbox across ${views.length} views, not at most 1`,
+    );
     await context.close();
   }
 }
