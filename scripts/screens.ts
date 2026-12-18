@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3610,6 +3610,7 @@ try {
   if (flag("sent-via")) await sentViaScreens(browser, shots);
   if (flag("favorites")) await favoritesScreens(browser, shots, room);
   if (flag("pinned")) await pinnedScreens(browser, shots, room);
+  if (flag("folders")) await foldersScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
@@ -3933,6 +3934,84 @@ try {
         );
         await context.close();
       }
+  }
+  if (flag("phone-tabs")) {
+    // The phone's foot bar with numbers on Inbox and Threads (Gimenes, 2026-12-18: the red number touched the bar's top
+    // line). The page's /api/me is faked (test data): 52 mention waits (Inbox) and 11 unread in one thread (Threads).
+    // At 390 px, light and dark, it saves the bar's bottom 120 px. The run fails if a number is less than 2 px under
+    // the bar's top line, or if the two numbers differ in height or in where they sit.
+    const book = "ffffffffffff";
+    const fake = (page: Page) =>
+      page.route(/\/api\/me(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const me = (await response.json()) as Record<string, unknown>;
+        await route.fulfill({
+          response,
+          json: {
+            ...me,
+            counts: { [book]: { t0000001: 11 } },
+            waits: Array.from({ length: 52 }, (_, i) => ({
+              book_id: book,
+              room: "Produto",
+              ref: `m${900000 + i}`,
+              thread: `t${String(i).padStart(7, "0")}`,
+              topic: `Thread ${i + 1}`,
+              author: "bia@example.test",
+              author_name: "Bia de Teste",
+              text: "@Ana pode revisar?",
+              ts: Date.now() - i * 60_000,
+            })),
+          },
+        });
+      });
+    for (const scheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      const page = await context.newPage();
+      await fake(page);
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      const bar = page.locator("[data-phone-tabs]");
+      await bar.waitFor();
+      await page.locator("[data-phone-tab-count]").nth(1).waitFor();
+      const top = (await bar.boundingBox())!.y;
+      const boxes = await Promise.all(
+        (
+          await page.locator("[data-phone-tab-count] [data-state-badge]").all()
+        ).map(async (badge) => (await badge.boundingBox())!),
+      );
+      assert.equal(
+        boxes.length,
+        2,
+        "Inbox and Threads do not both have a number",
+      );
+      for (const box of boxes)
+        assert.ok(
+          box.y - top >= 2,
+          `a number is ${box.y - top}px under the bar's top line`,
+        );
+      const [inbox, threads] = boxes as [(typeof boxes)[0], (typeof boxes)[0]];
+      assert.equal(
+        inbox.height,
+        threads.height,
+        "the two numbers differ in height",
+      );
+      assert.equal(
+        inbox.y,
+        threads.y,
+        "the two numbers are not at the same height",
+      );
+      await page.screenshot({
+        path: join(out, `phone-tabs-${scheme}-390.png`),
+        clip: { x: 0, y: 844 - 120, width: 390, height: 120 },
+      });
+      shots.push(`phone-tabs-${scheme}-390.png`);
+      await context.close();
+    }
   }
   if (flag("inbox-room")) {
     // The Inbox opens the room itself beside its list (`?inbox=1`, RoomScene): a room with three open threads of
@@ -13888,6 +13967,302 @@ async function pinnedScreens(
   } finally {
     await page.close();
     for (const id of [product, room, marketing]) await star(id, false);
+  }
+}
+
+/** --folders: the rail's folders as in Pamela's approved mock "pastas" (docs/design.md, "Folders on the rail"). At
+ *  1440 px, light and dark: the folder menu, "Cor da pasta ›", the name field (double click), "Excluir pasta" with its
+ *  notice and "Desfazer", "Mover para pasta ›" on a room in a folder, "Nova pasta…" with its empty name field, the
+ *  drag hints (mock "pastas-descoberta": on a room, on a folder, out of a folder) and, with no folder, "Mover para
+ *  pasta ›" with "Você ainda não tem pastas". At 390 px, light and dark: the phone's room menu with "Mover para pasta
+ *  ›" (a phone has no rail). */
+async function foldersScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const post = (path: string, body: unknown) =>
+    fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify(body),
+    });
+  const make = async (title: string) =>
+    ((await (await post("/api/books", { title })).json()) as { id: string }).id;
+  const titles = [
+    "Plano do Q1",
+    "Paridade do layout",
+    "Review #1308",
+    "Webhook do PR feed",
+    "Roadmap de janeiro",
+    "Marketing",
+  ];
+  const ids: string[] = [];
+  for (const title of titles) ids.push(await make(title));
+  const [q1, layout, review, webhook, roadmap, marketing] = ids as [
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+  const me = (await (await fetch(`${base}/api/me`)).json()) as {
+    books: { id: string; dm?: string | null }[];
+  };
+  const others = me.books
+    .filter((book) => !book.dm && !ids.includes(book.id) && book.id !== room)
+    .map((book) => ({ room: book.id }));
+  const clientes = "fclientes01",
+    lancamentos = "flancament01";
+  const rail = [
+    { room },
+    { folder: clientes, rooms: [q1, layout, review] },
+    { room: webhook },
+    { folder: lancamentos, rooms: [roadmap, marketing] },
+    ...others,
+  ];
+  assert.equal((await post("/api/rail", { items: rail })).status, 200);
+  await post(`/api/rail/folders/${clientes}`, {
+    name: "Clientes",
+    tint: "blue",
+  });
+  await post(`/api/rail/folders/${lancamentos}`, {
+    name: "Lançamentos",
+    tint: "orange",
+  });
+  const folder = (page: Page, id: string) =>
+    page.locator(`[data-rail-folder="${id}"] [data-rail-folder-tile]`);
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  try {
+    for (const scheme of ["light", "dark"] as const) {
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale: "pt-BR",
+      });
+      page.setDefaultTimeout(90_000); // a busy dev server answers late
+      try {
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        await folder(page, clientes).waitFor();
+        // 1 · The folder menu: Renomear first, Excluir in red.
+        await folder(page, clientes).click({ button: "right" });
+        const menu = page.locator(`[data-folder-menu="${clientes}"]`);
+        await menu.waitFor();
+        assert.deepEqual(
+          (await menu.locator('[role="menuitem"]').allTextContents()).map(
+            (text) => text.trim(),
+          ),
+          [
+            "Renomear pastaF2",
+            "Cor da pasta",
+            "Marcar pasta como lida",
+            "Reordenar",
+            "Fechar todas as pastas",
+            "Excluir pasta",
+          ],
+        );
+        await shot(page, `folders-menu-1440-${scheme}.png`);
+        await menu.locator("[data-folder-menu-color]").hover();
+        await page.locator("[data-folder-menu-colors]").waitFor();
+        await shot(page, `folders-color-1440-${scheme}.png`);
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "detached" });
+        // 2 · Rename inline: a double click opens the field with the name selected.
+        await folder(page, clientes).dblclick();
+        const field = page.locator(
+          `[data-folder-name-field="${clientes}"] input`,
+        );
+        await field.waitFor();
+        assert.equal(await field.inputValue(), "Clientes");
+        await shot(page, `folders-rename-1440-${scheme}.png`);
+        await page.keyboard.press("Escape");
+        await field.waitFor({ state: "detached" });
+        // 3 · "Mover para pasta ›" on a room in Lançamentos: the folders by name, the current one checked.
+        if (
+          (await page
+            .locator(`[data-rail-folder="${lancamentos}"]`)
+            .getAttribute("data-open")) === null
+        )
+          await folder(page, lancamentos).click();
+        await page.waitForTimeout(400);
+        await page
+          .locator(`[data-rail-member="${roadmap}"] [data-room-id]`)
+          .click({ button: "right" });
+        await page.locator(`[data-room-menu="${roadmap}"]`).waitFor();
+        await page.locator("[data-room-menu-folders]").hover();
+        const move = page.locator("[data-room-menu-move]");
+        await move.waitFor();
+        assert.equal(
+          await move
+            .locator(`[data-room-menu-folder="${lancamentos}"]`)
+            .getAttribute("data-current"),
+          "true",
+        );
+        await move.locator(`[data-room-menu-folder="${clientes}"]`).hover();
+        await shot(page, `folders-move-1440-${scheme}.png`);
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        // 4 · "Nova pasta…" on Webhook do PR feed: a folder with its name and the next color, its field empty.
+        await page
+          .locator(`[data-rail-item="${webhook}"] [data-room-id]`)
+          .click({ button: "right" });
+        await page.locator("[data-room-menu-folders]").hover();
+        await page.locator("[data-room-menu-new-folder]").click();
+        const made = page.locator("[data-folder-name-field] input");
+        await made.waitFor();
+        assert.equal(await made.inputValue(), "");
+        await shot(page, `folders-new-1440-${scheme}.png`);
+        await page.keyboard.press("Escape");
+        await made.waitFor({ state: "detached" });
+        await page
+          .locator(`[data-rail-item="${webhook}"][data-rail-kind="room"]`)
+          .waitFor();
+        // Drag hints: the target's ring and what a drop does, beside the pointer. Esc cancels each drag.
+        const drag = async (from: string, to: string, at: number) => {
+          await page.mouse.move(700, 450);
+          await page.waitForTimeout(500);
+          const a = (await page.locator(from).first().boundingBox())!;
+          const b = (await page.locator(to).first().boundingBox())!;
+          await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+          await page.mouse.down();
+          for (let i = 1; i <= 12; i++)
+            await page.mouse.move(
+              a.x +
+                a.width / 2 +
+                ((b.x + b.width / 2 - a.x - a.width / 2) * i) / 12,
+              a.y +
+                a.height / 2 +
+                ((b.y + b.height * at - a.y - a.height / 2) * i) / 12,
+            );
+          await page.waitForTimeout(150);
+          await page.mouse.move(b.x + b.width / 2, b.y + b.height * at + 1);
+          await page.locator("[data-rail-drop-hint]").waitFor();
+        };
+        const letGo = async () => {
+          await page.keyboard.press("Escape");
+          await page.mouse.up();
+          await page
+            .locator("[data-rail-drop-hint]")
+            .waitFor({ state: "detached" });
+        };
+        const hint = () => page.locator("[data-rail-drop-hint]").textContent();
+        await drag(
+          `[data-rail-item="${webhook}"] [data-room-id]`,
+          `[data-rail-item="${room}"] [data-room-id]`,
+          0.5,
+        );
+        assert.equal((await hint())?.trim(), "Solte para criar uma pasta");
+        await shot(page, `folders-drag-combine-1440-${scheme}.png`);
+        await letGo();
+        await drag(
+          `[data-rail-item="${webhook}"] [data-room-id]`,
+          `[data-rail-folder="${clientes}"] [data-rail-folder-tile]`,
+          0.5,
+        );
+        assert.equal((await hint())?.trim(), "Solte para mover para Clientes");
+        await shot(page, `folders-drag-into-1440-${scheme}.png`);
+        await letGo();
+        await drag(
+          `[data-rail-member="${roadmap}"] [data-room-id]`,
+          `[data-rail-item="${webhook}"] [data-room-id]`,
+          0.1,
+        );
+        assert.equal((await hint())?.trim(), "Solte para tirar de Lançamentos");
+        await shot(page, `folders-drag-out-1440-${scheme}.png`);
+        await letGo();
+        // 1 · Excluir pasta: the rooms go back in its place; the notice offers Desfazer.
+        await folder(page, clientes).click({ button: "right" });
+        await page.locator("[data-folder-menu-delete]").click();
+        const notice = page.locator(`[data-folder-gone="${clientes}"]`);
+        await notice.waitFor();
+        // the notice lasts 5 s: read it and take the frame first
+        assert.match(
+          (await notice.textContent()) ?? "",
+          /Clientes\s+excluída · 3 salas voltaram pro rail/,
+        );
+        await page
+          .locator(`[data-rail-folder="${clientes}"]`)
+          .waitFor({ state: "detached", timeout: 3000 })
+          .catch(() => {}); // a slow dev server: the frame still has the notice
+        await shot(page, `folders-deleted-1440-${scheme}.png`);
+        await notice.locator("[data-folder-undo]").click();
+        await folder(page, clientes).waitFor();
+        await page.waitForTimeout(1500);
+        await page.reload({ waitUntil: "networkidle" });
+        await folder(page, clientes).waitFor();
+        assert.match(
+          (await folder(page, clientes).getAttribute("aria-label")) ?? "",
+          /^Clientes · 3 salas/,
+        );
+        await page.mouse.move(700, 450);
+        await shot(page, `folders-undone-1440-${scheme}.png`);
+      } finally {
+        await page.close();
+      }
+    }
+    for (const scheme of ["light", "dark"] as const) {
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+        colorScheme: scheme,
+        locale: "pt-BR",
+      });
+      page.setDefaultTimeout(90_000); // a busy dev server answers late
+      try {
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await page.locator("[data-phone-tabs]").waitFor();
+        await page.locator("[data-phone-tab=rooms]").click();
+        await page.locator("[data-home-tab=rooms]").waitFor();
+        // the Salas tab's list (the rail is not on a phone)
+        await page
+          .locator(`[data-home-chat="${roadmap}"]`)
+          .click({ button: "right" });
+        await page.locator(`[data-room-menu="${roadmap}"]`).waitFor();
+        await page.locator("[data-room-menu-folders]").click();
+        await page.locator("[data-room-menu-move]").waitFor();
+        await shot(page, `folders-move-390-${scheme}.png`);
+      } finally {
+        await page.close();
+      }
+    }
+    // No folder yet: "Mover para pasta ›" is still there, with a muted line and "Nova pasta…".
+    const allFolders = (
+      (await (await fetch(`${base}/api/me`)).json()) as {
+        books: { id: string; dm?: string | null }[];
+      }
+    ).books
+      .filter((book) => !book.dm)
+      .map((book) => ({ room: book.id }));
+    assert.equal((await post("/api/rail", { items: allFolders })).status, 200);
+    for (const scheme of ["light", "dark"] as const) {
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale: "pt-BR",
+      });
+      page.setDefaultTimeout(90_000); // a busy dev server answers late
+      try {
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        await page
+          .locator(`[data-rail-item="${webhook}"] [data-room-id]`)
+          .click({ button: "right" });
+        await page.locator("[data-room-menu-folders]").hover();
+        await page.locator("[data-room-menu-no-folders]").waitFor();
+        await page.locator("[data-room-menu-new-folder]").hover();
+        await shot(page, `folders-none-1440-${scheme}.png`);
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await post("/api/rail", {
+      items: [{ room }, ...ids.map((id) => ({ room: id })), ...others],
+    });
   }
 }
 
