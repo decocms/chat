@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3578,6 +3578,7 @@ try {
   if (flag("for-you-empty")) await forYouEmptyScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
+  if (flag("back")) await backScreens(browser, shots);
   if (flag("side-panel")) await sidePanelScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
   if (flag("pills")) await pillScreens(browser, shots);
@@ -9797,6 +9798,165 @@ async function topbarScreens(
   await phone.screenshot({ path: join(out, "topbar-phone-people-390.png") });
   shots.push("topbar-phone-people-390.png");
   await phoneContext.close();
+}
+
+/** --back: the top bar's back (← on a phone, the room's crumb on a computer) pops the history when the page before is in the app (Gimenes, thread df22340d). At 1440 px
+ *  and 390 px: Home → room → thread → ← (the room comes back with its sidebar's scroll, and no entry is added),
+ *  Inbox → thread → ← (the Inbox, not the room), and a link straight to a thread → ← (the room's main chat). The run
+ *  fails if a step lands on another page or if ← adds a history entry. */
+async function backScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 700 },
+  });
+  // The last row of the list: opening it keeps the list scrolled to its end.
+  const thread = "b0000001";
+  const id = await threadRoom(
+    "Sala do voltar",
+    Array.from({ length: 14 }, (_, i) => ({
+      id: `b00000${String(i + 1).padStart(2, "0")}`,
+      title: `Thread de teste ${i + 1}`,
+      theirs: i % 4 === 1,
+    })),
+    setup,
+    colleague,
+  );
+  await setup.close();
+  // An in-app move, as a link of the app does it (a[data-nav], AppShell's listenNavigation).
+  const go = (page: Page, href: string) =>
+    page.evaluate((target) => {
+      const link = document.createElement("a");
+      link.href = target;
+      link.dataset.nav = "";
+      document.body.append(link);
+      link.click();
+      link.remove();
+    }, href);
+  const path = (page: Page) =>
+    page.evaluate(() => location.pathname + location.search);
+  // The top bar's back: ← on a phone, the room's crumb on a computer.
+  const control =
+    "[data-phone-back]:visible, [data-room-bar-title] [data-room-home]:visible";
+  const back = async (page: Page) => {
+    const before = await page.evaluate(() => history.length);
+    await page.locator(control).click();
+    await page.waitForTimeout(600);
+    const after = await page.evaluate(() => history.length);
+    if (after !== before)
+      throw new Error(`← added a history entry (${before} → ${after})`);
+  };
+  for (const width of [1440, 390]) {
+    const phone = width < 768;
+    const context = await browser.newContext({
+      viewport: { width, height: phone ? 844 : 700 },
+      locale: "pt-BR",
+      ...(phone ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const page = await context.newPage();
+    const shot = async (file: string) => {
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    // 1. Home → room → thread → ←: the room, as it was.
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await go(page, `/b/${id}`);
+    await page.waitForURL((url) => url.pathname === `/b/${id}`);
+    await page.locator("[data-room-bar]:visible").first().waitFor();
+    // The room's thread list on the left (desktop): scrolled to its end, the scroll ← must keep.
+    let scrolled = -1;
+    if (!phone) {
+      await page.getByText("Thread de teste 8").first().waitFor();
+      // Every row drawn first, so the scroll's end does not move.
+      await page.waitForTimeout(1500);
+      scrolled = await page.evaluate(() => {
+        const list = [...document.querySelectorAll<HTMLElement>("*")].find(
+          (node) =>
+            node.getBoundingClientRect().left < 400 &&
+            node.scrollHeight > node.clientHeight + 40 &&
+            /auto|scroll/.test(getComputedStyle(node).overflowY) &&
+            !!node.textContent?.includes("Thread de teste"),
+        );
+        if (!list) return -1;
+        list.dataset.backList = "";
+        list.scrollTo(0, list.scrollHeight);
+        return list.scrollTop;
+      });
+      // The list draws more rows as it scrolls: go to its end until it stops growing.
+      for (let i = 0; i < 6; i++) {
+        await page.waitForTimeout(300);
+        scrolled = await page.evaluate(() => {
+          const list = document.querySelector<HTMLElement>("[data-back-list]");
+          list?.scrollTo(0, list.scrollHeight);
+          return list?.scrollTop ?? -1;
+        });
+      }
+      if (scrolled <= 0) throw new Error("no scrolled thread list");
+    }
+    await shot(`back-room-${width}.png`);
+    await go(page, `/b/${id}?t=${thread}`);
+    await page.waitForURL((url) => url.search.includes(thread));
+    await shot(`back-thread-${width}.png`);
+    await back(page);
+    if ((await path(page)) !== `/b/${id}`)
+      throw new Error(
+        `${width}: ← from the thread went to ${await path(page)}`,
+      );
+    if (!phone) {
+      const now = await page.evaluate(
+        () => document.querySelector("[data-back-list]")?.scrollTop ?? -1,
+      );
+      if (Math.abs(now - scrolled) > 2)
+        throw new Error(
+          `${width}: the sidebar's scroll was ${scrolled}, is ${now}`,
+        );
+    }
+    await shot(`back-room-again-${width}.png`);
+    // One more ←, on a phone (a computer has no back in the room's main chat): the Home, the page before the room.
+    if (phone) {
+      await back(page);
+      if ((await path(page)) !== "/")
+        throw new Error(
+          `${width}: ← from the room went to ${await path(page)}`,
+        );
+    } else await page.goBack();
+    // 2. Inbox → thread → ←: the Inbox.
+    await go(page, "/?inbox");
+    // A computer opens the smart Inbox's room from `/?inbox`: wait for the page it settles on.
+    await page.waitForTimeout(1500);
+    const inbox = await path(page);
+    await go(page, `/b/${id}?t=${thread}`);
+    await page.waitForURL((url) => url.search.includes(thread));
+    await back(page);
+    if ((await path(page)) !== inbox)
+      throw new Error(
+        `${width}: ← from a thread of the Inbox went to ${await path(page)}`,
+      );
+    await shot(`back-inbox-${width}.png`);
+    // 3. A link straight to a thread: no page before in the app, so ← goes to the room's main chat.
+    const fresh = await context.newPage();
+    await fresh.goto(`${base}/b/${id}?t=${thread}`, {
+      waitUntil: "networkidle",
+    });
+    await fresh.locator(control).waitFor();
+    await fresh.locator(control).click();
+    await fresh.waitForURL((url) => !url.search.includes(thread));
+    if ((await path(fresh)) !== `/b/${id}`)
+      throw new Error(
+        `${width}: ← from a deep link went to ${await path(fresh)}`,
+      );
+    await fresh.waitForTimeout(400);
+    await fresh.screenshot({ path: join(out, `back-deeplink-${width}.png`) });
+    shots.push(`back-deeplink-${width}.png`);
+    await context.close();
+  }
 }
 
 /** --choices: an agent asks the room with choices (not with the opener of claude-plugin/hooks/question.sh: those
