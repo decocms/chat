@@ -7826,3 +7826,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A person who used a Studio agent loses it from the room. The Studio chat stays in Studio.
 - Undo: Revert the commit. The rows and the columns are still in D1 until the cleanup.
 - Status: open
+
+### 2026-12-18 · feat/phone-tabs-rail-pill · Phone tab bar: the desktop rail's bars
+
+- Agent: Claude Opus 5.5
+- Context: The phone's foot bar (PhoneTabs) marked the open tab only by its label colour, and a tab with news had only its number. The mock (deco.chat thread df22340d) gave three options: A (a Material 3 pill behind the icon, recommended), B (the desktop rail's bars) and C (the brand colour, as iOS).
+- Decision: Gimenes chose B (msg 2838, "B — traço como o desktop"). The open tab gets a 24×3 px bar, 2 px above the tab's foot, and keeps its foreground label. It reuses RailPill with a new `class` prop (place and rounding), not a copy. Amended in fix/phone-tabs-active-only: the first version also put an 8×3 px bar under a tab with a number; Gimenes removed it (msg 2863, "remove o não lidos, mostra só no atual"). Now only the open tab has a bar, and news is only the number.
+- Other options: A and C (not chosen by Gimenes). A second bar component for the phone (a copy of RailPill). The 8×3 px news bar (removed by Gimenes).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open

@@ -9,6 +9,7 @@
   // c59b2cf1; the PhoneTabs of Inbox v2, deleted in #1185, back with three places in #1225): Inbox (the smart Inbox's
   // room: your agent's review), Threads (the threads for you in all your rooms, the old "Pra você" chip) and Salas (every
   // room, group and DM, the old "Todas" chip). The shell draws it (AppShell). Every notification number is red (Gimenes), in the one StateBadge.
+  import RailPill from "../app-navigation/RailPill.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
   import StateBadge from "../waits/StateBadge.svelte";
@@ -70,6 +71,10 @@
               tooltip={false}
             /></span
           >{/if}</span
-      >{tab.label}</button
+      >{tab.label}<!-- The desktop rail's mark, along the foot (Gimenes chose B, df22340d): a wide bar under the open
+        tab only; news is the number, without a bar (Gimenes, msg 2863). --><RailPill
+        state={current === tab.id ? "selected" : "idle"}
+        class="bottom-0.5 rounded-full"
+      /></button
     >{/each}
 </nav>
