@@ -108,6 +108,7 @@ import {
   MessageViaBody,
   MessageViaResult,
   VibeStaleAlertsBody,
+  SettingsUsageBody,
   ReadReceiptsResult,
   SetHandleBody,
   type SetHandleResult,
@@ -3014,6 +3015,14 @@ export const meApi = botsApi
   .post("/api/me/message-via", body(MessageViaBody), (c) =>
     c.json({ on: true } satisfies MessageViaResult, 200, noStore),
   )
+  .post("/api/me/settings-usage", body(SettingsUsageBody), (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    const { section, kind } = c.req.valid("json");
+    svc.track("settings_usage", { section, kind });
+    return c.body(null, 204, noStore);
+  })
   .post("/api/me/vibe-stale-alerts", body(VibeStaleAlertsBody), async (c) => {
     const svc = c.get("svc");
     if (!svc.sameOrigin)

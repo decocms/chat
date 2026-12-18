@@ -41,6 +41,7 @@
   import InboxShortcut from "../user-center/InboxShortcut.svelte";
   import Requests from "../app-navigation/Requests.svelte";
   import DeviceLockScreen from "../account/DeviceLockScreen.svelte";
+  import { recordSettingsUsage } from "../account/api";
   import Onboarding from "../onboarding/Onboarding.svelte";
   import Tour from "../onboarding/Tour.svelte";
   import { tour } from "../onboarding/tour";
@@ -578,6 +579,10 @@
       >
         {#if settings}<SettingsNav
             lang={services.language}
+            onsection={(section) => {
+              if (current() && services.account.current())
+                recordSettingsUsage({ section, kind: "navigate" });
+            }}
             onhome={() => {
               if (current()) services.actions.home();
             }}
