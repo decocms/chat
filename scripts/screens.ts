@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3705,6 +3705,154 @@ try {
     await wide.screenshot({ path: join(out, "center-room-1440.png") });
     shots.push("center-room-1440.png");
     await context.close();
+  }
+  if (flag("mention-badge")) {
+    // A thread's slot (Gimenes, 2026-12-18): an @ when someone mentioned you there (an m wait), else the number; at
+    // "Só menções" only the @. A room "Produto" with three threads of yours; the page's /api/me is faked (test data):
+    // a mention in the first (m and u waits), only activity in the second (a u wait), nothing in the third. At 1440 px,
+    // light and dark, with the level "activity" (an @ and a number) and "mentions" (an @ and nothing), it saves the
+    // home's Pra você list and the room's sidebar on Pra você.
+    const seed = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title: "Produto" }),
+    });
+    const { id: product } = (await made.json()) as { id: string };
+    await seed.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
+    const threads = [
+      "Pagamentos com Pix",
+      "Deploy da API nova",
+      "Lançamento de janeiro",
+    ].map((title) => ({ id: crypto.randomUUID().slice(0, 8), title }));
+    await commands(
+      seed,
+      product,
+      threads.flatMap((thread) => [
+        { t: "epic", title: thread.title, id: thread.id },
+        {
+          t: "msg",
+          thread: thread.id,
+          text: `Abri esta thread: ${thread.title}.`,
+          client_id: crypto.randomUUID(),
+        },
+      ]),
+    );
+    await seed.close();
+    const [mentioned, active, quiet] = threads as [
+      (typeof threads)[number],
+      (typeof threads)[number],
+      (typeof threads)[number],
+    ];
+    const ts = Date.now();
+    const wait = (ref: string, thread: { id: string; title: string }) => ({
+      book_id: product,
+      room: "Produto",
+      ref,
+      thread: thread.id,
+      topic: thread.title,
+      author: "bia@example.test",
+      author_name: "Bia de Teste",
+      text: ref.startsWith("m")
+        ? "@Ana pode revisar o Pix?"
+        : "O deploy passou.",
+      ts,
+    });
+    const fake = (page: Page, level: "activity" | "mentions") =>
+      page.route(/\/api\/me(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const me = (await response.json()) as Record<string, unknown>;
+        const counts = (me.counts ?? {}) as Record<string, unknown>;
+        await route.fulfill({
+          response,
+          json: {
+            ...me,
+            notification_level: level,
+            counts: {
+              ...counts,
+              [product]: { [mentioned.id]: 1, [active.id]: 1 },
+            },
+            waits: [
+              wait("m900001", mentioned),
+              wait(`u${mentioned.id}`, mentioned),
+              wait(`u${active.id}`, active),
+              ...((me.waits ?? []) as unknown[]),
+            ],
+          },
+        });
+      });
+    const slot = (scope: Locator) =>
+      scope
+        .locator("[data-state-badge]")
+        .evaluateAll((badges) =>
+          badges.map((badge) => badge.getAttribute("data-state-badge")),
+        );
+    // One list (the home's Pra você, or the room's sidebar): the @, the number or nothing, then its top 420 px.
+    const shoot = async (
+      page: Page,
+      name: string,
+      row: (thread: { id: string }) => Locator,
+      box: string,
+      level: "activity" | "mentions",
+    ) => {
+      await row(mentioned).waitFor();
+      await page.mouse.move(900, 860);
+      await page.waitForTimeout(600);
+      assert.deepEqual(
+        await slot(row(mentioned)),
+        ["mention"],
+        `${name}: a mention is not an @`,
+      );
+      assert.deepEqual(
+        await slot(row(active)),
+        level === "activity" ? ["unread"] : [],
+        `${name}: activity is not the number above mentions, or not nothing at mentions only`,
+      );
+      assert.deepEqual(
+        await slot(row(quiet)),
+        [],
+        `${name}: a quiet thread has a badge`,
+      );
+      const area = await page.locator(box).first().boundingBox();
+      await page.screenshot({
+        path: join(out, `${name}.png`),
+        ...(area && { clip: { ...area, height: Math.min(area.height, 420) } }),
+      });
+      shots.push(`${name}.png`);
+    };
+    for (const scheme of ["light", "dark"] as const)
+      for (const level of ["activity", "mentions"] as const) {
+        const context = await browser.newContext({
+          viewport: { width: 1440, height: 900 },
+          colorScheme: scheme,
+          locale: "pt-BR",
+        });
+        const page = await context.newPage();
+        await fake(page, level);
+        const tag = `${level}-1440-${scheme}`;
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await page.locator("[data-home-tab=all]").click();
+        await shoot(
+          page,
+          `mention-badge-home-${tag}`,
+          (thread) =>
+            page.locator(`[data-thread-inbox-row="${product}/${thread.id}"]`),
+          "[data-home-sidebar]",
+          level,
+        );
+        await page.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
+        await page.locator("[data-inbox-chip=you]").click();
+        await shoot(
+          page,
+          `mention-badge-room-${tag}`,
+          (thread) => page.locator(`[data-inbox-row="${thread.id}"]`),
+          "[data-room-sidebar-panel]",
+          level,
+        );
+        await context.close();
+      }
   }
   if (flag("inbox-room")) {
     // The Inbox opens the room itself beside its list (`?inbox=1`, RoomScene): a room with three open threads of

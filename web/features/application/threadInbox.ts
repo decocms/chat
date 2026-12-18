@@ -127,7 +127,10 @@ export const threadKey = (item: Pick<InboxThread, "book_id" | "thread">) =>
  *  at least that new, with its red number, before the Inbox's next read has it. */
 export function threadInboxRows(
   threads: readonly InboxThread[],
-  me: Pick<MeResult, "waits" | "counts"> | null | undefined,
+  me:
+    | Pick<MeResult, "waits" | "counts" | "notification_level">
+    | null
+    | undefined,
   activity: Readonly<Record<string, number>> = {},
   dismissals?: ReadonlyMap<string, ThreadDismissal>,
 ): ThreadInboxRow[] {
@@ -142,6 +145,7 @@ export function threadInboxRows(
     else waitsByThread.set(key, [wait]);
   }
   const counts = countsOf(me);
+  const level = me?.notification_level ?? "mentions";
   const hereFor = (item: Pick<InboxThread, "book_id" | "thread">) => ({
     count: threadNeedsYou(counts, item.book_id, item.thread),
     waits: waitsByThread.get(threadKey(item)) ?? [],
@@ -186,7 +190,7 @@ export function threadInboxRows(
       done,
       strong: !done && here.count > 0,
       // As the room's row: a done thread has no badge; an open one shows what waits on you there.
-      badge: done ? null : { waits: here.waits, count: here.count },
+      badge: done ? null : { waits: here.waits, count: here.count, level },
       ask: inboxAsk(here.waits),
     });
   }
@@ -237,7 +241,7 @@ export function threadInboxRows(
       status: "todo",
       done: false,
       strong: here.count > 0,
-      badge: { waits: here.waits, count: here.count },
+      badge: { waits: here.waits, count: here.count, level },
       ask,
     });
   }
@@ -329,6 +333,7 @@ export function conversaRooms(
           waits: here.waits,
           count: here.count,
           unread: room.unread,
+          level: me?.notification_level ?? "mentions",
         },
         busy: room.busy,
       };
