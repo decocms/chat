@@ -4269,6 +4269,7 @@ try {
         viewport: { width: 1440, height: 900 },
         colorScheme: scheme,
         locale: "pt-BR",
+        permissions: ["clipboard-read", "clipboard-write"],
       });
       const page = await context.newPage();
       // `/` lands in the smart Inbox's room (Pamela, 2026-12-17), Pra você's list beside it; no old landing
@@ -4304,6 +4305,48 @@ try {
         `the Inbox chat's top bar has a ✕ (${scheme})`,
       );
       await assertStatusLeadsRight(page, `Inbox chat, ${scheme}`);
+      // The Inbox's thread has the room thread's buttons (Gimenes msg 3140), and its link is the thread's.
+      const opened = threads[scheme === "light" ? 1 : 0]!.id;
+      const inboxButtons = await barButtons(page);
+      assert.equal(
+        await copiedFromBar(page, "Copiar link da thread"),
+        `${base}/b/${product}?t=${opened}`,
+        `the Inbox chat's link is not the thread's (${scheme})`,
+      );
+      {
+        const room = await context.newPage();
+        await room.goto(`${base}/b/${product}?t=${opened}`, {
+          waitUntil: "networkidle",
+        });
+        await room.locator("[data-room-bar] [data-room-home]").waitFor();
+        await assertStatusLeadsRight(room, `room thread, ${scheme}`);
+        await room.waitForTimeout(600);
+        assert.deepEqual(
+          inboxButtons,
+          await barButtons(room),
+          `the Inbox chat's bar has other buttons than the thread in the room (${scheme})`,
+        );
+        assert.equal(
+          await copiedFromBar(room, "Copiar link da thread"),
+          `${base}/b/${product}?t=${opened}`,
+          `the room thread's link is not the thread's (${scheme})`,
+        );
+        await room.screenshot({
+          path: join(out, `inbox-room-thread-in-room-1440-${scheme}.png`),
+        });
+        shots.push(`inbox-room-thread-in-room-1440-${scheme}.png`);
+        // The room's main view copies the room's link.
+        await room.locator("[data-room-bar] [data-room-home]").click();
+        await room.waitForURL((url) => !url.searchParams.has("t"));
+        assert.equal(
+          await copiedFromBar(room, "Copiar link da sala"),
+          `${base}/b/${product}`,
+          `the room's main link is not the room's (${scheme})`,
+        );
+        await room.close();
+      }
+      await page.bringToFront();
+      await page.mouse.move(900, 400);
       await page.waitForTimeout(600);
       await page.screenshot({
         path: join(out, `inbox-room-1440-${scheme}.png`),
@@ -6418,7 +6461,7 @@ async function threadActionsScreens(
         const row = await header.boundingBox();
         for (const button of [
           `[data-favorite-star="${id}"]`,
-          "[data-main-copy-link]",
+          "[data-main-copy-link], [data-thread-copy-link]",
           "[data-main-hooks]",
         ]) {
           const box = await actions.locator(button).boundingBox();
@@ -10545,6 +10588,40 @@ async function sidePanelScreens(
  */
 // The thread's status is the first of the top bar's buttons on the right (Gimenes msg 3102): left of every other
 // visible button there, and right of the title.
+// The top bar's buttons on the right, by their names (Gimenes msg 3140: the Inbox's thread has the same as the room's).
+async function barButtons(page: Page) {
+  return page
+    .locator("[data-room-bar]:visible")
+    .first()
+    .evaluate((root) => {
+      const title = root.querySelector("[data-header-title]");
+      return (
+        [...root.querySelectorAll("button, a")]
+          .filter((node) => !title?.contains(node))
+          // ◫ shows only while the panel is shut where its card does not show: a state of the panel, not of the bar.
+          .filter((node) => !node.hasAttribute("data-room-panel-toggle"))
+          .filter((node) => (node as HTMLElement).offsetParent !== null)
+          .map(
+            (node) =>
+              node.getAttribute("aria-label") ||
+              node.textContent?.trim() ||
+              "?",
+          )
+      );
+    });
+}
+
+// The bar's link button: its name and what it copies.
+async function copiedFromBar(page: Page, name: string) {
+  const button = page
+    .locator("[data-room-bar]:visible")
+    .first()
+    .getByRole("button", { name, exact: true });
+  await button.click();
+  await page.locator("aside[role=status]", { hasText: "Copiado" }).waitFor();
+  return page.evaluate(() => navigator.clipboard.readText());
+}
+
 async function assertStatusLeadsRight(page: Page, where: string) {
   const bar = page.locator("[data-room-bar]:visible").first();
   const status = bar.locator("[data-header-status] [data-epic-status]");

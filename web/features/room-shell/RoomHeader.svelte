@@ -123,7 +123,7 @@
     /** Desktop, a room you are in: "Convidar pessoas" right after Pessoas opens the invite modal. */
     oninvite?: (trigger: HTMLElement) => void;
     /** Desktop, drawn beside the Home's list: the room's name before the thread (a link to it in the room), no ✕ (Esc closes
-     *  the thread, HomeDesk; Gimenes msg 3100); the panes in ⋮ and no call or invite (a narrow column); Done moves the list on. */
+     *  the thread, HomeDesk; Gimenes msg 3100); the same buttons as the thread in the room (Gimenes msg 3140); Done moves the list on. */
     list?: ApplicationRoomList;
     /** A room of one person (the smart Inbox, src/smartInbox.ts): no Pessoas pane (approved mock, item 5). */
     solo?: boolean;
@@ -670,13 +670,14 @@
     {#if tabs}<!-- Desktop: no pane buttons in the bar. The panel's items are on the card beside the chat (no pane
          open) or in the panel's tabs; the bar keeps the invite, the call and one button for the panel. -->
       <div data-header-more class="hidden shrink-0 items-center gap-1 md:flex">
-        {#if !conversation && !list && !solo}<RoomActions
+        {#if !conversation && !solo}<RoomActions
             roomId={header.room.id}
+            thread={header.thread}
             vb={header.vb}
             {appNavigation}
             {current}
           />{/if}
-        {#if oninvite && !conversation && !list}<IconButton
+        {#if oninvite && !conversation}<IconButton
             label={t("Convidar pessoas")}
             tooltipSide="bottom"
             data-room-invite-button
@@ -686,7 +687,7 @@
             onclick={(event) => {
               if (live(event)) oninvite(event.currentTarget);
             }}><Icon icon="user-plus-01" size={18} /></IconButton
-          >{/if}{#if onstartcall && !list}<!-- One labelled "Ligar" button (Valls): with a call without recording, it opens a menu with the two
+          >{/if}{#if onstartcall}<!-- One labelled "Ligar" button (Valls): with a call without recording, it opens a menu with the two
              calls; without it, it starts the call. Visible with its name, not in ⋮ (AGENTS.md, rule 14). -->{#if onstartcallplain}<DropdownMenu
             >
               <Tooltip>
