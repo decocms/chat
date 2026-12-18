@@ -17,6 +17,7 @@ import {
   withLeaving,
   inboxProgress,
   inboxTaskCount,
+  inboxUnreadOnly,
   inboxRows,
   inboxView,
   scopedForYou,
@@ -239,6 +240,30 @@ test("room threads group by unread, then recency within each filter", () => {
     "unreadDone",
     "readDone",
   ]);
+});
+
+test("the Não lidas toggle keeps only the unread threads, in the same order", () => {
+  const room = {
+    me: ME,
+    epics: [
+      epic("unreadOpen", { created: 1 }),
+      epic("unreadDone", { created: 2, done: true }),
+      epic("readOpen", { created: 3 }),
+      epic("readDone", { created: 4, done: true }),
+    ],
+    unread: ["unreadOpen", "unreadDone"],
+    messages: [] as Message[],
+  };
+  const rows = inboxView(
+    inboxRows(room, () => false),
+    "all",
+  ).rows;
+  expect(inboxUnreadOnly(rows, true).map((r) => r.epic.id)).toEqual([
+    "unreadDone",
+    "unreadOpen",
+  ]);
+  // Off: every row, the same array.
+  expect(inboxUnreadOnly(rows, false)).toBe(rows);
 });
 
 test("order: a thread goes up on a message from anyone, on the server's newer `last`, and on my send before its echo", () => {

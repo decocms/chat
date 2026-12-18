@@ -7476,3 +7476,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · inbox-unread-first · Room inbox: "Não lidas" filter toggle
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked for a "Não lidas" toggle on the Inbox screen, next to the filter chips (first as a sort: unread threads first). Since then #1359 sorts every Inbox unread first, so a sort toggle would change nothing. Gimenes asked to rebase; the toggle now filters.
+- Decision:
+  - The toggle is in the room sidebar inbox (`InboxList.svelte`), before the magnifier, a toggle like the pins button, labelled "Não lidas" / "Unread" (screen readers only under 20rem; the tooltip "Só não lidas" stays). It is outside the tablist, so it applies under every chip.
+  - On, `inboxUnreadOnly` keeps the rows with `unread > 0`; the order stays `conversationOrder`.
+  - One choice for all rooms, in `localStorage` (`vb:inboxUnreadOnly`, a new key so a sort choice saved by the first version does not hide threads), off by default. The browser app has no `track()`, so it sends no event.
+- Other options: a fourth chip "Não lidas" (it would replace the chip, not combine with Pra você or Done); a toggle per room.
+- Risk: low. It is local and off by default.
+- Undo: revert the commit.
+- Status: open
