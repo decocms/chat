@@ -1128,11 +1128,12 @@ app.use("*", async (c, next) => {
   if (channelWrite(c.req.method, new URL(c.req.url).pathname))
     return c.json({ error: CHANNEL_REFUSED }, 403);
   await next();
-  // The content API sends its own account pokes.
+  // The content API sends its own account pokes. Settings usage only writes analytics.
   if (
     c.req.method !== "GET" &&
     c.req.path.startsWith("/api/") &&
     c.req.path !== "/api/rpc" &&
+    c.req.path !== "/api/me/settings-usage" &&
     !isAppDocumentNavigation(c.req.raw) &&
     c.res.status < 400
   ) {
