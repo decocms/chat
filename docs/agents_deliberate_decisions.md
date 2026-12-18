@@ -7957,3 +7957,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · fix/dm-unread-returns · A DM read from the Inbox, or opened after a look, moves its read point
+
+- Agent: Claude Opus 5.5
+- Context: The rail's DM badge ("<name>: 6 mensagens novas") came back after the person read the DM many times. The D1 row showed the cause: the reader's `human_reads.last_id` was 6 behind the DM's newest line and `members.opened_at` had not moved for two days, so no `room.here` of theirs counted as an open in that time. `Book.roomHere` took any entry of the same person in `http_here` as "already open", a look from the Inbox (peek) too, so opening the DM after a look was a heartbeat: no `markRead`, no poke. And a look with `reads` only read its thread (`thread_reads`), never the DM's read point, which `/api/me` sends as `read_id`. The app's `seen` hid the badge until the next load. Not the `/api/me` cache (#1439): the D1 row itself was behind.
+- Decision: A room open that replaces the same person's look is an open (markRead, `opened_at`, the poke). A look that reads a DM's main thread moves the DM's read point to that thread's newest line (`Book.lookRead`), without clearing waits, as `readOnPost` does for an author who looks from the Inbox. It writes only when the point moves (checked against the room's own `p:<email>` receipt, not D1), then pokes the reader with an activity poke after the write.
+- Other options: Patch `/api/me` or its cache (the cache was right, D1 was behind). A look at any room's thread moves the room's read point (PO #5569: a look reads its thread, not the rest of the room). A D1 write on every heartbeat (D1 is overloaded).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open

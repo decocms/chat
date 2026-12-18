@@ -8032,7 +8032,8 @@ export class Book extends DurableObject<Env> {
   /** room.here: this person's app shows the room (thread), or left it (here = false). Online and reads follow, as
    *  for a socket. The answer is who is online, and whether this opened the room (the heartbeat repeats it).
    *  peek: a look from the Home (the Inbox's open item, as /ws/:id?peek=1 was): it gets the live events, and is not
-   *  online and reads nothing. It never replaces the room open in a tab of the same person. */
+   *  online. With `reads` it reads its thread, and a DM's main thread moves the DM's read point (lookRead). It never
+   *  replaces the room open in a tab of the same person; a room open replaces a look, and counts as an open. */
   roomHere(
     bookId: string,
     email: string,
@@ -8057,12 +8058,17 @@ export class Book extends DurableObject<Env> {
           peek: true,
           ...(reads ? { reads: true as const } : {}),
         };
+        if (reads && thread === "main" && this.isDm) this.lookRead(email);
       } else delete all[email];
       this.set("http_here", JSON.stringify(all));
       this.hereCache = all;
       return { online: this.online(), opened: false };
     }
-    const opened: boolean = here && this.knownThread(thread) && !all[email];
+    // A look of the same person (peek, the Inbox's open item) does not make this a heartbeat: the room was not open, so
+    // this open reads it (markRead below). Counting the look as open kept the DM's read point (human_reads) behind.
+    const was = all[email];
+    const opened: boolean =
+      here && this.knownThread(thread) && (!was || !!was.peek);
     if (here && this.knownThread(thread))
       all[email] = { thread, until: Date.now() + HTTP_HERE_MS };
     else delete all[email];
@@ -8085,6 +8091,29 @@ export class Book extends DurableObject<Env> {
     if (online.join(",") !== before) this.broadcast({ t: "online", online });
     // opened: not here a moment ago (a heartbeat is not an open).
     return { online, opened };
+  }
+  /** A look that reads a DM's main thread (room.here peek + reads) read the DM: the person's read point (human_reads,
+   *  /api/me read_id, the rail's DM badge) moves to its newest line, as the app's own `seen` already has it. No waits
+   *  are cleared: the asks of the DM's other threads stay (PO #5569), as for an author in readOnPost. Only when the
+   *  point moves: the look's heartbeat reads the room's own receipt (p:<email>, written by markRead), not D1. Then the
+   *  person's /api/me is stale (an activity poke: their people list is kept), after the write, never before it. */
+  private lookRead(email: string) {
+    const top =
+      (this.sql
+        .exec(`SELECT max(id) AS id FROM messages WHERE thread = 'main'`)
+        .one().id as number | null) ?? 0;
+    const read =
+      this.sql
+        .exec<{
+          read: number;
+        }>(`SELECT read FROM receipts WHERE agent = ?`, `p:${email}`)
+        .toArray()[0]?.read ?? 0;
+    if (top <= read) return;
+    this.ctx.waitUntil(
+      this.markRead([email], top, false)
+        .then(() => poke(this.env, [email], { t: "me" }, { activity: true }))
+        .catch((e) => console.error("look read", String(e))),
+    );
   }
   /** room.command: one room command over HTTP, as the socket runs it. The events the socket would have sent to this
    *  tab alone (files, doc, history, a repeat) come back in `events`. thread.open is room.here's thread. */
