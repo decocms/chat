@@ -7535,3 +7535,23 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. Only the look of two bars and one filter change.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-17 · fix/web-origin-957 · One identity for the web client
+
+- Agent: Codex
+- Context: Gimenes asked for one web origin in message labels, stored data and reports, including when the site is installed.
+- Decision: Normalize legacy web app values on ingestion and on reads. Sum past rollup rows into the web cohort before calculating rates or percentiles. New messages and reports use the web origin. Keep device-dependent installation, navigation and notification capabilities.
+- Other options: Rewrite historical message and rollup rows. Normalization uses the existing storage and keeps new and old clients compatible during rollout.
+- Risk: low
+- Undo: Revert the change. Rows created after the change carry the web origin.
+- Status: open
+
+### 2026-12-16 · codex/people-single-room-13159 · Read one shared room by rowid
+
+- Agent: Codex
+- Context: The people query in `meFor` searches memberships again even for a single shared room.
+- Decision: Use the book rowid inside the same statement when exactly one room matches. Keep the existing query for two or more rooms.
+- Other options: Grouping with the title slowed the local test with long titles. Ranking all rooms changed results for equal timestamps.
+- Risk: medium
+- Undo: Restore the original subquery in `src/services.ts`. No migration is necessary.
+- Status: open
