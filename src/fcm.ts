@@ -93,7 +93,7 @@ export function fcmMessage(token: string, p: Push) {
   if (p.book) data.book = p.book;
   if (p.thread) data.thread = p.thread;
   if (p.msg !== undefined) data.msg = String(p.msg);
-  if (p.ts !== undefined) data.ts = String(p.ts);
+  // Android treats ts by itself as support for thread-scoped reads. The read route still marks the whole room.
   // The conversation was already unread: the app adds this message to its notification (Book.notify `again`).
   if (p.again) data.again = "1";
   return {

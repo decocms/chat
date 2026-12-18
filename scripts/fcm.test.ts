@@ -109,14 +109,40 @@ test("ordinary activity cannot replace the FCM packet for a newer directed messa
     again: true,
   }).message;
   expect(common.android.collapse_key).not.toBe(directed.android.collapse_key);
-  expect(common.data).toMatchObject({ tag: push.tag, msg: "8", ts: "100" });
+  expect(common.data).toMatchObject({ tag: push.tag, msg: "8" });
   expect(common.data.again).toBeUndefined();
   expect(directed.data).toMatchObject({
     tag: push.tag,
     msg: "9",
-    ts: "101",
     again: "1",
   });
+});
+
+test("a push with a web timestamp keeps the installed Android read protocol", () => {
+  const push = {
+    title: "Message",
+    body: "text",
+    url: "/b/abc?t=thread#m8",
+    tag: "vb-abc-thread",
+    book: "abc",
+    thread: "thread",
+    msg: 8,
+    ts: 100,
+  };
+  for (const activity of [undefined, true] as const) {
+    const { data } = fcmMessage("tok", { ...push, activity }).message;
+    // These fields switch Android's notification action from a local dismiss to a server thread-read request.
+    for (const field of [
+      "kind",
+      "room_title",
+      "author",
+      "author_name",
+      "ts",
+      "speech",
+    ]) {
+      expect(data[field]).toBeUndefined();
+    }
+  }
 });
 
 test("the message is data only, with string values, short title and body, and the room's collapse key", () => {
