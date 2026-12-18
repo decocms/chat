@@ -20,6 +20,7 @@
   import OnboardingBanner from "./OnboardingBanner.svelte";
   import {
     checkHandle,
+    normalizeHandle,
     cleanName,
     matchingRooms,
     ROOM_SEARCH_FROM,
@@ -195,8 +196,11 @@
               $view.note ? "text-destructive" : "text-muted-foreground",
             ]}
           >
-            {#if $view.note === "taken"}{t(
-                "Alguém já usa esse @.",
+            {#if $view.note === "taken"}{t("@{handle} já está em uso.", {
+                handle: normalizeHandle($view.handle),
+              })}{:else if $view.note === "reserved"}{t(
+                "@{handle} é reservado pelo deco.chat.",
+                { handle: normalizeHandle($view.handle) },
               )}{:else if $view.note === "invalid"}{t(
                 "Use 2 a 24 letras, números, ponto, _ ou -.",
               )}{:else if handleOk.ok}{t(

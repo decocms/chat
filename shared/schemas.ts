@@ -697,6 +697,9 @@ export const RosterAgent = z.object({
   /** Removed from the room (its seat stays, soft deleted): only for its old messages' and acks' names, never shown as
    *  an agent of the room. Only on `roster_removed` rows (an older client reads `roster` as the live agents). */
   removed: z.optional(z.boolean()),
+  /** The tag that names it, without the `@`: an agent's full form (`ana-claude`), a channel bot's own @handle (`dex`,
+   *  `dex-bot`). Show and insert this; do not derive it from `name`. Absent from an older server. */
+  handle: z.optional(z.string()),
 });
 export type RosterAgent = z.infer<typeof RosterAgent>;
 export const AgentsResult = z.object({
@@ -1755,6 +1758,17 @@ export type ProfileSettingsResult = z.infer<typeof ProfileSettingsResult>;
 /** Your @handle (Settings › Profile): 2–24 of a-z, 0-9, ".", "_", "-", unique across the app. */
 export const HANDLE_RE = /^[a-z0-9][a-z0-9._-]{1,23}$/;
 export const SetHandleBody = z.object({ handle: z.string() });
+/** 409 of a handle write (POST /api/me/handle, a bot's install): the @handle's key (shared/mention.ts handleKey) is
+ *  someone's, or reserved. `taken_by` is only the kind, never who. `suggestion`: a free one, when the server has one
+ *  (a bot's `<name>-bot`). */
+export const HandleTaken = z.object({
+  error: z.literal("handle_taken"),
+  taken_by: z.enum(["person", "bot", "agent", "reserved"]),
+  /** The @handle refused, as the server read it (without the `@`). */
+  handle: z.optional(z.string()),
+  suggestion: z.optional(z.string()),
+});
+export type HandleTaken = z.infer<typeof HandleTaken>;
 export const SetHandleResult = z.object({ handle: z.string() });
 export type SetHandleResult = z.infer<typeof SetHandleResult>;
 
@@ -1869,11 +1883,17 @@ export const InstalledBot = z.object({
   ...Bot.shape,
   token: z.optional(z.string()),
   signing_secret: z.optional(z.string()),
+  /** The @handle asked for, when a person has it: the person keeps it and the bot got `name` (`<asked>-bot`). */
+  asked: z.optional(z.string()),
 });
 export type InstalledBot = z.infer<typeof InstalledBot>;
 export type BotFail = {
   error: string;
   status: 400 | 403 | 404 | 409 | 413 | 415 | 429;
+  /** With `error: "handle_taken"` (HandleTaken). */
+  taken_by?: HandleTaken["taken_by"];
+  handle?: string;
+  suggestion?: string;
 };
 /** What a test event returns: the delivery's result (never an error status: the receiver's answer is the answer) and the bot as it is after. */
 export const BotTestResult = z.object({

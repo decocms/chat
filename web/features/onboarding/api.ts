@@ -1,5 +1,9 @@
 import { client } from "../../lib/client/api";
-import { ErrorBody, SetHandleResult } from "../../../shared/schemas";
+import {
+  ErrorBody,
+  HandleTaken,
+  SetHandleResult,
+} from "../../../shared/schemas";
 import type { OrgRoomsResult } from "../../../shared/schemas";
 import { createAccountApi, type AccountApi } from "../account/api";
 import { fetchProfile, forgetProfile } from "../profile/api";
@@ -9,10 +13,10 @@ export type OnboardingApi = {
   handle(email: string): Promise<string | null>;
   /** POST /api/me {name}: the name as kept. */
   name(name: string): Promise<string>;
-  /** POST /api/me/handle: the @ as kept, or why not. */
+  /** POST /api/me/handle: the @ as kept, or why not (409 handle_taken: taken, or reserved by deco.chat). */
   setHandle(
     handle: string,
-  ): Promise<{ handle: string } | { error: "taken" | "invalid" }>;
+  ): Promise<{ handle: string } | { error: "taken" | "invalid" | "reserved" }>;
   /** GET /api/org/rooms: the rooms open to your company that you did not join. */
   orgRooms(): Promise<OrgRoomsResult>;
   /** POST /api/books/<id>/request: a room open to your company lets you in at once. */
@@ -33,11 +37,20 @@ export function createOnboardingApi(
         { init: { signal: timeout() } },
       );
       const value: unknown = await r.json().catch(() => null);
+      const status: number = r.status;
       if (r.ok) return SetHandleResult.parse(value);
       const body = ErrorBody.safeParse(value);
-      if (r.status === 409) return { error: "taken" };
+      if (r.status === 409) {
+        const taken = HandleTaken.safeParse(value);
+        return {
+          error:
+            taken.success && taken.data.taken_by === "reserved"
+              ? "reserved"
+              : "taken",
+        };
+      }
       if (r.status === 400) return { error: "invalid" };
-      throw Error(body.success ? body.data.error : `HTTP ${r.status}`);
+      throw Error(body.success ? body.data.error : `HTTP ${status}`);
     },
     orgRooms: () => account.orgRooms(timeout()),
     join: (room) => account.joinOrg(room, timeout()).then(() => {}),
