@@ -258,7 +258,7 @@
     enabled && "relative",
     (capped || moving) && "overflow-clip",
     capped &&
-      "max-h-70.5 supports-[block-size:calc-size(auto,min(size,1px))]:max-h-none supports-[block-size:calc-size(auto,min(size,1px))]:[block-size:calc-size(auto,min(size,calc(var(--spacing)*70.5)))]",
+      "max-h-74 supports-[block-size:calc-size(auto,min(size,1px))]:max-h-none supports-[block-size:calc-size(auto,min(size,1px))]:[block-size:calc-size(auto,min(size,calc(var(--spacing)*74)))]",
     enabled &&
       expanded &&
       "supports-[block-size:calc-size(auto,min(size,1px))]:[block-size:calc-size(auto,size)]",
@@ -273,7 +273,7 @@
       data-message-fold-limit
       bind:this={limit}
       aria-hidden="true"
-      class="pointer-events-none invisible absolute top-0 h-70.5 w-0"
+      class="pointer-events-none invisible absolute top-0 h-74 w-0"
     ></span>{/if}
   <div
     bind:this={content}
