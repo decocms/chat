@@ -174,7 +174,7 @@ Open the desktop sidebar search with the magnifier or `/`. The field starts clos
 1. The person icon at the end of the field ("Filtrar por pessoa") lists the room's members. The picked person is a chip before the words.
 2. A person with no words lists all of that person's own messages in the room, newest first. The messages of their agent are not included.
 3. The sidebar results and Search pane list loaded matches and the server's pages of the room's history (`GET /api/books/:id/search`). "Mostrar mais" gets the next page.
-4. Esc closes the sidebar search and returns focus to the magnifier. In the Search pane, Esc clears the words and the person. Backspace in an empty field removes the person.
+4. The sidebar search has one ×, which closes it; it has no × to clear the words (Gimenes, 2026-12-18). Esc closes the sidebar search and returns focus to the magnifier. In the Search pane, Esc clears the words and the person. Backspace in an empty field removes the person.
 5. When the search is empty, the pane that was open before comes back. If no pane was open, the pane closes. An empty Search pane never stays open.
 6. Phones: the search icon in the top bar opens the Search pane in the sheet. The field is at the top of the pane.
 
