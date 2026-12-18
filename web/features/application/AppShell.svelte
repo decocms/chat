@@ -41,6 +41,7 @@
   import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
   import { waitsByAction } from "../smart-inbox/groups";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
+  import type { Room } from "../../../shared/room";
   import SettingsNav from "../app-navigation/SettingsNav.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
@@ -393,15 +394,55 @@
       $application.route.kind === "room" &&
       isSmartInboxId($application.route.target.roomId),
   );
-  // The sidebar bar's search (SmartSidebar, its last button) searches the open room on a computer: the smart Inbox's,
-  // or a DM's or a group's. A DM's bar has no search (Gimenes, 2026-12-18: one search, in the sidebar's bar).
-  const smartSearchRoom = $derived(
+  // The sidebar bar's search (SmartSidebar, its last button) is always there on a computer (Gimenes, 2026-12-18: one
+  // search, in the sidebar's bar). Only what it searches changes: the open DM or group ("Buscar na conversa"), else
+  // the smart Inbox's room ("Buscar no Inbox"): open, or by its id under the home, `/?inbox` and a thread the Inbox
+  // opened (the server's search; no messages loaded here).
+  const openConversation = $derived(
     !phone.current &&
       dmRoute &&
       $application.route.kind === "room" &&
       $room.room?.id === $application.route.target.roomId
       ? $room.room
       : undefined,
+  );
+  // The smart Inbox's id, asked once (it is not among /api/me's books): the room the Inbox opens, made the first time.
+  let smartInboxId = $state<string | null>(null);
+  $effect(() => {
+    if (phone.current || !$personal.me || smartInboxId) return;
+    if (smartRoomDesk && $application.route.kind === "room") {
+      smartInboxId = $application.route.target.roomId;
+      return;
+    }
+    const controller = new AbortController();
+    services.personal.api.smartInbox(controller.signal).then(
+      ({ id }) => {
+        if (current()) smartInboxId ??= id;
+      },
+      () => {
+        /* Offline: asked again when the account changes. */
+      },
+    );
+    return () => controller.abort();
+  });
+  const smartSearchRoom = $derived.by(() => {
+    if (phone.current) return undefined;
+    if (openConversation) return openConversation;
+    const me = $personal.me;
+    const id = smartInboxId;
+    if (!me || !id) return undefined;
+    return {
+      id,
+      me: me.email,
+      members: [me.email],
+      names: undefined as Record<string, string> | undefined,
+      messages: [] as Room["messages"],
+      epics: [] as Room["epics"],
+      book: { title: "Inbox" },
+    };
+  });
+  const searchInbox = $derived(
+    !smartSearchRoom || isSmartInboxId(smartSearchRoom.id),
   );
   function smartKeys(event: KeyboardEvent) {
     if (!smartRoomDesk || event.defaultPrevented || !current()) return;
@@ -913,27 +954,25 @@
             t={services.t}
             onpick={pickSmart}
             top={welcome && $welcomeView ? welcomeTop : undefined}
-            search={smartSearchRoom ? inboxSearch : undefined}
-            searchLabel={smartRoomDesk
+            search={inboxSearch}
+            searchLabel={searchInbox
               ? services.t("Buscar no Inbox")
               : services.t("Buscar na conversa")}
-            searchTooltip={smartRoomDesk
+            searchTooltip={searchInbox
               ? services.t("Buscar no Inbox (/)")
               : services.t("Buscar na conversa (/)")}
-            searchPeople={smartSearchRoom
-              ? {
-                  me: smartSearchRoom.me,
-                  members: smartSearchRoom.members,
-                  vb: {
-                    t: services.t,
-                    name: (email) =>
-                      smartSearchRoom?.names?.[email] ??
-                      personName($personal.me ?? null, email),
-                    avatarVersion: (email) =>
-                      personVersion($personal.me ?? null, email),
-                  },
-                }
-              : undefined}
+            searchPeople={{
+              me: smartSearchRoom?.me ?? $personal.me?.email ?? "",
+              members: smartSearchRoom?.members ?? [],
+              vb: {
+                t: services.t,
+                name: (email) =>
+                  smartSearchRoom?.names?.[email] ??
+                  personName($personal.me ?? null, email),
+                avatarVersion: (email) =>
+                  personVersion($personal.me ?? null, email),
+              },
+            }}
             >{#snippet action()}{#if $personal.me}<NewMessage
                   me={$personal.me}
                   lang={services.language}
