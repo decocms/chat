@@ -1722,6 +1722,18 @@ export const MessageViaBody = z.object({ on: z.boolean() });
 export const MessageViaResult = z.object({ on: z.boolean() });
 export type MessageViaResult = z.infer<typeof MessageViaResult>;
 export const VibeStaleAlertsBody = z.object({ on: z.boolean() });
+export const SettingsUsageBody = z.union([
+  z.object({ section: z.literal("settings"), kind: z.literal("view") }),
+  z.object({
+    section: z.literal("sign_in"),
+    kind: z.enum(["view", "action"]),
+  }),
+  z.object({
+    section: z.enum(["agents", "cloud"]),
+    kind: z.enum(["view", "navigate", "action"]),
+  }),
+]);
+export type SettingsUsage = z.infer<typeof SettingsUsageBody>;
 export const ReadReceiptsResult = z.object({ on: z.boolean() });
 export type ReadReceiptsResult = z.infer<typeof ReadReceiptsResult>;
 export const ProfileSettingsResult = z.object({

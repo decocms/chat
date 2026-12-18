@@ -1101,6 +1101,8 @@ export function services(
     aiSpend: () => aiSpend(env),
     infraMonitor: (window) => infraMonitor(env, window),
     recordSends: (sends) => ctx.waitUntil(recordSends(env, email, sends)),
+    allowSettingsUsage: async () =>
+      (await env.AGENT_LIMIT.limit({ key: `settings-usage:${email}` })).success,
     // AGENT_LIMIT's 30 a minute per key: a page reports a few times a minute at most (start, hides, errors).
     recordRum: async (report) => {
       if (!(await env.AGENT_LIMIT.limit({ key: `rum:${email}` })).success)

@@ -52,6 +52,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 
 ## Entries
 
+### 2026-12-17 · feat/settings-usage-1871 · Measure deliberate use in Settings
+
+- Agent: Codex
+- Context: Account, Agents and Cloud agents fetch their data automatically. Requests to those loaders cannot show whether someone used the settings.
+- Decision: Record a visible Settings visit, section titles that stay at least 75% visible for one second, and deliberate navigation or control use. Record each signal once per mounted view and keep only the section and signal as event dimensions.
+- Other options: Page loads miss in-app navigation, and action counts alone miss the read-only sign-in history.
+- Risk: low
+- Undo: Remove the Settings usage event route and its browser callers.
+- Status: open
+
 ### 2026-11-24 · refactor/thread-done · A thread is done, never archived
 
 - Agent: claude-opus-5-5
