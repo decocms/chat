@@ -7,6 +7,7 @@ export type ThreadHeaderProps = {
   thread: string;
   owner: RoomMutations;
   vb: SidebarBridge;
+  onopenside: () => void;
   onrenameroom: () => void;
   titleId?: string;
   roomIcon?: string;

@@ -3998,6 +3998,7 @@ try {
     const inbox = new URL(seed.url()).pathname.split("/")[2]!;
     await seed.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
     const title = "Barra de abas no celular: ícones preenchidos e badges";
+    const threadName = title;
     const thread = {
       room: crypto.randomUUID().slice(0, 8),
       inbox: crypto.randomUUID().slice(0, 8),
@@ -4196,6 +4197,40 @@ try {
           assert.ok(
             !(await bar.isVisible()),
             `${where}: the bar shows over the keyboard`,
+          );
+        }
+        if (where === "room") {
+          // The room's main (Gui, df22340d thread 08810332): the title stays plain, the Threads button opens the
+          // drawer with the room's threads, and a thread's row there opens the thread.
+          await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+          const threads = page.locator("[data-room-bar] [data-phone-threads]");
+          await threads.waitFor();
+          assert.equal(
+            await page
+              .locator("[data-room-bar] [data-phone-title]")
+              .evaluate((node) => node.tagName === "BUTTON"),
+            false,
+            "main: the title is a button",
+          );
+          await page.screenshot({
+            path: join(out, `phone-main-threads-button-${scheme}-390.png`),
+          });
+          shots.push(`phone-main-threads-button-${scheme}-390.png`);
+          await threads.tap();
+          const drawer = page.locator("[data-room-sidebar]");
+          await drawer.getByText(threadName).first().waitFor();
+          await page.waitForTimeout(700);
+          await page.screenshot({
+            path: join(out, `phone-main-threads-drawer-${scheme}-390.png`),
+          });
+          shots.push(`phone-main-threads-drawer-${scheme}-390.png`);
+          await drawer.getByText(threadName).first().tap();
+          await page.waitForURL((url) => url.searchParams.get("t") === id);
+          await page.waitForTimeout(700);
+          assert.equal(
+            await drawer.count(),
+            0,
+            "main: the drawer stays open on a thread",
           );
         }
         await context.close();
