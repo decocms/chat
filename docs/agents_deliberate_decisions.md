@@ -7835,4 +7835,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A and C (not chosen by Gimenes). A second bar component for the phone (a copy of RailPill). The 8×3 px news bar (removed by Gimenes).
 - Risk: low
 - Undo: Revert the pull request.
+||||||| parent of be57c4b4 (fix(runner): a missing Claude Code turns the switch off with how to install it)
+### 2026-12-18 · fix/agent-missing-claude · A missing client turns the switch off
+
+- Agent: Claude Opus 5.5
+- Context: On a Windows computer without Claude Code, the runner ran `hc run … -- claude …`, `hc` failed with `spawn_failed … claude: not found on PATH`, and the runner reported `failed`. The server kept the stage `opening` for 60 s, then turned the switch off with the reason `runner` ("o runner não respondeu"), which was wrong. The desktop app showed "Abrindo o Claude Code…" all that time. Viktor asked for the fix. The choices below are not his.
+- Decision:
+  - Before `hc run`, the runner looks for the client on each open (`resolveAgent` in `cli/deco-chat.ts`), not in the one-hour memo of the check-in's `kinds`. When it is not there, the runner opens nothing and reports `gave_up` with `reason: "missing"` and the computer's platform (`win32`, `darwin`, `linux`) as `error`.
+  - The server turns the switch off at once with a new reason, `missing` (`shared/agentStage.ts`). `off_detail` is the platform, not a sentence: the app writes the install command in the person's language from it (`agentInstallHint` in `shared/agentStageText.ts`).
+  - On macOS and Linux the runner looks in the login shell too (`command -v`): a client that only nvm, asdf or a profile line puts on PATH still opens. Only an exit code of 1 means missing. A shell that fails or is slow is no proof, and the runner opens the agent as before.
+  - On Windows the runner passes the absolute path to `hc run`, and it looks in `%APPDATA%\npm` and `%LOCALAPPDATA%\Microsoft\WinGet\Links` too. Claude Code's installer often leaves `%USERPROFILE%\.local\bin` out of PATH, and herdr-core's PATH can be older than the install. An `.exe` comes before a `.cmd`.
+  - When an open finds a client that the memo of `kinds` does not have (or the reverse), the memo is cleared, so the next check-in sends the new `kinds`.
+- Other options: Keep `gave_up` with the reason `runner` and a sentence in `off_detail` (the app would show "o runner não respondeu" with an English sentence under it). Put the install text in English in `off_detail` (one language only). Look for the client only in `agentDirs` on macOS and Linux (a client from nvm would be reported missing).
+- Risk: low. An older server drops the `reason` field and turns the switch off with `runner` and the platform as its detail. Only a runner of 1.10.172 or newer sends it.
+- Undo: Revert the commit.
 - Status: open
