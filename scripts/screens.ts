@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3575,6 +3575,7 @@ try {
   if (flag("sidebar-bar")) await sidebarBarScreens(browser, shots);
   if (flag("dm-search")) await dmSearchScreens(browser, shots);
   if (flag("sidebar-search")) await sidebarSearchScreens(browser, shots);
+  if (flag("inbox-crumb-video")) await inboxCrumbVideo(browser, shots);
   if (flag("done-avatar")) await doneAvatarScreens(browser, shots);
   if (flag("for-you-empty")) await forYouEmptyScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
@@ -8995,6 +8996,53 @@ async function sidebarSearchScreens(
     }
     await context.close();
   }
+}
+
+// A video at 1440 of a thread the Inbox opened (`?inbox=1`) → the room's crumb → Back → Forward → Back, twice: the
+// frame changes inside a view transition (roomTransition), with no cut to the room's skeleton (Gimenes, 2026-12-18).
+async function inboxCrumbVideo(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('bia@${email.split("@")[1] ?? ""}', 'Bia de Teste')`}`.quiet();
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const id = await threadRoom(
+    "Sala do crumb",
+    [{ id: "e0000d01", title: "Revisar o fluxo de cadastro" }],
+    setup,
+    `bia@${email.split("@")[1] ?? ""}`,
+  );
+  await setup.close();
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+    recordVideo: { dir: out, size: { width: 1440, height: 900 } },
+  });
+  const page = await context.newPage();
+  await page.goto(`${base}/b/${id}?t=e0000d01&inbox=1`, {
+    waitUntil: "networkidle",
+  });
+  await page.waitForTimeout(1500);
+  for (let i = 0; i < 2; i++) {
+    await page.locator("[data-room-home]:visible").first().click();
+    await page.waitForTimeout(1200);
+    await page.goBack();
+    await page.waitForTimeout(1200);
+    await page.goForward();
+    await page.waitForTimeout(1200);
+    await page.goBack();
+    await page.waitForTimeout(1200);
+  }
+  const video = page.video();
+  await context.close();
+  const file = "inbox-crumb-1440.webm";
+  await video?.saveAs(join(out, file));
+  shots.push(file);
 }
 
 async function unreadOnlyScreens(

@@ -22,8 +22,12 @@ export const roomIdFromPath = (pathname: string) =>
 export function roomTransition(from: ApplicationRoute, to: ApplicationRoute) {
   // Between the Home's list and what it opens, the list stays: no transition (it froze the list while the room loads).
   if (listPage(from) && listPage(to)) return false;
+  // The same room in and out of the Home's list (the crumb, Back, Forward) changes the whole frame: the Inbox's sidebar
+  // and the room's. Without a transition it cut to the room's skeleton (Gimenes, 2026-12-18).
   if (from.kind === "room" && to.kind === "room")
-    return from.target.roomId !== to.target.roomId;
+    return (
+      from.target.roomId !== to.target.roomId || listRoom(from) !== listRoom(to)
+    );
   return (
     (from.kind === "home" && to.kind === "room") ||
     (from.kind === "room" && to.kind === "home")
