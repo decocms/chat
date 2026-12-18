@@ -795,21 +795,7 @@
           >{/if}
       </div>{/if}
     <!-- In a thread the top bar keeps only ← and the title (A, msg 2985): "Seus agents" stays on the Inbox's main. -->
-    <!-- Phone, a room's main: Threads opens the drawer with the room's threads (Gui, df22340d thread 08810332); the
-         title stays plain text (Gimenes, msg 3135). -->
-    {#if $geometry.mobile && !threadBar && roomMain && !solo}<IconButton
-        label={t("Threads")}
-        tooltipSide="bottom"
-        data-phone-threads
-        aria-pressed={$geometry.sheet === "side"}
-        size="icon"
-        class={[HEADER_PHONE_ICON, "aria-pressed:bg-accent md:hidden"].join(
-          " ",
-        )}
-        onclick={(event) => {
-          if (live(event)) header.onopenside();
-        }}><Icon icon="layers-two-01" size={20} /></IconButton
-      >{/if}
+    <!-- Phone: the room's threads are ⋮ › Threads (Gimenes, df22340d msgs 3279, 3283): no Threads button here. -->
     {#if $geometry.mobile && agents && !threadBar}{@render agents()}{/if}
     {#if $geometry.mobile && !threadBar}{#each phoneBar as item (item.pane)}<IconButton
           label={item.label}

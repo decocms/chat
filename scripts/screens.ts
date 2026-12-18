@@ -4436,11 +4436,16 @@ try {
           shots.push(`phone-keyboard-closed-${scheme}-390.png`);
         }
         if (where === "room") {
-          // The room's main (Gui, df22340d thread 08810332): the title stays plain, the Threads button opens the
-          // drawer with the room's threads, and a thread's row there opens the thread.
+          // The room's main (Gui, df22340d thread 08810332; Gimenes msgs 3279, 3283): the title stays plain, no Threads
+          // button in the top bar; ⋮ › Threads (first) opens the drawer with the room's threads, and a thread's row there
+          // opens the thread.
           await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-          const threads = page.locator("[data-room-bar] [data-phone-threads]");
-          await threads.waitFor();
+          await page.locator("[data-room-bar] [data-phone-more]").waitFor();
+          assert.equal(
+            await page.locator("[data-phone-threads]").count(),
+            0,
+            "main: a Threads button in the top bar",
+          );
           assert.equal(
             await page
               .locator("[data-room-bar] [data-phone-title]")
@@ -4449,10 +4454,18 @@ try {
             "main: the title is a button",
           );
           await page.screenshot({
-            path: join(out, `phone-main-threads-button-${scheme}-390.png`),
+            path: join(out, `phone-main-topbar-${scheme}-390.png`),
           });
-          shots.push(`phone-main-threads-button-${scheme}-390.png`);
-          await threads.tap();
+          shots.push(`phone-main-topbar-${scheme}-390.png`);
+          await page.locator("[data-room-bar] [data-phone-more]").click();
+          const first = page.locator("[data-phone-more-item]").first();
+          await first.waitFor();
+          assert.equal(
+            await first.getAttribute("data-phone-more-item"),
+            "threads",
+            "main: Threads is not ⋮'s first item",
+          );
+          await first.click();
           const drawer = page.locator("[data-room-sidebar]");
           await drawer.getByText(threadName).first().waitFor();
           await page.waitForTimeout(700);
