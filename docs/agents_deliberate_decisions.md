@@ -7489,3 +7489,15 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. It is local and off by default.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-18 · feat/flags-pilot · Deco Pilot flag: a Worker var, off by default
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for Deco Pilot in the desktop app behind a flag that his agent turns on one person at a time. He did not pick the name or who has it at first.
+- Decision:
+  - `/api/me` `flags.pilot`, decided by the Worker var `DECO_PILOT` with the values of `NATIVE_CALLS` (`src/flags.ts` `peopleOf`): unset, empty or `off` = nobody, `on` = everyone, emails = only those. It is off for everyone in code. `wrangler.jsonc` is not changed.
+  - The var is set as a secret (`wrangler secret put DECO_PILOT`), so a deploy does not reset it (a dashboard var is replaced by `wrangler.jsonc` on deploy).
+- Other options: an email list in code (each change is a deploy); a flags table in D1 (a migration for one flag).
+- Risk: low. Without the var, `/api/me` does not change.
+- Undo: delete the secret `DECO_PILOT`, or revert the commit.
+- Status: open

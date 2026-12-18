@@ -8,6 +8,7 @@
 export type FlagEnv = {
   DATAFLOW_WSME?: string;
   NATIVE_CALLS?: string;
+  DECO_PILOT?: string;
 };
 
 /** Who has the data flow. `on` is false only when nobody has it: callers then skip all the work. */
@@ -46,6 +47,13 @@ export function dataflowOn(env: FlagEnv, email: string) {
  *  - `on`: everyone;
  *  - emails, comma-separated: only these people (anything else is nobody). */
 export const callsPeople = (env: FlagEnv) => peopleOf(env.NATIVE_CALLS);
+/** Deco Pilot in the native desktop app (decocms/chat-desktop): the "Deco Pilot (experimental)" entry, which opens the
+ *  Deco Pilot app (decocms/deco-pilot) and stops it. Off by default, an experiment turned on one person at a time. The
+ *  Worker var `DECO_PILOT`, with the values of `NATIVE_CALLS`:
+ *  - not set, empty or `off`: nobody (the default);
+ *  - `on`: everyone;
+ *  - emails, comma-separated: only these people (anything else is nobody). */
+export const pilotPeople = (env: FlagEnv) => peopleOf(env.DECO_PILOT);
 const lists = new Map<string, (email: string) => boolean>();
 /** Who a var of that form names. Built once per value. */
 function peopleOf(value: string | undefined): (email: string) => boolean {
@@ -75,5 +83,6 @@ export function flagsFor(env: FlagEnv, email: string) {
   return {
     ...(dataflowOn(env, email) ? { dataflow: "wsme" as const } : {}),
     ...(callsPeople(env)(email) ? { calls: true as const } : {}),
+    ...(pilotPeople(env)(email) ? { pilot: true as const } : {}),
   };
 }
