@@ -3820,6 +3820,8 @@ try {
     // the bar's top line, or if the two numbers differ in height or in where they sit. The desktop rail's mark
     // (RailPill, Gimenes chose B in df22340d): only the open tab (Threads) has a bar, 24×3 px, 2 px above its foot;
     // Inbox (a number) and Salas have none (Gimenes, msg 2863). The run fails if it is missing, not there, or on another tab.
+    // The icons (Gimenes, msg 2918): layers (Threads) and a grid (Salas), filled on the open tab and an outline on the
+    // others; the cube is grey and faded when Inbox is not open. The run fails if one is not so.
     const book = "ffffffffffff";
     const fake = (page: Page) =>
       page.route(/\/api\/me(\?|$)/, async (route) => {
@@ -3916,6 +3918,49 @@ try {
           .count(),
         0,
         "a tab other than the open one has a bar",
+      );
+      const look = await bar.evaluate((nav) =>
+        Object.fromEntries(
+          [...nav.querySelectorAll<HTMLElement>("[data-phone-tab]")].map(
+            (tab) => {
+              const svg = tab.querySelector("svg[data-phone-tab-icon]");
+              const cube = tab.querySelector<HTMLElement>(
+                '[data-avatar="vibe"]',
+              );
+              return [
+                tab.dataset.phoneTab!,
+                {
+                  icon: svg?.querySelector("use")?.getAttribute("href") ?? "",
+                  fill: svg ? getComputedStyle(svg).fill : "",
+                  cube: cube ? getComputedStyle(cube).filter : "",
+                },
+              ];
+            },
+          ),
+        ),
+      );
+      assert.ok(
+        look.threads!.icon.endsWith("#layers-two-01"),
+        "Threads is not the layers icon",
+      );
+      assert.ok(
+        look.rooms!.icon.endsWith("#grid-01"),
+        "Salas is not the grid icon",
+      );
+      assert.notEqual(
+        look.threads!.fill,
+        "none",
+        "Threads (open) is not filled",
+      );
+      assert.equal(
+        look.rooms!.fill,
+        "none",
+        "Salas (not open) is not an outline",
+      );
+      assert.match(
+        look.inbox!.cube,
+        /grayscale\(1\)/,
+        "the cube is not grey when Inbox is not open",
       );
       await page.screenshot({
         path: join(out, `phone-tabs-${scheme}-390.png`),

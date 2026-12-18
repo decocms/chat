@@ -57,9 +57,15 @@
       ><!-- One 24px box for the cube and the icons, so each number sits at the same place; one badge for both
         numbers, the sidebar's (StateBadge), so they have the same height and font (Gimenes, df22340d). --><span
         class="relative flex size-6 items-center justify-center"
-        >{#if tab.id === "inbox"}<VibeCube size="xs" />{:else}<Icon
-            icon={tab.id === "threads" ? "message-circle-01" : "hash-02"}
+        ><!-- Layers and a grid (Gimenes, msg 2918): an outline when the tab is not open, filled when it is; the cube
+          is grey and faded when Inbox is not open, in colour when it is. -->{#if tab.id === "inbox"}<VibeCube
+            size="xs"
+            class={current === "inbox" ? undefined : "opacity-55 grayscale"}
+          />{:else}<Icon
+            icon={tab.id === "threads" ? "layers-two-01" : "grid-01"}
             size={24}
+            fill={current === tab.id ? "currentColor" : "none"}
+            data-phone-tab-icon={current === tab.id ? "filled" : "outline"}
           />{/if}{#if tab.count}<span
             data-phone-tab-count
             class="absolute -top-1.5 -right-2.5 flex"
