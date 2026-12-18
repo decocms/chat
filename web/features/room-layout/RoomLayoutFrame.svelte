@@ -163,8 +163,9 @@
     ]}
   >
     {#if $view.mobile}
-      <!-- Phones: the threads are a drawer from the top, the same Drawer as every phone drawer (Gimenes #6221).
-           Closing it goes through the room's history, so Back closes it too. -->
+      <!-- Phones: the room's threads are a drawer from the top, the same Drawer as every phone drawer (Gimenes #6221),
+           opened by the Threads button of a room's main chat and ⋮ › Threads (Gimenes, df22340d thread 08810332 msg
+           3283). Closing it goes through the room's history, so Back closes it too. -->
       <Drawer
         open={$view.active && $view.sheet === "side"}
         onOpenChange={(open) => {
