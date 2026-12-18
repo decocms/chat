@@ -339,6 +339,7 @@ const EN: Readonly<Record<string, string>> = {
   "Fechar busca": "Close search",
   "Buscar no Inbox": "Search the Inbox",
   "Buscar no Inbox (/)": "Search the Inbox (/)",
+  "Buscar na conversa (/)": "Search this conversation (/)",
   "Buscar na sala (/)": "Search this room (/)",
   "Threads que esperam por você": "Threads waiting on you",
   "Todas as threads da sala, feitas também":

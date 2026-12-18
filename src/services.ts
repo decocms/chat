@@ -35,7 +35,7 @@ import {
 } from "../shared/schemas";
 import { startRoom } from "./start-room";
 import { ARCHIVED_DMS_SQL } from "./archived";
-import { canDm, dmIds, openDm, openDmWith } from "./dm";
+import { canDm, dmIds, openDmWith } from "./dm";
 import { openSmartInbox } from "./smartInbox";
 import { findSecret } from "./secrets";
 import {
@@ -69,6 +69,7 @@ import {
   typesError,
   waitsFor,
   waitCountsFor,
+  openRoom,
 } from "./rooms";
 import { sendInviteEmail } from "./invite-mail";
 import { track } from "./track";
@@ -571,10 +572,11 @@ export function services(
         return { online: out.online };
       },
       call: (roomId) => bookStub(env, roomId).callState(roomId),
-      // As /ws/:id: the first open of your DM makes it. Not for a CLI hub's grant (it only reads).
+      // As /ws/:id: the first open of your DM makes it, a room open to your company lets you in. Not for a CLI hub's
+      // grant (it only reads).
       ...(opts.agentRpc
         ? {}
-        : { openDm: (roomId: string) => openDm(env, roomId, email) }),
+        : { openRoom: (roomId: string) => openRoom(env, roomId, email) }),
     },
     roomState: (roomId, query) =>
       bookStub(env, roomId).roomState(roomId, email, query),

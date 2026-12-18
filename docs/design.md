@@ -137,7 +137,7 @@ Its parts are in this order (Gimenes #6099, #6113, #6122):
    - That ⋮ has "Copiar link da thread" (`link-01`) first, then "Renomear thread" (Pamela, 2026-12-17: the same items as the desktop app). The phone's ⋮ has them in the same order. It copies the thread's link (`threadLink`, `/b/<room>?t=<thread>`) and the room's notice says "Copiado". The main thread has no such item: the room's link is in the central bar.
 3. The controls of the view. A call with people in it shows its green phone here (`CallControls`).
 4. A vertical `Separator`.
-5. In a room, the room actions. In a DM, its conversation search field. Typing in a DM opens the Search pane.
+5. In a room, the room actions. A DM has no search in its bar: its search is the last button of the sidebar's bar (Gimenes, 2026-12-18).
 6. No pane buttons: the panes are on the side panel's card, and the open panes are chips in the panel column's header (see "The side panel"). With the panel open the bar ends at the column's left border. A group conversation has a DM's bar (its people's faces and its title).
 7. In a room that you are in, "Convidar pessoas" (an icon button, `user-plus-01`). It opens the invite modal (`InviteDialog`) without the Equipe pane. A DM and a group conversation do not have it (Thales).
 8. The call button shows the phone and "Call" (Valls). When the room records calls, a chevron marks the menu with "Iniciar chamada" ("Ligar para <name>" in a DM) and "Call sem gravar". In other rooms a click starts the call. Below 36rem of top bar width, Call and the thread status keep a visible icon and their names in tooltips. The loading bar uses the same width rule.
@@ -167,14 +167,14 @@ The separator divides two scopes. On its left, the controls change the view in t
 
 ### The room's search
 
-Open the desktop sidebar search with the magnifier or `/`. The field starts closed. The field replaces the filters while it is open. Matches replace the thread list. Click a matching message to jump to it. The smart Inbox uses this search for messages in its own room.
+Open the desktop sidebar search with the magnifier or `/`. The field starts closed. The field replaces the filters while it is open. Matches replace the thread list. Click a matching message to jump to it. The smart Inbox uses this search for messages in its own room. A DM or a group conversation uses it too: the last button of the sidebar's bar (`SmartSidebar`), "Buscar na conversa (/)", searches the open conversation (Gimenes, 2026-12-18).
 
 `RoomSearchField` finds messages by words, a person, or both. A room's sidebar search also finds thread titles.
 
 1. The person icon at the end of the field ("Filtrar por pessoa") lists the room's members. The picked person is a chip before the words.
 2. A person with no words lists all of that person's own messages in the room, newest first. The messages of their agent are not included.
 3. The sidebar results and Search pane list loaded matches and the server's pages of the room's history (`GET /api/books/:id/search`). "Mostrar mais" gets the next page.
-4. Esc closes the sidebar search and returns focus to the magnifier. In the Search pane, Esc clears the words and the person. Backspace in an empty field removes the person.
+4. The sidebar search has one ×, which closes it; it has no × to clear the words (Gimenes, 2026-12-18). Esc closes the sidebar search and returns focus to the magnifier. In the Search pane, Esc clears the words and the person. Backspace in an empty field removes the person.
 5. When the search is empty, the pane that was open before comes back. If no pane was open, the pane closes. An empty Search pane never stays open.
 6. Phones: the search icon in the top bar opens the Search pane in the sheet. The field is at the top of the pane.
 

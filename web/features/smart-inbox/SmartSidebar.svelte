@@ -27,6 +27,8 @@
     dms,
     search,
     searchPeople,
+    searchLabel = t("Buscar no Inbox"),
+    searchTooltip = t("Buscar no Inbox (/)"),
   }: {
     mode: SmartSidebarTab;
     t: (pt: string, vars?: Record<string, string | number>) => string;
@@ -43,6 +45,9 @@
       ComponentProps<typeof InboxSearchField>,
       "me" | "members" | "vb"
     >;
+    /** The search's name and tooltip: the Inbox's, or the open DM's ("Buscar na conversa"; Gimenes, 2026-12-18). */
+    searchLabel?: string;
+    searchTooltip?: string;
   } = $props();
   // Pra você | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM and the search, always the last button
   // (#12887; Pra você is always unread first, then by time). The buttons are the room sidebar's (SidebarBarButton, 26px),
@@ -140,8 +145,8 @@
             >{@render action()}</span
           >{/if}{#if search}<SidebarBarButton
             bind:ref={searchTrigger}
-            label={t("Buscar no Inbox")}
-            tooltip={t("Buscar no Inbox (/)")}
+            label={searchLabel}
+            tooltip={searchTooltip}
             data-inbox-search-open
             aria-expanded={searching}
             onclick={() => (searching = true)}
@@ -153,7 +158,7 @@
         surface={searchSurface}
         bind:value={searchValue}
         {...searchPeople}
-        placeholder={t("Buscar no Inbox")}
+        placeholder={searchLabel}
         onclose={closeSearch}
       />{/if}
   </SidebarHeader>
