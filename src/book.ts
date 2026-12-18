@@ -4824,6 +4824,8 @@ export class Book extends DurableObject<Env> {
         | "fire"
         | "call"
         | "presence"
+        // A channel bot's line drawn as a draft (BotPostBody tone).
+        | "draft"
         | typeof CALL_NOTE_TAG;
       replyTo?: number;
       choices?: {
@@ -9651,6 +9653,8 @@ export class Book extends DurableObject<Env> {
     /** A permission ask's tool and URL hosts, from the hook (shared/approveRules.ts): this person's rules in this room
      *  may approve it, and "Aprovar sempre" proposes its rule from it. */
     permission?: PermissionTarget,
+    /** A channel bot's line drawn as a draft (shared/schemas.ts BotTone): stored as its tag. */
+    tone?: "draft",
   ) {
     this.bind(bookId);
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
@@ -9795,7 +9799,7 @@ export class Book extends DurableObject<Env> {
       kind: "agent",
       files,
       via: model,
-      tag: done ? "done" : undefined,
+      tag: done ? "done" : tone,
       replyTo,
       // The ask keeps its tool and hosts, so "Aprovar sempre" can show and make its rule.
       choices:

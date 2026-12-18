@@ -30,6 +30,7 @@ import { ClientIdSchema } from "../shared/commands";
 import {
   BotAckBody,
   BotPostBody,
+  type BotTone,
   BotThreadBody,
   type Bot,
   type BotFail,
@@ -650,7 +651,8 @@ export async function botAckRoute(c: Context<Ctx>) {
     : c.json({ ok: true });
 }
 
-/** A bot's line, the one way both routes write: as the bot (its email, seat name, agent id), kind channel. */
+/** A bot's line, the one way both routes write: as the bot (its email, seat name, agent id), kind channel. `tone`
+ *  "draft" is kept as the line's tag (Book.agentPost), so the room draws it as a draft. */
 function postAsBot(
   stub: ReturnType<typeof bookStub>,
   room: string,
@@ -660,6 +662,7 @@ function postAsBot(
   thread: string,
   replyTo: number | undefined,
   clientId: string | undefined,
+  tone?: BotTone,
 ) {
   return stub.agentPost(
     room,
@@ -681,6 +684,9 @@ function postAsBot(
     false,
     seat.agent_id,
     undefined,
+    undefined,
+    undefined,
+    tone,
   );
 }
 
@@ -730,7 +736,7 @@ export async function botThreadRoute(c: Context<Ctx>) {
     return fail("body must be JSON", 400);
   }
   const body = BotThreadBody.safeParse(json);
-  const shape = `body: {"from_message_id": number, "title": string (1-${THREAD_TITLE_MAX}), "why"?: string, "text"?: string, "client_id"?: string}`;
+  const shape = `body: {"from_message_id": number, "title": string (1-${THREAD_TITLE_MAX}), "why"?: string, "text"?: string, "client_id"?: string, "tone"?: "draft"}`;
   // raw-text: the bot's own input, before it is stored (linkText runs in agentPost)
   if (
     !body.success ||
@@ -738,7 +744,7 @@ export async function botThreadRoute(c: Context<Ctx>) {
     body.data.title.trim().length > THREAD_TITLE_MAX
   )
     return fail(shape, 400);
-  const { from_message_id, title, why, text, client_id } = body.data;
+  const { from_message_id, title, why, text, client_id, tone } = body.data;
   const clientId = client_id ?? c.req.header("idempotency-key");
   if (clientId !== undefined && !z.safeParse(ClientIdSchema, clientId).success)
     return fail("client_id: 8 to 64 characters of A-Z a-z 0-9 _ -", 400);
@@ -812,6 +818,7 @@ export async function botThreadRoute(c: Context<Ctx>) {
       opened.thread,
       undefined,
       clientId,
+      tone,
     );
     if (!line.ok) {
       const gone =
@@ -871,10 +878,10 @@ export async function botPostRoute(c: Context<Ctx>) {
   }
   const body = BotPostBody.safeParse(json);
   const shape =
-    'body: {"text": string, "thread"?: string, "reply_to"?: number, "client_id"?: string}';
+    'body: {"text": string, "thread"?: string, "reply_to"?: number, "client_id"?: string, "tone"?: "draft"}';
   // raw-text: the bot's own input, before it is stored (linkText runs in agentPost)
   if (!body.success || !body.data.text.trim()) return fail(shape, 400);
-  const { text, thread, reply_to, client_id } = body.data;
+  const { text, thread, reply_to, client_id, tone } = body.data;
   const clientId = client_id ?? c.req.header("idempotency-key");
   if (clientId !== undefined && !z.safeParse(ClientIdSchema, clientId).success)
     return fail("client_id: 8 to 64 characters of A-Z a-z 0-9 _ -", 400);
@@ -897,6 +904,7 @@ export async function botPostRoute(c: Context<Ctx>) {
     thread ?? "",
     reply_to,
     clientId,
+    tone,
   );
 
   if (!posted.ok) {

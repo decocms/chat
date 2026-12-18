@@ -7456,3 +7456,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-17 · aline/bot-draft-tone · A bot's draft line is green, kept as its tag
+
+- Agent: claude-opus-5-5
+- Context: Aline asked for the support bot's drafts ("📝 Rascunho pronto") to stand out in the deco green instead of looking like every other line.
+- Decision: The bot's post and thread routes take an optional `tone: "draft"`, stored in the existing `messages.tag` column ("draft"). `Message.svelte` draws a draft line with `border-l-2 border-brand-soft bg-brand/10`. A line that mentions you or waits on you keeps its own mark.
+- Other options: A new `tone` column. Not done: `tag` already marks lines the room draws apart (done, reminder, presence) and needs no migration. Let a bot pick any color. Not done: one fixed meaning keeps the room's look consistent.
+- Risk: low. A new optional field; old clients ignore the tag and show the line as before.
+- Undo: Revert this commit.
+- Status: open
