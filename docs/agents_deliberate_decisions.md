@@ -8137,3 +8137,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-18 · fix/phone-bar-keyboard · The phone's foot bar hides on the keyboard, not the focus
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d msg 3238): a tap on the composer hid the thread's bar, the bar did not come back when the keyboard closed, and a character showed in the composer. The bar and its row hid on `:focus-within` of the composer: iOS (Done, a swipe) and Android (back) close the keyboard and keep the focus, and the focus comes at the tap, so the composer fell 58 px under the finger before the keyboard was up.
+- Decision: `watchKeyboard` (`web/features/app-navigation/keyboard.ts`, started by AppShell) sets `data-keyboard` on `<html>` while a text field has the focus and the visual viewport (times its zoom) ends over 150 px above the layout viewport (`documentElement.clientHeight`). The bar and the tab-bar row hide on `:root[data-keyboard]`. A blur, a resize or a focus change measures again in the next frame.
+- Other options: Blur the field when the viewport grows (it closes nothing on iOS and takes a draft's caret away). The `virtualKeyboard` API (Chrome only, not iOS). Hide on focus with a delay (the bar still would not come back on back or Done).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open

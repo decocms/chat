@@ -16,6 +16,7 @@
   import { createApplicationShellEffects } from "./shellBrowser";
   import { createApplicationInbox } from "./inbox";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
+  import { watchKeyboard } from "../app-navigation/keyboard";
   import DmNav from "../app-navigation/DmNav.svelte";
   import PaneLoading from "../../lib/components/PaneLoading.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
@@ -771,6 +772,8 @@
         void services.navigation.callbacks.smartInbox?.().catch(() => {});
     },
   });
+  // The phone's keyboard, `data-keyboard` on <html>: the foot bar hides on it, not on the composer's focus (msg 3238).
+  onMount(() => watchKeyboard());
   onMount(() => {
     effects.documentLanguage(services.language);
     const stopTheme = effects.listenTheme(() => {
