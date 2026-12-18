@@ -108,6 +108,10 @@ import {
   MessageViaBody,
   MessageViaResult,
   VibeStaleAlertsBody,
+  SettingsUsageBody,
+  NotificationLevelBody,
+  type NotificationLevelResult,
+  type NotificationLevel,
   ReadReceiptsResult,
   SetHandleBody,
   type SetHandleResult,
@@ -340,6 +344,7 @@ export interface ApiServices {
   inboxThreads(page?: {
     limit: number;
     cursor?: string;
+    room?: string;
   }): Promise<InboxThreadsResult>;
   /** Mark an open thread done from the Inbox; false = no such open thread. */
   threadDone(roomId: string, epicId: string): Promise<boolean>;
@@ -632,6 +637,9 @@ export interface ApiServices {
   setProfilePublic(on: boolean): Promise<ProfileSettingsResult>;
   /** "Aprovar tudo" for your account (src/agent.ts permission_wait), on or off. */
   setAutoApprove(on: boolean): Promise<AutoApproveResult>;
+  setNotificationLevel(
+    level: NotificationLevel,
+  ): Promise<NotificationLevelResult>;
   setVibeStaleAlerts(on: boolean): Promise<{ on: boolean }>;
   /** Change your @handle (unique among people and bots); "taken" when someone has it, or it is reserved. */
   setHandle(
@@ -650,6 +658,7 @@ export interface ApiServices {
   recordSends(sends: SendRecord[]): void;
   /** Browser RUM (src/rum.ts): false = over the person's rate limit; else the report is rolled up in the background. */
   recordRum(report: RumReportBody): Promise<boolean>;
+  allowSettingsUsage(): Promise<boolean>;
   /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. */
   growthMetrics(window: InfraWindow): Promise<GrowthMetrics>;
   /** What deco.chat costs, by branch and leaf, per day (src/costs.ts costsReport), same rooms and people as aiSpend. */
@@ -1372,6 +1381,7 @@ export const accountApi = api
         limit: one(value.limit) || undefined,
         cursor: one(value.cursor) || undefined,
         via: one(value.via) || undefined,
+        room: one(value.room) || undefined,
       };
     }),
     async (c) => {
@@ -1387,8 +1397,12 @@ export const accountApi = api
         (await c
           .get("svc")
           .inboxThreads(
-            Number.isFinite(limit) && limit > 0
-              ? { limit, cursor: q.cursor }
+            q.room || (Number.isFinite(limit) && limit > 0)
+              ? {
+                  limit: Number.isFinite(limit) && limit > 0 ? limit : 10,
+                  cursor: q.cursor,
+                  room: q.room,
+                }
               : undefined,
           )) satisfies InboxThreadsResult,
         200,
@@ -3026,6 +3040,29 @@ export const meApi = botsApi
   // Released clients still call these settings routes. They return the effective state without changing it.
   .post("/api/me/message-via", body(MessageViaBody), (c) =>
     c.json({ on: true } satisfies MessageViaResult, 200, noStore),
+  )
+  .post("/api/me/settings-usage", body(SettingsUsageBody), async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.allowSettingsUsage()))
+      return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
+    const { section, kind } = c.req.valid("json");
+    svc.track("settings_usage", { section, kind });
+    return c.body(null, 204, noStore);
+  })
+  .post(
+    "/api/me/notification-level",
+    body(NotificationLevelBody),
+    async (c) => {
+      const svc = c.get("svc");
+      if (!svc.sameOrigin)
+        return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+      const { level } = c.req.valid("json");
+      const result = await svc.setNotificationLevel(level);
+      svc.track("notification_level", { level });
+      return c.json(result satisfies NotificationLevelResult, 200, noStore);
+    },
   )
   .post("/api/me/vibe-stale-alerts", body(VibeStaleAlertsBody), async (c) => {
     const svc = c.get("svc");

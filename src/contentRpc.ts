@@ -31,7 +31,13 @@ export type ContentPorts = {
   /** src/roomAgents.ts linkAgents: the room's agents by id, removed ones too. */
   agents(room: string): Promise<{ agent_id: string; owner: string; name: string; gone?: boolean }[]>;
   /** Book.httpCommand: one room command, as the socket runs it. */
-  command(room: string, command: RoomCommand): Promise<{ ok: true; events: unknown[] } | { ok: false; error: string }>;
+  command(
+    room: string,
+    command: RoomCommand,
+  ): Promise<
+    | { ok: true; events: unknown[]; dismiss_revision?: number }
+    | { ok: false; error: string }
+  >;
   /** Book.roomHere: the app shows the room (or left it). peek: only a look from the Home. */
   here(room: string, thread: string, here: boolean, peek: boolean, reads?: boolean): Promise<{ online: string[] }>;
   /** Book.callState: the room's `call` event. */
@@ -93,8 +99,17 @@ const handlers: Handlers = {
   async "room.command"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);
     const out = await ports.command(p.room, p.command);
-    if (!out.ok) throw new ContentRpcError(ContentErrorCode.REFUSED, out.error, { room: p.room, command: p.command.t });
-    return { events: out.events };
+    if (!out.ok)
+      throw new ContentRpcError(ContentErrorCode.REFUSED, out.error, {
+        room: p.room,
+        command: p.command.t,
+      });
+    return {
+      events: out.events,
+      ...(out.dismiss_revision !== undefined
+        ? { dismiss_revision: out.dismiss_revision }
+        : {}),
+    };
   },
   async "room.here"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);

@@ -86,9 +86,7 @@
         class={itemClass}
         data-thread-menu-dismiss
         onSelect={ondismiss}
-        ><Icon icon="bell-off-01" />{t(
-          "Dispensar notificações",
-        )}</DropdownMenuItem
+        ><Icon icon="bell-off-01" />{t("Não tenho interesse")}</DropdownMenuItem
       >{/if}
     {#if onstatus}<DropdownMenuItem
         class={itemClass}

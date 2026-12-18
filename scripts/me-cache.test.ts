@@ -110,7 +110,7 @@ function fakeEnv(
         first: async () => {
           reads.push(sql);
           if (
-            sql.includes("auto_approve, vibe_stale_alerts,") &&
+            sql.includes("THEN u.vibe_stale_alerts") &&
             options.profileReadError
           )
             throw options.profileReadError;
@@ -187,8 +187,8 @@ test("a cache miss keeps the profile readable while the stalled-alerts column is
     vibe_stale_alerts: false,
   });
   expect(f.reads.filter((sql) => sql.includes("auto_approve,"))).toEqual([
-    expect.stringContaining("auto_approve, vibe_stale_alerts,"),
-    expect.stringContaining("auto_approve, NULL AS vibe_stale_alerts,"),
+    expect.stringContaining("THEN u.vibe_stale_alerts"),
+    expect.stringContaining("ns.level = 'verbose' AS vibe_stale_alerts"),
   ]);
 });
 

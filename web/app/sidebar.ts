@@ -29,6 +29,7 @@ export type SidebarBridge = {
 };
 
 export type SidebarProps = {
+  scopedForYou?: import("../features/room-sidebar/inbox").ScopedForYou;
   appNavigation?: { controller: AppNavigationSession; lang: HomeLanguage };
   room: Room;
   thread: string;

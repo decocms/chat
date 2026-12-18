@@ -52,6 +52,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 
 ## Entries
 
+### 2026-12-17 · feat/settings-usage-1871 · Measure deliberate use in Settings
+
+- Agent: Codex
+- Context: Account, Agents and Cloud agents fetch their data automatically. Requests to those loaders cannot show whether someone used the settings.
+- Decision: Record a visible Settings visit, section titles that stay at least 75% visible for one second, and deliberate navigation or control use. Record each signal once per mounted view and keep only the section and signal as event dimensions.
+- Other options: Page loads miss in-app navigation, and action counts alone miss the read-only sign-in history.
+- Risk: low
+- Undo: Remove the Settings usage event route and its browser callers.
+- Status: open
+
 ### 2026-11-24 · refactor/thread-done · A thread is done, never archived
 
 - Agent: claude-opus-5-5
@@ -7437,4 +7447,34 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. Before the one-off rename, a bot that has the name of a person keeps that name. The person wins a plain `@name`, so that bot can be called only by a link. Production data stays the same until a human runs the plan.
 - Undo: Revert the commit. The `handles` table can stay, nothing else reads it.
 ||||||| 2c775efa
+- Status: open
+
+### 2026-12-17 · feat/long-message-fold-1799 · Clip one measured message body
+
+- Agent: Codex
+- Context: Gimenes approved the message mock with a fade for text, images and apps. The preview height needs to work with the actual message at any chat width.
+- Decision: `MessageFold` measures the natural height of the existing body. It animates between the preview and natural heights with Web Animations. It keeps partially clipped controls inert until visible.
+- Other options: A character count cannot measure attachments or text wrap. Rendering a second preview would mount the message body and its interactive content twice.
+- Risk: low.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-17 · fix/long-message-css-1854 · Clip chat messages on first paint
+
+- Agent: Codex
+- Context: Gimenes asked to use CSS for the fold and avoid drawing a message open to measure it.
+- Decision: CSS caps the closed body immediately and uses intrinsic sizes for its transition. An asynchronous size observer shows the disclosure for bodies that exceed the cap. An intersection observer controls focus and playback at the clip boundary.
+- Other options: Keep the measured Web Animations transition, which needs layout reads on toggle and resize. Scroll state queries need a scroll container. The fold clips without adding a second scroll area.
+- Risk: low. An engine without intrinsic size transitions changes height at once.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-17 · feat/room-breadcrumb-inbox-search-1784 · Inline message search
+
+- Agent: Codex
+- Context: Gimenes asked for the room breadcrumb, closed sidebar search, and message search in the Inbox (#1784).
+- Decision: Reuse the same field and inline results in rooms and the smart Inbox. The field keeps the existing person filter and history pages.
+- Other options: A global message search would also search other rooms. The Inbox search uses its own room ID.
+- Risk: low.
+- Undo: Revert the commit.
 - Status: open

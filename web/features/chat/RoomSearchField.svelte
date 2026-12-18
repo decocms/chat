@@ -25,6 +25,7 @@
     placeholder,
     vb,
     focus = false,
+    onclose,
     class: className = "",
   }: {
     value: SearchFilter;
@@ -39,6 +40,8 @@
     };
     /** Takes the focus when it is drawn (the phone's Search pane). */
     focus?: boolean;
+    /** The inline sidebar closes on Esc and returns focus to its opener. */
+    onclose?: () => void;
     class?: string;
   } = $props();
   let open = $state(false),
@@ -93,6 +96,8 @@
       ></span
     >{/if}<input
     bind:this={field}
+    data-inbox-search-input={onclose ? "" : undefined}
+    autocomplete="off"
     type="text"
     inputmode="search"
     value={value.text}
@@ -103,8 +108,13 @@
     onkeydown={(event) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onchange(NO_SEARCH);
-        event.currentTarget.blur();
+        if (onclose) {
+          event.stopPropagation();
+          onclose();
+        } else {
+          onchange(NO_SEARCH);
+          event.currentTarget.blur();
+        }
       } else if (
         event.key === "Backspace" &&
         value.person &&

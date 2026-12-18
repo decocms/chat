@@ -27,7 +27,9 @@
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
   import { inboxNeedsYou } from "../waits/model";
-  import { isConversationRoom } from "../home/model";
+  import { isConversationRoom, personName, personVersion } from "../home/model";
+  import InboxSearchResults from "../room-sidebar/InboxSearchResults.svelte";
+  import type { SearchFilter } from "../chat/roomSearch";
   import { isSmartInboxId } from "../../../shared/dm";
   import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
   import { waitsByAction } from "../smart-inbox/groups";
@@ -41,6 +43,7 @@
   import InboxShortcut from "../user-center/InboxShortcut.svelte";
   import Requests from "../app-navigation/Requests.svelte";
   import DeviceLockScreen from "../account/DeviceLockScreen.svelte";
+  import { recordSettingsUsage } from "../account/api";
   import Onboarding from "../onboarding/Onboarding.svelte";
   import Tour from "../onboarding/Tour.svelte";
   import { tour } from "../onboarding/tour";
@@ -304,6 +307,13 @@
       $application.route.kind === "room" &&
       isSmartInboxId($application.route.target.roomId),
   );
+  const smartSearchRoom = $derived(
+    smartRoomDesk &&
+      $application.route.kind === "room" &&
+      $room.room?.id === $application.route.target.roomId
+      ? $room.room
+      : undefined,
+  );
   function smartKeys(event: KeyboardEvent) {
     if (!smartRoomDesk || event.defaultPrevented || !current()) return;
     if (stepKey(event)) return;
@@ -491,6 +501,26 @@
   });
 </script>
 
+{#snippet inboxSearch(value: SearchFilter)}
+  {#if smartSearchRoom}{@const roomId = smartSearchRoom.id}<InboxSearchResults
+      {value}
+      room={smartSearchRoom}
+      vb={{
+        t: services.t,
+        name: (email) =>
+          smartSearchRoom?.names?.[email] ??
+          personName($personal.me ?? null, email),
+        ago,
+      }}
+      search={(filter, signal) =>
+        services.personal.api.roomSearch(roomId, filter, signal)}
+      onjump={(messageId, thread) => {
+        if (current() && smartSearchRoom?.id === roomId)
+          services.actions.navigate({ roomId, thread, messageId });
+      }}
+    />{/if}
+{/snippet}
+
 <!-- The room the Inbox opened, beside its list (HomeDesk): the same room view as a room route. -->
 <svelte:window onkeydown={smartKeys} />
 <!-- Beside the Inbox's list with no thread open, on a computer: the smart Inbox opening (`/` lands there), or why it
@@ -578,6 +608,10 @@
       >
         {#if settings}<SettingsNav
             lang={services.language}
+            onsection={(section) => {
+              if (current() && services.account.current())
+                recordSettingsUsage({ section, kind: "navigate" });
+            }}
             onhome={() => {
               if (current()) services.actions.home();
             }}
@@ -585,6 +619,21 @@
             mode={smartMode}
             t={services.t}
             onpick={pickSmart}
+            search={smartSearchRoom ? inboxSearch : undefined}
+            searchPeople={smartSearchRoom
+              ? {
+                  me: smartSearchRoom.me,
+                  members: smartSearchRoom.members,
+                  vb: {
+                    t: services.t,
+                    name: (email) =>
+                      smartSearchRoom?.names?.[email] ??
+                      personName($personal.me ?? null, email),
+                    avatarVersion: (email) =>
+                      personVersion($personal.me ?? null, email),
+                  },
+                }
+              : undefined}
             >{#snippet action()}{#if $personal.me}<NewMessage
                   me={$personal.me}
                   lang={services.language}

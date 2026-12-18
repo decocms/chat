@@ -1644,6 +1644,279 @@ describe("chat", () => {
       },
     };
   }
+  test("CSS caps the message before observation and releases clipped media and keyboard focus after opening", async () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    const originalMatchMedia = window.matchMedia;
+    const originalCss = Object.getOwnPropertyDescriptor(window, "CSS");
+    const originalIntersection = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "IntersectionObserver",
+    );
+    let intrinsicSize = true;
+    Object.defineProperty(window, "CSS", {
+      configurable: true,
+      value: { supports: () => intrinsicSize },
+    });
+    let reduce = false;
+    window.matchMedia = (query) => {
+      const list = originalMatchMedia.call(window, query);
+      if (query.includes("prefers-reduced-motion"))
+        Object.defineProperty(list, "matches", { value: reduce });
+      return list;
+    };
+    const observations = new Map<Element, (blockSize: number) => void>();
+    globalThis.ResizeObserver = class extends originalResizeObserver {
+      constructor(private notify: ResizeObserverCallback) {
+        super(notify);
+      }
+      override observe(target: Element) {
+        observations.set(target, (blockSize) =>
+          this.notify(
+            [
+              {
+                target,
+                contentRect: target.getBoundingClientRect(),
+                borderBoxSize: [{ blockSize, inlineSize: 0 }],
+                contentBoxSize: [],
+                devicePixelContentBoxSize: [],
+              },
+            ],
+            this,
+          ),
+        );
+      }
+      override unobserve(target: Element) {
+        observations.delete(target);
+      }
+    };
+    const intersections = new Map<Element, (ratio: number) => void>();
+    Object.defineProperty(globalThis, "IntersectionObserver", {
+      configurable: true,
+      value: class {
+        private targets = new Set<Element>();
+        constructor(private notify: IntersectionObserverCallback) {}
+        observe(target: Element) {
+          this.targets.add(target);
+          intersections.set(target, (ratio) =>
+            this.notify(
+              [
+                {
+                  target,
+                  isIntersecting: ratio > 0,
+                  intersectionRatio: ratio,
+                } as IntersectionObserverEntry,
+              ],
+              this as unknown as IntersectionObserver,
+            ),
+          );
+        }
+        unobserve(target: Element) {
+          this.targets.delete(target);
+          intersections.delete(target);
+        }
+        disconnect() {
+          for (const target of this.targets) this.unobserve(target);
+        }
+      },
+    });
+    try {
+      const files = [
+        {
+          id: "photo",
+          name: "photo.png",
+          type: "image/png",
+          author: "you@test",
+          ts: 1,
+          size: 10,
+        },
+        {
+          id: "video",
+          name: "clip.mp4",
+          type: "video/mp4",
+          author: "you@test",
+          ts: 1,
+          size: 10,
+        },
+        {
+          id: "app",
+          name: "apps/demo.html",
+          type: "text/html",
+          author: "you@test",
+          ts: 1,
+          size: 10,
+        },
+      ];
+      const apps: string[] = [];
+      const { target } = renderChat(
+        {
+          ...fixture(),
+          messages: [
+            {
+              ...message(
+                1,
+                "Long message with a [visible link](https://example.test/).",
+              ),
+              files,
+              reactions: { "👍": ["me@test"] },
+            },
+            message(2, "Short reply"),
+          ],
+        },
+        {
+          actions: {
+            request: async () => ({ ok: true }),
+            draftReply: () => {},
+            reply: () => {},
+            navigate: () => {},
+            openFile: () => {},
+            openApp: ({ tool }) => apps.push(tool),
+          },
+        },
+      );
+      flushSync();
+
+      const row = target.querySelector<HTMLElement>("#m1")!;
+      const fold = row.querySelector<HTMLElement>("[data-message-fold]")!;
+      const body = fold.querySelector<HTMLElement>(
+        "[data-message-fold-content]",
+      )!;
+      const image = body.querySelector<HTMLElement>("[data-message-image]")!;
+      const video = body.querySelector<HTMLVideoElement>("video")!;
+      const app = body.querySelector<HTMLButtonElement>(
+        "[data-room-app-open]",
+      )!;
+      const short = target.querySelector<HTMLElement>(
+        "#m2 [data-message-fold-content]",
+      )!;
+      const link = body.querySelector<HTMLElement>(
+        'a[href="https://example.test/"]',
+      )!;
+      expect(fold.classList.contains("max-h-105")).toBe(true);
+      expect(fold.classList.contains("overflow-clip")).toBe(true);
+      expect(row.querySelector("[data-message-fold-toggle]")).toBeNull();
+
+      let playing = false;
+      const pauses: number[] = [];
+      Object.defineProperty(video, "paused", { get: () => !playing });
+      Object.defineProperty(video, "pause", {
+        value: () => {
+          pauses.push(video.currentTime);
+          playing = false;
+        },
+      });
+      for (const cap of target.querySelectorAll("[data-message-fold-limit]"))
+        observations.get(cap)!(420);
+      observations.get(body)!(456);
+      observations.get(short)!(416);
+      flushSync();
+      intersections.get(link)!(1);
+      intersections.get(image)!(0.5);
+      intersections.get(video)!(0);
+      intersections.get(app)!(0);
+      expect(link.hasAttribute("inert")).toBe(false);
+
+      const toggle = row.querySelector<HTMLButtonElement>(
+        "[data-message-fold-toggle]",
+      )!;
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(target.querySelector("#m2 [data-message-fold-toggle]")).toBeNull();
+      expect(image.hasAttribute("inert")).toBe(true);
+      expect(app.hasAttribute("inert")).toBe(true);
+
+      const selection = document.getSelection()!;
+      const range = document.createRange();
+      range.selectNodeContents(body.querySelector("[data-rich-content]")!);
+      selection.addRange(range);
+      body.click();
+      flushSync();
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      selection.removeAllRanges();
+
+      row.querySelector<HTMLElement>("[data-message-head] time")!.click();
+      flushSync();
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(image.hasAttribute("inert")).toBe(true);
+      expect(app.hasAttribute("inert")).toBe(true);
+      expect(fold.classList.contains("transition-[block-size]")).toBe(true);
+      expect(fold.classList.contains("max-h-105")).toBe(false);
+      const finish = () => {
+        const complete = new Event("transitionend", { bubbles: true });
+        Object.defineProperty(complete, "propertyName", { value: "height" });
+        fold.dispatchEvent(complete);
+        flushSync();
+      };
+      finish();
+      expect(image.hasAttribute("inert")).toBe(false);
+      expect(app.hasAttribute("inert")).toBe(false);
+      expect(document.activeElement === body).toBe(false);
+      app.click();
+      flushSync();
+      expect(apps).toEqual(["demo"]);
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+      playing = true;
+      video.currentTime = 12;
+      toggle.click();
+      flushSync();
+      expect(app.hasAttribute("inert")).toBe(true);
+      intersections.get(video)!(0.5);
+      expect(pauses).toEqual([12]);
+      expect(video.currentTime).toBe(12);
+      finish();
+
+      // A keyboard activation starts forward tab order inside the body after the controls are available.
+      toggle.focus();
+      toggle.click();
+      flushSync();
+      expect(document.activeElement === toggle).toBe(true);
+      expect(app.hasAttribute("inert")).toBe(true);
+      finish();
+      await tick();
+      expect(document.activeElement === body).toBe(true);
+      expect(app.hasAttribute("inert")).toBe(false);
+
+      toggle.click();
+      flushSync();
+      row.dispatchEvent(new CustomEvent("vb:message-unfold"));
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(app.hasAttribute("inert")).toBe(false);
+      reduce = true;
+      toggle.click();
+      flushSync();
+      expect(fold.classList.contains("max-h-105")).toBe(true);
+      expect(fold.classList.contains("transition-[block-size]")).toBe(false);
+      reduce = false;
+      intrinsicSize = false;
+      toggle.click();
+      flushSync();
+      expect(fold.classList.contains("max-h-105")).toBe(false);
+      expect(fold.classList.contains("transition-[block-size]")).toBe(false);
+      expect(app.hasAttribute("inert")).toBe(false);
+      observations.get(body)!(170);
+      flushSync();
+      expect(row.querySelector("[data-message-fold-toggle]")).toBeNull();
+      expect(
+        row.querySelector("[data-reaction-row]")?.previousElementSibling ===
+          fold,
+      ).toBe(true);
+      expect(
+        body.lastElementChild?.hasAttribute("data-message-attachments"),
+      ).toBe(true);
+    } finally {
+      document.getSelection()?.removeAllRanges();
+      if (originalCss) Object.defineProperty(window, "CSS", originalCss);
+      else Reflect.deleteProperty(window, "CSS");
+      window.matchMedia = originalMatchMedia;
+      if (originalIntersection)
+        Object.defineProperty(
+          globalThis,
+          "IntersectionObserver",
+          originalIntersection,
+        );
+      else Reflect.deleteProperty(globalThis, "IntersectionObserver");
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
   // Pop-in (web/features/chat/arrivals.ts): a row appended after the first draw opens like a new row of the user
   // center; the first draw, history loaded above, a row drawn again and reduced motion do not.
   describe("pop-in of new rows", () => {
@@ -3294,10 +3567,7 @@ describe("chat", () => {
     expect(row?.className.split(/\s+/)).not.toContain("mt-2");
     expect(row?.className.split(/\s+/)).not.toContain("-mt-1");
     expect(row?.className.split(/\s+/)).toContain(
-      "[[data-message-attachments]+&]:mt-2",
-    );
-    expect(row?.className.split(/\s+/)).toContain(
-      "[[data-interactive-state]+&]:mt-2",
+      "[[data-message-fold]:has(>[data-message-fold-content]>:is([data-message-attachments],[data-interactive-state]):last-child)+&]:mt-2",
     );
     // A click reacts; on yours it takes it back (the same toggle).
     bar(10).querySelector<HTMLElement>('[data-quick-react="😂"]')!.click();
@@ -5418,39 +5688,7 @@ describe("stable sidebar integration", () => {
     expect(pins.querySelector("form")).toBe(null);
     rendered.destroy();
   });
-  test("on a desktop the room's name is the main thread: no separate row, no message count, what waits on you (Gimenes #3989)", async () => {
-    const room = fixture();
-    const h = sidebar(room, {
-      thread: "e",
-      vb: {
-        ...vb,
-        epicBusy: () => null,
-        waitsIn: (id: string) =>
-          id === "main" ? [{ ref: "umain", text: "", author: "" }] : [],
-        needsYouIn: (id: string) => (id === "main" ? 1 : 0),
-        waitsInRoom: () => [],
-      },
-    });
-    const name = h.target.querySelector<HTMLButtonElement>(
-      "button[data-room-home]",
-    )!;
-    expect(name.textContent).toContain(room.book.title);
-    expect(
-      name.querySelector<HTMLElement>("[data-state-badge]")?.dataset.count,
-    ).toBe("1");
-    expect(name.getAttribute("aria-current")).toBeNull();
-    // No row for the room in the thread list, on any screen; nothing in the sidebar opens a task board.
-    expect(h.target.querySelector("button[data-room-title]")).toBeNull();
-    expect(h.target.querySelector("[data-board-toggle]")).toBeNull();
-    expect(h.target.textContent).not.toContain("Sala principal");
-    name.click();
-    expect(h.opened).toEqual(["main"]);
-    h.view.update({ ...h.props, thread: "main" });
-    await tick();
-    flushSync();
-    expect(name.getAttribute("aria-current")).toBe("page");
-  });
-  test("an unsent draft marks its thread's row and the room's name as it is typed, not the open thread, and leaves with the text", async () => {
+  test("an unsent draft marks its thread's row as it is typed, not the open thread, and leaves with the text", async () => {
     const room = fixture();
     const drafts = createComposerDrafts();
     const id = room.epics[0]!.id;
@@ -5462,24 +5700,19 @@ describe("stable sidebar integration", () => {
     };
     const row = () =>
       h.target.querySelector(`[data-inbox-row="${id}"] [data-inbox-draft]`);
-    const main = () => h.target.querySelector("[data-main-draft]");
     expect(row()).toBeNull();
     drafts.entry(scope).edit("meio pensamento");
-    drafts.entry({ ...scope, thread: "main" }).edit("na principal");
     await settle();
     expect(row()?.textContent?.replace(/\s+/g, " ").trim()).toBe(
       "Rascunho: meio pensamento",
     );
-    // The main thread is open: its composer shows the draft, the room's name does not.
-    expect(main()).toBeNull();
     h.view.update({ ...h.props, thread: id });
     await settle();
     expect(row()).toBeNull();
-    expect(main()?.getAttribute("aria-label")).toBe("Rascunho não enviado");
-    expect(main()?.closest("button[data-room-home]")).not.toBeNull();
-    drafts.entry({ ...scope, thread: "main" }).edit("  ");
+    h.view.update({ ...h.props, thread: "main" });
+    drafts.entry(scope).edit("  ");
     await settle();
-    expect(main()).toBeNull();
+    expect(row()).toBeNull();
     h.destroy();
     drafts.dispose();
   });
@@ -6424,7 +6657,7 @@ describe("stable sidebar integration", () => {
       let menu = await threadMenu(rendered, "e");
       expect(menu.labels).toEqual([
         "Copiar link da thread",
-        "Dispensar notificações",
+        "Não tenho interesse",
         "Marcar como feita",
         "Webhooks",
       ]);
@@ -6587,52 +6820,6 @@ describe("stable sidebar integration", () => {
     expect(notices.at(-1)?.text).toBe("Thread de volta");
     // The thread was not open: nothing navigated.
     expect(rendered.opened).toEqual([]);
-    rendered.destroy();
-  }, 30_000);
-  test("the room's name on top has no menu (Gimenes 10178): a right-click, a long press or Shift+F10 open nothing", async () => {
-    const rendered = sidebar(fixture(), {
-      vb: {
-        ...vb,
-        epicBusy: () => null,
-        waitsIn: () => [],
-        needsYouIn: () => 0,
-      },
-    });
-    const header =
-      rendered.target.querySelector<HTMLElement>("[data-room-home]")!;
-    expect(header.hasAttribute("aria-keyshortcuts")).toBe(false);
-    header.dispatchEvent(
-      new window.MouseEvent("contextmenu", {
-        bubbles: true,
-        cancelable: true,
-        clientX: 20,
-        clientY: 20,
-      }),
-    );
-    header.focus();
-    header.dispatchEvent(
-      new window.KeyboardEvent("keydown", {
-        key: "F10",
-        shiftKey: true,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    header.dispatchEvent(
-      new window.PointerEvent("pointerdown", {
-        bubbles: true,
-        pointerType: "touch",
-        clientX: 20,
-        clientY: 20,
-      }),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 550));
-    await settleMenu();
-    expect(window.document.querySelector("[data-thread-menu]")).toBeNull();
-    // Its buttons are right after it.
-    expect(header.nextElementSibling?.hasAttribute("data-room-actions")).toBe(
-      true,
-    );
     rendered.destroy();
   }, 30_000);
 });
@@ -8933,10 +9120,10 @@ describe("room sidebar header and suggestion ownership", () => {
     await tick();
     expect(commands).toHaveLength(1);
   }, 30_000);
-  test("desktop bar title names the view, never the room again; a DM names the person; only an epic has actions", () => {
+  test("desktop bar title names the room, then the thread; a DM names the person; only an epic has actions", () => {
     const room = fixture();
     for (const [r, extra, title, actions] of [
-      [room, {}, "Sala principal", false],
+      [room, {}, room.book.title, false],
       [room, { thread: "e" }, "Epic", true],
       [room, { thread: "gone" }, "Sala principal", false],
       [
@@ -8952,17 +9139,15 @@ describe("room sidebar header and suggestion ownership", () => {
       ).toBe(title);
       expect(!!target.querySelector("[data-epic-bar-actions]")).toBe(actions);
     }
-    // The header's search stands in for "Sala principal" (Gimenes #3902); an epic keeps its title.
-    expect(
-      barTitle(room, { quietLabel: false }).target.querySelector(
-        "[data-thread-title]",
-      ),
-    ).toBe(null);
-    expect(
-      barTitle(room, { thread: "e", quietLabel: false })
-        .target.querySelector("[data-thread-title]")
-        ?.textContent?.trim(),
-    ).toBe("Epic");
+    const main = barTitle(room).target;
+    expect(main.querySelector("[data-room-home]")).toBeNull();
+    const child = barTitle(room, { thread: "e" }).target;
+    expect(child.querySelector("[data-room-home]")?.getAttribute("href")).toBe(
+      `/b/${room.id}`,
+    );
+    expect(child.querySelector("[data-inbox-crumb-room]")?.textContent).toBe(
+      room.book.title,
+    );
     // In an epic: the status pill right after the title (Gimenes #3975). No ✎ and no 🗑.
     const { target } = barTitle(room, { thread: "e" });
     expect(
@@ -8978,6 +9163,28 @@ describe("room sidebar header and suggestion ownership", () => {
     expect(
       target.querySelector("[data-thread-title]")?.nextElementSibling,
     ).toBe(target.querySelector("[data-epic-bar-actions]"));
+  });
+  test("the desktop thread title looks up the thread owner's avatar", () => {
+    const room = fixture(),
+      email = "thread-owner@test.com";
+    const seen: string[] = [];
+    const owner = {
+      ...room,
+      epics: room.epics.map((epic) =>
+        epic.id === "e" ? { ...epic, owner: email } : epic,
+      ),
+    };
+    barTitle(owner, {
+      thread: "e",
+      vb: {
+        ...bridge,
+        avatarVersion: (person: string) => {
+          seen.push(person);
+          return 37;
+        },
+      },
+    });
+    expect(seen).toContain(email);
   });
   test("desktop thread bar: no separate Marcar feito button, only the status pill (Gimenes, thread 3fc92ba9)", () => {
     const { target } = barTitle(fixture(), { thread: "e" });
@@ -9323,6 +9530,7 @@ describe("account", () => {
           names.push(name);
           return pending.promise;
         },
+        notificationLevel: async (level) => ({ level }),
         avatar: async () => ({ ok: true, avatar: 1 }),
         connect: async () => ({ ok: true as const }),
         group: async () => ({ id: "group", invited: [] }),

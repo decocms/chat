@@ -40,14 +40,18 @@
   const opening = untrack(() => binding),
     inbox = untrack(() => owner.state),
     done = untrack(() => owner.done),
+    dismissals = untrack(() => owner.dismissals),
     personal = untrack(() => services.personal.state),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
   // The Inbox's rows, in the sidebar's order (one list, newest first): Done opens the next one.
   const rows = $derived(
-    threadInboxRows($inbox.threads, $personal.me, $personal.activity).filter(
-      (row) => !$done.has(row.key),
-    ),
+    threadInboxRows(
+      $inbox.threads,
+      $personal.me,
+      $personal.activity,
+      $dismissals,
+    ).filter((row) => !$done.has(row.key)),
   );
   const current = () => owner.owns(opening);
 

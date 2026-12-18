@@ -7,6 +7,8 @@
   import type { ComponentProps, Snippet } from "svelte";
   import Separator from "../../lib/studio/Separator.svelte";
   import RoomBarTitle from "./RoomBarTitle.svelte";
+  import RoomActions from "../room-sidebar/RoomActions.svelte";
+  import type { ComposerDrafts } from "../composer/drafts";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { MediaQuery } from "svelte/reactivity";
   import { setFaviconBadge } from "../notifications/favicon";
@@ -44,7 +46,6 @@
     HEADER_CONVERSATION_SEARCH,
     HEADER_ICON_BUTTON,
     HEADER_PHONE_ICON,
-    HEADER_ROOM_SEARCH,
     HEADER_TITLE_MIN,
   } from "./shape";
   import {
@@ -86,6 +87,7 @@
     layout,
     current,
     appNavigation,
+    drafts,
     back,
     tabs,
     onPane,
@@ -104,6 +106,7 @@
     current(): boolean;
     /** Search and your settings: on a phone the rail is hidden, so the header carries them. */
     appNavigation?: SidebarProps["appNavigation"];
+    drafts?: Pick<ComposerDrafts, "unsentChanges" | "unsent">;
     back(expectedThread: string): void;
     /** Desktop: the pane tabs live in this bar (one top bar, the split below it). */
     tabs?: ComponentProps<typeof DocumentToolbar>;
@@ -183,9 +186,14 @@
   const roomMain = $derived(
     !conversation && threadTitle(header.room, header.thread) === undefined,
   );
-  // Desktop, a room's own main thread: no name in the bar (the room's actions are in the sidebar's top row,
-  // RoomActions). A thread that is gone keeps its quiet "Sala principal".
-  const mainNoName = $derived(!conversation && header.thread === "main");
+  const roomCrumb = $derived(!conversation && header.thread !== "main");
+  const unsentChanges = untrack(() => drafts?.unsentChanges);
+  const mainDraft = $derived.by(() => {
+    void $unsentChanges;
+    return (
+      roomCrumb && !!drafts?.unsent(header.room.me, header.room.id).has("main")
+    );
+  });
   // Phone title: the most important line first. In a thread, its title, and
   // under it the room with the epic's progress (Gimenes #3739). In a room's
   // main thread, the room's icon and name on one line, like a DM's face and
@@ -350,7 +358,6 @@
         : roomMain || (group && header.thread === "main")
           ? mainSubtitle
           : [
-              header.room.book.title,
               phoneEpic?.tasks.length
                 ? presentation.services.t("{done} de {total} tarefas", {
                     done: phoneEpic.tasks.filter((task) => task.done).length,
@@ -437,8 +444,7 @@
 </script>
 
 <svelte:window onkeydown={onwindowkeydown} />
-<!-- The room's search field: at the bar's start in the main thread, else at its end. Desktop only: a phone draws it
-     in the Search pane. -->
+<!-- A DM's search is in its bar on desktop. A phone draws it in the Search pane. -->
 {#snippet search(size: string)}<RoomSearchField
     value={searching}
     onchange={searchRoom}
@@ -485,13 +491,7 @@
           tooltipSide="bottom"
           data-phone-back
           size="icon"
-          class={[
-            HEADER_PHONE_ICON,
-            // Desktop: ← only in a thread, back to the room's main thread (Gimenes #6122).
-            expectedThread === "main" || list
-              ? "md:hidden"
-              : "md:-ml-1 md:size-7",
-          ].join(" ")}
+          class={[HEADER_PHONE_ICON, "md:hidden"].join(" ")}
           onclick={(event) => {
             if (!live(event)) return;
             if (sheetPane) layout.closeSheet();
@@ -541,7 +541,14 @@
       class="flex min-w-0 flex-col items-start"
       ><span
         class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
-        ><span data-phone-thread class="truncate"
+        >{#if roomCrumb && !sheetPane}<span
+            class="max-w-24 min-w-0 truncate text-muted-foreground"
+            >{header.room.book.title}</span
+          ><Icon
+            icon="chevron-right"
+            size={14}
+            class="shrink-0 text-subtle-foreground"
+          />{/if}<span data-phone-thread class="min-w-0 truncate"
           >{sheetPane
             ? paneLabel(sheetPane, en)
             : soloMain
@@ -562,14 +569,6 @@
       conversation && searching.person ? "md:min-w-8" : "md:min-w-0",
     ]}
   >
-    {#if tabs && !conversation && !list && !solo}<!-- A room: its search at the bar's start, "Buscar em {room}" (Valls, mocks). -->{@render search(
-        [
-          // It shrinks first when the panel's column is wide: the bar ends at the column.
-          HEADER_ROOM_SEARCH,
-          "transition-[width] duration-150",
-          searching.person ? "" : "focus-within:w-96",
-        ].join(" "),
-      )}{/if}
     <div
       data-header-title
       class={[
@@ -590,7 +589,7 @@
           thread={header.thread}
           owner={header.owner}
           vb={header.vb}
-          quietLabel={!mainNoName}
+          {mainDraft}
           {list}
           roomIcon={header.roomIcon}
           lang={en ? "en" : "pt"}
@@ -607,7 +606,7 @@
             class="mx-1.5 h-5 data-[orientation=vertical]:h-5"
           />{/if}
       </div>{/if}
-    <!-- Desktop: a room's search is at the bar's start (above); a DM keeps it here, at the bar's end (Gimenes #4326). -->
+    <!-- A DM keeps its conversation search at the end (Gimenes #4326). Rooms use the sidebar search. -->
     {#if conversation && !list}{@render search(
         [
           HEADER_CONVERSATION_SEARCH,
@@ -626,6 +625,12 @@
     {#if tabs}<!-- Desktop: no pane buttons in the bar. The panel's items are on the card beside the chat (no pane
          open) or in the panel's tabs; the bar keeps the invite, the call and one button for the panel. -->
       <div data-header-more class="hidden shrink-0 items-center gap-1 md:flex">
+        {#if !conversation && !list && !solo}<RoomActions
+            roomId={header.room.id}
+            vb={header.vb}
+            {appNavigation}
+            {current}
+          />{/if}
         {#if oninvite && !conversation && !list}<IconButton
             label={t("Convidar pessoas")}
             tooltipSide="bottom"

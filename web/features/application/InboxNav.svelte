@@ -6,15 +6,10 @@
   // HomeDesk). No header of its own (SmartSidebar's). A right-click,
   // a long press or Shift+F10 on a row opens the room's thread menu (ThreadMenu, as in a room's sidebar; Gimenes
   // #12622): copy its link, mark it done (POST /api/books/:id/threads/:epic/done, then the row leaves the list).
-  // Under the list, its keys (HomeDesk handles them), always in view: the list is worked from the keyboard too.
   import { onMount, untrack } from "svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { homeText } from "../home/copy";
   import { personVersion, roomIcon } from "../home/model";
-  import {
-    altShortcut as ALT_KEY,
-    KBD_CLASS as KBD,
-  } from "../app-navigation/shortcut";
   import ThreadInbox from "./ThreadInbox.svelte";
   import { countsOf } from "../waits/model";
   import ConversationRow from "../app-navigation/ConversationRow.svelte";
@@ -45,14 +40,18 @@
   } = $props();
   const inbox = untrack(() => owner.state),
     done = untrack(() => owner.done),
+    dismissals = untrack(() => owner.dismissals),
     personal = untrack(() => services.personal.state),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const followed = $derived(
-    threadInboxRows($inbox.threads, $personal.me, $personal.activity).filter(
-      (row) => !$done.has(row.key),
-    ),
+    threadInboxRows(
+      $inbox.threads,
+      $personal.me,
+      $personal.activity,
+      $dismissals,
+    ).filter((row) => !$done.has(row.key)),
   );
   // The conversation open beside the list (a DM is drawn in the home's frame): no number on its row while you read.
   const openRoom = $derived(
@@ -182,7 +181,8 @@
             if (binding) void owner.refresh(binding);
           }}
           retryLabel={t("Tentar de novo")}
-        />{:else}<ThreadInbox
+        />{/if}
+      {#if !$inbox.error || rows.length}<ThreadInbox
           {rows}
           conversations={conversationItems}
           me={$personal.me?.email ?? ""}
@@ -227,20 +227,4 @@
               </div>{/if}{/snippet}</ThreadInbox
         >{/if}
     </div>{/key}
-  <p
-    data-inbox-keys
-    class="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-1 text-xs text-muted-foreground max-md:hidden"
-  >
-    <span class="flex items-center gap-1"
-      ><kbd class={KBD}>J</kbd><kbd class={KBD}>K</kbd>{t(
-        "anda na lista",
-      )}</span
-    ><span class="flex items-center gap-1"
-      ><kbd class={KBD}>↵</kbd>{t("abre")}</span
-    ><span class="flex items-center gap-1"
-      ><kbd class={KBD}>{ALT_KEY}↓</kbd><kbd class={KBD}>{ALT_KEY}↑</kbd>{t(
-        "próxima/anterior",
-      )}</span
-    >
-  </p>
 </nav>
