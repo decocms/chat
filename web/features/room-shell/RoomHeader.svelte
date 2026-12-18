@@ -37,7 +37,13 @@
   import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
   import { dmPeer, roomAvatarVersion } from "../room-scope/model";
   import { isPanelToggleKey, phoneMenuPanes } from "./panelViews";
-  import { sidePanelLauncher } from "./sidePanel";
+  import PhoneBar from "../app-navigation/PhoneBar.svelte";
+  import PhoneBarItem from "../app-navigation/PhoneBarItem.svelte";
+  import {
+    launcherTint,
+    sidePanelLauncher,
+    type SidePanelItem,
+  } from "./sidePanel";
   import {
     HEADER_BUTTON,
     HEADER_COMPACT_BUTTON,
@@ -89,6 +95,7 @@
     solo = false,
     agents,
     cardOpens = false,
+    panes = [],
     hasPanel = false,
     onopenlist,
   }: {
@@ -121,6 +128,8 @@
     solo?: boolean;
     /** Desktop: the card beside the chat opens the panel where the room is wide enough (`@6xl` of the room layout), so ◫ hides there. */
     cardOpens?: boolean;
+    /** Phone, a thread's bar: the room's panes, the same list as the desktop's card (Apps lists them but Doc). */
+    panes?: readonly SidePanelItem[];
     /** The room's panel has items (the card's, the panel's list). */
     hasPanel?: boolean;
     /** ◫ where the card does not show: the panel opens on its list of items, as the card's home (Gimenes msg 3032). */
@@ -372,6 +381,22 @@
   const sheetPane = $derived(
     $geometry.mobile && $geometry.sheet === "doc" ? $geometry.pane : null,
   );
+  // Phone, a room's thread (from a room or the smart Inbox), A (Gimenes, df22340d msg 2985): the foot bar is the
+  // thread's bar instead of the tabs, Chat in the middle and always the main item (back to the conversation). The top
+  // bar keeps only ← and the title: the room over the thread's title.
+  const threadBar = $derived($geometry.mobile && roomCrumb);
+  // One order in every thread, a room's and the smart Inbox's (Gimenes, msgs 3042 and 3065): Doc · Apps · Chat · Busca ·
+  // Mais, an odd number with Chat exactly in the middle. Apps lists the room's other panes, the same list as the
+  // desktop's card beside the chat (Equipe, Arquivos, Apps, Lembretes…): Equipe is one tap away there. Mais keeps the
+  // thread's actions and the call.
+  const barApps = $derived(panes.filter((item) => item.pane !== "doc"));
+  const barDoc = $derived(phoneBar.find((item) => item.pane === "doc"));
+  const barPane = $derived(
+    sheetPane === "doc" || sheetPane === "search" ? sheetPane : null,
+  );
+  const appsOpen = $derived(
+    !!sheetPane && barApps.some((item) => item.pane === sheetPane),
+  );
   const mac =
     typeof navigator !== "undefined" &&
     /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -532,36 +557,56 @@
         icon={header.roomIcon}
         lang={en ? "en" : "pt"}
         surface="background"
-      />{/if}<!-- Left, right after ← (Gimenes #3791). --><span
-      class="flex min-w-0 flex-col items-start"
-      ><span
-        class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
-        >{#if roomCrumb && !sheetPane}<span
-            class="max-w-24 min-w-0 truncate text-muted-foreground"
-            >{header.room.book.title}</span
-          ><Icon
-            icon="chevron-right"
-            size={14}
-            class="shrink-0 text-subtle-foreground"
-          />{/if}<span data-phone-thread class="min-w-0 truncate"
-          >{sheetPane
-            ? paneLabel(sheetPane, en)
-            : soloMain
-              ? CHANNEL_NAME
-              : phoneTitle}</span
-        ><Icon icon="chevron-down" size={16} class="shrink-0" /></span
-      >{#if sheetPane || phoneSubtitle}<span
+      />{/if}<!-- Left, right after ← (Gimenes #3791). -->{#if threadBar && !sheetPane}<!-- A thread (A, msg 2985): the room
+        and the thread's progress on top, the thread's title in bold under it, full width. --><span
+        data-phone-crumb
+        class="flex min-w-0 flex-1 flex-col items-start"
+        ><span
           data-phone-room
-          class="flex max-w-full min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground"
-          >{#if soloMain && !sheetPane}<Icon
-              icon="lock-01"
+          class="flex max-w-full min-w-0 items-center gap-0.5 text-xs leading-4 font-medium text-muted-foreground"
+          ><span class="min-w-0 shrink truncate"
+            >{solo ? CHANNEL_NAME : header.room.book.title}</span
+          >{#if phoneSubtitle}<Icon
+              icon="chevron-right"
               size={12}
-              class="shrink-0"
-            />{/if}<span class="truncate"
-            >{sheetPane ? header.room.book.title : phoneSubtitle}</span
-          ></span
-        >{/if}</span
-    ></button
+              class="shrink-0 text-subtle-foreground"
+            /><span class="min-w-0 shrink-[2] truncate font-normal"
+              >{phoneSubtitle}</span
+            >{/if}</span
+        ><span
+          class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
+          ><span data-phone-thread class="min-w-0 truncate">{phoneTitle}</span
+          ><Icon icon="chevron-down" size={16} class="shrink-0" /></span
+        ></span
+      >{:else}<span class="flex min-w-0 flex-col items-start"
+        ><span
+          class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
+          >{#if roomCrumb && !sheetPane}<span
+              class="max-w-24 min-w-0 truncate text-muted-foreground"
+              >{header.room.book.title}</span
+            ><Icon
+              icon="chevron-right"
+              size={14}
+              class="shrink-0 text-subtle-foreground"
+            />{/if}<span data-phone-thread class="min-w-0 truncate"
+            >{sheetPane
+              ? paneLabel(sheetPane, en)
+              : soloMain
+                ? CHANNEL_NAME
+                : phoneTitle}</span
+          ><Icon icon="chevron-down" size={16} class="shrink-0" /></span
+        >{#if sheetPane || phoneSubtitle}<span
+            data-phone-room
+            class="flex max-w-full min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground"
+            >{#if soloMain && !sheetPane}<Icon
+                icon="lock-01"
+                size={12}
+                class="shrink-0"
+              />{/if}<span class="truncate"
+              >{sheetPane ? header.room.book.title : phoneSubtitle}</span
+            ></span
+          >{/if}</span
+      >{/if}</button
   >
   <!-- Desktop, one bar over chat and pane: what fills the middle (with the epic's actions), then the pane's tabs at the end. -->
   <div class="contents md:flex md:min-w-0 md:flex-1 md:items-center md:gap-1">
@@ -729,8 +774,9 @@
           if (live(event)) list.onclose();
         }}><Icon icon="x" size={16} /></IconButton
       >{/if}
-    {#if $geometry.mobile && agents}{@render agents()}{/if}
-    {#if $geometry.mobile}{#each phoneBar as item (item.pane)}<IconButton
+    <!-- In a thread the top bar keeps only ← and the title (A, msg 2985): "Seus agents" stays on the Inbox's main. -->
+    {#if $geometry.mobile && agents && !threadBar}{@render agents()}{/if}
+    {#if $geometry.mobile && !threadBar}{#each phoneBar as item (item.pane)}<IconButton
           label={item.label}
           tooltipSide="bottom"
           data-room-pane-button={item.pane}
@@ -743,7 +789,7 @@
             if (live(event) && current()) onPane?.(item.pane);
           }}><Icon icon={item.icon} size={20} /></IconButton
         >{/each}{/if}
-    {#if $geometry.mobile}<!-- Phone: the search opens its pane in the sheet, with the field at its top. --><IconButton
+    {#if $geometry.mobile && !threadBar}<!-- Phone: the search opens its pane in the sheet, with the field at its top. --><IconButton
         label={searchLabel}
         tooltipSide="bottom"
         data-phone-search
@@ -753,7 +799,7 @@
           if (live(event)) onPane?.("search");
         }}><Icon icon="search-md" size={20} /></IconButton
       >{/if}
-    {#if $geometry.mobile}<!-- Phone (B, Gimenes #6016, #6032, #6052): ⋮ holds the call and the room's panes. --><DropdownMenu
+    {#if $geometry.mobile && !threadBar}<!-- Phone (B, Gimenes #6016, #6032, #6052): ⋮ holds the call and the room's panes. --><DropdownMenu
         ><DropdownMenuTrigger
           >{#snippet child({ props })}<IconButton
               {...props}
@@ -771,50 +817,138 @@
           sideOffset={6}
           data-phone-more-menu
           class={[studioType, "w-56"].join(" ")}
-          >{#if phoneEpic}<DropdownMenuItem
-              data-phone-more-item="link"
-              onSelect={copyOpenThreadLink}
-              ><Icon icon="link-01" />{t(
-                "Copiar link da thread",
-              )}</DropdownMenuItem
-            >{#if phoneRenamable}<DropdownMenuItem
-                data-phone-more-item="rename"
-                onSelect={openRename}
-                ><Icon icon="pencil-01" />{t(
-                  "Renomear thread",
-                )}</DropdownMenuItem
-              >{#if phoneKillable}<DropdownMenuItem
-                  data-phone-more-item="kill"
-                  variant="destructive"
-                  onSelect={killOpenThread}
-                  ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
-                >{/if}{/if}<DropdownMenuSeparator
-            />{/if}{#if onstartcall}<DropdownMenuItem
-              data-phone-more-item="call"
-              onSelect={() => {
-                if (current()) onstartcall();
-              }}><Icon icon="phone" />{callLabel}</DropdownMenuItem
-            >{#if onstartcallplain}<DropdownMenuItem
-                data-phone-more-item="call-plain"
-                onSelect={() => {
-                  if (current()) onstartcallplain();
-                }}
-                ><Icon icon="video-recorder-off" />{t(
-                  "Call sem gravar",
-                )}</DropdownMenuItem
-              >{/if}<DropdownMenuSeparator
-            />{/if}{#each phoneMenu as item (item.pane)}<DropdownMenuItem
-              data-phone-more-item={item.pane}
-              aria-current={sheetPane === item.pane ? "page" : undefined}
-              class="aria-[current=page]:bg-accent"
-              onSelect={() => {
-                if (current()) onPane?.(item.pane);
-              }}><Icon icon={item.icon} />{item.label}</DropdownMenuItem
-            >{/each}</DropdownMenuContent
+          >{@render phoneMoreItems()}</DropdownMenuContent
         ></DropdownMenu
       >{/if}
   </div>
 </header>
+{#snippet phoneMoreItems()}{#if phoneEpic}<DropdownMenuItem
+      data-phone-more-item="link"
+      onSelect={copyOpenThreadLink}
+      ><Icon icon="link-01" />{t("Copiar link da thread")}</DropdownMenuItem
+    >{#if phoneRenamable}<DropdownMenuItem
+        data-phone-more-item="rename"
+        onSelect={openRename}
+        ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
+      >{#if phoneKillable}<DropdownMenuItem
+          data-phone-more-item="kill"
+          variant="destructive"
+          onSelect={killOpenThread}
+          ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
+        >{/if}{/if}<DropdownMenuSeparator
+    />{/if}{#if onstartcall}<DropdownMenuItem
+      data-phone-more-item="call"
+      onSelect={() => {
+        if (current()) onstartcall();
+      }}><Icon icon="phone" />{callLabel}</DropdownMenuItem
+    >{#if onstartcallplain}<DropdownMenuItem
+        data-phone-more-item="call-plain"
+        onSelect={() => {
+          if (current()) onstartcallplain();
+        }}
+        ><Icon icon="video-recorder-off" />{t(
+          "Call sem gravar",
+        )}</DropdownMenuItem
+      >{/if}{#if !threadBar}<DropdownMenuSeparator
+      />{/if}{/if}{#each threadBar ? [] : phoneMenu as item (item.pane)}<DropdownMenuItem
+      data-phone-more-item={item.pane}
+      aria-current={sheetPane === item.pane ? "page" : undefined}
+      class="aria-[current=page]:bg-accent"
+      onSelect={() => {
+        if (current()) onPane?.(item.pane);
+      }}><Icon icon={item.icon} />{item.label}</DropdownMenuItem
+    >{/each}{/snippet}
+
+{#if threadBar}<!-- The thread's bar (A, Gimenes msg 2985), the same bar as the tabs (PhoneBar). It hides while the
+    composer has the focus (the keyboard is open); the room keeps its place under the composer (RoomScene's tabbar). --><PhoneBar
+    data-phone-thread-bar
+    aria-label={t("Barra da thread")}
+    class="[[data-room-layout]:has([data-room-composer]:focus-within)_&]:hidden"
+    >{#if barDoc}<PhoneBarItem
+        data-phone-thread-item="doc"
+        data-room-pane-button="doc"
+        label={barDoc.label}
+        icon={barDoc.icon}
+        active={barPane === "doc"}
+        {t}
+        onclick={(event) => {
+          if (live(event) && current()) onPane?.("doc");
+        }}
+      />{/if}<DropdownMenu
+      ><DropdownMenuTrigger
+        >{#snippet child({ props })}<PhoneBarItem
+            {...props}
+            data-phone-thread-item="apps"
+            label={t("Apps")}
+            icon="dots-grid"
+            active={appsOpen}
+            disabled={!barApps.length}
+            {t}
+          />{/snippet}</DropdownMenuTrigger
+      ><DropdownMenuContent
+        align="start"
+        side="top"
+        sideOffset={6}
+        data-phone-apps-menu
+        class={[studioType, "w-56"].join(" ")}
+        >{#each barApps as item (item.pane)}<DropdownMenuItem
+            data-phone-apps-item={item.pane}
+            aria-current={sheetPane === item.pane ? "page" : undefined}
+            class="aria-[current=page]:bg-accent"
+            onSelect={() => {
+              if (current()) onPane?.(item.pane);
+            }}
+            ><span
+              class={[
+                "flex size-6 shrink-0 items-center justify-center rounded-md",
+                launcherTint(item.pane),
+              ].join(" ")}><Icon icon={item.icon} size={14} /></span
+            ><span class="min-w-0 flex-1 truncate">{item.label}</span
+            >{#if item.count}<span
+                class="text-xs text-muted-foreground tabular-nums"
+                >{item.count}</span
+              >{/if}</DropdownMenuItem
+          >{/each}</DropdownMenuContent
+      ></DropdownMenu
+    ><PhoneBarItem
+      data-phone-thread-item="chat"
+      label={t("Chat")}
+      icon="message-dots-square"
+      active={!sheetPane}
+      {t}
+      onclick={(event) => {
+        if (live(event) && current() && sheetPane) layout.closeSheet();
+      }}
+    /><PhoneBarItem
+      data-phone-thread-item="search"
+      data-phone-search
+      label={t("Busca")}
+      icon="search-md"
+      active={barPane === "search"}
+      {t}
+      onclick={(event) => {
+        if (live(event) && current()) onPane?.("search");
+      }}
+    /><DropdownMenu
+      ><DropdownMenuTrigger
+        >{#snippet child({ props })}<PhoneBarItem
+            {...props}
+            data-phone-thread-item="more"
+            data-phone-more
+            label={t("Mais")}
+            icon="dots-horizontal"
+            {t}
+          />{/snippet}</DropdownMenuTrigger
+      ><DropdownMenuContent
+        align="end"
+        side="top"
+        sideOffset={6}
+        data-phone-more-menu
+        class={[studioType, "w-56"].join(" ")}
+        >{@render phoneMoreItems()}</DropdownMenuContent
+      ></DropdownMenu
+    ></PhoneBar
+  >{/if}
 {#if phoneRenamable}<TitledDialog
     bind:open={renameOpen}
     title={t("Renomear thread")}

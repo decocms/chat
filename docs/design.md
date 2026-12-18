@@ -29,7 +29,7 @@ A thread row has no progress bar (Pamela, 2026-12-17, as the desktop app). Its t
 Gui decided this (#6295). Being obvious is more important than being clean.
 
 1. Do not put all the actions of a screen in a ⋮ menu. A person must see the main actions without a click.
-2. The main actions of a room are the Doc and Equipe (Team). They are always visible buttons with their names. On a phone they are in the top bar. On a computer they are on the side panel's card (no pane open) or chips in the panel column's header: a pane from the card opens with Equipe as the second chip (see "The side panel").
+2. The main actions of a room are the Doc and Equipe (Team). They are always visible buttons with their names. On a phone they are in the top bar of a room's main thread; in a thread, Doc is in the bottom bar and Equipe one tap away under Apps ("The thread's bar on phones", Gimenes msg 3065). On a computer they are on the side panel's card (no pane open) or chips in the panel column's header: a pane from the card opens with Equipe as the second chip (see "The side panel").
 3. ⋮ is only for the secondary actions. If ⋮ holds every action of the screen, the design is wrong.
 4. Before you move an action into ⋮, ask: "Can a new person find it in five seconds?" If not, keep it visible.
 5. A request to make a bar "clean" does not cancel this rule. Ask Gui first.
@@ -202,6 +202,17 @@ The phone layout is B: one line, like WhatsApp (Gimenes #6016, #6030, #6032, #60
    - A DM: "online" when the person is online.
 3. At the end of the bar: the Doc and Equipe icons (Gui #6295), the search icon (it opens the Search pane), then ⋮. The ⋮ menu has "Copiar link da thread" in an epic, then "Renomear thread" in an epic that you can rename (it opens a dialog with the title; the phone's title is not a field), then "Iniciar chamada" ("Ligar para <name>" in a DM) while the room has no call, then the other panes of the room: Arquivos, Apps and Lembretes (`phoneMenuPanes`, Gimenes #6117). Decisões is in the doc bar's ⋯, as on desktop. A DM has no Doc and no Equipe. A group conversation has a DM's bar (its people's faces, its title, and the members' names under it), with no Doc and no Equipe (no room document column, as in a DM). A button or an item opens that pane in the doc sheet. The button or item of the open pane has the accent background. A press on it closes the pane and goes back to the chat, in the same thread and at the same place (Gui #11950). Back does the same.
 4. When a pane is open in the doc sheet, the bar shows the name of the pane, with the room's name under it. ← closes the sheet and goes back to the chat. There is no strip of pane tabs under the bar: use the Doc and Equipe buttons or ⋮ to go to a different pane.
+
+### The thread's bar on phones
+
+In a room's thread (from a room or from the smart Inbox), the foot bar is the thread's bar, not the tabs (A, Gimenes, deco.chat df22340d msg 2985):
+
+1. The top bar has only ← and the title, full width: the room's name (the smart Inbox: "chat") and the epic's progress on one small line, the thread's title in bold under it, with ▾. There are no buttons after the title. Items 3 and 4 above are for a main thread, a DM and a group.
+2. The bottom bar is the same bar as the tabs (`PhoneBar` and `PhoneBarItem`: the same height, padding, icons and the rail's 24×3 bar under the open item), in one order in every thread, a room's and the smart Inbox's (Gimenes, msgs 3042 and 3065): Doc · Apps · **Chat** · Busca · Mais. Always five, Chat exactly in the middle.
+   - Apps (`dots-grid`) opens the list of the room's other panes, the same list as the desktop's card beside the chat (`sidePanelItems`): Equipe (not in the smart Inbox), Arquivos, Apps, Lembretes and the side file. A pick opens that pane in the sheet, and Apps is the open item. Equipe is one tap away there.
+   - Mais (`dots-horizontal`) has "Copiar link da thread", "Renomear thread", "Matar thread" and the call ("Iniciar chamada", "Call sem gravar").
+3. Chat (`message-dots-square`, Gimenes msg 3063) is in the middle and is always the main item: it is open (filled, with the bar) while the conversation shows, and a tap on it goes back to the conversation. A tap on Doc or Busca opens that pane in the doc sheet and makes it the open item; a tap on it again goes back to the chat.
+4. The composer sits right on the bar (the room layout's tab-bar row keeps the bar's place). While the composer has the focus (the keyboard is open), the bar and its row hide.
 
 ### The message box and the doc
 

@@ -212,6 +212,11 @@
     }
   }
   scoped = owner;
+  // Phone, a room's thread: RoomHeader draws the thread's bar at the foot (A, Gimenes df22340d msg 2985); the layout's
+  // tab-bar row keeps its place, so the composer sits right on it (the row hides while the composer has the focus).
+  const threadBarSpace = $derived(
+    !!$view && $view.header.thread !== "main" && !conversation,
+  );
   const beside = $derived(
     !!presentation.list && opened($application.route) && !$geometry.mobile,
   );
@@ -1007,6 +1012,11 @@
     }}
     t={services.t}
   />{/snippet}
+{#snippet threadBarRow()}<div
+    aria-hidden="true"
+    data-phone-thread-bar-space
+    class="h-[calc(3.625rem+env(safe-area-inset-bottom))]"
+  ></div>{/snippet}
 <RoomLayout
   controller={layout}
   stage={staged ? callBeside : undefined}
@@ -1018,6 +1028,7 @@
   launcher={$view && showLauncher ? launcher : undefined}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
+  tabbar={threadBarSpace ? threadBarRow : undefined}
 >
   {#snippet sidebar()}{#if $view}<Sidebar
         {...$view.sidebar}
@@ -1106,6 +1117,7 @@
         }}
         solo={isSmartInboxId(captured.roomId)}
         cardOpens={!staged && panelItems.length > 0}
+        panes={panelItems}
         hasPanel={panelItems.length > 0}
         onopenlist={openPanelList}
         agents={smartRoom && $view.trigger ? smartAgentsButton : undefined}
