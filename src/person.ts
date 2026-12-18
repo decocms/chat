@@ -17,8 +17,17 @@ const APP = "app";
  *  carries this tag. It gets the content-free {t:"room"} events, never the live ones, and is never presence. */
 const HUB = "hub";
 const KEEP_ME_CACHE = "x-person-keep-me-cache";
+/** The poke says only room activity changed (a message, an unread, a read): see ME_PEOPLE_AT. */
+const ME_ACTIVITY = "x-person-me-activity";
 export const ME_CACHE_LANGUAGE = "x-me-language";
-type MeCache = { body: string; at: number; lang?: Lang };
+/** On a /me miss after an activity poke: when the kept `people` list was read from D1. The 404's body is that list,
+ *  which /api/me reuses instead of its costliest query (src/services.ts meFor). On a PUT: the age of the list it
+ *  carries. */
+export const ME_PEOPLE_AT = "x-me-people-at";
+/** The longest a reused `people` list lives, the same as a whole cached answer. */
+const ME_TTL = 5 * 60e3;
+/** stale: an activity poke came after it. Then it is no hit, but its `people` (read at peopleAt) stays usable. */
+type MeCache = { body: string; at: number; lang?: Lang; stale?: true; peopleAt?: number };
 /** The app's own socket: /realtime, and /ws-me, its old name (older tabs). */
 export const isAppSocketPath = (path: string) => path === "/realtime" || path === "/ws-me";
 /** How many room events the Person DO keeps for /ws-me?since= (the ws-me data flow). */
@@ -84,10 +93,13 @@ export class Person extends DurableObject<Env> {
         const gen = (await this.ctx.storage.get<number>("gen")) ?? 0;
         if (Number(req.headers.get("x-gen")) === gen) {
           const lang = req.headers.get(ME_CACHE_LANGUAGE);
+          const now = Date.now();
+          const peopleAt = Number(req.headers.get(ME_PEOPLE_AT));
           await this.ctx.storage.put<MeCache>("me", {
             body,
-            at: Date.now(),
+            at: now,
             ...(lang === "pt" || lang === "en" ? { lang } : {}),
+            peopleAt: peopleAt > 0 && peopleAt <= now ? peopleAt : now,
           });
         }
         return new Response(null, { status: 204 });
@@ -96,9 +108,18 @@ export class Person extends DurableObject<Env> {
       const me = await this.ctx.storage.get<MeCache>("me");
       // The generation rides on hits too: a hit the Worker can't use (written by an older deploy, off today's schema) is
       // recomputed and replaced under the same race guard, instead of costing D1 reads until it expires.
-      return me && Date.now() - me.at < 5 * 60e3
-        ? new Response(me.body, { headers: { "content-type": "application/json", "x-gen": String(gen), ...(me.lang ? { [ME_CACHE_LANGUAGE]: me.lang } : {}) } })
-        : new Response(null, { status: 404, headers: { "x-gen": String(gen) } });
+      const now = Date.now();
+      if (me && !me.stale && now - me.at < ME_TTL)
+        return new Response(me.body, { headers: { "content-type": "application/json", "x-gen": String(gen), ...(me.lang ? { [ME_CACHE_LANGUAGE]: me.lang } : {}) } });
+      // A miss after activity pokes only: the people you share rooms with did not change, so the 404 carries them.
+      const peopleAt = me?.stale ? (me.peopleAt ?? me.at) : 0;
+      if (me && now - peopleAt < ME_TTL) {
+        let people: unknown;
+        try { people = (JSON.parse(me.body) as { people?: unknown }).people; } catch {}
+        if (Array.isArray(people))
+          return new Response(JSON.stringify(people), { status: 404, headers: { "content-type": "application/json", "x-gen": String(gen), [ME_PEOPLE_AT]: String(peopleAt) } });
+      }
+      return new Response(null, { status: 404, headers: { "x-gen": String(gen) } });
     }
     const body = await req.text();
     // A Book's data flow outbox (pokeBatch): its events, in order, in one call.
@@ -114,12 +135,12 @@ export class Person extends DurableObject<Env> {
         req.method === "POST" &&
         body === '{"t":"me"}' &&
         req.headers.get(KEEP_ME_CACHE) === "1";
-      await this.deliver(body, keepMeCache);
+      await this.deliver(body, keepMeCache, req.headers.get(ME_ACTIVITY) === "1");
     }
     return new Response(null, { status: 204 });
   }
   /** One poke: logged when it is a room event, then sent to the sockets. */
-  private async deliver(raw: string, keepMeCache = false) {
+  private async deliver(raw: string, keepMeCache = false, activity = false) {
     let msg = raw;
     // A room's message event (the ws-me data flow): numbered, kept for /realtime?since=, and sent to the app only.
     // A live event is neither numbered nor kept.
@@ -129,7 +150,13 @@ export class Person extends DurableObject<Env> {
     // gets its desired list again (src/desiredState.ts), so its runner opens and closes what the server says.
     if (msg.includes('"t":"agents"')) this.ctx.waitUntil(this.pushDesired());
     if (!keepMeCache && msg.includes('"t":"me"')) { // stale: the next /api/me reads D1
-      await this.ctx.storage.delete("me");
+      // A new message ({t:"me", msg:1}) or an unread/read (an activity poke) changes the rooms and the waits, never who
+      // shares a room with you: the answer is kept, marked stale, so the next /api/me reuses its `people`. Any other
+      // poke (a join, a leave, a profile) drops it.
+      if (activity || isMessagePoke(msg)) {
+        const me = await this.ctx.storage.get<MeCache>("me");
+        if (me && !me.stale) await this.ctx.storage.put<MeCache>("me", { ...me, stale: true });
+      } else await this.ctx.storage.delete("me");
       await this.ctx.storage.put("gen", ((await this.ctx.storage.get<number>("gen")) ?? 0) + 1);
     }
     let rpc: string | undefined;
@@ -343,15 +370,27 @@ export function socketWire(url: URL): "jsonrpc" | "tagged" {
   return isAppSocketPath(url.pathname) || url.searchParams.get("wire") === "jsonrpc" ? "jsonrpc" : "tagged";
 }
 
-/** Tell these people's open apps that something changed. Fire and forget, ≤50 people per call. */
+/** A {t:"me"} poke for a new message (msg:1): only room activity changed. */
+function isMessagePoke(raw: string) {
+  try {
+    const event = JSON.parse(raw) as { t?: unknown; msg?: unknown };
+    return event.t === "me" && event.msg === 1;
+  } catch {
+    return false;
+  }
+}
+
+/** Tell these people's open apps that something changed. Fire and forget, ≤50 people per call.
+ *  `activity`: a {t:"me"} poke for an unread or a read only (waits, counts): /api/me keeps the people you share rooms
+ *  with (ME_PEOPLE_AT). */
 export function poke(
   env: Env,
   emails: Iterable<string>,
   msg: PersonEvent,
-  { keepMeCache = false }: { keepMeCache?: boolean } = {},
+  { keepMeCache = false, activity = false }: { keepMeCache?: boolean; activity?: boolean } = {},
 ) {
   const body = JSON.stringify(msg);
-  const headers = keepMeCache ? { [KEEP_ME_CACHE]: "1" } : undefined;
+  const headers: Record<string, string> | undefined = keepMeCache ? { [KEEP_ME_CACHE]: "1" } : activity ? { [ME_ACTIVITY]: "1" } : undefined;
   return Promise.all(
     [...new Set(emails)].slice(0, 50).map((e) =>
       env.PEOPLE.get(env.PEOPLE.idFromName(e.toLowerCase())).fetch("https://person/poke", { method: "POST", body, headers }).catch(() => {}),
