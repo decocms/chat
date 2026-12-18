@@ -1022,6 +1022,7 @@ const EN: Readonly<Record<string, string>> = {
   "Anexar, mencionar, votação": "Attach, mention, poll",
   "Mais opções": "More options",
   "Abrir painel": "Open panel",
+  Painel: "Panel",
   "Fechar painel": "Close panel",
   "Adicionar aba": "Add tab",
   "Mais abas": "More tabs",
