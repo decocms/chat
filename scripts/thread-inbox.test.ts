@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import {
   inboxAsk,
+  inboxDismissSeenId,
   inboxSections,
   inboxTarget,
   mentionedRooms,
@@ -10,14 +11,13 @@ import {
   threadInboxUnread,
 } from "../web/features/application/threadInbox";
 import type { InboxThread } from "../shared/schemas";
-import { inboxNeedsYou } from "../web/features/waits/model";
+import { get, writable } from "svelte/store";
 import {
-  notice,
-  noticeDate,
-  noticeDay,
-  noticeSky,
-} from "../web/features/application/notice";
-import { createApplicationCopy } from "../web/features/application/copy";
+  createPinnedThreads,
+  PINNED_FRESH_MS,
+} from "../web/features/application/pinnedThreads";
+import { HomeFailure } from "../web/features/home/api";
+import { inboxNeedsYou } from "../web/features/waits/model";
 
 const thread = (
   over: Partial<InboxThread> & Pick<InboxThread, "thread">,
@@ -121,56 +121,6 @@ test("the Inbox number is the list's: every thread unread for you, 1 each; a roo
   expect(inboxNeedsYou(me).waits.every((w) => w.thread !== "main")).toBe(true);
 });
 
-test("Pamela's notice: the day, how many threads are unread for you, and their titles as links (at most three)", () => {
-  const pt = createApplicationCopy("pt"),
-    en = createApplicationCopy("en");
-  const saturday = new Date(2026, 11, 12, 10);
-  expect(noticeDay(saturday, "pt-BR")).toBe("Sábado");
-  expect(noticeDate(saturday, "pt-BR")).toBe("Sábado, 12 de dezembro");
-  expect(noticeDate(saturday, "en-US")).toBe("Saturday, December 12");
-  expect(noticeSky(10)).toBe("sun");
-  expect(noticeSky(22)).toBe("moon-01");
-  const me = {
-    waits: ["e1", "e2", "e3", "e4"].map((id) => u("aaaaaa", id)),
-    counts: { aaaaaa: { e1: 1, e2: 1, e3: 1, e4: 1 } },
-  };
-  const rows = threadInboxRows(
-    [
-      thread({ thread: "e1", title: "A", ts: 9 }),
-      thread({ thread: "e2", title: "B", ts: 8 }),
-      thread({ thread: "e5", title: "Lida", ts: 7 }),
-      thread({ thread: "e3", title: "C", ts: 6 }),
-      thread({ thread: "e4", title: "D", ts: 5 }),
-    ],
-    me,
-  );
-  const text = (parts: { text: string }[]) =>
-    parts.map((part) => part.text).join("");
-  const four = notice(rows, "Sábado", pt);
-  expect(four.unread).toBe(4);
-  expect(four.title).toBe("Sábado com 4 novidades");
-  expect(text(four.sentence)).toBe(
-    "4 threads têm mensagem nova: A, B, C e mais 1.",
-  );
-  expect(
-    four.sentence.filter((part) => part.key).map((part) => part.key),
-  ).toEqual(["aaaaaa/e1", "aaaaaa/e2", "aaaaaa/e3"]);
-  const two = notice(rows.slice(0, 2), "Saturday", en);
-  expect(two.title).toBe("2 new things this Saturday");
-  expect(text(two.sentence)).toBe("2 threads have new messages: A and B.");
-  const one = notice(rows.slice(0, 1), "Sábado", pt);
-  expect(one.title).toBe("Sábado com uma novidade");
-  expect(text(one.sentence)).toBe("Uma thread tem mensagem nova: A.");
-  // Nothing unread: no thread named, and the title says so.
-  const quiet = notice(rows.slice(2, 3), "Sábado", pt);
-  expect(quiet.unread).toBe(0);
-  expect(quiet.title).toBe("Sábado sem novidades");
-  expect(quiet.sentence.some((part) => part.key)).toBe(false);
-  expect(text(notice([], "Sábado", pt).sentence)).toBe(
-    "Quando alguém falar com você numa thread, ela aparece no Inbox.",
-  );
-});
-
 test("an alert's activity sorts its thread first at once, with its time; a read without it cannot move it down", () => {
   const threads = [
     thread({ thread: "e1", ts: 300 }),
@@ -238,6 +188,31 @@ const wait = (
   thread: string,
   over: Partial<ReturnType<typeof u>> = {},
 ) => ({ ...u("aaaaaa", thread), ref, ...over });
+
+test("dismissal uses the displayed ask or message and never a preview hidden by an ask or draft", () => {
+  const items = [
+    thread({
+      thread: "e1",
+      last: {
+        id: 42,
+        author: "bia@test",
+        author_name: "Bia",
+        kind: null,
+        name: null,
+        via: null,
+        text: "@Ana olha a nova versão",
+      },
+    }),
+  ];
+  const rowWithWait = (ref: string) =>
+    threadInboxRows(items, { waits: [wait(ref, "e1")], counts: {} })[0]!;
+  const following = threadInboxRows(items, null)[0]!;
+
+  expect(inboxDismissSeenId(rowWithWait("m41"), "meu rascunho")).toBe(41);
+  expect(inboxDismissSeenId(rowWithWait("tk1"))).toBe(0);
+  expect(inboxDismissSeenId(following, "meu rascunho")).toBe(0);
+  expect(inboxDismissSeenId(following)).toBe(42);
+});
 
 test("what waits on you is its own part, on top: an ask, your agent's question, a review, a thread ready to close; unread or mentioned only is not", () => {
   const me = {
@@ -322,6 +297,21 @@ test("a weekly report by a colleague's agent that says something waits on 'você
   expect(inboxSections(rows).waiting).toEqual([]);
 });
 
+test("a review wait keeps its own record without bringing a dismissed thread back to the Inbox", () => {
+  const hidden = {
+    ...u("aaaaaa", "e1"),
+    ref: "t-review",
+    thread_dismissed: 1 as const,
+  };
+  const following = { ...u("aaaaaa", "e2"), ref: "t-other" };
+  const me = { waits: [hidden, following] };
+  expect(
+    threadInboxRows([thread({ thread: "e1" })], me).map((row) => row.key),
+  ).toEqual(["aaaaaa/e2"]);
+  expect(threadInboxRows([], me).map((row) => row.key)).toEqual(["aaaaaa/e2"]);
+  expect(me.waits).toContain(hidden);
+});
+
 test("an ask whose thread is not in the list yet is a row of its own, from its wait; never a room's main, a done thread or the smart Inbox", () => {
   const me = {
     waits: [
@@ -380,4 +370,52 @@ test("several asks in one thread: the most urgent leads, the rest are counted", 
     more: 2,
   });
   expect(inboxAsk([u("aaaaaa", "e1")])).toBe(null);
+});
+
+test("the pinned rooms' hover lists: one whole-list read (via=pins) per 30 s for all of them; a failure is an error, not an empty list", async () => {
+  const personal = writable({ identityRevision: 1 });
+  const answers: (() => Promise<{ threads: InboxThread[] }>)[] = [];
+  const asked: unknown[][] = [];
+  let now = 1000,
+    lost = 0;
+  const pinned = createPinnedThreads(
+    {
+      active: () => true,
+      personal: {
+        state: personal,
+        api: {
+          inboxThreads: (...args: unknown[]) => {
+            asked.push(args);
+            return answers.shift()!();
+          },
+        },
+      },
+      actions: { sessionLost: () => lost++ },
+    } as unknown as Parameters<typeof createPinnedThreads>[0],
+    () => now,
+  );
+  answers.push(async () => ({ threads: [thread({ thread: "e1" })] }));
+  for (let i = 0; i < 10; i++) await pinned.read();
+  expect(asked).toEqual([[undefined, undefined, "pins"]]);
+  expect(get(pinned.state)).toMatchObject({
+    phase: "ready",
+    threads: [{ thread: "e1" }],
+  });
+  now += PINNED_FRESH_MS;
+  answers.push(() => Promise.reject(new HomeFailure("down", 503)));
+  await pinned.read();
+  expect(get(pinned.state)).toMatchObject({
+    phase: "error",
+    threads: [{ thread: "e1" }],
+  });
+  await pinned.read();
+  expect(asked.length).toBe(2);
+  answers.push(() => Promise.reject(new HomeFailure("out", 401)));
+  await pinned.read(true);
+  expect(lost).toBe(1);
+  // The star opened the folder: the same read, counted as the folder's.
+  now += PINNED_FRESH_MS;
+  answers.push(async () => ({ threads: [] }));
+  await pinned.read(false, "folder");
+  expect(asked.at(-1)).toEqual([undefined, undefined, "folder"]);
 });

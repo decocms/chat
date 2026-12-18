@@ -378,8 +378,11 @@ test("a client_id or Idempotency-Key makes a retry one message", async () => {
   ).toBe(409);
 });
 
-test("a webhook may not be named like @vibe, and a thread that does not exist takes none", async () => {
+test("a webhook may not use the current or legacy system name, and a thread that does not exist takes none", async () => {
   const f = fixture();
+  expect(await f.ops.create(room, "main", "@Chat")).toMatchObject({
+    status: 400,
+  });
   expect(await f.ops.create(room, "main", "@Vibe")).toMatchObject({
     status: 400,
   });

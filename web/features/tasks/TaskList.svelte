@@ -159,7 +159,7 @@
     </header>
     {#if list.flags?.length}<Badge
         variant="warning"
-        title={`@vibe: ${list.flags.join(" · ")}`}
+        title={`chat: ${list.flags.join(" · ")}`}
         class="text-foreground max-w-full"
         ><Icon icon="alert-triangle" /><span class="truncate"
           >{list.flags.join(" · ")}</span
@@ -272,7 +272,7 @@
                 >
                 {#if task.flags?.length}<Badge
                     variant="warning"
-                    title={`@vibe: ${task.flags.join(" · ")}`}
+                    title={`chat: ${task.flags.join(" · ")}`}
                     class="max-w-full text-foreground"
                     ><Icon icon="alert-triangle" /><span class="truncate"
                       >{task.flags.join(" · ")}</span

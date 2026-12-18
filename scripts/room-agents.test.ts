@@ -364,3 +364,21 @@ test("rename: the session's next read says the old name once, then nothing", asy
   await renameAgent(w.db as never, ME, ROOM, made.id, "claude");
   expect(await readRoom()).toEqual({ name: "claude", was: undefined });
 });
+
+test("delegated queries cannot take the runner's agent before or after the root binds", async () => {
+  const w = world();
+  const first = await runnerAgent(w, "codex");
+  for (const id of ["s_child", "s_root", "s_nested"]) w.agent(id);
+  const query = (id: string) => selfIn(w.db, {
+    ...call(id, { seat: first.token, session: id, folder: FOLDER }),
+    delegated: true,
+  }, ROOM);
+  expect(await query("s_child")).toBeNull();
+  const root = call("s_root", { session: "root-session", seat: first.token });
+  await selfIn(w.db, root, ROOM);
+  const [child, nested, owner] = await Promise.all([query("s_child"), query("s_nested"), selfIn(w.db, root, ROOM)]);
+  expect([child, nested]).toEqual([null, null]);
+  expect(owner?.evicted).toBeUndefined();
+  expect(w.agents()[0]).toMatchObject({ conn_id: "s_root", epoch: 1 });
+  expect(await evictedIn(w.db, { agent: "s_root", email: ME }, ROOM)).toBeNull();
+});

@@ -24,18 +24,29 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
+  import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
+  import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
+  import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
+  import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
+  import { studioType } from "../../lib/components/type";
   import { cn } from "../../lib/studio/utils";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import BotsSection from "../hooks/BotsSection.svelte";
+  import { teamWide } from "../room-layout/teamWide";
   let {
     room,
     friends = [],
     vb,
     agents,
+    marks,
+    you,
+    onself,
+    selfHint,
     request,
     hideSelf = false,
     onopen,
     members = false,
+    phone = false,
   }: {
     room: PeopleRoom;
     friends?: string[];
@@ -47,7 +58,16 @@
       /** The room's notice at the foot of the screen ("Convite enviado"). */
       notice?: (text: string) => void;
     };
+    /** Under a person's row (the sidebar: their agents; Equipe: "Conectar agent" under yours). */
     agents?: Snippet<[string]>;
+    /** On the right of a person's row (Equipe): their agents' chip (AgentMarks). */
+    marks?: Snippet<[string]>;
+    /** The word after your own name in the members pane ("você"). */
+    you?: string;
+    /** The members pane: a click or tap on your own row opens your agents with their switches (`anchor`: the row). */
+    onself?: (anchor: HTMLElement) => void;
+    /** The short hint on your row's hover ("Seus agents"). */
+    selfHint?: string;
     request?: PeopleRequest;
     /** Desktop sidebar: you sit at its foot, not in the list. */
     hideSelf?: boolean;
@@ -56,6 +76,8 @@
     /** The pane beside the chat, like Discord's member list: Online / Offline / Invited with counts, bigger
      * faces, offline people dimmed. */
     members?: boolean;
+    /** A phone (members pane): ⋮ on each row with "Abrir conversa" and "Remover da sala". */
+    phone?: boolean;
   } = $props();
   const session = untrack(() => createPeopleSession(room.id));
   /** "Aberta pra @<domain>": a member with a company email opens the room to that domain (never a DM). */
@@ -208,14 +230,31 @@
     !room.pending?.includes(email) && !!room.declined?.includes(email)}
   {@const pending = declined || (room.pending?.includes(email) ?? false)}
   {@const here = isOnline(email)}
+  {@const self = members && !!onself && email === room.me}
+  <!-- Your row opens your agents: the row itself takes the click (its own buttons keep theirs), and the hint or the
+       chevron is the keyboard's way in. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div
     class={cn(
       row,
       members && "h-11 gap-3",
+      self && "cursor-pointer",
       !here &&
         (members ? "opacity-50 hover:opacity-100" : "text-muted-foreground"),
     )}
     data-person={email}
+    data-self-row={self ? "" : undefined}
+    onclick={self
+      ? (event) => {
+          if (
+            event.target instanceof Element &&
+            event.target.closest("button, a, input") &&
+            !event.target.closest("[data-self-agents]")
+          )
+            return;
+          onself?.(event.currentTarget);
+        }
+      : undefined}
   >
     {#if pending}<span class="flex shrink-0"
         ><Avatar
@@ -249,7 +288,7 @@
         label={here ? vb.t("Online") : vb.t("Offline")}
         trigger={face}
       />{/if}
-    <span class="flex min-w-0 flex-1 flex-col"
+    <span class={cn("flex min-w-0 flex-col", !members && "flex-1")}
       >{#if onopen && !pending}<button
           type="button"
           data-open-dm={email}
@@ -266,11 +305,34 @@
         >{:else}<span
           class={cn("min-w-0 flex-1 truncate", members && "text-[0.9375rem]")}
           title={email}>{label(email)}</span
-        >{/if}{#if label(email) !== email}<!-- The email is the identity: anyone can set any name and photo (Gui #7256). --><span
-          class="block truncate text-xs text-muted-foreground"
+        >{/if}{#if label(email) !== email}<!-- The email is the identity: anyone can set any name and photo (Gui #7256). In the members pane it shows on hover or focus only (Pamela, mock v3). --><span
+          class={cn(
+            "block truncate text-xs text-muted-foreground",
+            members &&
+              "hidden group-hover/member:block group-focus-within/member:block",
+          )}
           data-person-email>{email}</span
         >{/if}</span
-    >
+    >{#if members && you && email === room.me}<span
+        data-person-you
+        class="-ml-1 shrink-0 text-xs text-muted-foreground">{you}</span
+      >{/if}{#if members}<span class="flex-1"></span>{/if}
+    {#if self}<button
+        type="button"
+        data-self-agents="hint"
+        aria-haspopup="dialog"
+        class="hidden shrink-0 cursor-pointer items-center gap-0.5 rounded-sm border-0 bg-transparent p-0 font-sans text-xs text-muted-foreground group-hover/member:inline-flex group-focus-within/member:inline-flex focus-visible:outline-2 focus-visible:outline-ring max-md:hidden!"
+        >{selfHint}<Icon icon="chevron-right" class="size-3.5" /></button
+      >{/if}
+    {@render marks?.(email)}
+    {#if self}<button
+        type="button"
+        data-self-agents="chevron"
+        aria-label={selfHint}
+        aria-haspopup="dialog"
+        class="hidden shrink-0 cursor-pointer items-center rounded-sm border-0 bg-transparent p-0 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex"
+        ><Icon icon="chevron-right" class="size-4" /></button
+      >{/if}
     {#if pending}
       <Badge
         variant="muted"
@@ -301,7 +363,60 @@
           }}>{vb.t("reenviar")}</Button
         >{/if}
     {/if}
-    {#if canRemove(room, email)}<IconButton
+    {#if members && !pending && phone}{#if email !== room.me && (onopen || canRemove(room, email))}<!-- A phone: ⋮ with the row's two actions, as on iOS and Android (Pamela, mock "B" v3). -->
+        <DropdownMenu>
+          <DropdownMenuTrigger>
+            {#snippet child({ props })}<IconButton
+                {...props}
+                size="icon-sm"
+                class="shrink-0 text-muted-foreground"
+                data-person-menu={email}
+                label={vb.t("Mais ações para {name}", { name: label(email) })}
+                ><Icon icon="dots-vertical" /></IconButton
+              >{/snippet}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            sideOffset={4}
+            data-person-actions={email}
+            class={cn(studioType, "w-60")}
+          >
+            {#if onopen}<DropdownMenuItem onSelect={() => void open(email)}
+                ><Icon icon="message-circle-01" />{vb.t(
+                  "Abrir conversa com {name}",
+                  { name: label(email) },
+                )}</DropdownMenuItem
+              >{/if}
+            {#if canRemove(room, email)}<DropdownMenuItem
+                variant="destructive"
+                data-remove={email}
+                disabled={!!$view.pending[email]}
+                onSelect={() => {
+                  const button = root?.querySelector<HTMLElement>(
+                    `[data-person-menu="${CSS.escape(email)}"]`,
+                  );
+                  if (button) confirm(email, "remove", button);
+                }}
+                ><Icon icon="user-minus-01" />{vb.t(
+                  "Remover da sala",
+                )}</DropdownMenuItem
+              >{/if}
+          </DropdownMenuContent>
+        </DropdownMenu>{/if}{:else if members && !pending}<!-- The remove button keeps its place on every row, so the
+         row does not move on hover; never on your own row (Pamela, mock "B" v3). -->
+      <span data-remove-slot class="flex size-6 shrink-0"
+        >{#if canRemove(room, email)}<IconButton
+            variant="ghost-destructive"
+            size="icon-xs"
+            class="invisible group-hover/member:visible group-focus-within/member:visible focus-visible:visible [@media(hover:none)]:visible"
+            data-remove={email}
+            label={vb.t("Remover da sala")}
+            tooltipSide="bottom"
+            disabled={!!$view.pending[email]}
+            onclick={(event) => confirm(email, "remove", event.currentTarget)}
+            ><Icon icon="user-minus-01" /></IconButton
+          >{/if}</span
+      >{:else if canRemove(room, email)}<IconButton
         variant="ghost-destructive"
         size="icon-xs"
         class={quiet}
@@ -320,7 +435,7 @@
   bind:this={root}
   tabindex="-1"
   data-people-panel
-  class="mt-auto shrink-0 space-y-0.5 font-sans text-sm leading-5 text-sidebar-foreground outline-none"
+  class="@container mt-auto shrink-0 space-y-0.5 font-sans text-sm leading-5 text-sidebar-foreground outline-none"
 >
   {#if room.requests?.length}<div class="mb-6 space-y-0.5">
       <SectionHeader title={vb.t("Pedindo pra entrar")} level={4} />
@@ -416,7 +531,24 @@
       >
         {group.title} — {group.list.length}
       </h4>
-      {#each group.list as email (email)}{@render member(email)}{/each}{/each}
+      {#if $teamWide === "b"}<!-- Preview option B (`?team=b`): in a wide column, one card per person in a grid; a narrow one keeps the list. -->
+        <div
+          data-member-grid
+          class="space-y-0.5 @xl:grid @xl:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] @xl:gap-2 @xl:space-y-0"
+        >
+          {#each group.list as email (email)}<div
+              data-member-card
+              class={cn(
+                "min-w-0 @xl:rounded-xl @xl:border @xl:border-border @xl:bg-card @xl:p-1",
+                // Your own card holds your agents and their setup: the whole row.
+                email === room.me && "@xl:col-span-full",
+              )}
+            >
+              {@render member(email)}
+            </div>{/each}
+        </div>{:else}{#each group.list as email (email)}{@render member(
+            email,
+          )}{/each}{/if}{/each}
   {:else}
     {#each everyone as email (email)}{@render member(email)}{/each}
     {#if model.invited.length}<SectionHeader

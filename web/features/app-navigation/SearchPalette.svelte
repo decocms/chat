@@ -398,8 +398,9 @@
                             >{piece.text}</mark
                           >{:else}{piece.text}{/if}{/each}</span
                     >
-                    {#if row.detail}<span
-                        class="truncate text-xs text-muted-foreground"
+                    {#if row.detail}<!-- On the selected row's accent fill, muted-foreground is under 4.5:1 in dark (axe). -->
+                      <span
+                        class="truncate text-xs text-muted-foreground in-data-selected:text-accent-foreground/75"
                         >{row.detail}</span
                       >{/if}
                   </span>

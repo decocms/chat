@@ -40,6 +40,7 @@ export type SelfMe = {
   client?: string | null;
   session?: string | null;
   seat?: Seat | null;
+  delegated?: boolean;
   /** The machine id the CLI sent (x-deco-chat-machine), used when the connection has none yet. */
   machine?: string | null;
   folder?: string | null;
@@ -50,6 +51,8 @@ export type SelfMe = {
  *  agents there. Null when no agent of the room is its own: the session is not linked there (no @name, no delivery). `take`: take the person's agent with that name from whoever runs it (take_seat). Throws AgentRefused
  *  for an agent that runs on another machine. */
 export async function selfIn(db: D1Database, me: SelfMe, book: string, now = Date.now(), opts: { take?: string } = {}): Promise<Self | null> {
+  // A delegated query cannot claim an agent, even before the root starts or through the folder fallback.
+  if (me.delegated) return null;
   // This connection: its machine (else the one its CLI sent, when it is the person's), its age and the switch that a
   // new agent of it gets here (src/delivery.ts seatOn).
   const conn = await db

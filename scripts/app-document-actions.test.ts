@@ -130,6 +130,7 @@ test("actual room-tool post reattests after asynchronous consent even before pag
     },
     connections: async () => [],
     call: async () => toolError("No fixture connections"),
+    file: () => Promise.reject(Error("no file")),
     metric: async () => ({}),
     t: (text) => text,
   });

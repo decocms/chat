@@ -6,7 +6,8 @@
   import Icon from "../../lib/studio/Icon.svelte";
   /**
    * The thread's trace of your Claude's question once it left the composer (ComposerAsk): one compact line, "✓ Aprovado
-   * · 15:36" or the answer you gave. Only you have the question (src/privateAsk.ts), so only you see the line.
+   * · 15:36", the answer you gave, or "Fechado sem resposta" (you closed it with the x or Esc). Only you have the
+   * question (src/privateAsk.ts), so only you see the line.
    */
   let {
     message,
@@ -31,7 +32,7 @@
   class="mt-2 flex min-w-0 items-center gap-1.5 pr-3 pl-17 font-sans text-xs text-muted-foreground max-md:pl-14"
 >
   <Icon
-    icon={done.state === "denied"
+    icon={done.state === "denied" || done.state === "dismissed"
       ? "x"
       : done.state === "terminal"
         ? "clock"
@@ -46,7 +47,9 @@
           : vb.t("Negado")
         : done.state === "terminal"
           ? vb.t("foi pro terminal")
-          : done.label}</span
+          : done.state === "dismissed"
+            ? vb.t("Fechado sem resposta")
+            : done.label}</span
   ><span aria-hidden="true">·</span><span class="min-w-0 shrink-[2] truncate"
     >{subject}</span
   ><span aria-hidden="true">·</span><time

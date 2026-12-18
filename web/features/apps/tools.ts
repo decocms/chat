@@ -3,7 +3,7 @@ import type { Tool, CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Room } from "../../../shared/room";
 import type { Connection, InfraWindow } from "../../../shared/schemas";
 import type { RequestRoomCommand } from "../../app/roomConnection";
-import type { AppMetric } from "./api";
+import { isAppFileId, type AppFile, type AppMetric } from "./api";
 import { createSendIds } from "../../lib/client/sendIds";
 export const roomTools: Tool[] = [
   {
@@ -13,6 +13,17 @@ export const roomTools: Tool[] = [
     inputSchema: {
       type: "object",
       properties: { thread: { type: "string" }, limit: { type: "number" } },
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "deco_chat_file",
+    description:
+      "An audio file of this room (file_id), up to 25 MB, to play in the app: structuredContent.blob is a Blob for URL.createObjectURL.",
+    inputSchema: {
+      type: "object",
+      properties: { file_id: { type: "string", pattern: "^[a-f0-9]{16}$" } },
+      required: ["file_id"],
     },
     annotations: { readOnlyHint: true },
   },
@@ -167,7 +178,7 @@ export function roomRead(
       .slice(-limit)
       .map((message) => ({
         id: message.id,
-        from: message.author === "ai" ? "@vibe" : name(message.author),
+        from: message.author === "ai" ? "chat" : name(message.author),
         agent: message.kind === "agent",
         text: message.text,
         at: new Date(message.ts).toISOString(),
@@ -181,6 +192,8 @@ export function createRoomAppTools(options: {
   name(email: string): string;
   ask: AppAsk;
   connections(): Promise<Connection[]>;
+  /** The file comes from the host's room. The app chooses only the id. */
+  file(fileId: string): Promise<AppFile>;
   call(cid: string, tool: string, args: unknown): Promise<CallToolResult>;
   metric(
     kind: AppMetric,
@@ -192,6 +205,8 @@ export function createRoomAppTools(options: {
   const t = options.t;
   // A post that failed keeps its client_id: the app posting the same text there again is the same send.
   const sends = createSendIds();
+  /** One audio file at a time: an app that preloads a playlist cannot fill the memory of the page. */
+  let audio: Promise<unknown> = Promise.resolve();
   const current = () => {
     const room = options.room();
     return options.current() && !!room?.members.includes(room.me);
@@ -212,6 +227,30 @@ export function createRoomAppTools(options: {
     switch (name) {
       case "deco_chat_read":
         return toolOutput(roomRead(room, args, options.name));
+      case "deco_chat_file": {
+        if (!isAppFileId(args.file_id))
+          return toolError("file_id must be the id of a file of this room");
+        try {
+          const fileId = args.file_id;
+          const next = audio.then(() => {
+            if (!current()) throw Error("App is no longer active");
+            return options.file(fileId);
+          });
+          audio = next.catch(() => {});
+          const { type, size, blob } = await next;
+          if (!current()) return toolError("App is no longer active");
+          const info = { file_id: args.file_id, type, size };
+          // A Blob crosses the bridge by structured clone: no base64, and the page never mints a URL for the app.
+          return {
+            ...toolOutput(info),
+            structuredContent: { ...info, blob },
+          };
+        } catch (error) {
+          return toolError(
+            error instanceof Error ? error.message : "File unavailable",
+          );
+        }
+      }
       case "deco_chat_ai_spend":
       case "deco_chat_router_stats": {
         const value = await options.metric(

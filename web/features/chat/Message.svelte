@@ -34,14 +34,15 @@
   } from "./model";
   import { messageById } from "../../../shared/replica/privacy";
   import { isCallNote } from "../../../shared/call";
+  import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
   import { channelBotId } from "../../../shared/channelBot";
   import { sentViaText } from "../../../shared/sentVia";
-  import VibeCube from "../home/VibeCube.svelte";
   import {
     AGENT_NAMES,
     agentProvider,
     agentVia,
   } from "../../lib/components/agent";
+  import { briefOf } from "../../../shared/inboxBrief";
   import Badge from "../../lib/studio/Badge.svelte";
   import { botAvatarUrl } from "../../../shared/avatar";
   import { agentPictureOf } from "../../lib/components/avatar";
@@ -50,6 +51,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import MessageActions from "./MessageActions.svelte";
   import MessageEditor from "./MessageEditor.svelte";
+  import MessageFold from "./MessageFold.svelte";
   import { editingMessage } from "./editing";
   import MessageFooter from "./MessageFooter.svelte";
   import MessageReactions from "./MessageReactions.svelte";
@@ -248,7 +250,7 @@
   // A reply always opens with its own header (and the quote line above it), like Discord.
   const continuous = $derived(continues(previous, m));
   const kind = $derived(messageKind(m));
-  // Reactions go on people's and agents' messages, not on @vibe notices, issues or reminders.
+  // Reactions go on people's and agents' messages, not on chat notices, issues or reminders.
   const reactable = $derived(
     !origin && kind !== "issue" && kind !== "notice" && kind !== "reminder",
   );
@@ -327,6 +329,11 @@
       .replace(/[^\p{L}\p{N}\s]/gu, " ")
       .split(/\s+/)
       .filter(Boolean);
+  // chat's summary of the day in your smart Inbox (SmartBrief): it draws its own greeting, with the counts of now. No
+  // label by the name: chat's name and the time say whose it is (Pamela).
+  const briefMessage = $derived(
+    m.author === "ai" && !!actions.inboxBrief && !!briefOf(m.card),
+  );
   const echoesCard = $derived.by(() => {
     let title = "";
     try {
@@ -354,7 +361,11 @@
     const said = words(m.text);
     return said.length > 0 && said.every((word) => inTitle.has(word));
   });
-  const author = (message: ChatMessage) => messageAuthor(message, vb);
+  const channel = $derived(isChatChannelId(room.id));
+  const author = (message: ChatMessage) =>
+    channel && message.author === "ai"
+      ? CHANNEL_NAME
+      : messageAuthor(message, vb);
   /** An agent's message opens the agent's own card (older messages, with no @name, their person's). */
   const agentCard = $derived(
     m.kind === "agent" && m.agent_name
@@ -402,7 +413,7 @@
     t={vb.t}
   />{/snippet}
 <!-- A line of the call itself (shared/call.ts isCallNote): a phone, as the call's line in the chat (CallLine), not
-     @vibe's cube. -->
+     the chat icon. -->
 {#snippet callMark(box: string, px: number)}<span
     aria-hidden="true"
     data-call-note-avatar
@@ -425,7 +436,7 @@
   use:swipeMessage={{
     enabled: !origin && !outgoing && !editing && !selecting,
     reply: () => {
-      if (active) actions.reply(m.id);
+      if (active && !channel) actions.reply(m.id);
     },
     hold: () => {
       if (!active) return;
@@ -464,6 +475,8 @@
     flash || sheet || picked ? "bg-accent" : "",
     // While its text is a box, the message looks selected exactly like on hover, even with the mouse elsewhere.
     editing ? "bg-accent/55" : "",
+    !selecting &&
+      "[&:has([data-message-fold-toggle])_[data-message-head]]:cursor-pointer [&:has([data-message-fold-toggle])_[data-message-fold]]:cursor-pointer",
     // Unsent: the quote line and the row fade while it goes; the room's copy (the same row) fades them back in. Only
     // these two children: the swipe icon and the hover bar keep their own transitions.
     "[&>:is([data-quote],[data-message-row])]:transition-opacity [&>:is([data-quote],[data-message-row])]:duration-200 motion-reduce:[&>:is([data-quote],[data-message-row])]:transition-none",
@@ -501,7 +514,8 @@
       {#if quote}{#if isCallNote(quote)}{@render callMark(
             "size-4",
             10,
-          )}{:else if quote.author === "ai"}<VibeCube
+          )}{:else if quote.author === "ai"}<Avatar
+            subject={{ kind: "chat" }}
             size="2xs"
           />{:else if isBot(quote)}<Avatar
             subject={{ kind: "bot", picture: botAvatarUrl(room.id, quote) }}
@@ -554,10 +568,12 @@
         >{:else if !continuous}{#if isCallNote(m)}{@render callMark(
             "size-10",
             16,
-          )}{:else if m.author === "ai"}<VibeCube
-            size="base"
-            class="text-base"
-          />{:else if isBot(m)}<!-- A webhook or a channel bot is a system, not a person's agent: a plain tile, no person in the
+          )}{:else if m.author === "ai"}<CardPopover
+            email="ai"
+            label="chat"
+            class="inline-flex rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
+            ><Avatar subject={{ kind: "chat" }} size="base" /></CardPopover
+          >{:else if isBot(m)}<!-- A webhook or a channel bot is a system, not a person's agent: a plain tile, no person in the
                corner. A click opens the bot's own card, as one on its @mention does (Gimenes #12343). -->
           <CardPopover
             email={m.author}
@@ -647,7 +663,9 @@
                   ? AGENT_NAMES[agentProvider(agentVia(m))]
                   : "text-foreground",
               ]}>{author(m)}</span
-            >{/snippet}{#if m.author === "ai"}{@render name()}{:else if isBot(m)}<CardPopover
+            >{/snippet}{#if isCallNote(m)}{@render name()}{:else if m.author === "ai"}<CardPopover
+              email="ai">{@render name()}</CardPopover
+            >{:else if isBot(m)}<CardPopover
               email={m.author}
               agent={botCard}
               picture={botAvatarUrl(room.id, m)}
@@ -684,62 +702,72 @@
             >{/if}
         </div>{/if}
       {#if kind === "regular"}
-        {#if m.deleted}<p
-            data-message-deleted
-            class="m-0 text-muted-foreground italic"
-          >
-            {vb.t("Mensagem apagada")}
-          </p>
-        {:else if !m.text && (typing || (m.author === "ai" && !m.poll))}<p
-            data-message-typing
-            role="status"
-            class="m-0 text-muted-foreground"
-          >
-            {typing
-              ? vb.typingNote?.(m.id) ||
-                vb.t("pensando ({mode})", {
-                  mode: vb.typingLabel?.(typing) ?? typing,
-                })
-              : vb.t("pensando…")}{typing ? "…" : ""}
-          </p>
-        {:else if editing}<MessageEditor message={m} {actions} {vb} {room} />
-        {:else if m.text && jumbo}<p
-            data-jumbo-emoji={jumbo}
-            class={cn(
-              "m-0 font-sans tracking-normal whitespace-pre-wrap",
-              jumbo === 1
-                ? "text-2xl max-md:text-3xl"
-                : "text-xl max-md:text-2xl",
-            )}
-          >
-            {m.text.trim()}
-          </p>
-        {:else if m.text && !echoesCard}{@render rich(
-            m.text,
-            m.author === "ai" || m.kind === "agent" ? "markdown" : "human",
-            speaker,
-          )}{/if}{#if m.edited && !m.deleted && !editing}<span
-            data-message-edited
-            class="text-xs text-muted-foreground select-none"
-            >{vb.t("(editada)")}</span
-          >{/if}
-        <Attachments
-          roomId={room.id}
-          messageThread={m.thread}
-          files={m.files}
-          {actions}
-          {vb}
-        />
-        {#if m.text && !editing}{#each tweetIds(m.text) as id (id)}<TweetCard
-              {id}
-              {vb}
-            />{/each}{/if}
-        {#if m.card || m.choices || m.poll}<DeferredInteractiveBody
-            message={m}
-            {room}
+        <MessageFold
+          {article}
+          {selecting}
+          enabled={!editing &&
+            !m.deleted &&
+            !briefMessage &&
+            !!(m.text || m.files?.length || m.card || m.choices || m.poll)}
+          t={vb.t}
+        >
+          {#if m.deleted}<p
+              data-message-deleted
+              class="m-0 text-muted-foreground italic"
+            >
+              {vb.t("Mensagem apagada")}
+            </p>
+          {:else if !m.text && (typing || (m.author === "ai" && !m.poll))}<p
+              data-message-typing
+              role="status"
+              class="m-0 text-muted-foreground"
+            >
+              {typing
+                ? vb.typingNote?.(m.id) ||
+                  vb.t("pensando ({mode})", {
+                    mode: vb.typingLabel?.(typing) ?? typing,
+                  })
+                : vb.t("pensando…")}{typing ? "…" : ""}
+            </p>
+          {:else if editing}<MessageEditor message={m} {actions} {vb} {room} />
+          {:else if m.text && jumbo}<p
+              data-jumbo-emoji={jumbo}
+              class={cn(
+                "m-0 font-sans tracking-normal whitespace-pre-wrap",
+                jumbo === 1
+                  ? "text-2xl max-md:text-3xl"
+                  : "text-xl max-md:text-2xl",
+              )}
+            >
+              {m.text.trim()}
+            </p>
+          {:else if m.text && !echoesCard && !briefMessage}{@render rich(
+              m.text,
+              m.author === "ai" || m.kind === "agent" ? "markdown" : "human",
+              speaker,
+            )}{/if}{#if m.edited && !m.deleted && !editing}<span
+              data-message-edited
+              class="text-xs text-muted-foreground select-none"
+              >{vb.t("(editada)")}</span
+            >{/if}
+          <Attachments
+            roomId={room.id}
+            messageThread={m.thread}
+            files={m.files}
             {actions}
             {vb}
-          />{/if}
+          />
+          {#if m.text && !editing}{#each tweetIds(m.text) as id (id)}<TweetCard
+                {id}
+                {vb}
+              />{/each}{/if}
+          {#if m.card || m.choices || m.poll}<DeferredInteractiveBody
+              message={m}
+              {room}
+              {actions}
+              {vb}
+            />{/if}
+        </MessageFold>
       {:else if kind === "reminder"}<details class="space-y-2">
           <summary class={SUMMARY}
             >{#if reminder.name}<b>{reminder.name}</b>
@@ -832,7 +860,8 @@
           data-faces-only={facesOnly || undefined}
           class={[
             "flex min-h-6 flex-wrap items-center justify-between gap-x-3 select-none",
-            "[[data-message-attachments]+&]:mt-2 [[data-interactive-state]+&]:mt-2",
+            // A media block at the end of a body sits inside the fold wrapper.
+            "[[data-message-fold]:has(>[data-message-fold-content]>:is([data-message-attachments],[data-interactive-state]):last-child)+&]:mt-2",
             // Right under a thread card it keeps a gap instead of pulling up into it (Gimenes #5477).
             "[[data-thread-card]+&]:mt-1.5",
             // Faces only: the same 24px row, the faces right-aligned on the same middle line as chips would be.

@@ -1,5 +1,6 @@
 import { client } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
+import { AUDIO_TYPES } from "../../../shared/composition";
 import {
   UNAUTHENTICATED,
   AiSpend,
@@ -58,12 +59,73 @@ async function read<T>(
     throw Error("Invalid connection response");
   }
 }
+/** deco_chat_file: the most bytes one call hands to an app (the same cap as the agents' get_file). */
+export const APP_FILE_MAX = 25 * 1024 * 1024;
+/** A whole song on a slow phone needs longer than an RPC. */
+export const APP_FILE_TIMEOUT = 60_000;
+/** The id that storeFile gives every file. Nothing else reaches the URL. */
+export const isAppFileId = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-f0-9]{16}$/.test(value);
+export type AppFile = { type: string; size: number; blob: Blob };
+/** An audio file of this room, read with the person's session. The type and the cap are checked on the server's
+ *  answer, before and while the body is read: the room's file list in memory can be partial. */
+async function readAudio(
+  roomId: string,
+  fileId: string,
+  signal: AbortSignal,
+  fetcher: FetchLike = fetch,
+): Promise<AppFile> {
+  if (!isAppFileId(fileId)) throw Error("bad file_id");
+  const response = await fetcher(
+    `/api/books/${encodeURIComponent(roomId)}/files/${fileId}`,
+    { signal, credentials: "same-origin", redirect: "error" },
+  );
+  if (!response.ok) {
+    if (response.status === 404) throw Error("no such file in this room");
+    const failure = ConnectionError.safeParse(
+      await response.json().catch(() => null),
+    );
+    throw new AppsFailure(
+      failure.success ? failure.data.error : `HTTP ${response.status}`,
+      response.status,
+    );
+  }
+  const refuse = async (message: string): Promise<never> => {
+    await response.body?.cancel().catch(() => {});
+    throw Error(message);
+  };
+  const tooBig = `file over ${APP_FILE_MAX / 1024 / 1024} MB`;
+  const type = (response.headers.get("content-type") ?? "")
+    .split(";")[0]!
+    .trim()
+    .toLowerCase();
+  if (!AUDIO_TYPES.includes(type)) return refuse("not an audio file");
+  if (Number(response.headers.get("content-length")) > APP_FILE_MAX)
+    return refuse(tooBig);
+  if (!response.body) throw Error("empty file");
+  const reader = response.body.getReader(),
+    chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  for (;;) {
+    const part = await reader.read();
+    if (part.done) break;
+    size += part.value.byteLength;
+    if (size > APP_FILE_MAX) {
+      await reader.cancel().catch(() => {});
+      throw Error(tooBig);
+    }
+    chunks.push(part.value);
+  }
+  return { type, size, blob: new Blob(chunks, { type }) };
+}
 /** Every request shape is inferred from the existing authenticated Hono routes. */
 export function createAppsApi(roomId: string, fetcher?: FetchLike) {
   const connections = client("/", fetcher).api.books[":id"].connections;
   const id = encodeURIComponent(roomId),
     param = (cid: string) => ({ id, cid: encodeURIComponent(cid) });
   return {
+    file: (fileId: string, signal: AbortSignal) =>
+      readAudio(roomId, fileId, signal, fetcher),
     identity: (cid: string, signal: AbortSignal) =>
       connections[":cid"].identity
         .$post({ param: param(cid) }, { init: { signal, cache: "no-store" } })

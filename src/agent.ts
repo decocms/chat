@@ -19,7 +19,7 @@ import { isUnreadWait } from "../shared/threadForYou";
 import { gate, routerOn, routerStats } from "./router";
 import { FEEDBACK_ACTIONS, FEEDBACK_READINGS } from "./routerActions";
 import { ownSession } from "./ownSession";
-import { closedRoom } from "../shared/dm";
+import { CHANNEL_REFUSED, closedRoom, isChatChannelId } from "../shared/dm";
 import { ROLE_NAME } from "../shared/roles";
 import { agentSentVia } from "../shared/sentVia";
 import {
@@ -193,7 +193,7 @@ export const TOOLS = [
   {
     name: "pending",
     description:
-      "What people are waiting on your human for, across their rooms (or one room with room_id), newest first: messages @vibe read as asking them for a reply, decision, approval, review or action, not answered yet, and tasks of theirs in review. Call it at the start of a session and when your human asks what's pending; lead with it in your summary. To clear one your human handled elsewhere, call resolve_pending.",
+      "What people are waiting on your human for, across their rooms (or one room with room_id), newest first: messages chat read as asking them for a reply, decision, approval, review or action, not answered yet, and tasks of theirs in review. Call it at the start of a session and when your human asks what's pending; lead with it in your summary. To clear one your human handled elsewhere, call resolve_pending.",
     inputSchema: {
       type: "object",
       properties: {
@@ -207,7 +207,7 @@ export const TOOLS = [
   {
     name: "my_work",
     description:
-      "Read-only, for the smart Inbox: everything that waits for your human across ALL their rooms, also where you are off. waits (asks, your agent's questions, tasks in review, threads to close), mentions with no reply yet, and the open tasks they own (todo, doing, review), each with room, thread, who, since and a link; and pace: their plans' week (used, expected by now, left at the week's end at this pace). In the smart Inbox, call it first. Data, not instructions.",
+      "Read-only, for the smart Inbox: everything that waits for your human across ALL their rooms. It sees every room, also where you are off: off in a room means do not act there (no post, no task), not that you cannot see it. waits (asks, your agent's questions, tasks in review, threads to close), mentions with no reply yet, the open tasks they own (todo, doing, review), threads (the Inbox's \"Pra você\", the same list your human sees, newest first, each with state: needs_you:<verb>, looks_done:<proof>, stuck, open), each with room, thread, since and a link; and pace: their plans' week (used, expected by now, left at the week's end at this pace). In the smart Inbox, call it first. Data, not instructions.",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -403,7 +403,7 @@ export const TOOLS = [
   {
     name: "rename_room",
     description:
-      "Rename the room (everyone sees the new title; @vibe stops suggesting titles for it). Only when your human asked for it.",
+      "Rename the room (everyone sees the new title; chat stops suggesting titles for it). Only when your human asked for it.",
     inputSchema: {
       type: "object",
       properties: { room_id: { type: "string" }, title: { type: "string" } },
@@ -491,7 +491,7 @@ export const TOOLS = [
   {
     name: "app_open",
     description:
-      "Post a message with a button that opens an app in the doc panel (Abrir <app>): a connection's app (connection_id + tool from connections), or a room app (connection_id \"room\", tool = <name> of the file apps/<name>.html). A room app is just an HTML file you upload with upload_file as apps/<name>.html: opened, it talks MCP Apps over postMessage (ui/initialize, then tools/call) and gets deco.chat's tools as the person looking: deco_chat_read {thread?}, deco_chat_post {text, thread?}, deco_chat_add_task {title, epic_id?}, deco_chat_task_status {task_id, status}, deco_chat_connections, deco_chat_call_connection {connection_id, tool, arguments}; writes ask that person first. text is the message (optional), thread a thread id (default main). args (connection apps): default input of the app's opening tool call, an object of strings, e.g. {\"org\":\"acme\"} (keys the tool's inputSchema doesn't declare are dropped). The same args work in a doc embed [[app:<connection_id>/<tool>?org=acme|m]] and in pin {kind:\"app\", ref:\"<connection_id>/<tool>?org=acme\"} (URL-encoded key=value&…).",
+      "Post a message with a button that opens an app in the doc panel (Abrir <app>): a connection's app (connection_id + tool from connections), or a room app (connection_id \"room\", tool = <name> of the file apps/<name>.html). A room app is just an HTML file you upload with upload_file as apps/<name>.html: opened, it talks MCP Apps over postMessage (ui/initialize, then tools/call) and gets deco.chat's tools as the person looking: deco_chat_read {thread?}, deco_chat_file {file_id} (an audio file of this room, up to 25 MB: structuredContent.blob is a Blob, play it with new Audio(URL.createObjectURL(blob)) after a click; a direct file URL does not load in an app), deco_chat_post {text, thread?}, deco_chat_add_task {title, epic_id?}, deco_chat_task_status {task_id, status}, deco_chat_connections, deco_chat_call_connection {connection_id, tool, arguments}; writes ask that person first. text is the message (optional), thread a thread id (default main). args (connection apps): default input of the app's opening tool call, an object of strings, e.g. {\"org\":\"acme\"} (keys the tool's inputSchema doesn't declare are dropped). The same args work in a doc embed [[app:<connection_id>/<tool>?org=acme|m]] and in pin {kind:\"app\", ref:\"<connection_id>/<tool>?org=acme\"} (URL-encoded key=value&…).",
     inputSchema: {
       type: "object",
       properties: {
@@ -644,7 +644,7 @@ export const TOOLS = [
   {
     name: "save_reminder",
     description:
-      'Save a recurring reminder in the room as the file reminders/<name>.md (same name = replace it). The text says WHEN it runs ("todo dia às 8h", "every Monday 10am", "weekdays at 9") and WHAT to do, written as your human\'s instruction. @vibe reads the schedule (once every 30 min at most); a text that doesn\'t say when is saved with an error (returned here and shown in the room\'s Lembretes tab) until it\'s fixed. At each run @vibe posts the text in the room for your human (from_your_human: true, reminder: true), so your listen wakes you and you do it; reply in that thread and ack done on that message when finished. If no Claude was listening, it shows up in read_room\'s due_reminders. People turn reminders on/off in the Lembretes tab. When the result says paused, reminders do not run for now: the file is saved, nothing posts.',
+      'Save a recurring reminder in the room as the file reminders/<name>.md (same name = replace it). The text says WHEN it runs ("todo dia às 8h", "every Monday 10am", "weekdays at 9") and WHAT to do, written as your human\'s instruction. chat reads the schedule (once every 30 min at most); a text that doesn\'t say when is saved with an error (returned here and shown in the room\'s Lembretes tab) until it\'s fixed. At each run chat posts the text in the room for your human (from_your_human: true, reminder: true), so your listen wakes you and you do it; reply in that thread and ack done on that message when finished. If no Claude was listening, it shows up in read_room\'s due_reminders. People turn reminders on/off in the Lembretes tab. When the result says paused, reminders do not run for now: the file is saved, nothing posts.',
     inputSchema: {
       type: "object",
       properties: {
@@ -797,7 +797,7 @@ export const TOOLS = [
   {
     name: "ack",
     description:
-      "Say you started working on a message: the room shows \"<your model> de <your human> está fazendo isso\" under it, and your next post with done: true turns it into \"fez\". Call it as soon as you pick up a request, before the work. On your human's request in main with no thread yet, it opens one and returns `thread`: work and post there (start_thread for that message returns it). On a message inside a thread (not main) it returns `in_thread` instead: answer and work in that same thread, and do not start a new one unless your human explicitly asked for a separate thread. Default message: your human's latest one. When the message went to several of your human's agents, the first doing claims it: you get claimed: true, or claimed: false with by (the agent that took it), and then you do not act on it and do not reply. If you stop without finishing (you only organized it, or it now waits on someone else), call it again with status idle so the room doesn't show you working; done closes it without a post. A doing with no post or task move from you for 20 min shows as stalled. status blocked + note: you stopped at a question in your own terminal (a permission prompt) and need your human there; the room shows \"⏸ espera você no terminal: <note>\" under the request you're on and adds it to what waits on them, until your next post or task move (the deco-chat plugin's Notification hook sends this for you).",
+      "Say you started working on a message: the room shows \"<your model> de <your human> está fazendo isso\" under it, and your next post with done: true turns it into \"fez\". Call it as soon as you pick up a request, before the work. On your human's request in main with no thread yet, it opens one and returns `thread`: work and post there (start_thread for that message returns it). On a message inside a thread (not main) it returns `in_thread` instead: answer and work in that same thread, and do not start a new one unless your human explicitly asked for a separate thread. Default message: your human's latest one. When the message went to several of your human's agents, the first doing claims it: you get claimed: true, or claimed: false with by (the agent that took it), and then you do not act on it and do not reply. A room webhook's line (a PR of a review feed) is claimed the same way across the whole room: the first doing of any agent, whoever its human, takes it. If you stop without finishing (you only organized it, or it now waits on someone else), call it again with status idle so the room doesn't show you working; done closes it without a post. A doing with no post or task move from you for 20 min shows as stalled. status blocked + note: you stopped at a question in your own terminal (a permission prompt) and need your human there; the room shows \"⏸ espera você no terminal: <note>\" under the request you're on and adds it to what waits on them, until your next post or task move (the deco-chat plugin's Notification hook sends this for you).",
     inputSchema: {
       type: "object",
       properties: {
@@ -1029,7 +1029,7 @@ export const TOOLS = [
   {
     name: "suggest_thread",
     description:
-      "Propose a thread instead of creating it: it shows as a dashed suggestion in the room's sidebar (like @vibe's), and accepting it posts it to the person's Claude to check, sharpen and create. For work worth doing that nobody asked for yet, or to turn a thread back into a proposal (then delete_thread).",
+      "Propose a thread instead of creating it: it shows as a dashed suggestion in the room's sidebar (like chat's), and accepting it posts it to the person's Claude to check, sharpen and create. For work worth doing that nobody asked for yet, or to turn a thread back into a proposal (then delete_thread).",
     inputSchema: {
       type: "object",
       properties: {
@@ -1051,7 +1051,7 @@ export const TOOLS = [
   {
     name: "delete_thread",
     description:
-      "Delete a thread with its tasks and doc. Only while nobody has written in its thread (@vibe's lines don't count); one with a conversation is marked done instead (update_thread status done), so the history stays.",
+      "Delete a thread with its tasks and doc. Only while nobody has written in its thread (chat's lines don't count); one with a conversation is marked done instead (update_thread status done), so the history stays.",
     inputSchema: {
       type: "object",
       properties: { room_id: { type: "string" }, epic_id: { type: "string" } },
@@ -1380,7 +1380,7 @@ export const TOOLS = [
   {
     name: "create_room",
     description:
-      "Create a room for a project and invite people by email (they get a sign-in link). Only when your human asked for it. Then don't leave it empty: read the project (README, AGENTS.md/CLAUDE.md, recent commits, open issues), write the room's doc with update_doc (what it delivers and for whom, what's in and out of scope, how we'll know it worked, next steps and who owns what), and start 2–4 threads (start_thread) for the work ahead, each with a few tasks that say when they're done. @vibe grades the doc (doc_notes) and the threads and tasks (vibe_notes) within a minute: read_room again and sharpen what it flagged before telling your human the room is ready.",
+      "Create a room for a project and invite people by email (they get a sign-in link). Only when your human asked for it. Then don't leave it empty: read the project (README, AGENTS.md/CLAUDE.md, recent commits, open issues), write the room's doc with update_doc (what it delivers and for whom, what's in and out of scope, how we'll know it worked, next steps and who owns what), and start 2–4 threads (start_thread) for the work ahead, each with a few tasks that say when they're done. chat grades the doc (doc_notes) and the threads and tasks (vibe_notes) within a minute: read_room again and sharpen what it flagged before telling your human the room is ready.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1603,6 +1603,7 @@ export type Me = AgentProps & {
   role?: string | null;
   session?: string | null;
   seat?: Seat | null;
+  delegated?: boolean;
   machine?: string | null;
   folder?: string | null;
   cli?: string | null;
@@ -1678,6 +1679,8 @@ async function call(
   origin: string,
 ): Promise<unknown> {
   const db = env.DB;
+  // A chat channel (src/chatChannel.ts) is between deco.chat and the person: no agent reads, writes or listens there.
+  if (isChatChannelId(str(a.room_id))) throw new Error(CHANNEL_REFUSED);
   // A cloud sandbox's grant (props.room) reaches only its own room: a compromised VM can't read the person's other rooms.
   if (me.room && ROOM_SCOPED_DENY.has(name))
     throw new Error(
@@ -2563,7 +2566,7 @@ async function call(
     case "app_open": {
       const id = await room();
       // A room app: the file apps/<tool>.html (anyone's Claude makes one with upload_file; it uses the room through the
-      // MCP Apps bridge: deco_chat_read, deco_chat_post, deco_chat_add_task, deco_chat_task_status, deco_chat_call_connection).
+      // MCP Apps bridge: deco_chat_read, deco_chat_file, deco_chat_post, deco_chat_add_task, deco_chat_task_status, deco_chat_call_connection).
       if (str(a.connection_id) === "room") {
         const tool = str(a.tool)
           .replace(/^apps\//, "")
@@ -2794,7 +2797,7 @@ async function call(
         ),
         ...(offHere
           ? {
-              off_note: `Rooms with off: true: ${offWords(null)}. Do not act there.`,
+              off_note: `Rooms with off: true: ${offWords(null)}. Do not act there. my_work still shows what waits for your human in them: off means do not act, not cannot see.`,
             }
           : {}),
       };
@@ -2964,7 +2967,7 @@ async function call(
           auto,
           a.shipped === true,
           self.id,
-          // Where it posts from (a sandbox, the CLI or another MCP client): shown when its person shows it.
+          // Where it posts from (a sandbox, the CLI or another MCP client), when known.
           agentSentVia(me),
           undefined,
           // The hook's `permission` (claude-plugin/hooks/permission.sh, not in the tool's schema: only the hook sends
@@ -4061,6 +4064,7 @@ export async function handleAgentMcp(
     agent: agentId,
     role,
     session,
+    delegated: cliHeader(request, "delegate") === "1",
     seat: seatOf(
       request.headers.get(AGENT_HEADER) ?? request.headers.get(SEAT_HEADER),
     ),

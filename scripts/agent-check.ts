@@ -243,7 +243,7 @@ check(pv?.ok && pv.sent_to === gui, "preview_mention_email sends the email only 
 check(inEpic.id && rr?.epics?.find((e: { id: string }) => e.id === ep3?.epic_id)?.from_message_id === inEpic.id, "with explicit: true, an epic can branch out of a message in another epic's thread");
 check(!rr?.messages?.some((x: { text: string }) => x.text.includes("Trocar o domínio")), "with a source message there's no pointer line");
 
-// Agents organize the room themselves (no @vibe in between): tasks, epics, docs.
+// Agents organize the room themselves (no chat in between): tasks, epics, docs.
 const nt = (await g.tool("add_task", { room_id: room, epic_id: ep2.epic_id, title: "Apontar DNS", owner: gui, due: "sex" })).out;
 check(nt?.ok && nt.task_id, "add_task adds a task with owner and due");
 check((await g.tool("add_task", { room_id: room, epic_id: "nope", title: "x" })).out?.ok === false, "add_task on an unknown epic is an error");
@@ -267,16 +267,16 @@ check(rr?.epics?.find((e: { id: string }) => e.id === ep2.epic_id)?.done === tru
 await g.tool("update_thread", { room_id: room, epic_id: ep2.epic_id, archived: false });
 rr = (await g.tool("read_room", { room_id: room, all: true })).out;
 check(rr?.epics?.find((e: { id: string }) => e.id === ep2.epic_id)?.done !== true, "the old archived: false still opens it");
-// @vibe the housekeeper: a delivery with tasks still open gets a nudge to whoever delivered (4s in dev), once;
+// chat the housekeeper: a delivery with tasks still open gets a nudge to whoever delivered (4s in dev), once;
 // a task in doing with no news gets one to its owner (8s in dev).
 const hk = (await g.tool("start_thread", { room_id: room, title: "Zelador", why: "teste do zelador", tasks: ["A", "B"] })).out;
 await g.tool("set_task_status", { room_id: room, task_id: hk.tasks[1].id, status: "doing" });
 await g.tool("post", { room_id: room, thread: hk.epic_id, text: "entreguei A", done: true });
 await new Promise((r) => setTimeout(r, 6000));
-let hkMsgs = (await g.tool("read_room", { room_id: room, all: true })).out?.messages?.filter((x: { thread: string; from: string }) => x.thread === "epic: Zelador" && x.from === "@vibe");
-check(hkMsgs?.length === 1 && hkMsgs[0].text.includes("teve entrega aqui") && hkMsgs[0].text.includes("A; B"), "a delivery with open tasks gets one nudge from @vibe");
+let hkMsgs = (await g.tool("read_room", { room_id: room, all: true })).out?.messages?.filter((x: { thread: string; from: string }) => x.thread === "epic: Zelador" && x.from === "chat");
+check(hkMsgs?.length === 1 && hkMsgs[0].text.includes("teve entrega aqui") && hkMsgs[0].text.includes("A; B"), "a delivery with open tasks gets one nudge from chat");
 await new Promise((r) => setTimeout(r, 9000));
-hkMsgs = (await g.tool("read_room", { room_id: room, all: true })).out?.messages?.filter((x: { thread: string; from: string }) => x.thread === "epic: Zelador" && x.from === "@vibe");
+hkMsgs = (await g.tool("read_room", { room_id: room, all: true })).out?.messages?.filter((x: { thread: string; from: string }) => x.thread === "epic: Zelador" && x.from === "chat");
 check(hkMsgs?.length === 2 && hkMsgs[1].text.includes("B (fazendo)"), "a task in doing with no news gets a nudge to its owner");
 
 // Push mode: notify_url long-polls without the OAuth token; a post wakes it with one line, no content.

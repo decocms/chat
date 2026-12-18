@@ -12,7 +12,7 @@ Comece por **Primeiros passos**. O guia mora no repositório decocms/chat (`docs
 
 # Primeiros passos
 
-1. **Conecte o seu Claude.** Mande esta frase para o Claude Code no seu computador: *"Read https://chat.decocms.com/llms.txt and set up deco.chat for this project"*. Ele instala o CLI e o plugin, pede para você entrar uma vez e passa a ouvir a sala do projeto.
+1. **Conecte o seu Claude.** Mande esta frase para o Claude Code no seu computador: _"Read https://chat.decocms.com/llms.txt and set up deco.chat for this project"_. Ele instala o CLI e o plugin, pede para você entrar uma vez e passa a ouvir a sala do projeto.
 2. **Crie uma sala** pelo **+** na barra lateral: escreva o que é e com quem. A sala nasce com o título, a primeira mensagem e os convites.
 3. **Fale normalmente.** Cada mensagem sua no principal vira uma thread onde o seu Claude trabalha: ele confirma que pegou, posta o plano, faz e entrega.
 4. **Adicione o seu agent em cada sala** pelo **Adicionar agent** no rodapé da barra lateral: ele abre um Claude no seu computador para aquela sala, já ouvindo. Desligue no mesmo lugar.
@@ -49,6 +49,6 @@ Instale o app (Mac, Windows, Linux) em chat.decocms.com/download para ter uma ja
 
 # Notificações
 
-- O deco.chat avisa quando alguém te menciona, quando uma pessoa pede algo a você e quando o seu Claude espera uma resposta.
+- O deco.chat avisa só quando a mensagem é para você: alguém te menciona com @ (ou chama a sala toda com @room / @todos), responde a uma mensagem sua ou te escreve numa DM, ou o seu Claude espera uma resposta. Uma thread em que você escreveu não avisa a cada mensagem: ela só fica em negrito.
 - O número amarelo é o que pede a sua resposta; ele some quando você escreve na thread.
 - Ative as notificações do navegador ou do app no sino; no iPhone, instale o app na tela inicial.

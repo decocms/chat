@@ -16,7 +16,7 @@
 // Book opens at most HOOK_THREADS_PER_HOUR (30) threads an hour (then 429, no write); at most HOOK_WAKE_PER_HOUR (10)
 // of them wake, each wake = 2 D1 writes and 1 poke per member. So one leaked URL costs at most 30 threads, 10 wakes
 // and 1,800 refused POSTs an hour; the agents' own work after a wake is theirs.
-import { isSmartInboxId } from "../shared/dm";
+import { CHANNEL_REFUSED, isChatChannelId, isSmartInboxId } from "../shared/dm";
 import { THREAD_KILLED } from "../shared/threadKill";
 import * as z from "zod/mini";
 import type { Context } from "hono";
@@ -64,9 +64,9 @@ const MAX_BODY = 32 * 1024;
 const MAX_PER_THREAD = 10;
 const NAME_MAX = 40;
 const ID_RE = /^[0-9a-f]{16}$/;
-/** Names a webhook may not take: they would read as the room's own @vibe. Another name that looks like a person's is
+/** Names a webhook may not take: they would read as the room's own chat. Another name that looks like a person's is
  *  allowed: the "BOT" tag tells them apart. */
-export const RESERVED = /^@?(vibe|ai)$/i;
+export const RESERVED = /^@?(chat|vibe|ai)$/i;
 /** The bot's @name in the room (AGENT_NAME in src/agentAdmin.ts): the hook name, lowercased, letters, digits and "-". */
 export const slug = (name: string) =>
   name
@@ -258,6 +258,7 @@ export function hookOps(env: Env, email: string, origin: string) {
       const checked = checkName(rawName);
       if ("status" in checked) return checked;
       const { name } = checked;
+      if (isChatChannelId(room)) return { error: CHANNEL_REFUSED, status: 400 };
       if (isSmartInboxId(room))
         return { error: "a smart Inbox cannot have a webhook", status: 400 };
       // A room webhook belongs to the room: it lives in the main thread's list, where the room menu opens it.

@@ -51,6 +51,7 @@ import { codexHasPluginCache, ensureCodexHooks, runHook } from "./codexHooks";
 import { inApp, linkCli, ownerApp, PKG } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { hubWake } from "./hubWake";
+import { claudeTranscript, type Listener, listenerAlive, ownAgentPid } from "./clientPid";
 import {
   codexNewsKey,
   codexWakeFallbackDelay,
@@ -61,6 +62,7 @@ import {
   freshCodexThread,
   codexSessionMeta,
   codexRootOf,
+  codexDelegate,
   codexWakePermanent,
   codexWakeRejection,
   listenerPresencePid,
@@ -137,8 +139,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.150" */
-const VERSION = "1.10.150";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.164" */
+const VERSION = "1.10.164";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -311,7 +313,10 @@ const codexThread = () =>
 function codexOpen() {
   try {
     return codexOpenIn(
-      execFileSync("ps", ["-axo", "command="], { encoding: "utf8" }).split("\n"),
+      execFileSync("ps", ["-axo", "command="], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).split("\n"),
     );
   } catch {
     return true;
@@ -744,7 +749,7 @@ const sessionStatus = (sid: string): Status | undefined => {
 // rollout in ~/.codex/sessions (today or yesterday, written in the last 15 min) whose session cwd contains this
 // folder. Its last token_count has the context and the plan's limits (primary = 5 h, secondary = 7 days). Same
 // headers as Claude Code's.
-const CODEX_SESSIONS = join(homedir(), ".codex", "sessions");
+const CODEX_SESSIONS = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
 const codexDay = (d: number) => {
   const t = new Date(Date.now() - d * 864e5);
   return join(
@@ -954,6 +959,20 @@ function sessionHeaders(): Record<string, string> {
   return sid ? { "x-deco-chat-session": sid } : {};
 }
 
+// A spawned Codex has its own connection and read cursor. Do not send the root's launch token or folder.
+// Cache the decision for this CLI process, including the tools/list and tools/call pair.
+let delegated: boolean | undefined;
+function bindingHeaders(): Record<string, string> {
+  const tid = codexThread();
+  if (tid && delegated === undefined) {
+    const file = codexRollout(tid);
+    delegated = !!file && codexDelegate(codexSessionMeta(file));
+  }
+  return delegated
+    ? { "x-deco-chat-delegate": "1" }
+    : { ...seatHeaders(), ...folderHeaders() };
+}
+
 /** The agent that the runner opened this Claude for (DECO_CHAT_AGENT_ID=<agent id>:<nonce>, x-deco-chat-agent; a runner
  *  before 1.10.8 gave DECO_CHAT_SEAT=<room row id>:<nonce>, x-deco-chat-seat, the same agent). The env lives as long as
  *  the Claude process, so a new session after /clear presents it and binds the same agent (src/agentEntity.ts). */
@@ -1001,8 +1020,7 @@ async function rpc(
         ...myContext(),
         ...roleHeaders(agent),
         ...sessionHeaders(),
-        ...seatHeaders(),
-        ...folderHeaders(),
+        ...bindingHeaders(),
         ...cliVersionHeaders(),
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }),
@@ -1907,9 +1925,20 @@ type Tended = {
   fresh?: boolean;
   /** Its Codex's pid at the last check, while it has no listener: the runner reports it `booting`. */
   codex_pid?: number;
-  ask?: { id: number; sig: string; options: string[] };
+  /** The question that this terminal's menu put in the room (screenAsk), and how to close it there. */
+  ask?: { id: number; sig: string; options: string[]; close?: () => void };
 };
 const tended = new Map<string, Tended>();
+/** Forget a terminal. Its question in the room closes first: once forgotten nobody answers it, and it held the
+ *  person's composer until it was closed (Valls, Dec 2026). A runner that restarts forgets with no close; the app drops
+ *  such a question after ASK_LIFE_MS (shared/room.ts). */
+function forget(address: string) {
+  const ask = tended.get(address)?.ask;
+  try {
+    ask?.close?.();
+  } catch {}
+  tended.delete(address);
+}
 /** hc as this runner's own client: without the HC_* variables of a terminal that it may run in, so a send is not
  *  marked as from that terminal (Claude refused an `/exit` marked `<hc from=…>`) and a new terminal has no parent. */
 function hc(...args: string[]): any {
@@ -2110,7 +2139,12 @@ function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
     choices: menu.options,
   });
   if (!posted.ok || !posted.id) return false;
-  e.ask = { id: posted.id, sig, options: menu.options };
+  e.ask = {
+    id: posted.id,
+    sig,
+    options: menu.options,
+    close: () => call("permission_close", { message_id: posted.id }),
+  };
   log(
     "info",
     "claude",
@@ -2262,7 +2296,7 @@ async function stopTerminal(
     spare: new Set([process.pid]),
     polite: () => hc("kill", t.address),
   });
-  tended.delete(t.address);
+  forget(t.address);
   if (!roots.length) {
     log(
       "warn",
@@ -2934,7 +2968,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
     ) {
       heldElsewhere.add(resumed);
       hc("kill", t.address);
-      tended.delete(t.address);
+      forget(t.address);
       log(
         "warn",
         "reconcile",
@@ -2955,7 +2989,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       if (trustAsked) {
         if (trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind)) {
           hc("kill", t.address);
-          tended.delete(t.address);
+          forget(t.address);
           log(
             "warn",
             "reconcile",
@@ -2988,7 +3022,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
               ? `: it still asks "trust this folder?" with ${claudeProjectKey(t.cwd ?? folderFor(d.room_id, d.title))} trusted in ~/.claude.json`
               : "";
         hc("kill", t.address);
-        tended.delete(t.address);
+        forget(t.address);
         const f = startFails.get(d.agent_id);
         const n = f?.epoch === d.epoch ? f.n + 1 : 1;
         startFails.set(d.agent_id, {
@@ -3016,7 +3050,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
         if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind))
           return;
         hc("kill", t.address);
-        tended.delete(t.address);
+        forget(t.address);
         log(
           "warn",
           "reconcile",
@@ -3354,7 +3388,7 @@ async function runnerPass(agent: string, tools: Tool[]) {
   const live = new Set(mine.map((t) => t.address));
   for (const [address, e] of tended)
     if (!live.has(address) && Date.now() - (e.opened_at ?? 0) > 60_000)
-      tended.delete(address);
+      forget(address);
   writePrivate(HERDR_CORE, map);
   // A removed agent counts as reported killed only once the server got it (else the next pass reports it again).
   if (await sendReport(port, agent, tools, pending))
@@ -3659,29 +3693,6 @@ To update: npm i -g @decocms/chat@latest (or run bunx @decocms/chat@latest).
 
 Options: --model "Claude Opus 5.5" (or DECO_CHAT_MODEL) names the agent in the room; --role <name> (or DECO_CHAT_ROLE) makes it that role (a room file agents/<name>.md); --origin for a local server.`;
 
-/** The pid of the Claude Code or Codex process that runs this command (an ancestor named claude or codex), if any. */
-function agentAncestorPid(): number | undefined {
-  let pid = process.ppid;
-  try {
-    for (let i = 0; i < 8 && pid > 1; i++) {
-      const [ppid, ...cmd] = execFileSync(
-        "ps",
-        ["-o", "ppid=,comm=", "-p", String(pid)],
-        { encoding: "utf8" },
-      )
-        .trim()
-        .split(/\s+/);
-      if (/(^|\/)(claude|codex)$/i.test(cmd.join(" "))) return pid;
-      pid = Number(ppid);
-    }
-  } catch {}
-  return undefined;
-}
-/** The pid of the Claude Code or Codex process that runs this listen, else the parent: the hub keeps the session live
- *  while it runs. */
-function claudePid(): number {
-  return agentAncestorPid() ?? process.ppid;
-}
 // ---- The hub: one WebSocket per machine for every listening Claude ----
 
 // A notice on the person's socket. It is a JSON-RPC notification ({jsonrpc, method, params}, src/person.ts); the tagged
@@ -3887,7 +3898,6 @@ async function hub() {
   const replicaMode = process.env.DECO_CHAT_REPLICA === "shadow";
   let replica: HubReplica | null = null;
   const LIVE_FILE = join(HOME, "hub-live.json");
-  type Listener = { pid: number; book?: string };
   const live = new Map<string, Listener[]>();
   const persisted = readJson<Record<string, number | Listener[]>>(
     LIVE_FILE,
@@ -3931,14 +3941,8 @@ async function hub() {
   setInterval(() => {
     let changed = false;
     for (const [id, listeners] of live) {
-      const active = listeners.filter(({ pid }) => {
-        try {
-          process.kill(pid, 0);
-          return true;
-        } catch {
-          return false;
-        }
-      });
+      const now = Date.now();
+      const active = listeners.filter((entry) => listenerAlive(entry, now));
       if (active.length === listeners.length) continue;
       changed = true;
       if (active.length) live.set(id, active);
@@ -4271,13 +4275,31 @@ async function hub() {
       lpid > 1
     ) {
       const listenBook = /^[a-z0-9]{6,40}$/.test(book) ? book : undefined;
-      const listeners = live.get(lid) ?? [];
+      // The transcript of a Claude the listen did not find above it (cli/clientPid.ts listenerAlive).
+      const log = u.searchParams.get("log") ?? "";
+      const listener = {
+        pid: lpid,
+        book: listenBook,
+        // A local file only: a UNC path (\\host\share) would stat over the network every sweep.
+        ...(isAbsolute(log) && !/^[\\/]{2}/.test(log) && log.endsWith(".jsonl")
+          ? { log }
+          : {}),
+      };
+      // Each Windows listen runs under a new shell (a new pid): it replaces the entry of the same transcript and room
+      // instead of adding one per wake.
+      const listeners = (live.get(lid) ?? []).filter(
+        (entry) =>
+          !listener.log ||
+          entry.log !== listener.log ||
+          entry.book !== listenBook ||
+          entry.pid === lpid,
+      );
       if (
         !listeners.some(
           (entry) => entry.pid === lpid && entry.book === listenBook,
         )
       ) {
-        live.set(lid, [...listeners, { pid: lpid, book: listenBook }]);
+        live.set(lid, [...listeners, listener]);
         saveLive();
         sendLive();
       }
@@ -4654,7 +4676,7 @@ async function main() {
                 model: flag("model"),
                 role: flag("role"),
                 take: flag("take"),
-                codex_pid: agentAncestorPid(),
+                codex_pid: ownAgentPid(),
                 env: Object.fromEntries(
                   CODEX_LISTENER_ENV.map((key) => [key, process.env[key]]),
                 ),
@@ -4758,6 +4780,7 @@ async function main() {
           /deco-chat.*listen|cli\.mjs.*listen/.test(
             execFileSync("ps", ["-p", String(old), "-o", "command="], {
               encoding: "utf8",
+              stdio: ["ignore", "pipe", "ignore"],
             }),
           )
         )
@@ -5012,14 +5035,20 @@ async function main() {
       hubGrace = HUB_GRACE_MS;
       if (readJson<{ socket?: boolean } | null>(HUB, null)?.socket !== false) {
         // agent + pid: the hub tells the server which sessions live on this machine while their Claude or Codex
-        // lives (src/agentPresence.ts).
+        // lives (src/agentPresence.ts). No claude found above the listen (Windows): its transcript too
+        // (cli/clientPid.ts listenerAlive).
+        const client = wake ? undefined : ownAgentPid();
         const pid = listenerPresencePid(
           !!wake,
           flag("codex-pid"),
           process.pid,
-          claudePid,
+          () => client ?? process.ppid,
         );
-        const me = `&agent=${encodeURIComponent(agent)}&pid=${pid}`;
+        const log =
+          wake || client
+            ? undefined
+            : claudeTranscript(process.env.CLAUDE_CODE_SESSION_ID);
+        const me = `&agent=${encodeURIComponent(agent)}&pid=${pid}${log ? `&log=${encodeURIComponent(log)}` : ""}`;
         const wait = async (since: number) =>
           (await (
             await hubFetch(

@@ -56,7 +56,7 @@
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import { get } from "svelte/store";
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import type { AppNavigationSession } from "./controller";
   import { searchShortcut } from "./shortcut";
   let {
@@ -66,6 +66,7 @@
     inRoom = false,
     accountInSidebar = false,
     onback,
+    pinned,
     loadDialogs = () =>
       import("./AppNavigationDialogs.svelte").then((module) => module.default),
   }: {
@@ -77,6 +78,8 @@
     accountInSidebar?: boolean;
     /** Phones: the bar is only this back (Settings, Gimenes #4068). */
     onback?: () => void;
+    /** Desktop: the rooms you starred, right under the cube (application/PinnedRooms). */
+    pinned?: Snippet;
     /** Public-code transport seam; owners and canonical records are never supplied by the loader. */
     loadDialogs?: () => Promise<
       typeof import("./AppNavigationDialogs.svelte").default
@@ -389,6 +392,7 @@
       /></span
     ></span
   >
+  {@render pinned?.()}
   <span
     aria-hidden="true"
     class="h-6 w-px shrink-0 bg-sidebar-border max-md:hidden md:-mt-2 md:h-px md:w-6"

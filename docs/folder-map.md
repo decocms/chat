@@ -45,7 +45,7 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | `claude-plugin/` | The Claude Code plugin `deco-chat`: hooks, the `deco-chat` skill, the `/deco-chat:setup` and `/deco-chat:listen` commands. |
 | `herdr-plugin/` | The herdr plugin. It opens one Claude Code for each room. |
 | `.claude-plugin/` | The plugin marketplace file. |
-| `og/` | HTML that makes `public/og.png` and `public/email-logo.png`. The app icons are the capybara PNGs in `public/` (see the decision log, 2026-11-27). |
+| `og/` | HTML that makes `public/og.png`, the icons (`icon.html` with the lime square, `icon-splash.html` without it, for the Android splash) and `public/email-logo.png`. |
 
 ## Documents
 

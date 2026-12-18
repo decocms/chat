@@ -6,6 +6,7 @@
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
+  import IconButton from "../../lib/studio/IconButton.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import { cn } from "../../lib/studio/utils";
   import RichContent from "../rich-text/RichContent.svelte";
@@ -35,8 +36,9 @@
    * "The composer becomes the request" (PO, Dec 2026, variant E, like Claude Code's question): your Claude's questions
    * that wait on you in this thread, in the composer's place. Options are numbered: a click, 1–9, or Enter on the
    * focused one (↑/↓ move) picks. The last one, "Outra coisa…", is an option like the others (as Claude Code's "Type
-   * something"): it hands over to the composer, whose text answers the question. Esc does the same. Several questions
-   * are a slider: ←/→ move, an answer goes to the next one, and
+   * something"): it hands over to the composer, whose text answers the question. The x at the top right, or Esc, closes
+   * the request without an answer (Valls, Dec 2026: Esc is leave): the room marks its questions closed "dismissed"
+   * (ask.dismiss), so they do not come back on reload or on another device. Several questions are a slider: ←/→ move, an answer goes to the next one, and
    * "Revisar" shows every answer before "Enviar tudo". One question alone is sent at once (no confirmation, #718).
    * With no question of your Claude, the thread's other waits on you (`waits`: b, m, t, r) come first, the highest
    * one, with its actions from waits/doneAction.ts: Responder / ✓ Feito (m, b), Aprovar / Devolver (t).
@@ -53,13 +55,14 @@
     onsend,
     waits = [],
     onresolve,
+    onclose,
   }: {
     asks: readonly Message[];
     room: Room;
     vb: ChatBridge;
     request: RequestRoomCommand;
     navigate: (id: number) => void;
-    /** "Outra coisa…" / Esc: the composer takes over. With a question, what you type there answers it (a reply to it);
+    /** "Outra coisa…": the composer takes over. With a question, what you type there answers it (a reply to it);
      *  `prefill` is the options already picked in a multi-select. Without one, it is a normal message. */
     ontype: (ask: Message | undefined, prefill?: string) => void;
     /** The composer has the turn: the request stays (with its kept answers) but hidden, and its keys are off. */
@@ -73,6 +76,8 @@
     /** A wait is done: "undo" (✓ Feito, with Desfazer), "now" (✓ Ciente), "done" (the room already took the command
      *  that clears it: Aprovar, Devolver). */
     onresolve?: (wait: DoneWait, how: "undo" | "now" | "done") => void;
+    /** The x or Esc on a wait (not a question): it folds back to its pill over the composer. */
+    onclose?: () => void;
   } = $props();
   const uid = $props.id();
   let root = $state<HTMLElement | null>(null);
@@ -385,7 +390,7 @@
     if (!ask || !choices) return;
     answer(answerText(choices, picked[ask.id] ?? [], ""));
   }
-  /** "Outra coisa…" or Esc: the composer takes over. On a question, it answers that question (the options picked in a
+  /** "Outra coisa…": the composer takes over. On a question, it answers that question (the options picked in a
    *  multi-select come along); in Revisar or on a wait, it is a normal message. */
   function typeHere() {
     if (sending) return;
@@ -395,6 +400,39 @@
         ? answerText(choices, picked[ask.id] ?? [], "")
         : "";
     ontype(ask, prefill || undefined);
+  }
+
+  /** The x or Esc: closes the request without an answer. Every question on screen (the slider's too) is closed in the
+   *  room (ask.dismiss); a wait folds back to its pill. While answers go out it waits: leaving would stop a multi-answer
+   *  send halfway. */
+  async function dismiss() {
+    if (sending) return;
+    if (waitNow) {
+      onclose?.();
+      return;
+    }
+    const ids = open.map((ask) => ask.id);
+    if (!ids.length) return;
+    sending = true;
+    failed = "";
+    const done: number[] = [];
+    for (const id of ids) {
+      const result = await request({ t: "ask.dismiss", id }).catch(
+        (error: unknown) => ({
+          ok: false as const,
+          error: error instanceof Error ? error.message : "failed",
+        }),
+      );
+      if (!active) return;
+      if (result.ok) done.push(id);
+    }
+    sending = false;
+    if (done.length < ids.length)
+      failed = vb.t("Não deu pra fechar. Tente de novo.");
+    if (!done.length) return;
+    for (const id of done) delete answers[id];
+    currentId = null;
+    onsent(done);
   }
 
   function blocked(event: KeyboardEvent) {
@@ -426,8 +464,7 @@
     const key = event.key;
     if (key === "Escape") {
       event.preventDefault();
-      // While answers go out the request stays: leaving it would stop a multi-answer send halfway.
-      typeHere();
+      void dismiss();
       return;
     }
     if (slider && (key === "ArrowLeft" || key === "ArrowRight")) {
@@ -524,14 +561,22 @@
   <div
     class={cn(
       COMPOSER_BOX,
-      "flex min-w-0 flex-col gap-3 p-3 animate-step-in motion-reduce:animate-none",
+      "relative flex min-w-0 flex-col gap-3 p-3 animate-step-in motion-reduce:animate-none",
     )}
   >
+    <IconButton
+      label={waitNow ? vb.t("Fechar") : vb.t("Fechar sem responder")}
+      size="icon-xs"
+      data-ask-close
+      disabled={sending}
+      class="absolute top-2.5 right-2.5 text-muted-foreground hover:bg-secondary-hover hover:text-foreground"
+      onclick={() => void dismiss()}><Icon icon="x" size={14} /></IconButton
+    >
     {#if slider}<div
         role="tablist"
         aria-label={vb.t("Pedidos do seu Claude")}
         data-ask-tabs
-        class="-mx-1 flex min-w-0 gap-1 overflow-x-auto px-1 pb-0.5"
+        class="-mx-1 flex min-w-0 gap-1 overflow-x-auto px-1 pr-8 pb-0.5"
       >
         {#each open as ask, index (ask.id)}{@const on =
             current?.id === ask.id}<button
@@ -574,7 +619,7 @@
         aria-labelledby="{uid}-title"
         class="flex min-w-0 flex-col gap-3"
       >
-        <div class="flex min-w-0 items-start gap-2">
+        <div class="flex min-w-0 items-start gap-2 pr-7">
           <span
             aria-hidden="true"
             class={cn(
@@ -607,14 +652,14 @@
         <small
           aria-hidden="true"
           class="hidden text-xs text-muted-foreground md:block"
-          >{vb.t("1–9 escolhe · Enter confirma · Esc escreve")}</small
+          >{vb.t("1–9 escolhe · Enter confirma · Esc fecha")}</small
         >
       </div>
     {:else if reviewing}<div
         data-ask-review
         class="flex min-w-0 flex-col gap-2"
       >
-        <p class="m-0 font-medium">{vb.t("Revise suas respostas")}</p>
+        <p class="m-0 pr-7 font-medium">{vb.t("Revise suas respostas")}</p>
         <ol class="m-0 flex list-none flex-col gap-1 p-0">
           {#each open as ask (ask.id)}<li>
               <button
@@ -659,7 +704,7 @@
         aria-labelledby={slider ? `${uid}-tab-${current.id}` : `${uid}-title`}
         class="flex min-w-0 flex-col gap-3"
       >
-        <div class="flex min-w-0 items-start gap-2">
+        <div class="flex min-w-0 items-start gap-2 pr-7">
           <span
             aria-hidden="true"
             class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-background text-muted-foreground"
@@ -710,8 +755,8 @@
             aria-hidden="true"
             class="hidden text-xs text-muted-foreground md:inline"
             >{slider
-              ? vb.t("1–9 escolhe · ←/→ muda de pedido · Esc escreve")
-              : vb.t("1–9 escolhe · Enter confirma · Esc escreve")}</small
+              ? vb.t("1–9 escolhe · ←/→ muda de pedido · Esc fecha")
+              : vb.t("1–9 escolhe · Enter confirma · Esc fecha")}</small
           >{#if choices.multi}<Button
               size="sm"
               data-ask-confirm

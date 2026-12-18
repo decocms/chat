@@ -62,7 +62,9 @@ export async function sendDigests(env: Env, now = Date.now(), only?: string) {
         .all<Item>()
     ).results;
     // A thread's news (u) is no e-mail of its own: the room says it, and every message would make one.
-    const waits = (await waitsFor(db, p.email)).filter((w) => !isUnreadWait(w));
+    const waits = (await waitsFor(db, p.email)).filter(
+      (w) => !isUnreadWait(w) && !w.thread_dismissed,
+    );
     // Something new since the last catch-up (a held-back mention, or a wait that appeared since): else stay quiet.
     if (!items.length && !waits.some((w) => w.ts > last)) continue;
     const lang = p.lang === "en" ? "en" : "pt";

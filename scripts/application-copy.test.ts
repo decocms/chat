@@ -31,3 +31,13 @@ test("application copy preserves exact translations, Portuguese fallback and int
     "{name-with-dash}",
   );
 });
+test("system copy names chat without changing a person's text", () => {
+  const pt = createApplicationCopy("pt");
+  const en = createApplicationCopy("en");
+  expect(pt("Sugestões do chat")).toBe("Sugestões do chat");
+  expect(en("Sugestões do chat")).toBe("chat's suggestions");
+  expect(
+    en("Quando o lembrete roda, o chat publica o texto aqui para seu agent."),
+  ).toContain("chat posts");
+  expect(en("lido por {who}", { who: "@vibe" })).toBe("read by @vibe");
+});

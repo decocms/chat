@@ -114,7 +114,7 @@ export function homeInboxLists({
   });
   const newest = (left: HomeInboxCard, right: HomeInboxCard) =>
     right.ts - left.ts;
-  // Your open threads (e<epic>): all of them in Tarefas; in Pra você only the ones ready to close or that @vibe
+  // Your open threads (e<epic>): all of them in Tarefas; in Pra você only the ones ready to close or that chat
   // called you about, so many open threads don't bury the asks.
   const threads = model.threads
     .filter(visible)
@@ -287,7 +287,7 @@ export const homeInboxWho = (
     : card.kind === "review"
       ? t("Sua tarefa")
       : card.author === "ai"
-        ? "@vibe"
+        ? "chat"
         : card.authorName ||
           (me?.email === card.author
             ? me.name

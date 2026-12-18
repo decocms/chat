@@ -143,8 +143,10 @@
         )}{/each}
     </div>
     <small class="block text-muted-foreground"
-      >{choices.closed
-        ? vb.t("foi pro terminal")
-        : vb.t("esperando {who}", { who: vb.name(message.author) })}</small
+      >{choices.dismissed
+        ? vb.t("Fechado sem resposta")
+        : choices.closed
+          ? vb.t("foi pro terminal")
+          : vb.t("esperando {who}", { who: vb.name(message.author) })}</small
     >{/if}
 </div>

@@ -16,7 +16,10 @@
     const room =
       "dm" in conversation ? conversation.dm.room : conversation.group.room;
     return dmInbox(
-      room,
+      // The chat channel: who wrote is implied, as in any DM.
+      "dm" in conversation && conversation.dm.email === "ai"
+        ? { ...room, last_by: null }
+        : room,
       me?.email ?? "",
       "dm" in conversation ? conversation.dm.name : title,
       needsYouHere(me, room.id),
@@ -99,10 +102,12 @@
         size="sm"
         {title}
         person={conversation.dm}
-        presence={{
-          online,
-          label: `${title} · ${homeText(lang, online ? "online" : "offline")}`,
-        }}
+        presence={conversation.dm.email === "ai"
+          ? null
+          : {
+              online,
+              label: `${title} · ${homeText(lang, online ? "online" : "offline")}`,
+            }}
         {lang}
         surface="sidebar"
         unread={null}

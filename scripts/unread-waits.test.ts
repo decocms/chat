@@ -1,10 +1,11 @@
-// "Unread for you" (Gimenes, 04/12: notification = unread). A new message in a conversation that is for you
-// (shared/threadForYou.ts: in a thread, you wrote there, were mentioned, your agent wrote or reacted there; in main, a
-// mention, the other side of a DM, your agent's message) makes it unread for you: thread_reads.ping_id in the room,
-// and one u<conversation> row in D1, 1 per conversation however many messages, until you read it or it is done. A
-// task in review or your agent's question that arrives does the same, once. Not for its author, not for who looks at
-// the conversation. D1 is written only when that changes. The actual Book over in-memory SQLite; D1 is a second
-// bun:sqlite database.
+// "Unread for you" (Gimenes, 04/12: notification = unread). A new message addressed to you
+// (shared/threadForYou.ts unreadWaitTargets: it @mentions you, also from your own agent; it replies to a message you
+// wrote; it is a person's message in a DM; a reminder for you) makes its conversation unread for you, with the push:
+// thread_reads.ping_id in the room, and one u<conversation> row in D1, 1 per conversation however many messages, until
+// you read it or it is done. Taking part in a thread, an older mention there or your agent's routine line is no
+// reason (Viktor, 2026-12-16: notify only on an @mention). A task in review or your agent's question that arrives
+// does the same, once. Not for its author, not for who looks at the conversation. D1 is written only when that
+// changes. The actual Book over in-memory SQLite; D1 is a second bun:sqlite database.
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
 import { resolveRefs } from "../shared/refs";
@@ -149,6 +150,7 @@ function fixture(
         names: {},
         handles: Object.fromEntries(people.map((e) => [e, e.split("@")[0]!])),
         agents: [],
+        uids: Object.fromEntries(people.map((e) => [uidOf(e), e])),
       },
       author,
     );
@@ -204,35 +206,37 @@ const ping = (f: ReturnType<typeof fixture>, email: string, thread: string) =>
       .get(email, thread) as { ping_id: number | null } | null
   )?.ping_id ?? null;
 
-test("a new message in a thread you wrote in is one u wait for you, not for its author; more messages keep one", async () => {
+test("a mention in a thread is one u wait for who it names, not for its author; more messages keep one", async () => {
   const f = fixture();
   const t = await f.thread("Lançar o app");
   await f.say(t, voce, "Vou cuidar do deploy.");
   expect(f.news()).toEqual([]); // your own message is no news to you
-  const first = await f.say(t, ana, "Já subiu?");
+  await f.say(t, ana, "Já subiu?");
+  expect(f.news()).toEqual([]); // you wrote in the thread, but it does not mention you: bold only
+  const first = await f.say(t, ana, "@voce já subiu?");
   expect(f.news()).toEqual([`voce:u${t}`]);
   f.log.length = 0;
-  await f.say(t, ana, "Tá no ar, confere.");
+  await f.say(t, ana, "@voce tá no ar, confere.");
   expect(f.news()).toEqual([`voce:u${t}`]); // 1 per thread, not per message
   // Its text is the first unread message ("since"), and the next one wrote nothing to D1.
   expect(f.row(voce, `u${t}`)).toMatchObject({
-    text: "Já subiu?",
     author: ana,
     topic: "Lançar o app",
   });
+  expect(f.row(voce, `u${t}`).text).toContain("já subiu?");
   expect(ping(f, voce, t)).toBe(first.id);
   expect(uWrites(f.log)).toEqual([]);
-  // Its author's own message never makes one for them, even after they took part.
-  await f.say(t, voce, "Confirmado.");
+  // Its author's own message never makes one for them, not even when it names them (and writing reads the thread).
+  await f.say(t, voce, "@voce @ana confirmado.");
   expect(f.news()).toEqual([`ana:u${t}`]);
 });
 
-test("for you: mentioned, or your agent wrote; a wait in the thread or never taking part is not", async () => {
+test("only who a message mentions: not who wrote there, whose agent wrote there, or a wait in the thread", async () => {
   const f = fixture();
   const t = await f.thread("Pagamentos");
   await f.say(t, ana, "Começando.");
   await f.say(t, carla, "Olhei o log.", { kind: "agent" }); // Carla's agent
-  expect(f.news()).toEqual([`ana:u${t}`, `carla:u${t}`]); // her own agent's line is for her
+  expect(f.news()).toEqual([]); // Ana wrote there, and it is Carla's own agent: no mention, no number
   await f.db
     .query(
       `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', 't9', ?, ?, '', '', 'revisar', 1)`,
@@ -241,17 +245,48 @@ test("for you: mentioned, or your agent wrote; a wait in the thread or never tak
   f.book.roomHere("room01", ana, t, true); // Ana reads it
   await f.settle();
   const m = await f.say(t, ana, "Alguém viu o erro? @bia");
-  expect(f.news()).toEqual([
-    `bia:u${t}`, // mentioned in it
-    `carla:u${t}`, // her agent wrote there
-  ]); // Dani's task in review counted once, when it arrived: not on every message
-  // A reaction of your agent is not taking part (Gimenes #12773).
+  // Only Bia, mentioned in it. Not Carla (her agent wrote there), and Dani's task in review counted once, when it
+  // arrived: not on every message.
+  expect(f.news()).toEqual([`bia:u${t}`]);
+  // A later line that does not mention Bia is no news for her: her old mention does not follow her.
+  f.db.query(`DELETE FROM waits WHERE ref LIKE 'u%'`).run();
+  f.room.query(`UPDATE thread_reads SET ping_id = NULL`).run();
   f.book.react(m.id, `${voce}#agent`, "👀");
   await f.say(t, ana, "Corrigi.");
-  expect(f.news()).not.toContain(`voce:u${t}`);
+  expect(f.news()).toEqual([]);
 });
 
-test("main: a mention or your agent's message counts; other lines are bold only", async () => {
+test("your own agent notifies you only when it mentions you or replies to your message", async () => {
+  const f = fixture();
+  const t = await f.thread("Deploy");
+  const asked = await f.say(t, voce, "Pode subir?");
+  await f.say(t, voce, "Subindo.", { kind: "agent" });
+  expect(f.news()).toEqual([]); // a routine line of your agent: bold only
+  await f.say(t, voce, "@voce subiu, confere.", { kind: "agent" });
+  expect(f.news()).toEqual([`voce:u${t}`]);
+  f.book.readThread(voce, t);
+  await f.settle();
+  expect(f.news()).toEqual([]);
+  await f.say(t, voce, "Feito.", { kind: "agent", replyTo: asked.id });
+  expect(f.news()).toEqual([`voce:u${t}`]);
+});
+
+test("a reply to your message notifies you; a reply to an agent's message notifies nobody", async () => {
+  const f = fixture();
+  const t = await f.thread("Preço");
+  const mine = await f.say(t, voce, "Qual o preço novo?");
+  const agents = await f.say(t, bia, "Rodei o cálculo.", { kind: "agent" });
+  await f.say(t, ana, "R$ 10.", { replyTo: mine.id });
+  expect(f.news()).toEqual([`voce:u${t}`]);
+  await f.say(t, carla, "Confere.", { replyTo: agents.id });
+  expect(f.news()).toEqual([`voce:u${t}`]); // not Bia: it replies to her agent, not to her
+  // In main too.
+  const hi = await f.say("main", bia, "Alguém tem o link?");
+  await f.say("main", dani, "Tá no doc.", { replyTo: hi.id });
+  expect(f.news()).toEqual(["bia:umain", `voce:u${t}`]);
+});
+
+test("main: a mention counts; your agent's routine line and other lines are bold only", async () => {
   const f = fixture();
   await f.say("main", voce, "Bom dia");
   await f.say("main", ana, "Bom dia!");
@@ -259,7 +294,40 @@ test("main: a mention or your agent's message counts; other lines are bold only"
   await f.say("main", ana, "@bia pode olhar o PR?");
   expect(f.news()).toEqual(["bia:umain"]);
   await f.say("main", carla, "Terminei o relatório.", { kind: "agent" });
+  expect(f.news()).toEqual(["bia:umain"]);
+  await f.say("main", carla, "@carla terminei o relatório.", {
+    kind: "agent",
+  });
   expect(f.news()).toEqual(["bia:umain", "carla:umain"]);
+});
+
+test("@room, @sala and @todos notify every member but the author, in main and in a thread, from an agent too", async () => {
+  const f = fixture();
+  await f.say("main", ana, "@room deploy às 18h.");
+  expect(f.news()).toEqual(["bia:umain", "carla:umain", "dani:umain", "voce:umain"]);
+  const t = await f.thread("Release");
+  await f.say(t, bia, "@todos congelem o main.");
+  expect(f.news().filter((n) => n.endsWith(`u${t}`))).toEqual([
+    `ana:u${t}`,
+    `carla:u${t}`,
+    `dani:u${t}`,
+    `voce:u${t}`,
+  ]);
+  const u = await f.thread("Avisos");
+  await f.say(u, carla, "@sala o build quebrou.", { kind: "agent" }); // Carla's agent: Carla too
+  expect(f.news().filter((n) => n.endsWith(`u${u}`))).toEqual([
+    `ana:u${u}`,
+    `bia:u${u}`,
+    `carla:u${u}`,
+    `dani:u${u}`,
+    `voce:u${u}`,
+  ]);
+});
+
+test("a mention link names who it links to, whatever its label", async () => {
+  const f = fixture();
+  await f.say("main", ana, `${link("person", uidOf(voce), "Outro Nome")} olha`);
+  expect(f.news()).toEqual(["voce:umain"]);
 });
 
 test("a DM: a person's message counts for the other one; the other one's agent is bold only, unless it mentions you", async () => {
@@ -274,9 +342,9 @@ test("a DM: a person's message counts for the other one; the other one's agent i
   f.book.roomHere("dm0123456789abcdef0123", voce, "main", false);
   await f.settle();
   await f.say("main", ana, "Rodei os testes.", { kind: "agent" }); // Ana's agent
-  expect(f.news()).toEqual(["ana:umain"]); // for Ana (hers), not a number for you
+  expect(f.news()).toEqual([]); // not a number for you, nor for Ana (no mention)
   await f.say("main", ana, "@voce os testes passaram.", { kind: "agent" });
-  expect(f.news()).toEqual(["ana:umain", "voce:umain"]); // it mentions you: it counts
+  expect(f.news()).toEqual(["voce:umain"]); // it mentions you: it counts
 });
 
 test("your own DM (Você): only your agent's done post or reply to you is news for the rail (books.last_news_id)", async () => {
@@ -301,8 +369,8 @@ test("your own DM (Você): only your agent's done post or reply to you is news f
   const asked = await f.say("main", voce, "Roda os testes?"); // you typed it: no news
   expect(news()).toBeNull();
   const line = await f.say("main", voce, "Rodando…", { kind: "agent" });
-  expect(news()).toBeNull(); // a routine line of your agent: unread (u row), not news
-  expect(f.news()).toEqual(["voce:umain"]);
+  expect(news()).toBeNull(); // a routine line of your agent: bold, not news
+  expect(f.news()).toEqual([]); // and no number: it does not mention you
   await f.say("main", voce, "Sobre isso:", {
     kind: "agent",
     replyTo: line.id,
@@ -313,6 +381,7 @@ test("your own DM (Você): only your agent's done post or reply to you is news f
     replyTo: asked.id,
   });
   expect(news()).toBe(reply.id); // a reply to your message
+  expect(f.news()).toEqual(["voce:umain"]); // and a number
   const done = await f.say("main", voce, "Feito: PR aberto.", {
     kind: "agent",
     tag: "done",
@@ -342,13 +411,13 @@ test("never in a done thread, never for who looks at the conversation", async ()
   await f.say(t, voce, "Começo amanhã.");
   f.book.roomHere("room01", voce, t, true); // you look at the thread
   await f.settle();
-  await f.say(t, ana, "Combinado.");
+  await f.say(t, ana, "@voce combinado.");
   expect(f.news()).toEqual([]);
   f.book.roomHere("room01", voce, "main", true);
   await f.settle();
   f.book.setEpicStatus(t, "done");
   await f.settle();
-  await f.say(t, ana, "Mais uma coisa.");
+  await f.say(t, ana, "@voce mais uma coisa.");
   expect(f.news()).toEqual([]);
 });
 
@@ -356,7 +425,7 @@ test("reading the thread clears it; a heartbeat with nothing to clear writes not
   const f = fixture();
   const t = await f.thread("Design");
   await f.say(t, voce, "Mandei o Figma.");
-  await f.say(t, ana, "Ficou ótimo.");
+  await f.say(t, ana, "@voce ficou ótimo.");
   expect(f.news()).toEqual([`voce:u${t}`]);
   f.poked.length = 0;
   f.book.roomHere("room01", voce, t, true); // you open the thread
@@ -374,11 +443,11 @@ test("an old read never takes a newer message; a delete after a newer insert kee
   const f = fixture();
   const t = await f.thread("Corrida");
   await f.say(t, voce, "Começo.");
-  const old = await f.say(t, ana, "Primeira.");
+  const old = await f.say(t, ana, "@voce primeira.");
   f.book.readThread(voce, t, old.id); // read up to it
   await f.settle();
   expect(f.news()).toEqual([]);
-  await f.say(t, ana, "Segunda.");
+  await f.say(t, ana, "@voce segunda.");
   f.book.readThread(voce, t, old.id); // a late read of the older message
   await f.settle();
   expect(f.news()).toEqual([`voce:u${t}`]);
@@ -391,7 +460,7 @@ test("a read right after the message, before D1 answers, leaves no row: the room
   const f = fixture();
   const t = await f.thread("Ordem");
   await f.say(t, voce, "Começo.");
-  const m = f.book.addMessage(t, ana, "Rápido."); // not settled: its D1 insert is still on the way
+  const m = f.book.addMessage(t, ana, "@voce rápido."); // not settled: its D1 insert is still on the way
   await new Promise((r) => setTimeout(r, 0));
   f.book.readThread(voce, t, m.id);
   await f.settle();
@@ -402,9 +471,9 @@ test("writing in the thread reads it: your reply clears your news", async () => 
   const f = fixture();
   const t = await f.thread("Infra");
   await f.say(t, voce, "Subi o banco.");
-  await f.say(t, ana, "Qual região?");
+  await f.say(t, ana, "@voce qual região?");
   expect(f.news()).toEqual([`voce:u${t}`]);
-  await f.say(t, voce, "us-east.");
+  await f.say(t, voce, "@ana us-east.");
   expect(f.news()).toEqual([`ana:u${t}`]);
 });
 
@@ -412,7 +481,7 @@ test("done clears the thread's news for everyone", async () => {
   const f = fixture();
   const t = await f.thread("Release");
   await f.say(t, voce, "Pronto pra subir.");
-  await f.say(t, bia, "Valeu! @ana");
+  await f.say(t, bia, "Valeu! @ana @voce");
   expect(f.news()).toEqual([`ana:u${t}`, `voce:u${t}`]);
   f.book.setEpicStatus(t, "done");
   await f.settle();
@@ -487,7 +556,7 @@ test("marking the room read reads every conversation and keeps what waits on you
   const f = fixture();
   const t = await f.thread("Pagamentos");
   await f.say(t, voce, "Comecei.");
-  await f.say(t, ana, "Boa.");
+  await f.say(t, ana, "@voce boa.");
   await f.say("main", ana, "@voce olha isso");
   await f.db
     .query(
@@ -512,7 +581,7 @@ test("opening the room deletes the u rows the room has as read (a failed D1 dele
   const f = fixture();
   const t = await f.thread("Ops");
   await f.say(t, voce, "Comecei.");
-  await f.say(t, ana, "Boa.");
+  await f.say(t, ana, "@voce boa.");
   await f.db
     .query(
       `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', 'ustale', ?, 'stale', '', ?, 'presa', 1)`,
@@ -528,12 +597,12 @@ test("a ✓ on what is unread for you reads it in the room: its next message is 
   const f = fixture();
   const t = await f.thread("Inbox");
   await f.say(t, voce, "Começo.");
-  await f.say(t, ana, "Primeira.");
+  await f.say(t, ana, "@voce primeira.");
   expect(f.news()).toEqual([`voce:u${t}`]);
   await f.book.readThreadFor("room01", voce, t);
   expect(f.news()).toEqual([]);
   expect(ping(f, voce, t)).toBeNull();
-  await f.say(t, ana, "Segunda.");
+  await f.say(t, ana, "@voce segunda.");
   expect(f.news()).toEqual([`voce:u${t}`]);
 });
 
@@ -546,20 +615,156 @@ function pushes(f: ReturnType<typeof fixture>) {
   return sent;
 }
 
-test("a push goes only when a conversation becomes unread for you: not again while it is, never to who looks at it", async () => {
+test("a push goes when a message is addressed to you, never for a line that is not, never to who looks at it", async () => {
   const f = fixture();
   const sent = pushes(f);
   await f.say("main", ana, "Bom dia!"); // bold only: no push
   expect(sent).toEqual([]);
   await f.say("main", ana, "@bia pode olhar o PR?");
   await f.say("main", ana, "@bia e o outro também");
-  expect(sent).toEqual(["bia:main"]); // once: it was already unread
+  expect(sent).toEqual(["bia:main", "bia:main"]); // each mention pushes, also while it is unread
   const t = await f.thread("Onboarding");
   await f.say(t, voce, "Começo amanhã.");
   f.book.roomHere("room01", voce, t, true); // you look at the thread
   await f.settle();
-  await f.say(t, ana, "Combinado.");
-  expect(sent).toEqual(["bia:main"]);
+  await f.say(t, ana, "@voce combinado.");
+  expect(sent).toEqual(["bia:main", "bia:main"]);
+  // A line that does not mention you pushes nothing, also in a thread you took part in.
+  f.book.roomHere("room01", voce, "main", true);
+  await f.settle();
+  await f.say(t, ana, "Mais um detalhe.");
+  expect(sent).toEqual(["bia:main", "bia:main"]);
+});
+
+/** The pushes, as `email:thread:first|again` (`unread` or `again` from pingUnread). */
+function pushFlags(f: ReturnType<typeof fixture>) {
+  const sent: string[] = [];
+  f.book.notify = async (
+    emails: string[],
+    _t,
+    _b,
+    _m,
+    thread,
+    unread,
+    again,
+  ) => {
+    for (const e of emails)
+      sent.push(
+        `${e.split("@")[0]}:${thread}:${unread ? "first" : again ? "again" : "?"}`,
+      );
+  };
+  return sent;
+}
+
+test("a mention in a conversation that is already unread for you (a task in review) pushes again, with no unread", async () => {
+  const f = fixture();
+  const t = await f.thread("Deploy");
+  await f.say(t, ana, "Subindo.");
+  const sent = pushFlags(f);
+  // A task in review made it unread, with its push.
+  await f.book.actionUnread(voce, t, "revisar", {
+    title: "revisar",
+    body: "",
+    msg: 1,
+  });
+  await f.settle();
+  expect(sent).toEqual([`voce:${t}:first`]);
+  f.log.length = 0;
+  await f.say(t, ana, "@voce pode revisar?");
+  expect(sent).toEqual([`voce:${t}:first`, `voce:${t}:again`]);
+  expect(f.news()).toEqual([`voce:u${t}`]); // still one u row
+  expect(uWrites(f.log)).toEqual([]); // and no D1 write for it
+});
+
+test("two mentions are two pushes; a mention that also replies to you is one", async () => {
+  const f = fixture();
+  const sent = pushFlags(f);
+  const mine = await f.say("main", voce, "Quem revisa?");
+  await f.say("main", ana, "@voce eu, já já.");
+  await f.say("main", ana, "@voce pronto.", { replyTo: mine.id });
+  expect(sent).toEqual(["voce:main:first", "voce:main:again"]);
+});
+
+test("a reply to your message pushes again when the conversation is already unread for you", async () => {
+  const f = fixture();
+  const t = await f.thread("Preço");
+  const mine = await f.say(t, voce, "Qual o preço novo?");
+  const sent = pushFlags(f);
+  await f.say(t, ana, "@voce olha a planilha.");
+  await f.say(t, bia, "R$ 10.", { replyTo: mine.id });
+  expect(sent).toEqual([`voce:${t}:first`, `voce:${t}:again`]);
+  // A line that neither mentions you nor replies to you does not.
+  await f.say(t, bia, "Atualizei a planilha.");
+  expect(sent).toHaveLength(2);
+});
+
+test("@room in a conversation already unread pushes every member again but its author", async () => {
+  const f = fixture();
+  const sent = pushFlags(f);
+  await f.say("main", ana, "@room deploy às 18h.");
+  await f.say("main", ana, "@room adiado para 19h.");
+  expect(sent.filter((s) => s.endsWith(":again")).sort()).toEqual([
+    "bia:main:again",
+    "carla:main:again",
+    "dani:main:again",
+    "voce:main:again",
+  ]);
+  expect(sent.some((s) => s.startsWith("ana:"))).toBe(false);
+});
+
+test("no second push after you read past the message or stopped following the thread", async () => {
+  const f = fixture();
+  const t = await f.thread("Deploy");
+  const sent = pushFlags(f);
+  await f.say(t, ana, "@voce olha.");
+  // Stopped following: a mention brings them back (restoreThreadFollowing), so test the plain gate in pingUnread.
+  f.room
+    .query(
+      `INSERT INTO thread_dismissals (email, thread, marker, dismissed, synced) VALUES (?, ?, 1e9, 1, 1)`,
+    )
+    .run(voce, t);
+  await f.book.pingUnread(
+    [voce],
+    t,
+    1e8,
+    { topic: "", author: ana, text: "x", ts: 1 },
+    {
+      push: { title: "t", body: "b", msg: 1e8 },
+      again: [voce],
+    },
+  );
+  await f.settle();
+  expect(sent).toEqual([`voce:${t}:first`]);
+  // Read past the message (a read that came before its push): nothing.
+  f.room.query(`DELETE FROM thread_dismissals`).run();
+  f.room
+    .query(
+      `UPDATE thread_reads SET last_id = 1e9 WHERE email = ? AND thread = ?`,
+    )
+    .run(voce, t);
+  await f.book.pingUnread(
+    [voce],
+    t,
+    1e8,
+    { topic: "", author: ana, text: "x", ts: 1 },
+    {
+      push: { title: "t", body: "b", msg: 1e8 },
+      again: [voce],
+    },
+  );
+  await f.settle();
+  expect(sent).toEqual([`voce:${t}:first`]);
+});
+
+test("a DM's plain line pushes only when it makes the DM unread; a mention there pushes again", async () => {
+  const f = fixture({ bookId: "dm0123456789abcdef0123" });
+  f.db.query(`DELETE FROM members WHERE email NOT IN (?, ?)`).run(voce, ana);
+  const sent = pushFlags(f);
+  await f.say("main", ana, "Oi!");
+  await f.say("main", ana, "Tudo bem?");
+  expect(sent).toEqual(["voce:main:first"]);
+  await f.say("main", ana, "@voce responde quando puder.");
+  expect(sent).toEqual(["voce:main:first", "voce:main:again"]);
 });
 
 test("the push of an unread conversation says unread, so the app's alert draws the red number with the chime", async () => {
@@ -572,14 +777,34 @@ test("the push of an unread conversation says unread, so the app's alert draws t
   expect(flags).toEqual([true]);
 });
 
-test("a push for a DM from a person; the other one's agent pushes only when it mentions you", async () => {
+test("a push for a DM from a person; an agent pushes only when it mentions you", async () => {
   const f = fixture({ bookId: "dm0123456789abcdef0123" });
   f.db.query(`DELETE FROM members WHERE email NOT IN (?, ?)`).run(voce, ana);
   const sent = pushes(f);
   await f.say("main", ana, "Rodei os testes.", { kind: "agent" });
-  expect(sent).toEqual(["ana:main"]); // Ana's own agent: for Ana, not for you
+  expect(sent).toEqual([]); // Ana's own agent, no mention: no push, for Ana either
   await f.say("main", ana, "@voce os testes passaram.", { kind: "agent" });
-  expect(sent).toEqual(["ana:main", "voce:main"]);
+  expect(sent).toEqual(["voce:main"]);
+  f.book.readThread(voce, "main");
+  await f.settle();
+  await f.say("main", ana, "Oi!");
+  expect(sent).toEqual(["voce:main", "voce:main"]); // a person's DM
+});
+
+test("a call that starts in a room pushes every other member (not a message: no u row)", async () => {
+  const f = fixture();
+  const sent = pushes(f);
+  (f.book as unknown as { callStarted: (email: string) => void }).callStarted(
+    ana,
+  );
+  await f.settle();
+  expect(sent.sort()).toEqual([
+    "bia:main",
+    "carla:main",
+    "dani:main",
+    "voce:main",
+  ]);
+  expect(f.news()).toEqual([]);
 });
 
 test("your agent's question pushes once, when it makes the conversation unread; its block after it does not", async () => {
@@ -667,12 +892,12 @@ test("the message a thread started from is the thread's: a mention or a line of 
     [w]: ["wrote"],
   });
   expect(f.book.forYouThreads(dani, "dani", uidOf(dani))[x]).toBeUndefined();
-  // A reply in the thread is news for who was mentioned in its origin, not for who was never in it.
+  // The thread stays in their Inbox, but a later line that does not mention them is no news for them.
+  f.db.query(`DELETE FROM waits WHERE ref LIKE 'u%'`).run();
+  f.room.query(`UPDATE thread_reads SET ping_id = NULL`).run();
   await f.say(t, carla, "Respondi lá.");
-  expect(f.news()).toContain(`voce:u${t}`);
-  expect(f.news()).not.toContain(`dani:u${t}`);
   await f.say(w, ana, "Subiu?");
-  expect(f.news()).toContain(`bia:u${w}`);
+  expect(f.news()).toEqual([]);
 });
 
 test("a mention link is a mention whatever its label, in an older message with no refs too (Gimenes #9477)", async () => {
@@ -696,10 +921,9 @@ test("a mention link is a mention whatever its label, in an older message with n
   expect(f.book.forYouThreads(voce, "voce", uidOf(voce))).toEqual({
     [t]: ["mentioned"],
   });
-  // Read, then a later reply in the thread is news again for who was mentioned earlier.
+  // Read, then a later line in the thread that does not mention them is no news for who was mentioned earlier.
   f.db.query(`DELETE FROM waits`).run();
   f.room.query(`UPDATE thread_reads SET ping_id = NULL, last_id = 1e9`).run();
   await f.say(t, carla, "Alguém viu?");
-  expect(f.news()).toContain(`voce:u${t}`);
-  expect(f.news()).not.toContain(`bia:u${t}`);
+  expect(f.news()).toEqual([]);
 });

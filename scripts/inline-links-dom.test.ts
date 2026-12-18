@@ -605,7 +605,7 @@ test("your agent's card says the pace of each plan window and what it leads to, 
       week(80, 0.4),
       "pt",
       "out",
-      /^No ritmo atual, acaba [a-zç]+ às? \d+h$/,
+      /^No ritmo atual, acaba [a-zçá]+ às? \d+h$/,
       "Semana 80%. Ritmo: 60%",
     ],
     [
@@ -778,6 +778,37 @@ test("a channel bot's card has a Manage button that asks the room to manage that
   manage!.click();
   await settle();
   expect(managed).toEqual(["0123456789abcdef"]);
+  unmount(view);
+  target.remove();
+});
+
+// Gimenes: chat (author "ai", deco.chat itself) has no person profile; a click on it opens the official chat card,
+// not an empty popover.
+test("a click on chat opens the official chat card, with no DM button and no profile fetch", async () => {
+  const { mount, unmount, createRawSnippet } = await import("svelte");
+  const CardPopover = (
+    await import("../web/features/profile/CardPopover.svelte")
+  ).default;
+  const target = document.createElement("div");
+  document.body.append(target);
+  const view = mount(CardPopover, {
+    target,
+    props: {
+      email: "ai",
+      lang: "en",
+      ondm: () => {},
+      children: createRawSnippet(() => ({ render: () => "<span>chat</span>" })),
+    },
+  });
+  click(target.querySelector("[data-card-trigger='ai']")!);
+  await settle();
+  const official = document.querySelector("[data-chat-profile]");
+  expect(official?.textContent).toContain("chat");
+  expect(official?.textContent).toContain("Official deco.chat profile");
+  expect(official?.querySelector("img")?.getAttribute("src")).toBe(
+    "/icon-192.png?v=deco",
+  );
+  expect(document.querySelector("[data-card-dm]")).toBeNull();
   unmount(view);
   target.remove();
 });

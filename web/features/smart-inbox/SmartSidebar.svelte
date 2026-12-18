@@ -4,29 +4,31 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { tick, type ComponentProps, type Snippet } from "svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import IconButton from "../../lib/studio/IconButton.svelte";
+  import InboxSearchField from "../room-sidebar/InboxSearchField.svelte";
+  import { NO_SEARCH, type SearchFilter } from "../chat/roomSearch";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
-  import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
-  import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
+  import FilterChip from "../../lib/components/FilterChip.svelte";
   /**
-   * The home's sidebar on a computer with the smart Inbox (approved mock v5): one selector at its
-   * top, Todas | DMs (Gimenes #12814, #12842; it was Conversas | DMs and a +). The rail's cube is the Inbox (the smart Inbox's room), so the
+   * The home's sidebar on a computer with the smart Inbox (approved mock v5): one row of filter pills at its
+   * top, Pra você | DMs (Gimenes #12814, #12842; it was Conversas | DMs and a +). The rail's cube is the Inbox (the smart Inbox's room), so the
    * sidebar has no Inbox row. Conversas is one flat list, newest first: the threads for you and your rooms
-   * (InboxNav `rooms`). DMs is the DM list (DmNav). From the selector of Pamela's "uma navegação" (#1225), with two
+   * (InboxNav `rooms`). DMs is the DM list (DmNav `flat`: Pra você's pattern, one list by time). From the selector of Pamela's "uma navegação" (#1225), with two
    * tabs. Only the chosen list is drawn: the other has no row in the page (no focus, no j/k, no screen reader).
    */
   let {
     mode,
-    allCount = 0,
     t,
     onpick,
     action,
     chats,
     dms,
+    search,
+    searchPeople,
   }: {
     mode: SmartSidebarTab;
-    /** The threads and DMs unread for you: Todas' red number. */
-    allCount?: number;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     onpick: (tab: SmartSidebarTab) => void;
     /** The + of a new DM (NewMessage), at the row's end on both tabs, never squeezed (Gimenes #12887). */
@@ -35,11 +37,18 @@
     chats: Snippet;
     /** The DM list (DmNav). */
     dms: Snippet;
+    /** Message search in the personal Inbox's room. */
+    search?: Snippet<[SearchFilter]>;
+    searchPeople?: Pick<
+      ComponentProps<typeof InboxSearchField>,
+      "me" | "members" | "vb"
+    >;
   } = $props();
-  // Todas | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM
-  // (#12887; Todas is always unread first, then by time). The unread number is on Todas only. Each tab is as wide as its label and pill, never squeezed (#12792),
-  // in the selector's small size; the + is a square of the selector's height (32px), at the row's end,
-  // never shrinking (#12873).
+  // Pra você | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM
+  // (#12887; Pra você is always unread first, then by time). The tabs are the room sidebar's filter pills (FilterChip,
+  // as InboxList's), with no summed unread number (Pamela, as the desktop app, chat-desktop#210): the rows keep their
+  // own numbers and the rail's cube its badge. Each pill is as wide as its label, never squeezed (#12792); the + is a
+  // 32px square at the row's end, never shrinking (#12873).
   // Where the list comes in from when the tab changes: from the right going to a tab on the right, else the left.
   let enter = $state<"left" | "right" | null>(null);
   let shown: SmartSidebarTab | null = null;
@@ -51,59 +60,113 @@
     }
     shown = next;
   });
+  let searching = $state(false),
+    searchValue = $state(NO_SEARCH),
+    searchSurface = $state<HTMLDivElement | null>(null),
+    searchTrigger = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (!search) {
+      searching = false;
+      searchValue = NO_SEARCH;
+    }
+  });
+  function closeSearch() {
+    searching = false;
+    searchValue = NO_SEARCH;
+    void tick().then(() => searchTrigger?.focus({ preventScroll: true }));
+  }
+  function searchKey(event: KeyboardEvent) {
+    if (
+      !search ||
+      searching ||
+      event.defaultPrevented ||
+      event.key !== "/" ||
+      event.metaKey ||
+      event.ctrlKey
+    )
+      return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        "input, textarea, select, [contenteditable=true], [contenteditable=''], [role=dialog]",
+      )
+    )
+      return;
+    event.preventDefault();
+    searching = true;
+  }
   const tabs = $derived([
-    { id: "all" as const, label: t("Pra você"), count: allCount },
-    // No number on DMs: the DMs are in Todas, with its number (Gimenes #12860).
-    { id: "dms" as const, label: t("DMs"), count: 0 },
+    { id: "all" as const, label: t("Pra você") },
+    { id: "dms" as const, label: t("DMs") },
   ]);
 </script>
 
-<div data-home-sidebar={mode} class="flex min-h-0 flex-1 flex-col">
-  <SidebarHeader class="md:pr-2 md:pl-2"
-    ><ToggleGroup
-      type="single"
-      variant="segmented"
-      aria-label={t("Lista da barra lateral")}
-      size="sm"
-      data-home-tabs
-      class="w-fit shrink-0"
-      bind:value={
-        () => mode,
-        (next) => {
-          // A click on the chosen tab sends "": the tab stays.
-          if ((next === "all" || next === "dms") && next !== mode) onpick(next);
-        }
-      }
-      >{#each tabs as tab (tab.id)}<ToggleGroupItem
-          value={tab.id}
-          data-home-tab={tab.id}
-          class="min-w-0 gap-1 px-2.5 text-xs whitespace-nowrap"
-          >{tab.label}{#if tab.count}<span
-              data-home-tab-count
-              class="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-destructive-foreground tabular-nums"
-              >{tab.count > 99 ? "99+" : tab.count}</span
-            >{/if}</ToggleGroupItem
-        >{/each}</ToggleGroup
-    ><span class="min-w-0 flex-1" aria-hidden="true"></span>{#if action}<span
-        data-home-tabs-action
-        class="flex size-8 shrink-0 items-center justify-center [&_button]:size-8"
-        >{@render action()}</span
-      >{/if}</SidebarHeader
-  >
-  {#each tabs as tab (tab.id)}{#if mode === tab.id}<div
-        data-home-pane={tab.id}
-        data-active
-        data-enter={enter ?? undefined}
-        class={[
-          "flex min-h-0 flex-1 flex-col pt-3",
-          // The list comes in from the side of the tab you went to, fading in (Gimenes #12852); the tabs' pill slides
-          // (ToggleGroup). No motion with prefers-reduced-motion, nor on the first draw.
-          enter &&
-            "animate-in duration-200 ease-out [--tw-enter-opacity:0] motion-reduce:animate-none",
-          enter === "right" && "[--tw-enter-translate-x:0.75rem]",
-          enter === "left" && "[--tw-enter-translate-x:-0.75rem]",
-        ]}
+<svelte:window onkeydown={searchKey} />
+
+<div
+  bind:this={searchSurface}
+  data-home-sidebar={mode}
+  class="flex min-h-0 flex-1 flex-col"
+>
+  <SidebarHeader class="relative md:pr-2 md:pl-2">
+    {#if !searching}<div
+        role="tablist"
+        aria-label={t("Lista da barra lateral")}
+        data-home-tabs
+        class="flex w-fit shrink-0 gap-1"
       >
-        {#if tab.id === "dms"}{@render dms()}{:else}{@render chats()}{/if}
-      </div>{/if}{/each}
+        {#each tabs as tab (tab.id)}<FilterChip
+            active={mode === tab.id}
+            data-home-tab={tab.id}
+            onclick={() => {
+              if (tab.id !== mode) onpick(tab.id);
+            }}>{tab.label}</FilterChip
+          >{/each}
+      </div>
+      <span class="min-w-0 flex-1" aria-hidden="true"></span>
+      {#if search}<IconButton
+          bind:ref={searchTrigger}
+          size="icon"
+          label={t("Buscar no Inbox")}
+          data-inbox-search-open
+          aria-expanded={searching}
+          class="shrink-0 text-muted-foreground hover:text-foreground"
+          onclick={() => (searching = true)}
+          ><Icon icon="search-md" size={16} /></IconButton
+        >{/if}{#if action}<span
+          data-home-tabs-action
+          class="flex size-8 shrink-0 items-center justify-center [&_button]:size-8"
+          >{@render action()}</span
+        >{/if}{/if}
+    {#if search && searchPeople}<InboxSearchField
+        open={searching}
+        surface={searchSurface}
+        bind:value={searchValue}
+        {...searchPeople}
+        placeholder={t("Buscar no Inbox")}
+        onclose={closeSearch}
+      />{/if}
+  </SidebarHeader>
+  {#if searching && search}<div
+      data-smart-search-results
+      class="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain pt-3"
+    >
+      {@render search(searchValue)}
+    </div>
+  {:else}{#each tabs as tab (tab.id)}{#if mode === tab.id}<div
+          data-home-pane={tab.id}
+          data-active
+          data-enter={enter ?? undefined}
+          class={[
+            "flex min-h-0 flex-1 flex-col pt-3",
+            // The list comes in from the side of the tab you went to, fading in (Gimenes #12852). No motion with
+            // prefers-reduced-motion, nor on the first draw.
+            enter &&
+              "animate-in duration-200 ease-out [--tw-enter-opacity:0] motion-reduce:animate-none",
+            enter === "right" && "[--tw-enter-translate-x:0.75rem]",
+            enter === "left" && "[--tw-enter-translate-x:-0.75rem]",
+          ]}
+        >
+          {#if tab.id === "dms"}{@render dms()}{:else}{@render chats()}{/if}
+        </div>{/if}{/each}{/if}
 </div>

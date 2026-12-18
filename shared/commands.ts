@@ -25,7 +25,7 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
       z.array(z.string().check(z.maxLength(320))).check(z.maxLength(5)),
     ),
     // The app it is sent from (shared/sentVia.ts SENT_VIA); another value is dropped. The room keeps it only when the
-    // author shows it (users.show_message_via).
+    // client supplies a recognized source.
     sent_via: z.optional(z.string()),
     // The older name of the Android Auto app's sent_via: "car" is "android-auto". Nothing else reads it.
     via: z.optional(z.string()),
@@ -62,6 +62,9 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     tool: z.string(),
     host: z.optional(z.nullable(z.string())),
   }),
+  // Close your agent's question without answering it (the x or Esc on the request in the composer): the room marks it
+  // closed "dismissed", so it does not come back on reload or on another device.
+  z.object({ t: z.literal("ask.dismiss"), id: num }),
   z.object({
     t: z.literal("approveRule.del"),
     tool: z.string(),
@@ -139,6 +142,12 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     via: z.optional(z.enum(["menu", "card", "header"])),
   }),
   z.object({ t: z.literal("epic.restore"), id }),
+  z.object({
+    t: z.literal("thread.dismiss"),
+    id,
+    client_id: ClientIdSchema,
+    seen_id: z.optional(z.int().check(z.nonnegative())),
+  }),
   z.object({
     t: z.literal("epic.done"),
     id,

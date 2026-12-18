@@ -42,7 +42,7 @@ export function roomInboxModel(
     asks = waits.filter((wait) => !/^[te]/.test(wait.ref)),
     oks = waits.filter((wait) => wait.ref.startsWith("t"));
   // Your open threads: the full list (Suas threads), with the fresher copy from your waits where there is one (a
-  // thread ready to close or called about by @vibe is in both).
+  // thread ready to close or called about by chat is in both).
   const fresh = new Map(
     waits
       .filter((wait) => wait.ref.startsWith("e"))

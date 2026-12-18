@@ -1,6 +1,7 @@
 import "server-only";
 import { DOWNLOAD_TYPES, maxBytes, uploadType } from "../shared/composition";
 import { isRecorderOf } from "../shared/call";
+import { ASK_LIFE_MS } from "../shared/room";
 export {
   AUDIO_TYPES,
   FILE_TYPES,
@@ -38,14 +39,14 @@ import {
 } from "./forYou";
 import type { InboxThreadsResult } from "../shared/schemas";
 import { DECLINE_HOLD_MS } from "./inviteHold";
-import { closedRoom, groupPeople, groupTitle, isSmartInboxId } from "../shared/dm";
+import { closedRoom, groupPeople, groupTitle, isChatChannelId, isOwnerOnlyId, CHANNEL_REFUSED } from "../shared/dm";
 import { splitGroup } from "./dm";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
 // signed gives a session for it (src/calls.ts).
-// A smart Inbox (src/smartInbox.ts) has one member, its owner: a member row of anyone else gives nothing.
+// A smart Inbox (src/smartInbox.ts) or a chat channel (src/chatChannel.ts) has one member, its owner: a member row of anyone else gives nothing.
 export const isMember = async (db: D1Database, bookId: string, email: string) =>
-  isSmartInboxId(bookId)
+  isOwnerOnlyId(bookId)
     ? !!(await db
         .prepare(
           `SELECT 1 FROM members m JOIN books b ON b.id = m.book_id AND b.owner = m.email WHERE m.book_id = ? AND m.email = ?`,
@@ -73,7 +74,7 @@ export { DECLINE_HOLD_MS } from "./inviteHold";
 /** Puts `who` in the room: they said yes to an invite, or asked to join and were let in. A deleted room (deleteRoom)
  *  takes nobody in, nor does a smart Inbox (its owner's row is made with the room). */
 export async function joinRoom(env: Env, bookId: string, who: string) {
-  if (isSmartInboxId(bookId)) return;
+  if (isOwnerOnlyId(bookId)) return;
   const [added] = await env.DB.batch([
     env.DB.prepare(
       `INSERT OR IGNORE INTO members (book_id, email)
@@ -384,7 +385,10 @@ export async function storeFile(
   rawName: string,
   authority?: { requireMember: true },
   en = false,
+  /** Only the chat channel's own route (src/chatChannel.ts) puts files there. */
+  fromChannel = false,
 ): Promise<StoredFile> {
+  if (isChatChannelId(bookId) && !fromChannel) throw new Error(CHANNEL_REFUSED);
   type = uploadType(type, rawName);
   if (!body.byteLength || body.byteLength > maxBytes(type))
     throw new Error(sizeError(type, en));
@@ -459,7 +463,10 @@ export async function storeFile(
     {
       method: "POST",
       body: JSON.stringify(meta),
-      ...(authority ? { headers: { "x-require-member": "true" } } : {}),
+      headers: {
+        ...(authority ? { "x-require-member": "true" } : {}),
+        ...(fromChannel ? { "x-chat-channel": "true" } : {}),
+      },
     },
   );
   if (authority && !published.ok) {
@@ -517,8 +524,8 @@ export const threadWaitsFor = async (db: D1Database, email: string) =>
         ts: number;
       }>()
   ).results;
-/** A hook question lives at most 630 s. The row it leaves behind expires after 15 min. */
-export const hookWaitCutoff = (now = Date.now()) => now - 15 * 60e3;
+/** A hook question lives at most 630 s. The row it leaves behind expires after ASK_LIFE_MS (15 min). */
+export const hookWaitCutoff = (now = Date.now()) => now - ASK_LIFE_MS;
 
 /** The waits on you, newest first, capped at 60. A thread's news (u<thread>, shared/threadForYou.ts) comes after the
  *  rest, so many busy threads never push an ask or a task past the cap. */
@@ -531,7 +538,9 @@ export const waitsFor = async (
     await db
       .prepare(
         // raw-text: waits.text, flattened when written
-        `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via
+        `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via,
+          (SELECT 1 FROM thread_dismissals d WHERE d.book_id = w.book_id AND d.thread = w.thread
+            AND d.email = w.email AND d.dismissed = 1) AS thread_dismissed
          FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
          LEFT JOIN users u ON u.email = w.author
          WHERE w.email = ? AND m.archived_at IS NULL AND (?2 IS NULL OR w.book_id = ?2)
@@ -550,6 +559,7 @@ export const waitsFor = async (
         ts: number;
         about: string | null;
         via: string | null;
+        thread_dismissed: 1 | null;
       }>()
   ).results;
 
@@ -954,6 +964,7 @@ export async function deleteRoom(
     each(`DELETE FROM waits WHERE book_id = ?1`),
     each(`DELETE FROM digest_items WHERE book_id = ?1`),
     each(`DELETE FROM for_you WHERE book_id = ?1`),
+    each(`DELETE FROM thread_dismissals WHERE book_id = ?1`),
     each(`DELETE FROM upload_links WHERE book_id = ?1`),
     each(
       `UPDATE room_agents SET removed_at = ?2 WHERE book_id = ?1 AND removed_at IS NULL`,

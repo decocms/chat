@@ -9,6 +9,7 @@ export type AvatarPerson = { email: string; version?: number | null };
  * `avatarOf` is the one rule that picks what it shows. A call site never picks a picture or a fallback itself.
  */
 export type AvatarSubject =
+  | { kind: "chat" }
   /** A person, by email: their uploaded picture at `version`, else the face their email draws. Without an email (a
    *  public profile, which never says it): `picture`, else the initials of `name`. Neither: the generic person icon. */
   | {
@@ -19,7 +20,7 @@ export type AvatarSubject =
       picture?: string | null;
     }
   /** A coding agent: its own picture, else its kind's tile (Claude's orange ✻, Codex's ◎…). `mark` replaces the glyph
-   *  that `via` picks (✦ for @vibe). */
+   *  that `via` picks. */
   | {
       kind: "agent";
       via?: string | null;
@@ -58,12 +59,28 @@ export type AvatarLook = {
   fallback: AvatarFallback;
 };
 
+/** chat's face: the app's icon (the PWA's, public/icon-192.png). */
+export const CHAT_PICTURE = "/icon-192.png?v=deco";
+
 const own = (picture: string | null | undefined) => picture || undefined;
 
 /** The one rule: the subject's own uploaded picture first, then the fallback of its kind. */
 export function avatarOf(subject: AvatarSubject): AvatarLook {
   switch (subject.kind) {
+    case "chat":
+      return {
+        shape: "square",
+        picture: "/icon-192.png?v=deco",
+        fallback: { kind: "initials", name: "chat" },
+      };
     case "person":
+      // chat (author "ai": deco.chat itself, src/chatChannel.ts): the app's icon.
+      if (subject.email === "ai")
+        return {
+          shape: "circle",
+          picture: CHAT_PICTURE,
+          fallback: { kind: "initials", name: "chat" },
+        };
       if (subject.email)
         return {
           shape: "circle",

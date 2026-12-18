@@ -708,7 +708,7 @@ test("an agent is a chip only by its full form, and reads as its full form to ev
     true,
     "@gimenes-claude",
   ]);
-  // No author (an agent's or @vibe's message): no chips.
+  // No author (an agent's or chat's message): no chips.
   expect(chips(richText("@gimenes-claude", "human", context))).toEqual([]);
   // A person's tag wins, as on the server.
   const person = richText("@José", "human", {
@@ -914,7 +914,7 @@ test("a message link's tooltip is the author and the start of the text, only for
   expect(messageHint(room, 6, t)).toBe(
     `Bia Souza's claude-2: ${"a".repeat(120)}…`,
   );
-  expect(messageHint(room, 7, t)).toBe("@vibe: lembrete");
+  expect(messageHint(room, 7, t)).toBe("chat: lembrete");
   // A webhook's line: its own name, never its bot's address.
   expect(messageHint(room, 9, t)).toBe("Contas a pagar: Pagamento conciliado");
   expect(messageHint(room, 8, t)).toBeUndefined();
@@ -1010,4 +1010,31 @@ test("a link to an agent or person is its chip when its text is a name: by id, b
   expect(chips("[@franca-vedita](/a/a_1)", "markdown")).toEqual([
     "agent @franca-vedita other@test.com vedita",
   ]);
+});
+
+test("old and current system mentions share the chat profile, even with exact person refs", () => {
+  for (const mode of ["human", "markdown"] as const) {
+    const source = "Oi @vibe e @chat. @vibe-extra mail@vibe.test `@vibe`";
+    const nodes = richText(source, mode, {
+      ...context,
+      author: { name: "Ana", email: "ana@test", exact: true, refs: {} },
+    });
+    expect(
+      walk(nodes).flatMap((n) =>
+        n.kind === "mention" ? [[n.text, n.who]] : [],
+      ),
+    ).toEqual([
+      ["chat", "ai"],
+      ["chat", "ai"],
+    ]);
+    expect(text(nodes)).toContain("@vibe-extra mail@vibe.test");
+    expect(text(nodes)).toContain("@vibe");
+    const named = richText("@chat", mode, {
+      ...context,
+      room: { ...context.room, handles: { "other@test.com": "chat" } },
+    });
+    expect(walk(named).find((n) => n.kind === "mention")).toMatchObject({
+      who: "other@test.com",
+    });
+  }
 });

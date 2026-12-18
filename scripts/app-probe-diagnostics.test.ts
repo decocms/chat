@@ -13,7 +13,7 @@ test("HTML review unavailability/refusal keeps exact actual HTTP status with onl
   });
   expect(
     probeHTTP("app-upload", 400, {
-      error: "blocked by @vibe's check: private provider details",
+      error: "blocked by chat's check: private provider details",
     }),
   ).toEqual({ phase: "app-upload", status: 400, code: "html-review-refused" });
   expect(probeHTTP("app-upload", 200, { id: "fixture" })).toEqual({

@@ -244,6 +244,23 @@ const EN: Readonly<Record<string, string>> = {
   "Copiar link": "Copy link",
   "Copiar o link desta mensagem": "Copy a link to this message",
   "Link copiado": "Link copied",
+  Compartilhar: "Share",
+  "Não consegui criar o link: {error}": "Couldn't create the link: {error}",
+  "Desativar link": "Turn off link",
+  Privado: "Private",
+  Público: "Public",
+  "Quem vê este app": "Who can see this app",
+  "Público: qualquer pessoa com o link": "Public: anyone with the link",
+  "Privado: só quem está na sala": "Private: only people in the room",
+  "Só quem está na sala": "Only people in the room",
+  "Qualquer pessoa com o link": "Anyone with the link",
+  "Link público": "Public link",
+  "Link desativado": "Link turned off",
+  "Não consegui desativar o link.": "Couldn't turn off the link.",
+  "Link copiado. Qualquer pessoa com o link vê este app.":
+    "Link copied. Anyone with the link can see this app.",
+  "Link criado. Qualquer pessoa com o link vê este app.":
+    "Link created. Anyone with the link can see this app.",
   "Caixa de entrada": "Inbox",
   "Caixa de entrada: o que espera por você": "Inbox: what's waiting on you",
   Todas: "All",
@@ -261,6 +278,10 @@ const EN: Readonly<Record<string, string>> = {
   "precisa de você": "needs you",
   "você foi mencionado": "you were mentioned",
   "Nada pra você agora.": "Nothing for you now.",
+  "Nada esperando você": "Nothing waiting on you",
+  "1 thread aberta": "1 open thread",
+  "{n} threads abertas": "{n} open threads",
+  "Ver {label} em Todas": "See {label} in All",
   "Nenhuma thread aqui.": "No threads here.",
   "Próxima:": "Next:",
   "Todas feitas": "All done",
@@ -313,6 +334,10 @@ const EN: Readonly<Record<string, string>> = {
   "aberta há {ago}": "opened {ago} ago",
   "Buscar threads e mensagens": "Search threads and messages",
   "Fechar busca": "Close search",
+  "Buscar no Inbox": "Search the Inbox",
+  "Busque por texto de mensagem.": "Search by message text.",
+  "Nenhum resultado": "No results",
+  "Não foi possível buscar no histórico.": "Could not search message history.",
   "Buscar (/)": "Search (/)",
   "Atalho: {keys}": "Shortcut: {keys}",
   "Mostrar fixados": "Show pinned",
@@ -390,7 +415,7 @@ const EN: Readonly<Record<string, string>> = {
   "Negado por {who}": "Denied by {who}",
   Aprovar: "Approve",
   // "Aprovar sempre para <host>", an option of your Claude's permission (composer/ComposerAsk.svelte,
-  // chat-interactive/PermissionAsk.svelte), and the rule list (agents/AgentsPane.svelte): shared/approveRules.ts.
+  // chat-interactive/PermissionAsk.svelte), and the rule list (agents/AgentQueue.svelte): shared/approveRules.ts.
   "Aprovar sempre para {target}": "Always approve for {target}",
   "{tool} em {host}": "{tool} on {host}",
   "{tool}, qualquer entrada": "{tool}, any input",
@@ -413,8 +438,12 @@ const EN: Readonly<Record<string, string>> = {
     "The text counts as Deny (the hook only passes the decision on).",
   "voltar pro pedido": "back to the request",
   Próxima: "Next",
-  "1–9 escolhe · ←/→ muda de pedido · Esc escreve":
-    "1–9 picks · ←/→ switches request · Esc types",
+  "1–9 escolhe · ←/→ muda de pedido · Esc fecha":
+    "1–9 picks · ←/→ switches request · Esc closes",
+  // The x (or Esc) on the request: closes it without an answer (ask.dismiss); the thread's line says so.
+  "Fechar sem responder": "Close without answering",
+  "Fechado sem resposta": "Closed without an answer",
+  "Não deu pra fechar. Tente de novo.": "Could not close it. Try again.",
   // The mark-done request in the composer (a delivered thread, still open).
   "Isso foi entregue. Marcar a thread como feita?":
     "This was delivered. Mark the thread as done?",
@@ -423,8 +452,8 @@ const EN: Readonly<Record<string, string>> = {
   "Ainda não": "Not yet",
   "1–3 escolhe · Enter confirma · Esc escreve":
     "1–3 picks · Enter confirms · Esc types",
-  "1–9 escolhe · Enter confirma · Esc escreve":
-    "1–9 picks · Enter confirms · Esc types",
+  "1–9 escolhe · Enter confirma · Esc fecha":
+    "1–9 picks · Enter confirms · Esc closes",
   Plano: "Plan",
   Permissão: "Permission",
   Pergunta: "Question",
@@ -434,21 +463,8 @@ const EN: Readonly<Record<string, string>> = {
   "Aprovado {n}": "Approved {n}",
   Negado: "Denied",
   Negar: "Deny",
-  // "Seu agent precisa de você" in the user center (user-center/AskRow.svelte).
-  "Seu agent precisa de você": "Your agent needs you",
-  "{n} agents precisam de você": "{n} agents need you",
-  "Ver na sala": "Open in room",
-  "Ver o pedido na sala {room}": "Open the request in the room {room}",
-  "uma ferramenta": "a tool",
-  "Mostrar o pedido completo": "Show the full request",
-  "Esconder o pedido completo": "Hide the full request",
-  "Pedido completo": "Full request",
-  "O fim do comando ficou na sala.": "The end of the command is in the room.",
-  "Quer seguir com um plano. Leia na sala antes de aprovar.":
-    "Wants to go ahead with a plan. Read it in the room before you approve.",
-  "Aprovar os {n} pedidos": "Approve all {n} requests",
-  "Aprovar estes {n} pedidos?": "Approve these {n} requests?",
-  "Aprovar os {n}": "Approve all {n}",
+  // The user center's "N precisam de você · Abrir Inbox" (user-center/InboxShortcut.svelte).
+  "Abrir Inbox": "Open Inbox",
   Confirmar: "Confirm",
   "{via} de {who}": "{who}'s {via}",
   "O agent de quem pegar a tarefa também vê isso.":
@@ -567,8 +583,8 @@ const EN: Readonly<Record<string, string>> = {
   "Sair da sala": "Leave room",
   "Apagar sala": "Delete room",
   "Arquivar {title}": "Archive {title}",
-  "Ainda sem resumo. O @vibe escreve um quando a conversa andar.":
-    "No summary yet. @vibe writes one once the conversation gets going.",
+  "Ainda sem resumo. O chat escreve um quando a conversa andar.":
+    "No summary yet. chat writes one once the conversation gets going.",
   Amigos: "Friends",
   "sala em comum": "shared room",
   "salas em comum": "shared rooms",
@@ -701,6 +717,7 @@ const EN: Readonly<Record<string, string>> = {
   "{n} resultados": "{n} results",
   "1 resultado": "1 result",
   "Nada encontrado nesta sala": "Nothing found in this room",
+  "Nada encontrado para “{q}”": "Nothing found for “{q}”",
   "{n}+ resultados": "{n}+ results",
   "Mostrar mais": "Show more",
   "Filtrar por pessoa": "Filter by person",
@@ -777,6 +794,11 @@ const EN: Readonly<Record<string, string>> = {
   "Te mencionaram": "You were mentioned",
   "Suas tarefas": "Your tasks",
   "Suas threads": "Your threads",
+  "Suas threads em {room}": "Your threads in {room}",
+  "Nenhuma thread sua nesta sala.": "None of your threads in this room.",
+  "Não foi possível carregar suas threads.": "Could not load your threads.",
+  "Abrir sala": "Open room",
+  "Salas fixadas": "Pinned rooms",
   "Pronta pra fechar": "Ready to close",
   "Parada há 3 dias": "Stalled for 3 days",
   "Em andamento": "In progress",
@@ -789,6 +811,12 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu pra marcar como feita. Tente de novo.":
     "Couldn't mark it as done. Try again.",
   "Copiar link da thread": "Copy thread link",
+  "Dispensar notificações": "Dismiss notification",
+  "Notificações dispensadas": "Notifications dismissed",
+  "A thread tem mensagens novas. Abra a thread e tente de novo.":
+    "There are new messages. Open the thread and try again.",
+  "Não deu pra dispensar as notificações. Tente de novo.":
+    "Couldn't dismiss notifications. Try again.",
   "Matar thread": "Kill thread",
   "Thread morta": "Thread killed",
   "Thread de volta": "Thread restored",
@@ -955,6 +983,20 @@ const EN: Readonly<Record<string, string>> = {
   Mencionar: "Mention",
   "Anexar, mencionar, votação": "Attach, mention, poll",
   "Mais opções": "More options",
+  "Abrir painel": "Open panel",
+  "Fechar painel": "Close panel",
+  "Adicionar aba": "Add tab",
+  "Mais abas": "More tabs",
+  "Painel da sala": "Room panel",
+  "Abrir nesta sala": "Open in this room",
+  "Documento da sala": "Room document",
+  "Arquivos da sala": "Room files",
+  "Apps da sala": "Room apps",
+  "Decisões da sala": "Room decisions",
+  "Lembretes da sala": "Room reminders",
+  "Pessoas e agents da sala": "Room people and agents",
+  "Busca na sala": "Room search",
+  "Arquivo ao lado do chat": "File beside the chat",
   "Doc da sala": "Room doc",
   "Doc da thread": "Thread doc",
   Concluir: "Complete",
@@ -964,6 +1006,7 @@ const EN: Readonly<Record<string, string>> = {
   "{n} mensagens depois": "{n} later messages",
   "Versões do doc": "Doc versions",
   "Atual (ao vivo)": "Current (live)",
+  "Ao vivo": "Live",
   "Anexar arquivo": "Attach file",
   "ou Cmd+V": "or Cmd+V",
   "Mencionar alguém": "Mention someone",
@@ -978,8 +1021,8 @@ const EN: Readonly<Record<string, string>> = {
   "Seu agent espera você": "Your agent is waiting for you",
   "em {where}": "in {where}",
   Editar: "Edit",
-  "O documento da sala. Todo mundo edita; o @vibe mantém atualizado com as decisões.":
-    "The room's doc. Everyone edits it; @vibe keeps it up to date with the decisions.",
+  "O documento da sala. Todo mundo edita; o chat mantém atualizado com as decisões.":
+    "The room's doc. Everyone edits it; chat keeps it up to date with the decisions.",
   "Nova votação": "New poll",
   "Pergunta (ex.: Qual cruzeiro?)": "Question (e.g. Which cruise?)",
   Opções: "Options",
@@ -1015,7 +1058,7 @@ const EN: Readonly<Record<string, string>> = {
   "Não consegui ler essa imagem.": "Couldn't read that image.",
   "Abrir menu": "Open menu",
   "{n} pedindo pra entrar": "{n} asking to join",
-  "O @vibe sugere uma thread": "@vibe suggests a thread",
+  "O chat sugere uma thread": "chat suggests a thread",
   "Ele viu isso na conversa e acha que vale virar uma thread, com as tarefas abaixo.":
     "It saw this in the conversation and thinks it's worth a thread, with the tasks below.",
   "Tarefas propostas": "Proposed tasks",
@@ -1063,6 +1106,8 @@ const EN: Readonly<Record<string, string>> = {
   "{n} coisas esperando você aqui": "{n} things waiting on you here",
   "{who} está trabalhando aqui": "{who} is working here",
   "Recolher menu": "Collapse menu",
+  "Recolher mensagem": "Collapse message",
+  "Expandir mensagem": "Expand message",
   "nova thread": "new thread",
   Outro: "Other",
   Todos: "All",
@@ -1075,6 +1120,8 @@ const EN: Readonly<Record<string, string>> = {
   "Lista da barra lateral": "Sidebar list",
   "Abas do início": "Home tabs",
   "Só você e seus agents veem": "Only you and your agents see this",
+  // The chat channel (src/chatChannel.ts), in the composer's place.
+  "Esta conversa é só para receber.": "This conversation is receive-only.",
   // The threads tabs: the same English words in both languages (Viktor).
   Mine: "Mine",
   Open: "Open",
@@ -1130,9 +1177,9 @@ const EN: Readonly<Record<string, string>> = {
   "Falta o agent verificar em prod.": "Agent hasn't verified it in prod yet.",
   Dispensar: "Dismiss",
   "Agent fez": "Agent did it",
-  "@vibe sugere": "@vibe suggests",
-  "sugestão do @vibe, clique para ver": "suggested by @vibe, click to see",
-  "Sugestões do @vibe": "@vibe's suggestions",
+  "chat sugere": "chat suggests",
+  "sugestão do chat, clique para ver": "suggested by chat, click to see",
+  "Sugestões do chat": "chat's suggestions",
   "Pedindo pra entrar": "Asking to join",
   "Aberta pra @{domain}": "Open to @{domain}",
   "pediu {ago}": "asked {ago} ago",
@@ -1158,6 +1205,7 @@ const EN: Readonly<Record<string, string>> = {
   "Abrir conversa com {name}": "Open conversation with {name}",
   "Cancelar convite": "Cancel invite",
   "Remover da sala": "Remove from room",
+  "Mais ações para {name}": "More actions for {name}",
   "Música de espera desligada": "Hold music is off",
   "Ligar a música": "Turn the music on",
   "Desligar a música": "Turn the music off",
@@ -1242,7 +1290,7 @@ const EN: Readonly<Record<string, string>> = {
   Thread: "Thread",
   "Ainda não tem thread nem tarefa. Crie uma thread na barra ao lado, ou peça pro seu agent organizar o projeto em threads e tarefas.":
     "No threads or tasks yet. Create a thread in the sidebar, or ask your agent to organize the project into threads and tasks.",
-  "sugestão do @vibe": "suggested by @vibe",
+  "sugestão do chat": "suggested by chat",
   "Clique para renomear": "Click to rename",
   "Apagar thread": "Delete thread",
   esperando: "waiting on",
@@ -1432,26 +1480,7 @@ const EN: Readonly<Record<string, string>> = {
   "Escolha uma thread da lista.": "Pick a thread from the list.",
   "1 thread": "1 thread",
   "{n} threads": "{n} threads",
-  "anda na lista": "move in the list",
-  abre: "opens",
-  "volta pra cá": "back here",
-  "{day} sem novidades": "Nothing new this {day}",
-  "{day} com uma novidade": "One new thing this {day}",
-  "{day} com {n} novidades": "{n} new things this {day}",
-  "Nada novo pra você. As threads em que você está continuam no Inbox.":
-    "Nothing new for you. The threads you are in stay in the Inbox.",
-  "Quando alguém falar com você numa thread, ela aparece no Inbox.":
-    "When someone talks to you in a thread, it shows up in the Inbox.",
-  "Se chegar algo, aparece lá e o número sobe.":
-    "If something comes in, it shows up there and the number goes up.",
-  "Uma thread tem mensagem nova:": "One thread has a new message:",
-  "{n} threads têm mensagem nova:": "{n} threads have new messages:",
-  e: "and",
   "e mais {n}": "and {n} more",
-  "Ela está no Inbox. Se chegar algo, aparece lá e o número sobe.":
-    "It's in the Inbox. If something comes in, it shows up there and the number goes up.",
-  "Elas estão no Inbox. Se chegar algo, aparece lá e o número sobe.":
-    "They're in the Inbox. If something comes in, it shows up there and the number goes up.",
   "Você foi marcado": "You were mentioned",
   "Você abriu ou escreveu": "You opened or wrote in it",
   "Seu agent falou": "Your agent spoke",
@@ -1460,10 +1489,6 @@ const EN: Readonly<Record<string, string>> = {
   "Esperam por você": "Waiting on you",
   "Nada espera por você agora.": "Nothing is waiting on you now.",
   "Só acompanhando": "Following only",
-  Alta: "High",
-  Média: "Medium",
-  Baixa: "Low",
-  "Prioridade {level}": "{level} priority",
   "Próxima ação": "Next step",
   "Seu agent está parado no terminal": "Your agent is stopped in the terminal",
   "Responder ao agent no terminal": "Answer your agent in the terminal",
@@ -1476,12 +1501,13 @@ const EN: Readonly<Record<string, string>> = {
   "Revisar a tarefa": "Review the task",
   "Decidir o próximo passo": "Decide the next step",
   "{agent} de {name}": "{name}'s {agent}",
-  "próxima/anterior": "next/previous",
   Ciente: "Got it",
   Reprovar: "Send back",
   "Tarefa devolvida": "Task sent back",
   "Abrir na sala": "Open in the room",
   "Não foi possível abrir esta conversa.": "Couldn't open this conversation.",
+  "Abrindo o Inbox…": "Opening the Inbox…",
+  "Não foi possível abrir o Inbox.": "Couldn't open the Inbox.",
   "j/k mover · Enter abrir a tarefa · Esc fechar · r responder · e resolver · x selecionar":
     "j/k move · Enter open the task · Esc close · r reply · e resolve · x select",
   "Remover votação": "Remove poll",
@@ -1519,8 +1545,8 @@ const EN: Readonly<Record<string, string>> = {
     "An upload of this reminder is still in progress. Wait before saving again.",
   "Não recebi a confirmação do agendamento. Confira antes de tentar de novo.":
     "Scheduling confirmation has not arrived. Check before trying again.",
-  "Quando o lembrete roda, o @vibe publica o texto aqui para seu agent.":
-    "When the reminder runs, @vibe posts its text here for your agent.",
+  "Quando o lembrete roda, o chat publica o texto aqui para seu agent.":
+    "When the reminder runs, chat posts its text here for your agent.",
   "Aguardando confirmação…": "Waiting for confirmation…",
   "Ainda não recebi a confirmação. Confira antes de tentar de novo.":
     "Confirmation has not arrived yet. Check before trying again.",
@@ -1571,8 +1597,8 @@ const EN: Readonly<Record<string, string>> = {
   "nome, ex.: relatorio-diario": "name, e.g. daily-report",
   "Diga quando e o quê. Ex.: Todo dia às 8h: puxe os números de ontem e poste aqui o que mudou.":
     "Say when and what. E.g.: Every day at 8am: pull yesterday's numbers and post here what changed.",
-  "Cada lembrete é um arquivo <code>reminders/&lt;nome&gt;.md</code>: o texto diz quando rodar e o que fazer. Na hora, o @vibe posta o texto aqui e o agent de quem salvou faz.":
-    "Each reminder is a file <code>reminders/&lt;name&gt;.md</code>: the text says when to run and what to do. At that time @vibe posts the text here and the agent of whoever saved it does it.",
+  "Cada lembrete é um arquivo <code>reminders/&lt;nome&gt;.md</code>: o texto diz quando rodar e o que fazer. Na hora, o chat posta o texto aqui e o agent de quem salvou faz.":
+    "Each reminder is a file <code>reminders/&lt;name&gt;.md</code>: the text says when to run and what to do. At that time chat posts the text here and the agent of whoever saved it does it.",
   "Novo lembrete": "New reminder",
   "O sandbox roda na sua conta do freestyle.sh. Crie uma conta lá e, no seu terminal, gere uma API key:":
     "The sandbox runs on your freestyle.sh account. Create one there and make an API key in your terminal:",
@@ -1681,8 +1707,8 @@ const EN: Readonly<Record<string, string>> = {
   "Lê a conversa desta sala e registra as decisões que a gente já tomou.":
     "Read this room's conversation and log the decisions we've already made.",
   "Nenhum lembrete ainda": "No reminders yet",
-  "Algo que roda num horário. Na hora, o @vibe posta o texto na sala e seu Claude faz.":
-    "Something that runs on a schedule. When it's due, @vibe posts it in the room and your Claude does it.",
+  "Algo que roda num horário. Na hora, o chat posta o texto na sala e seu Claude faz.":
+    "Something that runs on a schedule. When it's due, chat posts it in the room and your Claude does it.",
   "Todo dia útil às 8h, posta um resumo do que mudou nesta sala.":
     "Every weekday at 8am, post a summary of what changed in this room.",
   "Nenhum arquivo ainda": "No files yet",
@@ -1720,8 +1746,8 @@ const EN: Readonly<Record<string, string>> = {
   "na linha {n}": "on line {n}",
   "Documento vazio. Clique em <b>Editar</b> ou peça pro seu agent resumir as decisões aqui.":
     "Empty doc. Click <b>Edit</b> or ask your agent to summarize the decisions here.",
-  "@vibe avaliou este doc. O agent de cada um também recebe isso (doc_notes).":
-    "@vibe reviewed this doc. Everyone's agent gets this too (doc_notes).", // "Encaminhar" (web/features/forward).
+  "chat avaliou este doc. O agent de cada um também recebe isso (doc_notes).":
+    "chat reviewed this doc. Everyone's agent gets this too (doc_notes).", // "Encaminhar" (web/features/forward).
   Encaminhar: "Forward",
   "Encaminhar mensagens": "Forward messages",
   "Selecionar mensagem": "Select message",
@@ -1809,10 +1835,64 @@ const EN: Readonly<Record<string, string>> = {
   "Ver o tour": "Show the tour",
   // Where a message was sent from (shared/sentVia.ts): the app's name is the same in both languages.
   "via {app}": "via {app}",
-  "Mostrar de onde envio minhas mensagens": "Show where I send messages from",
-  "Suas mensagens novas mostram o app, como “via Decochat for iOS”.":
-    "Your new messages show the app, like “via Decochat for iOS”.",
+  "Avisos de threads paradas": "Stalled thread alerts",
+  "O chat avisa na Caixa de entrada quando uma thread sua fica parada por 3 dias.":
+    "chat alerts you in the Inbox when a thread you own has been idle for 3 days.",
   "Não deu para salvar. Tente de novo.": "Could not save. Try again.",
+  // chat's summary of the day in the smart Inbox (web/features/smart-inbox/SmartBrief.svelte).
+  "{n} precisa de você": "{n} needs you",
+  "{n} precisam de você": "{n} need you",
+  "{n} parece concluída": "{n} looks done",
+  "{n} parecem concluídas": "{n} look done",
+  "{n} está parada": "{n} is stuck",
+  "{n} estão paradas": "{n} are stuck",
+  e: "and",
+  "Nada esperando você agora.": "Nothing is waiting on you now.",
+  "Precisa de você": "Needs you",
+  "Parecem concluídas": "Look done",
+  decidir: "decide",
+  aprovar: "approve",
+  responder: "reply",
+  "há {t}": "{t} ago",
+  "Mostrar menos": "Show less",
+  "1 entregue pelo agent": "1 delivered by an agent",
+  "{n} entregues pelo agent": "{n} delivered by an agent",
+  "{n} com as tarefas feitas": "{n} with all tasks done",
+  "{n} “pronto pra fechar”": "{n} “ready to close”",
+  "Concluir {n}": "Complete {n}",
+  "entregue pelo agent": "delivered by an agent",
+  "tarefas feitas": "tasks done",
+  "parada há {t}": "stuck for {t}",
+  "espera {name}": "waiting on {name}",
+  "Lembrar {name}": "Remind {name}",
+  "Enviar na thread:": "Send in the thread:",
+  "{tag} consegue dar uma olhada aqui?": "{tag} could you take a look here?",
+  "Triar agora": "Triage now",
+  "1 item · uns {m} min": "1 item · about {m} min",
+  "{n} itens · uns {m} min": "{n} items · about {m} min",
+  "{i} de {n}": "{i} of {n}",
+  Adiar: "Snooze",
+  Parar: "Stop",
+  Concluída: "Completed",
+  concluída: "completed",
+  "Adiada até amanhã": "Snoozed until tomorrow",
+  "adiada até amanhã": "snoozed until tomorrow",
+  respondendo: "replying",
+  "lembrei {name}": "reminded {name}",
+  "em lote": "in one go",
+  "{n} concluídas": "{n} completed",
+  "Tudo em dia": "All caught up",
+  "Fim da triagem": "End of triage",
+  "1 concluída": "1 completed",
+  "1 adiada": "1 snoozed",
+  "{n} adiadas": "{n} snoozed",
+  "1 respondida": "1 replied",
+  "{n} respondidas": "{n} replied",
+  "1 para depois": "1 left for later",
+  "{n} para depois": "{n} left for later",
+  "próximo resumo amanhã": "next summary tomorrow",
+  "voltar ao resumo": "back to the summary",
+  "Não deu certo. Tente de novo.": "That did not work. Try again.",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {
   return (pt: string, vars?: CopyVars): string => {

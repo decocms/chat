@@ -161,6 +161,7 @@ function fixture(
         members: people,
         names: {},
         handles: Object.fromEntries(people.map((e) => [e, e.split("@")[0]!])),
+        uids: Object.fromEntries(people.map((e) => [uidOf(e), e])),
         agents: [],
       },
       author,
@@ -355,8 +356,8 @@ test("a failing for_you write never stops the u wait (its own queue)", async () 
   const f = fixture();
   f.db.exec(`DROP TABLE for_you`);
   const t = await f.thread("Falha");
-  await f.say(t, voce, "Oi");
-  await f.say(t, ana, "Oi!");
+  const hi = await f.say(t, voce, "Oi");
+  await f.say(t, ana, "Oi!", { replyTo: hi.id }); // a reply to you: a u wait for you
   expect(f.news()).toEqual([`voce:u${t}`]);
 });
 
@@ -401,19 +402,19 @@ test("the room open repairs a thread the projection missed; it writes nothing wh
 test("the Inbox's open thread reads: it clears its u wait, reads what arrives, and pings no u for it", async () => {
   const f = fixture();
   const t = await f.thread("Leitura");
-  await f.say(t, voce, "Escrevi");
-  await f.say(t, ana, "Respondi");
+  const wrote = await f.say(t, voce, "Escrevi");
+  await f.say(t, ana, "Respondi", { replyTo: wrote.id });
   expect(f.news()).toEqual([`voce:u${t}`]);
   f.book.roomHere("room01", voce, t, true, true, true); // a look that reads
   await f.settle();
   expect(f.news()).toEqual([]);
-  await f.say(t, ana, "Mais uma");
+  await f.say(t, ana, "Mais uma", { replyTo: wrote.id });
   expect(f.news()).toEqual([]); // read as it arrives
   expect(rows(f, t).map((r) => r.who)).toContain("voce"); // the row stays
   // A plain look (peek, no reads) still reads nothing.
   f.book.roomHere("room01", voce, t, false, true);
   await f.settle();
-  await f.say(t, ana, "E outra");
+  await f.say(t, ana, "E outra", { replyTo: wrote.id });
   expect(f.news()).toEqual([`voce:u${t}`]);
 });
 
@@ -424,8 +425,8 @@ test("the Inbox reads its open thread when another tab has the room open", async
   f.book.roomHere("room01", voce, "main", true);
   await f.settle();
   for (const thread of [inbox, untouched]) {
-    await f.say(thread, voce, "Escrevi");
-    await f.say(thread, ana, "Respondi");
+    const wrote = await f.say(thread, voce, "Escrevi");
+    await f.say(thread, ana, "Respondi", { replyTo: wrote.id });
   }
   expect(f.news().sort()).toEqual(
     [`voce:u${inbox}`, `voce:u${untouched}`].sort(),
@@ -445,6 +446,255 @@ test("the Inbox reads its open thread when another tab has the room open", async
 
   f.book.roomHere("room01", voce, inbox, false, true, true);
   expect(f.book.threadViewers("main")).toContain(voce);
+});
+
+test("dismissing a thread removes its notification and Inbox row until a new mention or post", async () => {
+  const f = fixture();
+  const thread = await f.thread("Deploy");
+  const wrote = await f.say(thread, voce, "O deploy começou.");
+  await f.say(thread, ana, "@voce e @bia, olhem aqui.");
+  expect(f.news()).toEqual([`bia:u${thread}`, `voce:u${thread}`]);
+  const dismiss = (client_id: string) =>
+    f.book.httpCommand("room01", voce, {
+      t: "thread.dismiss",
+      id: thread,
+      client_id,
+    });
+  expect(await dismiss("dismiss-one")).toEqual({ ok: true, events: [] });
+  expect(await dismiss("dismiss-one")).toMatchObject({ ok: true });
+  expect(f.news()).toEqual([`bia:u${thread}`]);
+  expect(inbox(f, voce)).toEqual([]);
+  expect(inbox(f, bia).map((item) => item.thread)).toEqual([thread]);
+  expect(
+    f.room.query(
+      `SELECT tag, quiet_line FROM messages WHERE thread = ? AND tag = 'presence'`,
+    ).all(thread),
+  ).toEqual([{ tag: "presence", quiet_line: 1 }]);
+
+  // Opening and reading, an old mention, a room mention and a reply do not restore following.
+  f.book.roomHere("room01", voce, thread, true, true, true);
+  f.book.roomHere("room01", voce, thread, false, true, true);
+  const whileDismissed = await f.say(thread, ana, "@room, mais um update.", {
+    replyTo: wrote.id,
+  });
+  expect(f.news()).not.toContain(`voce:u${thread}`);
+  expect(inbox(f, voce)).toEqual([]);
+  expect(f.book.unreadThreads(voce, "main")).not.toContain(thread);
+
+  await f.say(thread, ana, "@voce, terminou.");
+  expect(f.news()).toContain(`voce:u${thread}`);
+  expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
+  expect(await dismiss("dismiss-one")).toMatchObject({ ok: true });
+  expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
+
+  expect(await dismiss("dismiss-two")).toMatchObject({ ok: true });
+  await f.say(thread, voce, "Conferi.", { kind: "agent" });
+  await f.book.pingUnread([voce], thread, whileDismissed.id, {
+    topic: "Deploy",
+    author: ana,
+    text: "Um alerta atrasado.",
+    ts: whileDismissed.ts,
+  });
+  expect(f.news()).not.toContain(`voce:u${thread}`);
+  expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
+  expect(await dismiss("dismiss-three")).toMatchObject({ ok: true });
+  await f.say(thread, voce, "Obrigado.");
+  expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
+  expect(f.news()).not.toContain(`voce:u${thread}`);
+  expect(
+    await f.book.httpCommand("room01", bia, {
+      t: "thread.dismiss",
+      id: thread,
+      client_id: "dismiss-one",
+    }),
+  ).toMatchObject({ ok: true });
+  expect(inbox(f, bia)).toEqual([]);
+  expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
+});
+
+test("the Inbox can dismiss a read thread when its row has no message preview", async () => {
+  const f = fixture();
+  const thread = await f.thread("Deploy");
+  await f.say(thread, voce, "Escrevi o plano.");
+  await f.say(thread, ana, "@voce Pode começar.");
+  await f.book.readThreadFor("room01", voce, thread);
+  expect(f.news()).toEqual([]);
+
+  expect(
+    await f.book.httpCommand("room01", voce, {
+      t: "thread.dismiss",
+      id: thread,
+      client_id: "dismiss-read-without-preview",
+      seen_id: 0,
+    }),
+  ).toEqual({ ok: true, events: [] });
+  expect(inbox(f, voce)).toEqual([]);
+});
+
+test("dismissing without a preview checks new mentions against the caller's own thread read", async () => {
+  const f = fixture();
+  const thread = await f.thread("Deploy");
+  const other = await f.thread("Outra conversa");
+  await f.say(thread, voce, "Escrevi o plano.");
+  await f.book.readThreadFor("room01", voce, thread);
+  const newer = await f.say(thread, ana, "@voce Pode começar.");
+  await f.book.readThreadFor("room01", bia, thread);
+  await f.say(other, bia, "Outra conversa.");
+  await f.book.readThreadFor("room01", voce, other);
+  f.book.unreadThreads(voce, "");
+
+  const dismiss = () =>
+    f.book.httpCommand("room01", voce, {
+      t: "thread.dismiss",
+      id: thread,
+      client_id: "dismiss-with-new-mention",
+      seen_id: 0,
+    });
+  expect(await dismiss()).toEqual({ ok: false, error: "thread changed" });
+  expect(f.news()).toEqual([`voce:u${thread}`]);
+  expect(inbox(f, voce).find((item) => item.thread === thread)?.last?.id).toBe(
+    newer.id,
+  );
+
+  await f.book.readThreadFor("room01", voce, thread);
+  expect(await dismiss()).toEqual({ ok: true, events: [] });
+  expect(f.news()).toEqual([]);
+  expect(inbox(f, voce).some((item) => item.thread === thread)).toBe(false);
+});
+
+test("a stale Inbox menu preserves a mention while its resolution is still pending", async () => {
+  const f = fixture();
+  const thread = await f.thread("Deploy");
+  const shown = await f.say(thread, voce, "Aguardando.");
+  const resolveRefs = f.book.refsOf.bind(f.book);
+  const resolving = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  f.book.refsOf = async (text, author) => {
+    if (text.includes("Hora do deploy")) {
+      resolving.resolve();
+      await resume.promise;
+    }
+    return resolveRefs(text, author);
+  };
+  f.book.addMessage(thread, ana, "@voce Hora do deploy.");
+  try {
+    await resolving.promise;
+    expect(f.news()).toEqual([]);
+    expect(
+      await f.book.httpCommand("room01", voce, {
+        t: "thread.dismiss",
+        id: thread,
+        client_id: "dismiss-from-preview",
+        seen_id: shown.id,
+      }),
+    ).toEqual({ ok: false, error: "thread changed" });
+    expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
+    resume.resolve();
+    await f.settle();
+    expect(f.news()).toEqual([`voce:u${thread}`]);
+    expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
+  } finally {
+    resume.resolve();
+  }
+});
+
+test("a newer resolved mention protects the notification even when an older unread ping is coalesced", async () => {
+  const f = fixture();
+  const thread = await f.thread("Deploy");
+  const shown = await f.say(thread, ana, "@voce Preparado?");
+  const newer = await f.say(thread, ana, "@voce Pode começar.");
+  expect(
+    f.room.query(`SELECT ping_id FROM thread_reads WHERE email = ? AND thread = ?`)
+      .get(voce, thread),
+  ).toEqual({ ping_id: shown.id });
+  const dismiss = (seen_id: number, client_id: string) =>
+    f.book.httpCommand("room01", voce, {
+      t: "thread.dismiss",
+      id: thread,
+      client_id,
+      seen_id,
+    });
+  expect(await dismiss(shown.id, "dismiss-old-view")).toEqual({
+    ok: false,
+    error: "thread changed",
+  });
+  expect(f.news()).toEqual([`voce:u${thread}`]);
+  expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
+
+  await f.say(thread, bia, "Alguém conferiu o ambiente?");
+  await f.say(thread, ana, "@voce, nota privada para Bia.", { privateTo: bia });
+  await f.say(thread, ana, "@voce, aviso silencioso.", {
+    tag: "presence",
+    quiet: true,
+  });
+  expect(await dismiss(newer.id, "dismiss-updated-view")).toMatchObject({
+    ok: true,
+  });
+  expect(f.news()).toEqual([]);
+  expect(inbox(f, voce)).toEqual([]);
+
+  await f.say(thread, bia, "@voce Está estável.");
+  expect(f.news()).toEqual([`voce:u${thread}`]);
+  expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
+});
+
+test("a mention by an older account's first name counts when the account has no UID", async () => {
+  const f = fixture();
+  const thread = await f.thread("Deploy");
+  f.db.query(`UPDATE users SET name = 'Tiago Teste', handle = 'deploy-tester', uid = NULL WHERE email = ?`)
+    .run(voce);
+  f.book.refsOf = async (text, author) =>
+    resolveRefs(
+      text,
+      {
+        members: people,
+        names: { [voce]: "Tiago Teste" },
+        handles: { [voce]: "deploy-tester" },
+        agents: [],
+      },
+      author,
+    );
+  const shown = await f.say(thread, voce, "Aguardando.");
+  const mention = await f.say(thread, ana, "@tiago Pode começar.");
+  expect(mention.text).toBe("@tiago Pode começar.");
+  expect(f.news()).toEqual([`voce:u${thread}`]);
+  expect(
+    await f.book.httpCommand("room01", voce, {
+      t: "thread.dismiss",
+      id: thread,
+      client_id: "dismiss-legacy-name",
+      seen_id: shown.id,
+    }),
+  ).toEqual({ ok: false, error: "thread changed" });
+  expect(f.news()).toEqual([`voce:u${thread}`]);
+});
+
+test("a newer private question protects only its own account from a stale dismissal", async () => {
+  const f = fixture();
+  const thread = await f.thread("Deploy");
+  const shown = await f.say(thread, bia, "Aguardando.");
+  const ask = await f.say(thread, voce, "❓ Seu Claude pergunta: podemos seguir?", {
+    kind: "agent",
+    choices: { options: ["Sim", "Não"], multi: false },
+  });
+  await f.book.askWait(voce, ask.id, thread, ask.text, ask.choices);
+  await f.settle();
+  expect(f.news()).toEqual([`voce:u${thread}`]);
+
+  const dismiss = (email: string, seen_id: number) =>
+    f.book.httpCommand("room01", email, {
+      t: "thread.dismiss",
+      id: thread,
+      client_id: "dismiss-private-question",
+      seen_id,
+    });
+  expect(await dismiss(voce, shown.id)).toEqual({ ok: false, error: "thread changed" });
+  expect(await dismiss(bia, shown.id)).toEqual({ ok: true, events: [] });
+  expect(f.news()).toEqual([`voce:u${thread}`]);
+  expect(f.row(voce, `a${ask.id}`)).toBeTruthy();
+  expect(await dismiss(voce, ask.id)).toEqual({ ok: true, events: [] });
+  expect(f.news()).toEqual([]);
+  expect(f.row(voce, `a${ask.id}`)).toBeTruthy();
 });
 
 test("a person who leaves the room leaves the mirror, so a rejoin is written again", async () => {
@@ -481,8 +731,8 @@ function workerDb(db: Database) {
 test("a thread that waits on you with no row (an older wait the room never projected) is in the Inbox, and its room writes the row", async () => {
   const f = fixture();
   const t = await f.thread("Canais no Studio");
-  await f.say(t, voce, "Escrevi aqui");
-  await f.say(t, ana, "Respondi");
+  const wrote = await f.say(t, voce, "Escrevi aqui");
+  await f.say(t, ana, "Respondi", { replyTo: wrote.id });
   await f.settle();
   expect(f.news()).toEqual([`voce:u${t}`]);
   // As before the deploy: the u wait is there, the projection is not.
@@ -519,8 +769,8 @@ test("a thread that waits on you with no row (an older wait the room never proje
 test("pages: 10 open threads at a time with a cursor, every waiting thread on the first page, no done one; no ?limit= is the old whole list", async () => {
   const f = fixture();
   const waiting = await f.thread("Antiga com novidade");
-  await f.say(waiting, voce, "Escrevi");
-  await f.say(waiting, ana, "Respondi"); // a u wait for Você
+  const wrote = await f.say(waiting, voce, "Escrevi");
+  await f.say(waiting, ana, "Respondi", { replyTo: wrote.id }); // a u wait for Você
   const done = await f.thread("Concluída");
   await f.say(done, voce, "Feito");
   f.book.setEpicStatus(done, "done");

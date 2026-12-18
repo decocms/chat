@@ -58,6 +58,9 @@ export function createHomeApi(fetcher?: FetchLike) {
     inboxThreads: (
       signal?: AbortSignal,
       page?: { limit: number; cursor?: string | null },
+      /** "pins": the whole list, for a pinned room's hover list (counted as its use); "folder": the same, read ahead
+       *  when the star opens the pinned rooms' folder (counted as an open). */
+      via?: "pins" | "folder",
     ) =>
       api.inbox.threads
         .$get(
@@ -65,6 +68,7 @@ export function createHomeApi(fetcher?: FetchLike) {
             query: {
               limit: page ? String(page.limit) : undefined,
               cursor: page?.cursor ?? undefined,
+              via,
             },
           },
           { init: { signal, cache: "no-store" } },
@@ -106,6 +110,16 @@ export function createHomeApi(fetcher?: FetchLike) {
       api["smart-inbox"]
         .$post({}, { init: { signal } })
         .then((response) => read(response, SmartInboxResult)),
+    /** "Adiar" in your smart Inbox's summary (shared/inboxBrief.ts): the row is hidden there until `until`. */
+    smartSnooze: (
+      book_id: string,
+      thread: string,
+      until: number,
+      signal?: AbortSignal,
+    ) =>
+      api["smart-inbox"].snooze
+        .$post({ json: { book_id, thread, until } }, { init: { signal } })
+        .then((response) => read(response, OkResult)),
     startRoom: (text: string, signal?: AbortSignal) =>
       api.books.start
         .$post({ json: { text } }, { init: { signal } })

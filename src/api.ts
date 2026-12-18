@@ -107,6 +107,8 @@ import {
   AutoApproveResult,
   MessageViaBody,
   MessageViaResult,
+  VibeStaleAlertsBody,
+  SettingsUsageBody,
   ReadReceiptsResult,
   SetHandleBody,
   type SetHandleResult,
@@ -178,9 +180,13 @@ import {
   FavoriteBody,
   ForwardedBody,
   FileSourceBody,
+  ShareBody,
+  ShareResult,
+  ShareState,
   RoomOrgBody,
   OrgRoomsSeenBody,
   type SmartInboxResult,
+  BriefSnoozeBody,
   type RoomOrgResult,
   type OrgRoomsResult,
   type UploadFileResult,
@@ -254,7 +260,7 @@ export interface ApiServices {
       routed?: boolean;
       files?: string[];
       poll?: PostMessageBody["poll"];
-      /** The app it was sent from (shared/sentVia.ts); the room keeps it only when you show it. */
+      /** The sender's app (shared/sentVia.ts). The room stores it when known. */
       sentVia?: SentVia | null;
     },
   ): Promise<PostMessageResult>;
@@ -426,6 +432,12 @@ export interface ApiServices {
   ): Promise<"not_found" | "member" | "limited" | "asked">;
   /** Your company domain and the domain the room is open to (src/orgRooms.ts); the route checks membership. */
   roomOrg(roomId: string): Promise<RoomOrgResult>;
+  /** "Compartilhar" on a room app (src/share.ts): its public link (the same one again for the same person), or why not. */
+  shareApp(roomId: string, fileId: string): Promise<ShareResult | ShareFail>;
+  /** Turns a public app link off for good: its maker or the room's owner only (src/share.ts). */
+  unshareApp(token: string): Promise<{ book: string } | ShareFail>;
+  /** Your live link to a room app, or null: the "Privado / Público" select of the app's top bar (src/share.ts). */
+  sharedApp(roomId: string, fileId: string): Promise<ShareResult | null>;
   /** Your whole rail in order (rooms and your folders, src/railFolders.ts); "bad" = a room not yours, or twice. */
   saveRail(items: readonly RailItem[]): Promise<"ok" | "bad">;
   /** A folder of yours: its name and color. False = no such folder of yours. */
@@ -447,6 +459,8 @@ export interface ApiServices {
   createRoom(title?: string): Promise<string>;
   /** Your smart Inbox's room, made the first time (src/smartInbox.ts). */
   openSmartInbox(): Promise<string>;
+  /** "Adiar" in your smart Inbox's summary: hide one row (book/thread) until then (Book.briefSnooze). */
+  snoozeBrief(book: string, thread: string, until: number): Promise<boolean>;
   /** A private group conversation with these people (src/rooms.ts openGroup); null = fewer than two other people. */
   openGroup(emails: string[]): Promise<GroupResult | null>;
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
@@ -616,12 +630,9 @@ export interface ApiServices {
   routerStats(roomId?: string): Promise<RouterStats>;
   /** Turn your public profile page (/u/<handle>) on or off (src/profile.ts). */
   setProfilePublic(on: boolean): Promise<ProfileSettingsResult>;
-  /** Read receipts in your DMs (reciprocal); rooms always show them. */
-  setReadReceipts(on: boolean): Promise<ReadReceiptsResult>;
   /** "Aprovar tudo" for your account (src/agent.ts permission_wait), on or off. */
   setAutoApprove(on: boolean): Promise<AutoApproveResult>;
-  /** "Mostrar de onde envio minhas mensagens" for your account (shared/sentVia.ts), on or off. */
-  setMessageVia(on: boolean): Promise<MessageViaResult>;
+  setVibeStaleAlerts(on: boolean): Promise<{ on: boolean }>;
   /** Change your @handle (unique); "taken" when someone has it. */
   setHandle(
     handle: string,
@@ -635,6 +646,7 @@ export interface ApiServices {
   recordSends(sends: SendRecord[]): void;
   /** Browser RUM (src/rum.ts): false = over the person's rate limit; else the report is rolled up in the background. */
   recordRum(report: RumReportBody): Promise<boolean>;
+  allowSettingsUsage(): Promise<boolean>;
   /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. */
   growthMetrics(window: InfraWindow): Promise<GrowthMetrics>;
   /** What deco.chat costs, by branch and leaf, per day (src/costs.ts costsReport), same rooms and people as aiSpend. */
@@ -674,6 +686,7 @@ export interface AuthServices {
   appLatest(): Promise<AppRelease | null>;
 }
 export type AuthFail = { error: string; status: 400 | 401 | 403 | 429 | 502 };
+export type ShareFail = { error: string; status: 400 | 403 | 404 | 429 };
 export type AuthCtx = { Variables: { auth: AuthServices } };
 
 /** A JSON body checked against its shared schema; anything else is a 400 { error } before the handler runs. */
@@ -1081,6 +1094,39 @@ export const api = roomPosts
     svc.track("file_source_mode", { book: id, mode: c.req.valid("json").mode });
     return c.json(ok, 200);
   })
+  // "Compartilhar" on a room app's card (src/share.ts): a public, read-only link to the app. Not under
+  // /api/books/<room>/, so the owner of a receive-only chat channel shares its apps too (src/chatChannel.ts).
+  .post("/api/share", body(ShareBody), async (c) => {
+    const svc = c.get("svc"),
+      { book, fid } = c.req.valid("json");
+    const r = await svc.shareApp(book, fid);
+    if ("error" in r)
+      return c.json({ error: r.error } satisfies ErrorBody, r.status);
+    svc.track("app_shared", { book, file: fid });
+    return c.json(r satisfies ShareResult, 200);
+  })
+  .get(
+    "/api/share",
+    validator("query", (value, c) => {
+      const r = ShareBody.safeParse(value);
+      return r.success
+        ? r.data
+        : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    }),
+    async (c) => {
+      const { book, fid } = c.req.valid("query");
+      const link = await c.get("svc").sharedApp(book, fid);
+      return c.json({ link } satisfies ShareState, 200);
+    },
+  )
+  .delete("/api/share/:token", async (c) => {
+    const svc = c.get("svc"),
+      r = await svc.unshareApp(c.req.param("token"));
+    if ("error" in r)
+      return c.json({ error: r.error } satisfies ErrorBody, r.status);
+    svc.track("app_unshared", { book: r.book });
+    return c.json(ok, 200);
+  })
   // "Aberta pra @<domain>" in People: a member opens the room to their company email domain, or closes it.
   .get("/api/books/:id/org", async (c) => {
     const svc = c.get("svc"),
@@ -1136,6 +1182,15 @@ export const api = roomPosts
     const id = await svc.openSmartInbox();
     svc.track("smart_inbox_opened");
     return c.json({ id } satisfies SmartInboxResult, 200);
+  })
+  // "Adiar" (S) in the summary of your smart Inbox (shared/inboxBrief.ts): the row comes back after `until`.
+  .post("/api/smart-inbox/snooze", body(BriefSnoozeBody), async (c) => {
+    const svc = c.get("svc"),
+      { book_id, thread, until } = c.req.valid("json");
+    if (!(await svc.snoozeBrief(book_id, thread, until)))
+      return c.json(forbidden, 403);
+    svc.track("inbox_brief_snooze", {});
+    return c.json(ok, 200);
   })
   // Archive is per person; archived: false restores.
   .post("/api/books/:id/archive", body(ArchiveBody), async (c) => {
@@ -1313,12 +1368,18 @@ export const accountApi = api
       return {
         limit: one(value.limit) || undefined,
         cursor: one(value.cursor) || undefined,
+        via: one(value.via) || undefined,
       };
     }),
     async (c) => {
       c.header("cache-control", "no-store");
       const q = c.req.valid("query"),
         limit = Number(q.limit);
+      // ?via=pins: the hover list of a pinned room on the rail (web PinnedRooms, the deco.chat app's convos.rs) read it.
+      if (q.via === "pins") c.get("svc").track("pinned_room_hover", {});
+      // ?via=folder: the star on the rail opened the pinned rooms' folder (web PinnedRooms).
+      else if (q.via === "folder")
+        c.get("svc").track("pinned_folder_opened", {});
       return c.json(
         (await c
           .get("svc")
@@ -2951,26 +3012,32 @@ export const meApi = botsApi
       200,
     );
   })
-  // "Mostrar de onde envio minhas mensagens" (Settings → Account): your new messages, and your agents', keep the app
-  // they were sent from, shown as "· via Decochat for iOS" next to their time (shared/sentVia.ts). On by default.
-  .post("/api/me/message-via", body(MessageViaBody), async (c) => {
-    const svc = c.get("svc"),
-      on = c.req.valid("json").on;
-    svc.track(on ? "message_via_on" : "message_via_off", {});
-    return c.json(
-      (await svc.setMessageVia(on)) satisfies MessageViaResult,
-      200,
-    );
+  // Released clients still call these settings routes. They return the effective state without changing it.
+  .post("/api/me/message-via", body(MessageViaBody), (c) =>
+    c.json({ on: true } satisfies MessageViaResult, 200, noStore),
+  )
+  .post("/api/me/settings-usage", body(SettingsUsageBody), async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.allowSettingsUsage()))
+      return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
+    const { section, kind } = c.req.valid("json");
+    svc.track("settings_usage", { section, kind });
+    return c.body(null, 204, noStore);
   })
-  .post("/api/me/read-receipts", body(ReadReceiptsBody), async (c) => {
-    const svc = c.get("svc"),
-      on = c.req.valid("json").on;
-    svc.track(on ? "read_receipts_on" : "read_receipts_off", {});
-    return c.json(
-      (await svc.setReadReceipts(on)) satisfies ReadReceiptsResult,
-      200,
-    );
+  .post("/api/me/vibe-stale-alerts", body(VibeStaleAlertsBody), async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    const { on } = c.req.valid("json");
+    const result = await svc.setVibeStaleAlerts(on);
+    svc.track(on ? "vibe_stale_alerts_on" : "vibe_stale_alerts_off", {});
+    return c.json(result, 200, noStore);
   })
+  .post("/api/me/read-receipts", body(ReadReceiptsBody), (c) =>
+    c.json({ on: true } satisfies ReadReceiptsResult, 200, noStore),
+  )
   .post("/api/me/handle", body(SetHandleBody), async (c) => {
     const r = await c.get("svc").setHandle(c.req.valid("json").handle);
     if ("error" in r)

@@ -16,7 +16,11 @@ import type { Env } from "../src/index";
 function fakeEnv(
   cached: unknown,
   profile: Record<string, unknown> = { name: "A", avatar: null, lang: "pt" },
-  options: { lastDeleted?: boolean; refuseLanguageWrite?: boolean } = {},
+  options: {
+    lastDeleted?: boolean;
+    refuseLanguageWrite?: boolean;
+    profileReadError?: Error;
+  } = {},
 ) {
   let gen = 3;
   let stored: string | null =
@@ -103,7 +107,15 @@ function fakeEnv(
       const st = {
         bind: (...values: unknown[]) => ((args = values), st),
         all: async () => (reads.push(sql), { results: rows(sql) }),
-        first: async () => (reads.push(sql), profile),
+        first: async () => {
+          reads.push(sql);
+          if (
+            sql.includes("auto_approve, vibe_stale_alerts,") &&
+            options.profileReadError
+          )
+            throw options.profileReadError;
+          return profile;
+        },
         run: async () => {
           if (sql.startsWith("UPDATE users SET lang")) {
             if (options.refuseLanguageWrite) throw Error("D1 unavailable");
@@ -162,6 +174,55 @@ test("SQLite malformed optional avatar preserves valid profile and produces a va
   } finally {
     db.close();
   }
+});
+
+test("a cache miss keeps the profile readable while the stalled-alerts column is missing", async () => {
+  const f = fakeEnv(undefined, undefined, {
+    profileReadError: new Error(
+      "D1_ERROR: no such column: vibe_stale_alerts at offset 13: SQLITE_ERROR",
+    ),
+  });
+  expect(await meFor(f.env, ctx, "a@x.com", req)).toMatchObject({
+    name: "A",
+    vibe_stale_alerts: false,
+  });
+  expect(f.reads.filter((sql) => sql.includes("auto_approve,"))).toEqual([
+    expect.stringContaining("auto_approve, vibe_stale_alerts,"),
+    expect.stringContaining("auto_approve, NULL AS vibe_stale_alerts,"),
+  ]);
+});
+
+test("unrelated profile query errors still fail a cache miss", async () => {
+  const error = new Error(
+    "D1_ERROR: no such column: avatar at offset 13: SQLITE_ERROR",
+  );
+  const f = fakeEnv(undefined, undefined, { profileReadError: error });
+  await expect(meFor(f.env, ctx, "a@x.com", req)).rejects.toThrow(
+    error.message,
+  );
+  expect(f.reads.filter((sql) => sql.includes("auto_approve,"))).toHaveLength(
+    1,
+  );
+});
+
+test("retired account switches stay on even when the previous cache set them off", async () => {
+  const live = await meFor(
+    fakeEnv(undefined).env,
+    ctx,
+    "a@x.com",
+    withoutChoice,
+  );
+  const cached = fakeEnv({
+    ...live,
+    read_receipts: false,
+    show_message_via: false,
+  });
+  expect(await meFor(cached.env, ctx, "a@x.com", withoutChoice)).toMatchObject({
+    cached: true,
+    read_receipts: true,
+    show_message_via: true,
+  });
+  expect(cached.reads).toHaveLength(0);
 });
 
 test("an off-schema cache is recomputed, replaced, and the next request skips D1", async () => {
@@ -531,4 +592,21 @@ test("a cache PUT with a pending body checks the generation after a real poke", 
   const miss = await person.fetch(new Request(url));
   expect(miss.status).toBe(404);
   expect(miss.headers.get("x-gen")).toBe("8");
+});
+
+test("the chat channel is in the answer, also from the cache", async () => {
+  const id = "ch" + "0".repeat(20);
+  const f = fakeEnv(undefined);
+  const base = await meFor(f.env, ctx, "a@x.com", req);
+  const { v: _v, flags: _flags, ...data } = base;
+  const cached = fakeEnv({
+    ...data,
+    books: [...data.books, { ...data.books[0]!, id }],
+    waits: [...data.waits, { ...data.waits[0]!, book_id: id }],
+    counts: { [id]: { main: 1 } },
+  });
+  const on = await meFor(cached.env, ctx, "a@x.com", withoutChoice);
+  expect(on.cached).toBe(true);
+  expect(on.books.at(-1)!.id).toBe(id);
+  expect(on.counts).toEqual({ [id]: { main: 1 } });
 });

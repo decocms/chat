@@ -275,7 +275,7 @@ export function mountRailCube(
   };
 }
 
-// @vibe's face: the rail's cube at rest, drawn once per theme on one shared
+// Inbox icon: the rail's cube at rest, drawn once per theme on one shared
 // canvas and handed out as a picture. A WebGL context per avatar would run out
 // fast in a long channel (browsers keep about sixteen); a picture costs nothing.
 const PICTURE_PX = 96;
@@ -299,7 +299,7 @@ function cubePicture(dark: boolean): string | null {
   pictures.set(dark, url);
   return url;
 }
-/** @vibe's cube picture for the current theme (null without WebGL or a DOM); follows theme changes. */
+/** The Inbox cube picture for the current theme (null without WebGL or a DOM); follows theme changes. */
 export const vibeCube = readable<string | null>(null, (set) => {
   if (typeof document === "undefined" || typeof matchMedia !== "function")
     return;

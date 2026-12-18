@@ -71,6 +71,34 @@ test("plain text and unknown types retain non-executable serving policies", () =
   expect(headers.vary).toBe("Cookie");
 });
 
+test("an .html stored as octet-stream is served as sandboxed HTML; an .html upload with no type is HTML", () => {
+  const stored = new Headers(
+    fileHeaders("application/octet-stream", "apps_share-concept.html"),
+  );
+  const html = new Headers(fileHeaders("text/html", "apps_share-concept.html"));
+  for (const header of [
+    "content-type",
+    "content-disposition",
+    "content-security-policy",
+    "x-content-type-options",
+  ])
+    expect(stored.get(header)).toBe(html.get(header));
+  expect(stored.get("content-security-policy")).toStartWith(
+    "sandbox allow-scripts;",
+  );
+  expect(stored.get("content-security-policy")).not.toContain(
+    "allow-same-origin",
+  );
+  expect(fileHeaders("application/octet-stream", "x.bin")["content-type"]).toBe(
+    "application/octet-stream",
+  );
+  expect(uploadType("", "report.html")).toBe("text/html");
+  expect(uploadType("application/octet-stream", "page.htm")).toBe("text/html");
+  expect(uploadType("application/octet-stream", "x.bin")).toBe(
+    "application/octet-stream",
+  );
+});
+
 test("uploaded HTML may load scripts, styles, fonts and images over https but stays sandboxed and offline", () => {
   const csp = fileHeaders("text/html", "report.html")[
     "content-security-policy"
@@ -83,20 +111,19 @@ test("uploaded HTML may load scripts, styles, fonts and images over https but st
   expect(csp).toContain("font-src https: data:;");
   expect(csp).toContain("img-src 'self' data: blob: https:;");
   expect(csp).toContain("connect-src 'none';");
-  expect(csp).toContain("media-src data: blob:;");
+  expect(csp).toContain("media-src data: blob: https://www.decocms.com;");
 });
 
-test("a room's HTML may play media from that room's own files only", () => {
-  const csp = fileHeaders(
-    "text/html",
-    "recap.html",
-    "https://chat.decocms.com/api/books/abc123/files/",
-  )["content-security-policy"];
-  expect(csp).toContain(
-    "media-src data: blob: https://chat.decocms.com/api/books/abc123/files/;",
-  );
-  expect(csp).not.toMatch(/media-src[^;]*https:;/);
-  expect(csp).toContain("connect-src 'none';");
+test("uploaded HTML may play media only from data:, blob: and www.decocms.com, and still fetches nothing", () => {
+  const directives = fileHeaders("text/html", "player.html")
+    ["content-security-policy"].split(";")
+    .map((d) => d.trim());
+  expect(directives.filter((d) => d.startsWith("media-src"))).toEqual([
+    "media-src data: blob: https://www.decocms.com",
+  ]);
+  expect(directives.filter((d) => d.startsWith("connect-src"))).toEqual([
+    "connect-src 'none'",
+  ]);
 });
 
 test("work formats keep their type but are only a download; images, video and audio stay inline", () => {
