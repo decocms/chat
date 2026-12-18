@@ -43,7 +43,8 @@ import {
 import type { InboxThreadsResult } from "../shared/schemas";
 import { DECLINE_HOLD_MS } from "./inviteHold";
 import { closedRoom, groupPeople, groupTitle, isChatChannelId, isOwnerOnlyId, CHANNEL_REFUSED } from "../shared/dm";
-import { splitGroup } from "./dm";
+import { openDm, splitGroup } from "./dm";
+import { openToMe } from "./orgRooms";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
 // signed gives a session for it (src/calls.ts).
@@ -102,6 +103,20 @@ export async function joinRoom(env: Env, bookId: string, who: string) {
       user: who,
       dims: { at: "join", book: bookId, clashes },
     });
+}
+
+/** Someone not in `id` opens it (the /b/* page, the room socket, room.get): their DM is made (src/dm.ts openDm), and a
+ *  room open to their company lets them in, as "Entrar" and "Pedir acesso" do (src/orgRooms.ts). True when they are a
+ *  member now. */
+export async function openRoom(env: Env, id: string, email: string) {
+  if (await openDm(env, id, email)) return true;
+  if (!(await openToMe(env.DB, id, email))) return false;
+  await joinRoom(env, id, email);
+  await Promise.all([
+    poke(env, [email], { t: "me" }),
+    track(env, "org_room_joined", { user: email, dims: { book: id, at: "open" } }),
+  ]);
+  return true;
 }
 
 /** The invitee's answer: yes joins the room, no is kept (People shows "recusou") so the room can't ask again for a week. */
