@@ -8767,7 +8767,8 @@ export class Book extends DurableObject<Env> {
       )
         .bind(bookId, email, unreadWaitRef(thread), upto)
         .run();
-      if (r.meta.changes) await poke(this.env, [email], { t: "me" });
+      if (r.meta.changes)
+        await poke(this.env, [email], { t: "me" }, { activity: true });
     });
   }
   /** "Unread for you" (Gimenes, 04/12: notification = unread): these people get the conversation as unread from
@@ -8870,14 +8871,20 @@ export class Book extends DurableObject<Env> {
         )
         .run();
       persisted = true;
-      if (opts.poke && !opts.activity) await poke(this.env, to, { t: "me" });
+      if (opts.poke && !opts.activity)
+        await poke(this.env, to, { t: "me" }, { activity: true });
     });
     if (opts.activity)
       this.ctx.waitUntil(
         written.then(async () => {
           if (!persisted) return;
           for (let i = 0; i < to.length; i += 50)
-            await poke(this.env, to.slice(i, i + 50), { t: "me" });
+            await poke(
+              this.env,
+              to.slice(i, i + 50),
+              { t: "me" },
+              { activity: true },
+            );
         }),
       );
     return written;
@@ -9344,7 +9351,8 @@ export class Book extends DurableObject<Env> {
     const cleared = emails.filter(
       (_, i) => r[2 * i]?.meta.changes || r[2 * i + 1]?.meta.changes,
     );
-    if (cleared.length) await poke(this.env, cleared, { t: "me" });
+    if (cleared.length)
+      await poke(this.env, cleared, { t: "me" }, { activity: true });
   }
 
   // ---- agents (MCP, called over RPC by the Worker after it checked membership) ----
