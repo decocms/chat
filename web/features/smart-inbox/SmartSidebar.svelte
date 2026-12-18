@@ -4,7 +4,11 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { tick, type ComponentProps, type Snippet } from "svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import IconButton from "../../lib/studio/IconButton.svelte";
+  import InboxSearchField from "../room-sidebar/InboxSearchField.svelte";
+  import { NO_SEARCH, type SearchFilter } from "../chat/roomSearch";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import FilterChip from "../../lib/components/FilterChip.svelte";
   /**
@@ -21,6 +25,8 @@
     action,
     chats,
     dms,
+    search,
+    searchPeople,
   }: {
     mode: SmartSidebarTab;
     t: (pt: string, vars?: Record<string, string | number>) => string;
@@ -31,6 +37,12 @@
     chats: Snippet;
     /** The DM list (DmNav). */
     dms: Snippet;
+    /** Message search in the personal Inbox's room. */
+    search?: Snippet<[SearchFilter]>;
+    searchPeople?: Pick<
+      ComponentProps<typeof InboxSearchField>,
+      "me" | "members" | "vb"
+    >;
   } = $props();
   // Pra você | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM
   // (#12887; Pra você is always unread first, then by time). The tabs are the room sidebar's filter pills (FilterChip,
@@ -48,48 +60,113 @@
     }
     shown = next;
   });
+  let searching = $state(false),
+    searchValue = $state(NO_SEARCH),
+    searchSurface = $state<HTMLDivElement | null>(null),
+    searchTrigger = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (!search) {
+      searching = false;
+      searchValue = NO_SEARCH;
+    }
+  });
+  function closeSearch() {
+    searching = false;
+    searchValue = NO_SEARCH;
+    void tick().then(() => searchTrigger?.focus({ preventScroll: true }));
+  }
+  function searchKey(event: KeyboardEvent) {
+    if (
+      !search ||
+      searching ||
+      event.defaultPrevented ||
+      event.key !== "/" ||
+      event.metaKey ||
+      event.ctrlKey
+    )
+      return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        "input, textarea, select, [contenteditable=true], [contenteditable=''], [role=dialog]",
+      )
+    )
+      return;
+    event.preventDefault();
+    searching = true;
+  }
   const tabs = $derived([
     { id: "all" as const, label: t("Pra você") },
     { id: "dms" as const, label: t("DMs") },
   ]);
 </script>
 
-<div data-home-sidebar={mode} class="flex min-h-0 flex-1 flex-col">
-  <SidebarHeader class="md:pr-2 md:pl-2"
-    ><div
-      role="tablist"
-      aria-label={t("Lista da barra lateral")}
-      data-home-tabs
-      class="flex w-fit shrink-0 gap-1"
-    >
-      {#each tabs as tab (tab.id)}<FilterChip
-          active={mode === tab.id}
-          data-home-tab={tab.id}
-          onclick={() => {
-            if (tab.id !== mode) onpick(tab.id);
-          }}>{tab.label}</FilterChip
-        >{/each}
-    </div>
-    <span class="min-w-0 flex-1" aria-hidden="true"></span>{#if action}<span
-        data-home-tabs-action
-        class="flex size-8 shrink-0 items-center justify-center [&_button]:size-8"
-        >{@render action()}</span
-      >{/if}</SidebarHeader
-  >
-  {#each tabs as tab (tab.id)}{#if mode === tab.id}<div
-        data-home-pane={tab.id}
-        data-active
-        data-enter={enter ?? undefined}
-        class={[
-          "flex min-h-0 flex-1 flex-col pt-3",
-          // The list comes in from the side of the tab you went to, fading in (Gimenes #12852). No motion with
-          // prefers-reduced-motion, nor on the first draw.
-          enter &&
-            "animate-in duration-200 ease-out [--tw-enter-opacity:0] motion-reduce:animate-none",
-          enter === "right" && "[--tw-enter-translate-x:0.75rem]",
-          enter === "left" && "[--tw-enter-translate-x:-0.75rem]",
-        ]}
+<svelte:window onkeydown={searchKey} />
+
+<div
+  bind:this={searchSurface}
+  data-home-sidebar={mode}
+  class="flex min-h-0 flex-1 flex-col"
+>
+  <SidebarHeader class="relative md:pr-2 md:pl-2">
+    {#if !searching}<div
+        role="tablist"
+        aria-label={t("Lista da barra lateral")}
+        data-home-tabs
+        class="flex w-fit shrink-0 gap-1"
       >
-        {#if tab.id === "dms"}{@render dms()}{:else}{@render chats()}{/if}
-      </div>{/if}{/each}
+        {#each tabs as tab (tab.id)}<FilterChip
+            active={mode === tab.id}
+            data-home-tab={tab.id}
+            onclick={() => {
+              if (tab.id !== mode) onpick(tab.id);
+            }}>{tab.label}</FilterChip
+          >{/each}
+      </div>
+      <span class="min-w-0 flex-1" aria-hidden="true"></span>
+      {#if search}<IconButton
+          bind:ref={searchTrigger}
+          size="icon"
+          label={t("Buscar no Inbox")}
+          data-inbox-search-open
+          aria-expanded={searching}
+          class="shrink-0 text-muted-foreground hover:text-foreground"
+          onclick={() => (searching = true)}
+          ><Icon icon="search-md" size={16} /></IconButton
+        >{/if}{#if action}<span
+          data-home-tabs-action
+          class="flex size-8 shrink-0 items-center justify-center [&_button]:size-8"
+          >{@render action()}</span
+        >{/if}{/if}
+    {#if search && searchPeople}<InboxSearchField
+        open={searching}
+        surface={searchSurface}
+        bind:value={searchValue}
+        {...searchPeople}
+        placeholder={t("Buscar no Inbox")}
+        onclose={closeSearch}
+      />{/if}
+  </SidebarHeader>
+  {#if searching && search}<div
+      data-smart-search-results
+      class="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain pt-3"
+    >
+      {@render search(searchValue)}
+    </div>
+  {:else}{#each tabs as tab (tab.id)}{#if mode === tab.id}<div
+          data-home-pane={tab.id}
+          data-active
+          data-enter={enter ?? undefined}
+          class={[
+            "flex min-h-0 flex-1 flex-col pt-3",
+            // The list comes in from the side of the tab you went to, fading in (Gimenes #12852). No motion with
+            // prefers-reduced-motion, nor on the first draw.
+            enter &&
+              "animate-in duration-200 ease-out [--tw-enter-opacity:0] motion-reduce:animate-none",
+            enter === "right" && "[--tw-enter-translate-x:0.75rem]",
+            enter === "left" && "[--tw-enter-translate-x:-0.75rem]",
+          ]}
+        >
+          {#if tab.id === "dms"}{@render dms()}{:else}{@render chats()}{/if}
+        </div>{/if}{/each}{/if}
 </div>

@@ -4,7 +4,6 @@
   import { onDestroy, tick, untrack } from "svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
   import UserCenter from "../user-center/UserCenter.svelte";
-  import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import { navRow } from "../../lib/components/navRow";
   import InboxList from "./InboxList.svelte";
   import PinnedItems from "../pins/PinnedItems.svelte";
@@ -21,7 +20,6 @@
   import { createRoomMutations } from "./session";
   import ThreadMenu from "./ThreadMenu.svelte";
   import HooksDialog from "../hooks/HooksDialog.svelte";
-  import RoomActions from "./RoomActions.svelte";
   import { epicStatus } from "./model";
   import {
     copyThreadLink,
@@ -86,12 +84,12 @@
   function open(id: string) {
     if (active) onopen(id);
   }
-  // The room's name (desktop) and the room's row (phones) open the main thread.
+  // The room's row opens the main thread.
   function openMain() {
     open("main");
   }
   // The threads of this room with an unsent draft on this device (composer/drafts.ts `unsent`): the inbox marks their
-  // rows, and the room's name marks the main thread. Read again only when what they show changes (a draft starts or
+  // rows. Read again only when what they show changes (a draft starts or
   // ends, a composer leaves the screen) or the open thread changes, not on each key: the same Map comes back while
   // nothing changed, so the inbox does not draw its rows again.
   const unsentChanges = untrack(() => drafts?.unsentChanges);
@@ -188,11 +186,9 @@
     // only the epics scroll (Gimenes #3775).
     collapsed
       ? "items-center gap-2 overflow-y-auto overscroll-contain"
-      : // The section titles stick under the room's name bar (52px, less the sidebar's 8px padding).
-        "gap-6 overflow-y-auto overscroll-contain max-md:min-h-0 max-md:overflow-y-hidden",
-    // A room on a computer: only its thread list scrolls (InboxList); the name, the chip bar and Fixados stay put.
+      : "gap-6 overflow-y-auto overscroll-contain max-md:min-h-0 max-md:overflow-y-hidden",
+    // A room on a computer: only its thread list scrolls (InboxList); the chip bar and Fixados stay put.
     !collapsed && !dm && "md:overflow-y-hidden",
-    !collapsed && !(dm && appNavigation) && "md:[--sidebar-sticky-top:2.75rem]",
   )}
 >
   {#if collapsed}
@@ -294,62 +290,6 @@
         class="mx-auto h-5 w-12 shrink-0 cursor-pointer rounded-full border-0 bg-muted md:hidden"
         onclick={onopenside}
       ></button>{/if}
-    <!-- Desktop: the room's name on top is the main thread (Gimenes #3989). It stays in place while the rest of the
-         sidebar scrolls under it, the whole row opens the main thread with only the pointer, and it has no ✎: the
-         room's row menu (right-click) renames the room (Gimenes #6099). -->
-    {#if !(dm && appNavigation)}<SidebarHeader
-        class="sticky -top-2 z-20 -mb-3 bg-sidebar max-md:hidden"
-        ><button
-          type="button"
-          data-room-home
-          aria-current={thread === "main" ? "page" : undefined}
-          class={cn(
-            "flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left font-sans text-sidebar-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          )}
-          title={room.book.summary
-            ? `${room.book.title}\n${room.book.summary}`
-            : room.book.title}
-          onclick={(event) => {
-            if (event.currentTarget.isConnected) openMain();
-          }}
-        >
-          <Avatar
-            subject={{
-              kind: "room",
-              title: room.book.title,
-              picture: roomIcon,
-            }}
-            size="xs"
-          />
-          <h2
-            data-main-unread={mainUnread ? "" : undefined}
-            class={cn(
-              "m-0 min-w-0 flex-1 truncate text-sm",
-              mainUnread ? "font-bold" : "font-semibold",
-            )}
-          >
-            {room.book.title}
-          </h2>
-          {@render mainDraft()}
-          <StateBadge
-            input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
-            t={vb.t}
-          />
-        </button><!-- The room's actions, always right after its name, which is cut first (Gimenes msg 10161). -->{#if !dm}<RoomActions
-            roomId={room.id}
-            {vb}
-            {appNavigation}
-            current={() => active}
-          />{/if}</SidebarHeader
-      >{/if}
-    <!-- The main thread holds an unsent draft and is not the open thread: the pencil of the inbox's rows (InboxRow). -->
-    {#snippet mainDraft()}{#if thread !== "main" && unsent?.has("main")}<span
-          data-main-draft
-          role="img"
-          aria-label={vb.t("Rascunho não enviado")}
-          class="flex shrink-0 text-warning"
-          ><Icon icon="pencil-01" size={14} /></span
-        >{/if}{/snippet}
     <!-- No This room | All rooms tabs: the phone's Home lists every room (Gimenes #4071). -->
     {@render thisRoom()}
     {#snippet thisRoom()}{#if dm && appNavigation}<!-- A DM is only a conversation: its row, no threads, views or epics under it. -->
@@ -360,9 +300,7 @@
         <div
           class="flex shrink-0 flex-col gap-3 max-md:min-h-0 max-md:shrink md:min-h-0 md:flex-1 md:shrink"
         >
-          {#if call}<div class="max-md:hidden">
-              {@render call(false)}
-            </div>{/if}{@render roomThreads()}
+          {@render roomThreads()}
         </div>{/if}{/snippet}
     <!-- The room's threads: the main one, the views, the epics. A DM nests them under its row in the DM list. -->
     {#snippet roomThreads()}<div
@@ -383,9 +321,13 @@
           {pinned}
           onmenu={openMenu}
           menuThread={menu?.id}
+          beforeRows={call ? callBanner : undefined}
         />
       </div>{/snippet}
-    <!-- Phones and DMs: the room's (or the conversation's) own row. On a desktop room the name in the header is the main thread. -->
+    {#snippet callBanner()}{#if call}<div class="px-2 py-2 max-md:hidden">
+          {@render call(false)}
+        </div>{/if}{/snippet}
+    <!-- Phones and DMs: the room's (or the conversation's) own row. -->
     <!-- The room's row: its name, ✎ right after it, and on phones your avatar at the end (Gimenes #4108). -->
     {#snippet roomRow()}<div
         class={cn(
