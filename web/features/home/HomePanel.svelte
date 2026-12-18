@@ -47,6 +47,7 @@
   import NewMessage from "../app-navigation/NewMessage.svelte";
   import { createApplicationCopy } from "../application/copy";
   import ThreadInbox from "../application/ThreadInbox.svelte";
+  import { setupPrompt } from "../smart-inbox/agents";
   import {
     inboxTarget,
     mentionedRooms,
@@ -276,9 +277,7 @@
       clearTimeout(agentTimer);
     };
   });
-  const setup = $derived(
-    `Read ${location.origin}/llms.txt and set up deco.chat for this project.`,
-  );
+  const setup = $derived(setupPrompt(location.origin));
   async function copy() {
     try {
       if (!navigator.clipboard) throw Error("unavailable");

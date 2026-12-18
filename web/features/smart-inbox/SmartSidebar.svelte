@@ -23,6 +23,7 @@
     t,
     onpick,
     action,
+    top,
     chats,
     dms,
     search,
@@ -35,6 +36,8 @@
     onpick: (tab: SmartSidebarTab) => void;
     /** The + of a new DM (NewMessage), before the search on both tabs, never squeezed (Gimenes #12887). */
     action?: Snippet;
+    /** A row above the lists (the welcome preview's "Boas-vindas", web/features/welcome). */
+    top?: Snippet;
     /** The threads you follow and your DMs (InboxNav). */
     chats: Snippet;
     /** The DM list (DmNav). */
@@ -162,6 +165,7 @@
         onclose={closeSearch}
       />{/if}
   </SidebarHeader>
+  {#if top && !(searching && search)}{@render top()}{/if}
   {#if searching && search}<div
       data-smart-search-results
       class="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain pt-3"

@@ -145,7 +145,11 @@ try {
   );
   assert.equal(fresh.books.length, 0, "a new person has no room");
   page = await context.newPage();
-  await page.goto(`${base}/`, { waitUntil: "networkidle" });
+  // The welcome conversation is the onboarding now (scripts/welcome-browser.ts): the old dialog is its fallback, with
+  // the welcome turned off in this browser.
+  await page.goto(`${base}/?preview=welcome-off`, {
+    waitUntil: "networkidle",
+  });
   const wizard = page.locator('[role="dialog"][data-onboarding]');
   await expect(wizard).toHaveAttribute("data-onboarding-step", "welcome");
   await expect(wizard).toContainText("Passo 1 de 2");

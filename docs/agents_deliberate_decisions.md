@@ -7111,6 +7111,127 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Sharing the root connection would let a child advance the root read cursor. A different session ID alone can also identify a regular turn.
 - Risk: medium. Older clients and missing rollout metadata keep the previous behavior.
 - Undo: Revert the delegate header and the guard in `selfIn`.
+
+### 2026-12-17 · feat/onboarding-flow-preview · The welcome ends in a room, with your agent starting it
+
+- Agent: claude-opus-5-5
+- Context: Rafael approved a new end for the web welcome (thread 346655ee). The "try @" step felt odd, and there must be no button such as "Abrir o Inbox" or "Ver o deco.chat todo". The last step is to make a room or pick one of yours. The welcome then turns into that room, with the real room view. Your agent gets a real request there (a welcome, a first draft of the room's doc, 2 or 3 threads with owners), and you see its real answer. If you skipped your agent, @chat welcomes you there. A card asks you to bring people in. The app comes in around the room while your agent works. He did not say who posts the request, how an agent that is not in the room gets it, or where the cards go in the room.
+- Decision:
+  - The last step is "Sobre o que é a sala?" and, when you have rooms, "Ou abra uma das suas:" with your rooms (and the company rooms that you joined) as one-tap buttons. A tap on a room in "Você já está nestas salas" or on "Abrir" of a company room is the same step. There is no "try @" step, and there is no button to the rest of the app.
+  - On make or pick (`session.land`): your line (the room's name), then "Pronto. Te levo pra sala.". After 600 ms the column fades (250 ms) and the room opens (`/b/<id>`). With reduced motion this is at once. The first run is over here (`finished`, `vb:welcome-done`), not on "Pular". "Pular" only brings the product in, and the guide goes on to the rooms and the last step.
+  - The request is a message from you, in your words ("@claude oi! Acabei de abrir esta sala…"), posted by the app when you land. A message of your own wakes your agents, and it shows in the room as yours. @chat cannot post in a room (it answers nothing on main), so it cannot be the sender.
+  - An agent wakes only in a room where it has a seat that is on (`src/delivery.ts`, `src/agentNames.ts`). So before the request: if your agent has a seat in the room that is off, it is turned on. If it has none, and a computer of yours with the app open can run it (`live.machine`), the app adds one there (`addAgent`, the same as "Ligar"). If neither is true (an agent that you connected with the pasted prompt listens only in its project's room), the request is still posted, and the room says "O seu @claude ainda não está nesta sala. Ligue ele aqui: ele lê o pedido que deixei." with "Ligar aqui" (the room's Equipe). An agent that is turned on later reads its unread messages.
+  - Over the room's composer (`WelcomeLanding` in the room's attention row, only in the visit that landed): your agent's line ("Chamei o seu @claude…", then "O seu @claude está lendo a sala…" after 20 s with no answer). The line goes when an agent's message comes in after the request. The answer is the agent's real message in the room's chat. If you skipped, @chat's welcome shows as a card in the app, not as a message, with "Conectar o seu agent" (the room's Equipe). In a room that you made, the room's doc gets a short start (the room's socket `doc` command, the same one that the doc editor sends), and the card says so. Then the invite card "Chame quem trabalha nisso com você", with "Copiar link" and "Convidar por e-mail" (the room's own invite dialog), and × to close all of it.
+  - The reveal around the room (AppShell, `REVEAL_STEPS_MS`): the rail at 0.9 s, the room's sidebar at 1.7 s, and its header at 2.5 s after you land. Each fades and slides in (500 ms). With reduced motion, all of it shows at once. After that it is the normal app, and a reload is the normal room.
+  - The welcome's sidebar row stays as your DM with @chat ("chat"). It opens the history, and the history follows the same rules: the last step's question stays only with the room that you gave after it.
+  - No clipping: the card rows have no clip around them (it cut focus rings, borders and shadows), and their column is `minmax(0, 1fr)`, so a card fits a phone's column.
+- Other options: A system line from @chat that mentions your agent (nothing can post as @chat in a room today). An Inbox message to your agent that names the room (it would answer in the Inbox, not in the room). Wait for the agent's seat before the room opens (the room would open late, and a seat can take a minute).
+- Risk: medium. The app posts one message in your name in the room that you landed in, and it can add a seat for your agent there (the same as "Ligar"). Only a browser with the flag sees the welcome.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-17 · feat/onboarding-flow-preview · The onboarding board is a static page, open without a session
+
+- Agent: claude-opus-5-5
+- Context: Rafael could not see the board in the preview ("da pra ver nada no preview"): `/?preview=onboarding-flow` was behind the sign-in, and its frames were old. He asked for a Figma-like board of the whole flow and of each step's states, for the web and the desktop app.
+- Decision:
+  - The board is `public/onboarding-flow/` (`index.html`, `board.js`, `img/`). It is in `dist/` and not in `run_worker_first`, so the assets serve it with no Worker and no session. `/?preview=onboarding-flow` redirects there before the sign-in (`src/index.ts`) and in the app (`web/main.ts`). The page has no data: screenshots of test people only.
+  - The Svelte board (`web/features/onboarding-flow`, its test) and its old frames are removed.
+  - Three lanes, the flow from left to right with an arrow between steps, and each step's states stacked under it: web (1440 × 900), web on a phone (390 × 844) and desktop (1360 × 860). Light and dark, PT and EN. Drag pans; a pinch, ctrl or ⌘ + wheel, or a mouse wheel's notch zooms; F fits.
+  - Web and phone frames: this branch, Playwright against a local Worker. Desktop frames: chat-desktop #224 (`fix/onboarding-paper-cuts`), its `bench/onboarding.sh` (a mock server, a temp HOME, fake claude and codex). The login frame of the web is the deco Studio sign-in that `/login` opens.
+  - The images are WebP, 1280 px wide at most, 3.2 MB in all, committed in `public/` so the page does not depend on another host.
+  - The page is plain HTML with its own style block and script, as `public/sandbox.html`: it is not the app, so the app's Tailwind and Svelte rules do not apply to it.
+- Other options: Keep the Svelte board behind the sign-in (Rafael cannot open it). Host the images on the assets branch (one more host to depend on; the images are small).
+- Risk: low. The page is public and shows only test data.
+- Undo: Revert the commit.
+
+### 2026-12-16 · feat/onboarding-flow-preview · Onboarding flow board, chat first
+
+- Agent: claude-opus-5-5
+- Context: Rafael asked for a Figma-like flow of the onboarding in a pull request preview (deco.chat room b1e9be13fb69, thread 346655ee, msg 173), then for real screenshots of the product (msg 215), with the direction of msgs 201, 202 and 214: on the web the only setup action is "Copiar prompt"; "Seus agents" only when the local runner is confirmed; on the desktop the app connects by itself. Then (msg 229) he changed the flow: sign-in, then a chat with an agent that asks to connect your agent (Claude Code, Codex), with a skip; then the agent shows your rooms, how the chat works and how to make a room. He did not say where the page lives, how the board is drawn or how the proposed screens are made.
+- Decision:
+  - `/?preview=onboarding-flow` mounts `web/features/onboarding-flow` in place of the app (`web/main.ts`). It is in `dist/`, so the Worker preview of the branch shows it after the sign-in. `web/dev/` pages are not deployed, so they cannot give a preview link.
+  - The board is one SVG: the arrows are paths, and pan and zoom are the group's `transform` attribute. No inline style and no new custom property.
+  - A screen that the product has is a screenshot in `public/onboarding-flow/` (only the sign-in now). A screen that does not exist is drawn live by `FlowScreen.svelte` with the app's components (`Avatar`, `Button`, `Badge`, `Icon`, `Spinner`) and mock data, at 1080x675 in a `foreignObject`, and says "proposta" on the board and in its header.
+  - Two lanes (web, desktop) only for the connect step, where they differ. The skip path is a third lane: straight to the rooms, with a "Conectar seu agent" row in the sidebar and "Boas-vindas" kept in the list to open the guide again.
+  - The smart Inbox's review hint (`SmartReviewHint`) of the second version stays: "Copiar prompt" when no computer of the person has the runner online (`runnerOnline`), "Ligar agent" only when one has. The home's copy button says "Copiar prompt" too.
+  - No `track()` event: the board is for the team, not a surface of the product.
+- Other options: A page in `web/dev/` (no preview URL). Real screenshots of the old onboarding (the second version; it asks to join rooms first, which Rafael rejected). Screenshots of a built prototype (more code for screens that may change again).
+- Risk: low. A person who opens the query sees a board. A person with no runner online sees "Copiar prompt" in place of "Ligar agent".
+- Undo: Revert the commits.
+- Status: superseded by "The onboarding board is a static page, open without a session" (2026-12-17)
+
+### 2026-12-16 · feat/onboarding-flow-preview · Welcome conversation in the product, behind a flag
+
+- Agent: claude-opus-5-5
+- Context: Rafael (deco.chat room b1e9be13fb69, thread 346655ee, msg 265) asked to see the chat-first onboarding in the product, with the new Inbox sidebar: "Boas-vindas" on the left that later becomes the Inbox, the Claude Code and Codex buttons in each agent's color, and a nicer connect card. He did not say how to gate it or what data to use.
+- Decision:
+  - `?preview=welcome` turns the preview on in this browser (`vb:preview-welcome` in localStorage); `?preview=welcome-off` turns it off. The repo has no other flag system for the web.
+  - With the flag, a "Boas-vindas" row is at the top of the Inbox's sidebar (`SmartSidebar`'s new `top` snippet). It opens `web/features/welcome/WelcomeChat.svelte` in the Home's page, and it opens by itself on the Home until you pick an agent or skip. The old first-run dialog (`Onboarding`) does not show with the flag.
+  - The guide is a script, not a model (`web/features/welcome/model.ts`). Real data: your rooms (`/api/me`), the rooms open to your company and joining them, your computers' runner and agents in your Inbox room (`/api/books/<inbox>/agents`), your connected agents (`/api/agents`), and making a room (`/api/books/start`). "Conectar" on a computer with the picked agent adds it to your Inbox room (`room-agents`). Online means an agent of the picked kind online there, or an agent connected after you picked.
+  - Once your agent is online, the row is the Inbox's row and opens the Inbox.
+  - The connect buttons use the agent tile tokens (`AGENT_TILES`: Claude's orange, Codex black or white by theme) and the agent avatar glyphs that the app already has. No third-party logo is added.
+  - What you did is kept per person in localStorage (`vb:welcome:<email>`), so the conversation is the same when you come back.
+- Other options: A server flag per person (more code for a preview). A model-driven guide (needs an agent before you have one).
+- Risk: low. Only a browser with the flag sees it.
+  - The board (`?preview=onboarding-flow`) now shows screenshots of this preview (`public/onboarding-flow/02-09`, made against a local Worker with test people; the desktop lane fakes a computer whose app is open). Only the desktop app's own state ("Ligando", no CLI found) is still a proposal: chat-desktop has no welcome conversation.
+- Undo: Revert the commit, or open `?preview=welcome-off`.
+- Status: open
+
+### 2026-12-16 · feat/onboarding-flow-preview · The welcome's first run opens clean, and the product comes in around it
+
+- Agent: claude-opus-5-5
+- Context: Pamela asked if the welcome is the Inbox's chat or a modal. Rafael (thread 346655ee, msg 349): only a chat, with the UI coming in around it after, as ChatGPT's first run; smooth between the two.
+- Decision:
+  - With `?preview=welcome`, until the first run is over the Home shows only the conversation, in the middle of the page (the shell's grid columns of the rail and the sidebar are 0).
+  - The guide's lines come one after another (`lineDelay`: a pause for the guide's text), and the product comes in as it talks about it (`revealOf`): the rail with your rooms when it shows your rooms, the conversation's header when it explains how the chat works. At the end ("Ver o deco.chat todo") or on "Pular", the sidebar slides in with the conversation as its "Boas-vindas" row. After that it is the version before this one.
+  - The motion: the grid's columns grow and the pieces fade and slide 1 rem, in 300 ms with `--vb-ease-out-cubic` (docs/design.md: about 200 to 360 ms). None with `prefers-reduced-motion`. A new line fades and rises 0.5 rem in 300 ms.
+  - `?preview=welcome-reset` turns the flag on and starts the conversation over, to see the first run again.
+  - The conversation does not move into the row as a shared element: the page stays where it is and the sidebar comes in beside it, with the row selected. A shared-element move needs the View Transitions API across two layouts, which is more code for a preview.
+- Other options: A modal over the Inbox (Pamela's question; Rafael chose the chat). Show the rail and the sidebar at once (no reveal).
+- Risk: low. Only a browser with the flag sees it.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-16 · feat/onboarding-flow-preview · The welcome's first run: no flicker, at the top, quiet, and with things to do
+
+- Agent: claude-opus-5-5
+- Context: Rafael (thread 346655ee, msg 394): the sidebar showed and then hid at the start; the chat must open at the top, as ChatGPT's first run; the messages were too close; the company's rooms must scroll; the create-room part looked bad; the flow could be more interesting; and he wants a test link.
+- Decision:
+  - The shell knows before the first paint if this is a first run (`welcomeFirst`: the flag is on and the browser has no `vb:welcome-done`). On a first run the rail and the sidebar start at width 0 and the page is empty until the conversation is ready. `vb:welcome-done` is set at the end or on "Pular", and a reset removes it. The frames of the first 2 s show no rail or sidebar.
+  - The column starts at the top (`pt-14`, `max-w-2xl`) and grows down. It scrolls only when it is taller than the page.
+  - Lines of one speaker are one group with one name and face. Groups have 3 rem between them, lines in a group 1.5 rem. The text is 15 px with a 28 px line. No box around plain text or the "how it works" list. A card only where there is something to do.
+  - Your rooms show their last line (`last_by_name: last_text`), as a look inside. The rooms open to your company are a list of all of them in an 18 rem box that scrolls, with a search past 6 (`ORG_SEARCH_AT`) and "Entrar" on each row.
+  - When your agent is on, the guide asks you to call it with `@`. The line is filled with `@claude ` (or `@codex `) and sends to your own DM (`postMessage`). The answer shows in your Inbox.
+  - Making a room is one line, "Sobre o que é a sala?", with the room's icon and the name it will have (`suggestTitle`: the part before "com" or a comma) under it, and one "Criar".
+  - `?preview=welcome-fresh` is the test link: every load starts over.
+  - The guide waits before its next line as if you read the one before (Rafael, msg 409): 600 ms and 25 ms for each word of that line, at most 1.6 s (`lineDelay`). Nothing shows during the pause: the next line fades in (Rafael, after msg 452). With `prefers-reduced-motion` the lines show at once.
+  - The lines are the chat's own messages (Rafael, msg 425): `chat/Message.svelte` with a new `still` prop (no hover toolbar). The guide speaks as chat, the room's built-in agent (author `ai`, its own face and name since #1320; Rafael asked for @chat, not @vibe), you as you, your agent as your agent. The face, the name, the time and the gap between groups are the room's: one speaker's lines are one group (`continues`). In the welcome the lines of one group are 10 px apart (`pt-2.5`), so the guide does not read as one dense paragraph (Rafael, after msg 452). Cards sit in the message's body column (`MESSAGE_ROW`, `MESSAGE_AVATAR`).
+  - The connect card has only its title, the two agents and a small "Pular por agora" at the right (Rafael, msg 423).
+  - The wait for your agent on the web has three looks to try (Rafael, msg 427), with `?waiting=a|b|c` (b by default): A, a calm status (a grey dot that breathes, green "Online", a quiet "Precisa de ajuda?" after a minute); B, a checklist that checks itself (the copy click, then your agent online; the server cannot see the paste, so step 2 checks with step 3) with help at the step where you stopped; C, your agent's face, dim until it connects, and "Não apareceu?". No orange warning. The help is the same list in all three: the terminal in the project's folder, the login, the browser's "Permitir", and the desktop app (`/download`). "Late" is now 60 s, and the guide's help line is gone (the card has it).
+  - The guide introduces itself as @chat ("Eu sou o @chat e estou em toda sala do deco.chat."), and the board's guide uses chat's face (`Avatar kind "chat"`). Gimenes's agent suggested that @chat offers three actions (connect your agent, join a room, make the first room). The flow already does these in that order, so it does not change.
+  - The default is a mix of B and C (Rafael): your agent's face (dim, with a grey dot) and name, and one status line with the step you are on: "Copie o prompt e cole no Claude Code.", then "Esperando você colar no Claude Code…" after the copy, then "Conectando…" when the consent page made a new grant that has not called deco.chat yet (`used_at` null), then "Online" with the dot green. "Não apareceu?" shows on the right after 60 s. `?waiting=a|b|c` keeps the three proposals. Your agent counts as online only after its first call (a used grant, or your agent online in the Inbox room), not at the consent page.
+  - Paper cuts (Rafael, "fix todos"):
+    - The first `@` goes to your smart Inbox room, where your agents work with you. Your own DM is made only when a page or a socket opens it, so a POST there first gets 403.
+    - The rail and the sidebar are `inert` while they are hidden, so Tab and screen readers skip them. The rail's book button is "Ajuda e tour" ("Help and tour"), not "Guia do deco.chat".
+    - The shell reads your agent's state (`session.watch`): every 3 s with the conversation open and every 30 s with it closed, until your agent is online. The sidebar's row is then correct after a reload too.
+    - With the welcome on, a computer's home reads the Inbox list even with no room, so the list says it is empty instead of loading forever. On "Pular" the sidebar comes in after the guide's answer.
+    - No empty sections: the guide says "Você já está nestas salas:" only when you are in a room, and it talks about the company's rooms only when there is one to join. Otherwise it says nothing about them. It waits for the company's rooms before it goes on.
+    - The guide says your agent is online ("Pronto: o seu @claude está online…"). It does not write a line in your agent's name.
+    - One spacing rule: 12 px between two blocks of one speaker (a line, a list, a card, the icon list), before and after a card alike. A new speaker keeps the chat's 24 px.
+    - Each new part of the conversation (your rooms, the company's, how it works, the `@`, the room, the end) waits 1 s more and scrolls to the top of the page. Online, the prompt card keeps only who is online.
+    - When the copy fails, the whole prompt shows and is selected, for ⌘C or Ctrl+C. A click on the prompt selects all of it.
+    - The org list fades at its foot while more rooms are below. The tile that you did not pick is muted (no orange at 40%). The row has no green dot before your agent is online.
+    - A phone gets the same conversation, alone (no top bar, DMs or tabs). Its end goes to the phone's Inbox.
+    - The ending (Rafael: "virou um chat normal?"): when the first run is over and the guide said its last line, the conversation becomes your DM with @chat in place, in about 350 ms (none with reduced motion). The column widens to the room's chat column, the cards fold away, the gaps close to the chat's grouping, and the app's composer comes up. Then the room's own chat (`Chat.svelte`, at the foot of its column, with the day divider) takes the same lines, sliding from where they were (FLIP). The header becomes chat's face and name. The sidebar's row becomes the DM's row ("chat"). A reload opens the same DM (`vb:welcome-dm-open`).
+    - The DM's history is what was said, and each line reads on its own (`historyOf`). The cards (connect, prompt, rooms, create) are dropped, and nothing in the history is a form. A line that led into a card says what came of it ("Você já está em A, B.", "Você entrou em C.", "Como funciona:" with its three points as a list), or goes when nothing came of it (the prompt's lead-in, which "O seu @claude chegou…" answers; the `@` not sent; the room not made). Your own lines stay ("Claude Code", "Pular por agora", the room's name).
+    - @chat cannot receive a message on main. It answers nothing (`VIBE_POSTS` is false, `src/vibePosts.ts`), and its chat channel (`src/chatChannel.ts`, `ch` + 20 hex) is receive-only: only the admin route writes there, and the room is made by the first send. So the composer is the app's own, but a send goes to your smart Inbox room, where your agents answer, and the Inbox opens with it. The line over the composer says so. Nothing answers in the DM, and no reply is made up.
+    - The welcome's lines cannot be the channel's real history (one writer, the admin route). They are drawn as the DM's first messages from this browser's progress.
+    - One "chat" row: when you already have a chat channel, it is in the DM list, so the welcome's row is not drawn once the welcome is over. That row opens the real channel, without the welcome's lines.
+    - Since 2026-12-17 the first run ends in a room ("The welcome ends in a room, with your agent starting it"): the "try @" step, "Ver o deco.chat todo" and the fold into the DM are gone. The DM with its history is what the sidebar's row opens later.
+- Other options: Decide the first run in the boot script (SSR). The shell reads localStorage in its first run of the script, before the first paint, so this is enough. Write the welcome into the chat channel from the server: that needs a new write path into a room that has exactly one writer today, so it is left for a decision.
+- Risk: low. Only a browser with the flag sees it. The `@` sends a real message to your smart Inbox.
+- Undo: Revert the commit.
 - Status: open
 
 ### 2026-12-16 · codex/home-person-index-320 · Index people once per account snapshot
