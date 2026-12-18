@@ -1,5 +1,6 @@
 <script lang="ts">
   import FocusPeek from "./FocusPeek.svelte";
+  import { PHONE_THREAD_BAR_SPACE } from "./shape";
   import { onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import { provideRichFileIndex } from "../rich-text/fileContext";
@@ -1045,7 +1046,7 @@
 {#snippet threadBarRow()}<div
     aria-hidden="true"
     data-phone-thread-bar-space
-    class="h-[calc(3.625rem+env(safe-area-inset-bottom))]"
+    class={PHONE_THREAD_BAR_SPACE}
   ></div>{/snippet}
 <RoomLayout
   controller={layout}
