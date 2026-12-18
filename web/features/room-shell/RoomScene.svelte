@@ -213,7 +213,7 @@
   }
   scoped = owner;
   // Phone, a room's thread: RoomHeader draws the thread's bar at the foot (A, Gimenes df22340d msg 2985); the layout's
-  // tab-bar row keeps its place, so the composer sits right on it (the row hides while the composer has the focus).
+  // tab-bar row keeps its place, so the composer sits right on it (the row hides while the keyboard is open, watchKeyboard).
   const threadBarSpace = $derived(
     !!$view && $view.header.thread !== "main" && !conversation,
   );

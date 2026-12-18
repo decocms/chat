@@ -7,7 +7,7 @@
 | Cloudflare Workers       | All server code. Configuration in `wrangler.jsonc`.                                                       |
 | Durable Objects (SQLite) | `Book` (room), `DocRoom` (document), `Person` (person).                                                   |
 | D1, R2, KV               | Shared index, files, OAuth. See [architecture.md](architecture.md).                                       |
-| Workers AI               | Speech-to-text (`@cf/openai/whisper-large-v3-turbo`).                                                     |
+| Workers AI               | Speech-to-text (`@cf/openai/whisper-large-v3-turbo`). Text to speech for the deco pager (`@cf/deepgram/aura-2-en`). |
 | Realtime SFU             | Voice, camera and screen share in a room's call (`src/calls.ts`). No SDK: the Worker calls its HTTPS API. |
 | Email Sending            | Invites and mention emails.                                                                               |
 | OpenRouter               | Text models and Jev (`MODEL_*` variables).                                                                |

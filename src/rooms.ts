@@ -947,6 +947,8 @@ export async function deleteRoom(
   roomId: string,
   email: string,
   en = false,
+  /** A legacy chat channel, deleted by its move (src/smartInbox.ts deleteChannels), not by a person: it is closed. */
+  legacyChannel = false,
 ): Promise<
   { ok: true; people: string[] } | { error: string; status: 400 | 403 | 404 }
 > {
@@ -972,7 +974,11 @@ export async function deleteRoom(
         : "Só o dono da sala pode apagar a sala.",
       status: 403,
     };
-  if (book.dm != null || book.grp != null || closedRoom(roomId))
+  if (
+    book.dm != null ||
+    book.grp != null ||
+    (closedRoom(roomId) && !(legacyChannel && isChatChannelId(roomId)))
+  )
     return {
       error: en
         ? "A conversation can't be deleted, only archived."

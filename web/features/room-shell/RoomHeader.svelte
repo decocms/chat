@@ -882,10 +882,10 @@
     >{/each}{/snippet}
 
 {#if threadBar}<!-- The thread's bar (A, Gimenes msg 2985), the same bar as the tabs (PhoneBar). It hides while the
-    composer has the focus (the keyboard is open); the room keeps its place under the composer (RoomScene's tabbar). --><PhoneBar
+    keyboard is open (`data-keyboard`, watchKeyboard: not the focus, Gimenes msg 3238); the room keeps its place under the composer (RoomScene's tabbar). --><PhoneBar
     data-phone-thread-bar
     aria-label={t("Barra da thread")}
-    class="[[data-room-layout]:has([data-room-composer]:focus-within)_&]:hidden"
+    class="[:root[data-keyboard]_&]:hidden"
     >{#if barDoc}<PhoneBarItem
         data-phone-thread-item="doc"
         data-room-pane-button="doc"

@@ -142,7 +142,7 @@ export type Env = {
   RPC_LIMIT?: RateLimit;
   EMAIL: SendEmail;
   AI_LIMIT: RateLimit;
-  /** Workers AI: push-to-talk speech-to-text (Whisper). */
+  /** Workers AI: push-to-talk speech-to-text (Whisper) and the pager's text to speech (Aura). */
   AI: Ai;
   UPLOAD_LIMIT: RateLimit;
   FILES: R2Bucket;

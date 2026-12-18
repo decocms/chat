@@ -6,7 +6,7 @@ import { isChatChannelId, isSmartInboxId } from "../shared/dm";
 import { briefDay } from "../shared/inboxBrief";
 import { dmId } from "./dm";
 import type { Env } from "./index";
-import { bookStub } from "./rooms";
+import { bookStub, deleteRoom } from "./rooms";
 
 /** Opens your smart Inbox and returns its room, made on the first open (everyone has it since 2026-12-15: no room is
  *  made for a person who never opens it). With `ctx`, each open also runs Book.smartReview: chat's summary of the day
@@ -48,6 +48,9 @@ export type ChannelMove = {
   held: number;
   copy: number;
   copied?: number;
+  /** Copies already there (the old mirror's) that lack their message's files, and how many got them. */
+  attach: number;
+  attached?: number;
 };
 
 /**
@@ -80,12 +83,24 @@ export async function moveChannels(
         : dry
           ? null
           : await inboxRoomOf(env, email);
-    const held = new Set(
-      inbox ? await bookStub(env, inbox).noticesHeld(inbox) : [],
+    const heldFiles = new Map(
+      (inbox ? await bookStub(env, inbox).noticesHeld(inbox) : []).map((n) => [
+        n.id,
+        new Set(n.files),
+      ]),
     );
+    const held = new Set(heldFiles.keys());
     const todo = items.filter(
       (item) => !held.has(item.id) && (item.text.trim() || item.files.length), // raw-text: empty notices are not copied
     );
+    // The old mirror's copy of a message with files had only a link to the channel: its files go onto that copy.
+    const bare = items
+      .filter((item) => held.has(item.id))
+      .map((item) => ({
+        id: item.id,
+        files: item.files.filter((f) => !heldFiles.get(item.id)!.has(f.id)),
+      }))
+      .filter((item) => item.files.length);
     const move: ChannelMove = {
       email,
       channel: row.id,
@@ -93,9 +108,10 @@ export async function moveChannels(
       total: items.length,
       held: items.filter((item) => held.has(item.id)).length,
       copy: todo.length,
+      attach: bare.length,
     };
-    if (!dry && inbox && todo.length) {
-      for (const f of todo.flatMap((item) => item.files)) {
+    if (!dry && inbox && (todo.length || bare.length)) {
+      for (const f of [...todo, ...bare].flatMap((item) => item.files)) {
         const to = `${inbox}/${f.id}`;
         if (await env.FILES.head(to)) continue;
         const obj = await env.FILES.get(`${row.id}/${f.id}`);
@@ -105,7 +121,13 @@ export async function moveChannels(
           customMetadata: obj.customMetadata,
         });
       }
-      move.copied = await bookStub(env, inbox).importNotices(inbox, todo);
+      if (todo.length)
+        move.copied = await bookStub(env, inbox).importNotices(inbox, todo);
+      if (bare.length)
+        move.attached = await bookStub(env, inbox).attachNoticeFiles(
+          inbox,
+          bare,
+        );
     }
     out.push(move);
   }
@@ -161,4 +183,64 @@ export function reviewDue(input: {
 }): "done" | "no_agent" | "wake" {
   if (input.marker === input.day || input.reviewed) return "done";
   return input.linked ? "wake" : "no_agent";
+}
+
+/** One legacy channel at its deletion: whether its owner's Inbox holds every message, each with the same files. */
+export type ChannelDelete = {
+  email: string;
+  channel: string;
+  total: number;
+  covered: number;
+  deleted: boolean;
+};
+
+/**
+ * Deletes the legacy chat channels once their Inboxes hold them (Gimenes, deco.chat msg 3219, after the move). A channel
+ * is deleted only when every message with text or files has its copy in the owner's Inbox (client_id
+ * CHAT_NOTICE_PREFIX + its id) with the same files; one that is not covered stays. The deletion is the app's own
+ * (deleteRoom: the room marked deleted, its members, waits and seats gone, the Book closed). `dry`: the check only.
+ */
+export async function deleteChannels(
+  env: Env,
+  dry: boolean,
+): Promise<ChannelDelete[]> {
+  const rows = await env.DB.prepare(
+    `SELECT id, owner FROM books WHERE id GLOB 'ch*' AND owner IS NOT NULL AND deleted_at IS NULL ORDER BY created_at`,
+  ).all<{ id: string; owner: string }>();
+  const out: ChannelDelete[] = [];
+  for (const row of rows.results) {
+    if (!isChatChannelId(row.id)) continue;
+    const email = row.owner.toLowerCase();
+    const items = (await bookStub(env, row.id).channelExport(row.id)).filter(
+      (item) => item.text.trim() || item.files.length, // raw-text: empty notices were never copied
+    );
+    const found = await env.DB.prepare(
+      `SELECT b.id FROM members m JOIN books b ON b.id = m.book_id WHERE m.email = ?1 AND b.owner = ?1 AND b.id GLOB 'si*'`,
+    )
+      .bind(email)
+      .first<{ id: string }>();
+    const held = new Map(
+      (found && isSmartInboxId(found.id)
+        ? await bookStub(env, found.id).noticesHeld(found.id)
+        : []
+      ).map((n) => [n.id, new Set(n.files)]),
+    );
+    let covered = 0;
+    for (const item of items) {
+      const files = held.get(item.id);
+      if (!files || !item.files.every((f) => files.has(f.id))) continue;
+      // The bytes too: each file is served from the Inbox's own storage, not the channel's.
+      const stored = await Promise.all(
+        item.files.map((f) => env.FILES.head(`${found!.id}/${f.id}`)),
+      );
+      if (stored.every(Boolean)) covered++;
+    }
+    const done = covered === items.length;
+    const deleted =
+      done && !dry
+        ? "ok" in (await deleteRoom(env, row.id, email, false, true))
+        : false;
+    out.push({ email, channel: row.id, total: items.length, covered, deleted });
+  }
+  return out;
 }

@@ -1843,6 +1843,12 @@ export const SttResult = z.object({
   text: z.string().check(z.maxLength(65536)),
 });
 export type SttResult = z.infer<typeof SttResult>;
+/** POST /api/books/:id/tts: text to read aloud (the deco pager). The answer is audio/wav, 16 kHz mono 16-bit. */
+export const TTS_TEXT_MAX = 2000;
+export const TtsBody = z.object({
+  text: z.string().check(z.minLength(1), z.maxLength(TTS_TEXT_MAX)),
+});
+export type TtsBody = z.infer<typeof TtsBody>;
 // The room's call (src/calls.ts): the browser's WebRTC negotiation with the SFU goes through these routes.
 export const CallJoinResult = z.object({ session: z.string() });
 /** POST /api/calls/recorded, from the recorder Worker: the call of this room is in Grain at this address. */

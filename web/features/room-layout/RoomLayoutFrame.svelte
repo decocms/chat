@@ -403,7 +403,7 @@
     {#if tabs}<div
         data-room-tabbar
         inert={$view.sheet === "side"}
-        class="pointer-events-none z-30 col-start-2 row-start-6 min-w-0 [[data-room-layout]:has([data-room-composer]:focus-within)_&]:hidden"
+        class="pointer-events-none z-30 col-start-2 row-start-6 min-w-0 [:root[data-keyboard]_&]:hidden"
       >
         {@render props.tabbar?.()}
       </div>{/if}
