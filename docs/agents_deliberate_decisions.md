@@ -8058,3 +8058,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · feat/phone-thread-bar · Phone: a thread's bar at the foot, one bar component
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes chose A (deco.chat df22340d msg 2985): in a thread the foot bar is the thread's bar instead of the tabs, with the same component and icons as the tabs and Chat in the middle as the main item. How to build it and some details were not given.
+- Decision: `PhoneBar` (the nav) and `PhoneBarItem` (one button: icon or cube, label, red number, filled with the rail's 24×3 bar when open) in `web/features/app-navigation/`. They are composed (the bar takes its items as children), not a list prop, so Mais can be the trigger of the existing ⋮ menu (`DropdownMenuTrigger` child). PhoneTabs and the thread's bar use them. The thread's bar is drawn by RoomHeader, which has the pane, call and thread actions, as a fixed bar; the room layout's unused tab-bar row keeps its place, so the composer sits on it, and both hide while the composer has the focus. Only a room's thread (not a main thread, a DM or a group) gets the thread's bar. Chat is `message-dots-square` (Gimenes picked option 4, msg 3063, from a mock of balloon-free and ellipsis icons), filled when open; Mais keeps `dots-horizontal`. The order is Gimenes's (msgs 3042 and 3065): Doc · Apps · Chat · Busca · Mais in every thread. Apps (`dots-grid`, the icon of a grid of apps in the set) is a menu with the desktop card's list (`sidePanelItems` without Doc: Equipe, Arquivos, Apps, Lembretes), so Equipe is one tap away; Mais keeps the thread's actions and the call. "Seus agents" stays on the smart Inbox's main thread, not in a thread's top bar. AGENTS.md rule 14 and docs/design.md say that a thread keeps Doc and Equipe in its bottom bar.
+- Other options: A `PhoneBar` with an `items` list prop (Mais needs the menu trigger around its button). Moving the ⋮ menu and the rename dialog out of RoomHeader to draw the bar in the layout's row (a larger change for the same result). The thread's bar in a room's main thread too (not asked: the mock is about threads).
+- Risk: medium
+- Undo: Revert the pull request.
+- Status: open
