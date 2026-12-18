@@ -93,9 +93,20 @@ export function fcmMessage(token: string, p: Push) {
   if (p.book) data.book = p.book;
   if (p.thread) data.thread = p.thread;
   if (p.msg !== undefined) data.msg = String(p.msg);
+  if (p.ts !== undefined) data.ts = String(p.ts);
   // The conversation was already unread: the app adds this message to its notification (Book.notify `again`).
   if (p.again) data.again = "1";
-  return { message: { token, data, android: { priority: "HIGH" as const, ttl: `${TTL_S}s`, collapse_key: p.tag } } };
+  return {
+    message: {
+      token,
+      data,
+      android: {
+        priority: "HIGH" as const,
+        ttl: `${TTL_S}s`,
+        collapse_key: p.activity ? `activity:${p.tag}` : p.tag,
+      },
+    },
+  };
 }
 
 /** The device token no longer works (app uninstalled, token rotated, another Firebase project): drop its row.

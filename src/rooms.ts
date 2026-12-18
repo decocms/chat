@@ -738,8 +738,10 @@ async function inboxThreadsPage(
 ): Promise<InboxThreadsResult> {
   const limit = Math.max(1, Math.min(FOR_YOU_PAGE_MAX, Math.floor(page.limit)));
   const { room } = page;
+  const scope = room ? { scope_complete: false } : {};
   const after = decodeCursor(page.cursor);
-  if (room && after && room !== after.book) return { threads: [], next: null };
+  if (room && after && room !== after.book)
+    return { threads: [], next: null, ...scope };
   const read = env.DB.prepare(
     room ? FOR_YOU_ROOM_PAGE_SQL : FOR_YOU_PAGE_SQL,
   ).bind(
@@ -755,6 +757,7 @@ async function inboxThreadsPage(
     return {
       threads: rows.map(inboxThread),
       next: pageNext(rows, limit),
+      ...scope,
     };
   }
   const filled = room ? false : await fillForYou(env, email);
@@ -791,7 +794,7 @@ async function inboxThreadsPage(
     ctx.waitUntil(repair);
     ctx.waitUntil(tracked);
   } else await Promise.all([repair, tracked]);
-  return { threads, next: pageNext(rows, limit) };
+  return { threads, next: pageNext(rows, limit), ...scope };
 }
 const pageNext = (rows: readonly ForYouRow[], limit: number) => {
   const last = rows.at(-1);

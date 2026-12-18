@@ -38,6 +38,10 @@ function d1(db: Database, log: string[]) {
     const bound = (...params: (string | number | null)[]) => ({
       run: async () => {
         log.push(query);
+        if (query.includes("RETURNING email")) {
+          const results = db.query(query).all(...params);
+          return { results, meta: { changes: results.length } };
+        }
         return { meta: { changes: db.query(query).run(...params).changes } };
       },
       first: async () => db.query(query).get(...params) ?? null,
@@ -461,8 +465,14 @@ test("dismissing a thread removes its notification and Inbox row until a new men
       id: thread,
       client_id,
     });
-  expect(await dismiss("dismiss-one")).toEqual({ ok: true, events: [] });
-  expect(await dismiss("dismiss-one")).toMatchObject({ ok: true });
+  const dismissed = await dismiss("dismiss-one");
+  expect(dismissed).toMatchObject({
+    ok: true,
+    events: [],
+    dismiss_revision: expect.any(Number),
+  });
+  if (!dismissed.ok) throw Error(dismissed.error);
+  expect(await dismiss("dismiss-one")).toEqual(dismissed);
   expect(f.news()).toEqual([`bia:u${thread}`]);
   expect(inbox(f, voce)).toEqual([]);
   expect(inbox(f, bia).map((item) => item.thread)).toEqual([thread]);
@@ -485,7 +495,10 @@ test("dismissing a thread removes its notification and Inbox row until a new men
   await f.say(thread, ana, "@voce, terminou.");
   expect(f.news()).toContain(`voce:u${thread}`);
   expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
-  expect(await dismiss("dismiss-one")).toMatchObject({ ok: true });
+  expect(inbox(f, voce)[0]?.follow_revision).toBeGreaterThan(
+    dismissed.dismiss_revision!,
+  );
+  expect(await dismiss("dismiss-one")).toEqual(dismissed);
   expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
 
   expect(await dismiss("dismiss-two")).toMatchObject({ ok: true });
@@ -528,7 +541,11 @@ test("the Inbox can dismiss a read thread when its row has no message preview", 
       client_id: "dismiss-read-without-preview",
       seen_id: 0,
     }),
-  ).toEqual({ ok: true, events: [] });
+  ).toMatchObject({
+    ok: true,
+    events: [],
+    dismiss_revision: expect.any(Number),
+  });
   expect(inbox(f, voce)).toEqual([]);
 });
 
@@ -558,7 +575,11 @@ test("dismissing without a preview checks new mentions against the caller's own 
   );
 
   await f.book.readThreadFor("room01", voce, thread);
-  expect(await dismiss()).toEqual({ ok: true, events: [] });
+  expect(await dismiss()).toMatchObject({
+    ok: true,
+    events: [],
+    dismiss_revision: expect.any(Number),
+  });
   expect(f.news()).toEqual([]);
   expect(inbox(f, voce).some((item) => item.thread === thread)).toBe(false);
 });
@@ -689,23 +710,47 @@ test("a newer private question protects only its own account from a stale dismis
       client_id: "dismiss-private-question",
       seen_id,
     });
-  expect(await dismiss(voce, shown.id)).toEqual({ ok: false, error: "thread changed" });
-  expect(await dismiss(bia, shown.id)).toEqual({ ok: true, events: [] });
+  expect(await dismiss(voce, shown.id)).toEqual({
+    ok: false,
+    error: "thread changed",
+  });
+  expect(await dismiss(bia, shown.id)).toMatchObject({
+    ok: true,
+    events: [],
+    dismiss_revision: expect.any(Number),
+  });
   expect(f.news()).toEqual([`voce:u${thread}`]);
   expect(f.row(voce, `a${ask.id}`)).toBeTruthy();
-  expect(await dismiss(voce, ask.id)).toEqual({ ok: true, events: [] });
+  expect(await dismiss(voce, ask.id)).toMatchObject({
+    ok: true,
+    events: [],
+    dismiss_revision: expect.any(Number),
+  });
   expect(f.news()).toEqual([]);
   expect(f.row(voce, `a${ask.id}`)).toBeTruthy();
 });
 
-test("a person who leaves the room leaves the mirror, so a rejoin is written again", async () => {
+test("a retry cannot restore a departed member's Inbox row, but joining can reproject it", async () => {
   const f = fixture();
   const t = await f.thread("Saída");
   await f.say(t, bia, "Oi");
-  await f.settle();
-  f.book.forYouMembers(people.filter((e) => e !== bia));
+  f.room
+    .query(`INSERT INTO for_you_retry (thread, scan, reasons) VALUES (?, 0, ?)`)
+    .run(t, JSON.stringify([[bia, ["wrote"]]]));
+  // In D1, membership and the person's rows are removed even if the room has a failed projection to retry.
+  f.db.query(`DELETE FROM members WHERE email = ?`).run(bia);
   f.db.query(`DELETE FROM for_you WHERE email = ?`).run(bia);
-  await f.say(t, ana, "Tchau");
+  f.book.forYouMembers(people.filter((e) => e !== bia));
+  await f.book.forYouFlush();
+  expect(who(f, t).bia).toBeUndefined();
+  expect(
+    f.room.query(`SELECT email FROM for_you_people WHERE email = ?`).get(bia),
+  ).toBeNull();
+
+  f.db
+    .query(`INSERT INTO members (book_id, email) VALUES ('room01', ?)`)
+    .run(bia);
+  f.book.forYouMembers(people, [bia]);
   await f.settle();
   expect(who(f, t).bia).toEqual(["wrote"]);
 });
@@ -829,6 +874,7 @@ test("scoped Inbox filters page and priority waits to the room before applying t
   });
   expect(first.threads.map((row) => row.thread)).toEqual([newer]);
   expect(first.next).toBeString();
+  expect(first.scope_complete).toBe(false);
   const second = await inboxThreads(env, voce, undefined, {
     limit: 1,
     room: "roomA0",
@@ -840,7 +886,7 @@ test("scoped Inbox filters page and priority waits to the room before applying t
     room: "roomB0",
     cursor: first.next!,
   });
-  expect(wrongRoom).toEqual({ threads: [], next: null });
+  expect(wrongRoom).toEqual({ threads: [], next: null, scope_complete: false });
 });
 
 test("ordinary activity marks a followed thread unread only for the opted-in follower", async () => {

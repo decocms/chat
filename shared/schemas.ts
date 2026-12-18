@@ -1170,12 +1170,16 @@ export const InboxThread = z.object({
   /** The thread's status (shared/epicStatus.ts): todo | doing | review | done. */
   status: z.string(),
   tasks: z.object({ done: z.number(), total: z.number() }),
+  /** The last reentry after dismiss, when the room's revision has reached the Inbox projection. */
+  follow_revision: z.optional(z.number()),
 });
 export type InboxThread = z.infer<typeof InboxThread>;
 export const InboxThreadsResult = z.object({
   threads: z.array(InboxThread),
   /** With ?limit= (pages: open threads only): the cursor of the next page, null at the end. Absent without ?limit=. */
   next: z.optional(z.nullable(z.string())),
+  /** Scoped pages may end before the room has projected every followed thread to D1. */
+  scope_complete: z.optional(z.boolean()),
 });
 export type InboxThreadsResult = z.infer<typeof InboxThreadsResult>;
 

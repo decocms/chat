@@ -64,14 +64,38 @@ async function encrypt(payload: Bytes, sub: Sub): Promise<Bytes> {
 type Sub = { endpoint: string; p256dh: string; auth: string };
 /** `book`, `thread` and `msg`: the message the push is about (room id, thread id, message id). The Android app
  *  (src/fcm.ts) opens it; the web push payload carries them too and the service worker ignores them. */
-export type Push = { title: string; body: string; url: string; tag: string; book?: string; thread?: string; msg?: number; again?: true };
+export type Push = {
+  title: string;
+  body: string;
+  url: string;
+  tag: string;
+  book?: string;
+  thread?: string;
+  msg?: number;
+  ts?: number;
+  again?: true;
+  activity?: true;
+};
 
 /** Send to every device these people subscribed (with `endpoint`, to that one only). Dead endpoints (404/410) are dropped. No keys = no-op. */
 export async function pushTo(env: Env, emails: string[], p: Push, endpoint?: string) {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || !emails.length) return 0;
   const only = endpoint ? ` AND endpoint = ?` : "";
-  const subs = (await env.DB.prepare(`SELECT endpoint, p256dh, auth FROM push_subs WHERE email IN (SELECT value FROM json_each(?))${only}`).bind(JSON.stringify(emails), ...(endpoint ? [endpoint] : [])).all<Sub>()).results;
-  const body = enc(JSON.stringify({ ...p, title: p.title.slice(0, 120), body: p.body.slice(0, 240) }));
+  const subs = (
+    await env.DB.prepare(
+      `SELECT endpoint, p256dh, auth FROM push_subs WHERE email IN (SELECT value FROM json_each(?))${only}`,
+    )
+      .bind(JSON.stringify(emails), ...(endpoint ? [endpoint] : []))
+      .all<Sub>()
+  ).results;
+  const body = enc(
+    JSON.stringify({
+      ...p,
+      tag: p.activity ? `activity:${p.tag}` : p.tag,
+      title: p.title.slice(0, 120),
+      body: p.body.slice(0, 240),
+    }),
+  );
   let sent = 0;
   await Promise.all(subs.map(async (s) => {
     try {
