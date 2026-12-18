@@ -151,10 +151,8 @@
           aria-label={t("Rascunho não enviado")}
           class="flex shrink-0 text-warning"
           ><Icon icon="pencil-01" size={14} /></span
-        >{/if}<StateBadge
-        input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
-        {t}
-      /></a
+        >{/if}<!-- No red badge on the room's crumb, in the room or the Inbox (Gimenes, 2026-12-18): the thread rows
+        and the rail carry it. --></a
     ><Icon
       icon="chevron-right"
       size={14}

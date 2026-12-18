@@ -14,7 +14,7 @@ The room screen has five areas, from left to right.
 | Main view | `RoomScene`                                     | The chat of a thread.                                                                                                                                                                                |
 | Pane      | `SidePanelCard`, `SidePanelHeader` and the pane | No pane open: a card with every pane. A pane open: a full-height column with its own header (chips, "+", expand, ◫), then the doc, the files, the apps or Equipe.                                    |
 
-The central top bar names the room. In a thread, it shows the room name as a link and then the thread title.
+The central top bar names the room. In a thread, it shows the room name as a link and then the thread title. The room name link has no red badge, in a room and in the Inbox (Gimenes, 2026-12-18).
 
 On a computer, ⌘1 to ⌘8 (Ctrl+1 to Ctrl+8) open the first 8 rows of the room's inbox, as drawn under the open chip, by their place. A row shows its keys (⌘3, or Ctrl+3) only while the pointer is on it. At rest the row has no hint. On a Mac ⌃1 to ⌃8 open the rows too, because a browser tab keeps ⌘ with a digit for its own tabs. The search results and "Fixados" have no keys.
 
