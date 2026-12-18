@@ -438,6 +438,9 @@ export async function storeFile(
   rawName: string,
   authority?: { requireMember: true },
   en = false,
+  // false: the caller posts the file's message and then calls the Book's announceFiles, so a tab gets the
+  // message before the file (a room app opened by its fileAdd reads a room that already has its message).
+  announce = true,
 ): Promise<StoredFile> {
   // A legacy chat channel is read-only (src/chatChannel.ts).
   if (isChatChannelId(bookId)) throw new Error(CHANNEL_REFUSED);
@@ -517,6 +520,7 @@ export async function storeFile(
       body: JSON.stringify(meta),
       headers: {
         ...(authority ? { "x-require-member": "true" } : {}),
+        ...(announce ? {} : { "x-file-announce": "false" }),
       },
     },
   );

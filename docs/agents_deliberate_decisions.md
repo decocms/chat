@@ -8260,3 +8260,12 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium (the timeline's layout is in every chat; `--popin` checks that a short conversation stays at the foot)
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-18 · fix/upload-message-before-file · A room app waits for the message its upload came with
+
+- Agent: Claude Opus 5.5
+- Context: The browser-app audit "document-answer-consistency" failed at `embedded-html-private-read-1` on 674d19b and cae853b (re-runs passed). `upload_file` indexed the file, so the Book sent `fileAdd`, and then posted its message. In the data flow a tab gets `fileAdd` as a live event with the file, but a message as a notice it then fetches over HTTP. A doc embed of `apps/<name>.html` mounts on `fileAdd`, and its `deco_chat_read` reads the tab's room, so an app that loaded before the fetch ended read the message before the upload. A loop of that audit at main failed 2 times in 20. Moving `fileAdd` after the message on the server alone still failed 2 in 20, because the fetch can end after the live event.
+- Decision: `upload_file` and `upload_link` store the file without `fileAdd` (`storeFile(..., announce=false)`), post the message, and then send `fileAdd` with `msg: {id, thread}` (`Book.announceFiles`; without `msg` when the post failed). `fileAdd` stays, so a tab that never loads that thread still gets the file. The client keeps it in `Room.fileMsgs`. A room app (AppFrame) of that file waits before it starts until its message is in the tab's room (`web/features/apps/uploadMessage.ts`): the named message, a message that carries the file, or, when nothing named it, any message as new as the file. The last two cover a file that reached the tab by another path first: `upload_file` opens the app in the person's tabs (`openApp`, sent to the person at once), and the Apps pane's files read can bring the file before `fileAdd` (a loop with only `fileAdd`'s msg still failed 1 in 20 that way). After 5 s it asks for a named message (`older` in its thread, before id + 1) and starts when that ends or after 5 s more, so a lost fetch never holds the app.
+- Other options: Make the audit's probe read again or wait (the app reads once, as a real app may do, and a person sees the same stale read). Reload a room app when a message comes (changes every app's lifecycle). Put the file in the message's own event only (a tab that never loads the thread would not get the file).
+- Risk: low
+- Undo: Revert the commit.

@@ -3256,6 +3256,9 @@ async function call(
         type,
         body,
         str(a.filename),
+        undefined,
+        false,
+        false,
       );
       ctx.waitUntil(
         track(env, "file_uploaded", {
@@ -3264,13 +3267,28 @@ async function call(
         }),
       );
       // Always posted, so the file shows up in the chat where people (and agents) will look for it.
-      const posted = await bookStub(env, id).agentPost(
-        id,
-        me.email,
-        str(a.message),
-        str(a.thread) || "main",
-        [meta.id],
-        str(a.model),
+      // The file reaches the tabs after its message, posted or not (storeFile announce=false), with its id.
+      const thread = str(a.thread) || "main",
+        announce = (msg?: { id: number; thread: string }) =>
+          bookStub(env, id).announceFiles(id, [meta.id], msg);
+      let posted: Awaited<
+        ReturnType<ReturnType<typeof bookStub>["agentPost"]>
+      >;
+      try {
+        posted = await bookStub(env, id).agentPost(
+          id,
+          me.email,
+          str(a.message),
+          thread,
+          [meta.id],
+          str(a.model),
+        );
+      } catch (error) {
+        await announce();
+        throw error;
+      }
+      await announce(
+        posted.ok && posted.id ? { id: posted.id, thread } : undefined,
       );
       if (posted.ok) await openMade(env, id, me.email, meta);
       const file = {
