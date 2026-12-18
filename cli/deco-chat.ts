@@ -2057,6 +2057,15 @@ const booting = (e: Tended | undefined) =>
 const START_TRIES = 2;
 /** The failed starts of each agent's current launch (epoch), and what its screen showed at the last one. */
 const startFails = new Map<string, { epoch: number; n: number; screen: string }>();
+/** Claude Code's first-run screens: the theme picker, the login, its security notes, the terminal setup, a custom API
+ *  key, the bypass warning (when skipDangerousModePermissionPrompt did not take), or a session with no login. Nobody
+ *  answers them in the runner's hidden terminal, and opening it again shows the same screen. A Windows user who just
+ *  ran Claude Code's installer meets them first: on macOS and Linux most people ran `claude` by hand before. The folder
+ *  trust is not here: the runner answers it itself (trustFolder). */
+const FIRST_RUN =
+  /Choose the text style|Select login method|Paste code here if prompted|Security notes:|Use Claude Code's terminal setup|Do you want to use this API key|running in Bypass Permissions mode|Please run \/login/;
+/** How long after its start a Claude that does not listen yet is checked for a first-run screen. */
+const FIRST_RUN_WINDOW = 5 * 60_000;
 /** Whether the agent of this terminal waits for an answer in the room (reported `asking`). */
 const asking = (e: Tended | undefined) =>
   !!e?.ask && Date.now() - (e.blocked_since ?? 0) < ASK_HOLD;
@@ -3008,6 +3017,32 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
         { room: d.room_id },
       );
       return;
+    }
+    // A Claude at a first-run screen: end it and stop opening this launch now (no 2-minute wait, no second try). The
+    // next pass reports it `gave_up` with the screen, and the app says to open Claude Code there once.
+    if (
+      d.kind === "claude" &&
+      !d.listening &&
+      t.status !== "working" &&
+      Date.now() - (e.opened_at ?? 0) < FIRST_RUN_WINDOW
+    ) {
+      const screen = String(hc("read", t.address, "--lines", "30").text ?? ""); // raw-text: a tool or terminal result, not a message
+      if (FIRST_RUN.test(screen)) {
+        hc("kill", t.address);
+        forget(t.address);
+        startFails.set(d.agent_id, {
+          epoch: d.epoch,
+          n: START_TRIES,
+          screen: screenTail(screen),
+        });
+        log(
+          "warn",
+          "reconcile",
+          `${label}: its Claude Code waits at a first-run screen (login or setup) in terminal ${t.address}; ended it and stopped opening it: run \`claude\` once on this computer and answer it, then turn the agent on again`,
+          { room: d.room_id },
+        );
+        return;
+      }
     }
     if (t.agent !== hcApp(d.kind)) {
       // A Codex at a menu before its hooks run ("Hooks need review", for one) is not known to herdr as Codex yet: the

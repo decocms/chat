@@ -7850,3 +7850,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. An older server drops the `reason` field and turns the switch off with `runner` and the platform as its detail. Only a runner of 1.10.172 or newer sends it.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · fix/agent-missing-claude · First-run screen of Claude Code gives up
+
+- Agent: Claude Opus 5.5
+- Context: On Windows, a Claude Code that was just installed and never run by hand opened in the runner's hidden terminal, never took a turn, and the runner ended it after about 2 minutes and opened it again. The runner already trusts the room's folder (`hasTrustDialogAccepted`) and accepts the bypass warning (`skipDangerousModePermissionPrompt`). The other first-run screens (the theme picker, the login, the security notes, the terminal setup) still wait for a person. The coordinator of the fix asked for this; the choices below are not a human's.
+- Decision:
+  - In its first 5 minutes, while its agent does not listen and it is not working, the runner reads a Claude terminal's screen on each pass. When it shows one of those screens (`FIRST_RUN`), the runner ends it and marks the launch as failed `START_TRIES` times, with the screen's last lines. The next pass reports `gave_up`, and the server turns the switch off with `bind` and the screen in `off_detail`. The `bind` fix already says to open Claude Code on that computer and check for a login or a confirmation.
+  - The runner does not write `hasCompletedOnboarding` in `~/.claude.json`. It would skip only the theme picker, and a Claude with no login would then fail with "Please run /login" anyway.
+  - No new reason: `bind` and its fix fit.
+- Other options: A new reason `first_run` with its own text (one more reason in the core and the clients for the same fix). Answer the screens with keys (the login needs a browser and a person). Write `hasCompletedOnboarding` (hides the theme picker only).
+- Risk: low. A Claude that prints one of these phrases in its first 5 minutes, before it listens, is ended. The phrases are Claude Code's own screens.
+- Undo: Revert the commit.
+- Status: open
