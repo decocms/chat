@@ -400,6 +400,7 @@
   <StageDialog
     open={shown}
     title={$view.name || "File"}
+    titleOnPhone={false}
     closeLabel={text("close")}
     onclose={close}
     data-image-preview={image || undefined}
