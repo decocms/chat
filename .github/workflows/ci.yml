@@ -13,11 +13,11 @@ on:
 permissions:
   contents: read
 
-# One run per branch: a newer push cancels the older run, on PRs and on main. Only the latest main commit is
-# checked; main-red ignores a cancelled run once main moved on.
+# On a PR, a newer push cancels the older run. On main, each commit gets its own run and none is cancelled, so
+# every merge is verified and a red run names the commit that broke main.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   NODE_OPTIONS: --max-old-space-size=4096

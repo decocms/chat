@@ -68,7 +68,7 @@ This file contains only the global rules. Read the specific document before you 
 
 Gimenes, 2026-12-18. Pull request CI is fast (lint, compile and quick checks). The long e2e, device and loopback tests run only on `main`, so `main` is where your change is verified.
 
-1. Watch the CI run of your merge commit on `main` until it completes (`gh run list --branch main --commit <sha>`, then `gh run watch <id>`). If a newer merge cancels your run, watch the newest run. It contains your change.
+1. Watch the CI run of your merge commit on `main` until it completes (`gh run list --branch main --commit <sha>`, then `gh run watch <id>`). Each merge commit gets its own run on `main`. Only pull request runs cancel each other.
 2. If `main` is red, open a follow-up pull request with the fix at once. Fix forward. Revert only if a fix is not quick. Link the pull request that broke `main`, and say so in the deco.chat thread.
 3. **Never leave `main` red.** Do not merge other pull requests on a red `main`. Only the fix merges.
 
