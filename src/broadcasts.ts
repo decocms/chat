@@ -38,6 +38,7 @@ import { orgDomain, orgDomainsOf } from "./orgDomains";
 import { openDmWith } from "./dm";
 import { bookStub } from "./rooms";
 import { poke } from "./person";
+import { messageLang } from "./lang";
 import { findSecret } from "./secrets";
 
 export const BROADCAST_SCHEMA = [
@@ -755,7 +756,7 @@ export type BroadcastDelivery = {
   due: string | null;
   total: number;
   tracker: string;
-  /** The recipient reads English (users.lang). */
+  /** The line is in English (src/lang.ts messageLang: the recipient's picked language, else the sender's, else pt). */
   en: boolean;
 };
 
@@ -775,8 +776,9 @@ export async function broadcastFanout(
     await db
       .prepare(
         `SELECT r.broadcast_id, r.email, coalesce(r.attempts, 0) AS attempts, b.sender, b.title, b.body, b.mode, b.due,
-           b.total, coalesce(u.lang, '') AS lang
+           b.total, u.lang, u.lang_set, s.lang AS sender_lang, s.lang_set AS sender_lang_set
          FROM broadcasts b JOIN broadcast_recipients r ON r.broadcast_id = b.id LEFT JOIN users u ON u.email = r.email
+           LEFT JOIN users s ON s.email = b.sender
          WHERE b.tracker_book = ?1 AND b.sent_at IS NULL AND b.closed_at IS NULL AND r.state = 'queued'
          ORDER BY b.created_at, r.email LIMIT ?2`,
       )
@@ -791,7 +793,10 @@ export async function broadcastFanout(
         mode: BroadcastMode;
         due: string | null;
         total: number;
-        lang: string;
+        lang: string | null;
+        lang_set: number | null;
+        sender_lang: string | null;
+        sender_lang_set: number | null;
       }>()
   ).results;
   await Promise.all(
@@ -818,7 +823,11 @@ export async function broadcastFanout(
           due: r.due,
           total: r.total,
           tracker: trackerId,
-          en: r.lang === "en",
+          en:
+            messageLang(r, {
+              lang: r.sender_lang,
+              lang_set: r.sender_lang_set,
+            }) === "en",
         });
       } catch (e) {
         console.error("broadcast delivery", String(e));

@@ -8186,3 +8186,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · feat/broadcast-card-done · Broadcasts: the line's language counts only a picked language
+
+- Agent: Claude Opus 5.5
+- Context: Viktor saw a broadcast's first line in English (with the ISO due date) for a sender and recipients who read Portuguese. The line follows the recipient's `users.lang`, and both recipients had `en`. `/api/me` writes `users.lang` from the browser's language the first time, when the person never used the PT · EN switch. In production, more than half of the people with `users.lang` on the team's own domain have `en`. Viktor asked for the recipient's language, else the sender's, else Portuguese.
+- Decision:
+  - New column `users.lang_set` (1: the language came from the PT · EN switch, the `vb_lang` cookie). `/api/me` sets it with the cookie. The browser's language still fills `users.lang` for e-mails, as before.
+  - The broadcast's line and its nudges use `src/lang.ts` `messageLang`: the recipient's language when they picked it, else the sender's picked language, else Portuguese. A guessed language does not count. Lines already sent stay as they are.
+  - The due date in the line is written as the app writes it (`broadcastDueLabel`, "seg., 21/12"), one function for the Worker and the web.
+  - The DM card's button sends the same command as the thread's card (`epic.status`, `via: "broadcast"`), so the analytics event does not tell the two buttons apart.
+- Other options: Keep `users.lang` as is (the line stays in English for these people). Always use the sender's language (Viktor asked for the recipient's first). Count a guessed language of the sender (the same guess that caused this). A new `via` for the DM card (a protocol change for an analytics detail).
+- Risk: low. A person who reads English and never used the switch gets a Portuguese line from a sender with no picked language.
+- Undo: Revert the pull request. The column stays, unused.
+- Status: open

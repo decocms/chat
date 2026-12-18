@@ -267,7 +267,7 @@ export async function meFor(
   const readProfile = async (includeStaleAlerts = true) =>
     db
       .prepare(
-        `SELECT u.name, u.avatar, u.lang, u.auto_approve, ns.level AS notification_level,
+        `SELECT u.name, u.avatar, u.lang, u.lang_set, u.auto_approve, ns.level AS notification_level,
           ${includeStaleAlerts ? STALE_ALERTS_SQL : "ns.level = 'verbose'"} AS vibe_stale_alerts,
           (${ARCHIVED_DMS_SQL}) AS archived_dms
          FROM users u LEFT JOIN notification_settings ns ON ns.email = u.email WHERE u.email = ?1`,
@@ -387,12 +387,15 @@ export async function meFor(
     email,
     friends.results.map((f) => String(f.email)),
   );
+  // lang_set = 1 marks the explicit choice: the browser's language is only a guess (src/lang.ts knownLang).
   const lang = selectedLanguage ?? (me?.lang ? null : reqLang(req));
   const rememberLanguage =
-    me && lang && lang !== me.lang
+    me &&
+    lang &&
+    (lang !== me.lang || (!!selectedLanguage && me.lang_set !== 1))
       ? db
-          .prepare(`UPDATE users SET lang = ? WHERE email = ?`)
-          .bind(lang, email)
+          .prepare(`UPDATE users SET lang = ?, lang_set = ? WHERE email = ?`)
+          .bind(lang, selectedLanguage ? 1 : null, email)
           .run()
       : undefined;
   if (rememberLanguage) ctx.waitUntil(rememberLanguage);
