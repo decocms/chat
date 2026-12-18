@@ -5,7 +5,8 @@
   import type { RoomTint } from "../home/api";
   import type { HomeLanguage } from "../home/copy";
   import { tintDot, tintName } from "./tints";
-  /** The color swatches of "Editar sala…" and "Configurações da pasta": a click picks one (Gimenes #6163). */
+  /** The color swatches of "Editar sala…": a click picks one (Gimenes #6163). A folder's color is the folder menu's
+   *  "Cor da pasta ›", with the same colors. */
   let {
     value,
     lang,
