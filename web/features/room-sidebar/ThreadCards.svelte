@@ -10,6 +10,7 @@
   import { broadcastCardState, doneLabel, dueLabel } from "../broadcasts/model";
   import { attempt, createOverlay } from "../optimistic";
   import { untrack } from "svelte";
+  import { cn } from "../../lib/studio/utils";
   import {
     roomMenuTrigger,
     type MenuPoint,
@@ -136,7 +137,10 @@
       variant="outline"
       data-thread-card={epic.id}
       data-thread-card-state={card ? (card.done ? "done" : "open") : undefined}
-      class={`h-auto w-full justify-start gap-3 rounded-xl p-3 text-left font-normal whitespace-normal select-none ${doneButton ? "pb-12" : ""}`}
+      class={cn(
+        "h-auto w-full justify-start gap-3 rounded-xl p-3 text-left font-normal whitespace-normal select-none",
+        doneButton && "pb-12",
+      )}
       onclick={(event) => {
         if (
           event.currentTarget.isConnected &&
