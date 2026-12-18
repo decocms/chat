@@ -9816,7 +9816,8 @@ async function backScreens(
   const setup = await browser.newPage({
     viewport: { width: 1440, height: 700 },
   });
-  const thread = "b0000014";
+  // The last row of the list: opening it keeps the list scrolled to its end.
+  const thread = "b0000001";
   const id = await threadRoom(
     "Sala do voltar",
     Array.from({ length: 14 }, (_, i) => ({
@@ -9873,6 +9874,8 @@ async function backScreens(
     let scrolled = -1;
     if (!phone) {
       await page.getByText("Thread de teste 8").first().waitFor();
+      // Every row drawn first, so the scroll's end does not move.
+      await page.waitForTimeout(1500);
       scrolled = await page.evaluate(() => {
         const list = [...document.querySelectorAll<HTMLElement>("*")].find(
           (node) =>
@@ -9886,6 +9889,15 @@ async function backScreens(
         list.scrollTo(0, list.scrollHeight);
         return list.scrollTop;
       });
+      // The list draws more rows as it scrolls: go to its end until it stops growing.
+      for (let i = 0; i < 6; i++) {
+        await page.waitForTimeout(300);
+        scrolled = await page.evaluate(() => {
+          const list = document.querySelector<HTMLElement>("[data-back-list]");
+          list?.scrollTo(0, list.scrollHeight);
+          return list?.scrollTop ?? -1;
+        });
+      }
       if (scrolled <= 0) throw new Error("no scrolled thread list");
     }
     await shot(`back-room-${width}.png`);
@@ -9907,18 +9919,23 @@ async function backScreens(
         );
     }
     await shot(`back-room-again-${width}.png`);
-    // One more ←: the Home, the page before the room.
-    await back(page);
-    if ((await path(page)) !== "/")
-      throw new Error(`${width}: ← from the room went to ${await path(page)}`);
+    // One more ←, on a phone (a computer has no back in the room's main chat): the Home, the page before the room.
+    if (phone) {
+      await back(page);
+      if ((await path(page)) !== "/")
+        throw new Error(
+          `${width}: ← from the room went to ${await path(page)}`,
+        );
+    } else await page.goBack();
     // 2. Inbox → thread → ←: the Inbox.
     await go(page, "/?inbox");
-    await page.waitForURL((url) => url.search === "?inbox");
-    await page.waitForTimeout(400);
+    // A computer opens the smart Inbox's room from `/?inbox`: wait for the page it settles on.
+    await page.waitForTimeout(1500);
+    const inbox = await path(page);
     await go(page, `/b/${id}?t=${thread}`);
     await page.waitForURL((url) => url.search.includes(thread));
     await back(page);
-    if ((await path(page)) !== "/?inbox")
+    if ((await path(page)) !== inbox)
       throw new Error(
         `${width}: ← from a thread of the Inbox went to ${await path(page)}`,
       );
