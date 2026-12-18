@@ -1745,7 +1745,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Agent: Claude Opus 5.5
 - Context: Gui (#4276, #4312) asked for edit and delete: the author edits and deletes, everyone sees "(editada)" or "Mensagem apagada" like WhatsApp, and the admin always sees what happened.
 - Decision:
-  - The admin is the room owner (`books.owner`). It is the only role that exists. The owner can delete any message, and only the owner reads `msg.history`.
+  - The admin is the room owner (`books.owner`). It is the only role that exists. The owner can delete any message, and only the owner reads `msg.history`. (Changed 2026-12-18, P0 hotfix, Gimenes #2958: the owner no longer deletes the messages of other people. In a DM the owner is the person who opened it, so the other person's messages were deletable.)
   - An agent edits and deletes only the messages that it posted (`kind = 'agent'` and its human's email). A person cannot edit their agent's messages, and an agent cannot edit its human's messages.
   - The old text, files and card go to a new table, `message_edits`. The row in `messages` keeps only the current text. A delete clears the text, files, card, choices and poll, and keeps the row, so replies and threads from it stay.
   - The owner keeps the content of a deleted message (Gui #4312: "o admin sempre vai poder ver o que aconteceu"). A delete does not remove a secret from the owner's view.
@@ -7767,6 +7767,24 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the commit. Remove the "Pessoas externas" tab from `apps/growth.html`.
 - Status: open
 
+### 2026-12-17 · feat/broadcasts-web-tracking · Broadcasts: the sender's tracking card, "Ver todos" and "Dispensar"
+
+- Agent: claude-opus-5-5
+- Context: Viktor approved the broadcasts MVP in three pull requests. This is the third: how the sender follows a broadcast. Nobody chose the details below.
+- Decision:
+  - The tracking card is the card of the broadcast's first line in the sender's smart Inbox (the line the server already posts), changed in place, as the summary of the day. It is a plain native card with the counts in its state (`broadcast_track`), so the native clients show counts and a link with no change, and the web draws its own (`BroadcastTracker`).
+  - Live updates reuse the card edit: the DM rooms and the Worker's actions tell the sender's smart Inbox (`Book.broadcastTouched`), which edits the card on its alarm 2 s later (one edit for many changes). The edit goes out as `msgCard` and a room `edit` on ws-me. There is no new person event: the card is the thing that changes, and the panel reads again when the card's `rev` changes.
+  - The card shows the people still counted (done + pending + on the way), not `total`: a dismissed person or one not delivered is out of the bar. `read` and `replied` count everyone.
+  - "Ver todos" is a dialog (`TitledDialog`) over the smart Inbox, not a page. Filters Pendentes (with the people still on the way), Feitos (Cientes for "ack"), Com resposta, and "Fora da conta" only when someone was dismissed or not delivered. It opens on Pendentes while anyone is pending. A row opens the person's thread in your DM. There is no "leitura oculta": the server does not tell a hidden read from no read yet.
+  - "Dispensar" is a per-row icon button with "Desfazer" (`undo` on the same route), not a confirm. It is allowed while the broadcast is open, on pending and queued people. "Encerrar" has a confirm, because it cannot be undone.
+  - "Lembrar pendentes" shows when it works again from the card's `nudged_at` and from the 429's `next_at`.
+  - The secondary entry is "Comunicado para a sala" in the room's menu (`RoomMenu`: right-click, long press, Shift+F10), which adds the room's chip to the draft. `/comunicado` in the composer is not done: the composer has no slash commands.
+  - Events: `broadcast_panel` (the panel opened: `GET /api/broadcasts/:id?from=panel`, not its live reads), `broadcast_dismissed` (`undo` 0 or 1), and `broadcast_compose` gets `from` (`plus` or `room`). `broadcast_nudged` and `broadcast_closed` are from PR 1.
+- Other options: A new person event (`{t: "broadcast"}`) for the panel. A page of its own for "Ver todos". The card as a new message each time (it would scroll and alert). Count the progress bar on `total`. A confirm on "Dispensar".
+- Risk: low. The server changes are additive: one route, one status value, one count, one card on a line the sender already has. A native client that reads `status` as a closed list must accept `dismissed`.
+- Undo: Revert the commit.
+- Status: open
+
 ### 2026-12-17 · feat/broadcasts-web-create · Broadcasts: the create screen and the recipient's side in the web
 
 - Agent: claude-opus-5-5
@@ -7845,4 +7863,127 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Single-flight per person per isolate (a promise shared between requests can hang when the first request ends, and the devices of one person seldom share an isolate). A debounce or a short TTL on every poke (unread numbers and the rail would lag). A cheaper people query with a new index (a D1 migration, slower to ship during the incident).
 - Risk: low
 - Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · perf/waits-inbox-rows · waitsFor reads two capped halves
+
+- Agent: Claude Opus 5.5
+- Context: The waits query (`waitsFor`, `src/rooms.ts`), which `/api/me`, `/api/inbox`, the agents' `pending` and the digest use, went from 0.7M to 4.9M rows read in 30 min, in spikes. Its `ORDER BY w.ref LIKE 'u%', w.ts DESC LIMIT 60` cannot use the `waits_email (email, ts)` index. Each call read and joined every wait of the person (3.6k rows for the person with 800 waits).
+- Decision: Two halves, the news (`u`) and the rest, each `ORDER BY w.ts DESC LIMIT 60` on the index, then the same order and cap over their union. The result is the same set in the same order. Only rows with an equal `ts` can change places, and that order was not defined before either.
+- Other options: A new index on `waits (email, ref)` (a schema change, more writes). Joins after the cap (measured: little change). Two round trips, the news only when the rest is under 60 (one more D1 call for most people).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · feat/phone-tabs-layers-grid · Phone tabs: layers and grid, filled when open
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes chose pair 6 for the phone's foot bar (deco.chat thread df22340d, msg 2918: "Camadas / grade com fill e inbox preto e branco"): `layers-two-01` for Threads, `grid-01` for Salas, the open tab's icon filled, the cube in black and white when Inbox is not open. How to fill only part of an icon was not given.
+- Decision: Icon already takes `fill` (an SVG attribute), so no new `filled` prop. `scripts/icon-sprite.ts` gives each open path (one that does not end in Z) `fill="none"`, so a filled icon fills only its closed shapes; the stroke stays, so the size does not change. `layers-two-01` is stored as two paths (the open lower layer and the closed upper one), the same subpaths as the package's one path. The cube is `grayscale opacity-55` when Inbox is not open (the mock's value). Only the phone's foot bar changes: the desktop rail has no Threads or Salas item (its `grid-01` is "Salas da empresa", another item), so no other place changes.
+- Other options: A `filled` prop on Icon with a second filled sprite symbol (more code for the same result). Fill the whole layers path (it fills the open lower chevron too, which looks wrong). Change the icons in other places (not the same navigation items).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · feat/deco-org-rooms · A native app gets its own Studio tokens
+
+- Agent: Claude Opus 5.5
+- Context: Viktor approved Studio tokens sealed with each session: the cookie for a browser, a server record for a native app. Studio rotates the refresh token on each use (`@better-auth/oauth-provider`, 30 s reuse window). A copy of the browser's pair for the app would break one of the two at the first refresh.
+- Decision: After the consent of a native app (scope `person`), the browser goes once more through Studio (`/auth/studio/start?app=1`). The new pair goes sealed to `OAUTH_KV` (`studio-grant:<gid>`) only when the Studio account has the grant's email. Every failure still goes to the app's redirect: the app's sign-in never depends on Studio.
+- Other options: Copy the browser's pair (one session loses its refresh token within an hour). Move the pair to the app (the browser loses it). One pair for each person in KV (against "web: nothing on the server").
+- Risk: medium. The native sign-in has one more redirect through Studio; Studio shows its login page if its own session ended.
+- Undo: Remove the hop in `src/connect.ts`; the apps then read no organizations.
+- Status: open
+
+### 2026-12-18 · feat/deco-org-rooms · Stale organizations only when Studio is down
+
+- Agent: Claude Opus 5.5
+- Context: The design says: Studio down, the last cached value; no cache, org-only access denied. It does not say how long the last value lasts, or what a session with no token or a refused token gets.
+- Decision: The last answer serves for 24 hours, and only when Studio does not answer (5xx, 429, network). No token or a refused token gives no organizations, even with an older cached answer. A fresh answer (under 5 minutes) serves every session of the person.
+- Other options: Serve the last answer for 7 days (the refresh token's life). Serve it also when the token is refused (a person removed from Studio would keep org access).
+- Risk: low.
+- Undo: Change `ORGS_STALE_MS` and `down()` in `src/studioOrgs.ts`.
+- Status: open
+
+### 2026-12-18 · feat/deco-org-rooms · Organization main room: no leave, no delete
+
+- Agent: Claude Opus 5.5
+- Context: Every member of the organization is put in its main room when they open the chat. A member who left would come back at the next sync, and a deleted main room would keep its tombstone and never come back.
+- Decision: "Sair da sala" and "Apagar sala" are refused in a main room, with a message that says to archive it. `org_open` can't be switched off there. The sync puts people in with no "joined" line in the room (one line for each member of a big organization would be noise). The owner is the first member who opened the chat. The title is the organization's name when it was made.
+- Other options: Allow leaving and remember who left (a new table, against "no org snapshot"). Make the room owner-less.
+- Risk: low.
+- Undo: Remove the `isOrgMainId` checks in `src/api.ts` (leave) and `src/rooms.ts` (delete).
+- Status: open
+
+### 2026-12-18 · feat/deco-org-rooms · New org room starts private
+
+- Agent: Claude Opus 5.5
+- Context: "Nova sala" can pick one of your organizations. The design keeps private rooms inside an organization and puts the "Aberta para membros da organização" switch next to the domain switch, but does not say the default.
+- Decision: A new room in an organization starts private (`org_open` 0), as a room starts closed to the email domain. The dialog says so, and People has the switch.
+- Other options: Start open to the organization (a person who picks the organization as a label would share the room without knowing).
+- Risk: low.
+- Undo: Set `org_open` in `createBook` (`src/rooms.ts`).
+- Status: open
+
+### 2026-12-18 · feat/deco-org-rooms · Unit tests run locally, not committed
+
+- Agent: Claude Opus 5.5
+- Context: Viktor asked for tests of the sealing, `orgsFor`, the org rooms and the main room. The same day, #1400 (Gimenes) removed every unit test from the repository: only browser and e2e suites stay.
+- Decision: The tests (bun, with a D1 on `bun:sqlite`, a mocked Studio `fetch`) ran locally on the branch and are listed in the pull request. They are not committed.
+- Other options: Commit them under `scripts/*.test.ts` (against #1400; no CI job runs them). Write a browser suite (needs a local stack).
+- Risk: low.
+- Undo: Add the tests to the repository if the team wants them back.
+- Status: open
+
+### 2026-12-18 · feat/deco-org-rooms · Org link shipped dark; UI and main rooms behind ?preview=orgs until Valls's UX
+
+- Agent: Claude Opus 5.5
+- Context: Viktor wants the link between a room and a deco organization in production now, without a UI change. Rafael Valls designs the orgs UX in a separate pull request (#1434) behind `?preview=orgs`.
+- Decision: The backend and the data ship on: the sealed Studio tokens (web and native), `orgsFor`, `books.org_id`/`org_open*` and their index, `POST /api/books/:id/org-open`, `org_id` on `POST /api/books` and `/api/books/start`, `org_id` in `/api/me` rooms (one more column, no new query), the org fields of `GET /api/books/:id/org`, and the org path of `openToMe`/`requestAccess` (it matters only for a room with `org_id` and `org_open`, which no default screen sets). The web screens (the orgs in "Salas da empresa", the picker in "Nova sala", `OpenToOrg` in People and the invite dialog, "Entrar de novo") show only with `?preview=orgs` (`web/features/orgs/flag.ts`, the query param of #1434). Without it the web reads "Salas da empresa" only for a company email, as before. Main rooms are off (`ORG_MAIN_ROOMS = false`, `src/orgMain.ts`): `GET /api/org/rooms` makes no room and adds no member, and answers `main: null`. Its `orgs` and `orgs_state` stay (`orgsFor` is cached 5 minutes per person; no D1).
+- Other options: Hold the whole pull request until the UX lands (the token scope and the column would then ship with the UI, and old sessions would wait longer for a refresh token). Gate the main rooms with the query param (anyone could then make rooms by adding it).
+- Risk: low. The one visible change is Studio's consent for `offline_access` at the next sign-in.
+- Undo: Set `ORG_MAIN_ROOMS` to true and drop the `ORGS_PREVIEW` checks when the UX ships.
+- Status: open
+
+### 2026-12-18 · fix/dock-close-x · Panel closes with ✕, the card opens it
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (thread e29d6c87, msg 2898): after "hide panel", the button went to the left with its tooltip on. He asked to remove the dock button, keep only an ✕ to close, and open from the card beside the chat.
+- Decision:
+  - The panel's header has ✕ ("Fechar painel") in place of ◫. The top bar's ◫ ("Abrir painel") hides where the card shows (`@6xl` of the room layout, no call beside the chat). It stays in a narrow room and beside a call, where nothing else opens the panel with the mouse. ⌥⌘B is unchanged.
+  - A click on ✕ moves no focus (before, the focus went to the bar's ◫ and opened its tooltip). From the keyboard, the focus goes to the bar's ◫, else to the composer.
+  - After a click on ✕, the top bar's buttons run under the pointer, and the browser's hover check opened their tooltip. The room gets `data-quiet-bar` and the bar takes no pointer events until a real pointer move (movement not 0).
+- Other options: Remove ◫ everywhere (a narrow room would have no way to open the panel with the mouse). A timer to keep tooltips shut (a guess).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · fix/dm-unread-returns · A DM read from the Inbox, or opened after a look, moves its read point
+
+- Agent: Claude Opus 5.5
+- Context: The rail's DM badge ("<name>: 6 mensagens novas") came back after the person read the DM many times. The D1 row showed the cause: the reader's `human_reads.last_id` was 6 behind the DM's newest line and `members.opened_at` had not moved for two days, so no `room.here` of theirs counted as an open in that time. `Book.roomHere` took any entry of the same person in `http_here` as "already open", a look from the Inbox (peek) too, so opening the DM after a look was a heartbeat: no `markRead`, no poke. And a look with `reads` only read its thread (`thread_reads`), never the DM's read point, which `/api/me` sends as `read_id`. The app's `seen` hid the badge until the next load. Not the `/api/me` cache (#1439): the D1 row itself was behind.
+- Decision: A room open that replaces the same person's look is an open (markRead, `opened_at`, the poke). A look that reads a DM's main thread moves the DM's read point to that thread's newest line (`Book.lookRead`), without clearing waits, as `readOnPost` does for an author who looks from the Inbox. It writes only when the point moves (checked against the room's own `p:<email>` receipt, not D1), then pokes the reader with an activity poke after the write.
+- Other options: Patch `/api/me` or its cache (the cache was right, D1 was behind). A look at any room's thread moves the room's read point (PO #5569: a look reads its thread, not the rest of the room). A D1 write on every heartbeat (D1 is overloaded).
+### 2026-12-18 · perf/metrics-cache · AI spend report cached for 10 minutes
+
+- Agent: Claude Opus 5.5
+- Context: `GET /api/metrics/ai-spend` (`aiSpend`, `src/reports.ts`) had no cache. One call read every cost event of all time with `json_extract` and all of `router_log`: on prod (read-only), about 1.2 s of D1 time and 360k rows. D1 rate-limits on CPU over 10 s, and the report room opens this report together with costs and infra.
+- Decision: Cache the answer for 10 minutes in the Cache API, as `costsReport` and `infraMonitor` already do, and for 60 s when the OpenRouter read failed. The response shape does not change.
+- Other options: A rollup table of daily cost per event (a schema change and a writer). Indexes or generated columns for `dims` (a migration on a 1.4M-row table). Single-flight in the isolate (a promise shared between requests can hang when the first request ends).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · feat/narrow-panel-menu · Narrow room: panel items in the bar's ⋮
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (thread e29d6c87, msg 2971) asked for a ⋮ menu in place of the bar's ◫ in a narrow room (no card), and to merge it into an existing ⋮ if there is one.
+- Decision:
+  - One ⋮ ("Mais opções"). With the panel shut and no card (a room under `@6xl`, a call beside the chat), it lists the card's items under "Abrir nesta sala", with the card's pick. On a device with no hover it also has the thread's actions after a separator, so a tablet never shows two ⋮. With hover, the thread's actions stay hidden in it (the pencil is after the title).
+  - The trigger hides with a container query, but the menu is in a portal, so its items cannot. In a wide room on a tablet the ⋮ also lists the panel's items, beside the card.
+  - The focus goes back to ⋮ only after a key (Enter, arrows, Esc), not after a pointer, so no tooltip opens after a click.
+- Other options: A second ⋮ only for the panel (two ⋮ on a tablet). A submenu "Abrir nesta sala" inside ⋮ (one more click).
+- Conflict: AGENTS.md rule 14 says that on a computer Doc and Equipe are never only in a menu. In a narrow room they now are. Gimenes asked for it; a human must confirm the exception.
+- Risk: low
+- Undo: Revert the commit.
 - Status: open

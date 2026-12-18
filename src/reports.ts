@@ -446,7 +446,21 @@ export const COST_EVENTS: Record<string, "jev" | "llm"> = {
   mention_mail_preview: "llm",
   // ai_run (the old @vibe chat, removed Nov 2026) is left out; its rows go after EVENTS_KEEP_DAYS like the others.
 };
+// The AI spend (room app apps/gastos-ia.html): one call reads every cost event of all time with json_extract and all of
+// router_log (~1.2 s of D1 time and ~360k rows on 2026-12-18), enough to push D1 into "overloaded" when a few tabs open
+// the report rooms at once. Cached for 10 minutes like costsReport and infraMonitor; the numbers are daily totals.
 export async function aiSpend(env: Env, now = Date.now()): Promise<AiSpend> {
+  const key = new Request("https://ai-spend.internal/v1");
+  const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
+  const hit = await cache?.match(key);
+  if (hit) return (await hit.json()) as AiSpend;
+  const result = await aiSpendFresh(env, now);
+  // A failed OpenRouter read (openrouter_key null) is kept briefly, as infraMonitor keeps a Cloudflare failure.
+  const age = env.OPENROUTER_API_KEY && !result.openrouter_key ? 60 : 600;
+  await cache?.put(key, new Response(JSON.stringify(result), { headers: { "cache-control": `max-age=${age}` } }));
+  return result;
+}
+async function aiSpendFresh(env: Env, now: number): Promise<AiSpend> {
   const names = Object.keys(COST_EVENTS);
   const marks = names.map(() => "?").join(",");
   // name IN (…) and ts: the (name, ts) index covers both.

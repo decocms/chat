@@ -9,6 +9,7 @@ import {
   BROADCAST_MODES,
   BROADCAST_PICK_MAX,
   BROADCAST_RULE_MAX,
+  BROADCAST_STATUSES,
   BROADCAST_TITLE_MAX,
 } from "./broadcast";
 import { AGENT_STAGE_REASONS } from "./agentStage";
@@ -345,14 +346,26 @@ export type AccessRequestResult = z.infer<typeof AccessRequestResult>;
 /** A room open to your company (src/orgRooms.ts): `domain` is yours (null for a free provider), `org` the room's
  *  (null = private). */
 export const RoomOrgResult = z.object({
+  /** Your company email domain (null for a free provider). */
   domain: z.nullable(z.string()),
+  /** The email domain the room is open to (null = not open to a domain). Not a deco organization. */
   org: z.nullable(z.string()),
+  /** The deco organization (Studio's id) that the room belongs to; null = none (every room before 2026-12-18). */
+  org_id: z.nullable(z.string()),
+  /** Its name, only when you are a member of it (then you can switch org_open). */
+  org_name: z.nullable(z.string()),
+  /** "Aberta para membros da organização": its members join with one click. Always true in a main room. */
+  org_open: z.boolean(),
+  /** The organization's main room (src/orgMain.ts): org_open can't be switched off. */
+  org_main: z.boolean(),
 });
 export type RoomOrgResult = z.infer<typeof RoomOrgResult>;
 export const RoomOrgBody = z.object({ open: z.boolean() });
 /** The cover of a room open to your company that you did not join: never its content. */
 export const OrgRoom = z.object({
   id: z.string(),
+  /** The deco organization whose members it is open to; absent for a room open to your email domain. */
+  org_id: z.optional(z.string()),
   title: z.string(),
   icon: z.nullable(z.number()),
   people: z.number(),
@@ -364,9 +377,24 @@ export const OrgRoom = z.object({
   new: z.boolean(),
 });
 export type OrgRoom = z.infer<typeof OrgRoom>;
+/** One of your deco organizations (Studio) and its main room (src/orgMain.ts). */
+export const DecoOrg = z.object({
+  id: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  logo: z.nullable(z.string()),
+  /** Its main room; null while main rooms are off (src/orgMain.ts ORG_MAIN_ROOMS). */
+  main: z.nullable(z.string()),
+});
+export type DecoOrg = z.infer<typeof DecoOrg>;
 export const OrgRoomsResult = z.object({
   domain: z.nullable(z.string()),
   rooms: z.array(OrgRoom),
+  /** Your deco organizations (src/studioOrgs.ts). Absent from an older server. */
+  orgs: z.optional(z.array(DecoOrg)),
+  /** fresh: Studio answered; stale: Studio is down, the list is its last answer; none: no list (sign in again to
+   *  give this session access to your organizations). */
+  orgs_state: z.optional(z.enum(["fresh", "stale", "none"])),
 });
 export type OrgRoomsResult = z.infer<typeof OrgRoomsResult>;
 /** You looked at the company rooms: the ones opened up to `until` are no longer new. */
@@ -465,7 +493,11 @@ export const SetNameResult = z.object({
   name: z.string(),
 });
 export type SetNameResult = z.infer<typeof SetNameResult>;
-export const CreateRoomBody = z.object({ title: z.optional(z.string()) });
+export const CreateRoomBody = z.object({
+  title: z.optional(z.string()),
+  /** One of your deco organizations (Studio's id): the room belongs to it, private until opened to its members. */
+  org_id: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
+});
 export const CreateRoomResult = z.object({ id: z.string() });
 export type CreateRoomResult = z.infer<typeof CreateRoomResult>;
 /** A private group conversation from "Nova mensagem" (src/rooms.ts openGroup): two or more people besides you. */
@@ -568,6 +600,8 @@ export const BroadcastSummary = z.object({
     done: z.number(),
     read: z.number(),
     replied: z.number(),
+    /** People the sender took out of the count ("Dispensar"). */
+    dismissed: z.number(),
   }),
 });
 export type BroadcastSummary = z.infer<typeof BroadcastSummary>;
@@ -580,7 +614,8 @@ export const BroadcastRecipient = z.object({
   email: z.string(),
   name: z.nullable(z.string()),
   avatar: z.nullable(z.number()),
-  status: z.enum(["queued", "cancelled", "failed", "pending", "done"]),
+  /** shared/broadcast.ts BroadcastStatus. "dismissed": taken out of the count by the sender. */
+  status: z.enum(BROADCAST_STATUSES),
   error: z.nullable(z.string()),
   book_id: z.nullable(z.string()),
   thread: z.nullable(z.string()),
@@ -604,6 +639,13 @@ export const BroadcastNudgeResult = z.object({
   next_at: z.nullable(z.number()),
 });
 export type BroadcastNudgeResult = z.infer<typeof BroadcastNudgeResult>;
+/** POST /api/broadcasts/:id/dismiss ("Dispensar"): takes one person out of the count (no wait, no reminder, no
+ *  delivery if still queued). `undo`: brings them back. */
+export const BroadcastDismissBody = z.object({
+  email: z.string().check(z.minLength(3), z.maxLength(320)),
+  undo: z.optional(z.boolean()),
+});
+export type BroadcastDismissBody = z.infer<typeof BroadcastDismissBody>;
 /** GET /api/broadcasts/domains: your own company's domains (the canonical one and its verified aliases), the create
  *  screen's domain chips. Empty on a free provider. */
 export const BroadcastDomainsResult = z.object({
@@ -623,6 +665,11 @@ export const BroadcastPeopleResult = z.object({
 });
 export type BroadcastPeopleResult = z.infer<typeof BroadcastPeopleResult>;
 export const TextBody = z.object({ text: z.optional(z.string()) });
+/** "Nova sala" (POST /api/books/start): its first text, and optionally one of your deco organizations (CreateRoomBody). */
+export const StartRoomBody = z.object({
+  text: z.optional(z.string()),
+  org_id: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
+});
 export const StartRoomResult = z.object({
   id: z.string(),
   invited: z.array(z.string()),
@@ -1066,6 +1113,8 @@ export const MeBook = z.object({
   last_agent_name: z.optional(str),
   /** The folder on your rail this room is in (yours only, `folders`). */
   rail_folder: z.optional(str),
+  /** The deco organization (Studio's id) the room belongs to; null or absent = none. */
+  org_id: z.optional(str),
   /** When you starred the room (yours only): set = it is in your Favoritos, on top of the desktop sidebar. */
   favorite_at: z.optional(num),
   /** A call is on in the room: the names of who is in it, as a JSON array (null = no call). */

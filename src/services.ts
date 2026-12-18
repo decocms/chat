@@ -35,6 +35,8 @@ import {
   NotificationLevel,
 } from "../shared/schemas";
 import { startRoom } from "./start-room";
+import type { OrgsAnswer } from "./studioOrgs";
+import { ORG_MAIN_ROOMS, syncOrgMains } from "./orgMain";
 import { ARCHIVED_DMS_SQL } from "./archived";
 import { canDm, dmIds, openDmWith } from "./dm";
 import { openSmartInbox } from "./smartInbox";
@@ -42,6 +44,7 @@ import {
   broadcastDetail,
   closeBroadcast,
   createBroadcast,
+  dismissRecipient,
   listBroadcasts,
   nudgeBroadcast,
   ownDomains,
@@ -49,6 +52,7 @@ import {
   QUIET_BROADCAST_DM_SQL,
   resolveAudience,
   searchPeople,
+  touchTracker,
 } from "./broadcasts";
 import { findSecret } from "./secrets";
 import {
@@ -119,6 +123,7 @@ import {
   orgRooms,
   requestAccess,
   roomOrg,
+  setRoomOrgOpen,
   seeOrgRooms,
   setRoomOrg,
 } from "./orgRooms";
@@ -160,16 +165,53 @@ async function withAgentNames(env: Env, rows: Record<string, unknown>[]) {
 /** You and `col` share a room (both joined, not a DM); binds ?1 = you. */
 const SHARED = (col: string) =>
   `EXISTS (SELECT 1 FROM members x JOIN members y ON y.book_id = x.book_id JOIN books k ON k.id = x.book_id AND k.dm IS NULL WHERE x.email = ?1 AND y.email = ${col})`;
-const roomTitles = (json: string) => {
-  try {
-    const list: unknown = JSON.parse(json);
-    return Array.isArray(list)
-      ? list.filter((t): t is string => typeof t === "string").slice(0, 2)
-      : [];
-  } catch {
-    return [];
-  }
+type SharedRow = {
+  email: string;
+  name: string | null;
+  avatar: number | null;
+  handle: string | null;
+  title: string | null;
+  updated_at: number | null;
 };
+type SharedPerson = Omit<SharedRow, "title" | "updated_at"> & {
+  last: number;
+  rooms: string[];
+};
+/** The people of your rooms from one row per (person, shared room): the 200 most recently active, each with the
+ *  titles of the 2 newest rooms you share. */
+export function sharedPeople(rows: SharedRow[]): SharedPerson[] {
+  const by = new Map<string, { p: SharedPerson; r: SharedRow[] }>();
+  for (const row of rows) {
+    const at = Number(row.updated_at ?? 0);
+    const e = by.get(row.email);
+    if (!e)
+      by.set(row.email, {
+        p: {
+          email: row.email,
+          name: row.name,
+          avatar: row.avatar,
+          handle: row.handle,
+          last: at,
+          rooms: [],
+        },
+        r: [row],
+      });
+    else {
+      e.r.push(row);
+      if (at > e.p.last) e.p.last = at;
+    }
+  }
+  return [...by.values()]
+    .sort((a, b) => b.p.last - a.p.last)
+    .slice(0, 200)
+    .map(({ p, r }) => ({
+      ...p,
+      rooms: r
+        .sort((a, b) => Number(b.updated_at ?? 0) - Number(a.updated_at ?? 0))
+        .slice(0, 2)
+        .flatMap((x) => (typeof x.title === "string" ? [x.title] : [])),
+    }));
+}
 
 export async function meFor(
   env: Env,
@@ -207,9 +249,7 @@ export async function meFor(
   const keptAt = Number(cached?.headers.get(ME_PEOPLE_AT));
   const kept =
     cached?.status === 404 && keptAt > 0
-      ? z
-          .array(MePerson)
-          .safeParse(await cached.json().catch(() => null))
+      ? z.array(MePerson).safeParse(await cached.json().catch(() => null))
       : null;
   const keptPeople = kept?.success ? kept.data : null;
   // Colleagues for "Nova mensagem": everyone with an account and your company email domain (shared/dm.ts), after the
@@ -245,7 +285,7 @@ export async function meFor(
     db
       .prepare(
         // raw-text: books.last_text, flattened when written (Book.touch)
-        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.grp AS "group", b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
+        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.grp AS "group", b.org_id, b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
          coalesce(b.last_news_id, 0) AS last_news_id,
          coalesce(r.last_id, 0) AS read_id, b.last_by, b.last_text, b.last_deleted, b.last_agent,
          -- The last agent's current name by its id (a rename shows at once), the stored one for a row with no id.
@@ -293,35 +333,20 @@ export async function meFor(
       .all(),
     invitesFor(db, email),
     // People you share a room with (both joined), for "Nova mensagem": the rooms you share, most recent first.
-    // For a single shared room, look up its title by rowid. This keeps long titles out of the GROUP BY sort.
+    // One flat row per (person, shared room), grouped here (sharedPeople). A GROUP BY with a title subquery per
+    // person read ~10k rows a call for the people in the most rooms, and was the largest D1 cost.
     keptPeople
-      ? Promise.resolve({
-          results: [] as {
-            email: string;
-            name: string | null;
-            avatar: number | null;
-            handle: string | null;
-            rooms: string;
-          }[],
-        })
+      ? Promise.resolve([] as SharedPerson[])
       : db
-      .prepare(
-        `SELECT y.email, u.name, u.avatar, u.handle, max(k.updated_at) AS last,
-              CASE WHEN count(*) = 1 THEN json_array((SELECT title FROM books WHERE rowid = k.rowid))
-              ELSE (SELECT json_group_array(t) FROM (SELECT k2.title AS t FROM members x2 JOIN members y2 ON y2.book_id = x2.book_id
-                 JOIN books k2 ON k2.id = x2.book_id AND k2.dm IS NULL WHERE x2.email = ?1 AND y2.email = y.email ORDER BY k2.updated_at DESC LIMIT 2)) END AS rooms
+          .prepare(
+            `SELECT y.email, u.name, u.avatar, u.handle, k.title, k.updated_at
          FROM members x JOIN members y ON y.book_id = x.book_id AND y.email != x.email
          JOIN books k ON k.id = x.book_id AND k.dm IS NULL LEFT JOIN users u ON u.email = y.email
-        WHERE x.email = ?1 GROUP BY y.email ORDER BY last DESC LIMIT 200`,
-      )
-      .bind(email)
-      .all<{
-        email: string;
-        name: string | null;
-        avatar: number | null;
-        handle: string | null;
-        rooms: string;
-      }>(),
+        WHERE x.email = ?1`,
+          )
+          .bind(email)
+          .all<SharedRow>()
+          .then((r) => sharedPeople(r.results)),
     readProfile().catch((error) => {
       // Keep the account readable while the optional setting's migration retries.
       if (!/\bno such column: vibe_stale_alerts\b/i.test(String(error)))
@@ -346,7 +371,7 @@ export async function meFor(
     railFolders(db, email),
     waitCountsFor(db, email),
   ]);
-  const inRooms = new Set(people.results.map((r) => r.email));
+  const inRooms = new Set(people.map((r) => r.email));
   // Remember the language for emails sent later (mentions, invites): an explicit choice wins, else the browser's, once.
   // Your DM with each friend and your own ("Você"): src/dm.ts. An empty DM is left out of `books` above.
   const dms = await dmIds(
@@ -425,7 +450,7 @@ export async function meFor(
     people:
       keptPeople ??
       keep("people", MePerson, [
-        ...people.results.map((r) => ({ ...r, rooms: roomTitles(r.rooms) })),
+        ...people,
         ...colleagues
           .filter((r) => !inRooms.has(r.email))
           .map((r) => ({ ...r, rooms: [], domain: true })),
@@ -515,9 +540,20 @@ export function services(
   ctx: { waitUntil(p: Promise<unknown>): void },
   email: string,
   req0: Request,
-  opts: { agentRpc?: boolean } = {},
+  opts: {
+    agentRpc?: boolean;
+    /** The person's deco organizations from this request's session (src/auth.ts orgsForRequest). */
+    orgs?: () => Promise<OrgsAnswer>;
+  } = {},
 ): ApiServices {
   const en = reqLang(req0) === "en";
+  // Asked only when a route needs them, and at most once a request (src/studioOrgs.ts caches them per person).
+  let orgsOnce: Promise<OrgsAnswer> | undefined;
+  const orgs = (): Promise<OrgsAnswer> =>
+    (orgsOnce ??= opts.orgs
+      ? opts.orgs()
+      : Promise.resolve({ state: "none", orgs: [] }));
+  const myOrgs = async () => (await orgs()).orgs;
   return {
     en,
     isMember: (roomId) => isMember(env.DB, roomId, email),
@@ -615,7 +651,10 @@ export function services(
       // grant (it only reads).
       ...(opts.agentRpc
         ? {}
-        : { openRoom: (roomId: string) => openRoom(env, roomId, email) }),
+        : {
+            openRoom: (roomId: string) =>
+              openRoom(env, roomId, email, myOrgs),
+          }),
     },
     roomState: (roomId, query) =>
       bookStub(env, roomId).roomState(roomId, email, query),
@@ -977,17 +1016,55 @@ export function services(
         },
         roomId,
         email,
+        myOrgs,
       ),
-    roomOrg: (roomId) => roomOrg(env.DB, roomId, email),
+    roomOrg: (roomId) => roomOrg(env.DB, roomId, email, myOrgs),
     shareApp: (roomId, fileId) =>
       createShare(env, email, new URL(req0.url).origin, roomId, fileId, en),
     unshareApp: (token) => revokeShare(env, email, token),
     sharedApp: (roomId, fileId) =>
       findShare(env, email, new URL(req0.url).origin, roomId, fileId),
     setRoomOrg: (roomId, open) => setRoomOrg(env.DB, roomId, email, open),
+    setRoomOrgOpen: (roomId, open) =>
+      setRoomOrgOpen(env.DB, roomId, email, open, myOrgs),
     saveRail: (items) => saveRail(env.DB, email, items),
     setRailFolder: (id, patch) => setRailFolder(env.DB, email, id, patch),
-    orgRooms: () => orgRooms(env.DB, email),
+    // Your deco organizations, with the rooms open to their members. Their main rooms (src/orgMain.ts) are made, and
+    // you are put in them, only when ORG_MAIN_ROOMS is on (off for now: no D1 write here). Then one D1 batch at most
+    // once an hour, and the rooms that got you tell their members' lists.
+    orgRooms: async () => {
+      const mine = await orgs();
+      const synced = ORG_MAIN_ROOMS
+        ? await syncOrgMains(env, email, mine.orgs)
+        : { orgs: mine.orgs.map((o) => ({ ...o, main: null })), joined: [] };
+      if (synced.joined.length)
+        ctx.waitUntil(
+          Promise.all([
+            ...synced.joined.map((id) =>
+              bookStub(env, id)
+                .fetch("https://book/members-changed", { method: "POST" })
+                .catch(() => {}),
+            ),
+            poke(env, [email], { t: "me" }),
+            track(env, "org_main_joined", {
+              user: email,
+              dims: { n: synced.joined.length },
+            }),
+          ]),
+        );
+      const out = await orgRooms(env.DB, email, Date.now(), myOrgs);
+      return {
+        ...out,
+        orgs: synced.orgs.map(({ id, slug, name, logo, main }) => ({
+          id,
+          slug,
+          name,
+          logo,
+          main,
+        })),
+        orgs_state: mine.state,
+      };
+    },
     seeOrgRooms: (until) => seeOrgRooms(env.DB, email, until),
     decideRequest: async (roomId, who, approve) => {
       if (closedRoom(roomId)) return false;
@@ -1026,7 +1103,11 @@ export function services(
       });
       return true;
     },
-    createRoom: (title) => createBook(env, email, title),
+    createRoom: async (title, orgId) => {
+      if (orgId && !(await myOrgs()).some((o) => o.id === orgId))
+        return "not_in_org";
+      return createBook(env, email, title, orgId);
+    },
     openSmartInbox: () => openSmartInbox(env, email, en, ctx),
     snoozeBrief: async (book, thread, until) => {
       const id = await openSmartInbox(env, email, en);
@@ -1054,11 +1135,27 @@ export function services(
         }),
       list: async () => ({ broadcasts: await listBroadcasts(env.DB, email) }),
       get: (id) => broadcastDetail(env.DB, email, id),
-      nudge: (id) =>
-        nudgeBroadcast(env, email, id, async (trackerId) => {
+      nudge: async (id) => {
+        const out = await nudgeBroadcast(env, email, id, async (trackerId) => {
           await bookStub(env, trackerId).broadcastWake(trackerId);
-        }),
-      close: (id) => closeBroadcast(env, email, id),
+        });
+        if (!("error" in out) && out.nudged) await touchTracker(env, id);
+        return out;
+      },
+      close: async (id) => {
+        const out = await closeBroadcast(env, email, id);
+        if (out === "ok") await touchTracker(env, id);
+        return out;
+      },
+      dismiss: async (id, who, undo) => {
+        const out = await dismissRecipient(env, email, id, who, undo, {
+          rewait: (bookId) => bookStub(env, bookId).broadcastRewait(bookId),
+          kick: (trackerId) =>
+            bookStub(env, trackerId).broadcastWake(trackerId),
+        });
+        if (out === "ok") await touchTracker(env, id);
+        return out;
+      },
       check: (roomId, task) =>
         bookStub(env, roomId).broadcastCheck(roomId, email, task),
       domains: () => ownDomains(env.DB, email),
@@ -1086,7 +1183,9 @@ export function services(
         );
       return out;
     },
-    startRoom: async (text) => {
+    startRoom: async (text, orgId) => {
+      if (orgId && !(await myOrgs()).some((o) => o.id === orgId))
+        return "not_in_org";
       if (!(await env.AI_LIMIT.limit({ key: email })).success) return false;
       const out = await startRoom(
         env,
@@ -1095,6 +1194,7 @@ export function services(
         email,
         text,
         reqLang(req0),
+        orgId,
       );
       ctx.waitUntil(
         track(env, "book_created", {

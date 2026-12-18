@@ -121,9 +121,13 @@ export function createHomeApi(fetcher?: FetchLike) {
       api["smart-inbox"].snooze
         .$post({ json: { book_id, thread, until } }, { init: { signal } })
         .then((response) => read(response, OkResult)),
-    startRoom: (text: string, signal?: AbortSignal) =>
+    /** `org`: one of your deco organizations (DecoOrg.id); the room starts private inside it. */
+    startRoom: (text: string, signal?: AbortSignal, org?: string) =>
       api.books.start
-        .$post({ json: { text } }, { init: { signal } })
+        .$post(
+          { json: org ? { text, org_id: org } : { text } },
+          { init: { signal } },
+        )
         .then((response) => read(response, StartRoomResult)),
     /** One file into a room, as the room's composer uploads it (POST /api/books/:id/files). */
     upload: (id: string, file: File, signal?: AbortSignal) =>

@@ -21,7 +21,12 @@ export function sprite(source: Record<string, readonly string[]>): string {
     for (const d of paths)
       if (!PATH_DATA.test(d))
         throw new Error(`Icon path is not path data: ${name}`);
-    const body = paths.map((d) => `<path d="${d}"/>`).join("");
+    // An open path (not ending in Z) never fills, so `fill="currentColor"` on Icon fills only the closed shapes.
+    const body = paths
+      .map((d) =>
+        /z\s*$/i.test(d) ? `<path d="${d}"/>` : `<path d="${d}" fill="none"/>`,
+      )
+      .join("");
     return `<symbol id="${name}" viewBox="0 0 24 24">${body}</symbol>`;
   });
   return `<svg xmlns="http://www.w3.org/2000/svg">\n${symbols.join("\n")}\n</svg>\n`;

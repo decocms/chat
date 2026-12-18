@@ -174,6 +174,9 @@ import {
 } from "../shared/jsonRpc";
 import type { RoomCommand } from "../shared/commands";
 
+/** How long the sender's smart Inbox waits after a change before it edits a broadcast's tracking card: the changes of
+ *  that time are one edit (Book.broadcastTouched). */
+const BROADCAST_CARD_DELAY_MS = 2000;
 /** Why an agent cannot close a broadcast's task or thread (Book.agentTask, Book.agentEdit). */
 const BROADCAST_AGENT_REFUSED =
   "this is a broadcast for your human: only they mark it done (Feito/Ciente) or remove it. Help with the task, then tell them it is ready.";
@@ -196,9 +199,19 @@ type BroadcastThread = {
   replied_at: number | null;
   done_at: number | null;
 };
+/** Whose message a caller may delete, as SQL on `messages` (?3 = the caller's email from the session, ?4 = 1 for an
+ *  agent): a person their own messages and their own agents' (agent messages carry their human's email as author,
+ *  kind 'agent'); an agent only the ones it posted. Never someone else's, whatever the caller's role (P0, #2958). */
+const OWN_DELETE_SQL = `author = ?3 AND (?4 = 0 OR kind = 'agent')`;
+/** Whose message a caller may edit: only its author, a person their own (not their agent's), an agent its own. */
+const OWN_EDIT_SQL = `author = ?4 AND (CASE WHEN kind = 'agent' THEN 1 ELSE 0 END) = ?5`;
 /** A room command the server turned down: its reason goes back to a correlated sender (see webSocketMessage). */
 class Refused {
-  constructor(readonly error: string) {}
+  /** status: 403 not yours, 404 no such thing (room.command maps them to FORBIDDEN / NOT_FOUND). */
+  constructor(
+    readonly error: string,
+    readonly status?: number,
+  ) {}
 }
 class DismissedThread {
   constructor(readonly revision: number) {}
@@ -275,10 +288,15 @@ import {
   unsubscribeUrl,
 } from "./mentionmail";
 import { bookStub, DECLINE_HOLD_MS, docRoomStub, logSlowBook } from "./rooms";
-import { broadcastFanout, type BroadcastDelivery } from "./broadcasts";
+import {
+  broadcastFanout,
+  broadcastTrack,
+  type BroadcastDelivery,
+} from "./broadcasts";
 import {
   BROADCAST_REPLY_ALERT_MAX,
   broadcastLine,
+  trackCardSpec,
   broadcastNudgeLine,
   broadcastRepliesLine,
   broadcastTrackLine,
@@ -5536,6 +5554,24 @@ export class Book extends DurableObject<Env> {
     this.ctx.waitUntil(next);
     return next;
   }
+  /** A recipient's state changed in D1: the sender's smart Inbox changes the broadcast's tracking card. */
+  private bcTouch(rows: readonly Pick<BroadcastThread, "tracker" | "broadcast">[]) {
+    const by = new Map<string, Set<string>>();
+    for (const r of rows)
+      if (r.tracker) by.set(r.tracker, (by.get(r.tracker) ?? new Set()).add(r.broadcast));
+    for (const [tracker, ids] of by)
+      this.ctx.waitUntil(
+        bookStub(this.env, tracker)
+          .broadcastTouched(tracker, [...ids])
+          .catch((e) => console.error("broadcast touch", String(e))),
+      );
+  }
+  /** A dismissed person came back (src/broadcasts.ts dismissRecipient): their c wait is written again. */
+  async broadcastRewait(bookId: string) {
+    this.bind(bookId);
+    this.sql.exec(`DELETE FROM meta WHERE k = 'bc_waits'`);
+    this.epicsChanged();
+  }
   /** The broadcast of a thread in this DM. */
   broadcastOf(thread: string | null | undefined): BroadcastThread | undefined {
     if (!thread || thread === "main" || !this.isDm) return undefined;
@@ -5662,7 +5698,9 @@ export class Book extends DurableObject<Env> {
     const r = row;
     await this.bcD1(async () => {
       await this.env.DB.prepare(
-        `UPDATE broadcast_recipients SET state = 'sent', error = NULL, book_id = ?, thread = ?, task_id = ?, msg_id = ?,
+        // A person the sender dismissed meanwhile stays dismissed (src/broadcasts.ts dismissRecipient).
+        `UPDATE broadcast_recipients SET state = CASE WHEN state = 'dismissed' THEN state ELSE 'sent' END, error = NULL,
+           book_id = ?, thread = ?, task_id = ?, msg_id = ?,
            sent_at = coalesce(sent_at, ?), dm_quiet = ? WHERE broadcast_id = ? AND email = ?`,
       )
         .bind(
@@ -5717,6 +5755,7 @@ export class Book extends DurableObject<Env> {
             // raw-text: a c wait's own text (mode|due), not a message
             `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts)
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE NOT EXISTS (SELECT 1 FROM broadcasts WHERE id = ?9 AND closed_at IS NOT NULL)
+               AND NOT EXISTS (SELECT 1 FROM broadcast_recipients WHERE broadcast_id = ?9 AND email = ?3 AND state = 'dismissed')
              ON CONFLICT (book_id, ref, email) DO UPDATE SET thread = excluded.thread, topic = excluded.topic`,
           ).bind(
             bookId,
@@ -5748,6 +5787,7 @@ export class Book extends DurableObject<Env> {
             done ? now : null,
             r.thread,
           );
+        this.bcTouch(changed.map((c) => c.r));
       },
     };
   }
@@ -5788,7 +5828,8 @@ export class Book extends DurableObject<Env> {
         `UPDATE broadcast_recipients SET replied_at = coalesce(replied_at, ?), last_reply = ? WHERE broadcast_id = ? AND email = ?`,
       )
         .bind(now, last, bc.broadcast, bc.recipient)
-        .run(),
+        .run()
+        .then(() => this.bcTouch([bc])),
     );
     if (bc.total > BROADCAST_REPLY_ALERT_MAX && bc.tracker)
       this.ctx.waitUntil(
@@ -5838,7 +5879,7 @@ export class Book extends DurableObject<Env> {
             `UPDATE broadcast_recipients SET read_at = coalesce(read_at, ?) WHERE broadcast_id = ? AND email = ?`,
           ).bind(now, r.broadcast, r.recipient),
         ),
-      ),
+      ).then(() => this.bcTouch(rows)),
     );
   }
   /** "Lembrar pendentes" for one person (src/broadcasts.ts broadcastFanout): a line of the sender in the thread that
@@ -5898,6 +5939,8 @@ export class Book extends DurableObject<Env> {
         broadcastTrackLine(b.title, b.total, b.en),
         { quiet: true, noWake: true, noPush: true },
       );
+      // Its tracking card comes with the first run of the alarm (broadcastCards).
+      if (m) this.bcDirty([b.id]);
       const thread = m
         ? this.createEpic(b.title, [], [], "", undefined, {
             from: m.id,
@@ -5932,16 +5975,76 @@ export class Book extends DurableObject<Env> {
   private async broadcastRun() {
     const mark = this.get("bc_fanout");
     const bookId = this.get("book_id");
-    if (!mark || !bookId || !this.isSmartInbox) return;
-    try {
-      if (await broadcastFanout(this.env, bookId))
-        await this.wakeAt(Date.now() + 500);
-      else if (this.get("bc_fanout") === mark)
-        this.sql.exec(`DELETE FROM meta WHERE k = 'bc_fanout'`);
-    } catch (e) {
-      console.error("broadcast fanout", String(e));
-      await this.wakeAt(Date.now() + 30_000);
-    }
+    if (!bookId || !this.isSmartInbox) return;
+    if (mark)
+      try {
+        if (
+          await broadcastFanout(this.env, bookId, Date.now(), (ids) =>
+            this.bcDirty(ids),
+          )
+        )
+          await this.wakeAt(Date.now() + 500);
+        else if (this.get("bc_fanout") === mark)
+          this.sql.exec(`DELETE FROM meta WHERE k = 'bc_fanout'`);
+      } catch (e) {
+        console.error("broadcast fanout", String(e));
+        await this.wakeAt(Date.now() + 30_000);
+      }
+    await this.broadcastCards(bookId).catch((e) =>
+      console.error("broadcast cards", String(e)),
+    );
+  }
+  /** Broadcasts whose tracking card must change (meta bc_dirty: their ids). */
+  private bcDirty(ids: readonly string[]) {
+    const known = this.jsonMeta<string[]>("bc_dirty") ?? [];
+    const all = [...new Set([...known, ...ids])];
+    if (all.length !== known.length) this.set("bc_dirty", JSON.stringify(all));
+  }
+  /** A recipient's state changed (their DM room), or the sender nudged, closed or dismissed (src/broadcasts.ts
+   *  touchTracker): the tracking cards change on the alarm, BROADCAST_CARD_DELAY_MS later, so many changes at once
+   *  are one edit. */
+  async broadcastTouched(bookId: string, ids: string[]) {
+    this.bind(bookId);
+    if (!this.isSmartInbox) return;
+    this.bcDirty(ids);
+    await this.wakeAt(Date.now() + BROADCAST_CARD_DELAY_MS);
+  }
+  /** The tracking cards that wait (bc_dirty), each changed in place on the broadcast's first line here. The change
+   *  reaches the sender as any card edit: msgCard on the room's sockets, and a room "edit" on their ws-me. */
+  async broadcastCards(bookId: string) {
+    const ids = this.jsonMeta<string[]>("bc_dirty") ?? [];
+    if (!ids.length) return 0;
+    this.sql.exec(`DELETE FROM meta WHERE k = 'bc_dirty'`);
+    let n = 0;
+    for (const id of ids) if (await this.broadcastCard(bookId, id)) n++;
+    return n;
+  }
+  /** One broadcast's tracking card (shared/broadcast.ts trackCardSpec), on the first line of its thread here. */
+  private async broadcastCard(bookId: string, id: string) {
+    const t = this.sql
+      .exec<{ thread: string | null; en: number | null }>(
+        `SELECT thread, en FROM broadcast_tracks WHERE broadcast = ?`,
+        id,
+      )
+      .toArray()[0];
+    if (!t?.thread) return false;
+    const origin = this.sql
+      .exec<{ id: number }>(
+        `SELECT m.id FROM epics e JOIN messages m ON m.id = e.from_msg WHERE e.id = ? AND m.deleted IS NULL`,
+        t.thread,
+      )
+      .toArray()[0]?.id;
+    if (!origin) return false;
+    const rev = Number(this.get(`bc_rev:${id}`) ?? 0) + 1;
+    const track = await broadcastTrack(this.env.DB, id, rev);
+    if (!track) return false;
+    const url = `${publicOrigin(this.env)}/b/${bookId}?t=${encodeURIComponent(t.thread)}`;
+    const json = JSON.stringify(cardOf(trackCardSpec(track, url, !!t.en), bookId));
+    this.sql.exec(`UPDATE messages SET card = ? WHERE id = ?`, json, origin);
+    this.set(`bc_rev:${id}`, String(rev));
+    this.broadcast({ t: "msgCard", id: origin, card: json });
+    this.roomEvent("edit", origin);
+    return true;
   }
   /** A recipient replied to a broadcast of more than BROADCAST_REPLY_ALERT_MAX people (Book.broadcastSaw in their
    *  DM): one line for the owner in the broadcast's thread here ("3 respostas novas: Ana, Bruno, Caio"). While that
@@ -6517,10 +6620,24 @@ export class Book extends DurableObject<Env> {
     this.sql.exec(`UPDATE epics SET status = ? WHERE id = ?`, status, id);
     this.epicsChanged();
   }
-  // Humans only: removes the epic, its tasks and its discussion.
-  deleteEpic(id: string) {
+  // Removes the epic, its tasks and its discussion. `by` (the caller's email from the session, or 'ai' for an agent's
+  // delete_thread) must be the author of every message in it, but vibe's ('ai'): a thread with someone else's message
+  // is not deleted (P0, #2958). The rule is in the DELETE itself; 0 rows = refused.
+  deleteEpic(id: string, by: string) {
     if (id === "main" || !this.epics().some((epic) => epic.id === id))
-      return new Refused("unknown epic");
+      return new Refused("unknown epic", 404);
+    const allowed = this.sql
+      .exec(
+        `DELETE FROM epics WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM messages WHERE thread = ?1 AND author NOT IN ('ai', ?2)) RETURNING id`,
+        id,
+        by,
+      )
+      .toArray().length;
+    if (!allowed)
+      return new Refused(
+        "other people wrote in this thread: only a thread with only your messages can be deleted (close it instead)",
+        403,
+      );
     const bookId = this.get("book_id");
     // A reply thread the router made, deleted soon: maybe the question was not one (a suggested case).
     const made = this.get(`router_made:${id}`);
@@ -6548,9 +6665,12 @@ export class Book extends DurableObject<Env> {
       )
       .toArray()[0]?.top;
     this.sql.exec(`DELETE FROM tasks WHERE epic_id = ?`, id);
-    this.sql.exec(`DELETE FROM messages WHERE thread = ?`, id);
+    this.sql.exec(
+      `DELETE FROM messages WHERE thread = ?1 AND author IN ('ai', ?2)`,
+      id,
+      by,
+    );
     if (top) this.ctx.waitUntil(this.relast(top));
-    this.sql.exec(`DELETE FROM epics WHERE id = ?`, id);
     this.sql.exec(`DELETE FROM meta WHERE k = ?`, `doc:${id}`);
     // The deleted relay is no longer among the epics that membership changes kick.
     if (bookId)
@@ -7442,14 +7562,19 @@ export class Book extends DurableObject<Env> {
     return this.react(id, `${email}#agent`, emoji);
   }
   /** Edit or delete a message (Gui #4276, #4312). Only its author edits it: a person their own messages, an agent the
-   *  ones it posted (kind 'agent'). The author deletes; the room owner (the only admin) deletes any. The old text, files
-   *  and card go to message_edits, which only the owner reads (messageHistory): everyone else sees "(edited)" or the
-   *  "message deleted" tombstone, and the room, read_room and search see only the current text. */
+   *  ones it posted (kind 'agent'). A person deletes their own messages and the ones of their own agents (author = their
+   *  email, kind 'agent'); an agent deletes only the ones it posted. Nobody deletes another person's message, also not
+   *  the room or DM owner (P0, Gimenes #2958). The ownership rule is in the UPDATE itself (OWN_DELETE_SQL, OWN_EDIT_SQL),
+   *  not only in a check before it. The old text, files and card go to message_edits, which only the owner reads
+   *  (messageHistory): everyone else sees "(edited)" or the "message deleted" tombstone, and the room, read_room and
+   *  search see only the current text. */
   async changeMessage(
     id: number,
     by: { email: string; agent: boolean },
     text: string | null,
-  ): Promise<{ ok: true } | { ok: false; error: string }> {
+  ): Promise<
+    { ok: true } | { ok: false; error: string; status: 403 | 404 | 409 | 400 }
+  > {
     const row = this.sql
       .exec<{
         author: string;
@@ -7466,17 +7591,14 @@ export class Book extends DurableObject<Env> {
         id,
       )
       .toArray()[0];
-    if (!row) return { ok: false, error: "no such message in this room" };
-    if (row.deleted) return { ok: false, error: "this message was deleted" };
-    const author =
-      row.author === by.email && (row.kind === "agent") === by.agent;
+    if (!row)
+      return { ok: false, error: "no such message in this room", status: 404 };
+    if (row.deleted)
+      return { ok: false, error: "this message was deleted", status: 404 };
+    const forbidden = (error: string) =>
+      ({ ok: false, error, status: 403 }) as const;
     const now = Date.now();
     if (text === null) {
-      if (!author && (by.agent || !(await this.isOwner(by.email))))
-        return {
-          ok: false,
-          error: "only its author or the room owner can delete a message",
-        };
       // A thread started from this message keeps its origin (Gimenes #4621): delete the thread first.
       if (
         this.sql.exec(`SELECT 1 FROM epics WHERE from_msg = ?`, id).toArray()
@@ -7485,7 +7607,26 @@ export class Book extends DurableObject<Env> {
         return {
           ok: false,
           error: "a thread started from this message; it cannot be deleted",
+          status: 409,
         };
+      // The rule lives in the UPDATE: 0 rows = not yours (the row exists, read above).
+      const done = this.sql
+        .exec(
+          `UPDATE messages SET text = '', files = NULL, card = NULL, choices = NULL, poll = NULL, deleted = ?1
+            WHERE id = ?2 AND deleted IS NULL AND ${OWN_DELETE_SQL}
+              AND NOT EXISTS (SELECT 1 FROM epics WHERE from_msg = ?2) RETURNING id`,
+          now,
+          id,
+          by.email,
+          by.agent ? 1 : 0,
+        )
+        .toArray().length;
+      if (!done)
+        return forbidden(
+          by.agent
+            ? "you can delete only the messages you posted"
+            : "you can delete only your own messages and the ones of your own agents",
+        );
       this.sql.exec(
         `INSERT INTO message_edits (msg_id, kind, text, files, card, by, ts) VALUES (?, 'delete', ?, ?, ?, ?, ?)`,
         id,
@@ -7494,11 +7635,6 @@ export class Book extends DurableObject<Env> {
         row.card,
         by.agent ? `${by.email}#agent` : by.email,
         now,
-      );
-      this.sql.exec(
-        `UPDATE messages SET text = '', files = NULL, card = NULL, choices = NULL, poll = NULL, deleted = ? WHERE id = ?`,
-        now,
-        id,
       );
       // Its files leave the room too (Files tab, links, get_file): only the owner still opens them, from the history.
       const gone = storedFileRefs(row.files).map((f) => f.id);
@@ -7518,8 +7654,8 @@ export class Book extends DurableObject<Env> {
       this.forYouTouch(id);
       return { ok: true };
     }
-    if (!author)
-      return { ok: false, error: "only its author can edit a message" };
+    if (!(row.author === by.email && (row.kind === "agent") === by.agent))
+      return forbidden("only its author can edit a message");
     // The whole text linked again (PR 2), a person's edit or an agent's: no diff against the old one. With its author,
     // as a new message is linked (addMessage), so the author's own short `@<agent>` links the same way.
     text = await this.linkText(
@@ -7527,32 +7663,42 @@ export class Book extends DurableObject<Env> {
       row.author,
     );
     if (!text)
-      return { ok: false, error: "empty message: to remove it, delete it" };
+      return {
+        ok: false,
+        error: "empty message: to remove it, delete it",
+        status: 400,
+      };
     const secret = findSecret(text);
     if (secret)
       return {
         ok: false,
         error: `blocked: looks like a secret (${secret}). Never post secrets in a room; send them through a secure channel.`,
+        status: 400,
       };
     if (text === row.text) return { ok: true }; // raw-text: dedupe: the stored text against the edit
+    // Who the text mentioned before the edit, read before it changes (Cecilia: an edit notifies only who it adds).
+    const before = row.private_to
+      ? null
+      : await this.refsOf(row.text ?? "", row.author).catch(() => null); // raw-text: stored: refs index the stored text
+    // The edited text carries its mentions as links (linkText above), so its old refs go (PR 3): they pointed at the
+    // old text. The author rule lives in the UPDATE too: 0 rows = not yours, or deleted meanwhile.
+    const done = this.sql
+      .exec(
+        `UPDATE messages SET text = ?1, edited = ?2, refs = NULL WHERE id = ?3 AND deleted IS NULL AND ${OWN_EDIT_SQL} RETURNING id`,
+        text,
+        now,
+        id,
+        by.email,
+        by.agent ? 1 : 0,
+      )
+      .toArray().length;
+    if (!done) return forbidden("only its author can edit a message");
     this.sql.exec(
       `INSERT INTO message_edits (msg_id, kind, text, by, ts) VALUES (?, 'edit', ?, ?, ?)`,
       id,
       row.text, // raw-text: stored: message_edits keeps the old version as it was
       by.agent ? `${by.email}#agent` : by.email,
       now,
-    );
-    // Who the text mentioned before the edit, read before it changes (Cecilia: an edit notifies only who it adds).
-    const before = row.private_to
-      ? null
-      : await this.refsOf(row.text ?? "", row.author).catch(() => null); // raw-text: stored: refs index the stored text
-    // The edited text carries its mentions as links (linkText above), so its old refs go (PR 3): they pointed at the
-    // old text.
-    this.sql.exec(
-      `UPDATE messages SET text = ?, edited = ?, refs = NULL WHERE id = ?`,
-      text,
-      now,
-      id,
     );
     this.broadcastAbout(id, { t: "msgEdit", id, text, edited: now });
     this.ctx.waitUntil(this.relast(id));
@@ -7939,7 +8085,8 @@ export class Book extends DurableObject<Env> {
   /** room.here: this person's app shows the room (thread), or left it (here = false). Online and reads follow, as
    *  for a socket. The answer is who is online, and whether this opened the room (the heartbeat repeats it).
    *  peek: a look from the Home (the Inbox's open item, as /ws/:id?peek=1 was): it gets the live events, and is not
-   *  online and reads nothing. It never replaces the room open in a tab of the same person. */
+   *  online. With `reads` it reads its thread, and a DM's main thread moves the DM's read point (lookRead). It never
+   *  replaces the room open in a tab of the same person; a room open replaces a look, and counts as an open. */
   roomHere(
     bookId: string,
     email: string,
@@ -7964,12 +8111,17 @@ export class Book extends DurableObject<Env> {
           peek: true,
           ...(reads ? { reads: true as const } : {}),
         };
+        if (reads && thread === "main" && this.isDm) this.lookRead(email);
       } else delete all[email];
       this.set("http_here", JSON.stringify(all));
       this.hereCache = all;
       return { online: this.online(), opened: false };
     }
-    const opened: boolean = here && this.knownThread(thread) && !all[email];
+    // A look of the same person (peek, the Inbox's open item) does not make this a heartbeat: the room was not open, so
+    // this open reads it (markRead below). Counting the look as open kept the DM's read point (human_reads) behind.
+    const was = all[email];
+    const opened: boolean =
+      here && this.knownThread(thread) && (!was || !!was.peek);
     if (here && this.knownThread(thread))
       all[email] = { thread, until: Date.now() + HTTP_HERE_MS };
     else delete all[email];
@@ -7993,6 +8145,29 @@ export class Book extends DurableObject<Env> {
     // opened: not here a moment ago (a heartbeat is not an open).
     return { online, opened };
   }
+  /** A look that reads a DM's main thread (room.here peek + reads) read the DM: the person's read point (human_reads,
+   *  /api/me read_id, the rail's DM badge) moves to its newest line, as the app's own `seen` already has it. No waits
+   *  are cleared: the asks of the DM's other threads stay (PO #5569), as for an author in readOnPost. Only when the
+   *  point moves: the look's heartbeat reads the room's own receipt (p:<email>, written by markRead), not D1. Then the
+   *  person's /api/me is stale (an activity poke: their people list is kept), after the write, never before it. */
+  private lookRead(email: string) {
+    const top =
+      (this.sql
+        .exec(`SELECT max(id) AS id FROM messages WHERE thread = 'main'`)
+        .one().id as number | null) ?? 0;
+    const read =
+      this.sql
+        .exec<{
+          read: number;
+        }>(`SELECT read FROM receipts WHERE agent = ?`, `p:${email}`)
+        .toArray()[0]?.read ?? 0;
+    if (top <= read) return;
+    this.ctx.waitUntil(
+      this.markRead([email], top, false)
+        .then(() => poke(this.env, [email], { t: "me" }, { activity: true }))
+        .catch((e) => console.error("look read", String(e))),
+    );
+  }
   /** room.command: one room command over HTTP, as the socket runs it. The events the socket would have sent to this
    *  tab alone (files, doc, history, a repeat) come back in `events`. thread.open is room.here's thread. */
   async httpCommand(
@@ -8001,7 +8176,7 @@ export class Book extends DurableObject<Env> {
     command: RoomCommand,
   ): Promise<
     | { ok: true; events: unknown[]; dismiss_revision?: number }
-    | { ok: false; error: string }
+    | { ok: false; error: string; status?: number }
   > {
     this.bind(bookId);
     if (command.t === "thread.open") {
@@ -8017,7 +8192,8 @@ export class Book extends DurableObject<Env> {
       close: () => {},
     } as unknown as WebSocket;
     const out = await this.runCommand(tab, email, command);
-    if (out instanceof Refused) return { ok: false, error: out.error };
+    if (out instanceof Refused)
+      return { ok: false, error: out.error, status: out.status };
     const events = frames.flatMap((f) => {
       try {
         const v = JSON.parse(f) as { method?: string; params?: object };
@@ -12782,7 +12958,8 @@ export class Book extends DurableObject<Env> {
               error:
                 'people or agents wrote in this epic\'s thread: mark it done instead (update_thread status: "done")',
             };
-          this.deleteEpic(e);
+          const r = this.deleteEpic(e, "ai");
+          if (r instanceof Refused) return { ok: false, error: r.error };
           return { ok: true };
         }
         case "move_message": {
@@ -14003,7 +14180,7 @@ export class Book extends DurableObject<Env> {
           { email, agent: false },
           m.t === "msg.edit" ? m.text : null, // raw-text: the edit as the client sent it (stored)
         );
-        if (!r.ok) return new Refused(r.error);
+        if (!r.ok) return new Refused(r.error, r.status);
         this.ctx.waitUntil(
           track(this.env, "message_change", {
             user: email,
@@ -14138,7 +14315,7 @@ export class Book extends DurableObject<Env> {
         return this.renameEpic(String(m.id), title);
       }
       case "epic.del":
-        return this.deleteEpic(String(m.id));
+        return this.deleteEpic(String(m.id), email);
       case "epic.kill":
         return this.killThread(String(m.id), email, m.via ?? "app");
       case "epic.restore":

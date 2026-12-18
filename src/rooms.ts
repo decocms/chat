@@ -44,9 +44,9 @@ import {
 } from "./forYou";
 import type { InboxThreadsResult } from "../shared/schemas";
 import { DECLINE_HOLD_MS } from "./inviteHold";
-import { closedRoom, groupPeople, groupTitle, isChatChannelId, isOwnerOnlyId, CHANNEL_REFUSED } from "../shared/dm";
+import { closedRoom, groupPeople, groupTitle, isChatChannelId, isOrgMainId, isOwnerOnlyId, CHANNEL_REFUSED } from "../shared/dm";
 import { openDm, splitGroup } from "./dm";
-import { openToMe } from "./orgRooms";
+import { openToMe, type MyOrgs } from "./orgRooms";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
 // signed gives a session for it (src/calls.ts).
@@ -108,11 +108,11 @@ export async function joinRoom(env: Env, bookId: string, who: string) {
 }
 
 /** Someone not in `id` opens it (the /b/* page, the room socket, room.get): their DM is made (src/dm.ts openDm), and a
- *  room open to their company lets them in, as "Entrar" and "Pedir acesso" do (src/orgRooms.ts). True when they are a
- *  member now. */
-export async function openRoom(env: Env, id: string, email: string) {
+ *  room open to their company or to their deco organization lets them in, as "Entrar" and "Pedir acesso" do
+ *  (src/orgRooms.ts). True when they are a member now. */
+export async function openRoom(env: Env, id: string, email: string, myOrgs?: MyOrgs) {
   if (await openDm(env, id, email)) return true;
-  if (!(await openToMe(env.DB, id, email))) return false;
+  if (!(await openToMe(env.DB, id, email, myOrgs))) return false;
   await joinRoom(env, id, email);
   await Promise.all([
     poke(env, [email], { t: "me" }),
@@ -209,13 +209,15 @@ export const docRoomName = (id: string, epic?: string) =>
 export const docRoomStub = (env: Env, id: string, epic?: string) =>
   env.DOC_ROOMS.get(env.DOC_ROOMS.idFromName(docRoomName(id, epic)));
 
-export async function createBook(env: Env, email: string, title?: string) {
+/** A new room. `orgId`: one of the person's deco organizations (the caller checks it with Studio); the room starts
+ *  private inside it (`org_open` 0: "Aberta para membros da organização" turns it on). */
+export async function createBook(env: Env, email: string, title?: string, orgId?: string) {
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   const now = Date.now();
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO books (id, title, folder, summary, owner, created_at, updated_at) VALUES (?, ?, NULL, '', ?, ?, ?)`,
-    ).bind(id, (title || "Nova sala").slice(0, 120), email, now, now),
+      `INSERT INTO books (id, title, folder, summary, owner, created_at, updated_at, org_id) VALUES (?, ?, NULL, '', ?, ?, ?, ?)`,
+    ).bind(id, (title || "Nova sala").slice(0, 120), email, now, now, orgId ?? null),
     env.DB.prepare(`INSERT INTO members (book_id, email) VALUES (?, ?)`).bind(
       id,
       email,
@@ -547,8 +549,22 @@ export const threadWaitsFor = async (db: D1Database, email: string) =>
 /** A hook question lives at most 630 s. The row it leaves behind expires after ASK_LIFE_MS (15 min). */
 export const hookWaitCutoff = (now = Date.now()) => now - ASK_LIFE_MS;
 
+/** One half of waitsFor: the news (u) or the rest, newest first, ≤60. ORDER BY ts alone walks waits_email (email, ts)
+ *  from the newest row and stops at 60 rows. */
+const waitsHalf = (news: boolean) =>
+  // raw-text: waits.text, flattened when written
+  `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via,
+    (SELECT 1 FROM thread_dismissals d WHERE d.book_id = w.book_id AND d.thread = w.thread
+      AND d.email = w.email AND d.dismissed = 1) AS thread_dismissed
+   FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
+   LEFT JOIN users u ON u.email = w.author
+   WHERE w.email = ?1 AND m.archived_at IS NULL AND (?2 IS NULL OR w.book_id = ?2)
+     AND NOT (w.ref LIKE 'a%' AND w.ts < ?3) AND NOT (${QUIET_THREAD_SQL}) AND w.ref ${news ? "" : "NOT "}LIKE 'u%'
+   ORDER BY w.ts DESC LIMIT 60`;
 /** The waits on you, newest first, capped at 60. A thread's news (u<thread>, shared/threadForYou.ts) comes after the
- *  rest, so many busy threads never push an ask or a task past the cap. */
+ *  rest, so many busy threads never push an ask or a task past the cap. Two capped halves, not one sort of all your
+ *  waits: one ORDER BY on `ref LIKE 'u%'` read and joined every wait of the person (3.6k rows a call for the person
+ *  with the most waits, 0.8k now). */
 export const waitsFor = async (
   db: D1Database,
   email: string,
@@ -557,14 +573,8 @@ export const waitsFor = async (
   (
     await db
       .prepare(
-        // raw-text: waits.text, flattened when written
-        `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via,
-          (SELECT 1 FROM thread_dismissals d WHERE d.book_id = w.book_id AND d.thread = w.thread
-            AND d.email = w.email AND d.dismissed = 1) AS thread_dismissed
-         FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
-         LEFT JOIN users u ON u.email = w.author
-         WHERE w.email = ? AND m.archived_at IS NULL AND (?2 IS NULL OR w.book_id = ?2)
-           AND NOT (w.ref LIKE 'a%' AND w.ts < ?3) AND NOT (${QUIET_THREAD_SQL}) ORDER BY w.ref LIKE 'u%', w.ts DESC LIMIT 60`,
+        `SELECT * FROM (SELECT * FROM (${waitsHalf(false)}) UNION ALL SELECT * FROM (${waitsHalf(true)}))
+         ORDER BY ref LIKE 'u%', ts DESC LIMIT 60`,
       )
       .bind(email, bookId ?? null, hookWaitCutoff())
       .all<{
@@ -966,6 +976,14 @@ export async function deleteRoom(
       error: en
         ? "A conversation can't be deleted, only archived."
         : "Uma conversa não pode ser apagada, só arquivada.",
+      status: 400,
+    };
+  // Every member of the organization is put back in its main room (src/orgMain.ts): it is archived, not deleted.
+  if (isOrgMainId(roomId))
+    return {
+      error: en
+        ? "An organization's main room can't be deleted, only archived."
+        : "A sala principal de uma organização não pode ser apagada, só arquivada.",
       status: 400,
     };
   const people = (

@@ -15,6 +15,8 @@
   import { cn } from "../../lib/studio/utils";
   import { createApplicationCopy } from "../application/copy";
   import { copyThreadLink } from "../room-sidebar/threadActions";
+  import { openBroadcastComposer } from "../broadcasts/composer";
+  import { closedRoom } from "../../../shared/dm";
   import { homeIssue, type HomeLanguage } from "../home/copy";
   import { dmEntry, isFavorite, unread } from "../home/model";
   import { knownTint, tintText } from "./tints";
@@ -29,7 +31,8 @@
    * A DM gets the items that apply to it: mark as read, copy its link and
    * archive it (not "Você"). A room has the star ("Favoritar sala" or "Tirar dos
    * favoritos"), as the main thread's top bar. "Webhooks" opens the room's main-thread webhooks
-   * (the thread menu's HooksDialog, loaded on first use).
+   * (the thread menu's HooksDialog, loaded on first use). "Comunicado para a sala" opens "Novo comunicado" with the
+   * room's chip.
    */
   let {
     controller,
@@ -295,6 +298,15 @@
             data-room-menu-hooks
             onSelect={() => void openHooks(id)}
             ><Icon icon="zap" />{t("Webhooks")}</DropdownMenuItem
+          >{/if}
+        {#if !room.dm && !closedRoom(id)}<!-- "Novo comunicado" with this room's members (shared/broadcast.ts): each one gets it in their DM with you. --><DropdownMenuItem
+            class={itemClass}
+            data-room-menu-broadcast
+            onSelect={() =>
+              openBroadcastComposer({ id, title: room.title?.trim() || id })}
+            ><Icon icon="bell-01" />{t(
+              "Comunicado para a sala",
+            )}</DropdownMenuItem
           >{/if}
         {#if !room.dm}<DropdownMenuSeparator />
           <DropdownMenuItem

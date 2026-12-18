@@ -39,7 +39,7 @@
   } from "../../../shared/schemas";
   import { contacts, matchContacts } from "../app-navigation/contacts";
   import { BroadcastFailure, type BroadcastApi } from "./api";
-  import { BROADCAST_UNDO_MS } from "./composer";
+  import { BROADCAST_UNDO_MS, broadcastComposerRoom } from "./composer";
   import {
     audienceBody,
     audienceEmpty,
@@ -123,20 +123,34 @@
     ),
   );
 
-  // Your company's domains, once per opening (the server counts it as the screen being opened).
+  // "Comunicado para a sala" (a room's menu): that room's chip joins the draft, once.
+  let fromRoom = false;
+  $effect(() => {
+    const room = $broadcastComposerRoom;
+    if (!open || !room) return;
+    broadcastComposerRoom.set(null);
+    fromRoom = true;
+    untrack(() => {
+      if (sendAt || sending) return;
+      step = "audience";
+      if (!audience.rooms.some((r) => r.id === room.id))
+        audience.rooms = [...audience.rooms, room];
+    });
+  });
+  // Your company's domains, once per opening (the server counts it as the screen being opened, and from where).
   let domainsAsked = false;
   $effect(() => {
     if (!open || domainsAsked) return;
     domainsAsked = true;
     const ask = new AbortController();
     api
-      .domains(ask.signal)
+      .domains(ask.signal, fromRoom ? "room" : undefined)
       .then((r) => (domains = r.domains))
       .catch(() => (domainsAsked = false));
     return () => ask.abort();
   });
   $effect(() => {
-    if (!open) domainsAsked = false;
+    if (!open) domainsAsked = fromRoom = false;
   });
 
   // The server's people search, past the 200 of /api/me: 250 ms after the last key, two characters at least.

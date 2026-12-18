@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -55,6 +55,21 @@ async function send(page: Page, text: string) {
     .locator("[data-chat-message]", { hasText: text.split("\n").at(-1)! })
     .first()
     .waitFor();
+}
+
+/** Desktop: ⌥⌘B opens the panel with no pick (the bar has no ◫: the card, or ⋮ in a narrow room, picks an item). */
+async function openPanel(page: Page) {
+  await page.keyboard.press("ControlOrMeta+Alt+KeyB");
+}
+/** Desktop: the panel's ✕, when the panel is open. */
+async function closePanel(page: Page) {
+  const close = page.locator(
+    "[data-side-panel-header] [data-side-panel-close]",
+  );
+  if (!(await close.count())) return;
+  await close.click();
+  // The top bar takes no hover until the pointer moves after ✕ (RoomScene's closePanel): move it.
+  await page.mouse.move(600, 400, { steps: 2 });
 }
 
 /** A message action from its hover bar, or from its ⋯ menu when the bar does not keep it (Valls). */
@@ -3423,9 +3438,12 @@ try {
   if (flag("longmd")) await longMdScreens(browser, shots, room);
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
   if (flag("broadcast")) await broadcastScreens(browser, shots);
+  if (flag("broadcast-tracking"))
+    await broadcastTrackingScreens(browser, shots);
   if (flag("mention-me")) await mentionMeScreens(browser, shots, room);
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
   if (flag("inbox-brief")) await inboxBriefScreens(browser, shots);
+  if (flag("org-rooms")) await orgRoomsScreens(browser, shots, room);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
@@ -3820,6 +3838,8 @@ try {
     // the bar's top line, or if the two numbers differ in height or in where they sit. The desktop rail's mark
     // (RailPill, Gimenes chose B in df22340d): only the open tab (Threads) has a bar, 24×3 px, 2 px above its foot;
     // Inbox (a number) and Salas have none (Gimenes, msg 2863). The run fails if it is missing, not there, or on another tab.
+    // The icons (Gimenes, msg 2918): layers (Threads) and a grid (Salas), filled on the open tab and an outline on the
+    // others; the cube is grey and faded when Inbox is not open. The run fails if one is not so.
     const book = "ffffffffffff";
     const fake = (page: Page) =>
       page.route(/\/api\/me(\?|$)/, async (route) => {
@@ -3916,6 +3936,49 @@ try {
           .count(),
         0,
         "a tab other than the open one has a bar",
+      );
+      const look = await bar.evaluate((nav) =>
+        Object.fromEntries(
+          [...nav.querySelectorAll<HTMLElement>("[data-phone-tab]")].map(
+            (tab) => {
+              const svg = tab.querySelector("svg[data-phone-tab-icon]");
+              const cube = tab.querySelector<HTMLElement>(
+                '[data-avatar="vibe"]',
+              );
+              return [
+                tab.dataset.phoneTab!,
+                {
+                  icon: svg?.querySelector("use")?.getAttribute("href") ?? "",
+                  fill: svg ? getComputedStyle(svg).fill : "",
+                  cube: cube ? getComputedStyle(cube).filter : "",
+                },
+              ];
+            },
+          ),
+        ),
+      );
+      assert.ok(
+        look.threads!.icon.endsWith("#layers-two-01"),
+        "Threads is not the layers icon",
+      );
+      assert.ok(
+        look.rooms!.icon.endsWith("#grid-01"),
+        "Salas is not the grid icon",
+      );
+      assert.notEqual(
+        look.threads!.fill,
+        "none",
+        "Threads (open) is not filled",
+      );
+      assert.equal(
+        look.rooms!.fill,
+        "none",
+        "Salas (not open) is not an outline",
+      );
+      assert.match(
+        look.inbox!.cube,
+        /grayscale\(1\)/,
+        "the cube is not grey when Inbox is not open",
       );
       await page.screenshot({
         path: join(out, `phone-tabs-${scheme}-390.png`),
@@ -5929,9 +5992,7 @@ async function mainActionsScreens(
     // A clean start: no pane open (before: the chip's ×; now: the bar's panel button).
     const chip = page.locator("[data-header-pane-chip]");
     if (await chip.isVisible()) await chip.getByRole("button").click();
-    const panel = page.locator("[data-room-panel-toggle]");
-    if ((await panel.getAttribute("aria-pressed").catch(() => null)) === "true")
-      await panel.click();
+    await closePanel(page);
     await page.mouse.move(700, 600);
     await shot("bar");
     if (!before) {
@@ -8969,7 +9030,8 @@ async function inboxCrumbVideo(
   shots.push(file);
 }
 
-// A video at 1440 of the right dock (the side panel, Doc open) open → close → open → close (Gimenes, 2026-12-18). The
+// A video at 1440, light and dark, of the right dock (the side panel, Doc open) close → open → close → open (Gimenes,
+// 2026-12-18): ✕ in its header shuts it, the card beside the chat opens it. The
 // dock fades and slides with transform and opacity only (compositor), and the chat column changes its width once per
 // toggle, never on each frame. The run fails if the chat column has more than one width in a toggle, or the dock's
 // transition is not on translate and opacity.
@@ -8992,76 +9054,91 @@ async function dockVideo(browser: import("playwright").Browser) {
     colleague,
   );
   await setup.close();
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-    locale: "pt-BR",
-    recordVideo: {
-      dir: join(out, "dock-video"),
-      size: { width: 1440, height: 900 },
-    },
-  });
-  const page = await context.newPage();
-  await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  const toggle = page.locator("[data-room-panel-toggle]").first();
-  await toggle.waitFor();
-  if ((await toggle.getAttribute("aria-pressed")) === "true") {
-    await toggle.click();
-    await page.waitForTimeout(600);
-  }
-  await page
-    .locator('[data-side-panel-card] [data-room-pane-button="doc"]')
-    .click();
-  await page.locator("[data-side-panel-header]").waitFor();
-  await page.waitForTimeout(800);
-  // Click ◫ and sample, on each frame for 700 ms, the chat column's width and the dock's opacity.
-  const toggleDock = (direction: "open" | "close") =>
-    page.evaluate(async (direction) => {
-      const bar = direction === "open" ? "room-bar" : "side-panel-header";
-      document
-        .querySelector<HTMLElement>(`[data-${bar}] [data-room-panel-toggle]`)!
-        .click();
-      const chat = document.querySelector<HTMLElement>("[data-room-chat]")!;
-      const dock = document.querySelector<HTMLElement>("[data-room-document]")!;
-      const widths: number[] = [],
-        opacities: number[] = [];
-      const end = performance.now() + 700;
-      while (performance.now() < end) {
-        await new Promise<void>((done) => requestAnimationFrame(() => done()));
-        widths.push(Math.round(chat.getBoundingClientRect().width));
-        opacities.push(Number(getComputedStyle(dock).opacity));
-      }
-      return {
-        widths: [...new Set(widths)],
-        faded: opacities.some((value) => value > 0.02 && value < 0.98),
-        transition: getComputedStyle(dock).transitionProperty,
-      };
-    }, direction);
-  for (const direction of ["close", "open", "close", "open"] as const) {
-    const { widths, faded, transition } = await toggleDock(direction);
-    console.log(
-      `dock ${direction}: chat widths ${widths.join(" → ")}, faded ${faded}, transition ${transition}`,
-    );
-    if (!process.env.DOCK_BEFORE) {
-      assert(
-        widths.length <= 2,
-        `dock ${direction}: the chat column had ${widths.length} widths (${widths.join(", ")}), not one change`,
-      );
-      assert(faded, `dock ${direction}: the dock did not fade`);
-      assert(
-        transition
-          .split(",")
-          .every((name) => ["translate", "opacity"].includes(name.trim())),
-        `dock ${direction}: the dock transitions ${transition}, not translate and opacity`,
-      );
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+      recordVideo: {
+        dir: join(out, "dock-video"),
+        size: { width: 1440, height: 900 },
+      },
+    });
+    const page = await context.newPage();
+    await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await page
+      .locator(
+        "[data-side-panel-close]:visible, [data-side-panel-card]:visible",
+      )
+      .first()
+      .waitFor();
+    if (await page.locator("[data-side-panel-close]").count()) {
+      await closePanel(page);
+      await page.waitForTimeout(600);
     }
-    await page.waitForTimeout(700);
+    await page
+      .locator('[data-side-panel-card] [data-room-pane-button="doc"]')
+      .click();
+    await page.locator("[data-side-panel-header]").waitFor();
+    await page.waitForTimeout(800);
+    // Click ◫ and sample, on each frame for 700 ms, the chat column's width and the dock's opacity.
+    const toggleDock = (direction: "open" | "close") =>
+      page.evaluate(async (direction) => {
+        // Shut with the panel's ✕, open from the card beside the chat (Gimenes, 2026-12-18).
+        document
+          .querySelector<HTMLElement>(
+            direction === "open"
+              ? '[data-side-panel-card] [data-room-pane-button="doc"]'
+              : "[data-side-panel-header] [data-side-panel-close]",
+          )!
+          .click();
+        const chat = document.querySelector<HTMLElement>("[data-room-chat]")!;
+        const dock = document.querySelector<HTMLElement>(
+          "[data-room-document]",
+        )!;
+        const widths: number[] = [],
+          opacities: number[] = [];
+        const end = performance.now() + 700;
+        while (performance.now() < end) {
+          await new Promise<void>((done) =>
+            requestAnimationFrame(() => done()),
+          );
+          widths.push(Math.round(chat.getBoundingClientRect().width));
+          opacities.push(Number(getComputedStyle(dock).opacity));
+        }
+        return {
+          widths: [...new Set(widths)],
+          faded: opacities.some((value) => value > 0.02 && value < 0.98),
+          transition: getComputedStyle(dock).transitionProperty,
+        };
+      }, direction);
+    for (const direction of ["close", "open", "close", "open"] as const) {
+      const { widths, faded, transition } = await toggleDock(direction);
+      console.log(
+        `dock ${scheme} ${direction}: chat widths ${widths.join(" → ")}, faded ${faded}, transition ${transition}`,
+      );
+      if (!process.env.DOCK_BEFORE) {
+        assert(
+          widths.length <= 2,
+          `dock ${direction}: the chat column had ${widths.length} widths (${widths.join(", ")}), not one change`,
+        );
+        assert(faded, `dock ${direction}: the dock did not fade`);
+        assert(
+          transition
+            .split(",")
+            .every((name) => ["translate", "opacity"].includes(name.trim())),
+          `dock ${direction}: the dock transitions ${transition}, not translate and opacity`,
+        );
+      }
+      await page.waitForTimeout(700);
+    }
+    const video = page.video();
+    await context.close();
+    const file = `dock-1440-${scheme}${process.env.DOCK_BEFORE ? "-before" : ""}.webm`;
+    await video?.saveAs(join(out, file));
+    await rm(join(out, "dock-video"), { recursive: true, force: true });
+    videos.push(file);
   }
-  const video = page.video();
-  await context.close();
-  const file = `dock-1440${process.env.DOCK_BEFORE ? "-before" : ""}.webm`;
-  await video?.saveAs(join(out, file));
-  await rm(join(out, "dock-video"), { recursive: true, force: true });
-  videos.push(file);
 }
 
 async function unreadOnlyScreens(
@@ -9545,8 +9622,8 @@ async function draftScreens(
  * px phone (Valls, mocks 1, 3 and 4). No pane open: the card "Abrir nesta sala" with every pane, and the bar has only
  * the search, the invite, the call and the panel button. A pane from the card: its chip and Equipe's in the top bar,
  * "+" with the other panes, and no tab row in the panel. The run fails if the card misses a pane, the bar has a chip
- * with no pane open, Equipe is not the second chip, a chip's × does not close it, or the card does not come back after the last ×. It
- * also saves the top bar's "Call" menu, and the launcher that ◫ opens with no item picked (it fails on a missing tile).
+ * with no pane open, Equipe is not the second chip, a chip's × does not close it, or the card does not come back after
+ * the last ×. It also saves the top bar's "Call" menu, and the launcher that ◫ opens with no item picked (it fails on a missing tile).
  */
 async function sidePanelScreens(
   browser: import("playwright").Browser,
@@ -9594,17 +9671,30 @@ async function sidePanelScreens(
         const composer = document.querySelector<HTMLElement>(
           "[data-room-composer]",
         )!;
-        const bar = direction === "open" ? "room-bar" : "side-panel-header";
         const button = document.querySelector<HTMLElement>(
-          `[data-${bar}] [data-room-panel-toggle]`,
-        )!;
+          direction === "open"
+            ? "[data-no-panel-button]"
+            : "[data-side-panel-header] [data-side-panel-close]",
+        );
         const sample = () => ({
           column: column.getBoundingClientRect().width,
           composer: composer.getBoundingClientRect().width,
           opacity: Number(getComputedStyle(column).opacity),
         });
         const frames = [sample()];
-        button.click();
+        // Where the card shows, the bar has no ◫: ⌥⌘B opens the panel with no pick.
+        if (button?.getClientRects().length) button.click();
+        else {
+          const mac = /Mac/.test(navigator.platform);
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              code: "KeyB",
+              altKey: true,
+              metaKey: mac,
+              ctrlKey: !mac,
+            }),
+          );
+        }
         const deadline = performance.now() + 1_500;
         while (performance.now() < deadline) {
           await new Promise<void>((resolve) =>
@@ -9639,12 +9729,20 @@ async function sidePanelScreens(
         );
     };
     await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-    const toggle = desk.locator("[data-room-panel-toggle]");
-    await toggle.waitFor();
-    if ((await toggle.getAttribute("aria-pressed")) === "true")
-      await toggle.click();
+    await desk
+      .locator(
+        "[data-side-panel-close]:visible, [data-side-panel-card]:visible",
+      )
+      .first()
+      .waitFor();
+    await closePanel(desk);
     const card = desk.locator("[data-side-panel-card]");
     await card.waitFor();
+    // The card opens the panel: the bar has no ◫ beside it (Gimenes, 2026-12-18).
+    if (
+      await desk.locator("[data-room-bar] [data-room-panel-menu]").isVisible()
+    )
+      throw new Error("the top bar has ◫ beside the card");
     const listed = await card
       .locator("[data-room-pane-button]")
       .evaluateAll((nodes) =>
@@ -9702,10 +9800,17 @@ async function sidePanelScreens(
       });
       await shot("side-panel-people-wide-light-1440.png");
     }
-    // The last × closes the panel and brings the card back, as on the desktop (chat-desktop#268).
+    // The last × closes the panel and brings the card back, as on the desktop (chat-desktop#268). The last one from
+    // the keyboard: the focus goes to the card's first row, which opens the panel again.
     for (const pane of ["doc", "files", "people"]) {
+      const close = desk.locator(`[data-side-panel-tab-close="${pane}"]`);
+      if (pane === "people") {
+        await close.focus();
+        await desk.keyboard.press("Enter");
+        continue;
+      }
       await desk.locator(`[data-side-panel-chip="${pane}"]`).hover();
-      await desk.locator(`[data-side-panel-tab-close="${pane}"]`).click();
+      await close.click();
       await desk
         .locator(`[data-side-panel-chip="${pane}"]`)
         .waitFor({ state: "detached" });
@@ -9714,11 +9819,30 @@ async function sidePanelScreens(
     await desk
       .locator("[data-side-panel-header]")
       .waitFor({ state: "detached" });
-    await desk.locator("[data-room-bar] [data-room-panel-toggle]").waitFor();
     const launcher = desk.locator("[data-side-panel-launcher]");
     if (await launcher.count())
       throw new Error("the last tab's × left the launcher");
-    // ◫ with no tab open: the launcher again.
+    await desk
+      .waitForFunction(
+        () =>
+          document.activeElement ===
+          document.querySelector(
+            "[data-side-panel-card] [data-room-pane-button]",
+          ),
+        undefined,
+        { timeout: 2_000 },
+      )
+      .catch(() => null);
+    if (
+      !(await card
+        .locator("[data-room-pane-button]")
+        .first()
+        .evaluate((node) => node === document.activeElement))
+    )
+      throw new Error(
+        "the last tab's × from the keyboard did not focus the card",
+      );
+    // ⌥⌘B with no tab open: the launcher again.
     await slidePanel("open");
     await launcher.waitFor();
     const composerConfined = await desk
@@ -9747,12 +9871,16 @@ async function sidePanelScreens(
         '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
       )
       .waitFor();
-    // With tabs open, ◫ opens the panel on an active tab, never on the launcher (Valls, msg 217).
+    // ✕ with the mouse: the panel shuts, and no tooltip stays open (Gimenes, 2026-12-18).
     await desk
-      .locator("[data-side-panel-header] [data-room-panel-toggle]")
+      .locator("[data-side-panel-header] [data-side-panel-close]")
       .click();
     await card.waitFor();
-    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
+    await desk.waitForTimeout(400);
+    if (await desk.locator('[data-slot="tooltip-content"]').count())
+      throw new Error("a tooltip stays open after ✕");
+    // With tabs open, ⌥⌘B opens the panel on an active tab, never on the launcher (Valls, msg 217).
+    await openPanel(desk);
     await desk
       .locator(
         '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
@@ -9788,9 +9916,13 @@ async function sidePanelScreens(
     };
     const header = desk.locator("[data-side-panel-header]");
     const show = async (pane: string) => {
-      const toggle = desk.locator("[data-room-panel-toggle]").first();
-      await toggle.waitFor();
-      if ((await toggle.getAttribute("aria-pressed")) !== "true") {
+      await desk
+        .locator(
+          "[data-side-panel-close]:visible, [data-side-panel-card]:visible",
+        )
+        .first()
+        .waitFor();
+      if (!(await desk.locator("[data-side-panel-close]").count())) {
         await desk
           .locator(`[data-side-panel-card] [data-room-pane-button="${pane}"]`)
           .click();
@@ -9859,48 +9991,103 @@ async function sidePanelScreens(
     await desk.goto(`${base}/b/${id}?team=off`, { waitUntil: "networkidle" });
     await context.close();
   }
-  // A narrow window: no card, the bar's button opens the panel with the launcher.
-  const narrow = await browser.newContext({
-    viewport: { width: 1100, height: 800 },
-    locale: "pt-BR",
-  });
-  const small = await narrow.newPage();
-  await small.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  const smallToggle = small.locator("[data-room-panel-toggle]");
-  await smallToggle.waitFor();
-  if ((await smallToggle.getAttribute("aria-pressed")) === "true")
-    await smallToggle.click();
-  await small.waitForTimeout(400);
-  await small.screenshot({ path: join(out, "side-panel-narrow-1100.png") });
-  shots.push("side-panel-narrow-1100.png");
-  await smallToggle.click();
-  // The room opened on the Doc, so ◫ brings its tab back (msg 217). The last tab's × closes the panel; ◫ then opens
-  // the launcher (no tab left).
-  const smallClose = small.locator("[data-side-panel-tab-close]");
-  await smallClose.first().waitFor();
-  for (let left = await smallClose.count(); left > 0; left--) {
-    await smallClose.first().click();
-    if (left > 1)
+  // A narrow window: no card, so the bar's ⋮ lists the panel's items (Gimenes, msg 2971), light and dark. The run fails
+  // if ⋮ misses an item, if the keyboard cannot open it (Enter), move in it (arrows) or close it (Esc), or if a pick
+  // does not open that pane.
+  let small!: Page;
+  let narrow!: import("playwright").BrowserContext;
+  for (const scheme of ["light", "dark"] as const) {
+    narrow = await browser.newContext({
+      viewport: { width: 1100, height: 800 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    small = await narrow.newPage();
+    await small.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await small
+      .locator(
+        "[data-side-panel-close], [data-room-bar] [data-room-panel-menu]",
+      )
+      .first()
+      .waitFor();
+    await closePanel(small);
+    const more = small.locator("[data-room-bar] [data-room-panel-menu]");
+    await more.waitFor();
+    await small.waitForTimeout(400);
+    await small.screenshot({
+      path: join(out, `side-panel-narrow-${scheme}-1100.png`),
+    });
+    shots.push(`side-panel-narrow-${scheme}-1100.png`);
+    await more.click();
+    const menu = small.locator("[data-desktop-more-menu]");
+    await menu.waitFor();
+    const items = await menu
+      .locator("[data-room-panel-menu-item]")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-room-panel-menu-item")),
+      );
+    if (items.join() !== panes.join())
+      throw new Error(`the narrow ⋮ lists ${items.join()}`);
+    await small.mouse.move(200, 700);
+    await small.waitForTimeout(400);
+    await small.screenshot({
+      path: join(out, `side-panel-narrow-menu-${scheme}-1100.png`),
+    });
+    shots.push(`side-panel-narrow-menu-${scheme}-1100.png`);
+    await small.keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+    // The keyboard: Enter opens ⋮, the arrows move, Esc closes it and gives the focus back to ⋮.
+    await more.focus();
+    await small.keyboard.press("Enter");
+    await menu.waitFor();
+    await small.keyboard.press("ArrowDown");
+    const highlighted = await small.evaluate(
+      () =>
+        document.activeElement?.getAttribute("data-room-panel-menu-item") ?? "",
+    );
+    if (!highlighted) throw new Error("the arrows do not move in the narrow ⋮");
+    await small.keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+    if (!(await more.evaluate((node) => node === document.activeElement)))
+      throw new Error("Esc does not give the focus back to ⋮");
+    // A pick opens that pane, then ✕ shuts it and ⋮ comes back.
+    await more.click();
+    await menu.locator('[data-room-panel-menu-item="files"]').click();
+    await small
+      .locator(
+        '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
+      )
+      .waitFor();
+    if (await more.isVisible()) throw new Error("⋮ shows with the panel open");
+    await small.waitForTimeout(400);
+    await small.screenshot({
+      path: join(out, `side-panel-narrow-open-${scheme}-1100.png`),
+    });
+    shots.push(`side-panel-narrow-open-${scheme}-1100.png`);
+    // The last tab's × from the keyboard closes the panel, and the focus goes to ⋮ (no card here).
+    const smallClose = small.locator("[data-side-panel-tab-close]");
+    for (let left = await smallClose.count(); left > 0; left--) {
+      if (left === 1) {
+        await smallClose.first().focus();
+        await small.keyboard.press("Enter");
+        break;
+      }
+      await smallClose.first().click();
       await small.waitForFunction(
         (n) =>
           document.querySelectorAll("[data-side-panel-tab-close]").length === n,
         left - 1,
       );
+    }
+    await small.locator("[data-room-document]").waitFor({ state: "hidden" });
+    await more.waitFor();
+    if (await small.locator("[data-side-panel-launcher]").count())
+      throw new Error("the last tab's × left the launcher at 1100 px");
+    await small.waitForFunction(() =>
+      document.activeElement?.matches("[data-room-panel-menu]"),
+    );
+    if (scheme === "light") await narrow.close();
   }
-  await small.locator("[data-room-document]").waitFor({ state: "hidden" });
-  if (await small.locator("[data-side-panel-launcher]").count())
-    throw new Error("the last tab's × left the launcher at 1100 px");
-  await smallToggle.click();
-  await small.locator("[data-side-panel-launcher]").waitFor();
-  await small.waitForTimeout(400);
-  await small.screenshot({
-    path: join(out, "side-panel-narrow-open-1100.png"),
-  });
-  shots.push("side-panel-narrow-open-1100.png");
-  await small
-    .locator("[data-side-panel-header] [data-room-panel-toggle]")
-    .click();
-  await small.locator("[data-room-document]").waitFor({ state: "hidden" });
   // Open Doc on a phone, then return to desktop with the same room still mounted.
   await small.setViewportSize({ width: 390, height: 800 });
   await small.locator('[data-room-bar] [data-room-pane-button="doc"]').click();
@@ -9954,11 +10141,11 @@ async function topbarScreens(
     ).email.split("@")[1] ?? "";
   const colleague = `bia@${domain}`;
   await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
-  const context = await browser.newContext({
+  const setup = await browser.newContext({
     viewport: { width: 1440, height: 700 },
     locale: "pt-BR",
   });
-  const desk = await context.newPage();
+  const seed = await setup.newPage();
   const titles = [
     "Revisar o fluxo de cadastro",
     "Atualizar a página de preços",
@@ -9984,68 +10171,87 @@ async function topbarScreens(
       theirs: i % 3 === 1,
       status: i % 2 ? "doing" : undefined,
     })),
-    desk,
+    seed,
     colleague,
   );
-  await commands(desk, id, [
+  await commands(seed, id, [
     { t: "task.add", epic: thread, title: "Montar o roteiro" },
     { t: "task.add", epic: thread, title: "Gravar o vídeo" },
   ]);
-  const shot = async (file: string) => {
-    await desk.waitForTimeout(400);
-    await desk.screenshot({ path: join(out, file) });
-    shots.push(file);
-  };
-  const name = desk.locator("[data-room-sidebar] [data-room-home]");
-  await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  await name.waitFor();
-  // A clean start: no pane open (the card beside the chat shows).
-  const toggle = desk.locator("[data-room-panel-toggle]");
-  if ((await toggle.getAttribute("aria-pressed")) === "true")
-    await toggle.click();
-  await desk.locator("[data-side-panel-card]").waitFor();
-  await shot("topbar-main-1440.png");
-  const top = (await name.boundingBox())?.y ?? -1;
-  await desk
-    .locator("[data-room-sidebar-panel]")
-    .evaluate((node) => node.scrollTo(0, node.scrollHeight));
-  await desk.waitForTimeout(200);
-  const after = (await name.boundingBox())?.y ?? -2;
-  if (Math.abs(after - top) > 1)
-    throw new Error(`the room's name scrolled from ${top} to ${after}`);
-  await shot("topbar-sidebar-scrolled-1440.png");
-  // The panes are on the card beside the chat (rule 14: visible, with their names); the bar has the panel's button.
-  if (await desk.locator("[data-room-bar] [data-room-pane-button]").count())
-    throw new Error("the top bar still has pane buttons");
-  await desk
-    .locator('[data-side-panel-card] [data-room-pane-button="people"]')
-    .click();
-  await desk.locator("[data-pane-people]").waitFor();
-  await shot("topbar-people-open-1440.png");
-  // The bar's button closes the panel: the card comes back.
-  await toggle.click();
-  await desk.locator("[data-pane-people]").waitFor({ state: "hidden" });
-  await desk.locator("[data-side-panel-card]").waitFor();
-  await shot("topbar-no-pane-1440.png");
-  await desk
-    .locator('[data-side-panel-card] [data-room-pane-button="doc"]')
-    .click();
-  await desk
-    .locator(
-      '[data-side-panel-tabs] [data-room-pane-button="doc"][aria-pressed="true"]',
-    )
-    .waitFor();
-  await desk.locator("[data-threads-tab=open]").click();
-  await desk
-    .locator(`[data-room-sidebar] [data-epic-thread="${thread}"]`)
-    .click();
-  await desk.waitForURL((url) => url.href.includes(thread));
-  await desk.locator("[data-phone-back]").waitFor();
-  await shot("topbar-thread-1440.png");
-  await desk.locator("[data-phone-back]").click();
-  await desk.waitForURL((url) => !url.href.includes(thread));
-  await shot("topbar-back-main-1440.png");
-  await context.close();
+  await setup.close();
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 700 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const desk = await context.newPage();
+    // Light keeps the old file names; dark adds "-dark".
+    const shot = async (file: string) => {
+      if (scheme === "dark") file = file.replace(/\.png$/, "-dark.png");
+      await desk.waitForTimeout(400);
+      await desk.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    // The room's name is in the top bar since #1385 (RoomBarTitle), no longer at the sidebar's top.
+    const name = desk.locator("[data-room-bar] [data-room-bar-title]");
+    await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await name.waitFor();
+    // A clean start: no pane open (the card beside the chat shows).
+    await desk
+      .locator(
+        "[data-side-panel-close]:visible, [data-side-panel-card]:visible",
+      )
+      .first()
+      .waitFor();
+    await closePanel(desk);
+    await desk.locator("[data-side-panel-card]").waitFor();
+    await shot("topbar-main-1440.png");
+    const top = (await name.boundingBox())?.y ?? -1;
+    await desk
+      .locator("[data-room-sidebar-panel]")
+      .evaluate((node) => node.scrollTo(0, node.scrollHeight));
+    await desk.waitForTimeout(200);
+    const after = (await name.boundingBox())?.y ?? -2;
+    if (Math.abs(after - top) > 1)
+      throw new Error(`the room's name scrolled from ${top} to ${after}`);
+    await shot("topbar-sidebar-scrolled-1440.png");
+    // The panes are on the card beside the chat (rule 14: visible, with their names); the card opens the panel.
+    if (await desk.locator("[data-room-bar] [data-room-pane-button]").count())
+      throw new Error("the top bar still has pane buttons");
+    await desk
+      .locator('[data-side-panel-card] [data-room-pane-button="people"]')
+      .click();
+    await desk.locator("[data-pane-people]").waitFor();
+    await shot("topbar-people-open-1440.png");
+    // The panel's ✕ closes it: the card comes back.
+    await closePanel(desk);
+    await desk.locator("[data-pane-people]").waitFor({ state: "hidden" });
+    await desk.locator("[data-side-panel-card]").waitFor();
+    await shot("topbar-no-pane-1440.png");
+    await desk
+      .locator('[data-side-panel-card] [data-room-pane-button="doc"]')
+      .click();
+    await desk
+      .locator(
+        '[data-side-panel-tabs] [data-room-pane-button="doc"][aria-pressed="true"]',
+      )
+      .waitFor();
+    // The sidebar is the room's inbox since #863: the thread's row under Todas.
+    await desk.locator("[data-inbox-chip=all]").click();
+    await desk
+      .locator(`[data-room-sidebar] [data-inbox-row="${thread}"]`)
+      .click();
+    await desk.waitForURL((url) => url.href.includes(thread));
+    // On a computer the way back is the room's crumb in the top bar (#1385); ← is only on a phone.
+    const crumb = desk.locator("[data-room-bar] [data-room-home]");
+    await crumb.waitFor();
+    await shot("topbar-thread-1440.png");
+    await crumb.click();
+    await desk.waitForURL((url) => !url.href.includes(thread));
+    await shot("topbar-back-main-1440.png");
+    await context.close();
+  }
   const phoneContext = await browser.newContext({
     viewport: { width: 390, height: 844 },
     locale: "pt-BR",
@@ -11177,6 +11383,262 @@ async function broadcastScreens(
     "done",
     "broadcast: Bia's Feito did not reach the sender's list",
   );
+}
+
+/**
+ * The sender's tracking of a broadcast (--broadcast-tracking, shared/broadcast.ts). Three test colleagues on the test
+ * email's domain (Bia, Caio, Dani; Bia and Caio in a room "Produto"). The broadcast goes by the API; then Bia replies in
+ * her thread, Caio marks his done, Dani does nothing. At 1440 px and 390 px, light and dark: the tracking card in the
+ * sender's smart Inbox (1 feito, 2 pendentes), and "Ver todos" on Pendentes, Feitos and Com resposta. At 1440 px light:
+ * "Dispensar" Dani (with "Desfazer"), "Lembrar pendentes" after the click, the "Encerrar" confirm, and "Comunicado
+ * para a sala" from the room's menu with the room's chip in the create screen. The run fails if the card's counts or
+ * a filter's people are wrong, the reminder does not say when it works again, or the room's chip is not in the draft.
+ */
+async function broadcastTrackingScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const headers = (email?: string) => ({
+    "content-type": "application/json",
+    origin: base,
+    ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+  });
+  const call = async <T>(path: string, body?: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: headers(email),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as T;
+  };
+  const { email: owner } = (await me.clone().json()) as { email: string };
+  const domain = owner.split("@")[1] ?? "example.test";
+  const [bia, caio, dani] = ["bia", "caio", "dani"].map(
+    (who) => `${who}@${domain}`,
+  ) as [string, string, string];
+  await call("/api/me", { name: "Ana Souza" });
+  for (const [email, name] of [
+    [bia, "Bia Lima"],
+    [caio, "Caio Reis"],
+    [dani, "Dani Melo"],
+  ] as const)
+    await call("/api/me", { name }, email);
+  const { id: product } = await call<{ id: string }>("/api/books", {
+    title: "Produto",
+  });
+  for (const email of [bia, caio]) {
+    await call(`/api/books/${product}/members`, { email });
+    await call(`/api/books/${product}/invite`, { yes: true }, email);
+  }
+  const due = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
+  const { id } = await call<{ id: string }>("/api/broadcasts", {
+    client_id: crypto.randomUUID(),
+    title: "Ligar o 2FA até sexta",
+    body: "Todo mundo precisa ligar o 2FA no Google até sexta. O passo a passo está no doc da sala.",
+    mode: "done",
+    due,
+    audience: { people: [bia, caio, dani] },
+  });
+  type Detail = {
+    broadcast: { tracker: { book_id: string; thread: string } | null };
+    recipients: {
+      email: string;
+      status: string;
+      book_id: string | null;
+      thread: string | null;
+    }[];
+  };
+  let detail: Detail | null = null;
+  for (let i = 0; i < 40; i++) {
+    detail = await call<Detail>(`/api/broadcasts/${id}`);
+    if (
+      detail.broadcast.tracker &&
+      detail.recipients.every((r) => r.book_id && r.thread)
+    )
+      break;
+    await Bun.sleep(500);
+  }
+  const tracker = detail?.broadcast.tracker;
+  if (!tracker || !detail?.recipients.every((r) => r.thread))
+    throw new Error("broadcast-tracking: the delivery did not finish");
+  const of = (email: string) =>
+    detail!.recipients.find((r) => r.email === email)!;
+  const open = async (width: number, scheme: "light" | "dark", as?: string) => {
+    const phone = width === 390;
+    const context = await browser.newContext({
+      viewport: phone ? { width, height: 844 } : { width, height: 900 },
+      isMobile: phone,
+      hasTouch: phone,
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    if (as)
+      await context.addCookies([
+        { name: "dev_as", value: encodeURIComponent(as), url: base },
+      ]);
+    return { context, page: await context.newPage() };
+  };
+  // Bia replies, Caio marks it done (each in their own thread, as themselves).
+  for (const [email, command] of [
+    [
+      bia,
+      {
+        t: "msg",
+        thread: of(bia).thread,
+        text: "Liguei, mas o app pede outro código. Pode ajudar?",
+        client_id: crypto.randomUUID(),
+      },
+    ],
+    [caio, { t: "epic.status", id: of(caio).thread, status: "done" }],
+  ] as const) {
+    const { context, page } = await open(1440, "light", email);
+    const dm = of(email).book_id!;
+    await page.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+    await commands(page, dm, [command]);
+    await context.close();
+  }
+  const shot = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  // "Encerrar" keeps its line (the card's: with "Ver todos"; the panel's: with "Lembrar"), and "Lembrete enviado. De
+  // novo …" goes under the buttons.
+  const closeInLine = async (scope: Locator, anchor: string, where: string) => {
+    const [mate, close, next] = await Promise.all([
+      scope.locator(anchor).first().boundingBox(),
+      scope.locator("[data-broadcast-close]").first().boundingBox(),
+      scope.locator("[data-broadcast-nudge-next]").first().boundingBox(),
+    ]);
+    const mid = (box: { y: number; height: number }) => box.y + box.height / 2;
+    assert.ok(
+      mate && close && Math.abs(mid(mate) - mid(close)) < 4,
+      `broadcast-tracking: "Encerrar" left its line in the ${where}`,
+    );
+    assert.ok(
+      next && next.y >= close.y + close.height - 1,
+      `broadcast-tracking: the reminder's line is not under the buttons in the ${where}`,
+    );
+  };
+  const people = (page: Page) =>
+    page
+      .locator("[data-broadcast-person]")
+      .evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute("data-broadcast-person")).sort(),
+      );
+  const combos = [
+    [1440, "light"],
+    [1440, "dark"],
+    [390, "light"],
+    [390, "dark"],
+  ] as const;
+  const trackUrl = `${base}/b/${tracker.book_id}?t=${encodeURIComponent(tracker.thread)}`;
+  for (const [width, scheme] of combos) {
+    const { context, page } = await open(width, scheme);
+    const suffix = `${scheme}-${width}`;
+    await page.goto(trackUrl, { waitUntil: "networkidle" });
+    // The card changes on the smart Inbox's alarm, 2 s after the last change.
+    await page
+      .locator("[data-broadcast-counts]", { hasText: "1 feito · 2 pendentes" })
+      .first()
+      .waitFor({ timeout: 20_000 });
+    await shot(page, `broadcast-track-card-${suffix}.png`);
+    await page.locator("[data-broadcast-all]").first().click();
+    await page.locator("[data-broadcast-panel]").waitFor();
+    await page.locator("[data-broadcast-person]").first().waitFor();
+    assert.deepEqual(await people(page), [bia, dani].sort());
+    await shot(page, `broadcast-track-pending-${suffix}.png`);
+    await page.locator('[data-broadcast-filter="done"]').click();
+    assert.deepEqual(await people(page), [caio]);
+    await shot(page, `broadcast-track-done-${suffix}.png`);
+    await page.locator('[data-broadcast-filter="replied"]').click();
+    assert.deepEqual(await people(page), [bia]);
+    await page.locator("[data-broadcast-reply]").first().waitFor();
+    await shot(page, `broadcast-track-replied-${suffix}.png`);
+    await context.close();
+  }
+  {
+    const { context, page } = await open(1440, "light");
+    const suffix = "light-1440";
+    await page.goto(trackUrl, { waitUntil: "networkidle" });
+    await page.locator("[data-broadcast-all]").first().click();
+    await page.locator(`[data-broadcast-dismiss="${dani}"]`).click();
+    await page.locator("[data-broadcast-dismiss-undo]").waitFor();
+    // The reminder counts only who is still pending: Bia (Caio is done, Dani is out).
+    assert.match(
+      await page
+        .locator("[data-broadcast-panel] [data-broadcast-nudge]")
+        .innerText(),
+      /Lembrar 1 pendente$/,
+    );
+    await shot(page, `broadcast-track-dismissed-${suffix}.png`);
+    await page.locator("[data-broadcast-dismiss-undo]").click();
+    await page
+      .locator(
+        `[data-broadcast-person="${dani}"][data-broadcast-status="pending"]`,
+      )
+      .waitFor();
+    await page.locator("[data-broadcast-panel] [data-broadcast-nudge]").click();
+    await page
+      .locator("[data-broadcast-panel] [data-broadcast-nudge-next]")
+      .waitFor({ timeout: 10_000 });
+    await closeInLine(
+      page.locator("[data-broadcast-panel]"),
+      "[data-broadcast-nudge]",
+      "panel",
+    );
+    await shot(page, `broadcast-track-nudged-${suffix}.png`);
+    await page.keyboard.press("Escape");
+    await page.locator("[data-broadcast-panel]").waitFor({ state: "detached" });
+    const card = page.locator("[data-broadcast-track]").first();
+    await card.locator("[data-broadcast-nudge-next]").waitFor();
+    await closeInLine(card, "[data-broadcast-all]", "card");
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, `broadcast-track-nudged-card-${suffix}.png`);
+    await page.locator("[data-broadcast-close]").first().click();
+    await page.getByRole("alertdialog").waitFor();
+    await shot(page, `broadcast-track-close-${suffix}.png`);
+    await page.keyboard.press("Escape");
+    // "Comunicado para a sala": the room's menu opens the create screen with its chip.
+    await page.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
+    await page
+      .locator(`[data-room-id="${product}"]`)
+      .first()
+      .click({ button: "right" });
+    await page.locator(`[data-room-menu="${product}"]`).waitFor();
+    await shot(page, `broadcast-track-room-menu-${suffix}.png`);
+    await page.locator("[data-room-menu-broadcast]").click();
+    await page.locator("[data-broadcast-composer]").waitFor();
+    await page.locator(`[data-broadcast-recipient="${bia}"]`).waitFor();
+    assert.match(
+      await page.locator("[data-broadcast-chips]").innerText(),
+      /Produto/,
+    );
+    await shot(page, `broadcast-track-room-compose-${suffix}.png`);
+    await context.close();
+  }
+  // At 390 px, after the reminder: the card and "Ver todos" keep "Encerrar" on the buttons' line.
+  {
+    const { context, page } = await open(390, "light");
+    const suffix = "light-390";
+    await page.goto(trackUrl, { waitUntil: "networkidle" });
+    const card = page.locator("[data-broadcast-track]").first();
+    await card.locator("[data-broadcast-nudge-next]").waitFor();
+    await closeInLine(card, "[data-broadcast-all]", "card at 390 px");
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, `broadcast-track-nudged-card-${suffix}.png`);
+    await card.locator("[data-broadcast-all]").click();
+    await page.locator("[data-broadcast-person]").first().waitFor();
+    await closeInLine(
+      page.locator("[data-broadcast-panel]"),
+      "[data-broadcast-nudge]",
+      "panel at 390 px",
+    );
+    await shot(page, `broadcast-track-nudged-${suffix}.png`);
+    await context.close();
+  }
 }
 
 /** --mention-search: the @ list finds a piece of a handle, name or email, accents and case ignored, best match first.
@@ -14940,4 +15402,117 @@ async function mentionMeScreens(
         `mention-me (${scheme}): expected one tinted row, the mention; found ${count}`,
       );
   }
+}
+
+/** --org-rooms: deco organizations (Viktor, 2026-12-18), behind `?preview=orgs` (web/features/orgs/flag.ts). Studio is
+ *  not reached: the page's answers are faked with test organizations. "Salas da empresa" with your organizations and their main rooms on top and a room open to an
+ *  organization; the same list for a session that can't read them ("Entrar de novo"); "Nova sala" with its
+ *  "Organização" picker; People with "Aberta para membros da <org>". 1440 px light and dark, and the phone's sheet. */
+async function orgRoomsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const orgs = [
+    { id: "org_example", slug: "example", name: "Example Org", logo: null, main: room },
+    { id: "org_other", slug: "other", name: "Outra Org", logo: null, main: room },
+  ];
+  const open = {
+    id: "aaaaaaaaaaaa",
+    title: "Planejamento do trimestre",
+    icon: null,
+    people: 4,
+    opened_by: "bia@example.test",
+    opened_by_name: "Bia Souza",
+    opened_at: Date.now() - 3_600_000,
+    new: true,
+    org_id: "org_example",
+  };
+  const fake = async (page: Page, state: "fresh" | "none") => {
+    await page.route(/\/api\/org\/rooms(\?|$)/, (route) =>
+      route.fulfill({
+        json: {
+          domain: null,
+          rooms: state === "fresh" ? [open] : [],
+          orgs: state === "fresh" ? orgs : [],
+          orgs_state: state,
+        },
+      }),
+    );
+    await page.route(new RegExp(`/api/books/${room}/org(\\?|$)`), (route) =>
+      route.fulfill({
+        json: {
+          domain: "example.test",
+          org: null,
+          org_id: "org_example",
+          org_name: "Example Org",
+          org_open: true,
+          org_main: false,
+        },
+      }),
+    );
+  };
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    const page = await context.newPage();
+    await fake(page, "fresh");
+    await page.goto(`${base}/b/${room}?preview=orgs`, { waitUntil: "networkidle" });
+    // The company email of the test person may be a free one: the button shows for the organizations alone.
+    await page.locator("[data-company-rooms-button]").first().click();
+    await page.locator("[data-deco-orgs]").waitFor();
+    assert.equal(await page.locator("[data-deco-org]").count(), 2);
+    await shot(page, `org-rooms-list-1440-${scheme}.png`);
+    await page.keyboard.press("Escape");
+    await page.locator('[data-tour="new"]').first().click();
+    await page.locator("[data-new-room-org]").waitFor();
+    await page.locator("#new-room-org").click();
+    await page.getByRole("option", { name: "Example Org" }).click();
+    await shot(page, `org-rooms-new-room-1440-${scheme}.png`);
+    await page.keyboard.press("Escape");
+    const pane = page.locator('[data-room-pane-button="people"]');
+    if ((await pane.getAttribute("aria-pressed")) !== "true") await pane.click();
+    await page.locator("[data-room-org-open]").first().waitFor();
+    await shot(page, `org-rooms-people-1440-${scheme}.png`);
+    await context.close();
+  }
+  // A session from before the change: no access to the organizations; the list offers to sign in again.
+  const old = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const page = await old.newPage();
+  await fake(page, "none");
+  await page.goto(`${base}/b/${room}?preview=orgs`, { waitUntil: "networkidle" });
+  const button = page.locator("[data-company-rooms-button]").first();
+  if (await button.isVisible()) {
+    await button.click();
+    await page.locator("[data-company-rooms]").waitFor();
+    await shot(page, "org-rooms-signin-1440.png");
+  }
+  await old.close();
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "pt-BR",
+  });
+  const mobile = await phone.newPage();
+  await fake(mobile, "fresh");
+  await mobile.goto(`${base}/?preview=orgs`, { waitUntil: "networkidle" });
+  const sheet = mobile.locator("[data-company-rooms-button]").first();
+  if (await sheet.isVisible()) {
+    await sheet.click();
+    await mobile.locator("[data-deco-orgs]").waitFor();
+    await shot(mobile, "org-rooms-list-390.png");
+  }
+  await phone.close();
 }

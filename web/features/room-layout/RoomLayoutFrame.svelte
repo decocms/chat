@@ -158,7 +158,7 @@
   <div
     bind:this={viewport}
     class={[
-      "relative grid w-full min-w-0 animate-room-viewport grid-rows-[auto_auto_auto_minmax(0,1fr)_auto] overflow-hidden [container-type:size]",
+      "relative grid w-full min-w-0 animate-room-viewport grid-rows-[auto_auto_auto_minmax(0,1fr)_auto] overflow-hidden [container-type:size] [container-name:room-layout]",
       tabs && "grid-rows-[auto_auto_auto_minmax(0,1fr)_auto_auto]!",
       $view.mobile
         ? "grid-cols-[0_minmax(0,1fr)_0] [&_input]:text-[16px] [&_textarea]:text-[17px] [&_select]:text-[16px]"
@@ -227,7 +227,8 @@
       inert={$view.mobile && $view.sheet === "side"}
       data-room-header
       class={[
-        "relative z-30 col-start-2 row-start-1 min-w-0",
+        // data-quiet-bar: the panel's ✕ was just clicked; no hover until the pointer moves (RoomScene's closePanel).
+        "relative z-30 col-start-2 row-start-1 min-w-0 [[data-quiet-bar]_&]:pointer-events-none",
         $view.mobile
           ? "max-h-[20cqh] overflow-y-auto overscroll-contain border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3"
           : [

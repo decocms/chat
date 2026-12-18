@@ -3,10 +3,12 @@ import { client } from "../../lib/client/api";
 import {
   BroadcastCreateResult,
   BroadcastDomainsResult,
+  BroadcastNudgeResult,
   BroadcastPeopleResult,
   BroadcastPreviewResult,
   BroadcastResult,
   ErrorBody,
+  OkResult,
   type BroadcastAudience,
   type BroadcastCreateBody,
 } from "../../../shared/schemas";
@@ -39,10 +41,11 @@ async function read<T>(
 export function createBroadcastApi(fetcher?: FetchLike) {
   const api = client("/", fetcher).api;
   return {
-    /** Your company's domains (the domain chips). Also the screen's open event on the server. */
-    domains: (signal: AbortSignal) =>
+    /** Your company's domains (the domain chips). Also the screen's open event on the server; `from` says which
+     *  entry opened it ("room": a room's menu). */
+    domains: (signal: AbortSignal, from?: "room") =>
       api.broadcasts.domains
-        .$get({}, { init: { signal, cache: "no-store" } })
+        .$get({ query: { from } }, { init: { signal, cache: "no-store" } })
         .then((r) => read(r, BroadcastDomainsResult)),
     /** People you can DM whose name or email has `q`, past the 200 of /api/me. */
     people: (q: string, signal: AbortSignal) =>
@@ -57,10 +60,46 @@ export function createBroadcastApi(fetcher?: FetchLike) {
       api.broadcasts
         .$post({ json: body }, { init: { signal } })
         .then((r) => read(r, BroadcastCreateResult)),
-    get: (id: string, signal: AbortSignal) =>
+    /** One broadcast and its people. `from: "panel"`: "Ver todos" opened (its event on the server). */
+    get: (id: string, signal: AbortSignal, from?: "panel") =>
       api.broadcasts[":id"]
-        .$get({ param: { id } }, { init: { signal, cache: "no-store" } })
+        .$get(
+          { param: { id }, query: { from } },
+          { init: { signal, cache: "no-store" } },
+        )
         .then((r) => read(r, BroadcastResult)),
+    /** "Lembrar pendentes". Too soon (429): `next_at`, when it works again. */
+    nudge: async (
+      id: string,
+      signal: AbortSignal,
+    ): Promise<
+      { nudged: number; next_at: number | null } | { too_soon: number }
+    > => {
+      const response = await api.broadcasts[":id"].nudge.$post(
+        { param: { id } },
+        { init: { signal } },
+      );
+      if (response.status === 429) {
+        const value = BroadcastNudgeResult.safeParse(
+          await response.json().catch(() => null),
+        );
+        return { too_soon: (value.success && value.data.next_at) || 0 };
+      }
+      return read(response, BroadcastNudgeResult);
+    },
+    /** "Encerrar". */
+    close: (id: string, signal: AbortSignal) =>
+      api.broadcasts[":id"].close
+        .$post({ param: { id } }, { init: { signal } })
+        .then((r) => read(r, OkResult)),
+    /** "Dispensar" one person; `undo` brings them back. */
+    dismiss: (id: string, email: string, undo: boolean, signal: AbortSignal) =>
+      api.broadcasts[":id"].dismiss
+        .$post(
+          { param: { id }, json: { email, ...(undo ? { undo } : {}) } },
+          { init: { signal } },
+        )
+        .then((r) => read(r, OkResult)),
   };
 }
 export type BroadcastApi = ReturnType<typeof createBroadcastApi>;
