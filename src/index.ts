@@ -36,6 +36,7 @@ import {
   authServices,
   EMAIL_RE,
   identify,
+  orgsForRequest,
   startSession,
   safeEqual,
 } from "./auth";
@@ -435,6 +436,14 @@ const ALTERS = [
   // TEMPORARY (the Inbox threads' fill, src/rooms.ts inboxThreads; removed with it): the fill version done for this
   // person (src/forYou.ts FOR_YOU_VERSION). Null = not filled yet.
   `ALTER TABLE users ADD COLUMN for_you_v INTEGER`,
+  // The deco organization (Studio) a room belongs to (src/orgRooms.ts, src/orgMain.ts): Studio's org id, never its
+  // slug. Null = no organization (every room made before 2026-12-18). org_open = 1: a member of that organization
+  // joins with one click ("Aberta para membros da organização"); who turned it on and when, for the list's "new".
+  // Not the same as books.org, which is an email domain.
+  `ALTER TABLE books ADD COLUMN org_id TEXT`,
+  `ALTER TABLE books ADD COLUMN org_open INTEGER`,
+  `ALTER TABLE books ADD COLUMN org_open_by TEXT`,
+  `ALTER TABLE books ADD COLUMN org_open_at INTEGER`,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [
@@ -446,6 +455,8 @@ const POST_ALTERS = [
   // users.handle and the channel bots' seats. Idempotent, so it may run again with a later schema change.
   ...HANDLES_BACKFILL,
   `CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)`,
+  // The rooms of your organizations that you can join (src/orgRooms.ts orgRooms).
+  `CREATE INDEX IF NOT EXISTS books_org_id ON books (org_id)`,
 ];
 // This column is read by every uncached /api/me response. Check it before recording the schema version.
 const STALE_ALERTS_ALTER = `ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER`;
@@ -725,7 +736,8 @@ app.get("/b/*", async (c) => {
   if (email)
     await ((await isMember(c.env.DB, id, email))
       ? openDm(c.env, id, email)
-      : openRoom(c.env, id, email));
+      : // The page may not carry a new cookie: no Studio token refresh here (src/studioOrgs.ts canRefresh).
+        openRoom(c.env, id, email, async () => (await orgsForRequest(c, email, false)).orgs));
   const { state, title, inviter } = await roomAccess(
     c.env.DB,
     id,
@@ -1297,6 +1309,10 @@ app.use("/api/*", async (c, next) => {
     "svc",
     services(c.env, c.executionCtx, c.get("email"), c.req.raw, {
       agentRpc: c.get("agentRpc"),
+      // A CLI agent's grant has no Studio session: no organizations.
+      ...(c.get("agentRpc")
+        ? {}
+        : { orgs: () => orgsForRequest(c, c.get("email")) }),
     }),
   );
   await next();
@@ -1416,7 +1432,8 @@ app.get("/ws/:id", async (c) => {
   // Not a member: maybe your DM, opened for the first time, or a room open to your company (src/rooms.ts openRoom).
   if (
     !(await isMember(c.env.DB, id, c.get("email"))) &&
-    !(await openRoom(c.env, id, c.get("email")))
+    // The upgrade's answer carries no cookie: no Studio token refresh here (src/studioOrgs.ts canRefresh).
+    !(await openRoom(c.env, id, c.get("email"), async () => (await orgsForRequest(c, c.get("email"), false)).orgs))
   )
     return c.json({ error: "forbidden" }, 403);
   c.executionCtx.waitUntil(

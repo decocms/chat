@@ -7,6 +7,11 @@
   import Button from "../../lib/studio/Button.svelte";
   import Input from "../../lib/studio/Input.svelte";
   import Label from "../../lib/studio/Label.svelte";
+  import Select from "../../lib/studio/Select.svelte";
+  import SelectContent from "../../lib/studio/SelectContent.svelte";
+  import SelectItem from "../../lib/studio/SelectItem.svelte";
+  import SelectTrigger from "../../lib/studio/SelectTrigger.svelte";
+  import SelectValue from "../../lib/studio/SelectValue.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import Textarea from "../../lib/studio/Textarea.svelte";
   import { homeText, homeIssue, type HomeLanguage } from "../home/copy";
@@ -45,7 +50,19 @@
     draft = $derived(controller.personal.draft),
     nav = $derived(controller.state),
     mutations = $derived(controller.rooms.state),
-    creator = $derived(controller.creator.state);
+    creator = $derived(controller.creator.state),
+    orgs = $derived(controller.orgs);
+  // "Organização" in "Nova sala": "none" = a room of no organization, as before. Back to none on each open.
+  const NO_ORG = "none";
+  let createOrg = $state(NO_ORG);
+  const pickedOrg = $derived(createOrg === NO_ORG ? undefined : createOrg);
+  const orgItems = $derived([
+    { value: NO_ORG, label: homeText(lang, "roomOrgNone") },
+    ...$orgs.list.map((org) => ({ value: org.id, label: org.name })),
+  ]);
+  $effect(() => {
+    if (!$creator.open) createOrg = NO_ORG;
+  });
   const text = (
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
@@ -250,7 +267,7 @@
                         !controller.creator.owns(binding)
                       )
                         return;
-                      void controller.creator.submit(binding);
+                      void controller.creator.submit(binding, pickedOrg);
                     }}
                   >
                     <Label for="new-room">{text("createLabel")}</Label><Textarea
@@ -283,10 +300,37 @@
                           controller.creator.owns(binding)
                         ) {
                           event.preventDefault();
-                          void controller.creator.submit(binding);
+                          void controller.creator.submit(binding, pickedOrg);
                         }
                       }}
                     />
+                    <!-- One of your deco organizations, when you have one: the room belongs to it, private at first. -->
+                    {#if $orgs.list.length}<div
+                        data-new-room-org
+                        class="flex flex-col gap-1.5"
+                      >
+                        <Label for="new-room-org">{text("roomOrg")}</Label>
+                        <Select items={orgItems} bind:value={createOrg}>
+                          <SelectTrigger
+                            id="new-room-org"
+                            class="w-full"
+                            disabled={$creator.busy}
+                          >
+                            <SelectValue placeholder={text("roomOrgNone")} />
+                          </SelectTrigger>
+                          <SelectContent class="font-sans">
+                            {#each orgItems as item (item.value)}<SelectItem
+                                value={item.value}
+                                label={item.label}>{item.label}</SelectItem
+                              >{/each}
+                          </SelectContent>
+                        </Select>
+                        {#if pickedOrg}<p
+                            class="m-0 text-xs text-muted-foreground"
+                          >
+                            {text("roomOrgHelp")}
+                          </p>{/if}
+                      </div>{/if}
                     <div class="flex flex-wrap gap-2">
                       <Button
                         variant="outline"

@@ -7733,3 +7733,53 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. "Desfazer" after a reload is not possible: the rail before the delete is only in memory.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · feat/deco-org-rooms · A native app gets its own Studio tokens
+
+- Agent: Claude Opus 5.5
+- Context: Viktor approved Studio tokens sealed with each session: the cookie for a browser, a server record for a native app. Studio rotates the refresh token on each use (`@better-auth/oauth-provider`, 30 s reuse window). A copy of the browser's pair for the app would break one of the two at the first refresh.
+- Decision: After the consent of a native app (scope `person`), the browser goes once more through Studio (`/auth/studio/start?app=1`). The new pair goes sealed to `OAUTH_KV` (`studio-grant:<gid>`) only when the Studio account has the grant's email. Every failure still goes to the app's redirect: the app's sign-in never depends on Studio.
+- Other options: Copy the browser's pair (one session loses its refresh token within an hour). Move the pair to the app (the browser loses it). One pair for each person in KV (against "web: nothing on the server").
+- Risk: medium. The native sign-in has one more redirect through Studio; Studio shows its login page if its own session ended.
+- Undo: Remove the hop in `src/connect.ts`; the apps then read no organizations.
+- Status: open
+
+### 2026-12-18 · feat/deco-org-rooms · Stale organizations only when Studio is down
+
+- Agent: Claude Opus 5.5
+- Context: The design says: Studio down, the last cached value; no cache, org-only access denied. It does not say how long the last value lasts, or what a session with no token or a refused token gets.
+- Decision: The last answer serves for 24 hours, and only when Studio does not answer (5xx, 429, network). No token or a refused token gives no organizations, even with an older cached answer. A fresh answer (under 5 minutes) serves every session of the person.
+- Other options: Serve the last answer for 7 days (the refresh token's life). Serve it also when the token is refused (a person removed from Studio would keep org access).
+- Risk: low.
+- Undo: Change `ORGS_STALE_MS` and `down()` in `src/studioOrgs.ts`.
+- Status: open
+
+### 2026-12-18 · feat/deco-org-rooms · Organization main room: no leave, no delete
+
+- Agent: Claude Opus 5.5
+- Context: Every member of the organization is put in its main room when they open the chat. A member who left would come back at the next sync, and a deleted main room would keep its tombstone and never come back.
+- Decision: "Sair da sala" and "Apagar sala" are refused in a main room, with a message that says to archive it. `org_open` can't be switched off there. The sync puts people in with no "joined" line in the room (one line for each member of a big organization would be noise). The owner is the first member who opened the chat. The title is the organization's name when it was made.
+- Other options: Allow leaving and remember who left (a new table, against "no org snapshot"). Make the room owner-less.
+- Risk: low.
+- Undo: Remove the `isOrgMainId` checks in `src/api.ts` (leave) and `src/rooms.ts` (delete).
+- Status: open
+
+### 2026-12-18 · feat/deco-org-rooms · New org room starts private
+
+- Agent: Claude Opus 5.5
+- Context: "Nova sala" can pick one of your organizations. The design keeps private rooms inside an organization and puts the "Aberta para membros da organização" switch next to the domain switch, but does not say the default.
+- Decision: A new room in an organization starts private (`org_open` 0), as a room starts closed to the email domain. The dialog says so, and People has the switch.
+- Other options: Start open to the organization (a person who picks the organization as a label would share the room without knowing).
+- Risk: low.
+- Undo: Set `org_open` in `createBook` (`src/rooms.ts`).
+- Status: open
+
+### 2026-12-18 · feat/deco-org-rooms · Unit tests run locally, not committed
+
+- Agent: Claude Opus 5.5
+- Context: Viktor asked for tests of the sealing, `orgsFor`, the org rooms and the main room. The same day, #1400 (Gimenes) removed every unit test from the repository: only browser and e2e suites stay.
+- Decision: The tests (bun, with a D1 on `bun:sqlite`, a mocked Studio `fetch`) ran locally on the branch and are listed in the pull request. They are not committed.
+- Other options: Commit them under `scripts/*.test.ts` (against #1400; no CI job runs them). Write a browser suite (needs a local stack).
+- Risk: low.
+- Undo: Add the tests to the repository if the team wants them back.
+- Status: open

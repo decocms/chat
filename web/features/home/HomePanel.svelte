@@ -72,6 +72,8 @@
     ondismiss,
     ongroup,
     company,
+    orgs,
+    onorg,
     oncompany,
     oncompanyopen,
     oncompanyclose,
@@ -368,11 +370,14 @@
           : text("chatsTitle")}
       </h1>
       <!-- Rooms open to your company that you did not join (2×2 grid): never in the list, join one from here. -->
-      {#if $account.me && corporateDomain($account.me.email)}<CompanyRooms
+      {#if $account.me && (corporateDomain($account.me.email) || $orgs?.list.length)}<CompanyRooms
           phone
           rooms={$company ?? []}
+          orgs={$orgs?.list ?? []}
+          orgsState={$orgs?.state ?? "fresh"}
           {lang}
           onjoin={oncompany}
+          onopenorg={onorg}
           onopen={oncompanyopen}
           onclose={oncompanyclose}
         />{/if}

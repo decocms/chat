@@ -13,8 +13,9 @@
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
   import RailButton from "./RailButton.svelte";
   import CompanyRoomRow from "./CompanyRoomRow.svelte";
+  import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { homeText, type HomeLanguage } from "../home/copy";
-  import type { OrgRoom } from "../../../shared/schemas";
+  import type { DecoOrg, OrgRoom } from "../../../shared/schemas";
   /**
    * "Salas da empresa": a 2×2 grid button that opens the rooms open to your
    * company email domain that you did not join (GET /api/org/rooms), each with
@@ -25,17 +26,28 @@
    * A room opened to the company after you last looked (`new`) puts a dot on
    * the button and a "Nova" pill on its row, first in the list; closing the
    * list makes them seen.
+   * Your deco organizations (Studio) come first, each with "Abrir" for its main room (src/orgMain.ts): you are in
+   * it already. A session with no access to them (signed in before 2026-12-18) gets "Entrar de novo".
    */
   let {
     rooms,
+    orgs = [],
+    orgsState = "fresh",
     lang,
     phone = false,
     onjoin,
+    onopenorg,
     onopen,
     onclose,
   }: {
     rooms: readonly OrgRoom[];
+    /** Your deco organizations and their main rooms (GET /api/org/rooms). */
+    orgs?: readonly DecoOrg[];
+    /** "none": this session can't read your organizations (sign in again). */
+    orgsState?: "fresh" | "stale" | "none";
     lang: HomeLanguage;
+    /** Opens an organization's main room. */
+    onopenorg?: (main: string) => void;
     /** The phone bar's round button instead of the rail's. */
     phone?: boolean;
     /** Joins a room open to your company and opens it. */
@@ -126,7 +138,55 @@
       {#snippet badge()}{@render dot("ring-sidebar")}{/snippet}
     </RailButton>{/if}{/snippet}
 
-{#snippet list()}{#if rooms.length === 0}<p
+{#snippet orgList()}{#if orgs.length}<p
+      class="m-0 px-2 pt-1 text-xs font-medium text-muted-foreground"
+    >
+      {homeText(lang, "yourOrgs")}
+    </p>
+    <ul data-deco-orgs class="m-0 flex list-none flex-col gap-0.5 p-0">
+      {#each orgs as org (org.id)}<li
+          data-deco-org={org.id}
+          class="flex min-h-12 min-w-0 items-center gap-3 rounded-lg px-2 py-1.5"
+        >
+          <RoomAvatar size="sm" title={org.name} {lang} surface="background" />
+          <span class="flex min-w-0 flex-1 flex-col">
+            <span class="truncate text-sm font-medium">{org.name}</span>
+            <span class="truncate text-xs leading-4 text-muted-foreground"
+              >{homeText(lang, "orgMainRoom")}</span
+            >
+          </span>
+          <Button
+            size="xs"
+            variant="secondary"
+            class="shrink-0"
+            disabled={!onopenorg}
+            onclick={() => {
+              open = false;
+              onopenorg?.(org.main);
+            }}>{homeText(lang, "open")}</Button
+          >
+        </li>{/each}
+    </ul>{:else if orgsState === "none"}<div
+      data-deco-orgs-signin
+      class="flex items-center gap-3 px-2 py-2"
+    >
+      <p class="m-0 min-w-0 flex-1 text-xs text-muted-foreground">
+        {homeText(lang, "orgsSignIn")}
+      </p>
+      <Button
+        size="xs"
+        variant="outline"
+        class="shrink-0"
+        href="/auth/studio/start?next=%2F"
+        >{homeText(lang, "signInAgain")}</Button
+      >
+    </div>{/if}{/snippet}
+
+{#snippet list()}{@render orgList()}{#if orgs.length}<p
+      class="m-0 px-2 pt-2 text-xs font-medium text-muted-foreground"
+    >
+      {title}
+    </p>{/if}{#if rooms.length === 0}<p
       data-company-rooms-empty
       class="m-0 px-2 py-6 text-center text-sm text-muted-foreground"
     >

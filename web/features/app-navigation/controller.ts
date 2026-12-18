@@ -29,8 +29,8 @@ import { createNewRoomSession } from "../home/session";
 import { createSearchSession } from "./search";
 import type { RecentPlace } from "../navigation/recent";
 import { authClock, type AuthClock } from "../auth/owner";
-import { corporateDomain } from "../../../shared/dm";
 import type {
+  DecoOrg,
   MeAppResult,
   OrgRoom,
   OrgRoomsResult,
@@ -261,22 +261,33 @@ export function createAppNavigationSession(
   // when the list opens or the app regains focus. Not on every /api/me: that changes with every message, and this
   // read followed it one for one (40k a day, Dec 2026, epic fd428278).
   const company = writable<readonly OrgRoom[]>([]);
+  // Your deco organizations and their main rooms (the same read: GET /api/org/rooms), and whether the list is known.
+  const orgs = writable<{
+    list: readonly DecoOrg[];
+    state: NonNullable<OrgRoomsResult["orgs_state"]>;
+  }>({ list: [], state: "none" });
   const companyTTL = 5 * 60_000;
   let companyKey = "",
     companyKeyAt = 0,
     companyLoad: AbortController | null = null;
-  function loadCompany(email: string, expiredAt?: number): Promise<void> {
+  // Read for everyone: a person without a company email can still be in a deco organization (the server answers
+  // without D1 when you have neither).
+  function loadCompany(expiredAt?: number): Promise<void> {
     const load = callbacks.orgRooms;
     if (!load) return Promise.resolve();
     companyLoad?.abort();
-    if (!corporateDomain(email)) return Promise.resolve(company.set([]));
     const abort = (companyLoad = new AbortController());
     // A failed read keeps the list as it was; it never reaches the personal store's other readers.
     return Promise.resolve(abort.signal)
       .then(load)
       .then(
         (result) => {
-          if (companyLoad === abort) company.set(result.rooms);
+          if (companyLoad !== abort) return;
+          company.set(result.rooms);
+          orgs.set({
+            list: result.orgs ?? [],
+            state: result.orgs_state ?? "none",
+          });
         },
         () => {
           // Only the focus read that reserved this timer may release it.
@@ -298,12 +309,12 @@ export function createAppNavigationSession(
     if (key === companyKey && Date.now() - companyKeyAt < companyTTL) return;
     companyKey = key;
     companyKeyAt = Date.now();
-    loadCompany(value.me.email);
+    loadCompany();
   });
   /** Reads the company's rooms again (the "Salas da empresa" dialog, each time it opens, and the app regaining focus). */
   function refreshCompany() {
     const me = get(personal.state).me;
-    return me ? loadCompany(me.email) : Promise.resolve();
+    return me ? loadCompany() : Promise.resolve();
   }
   /** The list opened: read it again, then tell the server that what it shows was seen (every device drops the dot).
    *  The rows keep their "New" pill until the list closes. */
@@ -341,7 +352,7 @@ export function createAppNavigationSession(
     const expiredAt =
       companyAt - companyKeyAt >= companyTTL ? companyKeyAt : undefined;
     if (expiredAt !== undefined) companyKeyAt = companyAt;
-    void loadCompany(me.email, expiredAt);
+    void loadCompany(expiredAt);
   };
   if (typeof document !== "undefined")
     document.addEventListener("visibilitychange", companyBack, true);
@@ -375,6 +386,11 @@ export function createAppNavigationSession(
     rooms,
     state,
     company: { subscribe: company.subscribe },
+    orgs: { subscribe: orgs.subscribe },
+    /** Opens the main room of one of your deco organizations (you are in it since the list's read). */
+    openOrg(main: string) {
+      callbacks.navigate({ roomId: main });
+    },
     appInstalled: { subscribe: appInstalled.subscribe },
     joinCompany,
     refreshCompany,
