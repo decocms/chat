@@ -172,8 +172,8 @@ export function inboxDms(me: MeResult | null) {
     ),
   ];
 }
-/** Your chat channel's row in /api/me (src/chatChannel.ts), once chat wrote there: the pinned "chat" reads its last
- *  line and unread from it, and opening the Inbox marks it read (the Inbox has the same notices). */
+/** Your chat channel's row in /api/me (src/chatChannel.ts), once chat wrote there. The pinned "chat" previews the
+ *  channel and opens its menu for an explicit mark as read. */
 export const chatChannelRow = (me: MeResult | null | undefined) =>
   me?.books.find((room) => isChatChannelId(room.id)) ?? null;
 /** The DM this room id is, when it's one of yours: whom it's with (its face and name stand for it). */

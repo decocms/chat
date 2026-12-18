@@ -17,6 +17,7 @@
     briefLocal,
     briefRow,
     claimKeys,
+    hidesDone,
     ownsKeys,
     receiptCounts,
     remindTag,
@@ -65,8 +66,10 @@
     structuredClone(briefLocal(untrack(() => id))),
   );
   $effect(() => saveBriefLocal(id, $state.snapshot(local)));
-  const groups = $derived(briefGroups(brief, local.gone));
-  const queue = $derived(triageRows(brief, local.gone, officialInboxChat));
+  const groups = $derived(briefGroups(brief, local.gone, local.kept));
+  const queue = $derived(
+    triageRows(brief, local.gone, officialInboxChat, local.kept),
+  );
   /** "Precisa de você" shows five rows; the others open with "+N". */
   const SHOWN = 5;
   let allNeeds = $state(false),
@@ -83,6 +86,7 @@
     timer: ReturnType<typeof setTimeout>;
     /** A "parece concluída" row handled in its list: its receipt ("Concluída · Desfazer") takes the row's place. */
     inline?: boolean;
+    kept?: Pick<BriefDone, "key" | "since">;
   };
   let pending = $state<Pending | null>(null);
 
@@ -146,7 +150,8 @@
   const doneList = $derived(
     brief.done.flatMap(
       (d): { row: BriefDone; did: "done" | "kept" | null }[] => {
-        if (!local.gone.includes(d.key)) return [{ row: d, did: null }];
+        if (!local.gone.includes(d.key) && !hidesDone(d, local.kept))
+          return [{ row: d, did: null }];
         if (pending?.inline && pending.keys[0] === d.key)
           return [
             {
@@ -175,13 +180,15 @@
     receipts: Receipt[],
     run: () => Promise<boolean>,
     inline = false,
+    kept?: Pick<BriefDone, "key" | "since">,
   ) {
     flush();
     error = null;
-    local.gone = [...local.gone, ...keys];
+    if (kept) local.kept[kept.key] = kept.since;
+    else local.gone = [...local.gone, ...keys];
     local.receipts = [...local.receipts, ...receipts];
     const timer = setTimeout(() => void commit(), UNDO_MS);
-    pending = { label, keys, receipts, run, timer, inline };
+    pending = { label, keys, receipts, run, timer, inline, kept };
   }
   async function commit(p = pending) {
     if (!p) return;
@@ -194,7 +201,12 @@
     }
   }
   function putBack(p: Pending) {
-    local.gone = local.gone.filter((k) => !p.keys.includes(k));
+    if (p.kept) {
+      if (local.kept[p.kept.key] === p.kept.since)
+        delete local.kept[p.kept.key];
+    } else {
+      local.gone = local.gone.filter((k) => !p.keys.includes(k));
+    }
     local.receipts = local.receipts.filter((r) => !p.receipts.includes(r));
   }
   function undo() {
@@ -257,13 +269,14 @@
     );
   }
   /** "Não fechar" / "Manter aberta": this thread is not offered as done again until a newer line. */
-  function keep(row: BriefRow, inline = false) {
+  function keep(row: BriefDone, inline = false) {
     later(
       t("Mantida aberta"),
       [row.key],
       [{ key: row.key, title: row.title, did: "kept" }],
       () => port.keep(row),
       inline,
+      { key: row.key, since: row.since },
     );
   }
   // ---- the "Parecem concluídas" list: rows you can focus; E concludes, M keeps open, Enter opens, J and K move ----
@@ -295,7 +308,7 @@
     event.preventDefault();
     event.stopPropagation();
     if (key === "e") conclude({ group: "done", ...row }, true);
-    else keep({ group: "done", ...row }, true);
+    else keep(row, true);
     void focusDone(at);
   }
   function snooze(row: BriefRow) {
@@ -348,7 +361,8 @@
       const key = tr.keys[i]!;
       if (local.gone.includes(key)) continue;
       const row = rowOf(key);
-      if (row) return { row, index: i };
+      if (row && (row.group !== "done" || !hidesDone(row, local.kept)))
+        return { row, index: i };
     }
     return null;
   });
@@ -384,7 +398,7 @@
       return;
     }
     if (key === "e") conclude(row);
-    else if (key === "m") keep(row);
+    else if (key === "m" && row.group === "done") keep(row);
     else if (key === "s") snooze(row);
     else if (key === "r") {
       local.gone = [...local.gone, row.key];
@@ -772,7 +786,7 @@
                     data-brief-done-keep={d.key}
                     class="text-muted-foreground"
                     onclick={() => {
-                      keep({ group: "done", ...d }, true);
+                      keep(d, true);
                     }}><Icon icon="x" size={16} /></IconButton
                   ></span
                 >

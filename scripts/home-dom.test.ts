@@ -2943,6 +2943,93 @@ const inboxRoom = (
   suggestions: [],
   ...extra,
 });
+test.each([0, 1])(
+  "the pilot keeps the original notice unread and offers a composer in a discussion without an agent (source index %i)",
+  async (lastAgent) => {
+    const smart = "si" + "1".repeat(20);
+    const channel = "ch" + "2".repeat(20);
+    const reads: string[] = [];
+    const h = await inboxShell({
+      me: async () =>
+        me({
+          flags: { smart_inbox: true, inbox_official_chat: true },
+          books: [
+            room(),
+            room(channel, {
+              dm: 1,
+              members: "me@test.com,ai",
+              last_text: "Official notice",
+              last_agent_id: lastAgent,
+            }),
+          ],
+          counts: { [channel]: { main: 1 } },
+          waits: [
+            {
+              book_id: channel,
+              room: "chat",
+              ref: "umain",
+              thread: "main",
+              topic: "",
+              author: "ai",
+              author_name: "chat",
+              text: "Official notice",
+              ts: 1,
+            },
+          ],
+        }),
+      inboxThreads: async () => ({
+        threads: [inboxThread({ thread: "other", title: "Another room" })],
+      }),
+      read: async (id) => {
+        reads.push(id);
+        return { ok: true as const };
+      },
+    });
+    const state = inboxRoom([], {
+      book: { title: "Inbox", owner: "me@test.com" },
+      messages: [
+        {
+          id: 1,
+          thread: "main",
+          author: "ai",
+          text: "Official notice",
+          ts: 1,
+          quiet: true,
+          client_id: "chat-notice-1",
+        },
+      ],
+      epics: [
+        {
+          id: "discussion",
+          title: "Discuss the notice",
+          tasks: [],
+          from_msg: 1,
+        },
+      ],
+    });
+    h.services.actions.navigate({ roomId: smart });
+    await flush();
+    h.publish(state);
+    await waitForView(h.target, "[data-receive-only]");
+    expect(
+      h.target.querySelector("[data-chat-pinned] [data-inbox-dot]"),
+    ).not.toBeNull();
+    expect(h.target.querySelector("[data-room-composer] textarea")).toBeNull();
+    expect(reads).toEqual([]);
+
+    h.services.actions.navigate({ roomId: smart, thread: "discussion" });
+    await flush();
+    h.publish(state);
+    await waitForView(h.target, "[data-room-composer] textarea");
+    expect(
+      h.target.querySelector<HTMLTextAreaElement>(
+        "[data-room-composer] textarea",
+      )?.disabled,
+    ).toBe(false);
+    expect(reads).toEqual([]);
+  },
+);
+
 test.each(["standard", "official"])(
   "smart Inbox (%s) retries a failed history search, opens its own result and closes from that row",
   async (mode) => {

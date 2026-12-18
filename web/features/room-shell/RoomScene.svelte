@@ -995,10 +995,6 @@
             {services.t("Esta conversa é só para receber.")}
           </p>{/if}{:else if smartRoom && officialInboxChat && $view.trigger}<SmartComposer
           owner={$view.trigger.owner}
-          origin={$view.trigger.origin ?? ""}
-          lang={services.language === "en" ? "en" : "pt"}
-          phone={$geometry.mobile}
-          ago={$view.sidebar.vb.ago}
           t={services.t}
           >{#snippet composer(placeholder)}{#if $view?.composer}<Composer
                 {...$view.composer}

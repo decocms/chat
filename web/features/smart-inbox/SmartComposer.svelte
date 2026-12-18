@@ -1,77 +1,22 @@
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
-  import Button from "../../lib/studio/Button.svelte";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import AgentAddWizard from "../agents/AgentAddWizard.svelte";
   import type { RoomAgentSession } from "../agents/room";
   import { smartComposer } from "./agents";
-  /**
-   * The composer's place in the Inbox, "chat" (mock chat-inbox-v3, item 2). With no agent of yours on here, a quiet bar
-   * takes the input's place: "Ligue seu agent para conversar aqui", that the notices and the summary arrive anyway, and
-   * "Ligar", the same way in as the sidebar's "Seu agent · Conectar" (AgentAddWizard). With an agent on: the composer,
-   * "Fale com @<agent>…". While the room's agents are not read yet: an empty place of the bar's height, so neither
-   * one is drawn and then swapped (a composer taken away mid-transition cancels its animation). If they cannot be
-   * read: the composer.
-   */
+  /** An Inbox discussion always has a composer. A connected agent supplies its placeholder. */
   let {
     owner,
-    origin,
-    lang,
-    phone,
-    ago,
     t,
     composer,
   }: {
     owner: RoomAgentSession;
-    origin: string;
-    lang: "pt" | "en";
-    phone: boolean;
-    ago?: (ts: number) => string;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     /** The composer, with its placeholder (undefined: its own). */
     composer: Snippet<[string | undefined]>;
   } = $props();
   const view = untrack(() => owner.state);
   const mode = $derived(smartComposer($view.data, owner.account));
-  let adding = $state(false);
 </script>
 
-{#if mode.kind === "off"}<div
-    data-smart-agent-off
-    role="status"
-    class="mx-3 mb-3 flex min-w-0 items-center gap-3 rounded-surface border border-border bg-muted/40 px-3 py-2.5 md:mx-4"
-  >
-    <span
-      class="hidden size-8 shrink-0 items-center justify-center rounded-control bg-background text-muted-foreground md:flex"
-      ><Icon icon="zap" size={16} /></span
-    ><span class="flex min-w-0 flex-1 flex-col text-sm leading-5"
-      ><span class="font-medium text-foreground"
-        >{t("Ligue seu agent para conversar aqui")}</span
-      ><span class="text-xs text-muted-foreground"
-        >{t("Os avisos e o seu resumo chegam mesmo sem agent")}</span
-      ></span
-    ><Button
-      variant="outline"
-      size="sm"
-      data-smart-agent-on
-      class="shrink-0"
-      onclick={() => (adding = true)}>{t("Ligar")}</Button
-    >
-  </div>
-  {#if $view.data}<AgentAddWizard
-      bind:open={adding}
-      {owner}
-      data={$view.data}
-      {lang}
-      {phone}
-      {origin}
-      {ago}
-    />{/if}{:else if mode.kind === "unknown" && !$view.readError}<div
-    data-smart-composer-wait
-    aria-hidden="true"
-    class="mx-3 mb-3 h-[60px] md:mx-4"
-  ></div>{:else}{@render composer(
-    mode.kind === "on"
-      ? t("Fale com @{name}…", { name: mode.name })
-      : undefined,
-  )}{/if}
+{@render composer(
+  mode.kind === "on" ? t("Fale com @{name}…", { name: mode.name }) : undefined,
+)}

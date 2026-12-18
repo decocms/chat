@@ -148,7 +148,7 @@ const vb = {
 };
 let id = 100;
 let app: ReturnType<typeof mount> | null = null;
-function draw(brief = BRIEF, officialInboxChat = true) {
+function draw(brief = BRIEF, officialInboxChat = true, messageId = ++id) {
   const target = document.createElement("div");
   document.body.append(target);
   const f = fake();
@@ -157,7 +157,7 @@ function draw(brief = BRIEF, officialInboxChat = true) {
     props: {
       brief,
       message: {
-        id: ++id,
+        id: messageId,
         ts: Date.parse("2026-12-17T09:00:00"),
         author: "ai",
       } as never,
@@ -168,7 +168,7 @@ function draw(brief = BRIEF, officialInboxChat = true) {
     },
   });
   flushSync();
-  return { target, ...f };
+  return { target, messageId, ...f };
 }
 const q = (root: ParentNode, sel: string) =>
   root.querySelector(sel) as HTMLElement | null;
@@ -249,8 +249,52 @@ test("Parecem concluídas one by one: a click opens the thread, ✓ folds the ro
   q(target, "[data-brief-done-conclude='prod00000001/r1']")!.click();
   await tick();
   expect(calls).toEqual([
-    ["keep", expect.objectContaining({ book: "prod00000001", thread: "r2" })],
+    [
+      "keep",
+      expect.objectContaining({
+        book: "prod00000001",
+        thread: "r2",
+        since: BRIEF.done[1]!.since,
+      }),
+    ],
   ]);
+});
+
+test("keeping a thread open does not hide a later completion or request in the same summary", () => {
+  const { target, messageId } = draw();
+  const row = BRIEF.done[0]!;
+  q(target, "[data-brief-done-keep='prod00000001/r1']")!.click();
+  flushSync();
+  unmount(app!);
+  const olderSummary = draw(BRIEF, true, messageId);
+  expect(
+    q(olderSummary.target, "[data-brief-done-open='prod00000001/r1']"),
+  ).toBeNull();
+  unmount(app!);
+  const updatedSummary = draw(
+    {
+      ...BRIEF,
+      done: [{ ...row, since: row.since + 1 }, BRIEF.done[1]!],
+    },
+    true,
+    messageId,
+  );
+  expect(
+    q(updatedSummary.target, "[data-brief-done-open='prod00000001/r1']"),
+  ).not.toBeNull();
+  unmount(app!);
+  const request = draw(
+    {
+      ...BRIEF,
+      needs: [...BRIEF.needs, { ...row, verb: "decide", refs: ["a9"] }],
+      done: [BRIEF.done[1]!],
+    },
+    true,
+    messageId,
+  );
+  expect(
+    q(request.target, "[data-brief-need='prod00000001/r1']"),
+  ).not.toBeNull();
 });
 
 test("Parecem concluídas by keys: J and K move between the rows, E concludes and M keeps the focused one", async () => {

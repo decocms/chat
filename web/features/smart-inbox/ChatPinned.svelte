@@ -7,6 +7,8 @@
   import { chatChannelRow, unreadCount } from "../home/model";
   import { createApplicationCopy } from "../application/copy";
   import { homeText } from "../home/copy";
+  import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
+  import { countsOf, roomNeedsYou } from "../waits/model";
   /**
    * "chat" pinned on top of the sidebar's two tabs, Pra você and DMs (mock chat-inbox-v3, item 4): the Inbox is this
    * one conversation (the smart Inbox's room, with chat's notices copied in, src/smartInbox.ts mirrorChannel). Its line
@@ -19,6 +21,7 @@
     selected,
     lang,
     now,
+    onmenu,
     onopen,
   }: {
     me: MeResult | null | undefined;
@@ -27,14 +30,15 @@
     selected: boolean;
     lang: "pt" | "en";
     now: number;
+    onmenu: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
     onopen: () => void;
   } = $props();
   const t = $derived(createApplicationCopy(lang));
   const channel = $derived(chatChannelRow(me));
   const fresh = $derived(
     !!channel &&
-      !selected &&
-      unreadCount(channel, seen[channel.id] ?? 0) !== null,
+      (roomNeedsYou(countsOf(me), channel.id) > 0 ||
+        unreadCount(channel, seen[channel.id] ?? 0) !== null),
   );
   const line = $derived(
     channel?.last_text?.trim() || t("Seu Inbox · avisos, novidades e resumo"),
@@ -54,6 +58,9 @@
     preview={{ text: line, who: null }}
     {t}
     labels={{ you: homeText(lang, "you") }}
+    menu={channel
+      ? (trigger, point) => onmenu(channel.id, trigger, point)
+      : undefined}
     onopen={() => onopen()}
   >
     {#snippet avatar()}<RoomAvatar

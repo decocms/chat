@@ -1119,6 +1119,7 @@ const EN: Readonly<Record<string, string>> = {
   DMs: "DMs",
   "Lista da barra lateral": "Sidebar list",
   "Abas do início": "Home tabs",
+  "Só você e seus agents veem": "Only you and your agents see this",
   // The chat channel (src/chatChannel.ts), in the composer's place.
   "Esta conversa é só para receber.": "This conversation is receive-only.",
   // The threads tabs: the same English words in both languages (Viktor).
@@ -1854,6 +1855,11 @@ const EN: Readonly<Record<string, string>> = {
   responder: "reply",
   "há {t}": "{t} ago",
   "Mostrar menos": "Show less",
+  "1 entregue pelo agent": "1 delivered by an agent",
+  "{n} entregues pelo agent": "{n} delivered by an agent",
+  "{n} com as tarefas feitas": "{n} with all tasks done",
+  "{n} “pronto pra fechar”": "{n} “ready to close”",
+  "Concluir {n}": "Complete {n}",
   "entregue pelo agent": "delivered by an agent",
   "tarefas feitas": "tasks done",
   "parada há {t}": "stuck for {t}",
@@ -1898,16 +1904,13 @@ const EN: Readonly<Record<string, string>> = {
   concluir: "complete",
   "manter aberta": "keep open",
   andar: "move",
-  // The Inbox is the conversation "chat" (mock chat-inbox-v3): its bar, its marks and the composer without an agent.
+  // The Inbox is the conversation "chat" (mock chat-inbox-v3): its bar, its marks and the discussion composer.
   "Seu Inbox · avisos, novidades e resumo":
     "Your Inbox · notices, news and summary",
   "Seu Inbox · resumo só seu": "Your Inbox · summary only for you",
   "resumo só seu": "summary only for you",
   "Aviso oficial": "Official notice",
   "só você vê": "only you see this",
-  "Ligue seu agent para conversar aqui": "Turn on your agent to talk here",
-  "Os avisos e o seu resumo chegam mesmo sem agent":
-    "Notices and your summary arrive even without an agent",
   "Fale com @{name}…": "Talk to @{name}…",
   Fixada: "Pinned",
   Novidade: "Something new",

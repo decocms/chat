@@ -28,20 +28,10 @@
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
   import { inboxNeedsYou } from "../waits/model";
-  import {
-    chatChannelRow,
-    isConversationRoom,
-    personName,
-    personVersion,
-    unreadCount,
-  } from "../home/model";
+  import { isConversationRoom, personName, personVersion } from "../home/model";
   import InboxSearchResults from "../room-sidebar/InboxSearchResults.svelte";
   import type { SearchFilter } from "../chat/roomSearch";
-  import {
-    CHAT_NOTICE_PREFIX,
-    isChatNotice,
-    isSmartInboxId,
-  } from "../../../shared/dm";
+  import { isSmartInboxId } from "../../../shared/dm";
   import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
   import { waitsByAction } from "../smart-inbox/groups";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
@@ -328,31 +318,6 @@
   const officialInboxChat = $derived(
     $personal.me?.flags?.inbox_official_chat === true,
   );
-  // The Inbox can mark the channel read once its latest notice arrived in the open feed.
-  $effect(() => {
-    if (
-      !officialInboxChat ||
-      (!smartRoomDesk && !smartPhoneRoom) ||
-      $room.thread !== "main" ||
-      $application.route.kind !== "room" ||
-      $room.roomId !== $application.route.target.roomId ||
-      !current()
-    )
-      return;
-    const channel = chatChannelRow($personal.me);
-    if (
-      !channel ||
-      unreadCount(channel, $personal.seen[channel.id] ?? 0) === null
-    )
-      return;
-    const notice = CHAT_NOTICE_PREFIX + channel.last_agent_id;
-    if (
-      $room.room?.messages.some(
-        (message) => isChatNotice(message) && message.client_id === notice,
-      )
-    )
-      untrack(() => services.navigation.markRead(channel.id));
-  });
   function smartKeys(event: KeyboardEvent) {
     if (!smartRoomDesk || event.defaultPrevented || !current()) return;
     if (stepKey(event)) return;
@@ -679,6 +644,10 @@
                   selected={smartRoomDesk}
                   lang={services.language === "en" ? "en" : "pt"}
                   now={$personal.now}
+                  onmenu={(id, trigger, point) => {
+                    if (current())
+                      services.navigation.openMenu(id, trigger, point);
+                  }}
                   onopen={() => {
                     if (current())
                       void services.navigation.callbacks

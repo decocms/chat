@@ -3785,7 +3785,7 @@ export class Book extends DurableObject<Env> {
       snoozed,
       this.jsonMeta<WhoCache>(BRIEF_WHO_KEY) ?? {},
       officialInboxChatOn(this.env, owner)
-        ? this.jsonMeta<Record<string, number>>(BRIEF_KEEP_KEY) ?? {}
+        ? (this.jsonMeta<Record<string, number>>(BRIEF_KEEP_KEY) ?? {})
         : {},
     );
     this.set(BRIEF_WHO_KEY, JSON.stringify(cache));
@@ -3885,6 +3885,7 @@ export class Book extends DurableObject<Env> {
     bookId: string,
     owner: string,
     key: string,
+    since: number,
     now = Date.now(),
   ): Promise<boolean> {
     this.bind(bookId);
@@ -3892,7 +3893,7 @@ export class Book extends DurableObject<Env> {
     if (!(await this.members()).includes(owner)) return false;
     if (!officialInboxChatOn(this.env, owner)) return false;
     const all = this.jsonMeta<Record<string, number>>(BRIEF_KEEP_KEY) ?? {};
-    all[key] = now;
+    all[key] = Math.max(all[key] ?? 0, Math.min(since, now));
     const kept = Object.entries(all)
       .filter(([, at]) => typeof at === "number")
       .sort((a, b) => b[1] - a[1])
@@ -4871,8 +4872,8 @@ export class Book extends DurableObject<Env> {
       );
     return { ok: true, id: m.id };
   }
-  /** chat's messages in this channel after `after`, oldest first (at most `limit`, the newest ones): what the owner's
-   *  smart Inbox copies (src/smartInbox.ts mirrorChannel). Deleted ones are left out. */
+  /** The owner's smart Inbox copies these notices (src/smartInbox.ts). First open takes the newest `limit`; subsequent
+   *  opens take the first `limit` after the saved id. Returns oldest first, leaving out deleted messages. */
   channelSince(
     bookId: string,
     after: number,
@@ -4880,19 +4881,20 @@ export class Book extends DurableObject<Env> {
   ): { id: number; text: string; files: number }[] {
     this.bind(bookId);
     if (!this.isChannel) return [];
-    return this.sql
+    const rows = this.sql
       .exec<{ id: number; text: string | null; files: string | null }>(
-        `SELECT id, text, files FROM messages WHERE author = 'ai' AND id > ? AND deleted IS NULL ORDER BY id DESC LIMIT ?`,
+        `SELECT id, text, files FROM messages WHERE author = 'ai' AND id > ? AND deleted IS NULL ORDER BY id ${after ? "ASC" : "DESC"} LIMIT ?`,
         after,
         Math.max(1, Math.min(limit, 50)),
       )
-      .toArray()
-      .reverse()
-      .map((r) => ({
-        id: r.id,
-        text: r.text ?? "", // raw-text: copied as is into the smart Inbox (chatMirror), the same message
-        files: r.files ? (JSON.parse(r.files) as unknown[]).length : 0,
-      }));
+      .toArray();
+    // The initial preview takes the newest few; after that, take the oldest unseen page so the mark cannot skip a line.
+    if (!after) rows.reverse();
+    return rows.map((r) => ({
+      id: r.id,
+      text: r.text ?? "", // raw-text: copied as is into the smart Inbox (chatMirror), the same message
+      files: r.files ? (JSON.parse(r.files) as unknown[]).length : 0,
+    }));
   }
   /** The last chat channel message that this smart Inbox copied (0: none yet). */
   chatMirrorMark(bookId: string): number {

@@ -649,6 +649,39 @@ test("the Inbox is one conversation, chat: the channel's notices are copied into
   expect(w.pushed.every((p) => p.title === "chat")).toBe(true);
 });
 
+test("an incremental mirror drains a backlog in order without skipping notices", async () => {
+  const w = world();
+  const pilot = "pamela@deco.cx";
+  w.d1.run("INSERT INTO users (email) VALUES (?)", [pilot]);
+  const inbox = "si" + "b".repeat(20);
+  w.d1.run(
+    "INSERT INTO books (id, title, owner, created_at, updated_at) VALUES (?, 'Inbox inteligente', ?, 0, 0)",
+    [inbox, pilot],
+  );
+  w.d1.run("INSERT INTO members (book_id, email) VALUES (?, ?)", [
+    inbox,
+    pilot,
+  ]);
+  const channel = await chatChannelRoom(w.env, pilot);
+  const source = w.bookOf(channel);
+  const send = (i: number) =>
+    source.channelSend(channel, pilot, `backlog-${i}`, `Notice ${i}`, []);
+  expect((await send(0)).ok).toBe(true);
+  expect(await mirrorChannel(w.env, pilot, inbox, false)).toBe(1);
+
+  for (let i = 1; i <= 23; i++) expect((await send(i)).ok).toBe(true);
+  expect(await mirrorChannel(w.env, pilot, inbox, false)).toBe(20);
+  expect(await mirrorChannel(w.env, pilot, inbox, false)).toBe(3);
+  expect(await mirrorChannel(w.env, pilot, inbox, false)).toBe(0);
+  const copied = w
+    .bookOf(inbox)
+    .sql.exec<{ text: string }>("SELECT text FROM messages ORDER BY id")
+    .toArray();
+  expect(copied.map((message) => message.text)).toEqual(
+    Array.from({ length: 24 }, (_, i) => `Notice ${i}`),
+  );
+});
+
 test("only pilot notices mirror and the old channel still receives for every account", async () => {
   const w = world();
   for (const [i, email] of [
@@ -673,7 +706,21 @@ test("only pilot notices mirror and the old channel still receives for every acc
     expect(lines(w.bookOf(notice.json.room_id))).toHaveLength(1);
     const book = w.bookOf(inbox);
     expect(lines(book)).toHaveLength(pilot ? 1 : 0);
-    expect(await book.briefKeep(inbox, email, "room/discussion")).toBe(pilot);
+    expect(await book.briefKeep(inbox, email, "room/discussion", 100)).toBe(
+      pilot,
+    );
+    if (pilot) {
+      expect(await book.briefKeep(inbox, email, "room/discussion", 80)).toBe(
+        true,
+      );
+      expect(
+        book.sql
+          .exec<{ v: string }>(
+            "SELECT v FROM meta WHERE k = 'inbox_brief_keep'",
+          )
+          .one().v,
+      ).toBe(JSON.stringify({ "room/discussion": 100 }));
+    }
   }
   const pamelaInbox = "si" + "1".repeat(20);
   expect(await mirrorChannel(w.env, "gimenes@deco.cx", pamelaInbox)).toBe(0);

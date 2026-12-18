@@ -967,10 +967,10 @@ export function services(
         until,
       );
     },
-    keepBrief: async (book, thread) => {
+    keepBrief: async (book, thread, since) => {
       if (!officialInboxChatOn(env, email)) return false;
       const id = await openSmartInbox(env, email, en);
-      return bookStub(env, id).briefKeep(id, email, `${book}/${thread}`);
+      return bookStub(env, id).briefKeep(id, email, `${book}/${thread}`, since);
     },
     openGroup: async (emails) => {
       const out = await openGroup(

@@ -216,7 +216,8 @@
           role="img"
           aria-label={dot}
           class="size-2 shrink-0 rounded-full bg-destructive"
-        ></span>{/if}{#if done}<span class="text-xs text-muted-foreground">✓</span
+        ></span>{/if}{#if done}<span class="text-xs text-muted-foreground"
+          >✓</span
         >{/if}{#if tasks}<!-- The tasks under the time, last on the line (Pamela: the desktop's count, no bar). The tooltip says "{d}/{n} tarefas". --><span
           data-inbox-tasks={tasks.complete ? "complete" : "open"}
           class={cn(

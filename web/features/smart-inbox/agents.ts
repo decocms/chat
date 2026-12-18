@@ -57,9 +57,7 @@ export function ligarOptions(
   return { options, picked: options.find((o) => !o.here) ?? null };
 }
 
-/** The composer of the Inbox, "chat" (mock chat-inbox-v3, item 2): "off" with no agent of yours switched on here (a
- *  notice and "Ligar" take the input's place), "on" with the @name to talk to, "unknown" while the agents are not read
- *  yet (the composer, so it does not jump). */
+/** The agent that supplies the discussion's optional composer placeholder. */
 export function smartComposer(
   data:
     | (Pick<AgentsResult, "sandboxes" | "agents"> &

@@ -26,7 +26,7 @@ export type InboxBriefPort = {
   remind(row: { book: string; thread: string }, text: string): Promise<boolean>;
   /** "Não fechar" on a "parece concluída" row: not offered as done again until a newer line (POST
    *  /api/smart-inbox/keep). */
-  keep(row: { book: string; thread: string }): Promise<boolean>;
+  keep(row: { book: string; thread: string; since: number }): Promise<boolean>;
 };
 
 export type BriefRow =
@@ -50,23 +50,35 @@ export type Receipt = {
 export type BriefLocal = {
   /** Keys that left the summary here (done, snoozed, reminded). */
   gone: string[];
+  /** "Não fechar" only hides completion evidence up to the timestamp selected here. */
+  kept: Record<string, number>;
   receipts: Receipt[];
   /** The triage: the keys in order when it started, and where it is. null: not triaging. */
   triage: { keys: string[]; at: number } | null;
 };
 export const emptyLocal = (): BriefLocal => ({
   gone: [],
+  kept: {},
   receipts: [],
   triage: null,
 });
 
 /** The groups minus what left here. */
-export function briefGroups(brief: InboxBrief, gone: readonly string[]) {
+export const hidesDone = (
+  row: BriefDone,
+  kept: Readonly<Record<string, number>>,
+) => (kept[row.key] ?? -Infinity) >= row.since;
+
+export function briefGroups(
+  brief: InboxBrief,
+  gone: readonly string[],
+  kept: Readonly<Record<string, number>>,
+) {
   const out = new Set(gone);
   const keep = <T extends { key: string }>(rows: readonly T[]) =>
     rows.filter((r) => !out.has(r.key));
   const needs = keep(brief.needs),
-    done = keep(brief.done),
+    done = keep(brief.done).filter((row) => !hidesDone(row, kept)),
     stuck = keep(brief.stuck);
   const left = (total: number, shown: number, all: number) =>
     Math.max(0, total - (all - shown));
@@ -88,8 +100,9 @@ export function triageRows(
   brief: InboxBrief,
   gone: readonly string[],
   officialInboxChat = false,
+  kept: Readonly<Record<string, number>> = {},
 ): BriefRow[] {
-  const g = briefGroups(brief, gone);
+  const g = briefGroups(brief, gone, kept);
   return [
     ...g.needs.map((n) => ({ group: "needs" as const, ...n })),
     ...(officialInboxChat

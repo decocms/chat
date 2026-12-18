@@ -462,8 +462,8 @@ export interface ApiServices {
   openSmartInbox(): Promise<string>;
   /** "Adiar" in your smart Inbox's summary: hide one row (book/thread) until then (Book.briefSnooze). */
   snoozeBrief(book: string, thread: string, until: number): Promise<boolean>;
-  /** "Não fechar" in your smart Inbox's summary: that thread is not offered as done again (Book.briefKeep). */
-  keepBrief(book: string, thread: string): Promise<boolean>;
+  /** "Não fechar" in your smart Inbox's summary: suppress the displayed completion (Book.briefKeep). */
+  keepBrief(book: string, thread: string, since: number): Promise<boolean>;
   /** A private group conversation with these people (src/rooms.ts openGroup); null = fewer than two other people. */
   openGroup(emails: string[]): Promise<GroupResult | null>;
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
@@ -1198,8 +1198,9 @@ export const api = roomPosts
   // "Não fechar" (M) on a "parece concluída" row of your smart Inbox's summary: kept open until a newer line.
   .post("/api/smart-inbox/keep", body(BriefKeepBody), async (c) => {
     const svc = c.get("svc"),
-      { book_id, thread } = c.req.valid("json");
-    if (!(await svc.keepBrief(book_id, thread))) return c.json(forbidden, 403);
+      { book_id, thread, since } = c.req.valid("json");
+    if (!(await svc.keepBrief(book_id, thread, since)))
+      return c.json(forbidden, 403);
     svc.track("inbox_brief_keep", {});
     return c.json(ok, 200);
   })

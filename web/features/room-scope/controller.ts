@@ -695,10 +695,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               () => false,
             ),
           keep: (row) =>
-            services.personal.api.smartKeep(row.book, row.thread).then(
-              () => true,
-              () => false,
-            ),
+            services.personal.api
+              .smartKeep(row.book, row.thread, row.since)
+              .then(
+                () => true,
+                () => false,
+              ),
           remind: (row, text) =>
             sendRoomCommandOnceHttp(row.book, row.thread, {
               t: "msg",

@@ -1021,6 +1021,7 @@ export const BriefSnoozeBody = z.object({
 export const BriefKeepBody = z.object({
   book_id: z.string().check(z.minLength(1), z.maxLength(64)),
   thread: z.string().check(z.minLength(1), z.maxLength(128)),
+  since: z.number().check(z.nonnegative()),
 });
 export const InviteAnswerBody = z.object({ yes: z.boolean() });
 export type MeFriendRequest = z.infer<typeof MeFriendRequest>;

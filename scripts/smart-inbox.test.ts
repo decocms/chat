@@ -307,7 +307,7 @@ test("Seus agents: Ligar agent picks this computer's agent that is not here yet,
   ).toBeNull();
 });
 
-test("the Inbox's composer: no agent of yours on, a notice and Ligar; on, Fale com its @name; not read yet, the composer", async () => {
+test("only an active agent of yours supplies a discussion's composer placeholder", async () => {
   const { smartComposer } = await import("../web/features/smart-inbox/agents");
   const row = (over: Record<string, unknown>) => ({
     id: "a_1",
