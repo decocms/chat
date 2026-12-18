@@ -3299,10 +3299,7 @@ test("home Inbox: what waits on you is on top, with its priority, reason, reques
       .querySelector("[data-inbox-agent]")
       ?.getAttribute("data-inbox-agent"),
   ).toBe(h.services.t("{agent} de {name}", { agent: "Claude", name: "Ana" }));
-  // The list's keys are written under it.
-  expect(h.target.querySelector("[data-inbox-keys]")?.textContent).toContain(
-    h.services.t("anda na lista"),
-  );
+  expect(h.target.querySelector("[data-inbox-keys]")).toBeNull();
   // j reaches the first row; opening the ask goes to the message that asks you (#m2), beside the list.
   window.dispatchEvent(
     new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }),
