@@ -25,7 +25,7 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
       z.array(z.string().check(z.maxLength(320))).check(z.maxLength(5)),
     ),
     // The app it is sent from (shared/sentVia.ts SENT_VIA); another value is dropped. The room keeps it only when the
-    // author shows it (users.show_message_via).
+    // client supplies a recognized source.
     sent_via: z.optional(z.string()),
     // The older name of the Android Auto app's sent_via: "car" is "android-auto". Nothing else reads it.
     via: z.optional(z.string()),
@@ -103,7 +103,8 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("ack.dismiss"), id: num }),
   // Toggle your emoji reaction on a message (Gui #2724).
   z.object({ t: z.literal("react"), id: num, emoji: z.string() }),
-  // Edit or delete a message (Gui #4276): the author edits, the author or the room owner deletes; the owner reads
+  // Edit or delete a message (Gui #4276): the author edits; the author deletes, a person also their own agents' messages,
+  // never another person's (P0, Gimenes #2958; the owner no longer deletes any); the owner reads
   // the earlier versions with msg.history (answered with the "history" event to that tab only).
   z.object({
     t: z.literal("msg.edit"),
@@ -143,17 +144,24 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   }),
   z.object({ t: z.literal("epic.restore"), id }),
   z.object({
+    t: z.literal("thread.dismiss"),
+    id,
+    client_id: ClientIdSchema,
+    seen_id: z.optional(z.int().check(z.nonnegative())),
+  }),
+  z.object({
     t: z.literal("epic.done"),
     id,
     done: z.optional(z.boolean()),
   }),
   // The epic bar's status menu: "done" and "dismissed" mark it done, the open ones reopen it (Book.setEpicStatus).
-  // via "menu": the sidebar's thread menu sent it; "shortcut": ⌘⇧E (only the analytics event differs).
+  // via "menu": the sidebar's thread menu sent it; "shortcut": ⌘⇧E; "broadcast": the button of a broadcast's card in
+  // its thread (web/features/broadcasts/BroadcastCard.svelte). Only the analytics event differs.
   z.object({
     t: z.literal("epic.status"),
     id,
     status: z.enum(EPIC_STATUSES),
-    via: z.optional(z.enum(["menu", "shortcut"])),
+    via: z.optional(z.enum(["menu", "shortcut", "broadcast"])),
   }),
   z.object({ t: z.literal("epic.order"), ids: z.array(z.string()) }),
   z.object({ t: z.literal("epic.pin"), id: z.string(), pinned: z.boolean() }),
@@ -180,4 +188,5 @@ export type SendRoomCommand = (command: RoomCommand) => boolean;
 
 /** What a room request resolves with. On the wire a command that wants an answer is a JSON-RPC request; the room
  *  answers with a result (ok) or an error (ok: false, the message says why). See shared/jsonRpc.ts. */
-export type CommandOutcome = { ok: true } | { ok: false; error: string };
+export type CommandOutcome =
+  { ok: true; dismiss_revision?: number } | { ok: false; error: string };

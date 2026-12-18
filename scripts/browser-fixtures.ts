@@ -132,13 +132,18 @@ export async function pickDesktopPane(
   page: Page,
   pane: Exclude<DocumentPane, "view">,
 ) {
-  const toggle = page.locator("[data-room-panel-toggle]");
+  // The panel open has ✕ in its header; shut, the card or, in a narrow room, the bar's panel icon opens it (Gimenes).
+  const close = page.locator(
+    "[data-side-panel-header] [data-side-panel-close]",
+  );
   const layout = page.locator("[data-room-layout]");
   if (
-    (await toggle.getAttribute("aria-pressed")) === "true" &&
+    (await close.count()) &&
     (await layout.getAttribute("data-pane")) === pane
   ) {
-    await toggle.click();
+    await close.click();
+    // The top bar takes no hover until the pointer moves after ✕ (RoomScene's closePanel): move it.
+    await page.mouse.move(600, 400, { steps: 2 });
     return;
   }
   const card = page.locator(
@@ -148,9 +153,14 @@ export async function pickDesktopPane(
     await card.click();
     return;
   }
-  // A narrow window has no card: the panel's button opens the panel and its chips.
-  if ((await toggle.getAttribute("aria-pressed")) !== "true")
-    await toggle.click();
+  if (!(await close.count())) {
+    // A narrow room: the bar's panel icon opens a menu with the panel's items (Gimenes, msgs 2971, 3016).
+    await page.locator("[data-room-bar] [data-room-panel-menu]").click();
+    await page
+      .locator(`[data-desktop-more-menu] [data-room-panel-menu-item="${pane}"]`)
+      .click();
+    return;
+  }
   const tab = page.locator(
     `[data-side-panel-tabs] [data-room-pane-button="${pane}"]:visible`,
   );

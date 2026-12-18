@@ -9,14 +9,32 @@ import { syncStudioAvatar } from "./studioAvatar";
 import { DEFAULT_ORIGIN, mailFrom, publicOrigin } from "./host";
 import type { AuthFail, AuthServices } from "./api";
 import type { LoginStep } from "../shared/schemas";
+import {
+  grantSlot,
+  grantTokensKey,
+  orgsFor,
+  sealTokens,
+  tokensFrom,
+  unsealTokens,
+  type OrgsAnswer,
+  type StudioTokens,
+  type TokenSlot,
+} from "./studioOrgs";
+import { seal, unseal } from "./sandbox";
 
 const COOKIE = "vb_session";
 const MAX_AGE = 60 * 60 * 24 * 30;
-const SessionPayload = z.object({ email: z.string(), iat: z.number() });
+// st: the session's Studio tokens, sealed (src/studioOrgs.ts). Only `GET /api/_me/organizations` uses them.
+const SessionPayload = z.object({ email: z.string(), iat: z.number(), st: z.optional(z.string()) });
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // deco Studio is the identity provider (OAuth 2.1 + PKCE, public client: no secret here).
 const StudioClient = z.object({ client_id: z.string().check(z.minLength(1)) });
-const StudioToken = z.object({ id_token: z.string().check(z.minLength(1)), access_token: z.optional(z.string()) });
+const StudioToken = z.object({
+  id_token: z.string().check(z.minLength(1)),
+  access_token: z.optional(z.string()),
+  refresh_token: z.optional(z.string()),
+  expires_in: z.optional(z.number()),
+});
 // Who signed in. Studio's userinfo (GET /api/auth/mcp/userinfo, Bearer access token) is the source when it answers.
 // Before Studio had it (404), the id_token claims were the only source: Studio signs that token with a throwaway key,
 // so the signature can't be checked, but it comes straight from Studio's token endpoint over TLS for a PKCE-bound
@@ -56,8 +74,8 @@ export const safeEqual = (a: string, b: string) => {
   return out === 0;
 };
 
-/** Email of the signed-in user, or null. */
-export async function sessionEmail<E extends { Bindings: Env }>(c: Context<E>): Promise<string | null> {
+/** The signed-in session of the cookie, or null. */
+async function readSession<E extends { Bindings: Env }>(c: Context<E>): Promise<z.output<typeof SessionPayload> | null> {
   const env = c.env;
   const raw = getCookie(c, COOKIE);
   if (!raw || !env.SESSION_SECRET) return null;
@@ -69,10 +87,14 @@ export async function sessionEmail<E extends { Bindings: Env }>(c: Context<E>): 
     const { email, iat } = parsed.data;
     if (Date.now() - iat >= MAX_AGE * 1000) return null;
     // "Sair de todos os aparelhos" sets users.session_after: older cookies stop working (within a minute per server).
-    return iat > (await sessionAfter(env, email)) ? email : null;
+    return iat > (await sessionAfter(env, email)) ? parsed.data : null;
   } catch {
     return null;
   }
+}
+/** Email of the signed-in user, or null. */
+export async function sessionEmail<E extends { Bindings: Env }>(c: Context<E>): Promise<string | null> {
+  return (await readSession(c))?.email ?? null;
 }
 const afterSeen = new Map<string, { after: number; at: number }>();
 async function sessionAfter(env: Env, email: string) {
@@ -84,8 +106,19 @@ async function sessionAfter(env: Env, email: string) {
   return row?.session_after ?? 0;
 }
 
-export async function startSession<E extends { Bindings: Env }>(c: Context<E>, email: string) {
-  const payload = b64url(enc.encode(JSON.stringify({ email: email.toLowerCase(), iat: Date.now() })));
+/** A browser cookie bigger than this is not safe in every browser: the Studio tokens stay out of it then. */
+const COOKIE_MAX = 3800;
+/** Signs the person in. `studio`: the Studio tokens of this sign-in, sealed into the cookie. `iat`: keep the session's
+ *  start (a refresh of the Studio tokens rewrites the cookie, and must not make the session longer). */
+export async function startSession<E extends { Bindings: Env }>(
+  c: Context<E>,
+  email: string,
+  studio: StudioTokens | null = null,
+  iat = Date.now(),
+) {
+  const st = studio ? await sealTokens(c.env, studio) : undefined;
+  let payload = b64url(enc.encode(JSON.stringify({ email: email.toLowerCase(), iat, ...(st ? { st } : {}) })));
+  if (payload.length > COOKIE_MAX) payload = b64url(enc.encode(JSON.stringify({ email: email.toLowerCase(), iat })));
   setCookie(c, COOKIE, `${payload}.${await hmac(c.env.SESSION_SECRET, payload)}`, {
     httpOnly: true,
     secure: new URL(c.req.url).protocol === "https:",
@@ -110,25 +143,37 @@ const sameOrigin = (c: Context) => {
 
 /** A native app of the person (OAuth scope "person", src/connect.ts): Authorization: Bearer acts as the session
  *  cookie does. Agent tokens (scope "rooms") never pass here; they act only on /mcp, as agents. */
-async function personTokenEmail<E extends { Bindings: Env }>(c: Context<E>): Promise<string | null> {
+async function personGrant<E extends { Bindings: Env }>(c: Context<E>): Promise<{ email: string; gid?: string } | null> {
   const token = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
   if (!token) return null;
-  const summary = await c.env.OAUTH_PROVIDER.unwrapToken<{ email?: string; person?: true }>(token).catch(() => null);
-  const who = summary?.grant.scope.includes("person") && summary.grant.props?.person ? summary.grant.props.email : undefined;
-  return who && EMAIL_RE.test(who) ? who.toLowerCase() : null;
+  const summary = await c.env.OAUTH_PROVIDER.unwrapToken<{ email?: string; person?: true; gid?: string }>(token).catch(() => null);
+  const props = summary?.grant.scope.includes("person") && summary.grant.props?.person ? summary.grant.props : undefined;
+  const who = props?.email;
+  return who && EMAIL_RE.test(who) ? { email: who.toLowerCase(), ...(props.gid ? { gid: props.gid } : {}) } : null;
+}
+async function personTokenEmail<E extends { Bindings: Env }>(c: Context<E>): Promise<string | null> {
+  return (await personGrant(c))?.email ?? null;
 }
 
 /** Revoke every native app of the person (grants with scope "person"), this one too; agent grants ("rooms") stay.
  *  A revocation has an immediate effect: the app's next call gets 401. Answers how many it revoked. */
-async function revokePersonGrants(env: Pick<Env, "OAUTH_PROVIDER">, email: string): Promise<number> {
-  const ids: string[] = [];
+async function revokePersonGrants(env: Pick<Env, "OAUTH_PROVIDER" | "OAUTH_KV">, email: string): Promise<number> {
+  const ids: string[] = [],
+    gids: string[] = [];
   let cursor: string | undefined;
   do {
     const page = await env.OAUTH_PROVIDER.listUserGrants(email, cursor ? { cursor } : undefined);
-    for (const g of page.items) if (g.scope.includes("person")) ids.push(g.id); // PERSON_SCOPE, src/connect.ts
+    for (const g of page.items)
+      if (g.scope.includes("person")) {
+        ids.push(g.id); // PERSON_SCOPE, src/connect.ts
+        const gid: unknown = g.metadata?.gid;
+        if (typeof gid === "string") gids.push(gid);
+      }
     cursor = page.cursor;
   } while (cursor);
   for (const id of ids) await env.OAUTH_PROVIDER.revokeGrant(id, email);
+  // The Studio tokens of those apps go with them (src/studioOrgs.ts).
+  for (const gid of gids) await env.OAUTH_KV.delete(grantTokensKey(gid)).catch(() => {});
   return ids.length;
 }
 
@@ -140,6 +185,37 @@ export async function identify<E extends { Bindings: Env }>(c: Context<E>): Prom
   if (email || !env.DEV_EMAIL || !/^(127\.0\.0\.1|localhost)$/.test(new URL(c.req.url).hostname)) return email;
   const as = getCookie(c, "dev_as");
   return (as && EMAIL_RE.test(as) ? as : env.DEV_EMAIL).toLowerCase();
+}
+
+/** Where this request's session keeps its Studio tokens (src/studioOrgs.ts): the session cookie of a browser, or
+ *  OAUTH_KV for a native app's grant. Null for a session with none (dev, an invite link, a CLI agent). The same
+ *  order as `identify`: the cookie first. */
+export async function studioSlot<E extends { Bindings: Env }>(c: Context<E>): Promise<TokenSlot | null> {
+  const session = await readSession(c);
+  if (session)
+    return {
+      read: async () => (session.st ? unsealTokens(c.env, session.st) : null),
+      // The cookie of this response; its start (iat) stays, so a refresh never makes the session longer.
+      write: async (tokens) => {
+        await startSession(c, session.email, tokens, session.iat);
+        session.st = tokens ? await sealTokens(c.env, tokens) : undefined;
+      },
+    };
+  const app = await personGrant(c);
+  return app?.gid ? grantSlot(c.env, app.gid) : null;
+}
+
+/** The deco organizations of the signed-in person (src/studioOrgs.ts), from this request's session. `canRefresh`:
+ *  false when this request's answer can't set a cookie (a WebSocket upgrade). */
+export async function orgsForRequest<E extends { Bindings: Env }>(c: Context<E>, email: string, canRefresh = true): Promise<OrgsAnswer> {
+  const origin = new URL(c.req.url).origin;
+  return orgsFor(
+    { studio: studioOrigin(c.env), clientId: () => c.env.OAUTH_KV.get(studioClientKey(origin)), slot: await studioSlot(c), canRefresh },
+    email,
+  ).catch((e) => {
+    console.warn("studio orgs", String(e));
+    return { state: "none", orgs: [] };
+  });
 }
 
 /** The public auth routes' side (src/api.ts authApi): every check and write, answering a value
@@ -183,10 +259,17 @@ export const auth = new Hono<{ Bindings: Env }>();
 export const studioOrigin = (env: Pick<Env, "STUDIO_ORIGIN">) => (env.STUDIO_ORIGIN || "https://studio.decocms.com").replace(/\/+$/, "");
 const studioCallback = (origin: string) => `${origin}/auth/studio/callback`;
 
+/** offline_access: Studio also gives a refresh token, so the session can read the person's organizations after the
+ *  first hour (src/studioOrgs.ts). */
+const STUDIO_SCOPE = "openid profile email offline_access";
+/** v2 (2026-12-18): the client registered with the refresh_token grant. The first client (`studio-client:<origin>`)
+ *  had only authorization_code, so Studio gave it no refresh token. */
+const studioClientKey = (origin: string) => `studio-client:v2:${origin}`;
+
 /** This origin's client id at Studio. Each origin (production, a branch preview, local dev) registers itself once
  *  (OAuth dynamic client registration, a public client: no secret) and keeps the id in KV. */
 export async function studioClient(env: Pick<Env, "OAUTH_KV" | "STUDIO_ORIGIN">, origin: string): Promise<string | null> {
-  const key = `studio-client:${origin}`;
+  const key = studioClientKey(origin);
   const known = await env.OAUTH_KV.get(key);
   if (known) return known;
   const res = await fetch(`${studioOrigin(env)}/api/auth/mcp/register`, {
@@ -196,9 +279,9 @@ export async function studioClient(env: Pick<Env, "OAUTH_KV" | "STUDIO_ORIGIN">,
       client_name: "deco chat",
       redirect_uris: [studioCallback(origin)],
       token_endpoint_auth_method: "none",
-      grant_types: ["authorization_code"],
+      grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
-      scope: "openid profile email",
+      scope: STUDIO_SCOPE,
     }),
   }).then(async (r) => (r.ok ? StudioClient.safeParse(await r.json()) : null)).catch(() => null);
   if (!res?.success) return null;
@@ -209,18 +292,48 @@ export async function studioClient(env: Pick<Env, "OAUTH_KV" | "STUDIO_ORIGIN">,
 const sha256 = async (s: string) => b64url(await crypto.subtle.digest("SHA-256", enc.encode(s)));
 const random = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
 
+// A native app's own Studio tokens (src/connect.ts, after its consent): the app's grant id, the person and the app's
+// redirect, sealed in a short cookie while the browser goes once more through Studio. Each session has its own
+// tokens: Studio rotates the refresh token on each use, so two sessions must not share one.
+const APP_COOKIE = "vb_app";
+const AppHop = z.object({ gid: z.string(), email: z.string(), to: z.string() });
+/** The Set-Cookie and the path that send the browser through Studio for a native app's grant. */
+export async function studioAppHop(env: Pick<Env, "SESSION_SECRET">, secure: boolean, hop: z.output<typeof AppHop>) {
+  const s = await seal(env, JSON.stringify(hop));
+  return {
+    cookie: `${APP_COOKIE}=${s.iv}.${s.enc}; Path=/auth; Max-Age=600; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`,
+    location: "/auth/studio/start?app=1",
+  };
+}
+async function readAppHop<E extends { Bindings: Env }>(c: Context<E>) {
+  const [iv, enc] = (getCookie(c, APP_COOKIE) ?? "").split(".");
+  deleteCookie(c, APP_COOKIE, { path: "/auth" });
+  if (!iv || !enc) return null;
+  try {
+    const hop = AppHop.safeParse(JSON.parse(await unseal(c.env, enc, iv)));
+    return hop.success ? hop.data : null;
+  } catch {
+    return null;
+  }
+}
+
 auth.get("/studio/start", async (c) => {
   const origin = new URL(c.req.url).origin;
   const clientId = await studioClient(c.env, origin);
-  if (!clientId) return c.redirect(loginUrl("?error=studio&step=client"));
+  const app = c.req.query("app") === "1";
+  if (!clientId) {
+    // A native app's hop: the app is signed in already; it goes on without Studio tokens.
+    const hop = app ? await readAppHop(c) : null;
+    return c.redirect(hop ? hop.to : loginUrl("?error=studio&step=client"));
+  }
   const state = random(), verifier = random();
-  setCookie(c, "vb_oauth", `${state}|${safeNext(c.req.query("next"))}|${verifier}`, { httpOnly: true, secure: true, sameSite: "Lax", path: "/auth", maxAge: 600 });
+  setCookie(c, "vb_oauth", `${state}|${safeNext(c.req.query("next"))}|${verifier}|${app ? "app" : ""}`, { httpOnly: true, secure: true, sameSite: "Lax", path: "/auth", maxAge: 600 });
   const url = new URL(`${studioOrigin(c.env)}/api/auth/mcp/authorize`);
   url.search = new URLSearchParams({
     response_type: "code",
     client_id: clientId,
     redirect_uri: studioCallback(origin),
-    scope: "openid profile email",
+    scope: STUDIO_SCOPE,
     state,
     code_challenge: await sha256(verifier),
     code_challenge_method: "S256",
@@ -229,19 +342,21 @@ auth.get("/studio/start", async (c) => {
 });
 
 auth.get("/studio/callback", async (c) => {
-  const [state, next, verifier] = (getCookie(c, "vb_oauth") ?? "").split("|");
+  const [state, next, verifier, mode] = (getCookie(c, "vb_oauth") ?? "").split("|");
   deleteCookie(c, "vb_oauth", { path: "/auth" });
+  // A native app's hop goes back to the app whatever happens here: its sign-in is done already.
+  const hop = mode === "app" ? await readAppHop(c) : null;
   // The step that failed goes to the Worker log and to the login page, which says it in a person's words and shows the
   // step under "Ver detalhes" (LoginPage.svelte).
   const fail = (step: LoginStep) => {
-    console.warn("studio login failed", { step });
-    return c.redirect(loginUrl(`?error=studio&step=${step}`));
+    console.warn("studio login failed", { step, app: !!hop });
+    return c.redirect(hop ? hop.to : loginUrl(`?error=studio&step=${step}`));
   };
   // The person said no on Studio's consent (OAuth access_denied).
   if (c.req.query("error") === "access_denied") return fail("denied");
   if (!state || !verifier || state !== c.req.query("state") || !c.req.query("code")) return fail("state");
   const origin = new URL(c.req.url).origin, studio = studioOrigin(c.env);
-  const clientId = await c.env.OAUTH_KV.get(`studio-client:${origin}`);
+  const clientId = await c.env.OAUTH_KV.get(studioClientKey(origin));
   if (!clientId) return fail("client");
   const tok = await fetch(`${studio}/api/auth/mcp/token`, {
     method: "POST",
@@ -279,11 +394,18 @@ auth.get("/studio/callback", async (c) => {
     }
   }
   const email = who.email.toLowerCase();
-  await startSession(c, email);
+  // Only `GET /api/_me/organizations` uses these (src/studioOrgs.ts).
+  const studioTokens = tokensFrom(tok.data);
+  if (hop) {
+    // The app's grant gets the tokens only for the same person: another Studio account in this browser gives none.
+    if (studioTokens && email === hop.email.toLowerCase()) await grantSlot(c.env, hop.gid).write(studioTokens);
+    return c.redirect(hop.to);
+  }
+  await startSession(c, email, studioTokens);
   c.executionCtx.waitUntil(track(c.env, "login", { user: email, dims: { method: "studio" } }));
   const name = (who.name || "").trim().slice(0, 60);
   if (name)
-    await c.env.DB.prepare(`INSERT INTO users (email, created_at, name, uid, show_message_via) VALUES (?, ?, ?, lower(hex(randomblob(13))), 1) ON CONFLICT(email) DO UPDATE SET name = COALESCE(users.name, excluded.name)`)
+    await c.env.DB.prepare(`INSERT INTO users (email, created_at, name, uid) VALUES (?, ?, ?, lower(hex(randomblob(13)))) ON CONFLICT(email) DO UPDATE SET name = COALESCE(users.name, excluded.name)`)
       .bind(email, Date.now(), name)
       .run()
       .catch(() => {});

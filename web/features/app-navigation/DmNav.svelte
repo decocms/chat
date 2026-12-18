@@ -46,6 +46,7 @@
   } from "../home/model";
   import type { AppNavigationSession } from "./controller";
   import NewMessage from "./NewMessage.svelte";
+  import { openBroadcastComposer } from "../broadcasts/composer";
   import { conversationOrder } from "../../lib/conversationOrder";
   import ConversationRow from "./ConversationRow.svelte";
   import Requests from "./Requests.svelte";
@@ -59,6 +60,7 @@
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import { createFlipList } from "../../lib/components/flipList";
   import { untrack } from "svelte";
+  import { isChatChannelId } from "../../../shared/dm";
   /**
    * Your home's own sidebar, built like a room's: "Mensagens diretas" names
    * it in the header row, with a `+` to start a conversation. Then small rows
@@ -91,9 +93,10 @@
   const conversations = $derived.by(() => {
     const counts = countsOf($personal.me);
     const entries: ({ dm: DmEntry } | { group: GroupEntry })[] = [
-      ...[...(flat && dms ? [dms.self] : []), ...(dms?.talked ?? [])].map(
-        (dm) => ({ dm }),
-      ),
+      ...[...(flat && dms ? [dms.self] : []), ...(dms?.talked ?? [])]
+        // The Inbox's DMs tab: the chat channel is the pinned "chat" on top (ChatPinned), not a row here.
+        .filter((dm) => !flat || !isChatChannelId(dm.room.id))
+        .map((dm) => ({ dm })),
       ...groupEntries($personal.me).map((group) => ({ group })),
     ];
     return entries
@@ -196,6 +199,7 @@
           onconnect={controller.callbacks.connect}
           ondismiss={controller.callbacks.dismiss}
           ongroup={controller.callbacks.group}
+          onbroadcast={openBroadcastComposer}
         />{/if}</SidebarHeader
     >{/if}
   <!-- Favoritos only with the Inbox open (Pedro, #831): not in a room, a DM or Você. -->

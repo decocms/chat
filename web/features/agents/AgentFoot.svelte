@@ -8,12 +8,16 @@
     FOOT_TEXT,
     FOOT_TITLE,
   } from "./footShape";
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, untrack, type Snippet } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Collapsible from "../../lib/studio/Collapsible.svelte";
   import CollapsibleContent from "../../lib/studio/CollapsibleContent.svelte";
   import CollapsibleTrigger from "../../lib/studio/CollapsibleTrigger.svelte";
+  import Popover from "../../lib/studio/Popover.svelte";
+  import PopoverContent from "../../lib/studio/PopoverContent.svelte";
+  import Drawer from "../../lib/studio/Drawer.svelte";
+  import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import { cn } from "../../lib/studio/utils";
   import type { RoomAgentSession } from "./room";
   import {
@@ -48,6 +52,12 @@
     ago = (ts: number) => new Date(ts).toLocaleTimeString(),
     phone = false,
     inline = false,
+    onsummary,
+    connect = false,
+    mine = $bindable(false),
+    anchor = null,
+    room = "",
+    queuePanel,
   }: {
     owner: RoomAgentSession;
     onopen(): void;
@@ -59,6 +69,19 @@
     phone?: boolean;
     /** The Equipe pane, under your name: the list always open, no summary row, and "Conectar agent" at its end. */
     inline?: boolean;
+    /** The smart Inbox: the row opens "Seus agents" (SmartAgents), not the accordion. */
+    onsummary?: () => void;
+    /** Equipe, under your name: only a quiet "Conectar agent" row that opens the wizard. Your agents are marks on your
+     *  row, and their switches stay in "Seus agents" at the foot of the sidebar (Pamela, mock v3). */
+    connect?: boolean;
+    /** With `connect`: your agents with their switches here, open (Equipe: a click on your row, Pamela, mock v4). A
+     *  popover anchored to `anchor`, a bottom sheet on a phone. The same rows and switches as the sidebar's foot. */
+    mine?: boolean;
+    anchor?: HTMLElement | null;
+    /** The room's title, for the sub-line ("#sala · só muda aqui"). */
+    room?: string;
+    /** The wizard's foot: "Fila e status" (AgentQueue), when the room has one. */
+    queuePanel?: Snippet;
   } = $props();
   type Agent = AgentsResult["agents"][number];
   const view = untrack(() => owner.state);
@@ -256,10 +279,12 @@
   });
   function startAdd() {
     editing = null;
+    mine = false;
     adding = true;
   }
   function startEdit(id: string) {
     editing = id;
+    mine = false;
     adding = true;
   }
   onDestroy(() => {
@@ -312,7 +337,57 @@
       )}><Icon icon="plus" class="size-4" /></span
     >{label}</button
   >{/snippet}
-{#if !data}<AgentFootSkeleton
+{#snippet mineBody()}<div data-agent-mine class="grid gap-2">
+    <div class="grid gap-0.5 px-1">
+      <h3 class="m-0 text-sm font-semibold">
+        {L("Seus agents", "Your agents")}
+      </h3>
+      <p class="m-0 text-xs text-muted-foreground">
+        {room ? `#${room} · ` : ""}{text("mineHere")}
+      </p>
+    </div>
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-px">
+      {#if !empty}<AgentRows
+          {owner}
+          data={data!}
+          {lang}
+          {fresh}
+          {late}
+          onretry={(id) => void retry(id)}
+          oncopyfix={() => void copyFix()}
+          {fixLabel}
+          onedit={startEdit}
+        />{/if}{@render addRow(text("connectAgent"))}
+    </div>
+  </div>{/snippet}
+{#if connect}{#if data}<button
+      type="button"
+      data-agent-new
+      data-agent-foot="connect"
+      aria-haspopup="dialog"
+      class="flex h-8 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2 text-left font-sans text-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      onclick={startAdd}
+      ><span
+        class="flex size-5 shrink-0 items-center justify-center rounded-md border border-dashed border-muted-foreground/60"
+        ><Icon icon="plus" class="size-3.5" /></span
+      >{text("connectAgent")}</button
+    >{#if phone}<Drawer bind:open={mine}
+        ><DrawerContent
+          side="bottom"
+          closeLabel={text("close")}
+          class="gap-3 overflow-y-auto px-4 pt-1 pb-4 font-sans text-foreground"
+          >{@render mineBody()}</DrawerContent
+        ></Drawer
+      >{:else}<Popover bind:open={mine}
+        >{#if mine}<PopoverContent
+            customAnchor={anchor ?? undefined}
+            side="left"
+            align="start"
+            sideOffset={8}
+            class="w-80 max-w-[calc(100vw-16px)] p-2 font-sans text-foreground"
+            >{@render mineBody()}</PopoverContent
+          >{/if}</Popover
+      >{/if}{/if}{:else if !data}<AgentFootSkeleton
     title={L("Seus agents", "Your agents")}
   />{:else if inline}
   <div
@@ -344,6 +419,27 @@
     </div>
     <Button size="xs" data-agent-connect onclick={startAdd}
       >{text("connectShort")}</Button
+    >
+  </div>
+{:else if onsummary}
+  <div
+    data-agent-foot="here"
+    data-agent-status={foot}
+    class="grid min-w-0 grid-cols-[minmax(0,1fr)]"
+  >
+    <button
+      type="button"
+      data-agent-summary
+      aria-haspopup="dialog"
+      class={cn(
+        FOOT_ROW,
+        "cursor-pointer rounded-lg border-0 bg-transparent text-left hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring",
+      )}
+      onclick={() => onsummary()}
+      >{@render face()}<Icon
+        icon="chevron-up"
+        class="size-4 shrink-0 text-muted-foreground"
+      /></button
     >
   </div>
 {:else}
@@ -405,6 +501,7 @@
     {phone}
     {origin}
     {ago}
+    {queuePanel}
     onadded={(name) => {
       open = true;
       watch(name);

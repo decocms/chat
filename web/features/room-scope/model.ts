@@ -80,7 +80,11 @@ export function mentionColleagues(
       (person) =>
         person.email !== me.email && corporateDomain(person.email) === domain,
     )
-    .map((person) => ({ email: person.email, name: person.name }));
+    .map((person) => ({
+      email: person.email,
+      name: person.name,
+      handle: person.handle ?? null,
+    }));
 }
 /** The rooms `#` suggests in the composer: your rooms (not DMs), the ones you opened last first. */
 export function mentionRooms(books: MeResult["books"]): ComposerRoom[] {

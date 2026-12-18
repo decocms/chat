@@ -7,6 +7,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import ThreadMenu from "./ThreadMenu.svelte";
   import { canKillThread } from "../../../shared/threadKill";
+  import { broadcastCardState, dueLabel } from "../broadcasts/model";
   import {
     roomMenuTrigger,
     type MenuPoint,
@@ -18,6 +19,28 @@
     vb,
   }: { room: Room; messageId: number; actions: ChatActions; vb: ChatBridge } =
     $props();
+  /** A broadcast's thread (shared/broadcast.ts) says so on its card, with its due day and whether it is done: in a
+   *  DM, this card under its first line is the way into the thread (a DM's sidebar lists no threads). */
+  const broadcastLine = (epic: Room["epics"][number]) => {
+    const card = broadcastCardState(epic, room.me);
+    if (!card) return "";
+    const lang = vb.locale?.startsWith("en") ? "en" : "pt";
+    return [
+      vb.t("Comunicado"),
+      card.due ? vb.t("prazo {date}", { date: dueLabel(card.due, lang) }) : "",
+      card.done
+        ? card.mode === "ack"
+          ? vb.t("ciente")
+          : vb.t("feito")
+        : card.mine
+          ? card.mode === "ack"
+            ? vb.t("confirme que leu")
+            : vb.t("marque quando terminar")
+          : vb.t("pendente"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
   const epics = $derived(room.epics),
     messages = $derived(room.messages),
     counts = $derived(room.counts),
@@ -31,6 +54,8 @@
         );
         return {
           epic,
+          // A broadcast's thread has no owner: its sender's face.
+          face: epic.broadcast?.sender ?? epic.owner,
           files: treeFiles({ epics, messages }, epic.id),
           last: replies[replies.length - 1],
           count: messageCount({ messages, counts, countsAt }, epic.id),
@@ -38,21 +63,30 @@
       }),
   );
   // A card's menu (ThreadMenu): a right-click, a long press or Shift+F10 on the card, like a thread row in the sidebar.
-  let menu = $state<{ id: string; point: MenuPoint } | null>(null);
+  let menu = $state<{ id: string; point: MenuPoint; seenId: number } | null>(
+    null,
+  );
   const menuEpic = $derived(
     menu ? epics.find((epic) => epic.id === menu!.id) : undefined,
   );
   const openMenu =
-    (id: string) => (trigger: HTMLElement, point?: MenuPoint) => {
+    (id: string, seenId: number) =>
+    (trigger: HTMLElement, point?: MenuPoint) => {
       const box = trigger.getBoundingClientRect();
-      menu = { id, point: point ?? { x: box.left + 12, y: box.bottom } };
+      menu = {
+        id,
+        seenId,
+        point: point ?? { x: box.left + 12, y: box.bottom },
+      };
     };
 </script>
 
-{#each cards as { epic, files, last, count } (epic.id)}
+{#each cards as { epic, face, files, last, count } (epic.id)}
   <div
     class="contents"
-    use:roomMenuTrigger={actions.threadMenu ? openMenu(epic.id) : undefined}
+    use:roomMenuTrigger={actions.threadMenu
+      ? openMenu(epic.id, last?.id ?? 0)
+      : undefined}
   >
     <Button
       variant="outline"
@@ -69,15 +103,21 @@
       <Avatar
         subject={{
           kind: "person",
-          email: epic.owner,
-          version: epic.owner ? vb.avatarVersion(epic.owner) : undefined,
+          email: face,
+          version: face ? vb.avatarVersion(face) : undefined,
         }}
         size="sm"
       />
       <span class="min-w-0 flex-1"
         ><strong class="block font-medium wrap-anywhere">{epic.title}</strong
-        ><small class="block text-xs text-muted-foreground"
-          >{epic.done ? `✓ ${vb.t("concluído")} · ` : ""}{epic.tasks.length
+        >{#if epic.broadcast}<small
+            data-thread-card-broadcast
+            class="block text-xs text-muted-foreground"
+            >{broadcastLine(epic)}</small
+          >{/if}<small class="block text-xs text-muted-foreground"
+          >{epic.done && !epic.broadcast
+            ? `✓ ${vb.t("concluído")} · `
+            : ""}{epic.tasks.length && !epic.broadcast
             ? `${vb.t("{d}/{n} tarefas", { d: epic.tasks.filter((task) => task.status === "done").length, n: epic.tasks.length })} · `
             : ""}{count === 1
             ? vb.t("1 resposta")
@@ -122,7 +162,8 @@
     </div>{/if}
 {/each}
 {#key menu}{#if menu && menuEpic && actions.threadMenu}{@const epic =
-      menuEpic}{@const port = actions.threadMenu}<ThreadMenu
+      menuEpic}{@const port = actions.threadMenu}{@const seenId =
+      menu.seenId}<ThreadMenu
       {epic}
       point={menu.point}
       t={vb.t}
@@ -131,6 +172,11 @@
         const id = epic.id;
         port.copy(id);
       }}
+      ondismiss={!epic.done &&
+      room.members.includes(room.me) &&
+      !room.dismissedThreads?.includes(epic.id)
+        ? () => port.dismiss(epic.id, seenId)
+        : undefined}
       onkill={canKillThread(epic, room.me)
         ? () => {
             const id = epic.id;

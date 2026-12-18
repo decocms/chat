@@ -1,3 +1,4 @@
+import { smartInboxId } from "../smart-inbox/inboxId";
 import { restingPane } from "../room-layout/restingPane";
 import { get, readonly, writable } from "svelte/store";
 import { createHomeApi, type HomeApi } from "../home/api";
@@ -30,6 +31,7 @@ import { createAppsAuthority } from "../apps/authority";
 import { createApplicationPersonalChannel } from "./personal-channel";
 import { createRoomConnection } from "../../app/roomConnection";
 import type { ContentRpcClient } from "../../../shared/contentRpc";
+import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import {
   createDataflowHub,
   createHttpCallChannel,
@@ -68,6 +70,7 @@ import { browserDrafts } from "../composer/draftStore";
 import { browserOutbox } from "../composer/outbox";
 import { optimisticReactions } from "../chat/optimisticReactions";
 import { createRoomVisits, type RoomVisits } from "../navigation/recent";
+import { goBack } from "../navigation/back";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
@@ -204,6 +207,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         api: dataflowApi,
         cache: options.roomCache,
         account: () => get(personal.state).me?.email ?? null,
+        followingProjected: (book) => personal.followingProjected.set({ book }),
         storage: browser.storage,
       })
     : null;
@@ -369,9 +373,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       inbox: () => navigate("/?inbox"),
       smartInbox: async (replace = false) => {
         const from = browser.href();
-        const { id } = await personal.api.smartInbox(
-          AbortSignal.timeout(15_000),
-        );
+        const account = get(personal.state).me?.email;
+        // One request per account, shared with the sidebar's search (inboxId.ts).
+        const id = account
+          ? await smartInboxId(account, personal.api.smartInbox)
+          : (await personal.api.smartInbox(AbortSignal.timeout(15_000))).id;
         // In place of a page you already left: nothing (you went elsewhere while it opened).
         if (replace && browser.href() !== from) return;
         navigate({ roomId: id, document: true }, replace);
@@ -553,6 +559,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
     roomEvent: (notice) => {
       if (dataflow && dataflowOn()) dataflow.receive(notice);
+      else if (
+        notice.change === "state" &&
+        notice.what === "threadFollowProjected"
+      )
+        personal.followingProjected.set({ book: notice.book });
     },
     resync: (seq) => {
       if (dataflow && dataflowOn()) dataflow.resync(seq);
@@ -959,8 +970,27 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       };
     },
     actions: {
+      async dismissThread(
+        room: string,
+        command: Extract<RoomCommand, { t: "thread.dismiss" }>,
+      ): Promise<CommandOutcome> {
+        if (!options.contentRpc)
+          return { ok: false as const, error: "offline" };
+        const response = await options.contentRpc.call("room.command", {
+          room,
+          command,
+        });
+        return response.ok
+          ? {
+              ok: true as const,
+              dismiss_revision: response.result.dismiss_revision,
+            }
+          : { ok: false as const, error: response.error.message };
+      },
       navigate,
       home: () => navigate("/"),
+      /** The top bar's back: the page before, if it is in the app; else `fallback`, the parent route. */
+      back: (fallback: () => void) => goBack(browser.history, fallback),
       archived: () => navigate("/archived"),
       openAccount,
       logout,

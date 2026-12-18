@@ -13,6 +13,9 @@
   import CallLine from "./CallLine.svelte";
   import SystemLine from "./SystemLine.svelte";
   import ThreadCards from "../room-sidebar/ThreadCards.svelte";
+  import BroadcastCard from "../broadcasts/BroadcastCard.svelte";
+  import { broadcastDoneLine } from "../broadcasts/model";
+  import { isGroupBook } from "../room-scope/groupBook";
   import AskLine from "./AskLine.svelte";
   import AskRun from "./AskRun.svelte";
   import {
@@ -345,6 +348,8 @@
           {room}
           {actions}
         />
+        <!-- A broadcast's thread (shared/broadcast.ts): what it asks of whom, and its recipient's Feito/Ciente. -->
+        <BroadcastCard {room} {thread} {actions} {vb} />
         <div
           class="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground"
         >
@@ -370,7 +375,9 @@
             data-origin-id={origin.id}
             onclick={() => actions.navigate(origin!.id, origin!.thread)}
             >{origin.thread === "main" || !originThread
-              ? vb.t("ver na sala principal")
+              ? room.book.dm || isGroupBook(room.book)
+                ? vb.t("ver na conversa")
+                : vb.t("ver na sala principal")
               : vb.t("ver em “{thread}”", { thread: originThread })} ↩</Button
           >
         </div>
@@ -559,7 +566,9 @@
         data-chat-end
         class="mx-3 mt-4 space-y-1 rounded-surface border border-border p-4"
       >
-        <p class="m-0 font-medium">✓ {vb.t("Agent fez")}</p>
+        <p class="m-0 font-medium">
+          ✓ {broadcastDoneLine(epic, vb.t, vb.name) ?? vb.t("Agent fez")}
+        </p>
         <p class="m-0 text-xs text-muted-foreground">
           {vb.t("Escreva aqui pra continuar: ele reabre.")}
         </p>
@@ -599,12 +608,6 @@
             {vb.t("Falta o agent verificar em prod.")}
           </p>{/if}
       </div>{/if}
-    <!-- Room at the end for the smart Inbox's agent banner (SmartReviewHint), which floats over the chat's foot: the last
-         line scrolls clear of it. Only while it is on screen. -->
-    <div
-      aria-hidden="true"
-      class="hidden h-12 [body:has([data-smart-review-hint])_&]:block"
-    ></div>
   </section>
 {/key}
 <!-- The bar of selection mode is in the composer's place (RoomScene); its Encaminhar opens this picker. -->

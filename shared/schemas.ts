@@ -3,6 +3,15 @@
 import * as z from "zod/mini";
 import { AGENT_KINDS } from "./agentKinds";
 import { GROUP_MAX } from "./dm";
+import {
+  BROADCAST_BODY_MAX,
+  BROADCAST_EXCLUDED,
+  BROADCAST_MODES,
+  BROADCAST_PICK_MAX,
+  BROADCAST_RULE_MAX,
+  BROADCAST_STATUSES,
+  BROADCAST_TITLE_MAX,
+} from "./broadcast";
 import { AGENT_STAGE_REASONS } from "./agentStage";
 import { ClientIdSchema } from "./commands";
 import { HOOK_NOTIFY, HOOK_SCOPE } from "./webhookBot";
@@ -34,7 +43,7 @@ export const PostMessageBody = z.object({
     }),
   ),
   /** The app it is sent from (shared/sentVia.ts SENT_VIA); another value is dropped. The room keeps it only when the
-   *  author shows it (users.show_message_via). */
+   *  client supplies it or the server can identify the agent's app. */
   sent_via: z.optional(z.string()),
   /** The older name of the Android Auto app's sent_via: "car" is "android-auto". Nothing else reads it. */
   via: z.optional(z.string()),
@@ -109,9 +118,9 @@ export const PushUnsubscribeBody = z.object({
 });
 export const ResolveWaitBody = z.object({
   book_id: z.string().check(z.minLength(1)),
-  /** A wait (m, a, b, r a message; t a task in review; u a thread's news) or, as d<message id>, a held @mention
-   *  (digest_items). */
-  ref: z.string().check(z.regex(/^(?:[mabrd]\d+|[tu][\w-]+)$/)),
+  /** A wait (m, a, b, r a message; t a task in review; u a thread's news; c a broadcast's task, which the ✓ marks
+   *  done) or, as d<message id>, a held @mention (digest_items). */
+  ref: z.string().check(z.regex(/^(?:[mabrd]\d+|[tuc][\w-]+)$/)),
   /** The Inbox's row is the whole thread (one row per thread): with a message ref (m, r, d), what is older in that
    *  thread goes too, also what the app never loaded (the waits list is capped), so it cannot surface next. */
   thread: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
@@ -359,14 +368,26 @@ export type AccessRequestResult = z.infer<typeof AccessRequestResult>;
 /** A room open to your company (src/orgRooms.ts): `domain` is yours (null for a free provider), `org` the room's
  *  (null = private). */
 export const RoomOrgResult = z.object({
+  /** Your company email domain (null for a free provider). */
   domain: z.nullable(z.string()),
+  /** The email domain the room is open to (null = not open to a domain). Not a deco organization. */
   org: z.nullable(z.string()),
+  /** The deco organization (Studio's id) that the room belongs to; null = none (every room before 2026-12-18). */
+  org_id: z.nullable(z.string()),
+  /** Its name, only when you are a member of it (then you can switch org_open). */
+  org_name: z.nullable(z.string()),
+  /** "Aberta para membros da organização": its members join with one click. Always true in a main room. */
+  org_open: z.boolean(),
+  /** The organization's main room (src/orgMain.ts): org_open can't be switched off. */
+  org_main: z.boolean(),
 });
 export type RoomOrgResult = z.infer<typeof RoomOrgResult>;
 export const RoomOrgBody = z.object({ open: z.boolean() });
 /** The cover of a room open to your company that you did not join: never its content. */
 export const OrgRoom = z.object({
   id: z.string(),
+  /** The deco organization whose members it is open to; absent for a room open to your email domain. */
+  org_id: z.optional(z.string()),
   title: z.string(),
   icon: z.nullable(z.number()),
   people: z.number(),
@@ -378,9 +399,24 @@ export const OrgRoom = z.object({
   new: z.boolean(),
 });
 export type OrgRoom = z.infer<typeof OrgRoom>;
+/** One of your deco organizations (Studio) and its main room (src/orgMain.ts). */
+export const DecoOrg = z.object({
+  id: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  logo: z.nullable(z.string()),
+  /** Its main room; null while main rooms are off (src/orgMain.ts ORG_MAIN_ROOMS). */
+  main: z.nullable(z.string()),
+});
+export type DecoOrg = z.infer<typeof DecoOrg>;
 export const OrgRoomsResult = z.object({
   domain: z.nullable(z.string()),
   rooms: z.array(OrgRoom),
+  /** Your deco organizations (src/studioOrgs.ts). Absent from an older server. */
+  orgs: z.optional(z.array(DecoOrg)),
+  /** fresh: Studio answered; stale: Studio is down, the list is its last answer; none: no list (sign in again to
+   *  give this session access to your organizations). */
+  orgs_state: z.optional(z.enum(["fresh", "stale", "none"])),
 });
 export type OrgRoomsResult = z.infer<typeof OrgRoomsResult>;
 /** You looked at the company rooms: the ones opened up to `until` are no longer new. */
@@ -479,7 +515,11 @@ export const SetNameResult = z.object({
   name: z.string(),
 });
 export type SetNameResult = z.infer<typeof SetNameResult>;
-export const CreateRoomBody = z.object({ title: z.optional(z.string()) });
+export const CreateRoomBody = z.object({
+  title: z.optional(z.string()),
+  /** One of your deco organizations (Studio's id): the room belongs to it, private until opened to its members. */
+  org_id: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
+});
 export const CreateRoomResult = z.object({ id: z.string() });
 export type CreateRoomResult = z.infer<typeof CreateRoomResult>;
 /** A private group conversation from "Nova mensagem" (src/rooms.ts openGroup): two or more people besides you. */
@@ -492,7 +532,166 @@ export const GroupResult = z.object({
   invited: z.array(z.string()),
 });
 export type GroupResult = z.infer<typeof GroupResult>;
+/** Who a broadcast goes to (src/broadcasts.ts resolveAudience). `people`: emails picked by hand. `domains`: every
+ *  account on these domains, each one of your own company's (the canonical one or a verified alias). `rooms`: the
+ *  members of rooms you are in (not a DM, a smart Inbox or a chat channel). `exclude`: people you took out. The list
+ *  is resolved on the server and frozen when it is sent. */
+export const BroadcastAudience = z.object({
+  people: z.optional(
+    z
+      .array(z.string().check(z.maxLength(320)))
+      .check(z.maxLength(BROADCAST_PICK_MAX)),
+  ),
+  domains: z.optional(
+    z
+      .array(z.string().check(z.maxLength(255)))
+      .check(z.maxLength(BROADCAST_RULE_MAX)),
+  ),
+  rooms: z.optional(
+    z
+      .array(z.string().check(z.maxLength(64)))
+      .check(z.maxLength(BROADCAST_RULE_MAX)),
+  ),
+  exclude: z.optional(
+    z
+      .array(z.string().check(z.maxLength(320)))
+      .check(z.maxLength(BROADCAST_PICK_MAX)),
+  ),
+});
+export type BroadcastAudience = z.infer<typeof BroadcastAudience>;
+export const BroadcastPreviewBody = z.object({ audience: BroadcastAudience });
+/** One person of a resolved audience. `via`: what put them in (a manual pick, a domain, a room id). */
+export const BroadcastPerson = z.object({
+  email: z.string(),
+  name: z.nullable(z.string()),
+  avatar: z.nullable(z.number()),
+  via: z.array(z.string()),
+});
+export const BroadcastExcludedPerson = z.object({
+  email: z.string(),
+  name: z.nullable(z.string()),
+  reason: z.enum(BROADCAST_EXCLUDED),
+});
+/** POST /api/broadcasts/preview. `count` is the whole list; `recipients` the first 500 by name. `over`: more than
+ *  `max` people, so it cannot be sent. `excluded`: the first 200, `excluded_count` all of them, by reason. */
+export const BroadcastPreviewResult = z.object({
+  count: z.number(),
+  max: z.number(),
+  over: z.boolean(),
+  recipients: z.array(BroadcastPerson),
+  excluded: z.array(BroadcastExcludedPerson),
+  excluded_count: z.record(z.string(), z.number()),
+});
+export type BroadcastPreviewResult = z.infer<typeof BroadcastPreviewResult>;
+/** POST /api/broadcasts. `client_id`: the send's random id, the same on each retry: a retry gets the first broadcast.
+ *  `due`: a day (YYYY-MM-DD) or nothing. */
+export const BroadcastCreateBody = z.object({
+  client_id: ClientIdSchema,
+  title: z.string().check(z.minLength(1), z.maxLength(BROADCAST_TITLE_MAX)),
+  body: z.string().check(z.minLength(1), z.maxLength(BROADCAST_BODY_MAX)),
+  mode: z.enum(BROADCAST_MODES),
+  due: z.optional(z.nullable(z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/)))),
+  audience: BroadcastAudience,
+});
+export type BroadcastCreateBody = z.infer<typeof BroadcastCreateBody>;
+/** `repeat`: this client_id was sent before; the answer is that broadcast. */
+export const BroadcastCreateResult = z.object({
+  id: z.string(),
+  total: z.number(),
+  repeat: z.boolean(),
+});
+export type BroadcastCreateResult = z.infer<typeof BroadcastCreateResult>;
+/** One broadcast you sent, with its counts. `tracker`: its thread in your smart Inbox (book and thread). */
+export const BroadcastSummary = z.object({
+  id: z.string(),
+  title: z.string(),
+  mode: z.enum(BROADCAST_MODES),
+  due: z.nullable(z.string()),
+  total: z.number(),
+  created_at: z.number(),
+  sent_at: z.nullable(z.number()),
+  closed_at: z.nullable(z.number()),
+  nudged_at: z.nullable(z.number()),
+  /** When "Lembrar pendentes" works again; null = now. */
+  nudge_next_at: z.nullable(z.number()),
+  tracker: z.nullable(z.object({ book_id: z.string(), thread: z.string() })),
+  counts: z.object({
+    queued: z.number(),
+    failed: z.number(),
+    pending: z.number(),
+    done: z.number(),
+    read: z.number(),
+    replied: z.number(),
+    /** People the sender took out of the count ("Dispensar"). */
+    dismissed: z.number(),
+  }),
+});
+export type BroadcastSummary = z.infer<typeof BroadcastSummary>;
+export const BroadcastsResult = z.object({
+  broadcasts: z.array(BroadcastSummary),
+});
+export type BroadcastsResult = z.infer<typeof BroadcastsResult>;
+/** One recipient as the sender sees them. `book_id` and `thread`: their thread in your DM, once delivered. */
+export const BroadcastRecipient = z.object({
+  email: z.string(),
+  name: z.nullable(z.string()),
+  avatar: z.nullable(z.number()),
+  /** shared/broadcast.ts BroadcastStatus. "dismissed": taken out of the count by the sender. */
+  status: z.enum(BROADCAST_STATUSES),
+  error: z.nullable(z.string()),
+  book_id: z.nullable(z.string()),
+  thread: z.nullable(z.string()),
+  read_at: z.nullable(z.number()),
+  replied_at: z.nullable(z.number()),
+  last_reply: z.nullable(z.string()),
+  done_at: z.nullable(z.number()),
+  nudged_at: z.nullable(z.number()),
+});
+export type BroadcastRecipient = z.infer<typeof BroadcastRecipient>;
+/** GET /api/broadcasts/:id: the broadcast, its text, and every recipient. */
+export const BroadcastResult = z.object({
+  broadcast: BroadcastSummary,
+  body: z.string(),
+  recipients: z.array(BroadcastRecipient),
+});
+export type BroadcastResult = z.infer<typeof BroadcastResult>;
+/** POST /api/broadcasts/:id/nudge: how many pending people get a reminder. 429 with `next_at` when it is too soon. */
+export const BroadcastNudgeResult = z.object({
+  nudged: z.number(),
+  next_at: z.nullable(z.number()),
+});
+export type BroadcastNudgeResult = z.infer<typeof BroadcastNudgeResult>;
+/** POST /api/broadcasts/:id/dismiss ("Dispensar"): takes one person out of the count (no wait, no reminder, no
+ *  delivery if still queued). `undo`: brings them back. */
+export const BroadcastDismissBody = z.object({
+  email: z.string().check(z.minLength(3), z.maxLength(320)),
+  undo: z.optional(z.boolean()),
+});
+export type BroadcastDismissBody = z.infer<typeof BroadcastDismissBody>;
+/** GET /api/broadcasts/domains: your own company's domains (the canonical one and its verified aliases), the create
+ *  screen's domain chips. Empty on a free provider. */
+export const BroadcastDomainsResult = z.object({
+  domains: z.array(z.string()),
+});
+export type BroadcastDomainsResult = z.infer<typeof BroadcastDomainsResult>;
+/** GET /api/broadcasts/people?q=: people you can DM without a request whose name, handle or email has every word of
+ *  `q` (src/broadcasts.ts searchPeople), past the 200 people of /api/me. At most 20, by name. */
+export const BroadcastPeopleResult = z.object({
+  people: z.array(
+    z.object({
+      email: z.string(),
+      name: z.nullable(z.string()),
+      avatar: z.nullable(z.number()),
+    }),
+  ),
+});
+export type BroadcastPeopleResult = z.infer<typeof BroadcastPeopleResult>;
 export const TextBody = z.object({ text: z.optional(z.string()) });
+/** "Nova sala" (POST /api/books/start): its first text, and optionally one of your deco organizations (CreateRoomBody). */
+export const StartRoomBody = z.object({
+  text: z.optional(z.string()),
+  org_id: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
+});
 export const StartRoomResult = z.object({
   id: z.string(),
   invited: z.array(z.string()),
@@ -719,6 +918,9 @@ export const RosterAgent = z.object({
   /** Removed from the room (its seat stays, soft deleted): only for its old messages' and acks' names, never shown as
    *  an agent of the room. Only on `roster_removed` rows (an older client reads `roster` as the live agents). */
   removed: z.optional(z.boolean()),
+  /** The tag that names it, without the `@`: an agent's full form (`ana-claude`), a channel bot's own @handle (`dex`,
+   *  `dex-bot`). Show and insert this; do not derive it from `name`. Absent from an older server. */
+  handle: z.optional(z.string()),
 });
 export type RosterAgent = z.infer<typeof RosterAgent>;
 export const AgentsResult = z.object({
@@ -752,33 +954,15 @@ export const SandboxCard = z.object({
   rate: z.number(),
   cost: z.number(),
   cost_unknown: z.optional(z.boolean()),
-  /** "studio" = a deco Studio agent (src/studioSandbox.ts): no VM to pause, price or open a terminal on. */
-  provider: z.optional(z.literal("studio")),
-  /** A Studio agent's name in Studio (a project's title, or the organization's agent); `name` is its @handle. */
-  title: z.optional(z.string()),
 });
 export const SandboxesResult = z.object({
   connected: z.boolean(),
   claude: z.boolean(),
-  /** The person connected their deco Studio account, and the organizations they can make a Studio agent from. */
-  studio: z.optional(z.boolean()),
-  studio_orgs: z.optional(
-    z.array(z.object({ slug: z.string(), name: z.string() })),
-  ),
   sandboxes: z.array(SandboxCard),
 });
 export type SandboxesResult = z.infer<typeof SandboxesResult>;
-/** The projects of one deco Studio organization, for the project picker of "Criar agent do Studio". */
-export const StudioProjectsResult = z.object({
-  projects: z.array(z.object({ id: z.string(), title: z.string() })),
-});
-export type StudioProjectsResult = z.infer<typeof StudioProjectsResult>;
 export const CreateSandboxBody = z.object({
   name: z.optional(z.string()),
-  /** A Studio agent instead of a freestyle sandbox: the organization, and a project's agent id (none = the organization's agent). */
-  studio: z.optional(
-    z.object({ org: z.string(), project: z.optional(z.string()) }),
-  ),
 });
 export const CreateSandboxResult = z.object({
   ok: z.literal(true),
@@ -951,6 +1135,8 @@ export const MeBook = z.object({
   last_agent_name: z.optional(str),
   /** The folder on your rail this room is in (yours only, `folders`). */
   rail_folder: z.optional(str),
+  /** The deco organization (Studio's id) the room belongs to; null or absent = none. */
+  org_id: z.optional(str),
   /** When you starred the room (yours only): set = it is in your Favoritos, on top of the desktop sidebar. */
   favorite_at: z.optional(num),
   /** A call is on in the room: the names of who is in it, as a JSON array (null = no call). */
@@ -1013,6 +1199,9 @@ export const MePerson = z.object({
   rooms: z.array(z.string()),
   /** A colleague: your company email domain, with no room shared (Gimenes #5006). */
   domain: z.optional(z.boolean()),
+  /** Their @handle (users.handle): the composer's @ list finds a colleague outside the room by it. Absent from an
+   *  older server or cache. */
+  handle: z.optional(str),
 });
 export type MePerson = z.infer<typeof MePerson>;
 /** Writing to someone: `id` = the DM, open now; no id = it went as a message request. */
@@ -1035,6 +1224,12 @@ export const BriefSnoozeBody = z.object({
   thread: z.string().check(z.minLength(1), z.maxLength(128)),
   until: z.number(),
 });
+/** POST /api/smart-inbox/keep: "Não fechar" on a "parece concluída" row of the summary (shared/inboxBrief.ts): that
+ *  thread is not offered as done again until it has a newer line. Only in your own smart Inbox. */
+export const BriefKeepBody = z.object({
+  book_id: z.string().check(z.minLength(1), z.maxLength(64)),
+  thread: z.string().check(z.minLength(1), z.maxLength(128)),
+});
 export const InviteAnswerBody = z.object({ yes: z.boolean() });
 export type MeFriendRequest = z.infer<typeof MeFriendRequest>;
 export const MeWait = z.object({
@@ -1042,7 +1237,8 @@ export const MeWait = z.object({
   room: z.string(),
   /** m<msg> an ask to you, t<task> your task in review, a/b<msg> your Claude waiting on you, e<epic> an open thread
    *  you own (text status|done/total, author "ai" once @vibe called you about it: shared/threadWait.ts), r<msg> an
-   *  answer to what you sent from the Home's ask box (msg = your request; text = the answer, about = your request).
+   *  answer to what you sent from the Home's ask box (msg = your request; text = the answer, about = your request),
+   *  c<task> a broadcast to mark done (text mode|due, author its sender: shared/broadcast.ts broadcastWait).
    *  An a<msg> wait's about is the question's choices (the message's JSON: {options, multi}). */
   ref: z.string(),
   thread: z.string(),
@@ -1054,7 +1250,15 @@ export const MeWait = z.object({
   about: z.optional(str),
   /** A wait from your agent (a<msg>, its hook question): its kind, for its tile. Null on other waits and older rows. */
   via: z.optional(str),
+  /** The person still has the wait, but the thread is hidden from their Inbox. */
+  thread_dismissed: z.optional(z.nullable(z.literal(1))),
 });
+export const NotificationLevel = z.enum(["mentions", "activity", "verbose"]);
+export type NotificationLevel = z.infer<typeof NotificationLevel>;
+export const NotificationLevelBody = z.object({ level: NotificationLevel });
+export const NotificationLevelResult = NotificationLevelBody;
+export type NotificationLevelResult = z.infer<typeof NotificationLevelResult>;
+
 export const MeData = z.object({
   email: z.string(),
   name: str,
@@ -1078,16 +1282,16 @@ export const MeData = z.object({
   counts: z.optional(z.record(z.string(), z.record(z.string(), z.number()))),
   /** Your folders on the rail (absent from a cache written before folders). */
   folders: z.optional(z.array(MeFolder)),
-  /** Read receipts in DMs (Settings → Account), on unless turned off; rooms always show them. Absent from older caches. */
+  /** Always on. Kept for released clients that still show the former switch. */
   read_receipts: z.optional(z.boolean()),
   /** "Aprovar tudo" (Settings → Account): every permission of your agents is approved by the server. On unless turned
    *  off (users.auto_approve = 0; Gimenes, Dec 2026). Absent from older caches (= on). */
   auto_approve: z.optional(z.boolean()),
-  /** "Mostrar de onde envio minhas mensagens" (Settings → Account): your new messages, and your agents', store the app
-   *  they were sent from (messages.sent_via). On unless turned off. Absent from older caches (= on). */
+  /** Always on. Kept for released clients that still show the former switch. */
   show_message_via: z.optional(z.boolean()),
   /** The chat's private stale-thread alerts. Absent from older caches (off). */
   vibe_stale_alerts: z.optional(z.boolean()),
+  notification_level: z.optional(NotificationLevel),
   /** How many DMs you archived: the DM list links to the Archive when there is one. Absent from older caches. */
   archived_dms: z.optional(z.number()),
 });
@@ -1181,12 +1385,16 @@ export const InboxThread = z.object({
   /** The thread's status (shared/epicStatus.ts): todo | doing | review | done. */
   status: z.string(),
   tasks: z.object({ done: z.number(), total: z.number() }),
+  /** The last reentry after dismiss, when the room's revision has reached the Inbox projection. */
+  follow_revision: z.optional(z.number()),
 });
 export type InboxThread = z.infer<typeof InboxThread>;
 export const InboxThreadsResult = z.object({
   threads: z.array(InboxThread),
   /** With ?limit= (pages: open threads only): the cursor of the next page, null at the end. Absent without ?limit=. */
   next: z.optional(z.nullable(z.string())),
+  /** Scoped pages may end before the room has projected every followed thread to D1. */
+  scope_complete: z.optional(z.boolean()),
 });
 export type InboxThreadsResult = z.infer<typeof InboxThreadsResult>;
 
@@ -1247,6 +1455,18 @@ export const AppRelease = z.object({
   /** The deco-chat CLI version inside this release (decocms/chat-desktop's release.json; a tray-v release of decocms/chat
    *  carries its own version). Absent when it could not be read. src/updateHint.ts compares the app's CLI with it. */
   cli: z.optional(z.string()),
+  /** What is new, release by release, newest first (decocms/chat-desktop's release.json `notes`: the newest versions up to
+   *  this one, 1-3 short lines each in pt and en). The app's update card shows those above the installed version.
+   *  Absent when release.json has none (a tray-v release, an older release, or it could not be read). */
+  notes: z.optional(
+    z.array(
+      z.object({
+        version: z.string(),
+        pt: z.array(z.string()),
+        en: z.array(z.string()),
+      }),
+    ),
+  ),
 });
 export type AppRelease = z.infer<typeof AppRelease>;
 export const LoginContextQuery = z.object({
@@ -1532,11 +1752,19 @@ export const CostsReport = z.object({
 });
 export type CostsReport = z.infer<typeof CostsReport>;
 
+/** Who the growth numbers count: everyone (default) or the external people (shared/internalPeople.ts). */
+export const GrowthSegment = z.enum(["all", "external"]);
+export type GrowthSegment = z.infer<typeof GrowthSegment>;
+
 /** deco.chat's growth, for the report rooms' app apps/growth.html (src/reports.ts growthMetrics). Counts only, no
  *  e-mails. days: per São Paulo day for 2 × window days (this window and the one before), oldest first. Test people
  *  (shared/testPeople.ts) are left out. */
 export const GrowthMetrics = z.object({
   window: InfraWindow,
+  /** external: only external people (shared/internalPeople.ts); since: only people whose account was made on or after
+   *  this ISO day. Anonymous rows (visitors before login) have no person, so a filtered view leaves them out. */
+  segment: z.optional(GrowthSegment),
+  since: z.optional(z.nullable(z.string())),
   days: z.array(
     z.object({
       day: z.string(),
@@ -1578,6 +1806,32 @@ export const GrowthMetrics = z.object({
   generated_at: z.string(),
 });
 export type GrowthMetrics = z.infer<typeof GrowthMetrics>;
+
+/** The external people one by one (src/externalPeople.ts), for the report rooms' app apps/growth.html. The only report
+ *  with e-mails in a room app (Cecilia, 2026-12-16), only in the report rooms (METRICS_ROOMS). step: the furthest funnel
+ *  step reached (joined, room, message, agent, agent_acted). The message, active-day and agent-action counts read D1
+ *  `events`, which keeps `window_days` days; last_seen also reads what the retention folded (event_totals). */
+export const ExternalPerson = z.object({
+  email: z.string(),
+  name: z.nullable(z.string()),
+  signup_at: z.nullable(z.string()),
+  step: z.enum(["joined", "room", "message", "agent", "agent_acted"]),
+  last_seen: z.nullable(z.string()),
+  active_days_7d: z.number(),
+  active_days_14d: z.number(),
+  human_messages: z.number(),
+  agent_messages: z.number(),
+  rooms: z.number(),
+  agent_client: z.nullable(z.string()),
+});
+export type ExternalPerson = z.infer<typeof ExternalPerson>;
+export const ExternalPeople = z.object({
+  since: z.nullable(z.string()),
+  window_days: z.number(),
+  people: z.array(ExternalPerson),
+  generated_at: z.string(),
+});
+export type ExternalPeople = z.infer<typeof ExternalPeople>;
 
 export const SttQuery = z.object({
   lang: z.optional(z.string()),
@@ -1730,16 +1984,28 @@ export const AgentResult = z.object({
 });
 export type AgentResult = z.infer<typeof AgentResult>;
 export const ProfileSettingsBody = z.object({ public: z.boolean() });
-/** POST /api/me/read-receipts: read receipts in your DMs, reciprocal (off hides yours and theirs). */
+/** Legacy request. Read receipts are always on. */
 export const ReadReceiptsBody = z.object({ on: z.boolean() });
 export const AutoApproveBody = z.object({ on: z.boolean() });
 export const AutoApproveResult = z.object({ on: z.boolean() });
 export type AutoApproveResult = z.infer<typeof AutoApproveResult>;
-/** POST /api/me/message-via: show where you send your messages from (shared/sentVia.ts), the same body as auto-approve. */
+/** Legacy request. Known message sources always show. */
 export const MessageViaBody = z.object({ on: z.boolean() });
 export const MessageViaResult = z.object({ on: z.boolean() });
 export type MessageViaResult = z.infer<typeof MessageViaResult>;
 export const VibeStaleAlertsBody = z.object({ on: z.boolean() });
+export const SettingsUsageBody = z.union([
+  z.object({ section: z.literal("settings"), kind: z.literal("view") }),
+  z.object({
+    section: z.literal("sign_in"),
+    kind: z.enum(["view", "action"]),
+  }),
+  z.object({
+    section: z.enum(["agents", "cloud"]),
+    kind: z.enum(["view", "navigate", "action"]),
+  }),
+]);
+export type SettingsUsage = z.infer<typeof SettingsUsageBody>;
 export const ReadReceiptsResult = z.object({ on: z.boolean() });
 export type ReadReceiptsResult = z.infer<typeof ReadReceiptsResult>;
 export const ProfileSettingsResult = z.object({
@@ -1750,6 +2016,17 @@ export type ProfileSettingsResult = z.infer<typeof ProfileSettingsResult>;
 /** Your @handle (Settings › Profile): 2–24 of a-z, 0-9, ".", "_", "-", unique across the app. */
 export const HANDLE_RE = /^[a-z0-9][a-z0-9._-]{1,23}$/;
 export const SetHandleBody = z.object({ handle: z.string() });
+/** 409 of a handle write (POST /api/me/handle, a bot's install): the @handle's key (shared/mention.ts handleKey) is
+ *  someone's, or reserved. `taken_by` is only the kind, never who. `suggestion`: a free one, when the server has one
+ *  (a bot's `<name>-bot`). */
+export const HandleTaken = z.object({
+  error: z.literal("handle_taken"),
+  taken_by: z.enum(["person", "bot", "agent", "reserved"]),
+  /** The @handle refused, as the server read it (without the `@`). */
+  handle: z.optional(z.string()),
+  suggestion: z.optional(z.string()),
+});
+export type HandleTaken = z.infer<typeof HandleTaken>;
 export const SetHandleResult = z.object({ handle: z.string() });
 export type SetHandleResult = z.infer<typeof SetHandleResult>;
 
@@ -1864,11 +2141,17 @@ export const InstalledBot = z.object({
   ...Bot.shape,
   token: z.optional(z.string()),
   signing_secret: z.optional(z.string()),
+  /** The @handle asked for, when a person has it: the person keeps it and the bot got `name` (`<asked>-bot`). */
+  asked: z.optional(z.string()),
 });
 export type InstalledBot = z.infer<typeof InstalledBot>;
 export type BotFail = {
   error: string;
   status: 400 | 403 | 404 | 409 | 413 | 415 | 429;
+  /** With `error: "handle_taken"` (HandleTaken). */
+  taken_by?: HandleTaken["taken_by"];
+  handle?: string;
+  suggestion?: string;
 };
 /** What a test event returns: the delivery's result (never an error status: the receiver's answer is the answer) and the bot as it is after. */
 export const BotTestResult = z.object({

@@ -1,6 +1,6 @@
 import { HANDLE_RE, type MeResult } from "../../../shared/schemas";
 import type { OrgRoom } from "../../../shared/schemas";
-import { AGENT_HANDLE } from "../../../shared/agentNames";
+import { reservedHandle } from "../../../shared/mention";
 /** The guided onboarding, the same as the deco.chat app's (decocms/chat-desktop src/onboarding.rs, PR #111):
  * 1. "Antes de começar": your name and your @, 2. the rooms of your company, 3. a tour over the app's areas. */
 export type OnboardingStep = "welcome" | "rooms";
@@ -35,21 +35,22 @@ export function nextStep(
 
 // ---- the @ (the server's rules, src/profile.ts setHandle) ----
 
-/** Why an @ can't be yours. */
-export type HandleNote = "invalid" | "taken";
+/** Why an @ can't be yours. `reserved`: deco.chat's own words and the agents' names (shared/mention.ts). */
+export type HandleNote = "invalid" | "taken" | "reserved";
 /** Lowercase without the accents (the server's NFD and dropping U+0300–U+036F). */
 export const plain = (text: string) =>
   text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 /** What the server makes of what you typed: trimmed, no leading @, lowercase, no accents. */
 export const normalizeHandle = (typed: string) =>
   plain(typed.trim().replace(/^@/, ""));
-/** `HANDLE_RE` on the normalized @; an agent's name (shared/agentNames.ts) is taken. */
+/** `HANDLE_RE` on the normalized @; a reserved one (@todos, @vibe, an agent's name: shared/mention.ts) is refused here,
+ *  as the server does. */
 export function checkHandle(
   typed: string,
 ): { ok: true; handle: string } | { ok: false; note: HandleNote } {
   const handle = normalizeHandle(typed);
   if (!HANDLE_RE.test(handle)) return { ok: false, note: "invalid" };
-  if (AGENT_HANDLE.test(handle)) return { ok: false, note: "taken" };
+  if (reservedHandle(handle)) return { ok: false, note: "reserved" };
   return { ok: true, handle };
 }
 /** The name as POST /api/me keeps it: one line, at most 60; null = it can't be saved. */

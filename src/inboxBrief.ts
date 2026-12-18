@@ -25,6 +25,7 @@ export async function buildBrief(
   now = Date.now(),
   snoozed: Readonly<Record<string, number>> = {},
   cache: WhoCache = {},
+  kept: Readonly<Record<string, number>> = {},
 ): Promise<{ brief: InboxBrief; cache: WhoCache }> {
   const db = env.DB;
   const [waits, open, me] = await Promise.all([
@@ -46,6 +47,7 @@ export async function buildBrief(
     threads: open.map(inboxThread),
     now,
     snoozed,
+    kept,
   });
   // The person each stuck thread waits on: the last other person who wrote there. None (only you wrote): not stuck.
   const candidates = brief.stuck.slice(0, BRIEF_MAX.stuck + 3);

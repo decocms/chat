@@ -11,7 +11,7 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import { type Context, Hono } from "hono";
 import { handleAgentMcp } from "./agent";
-import { escapeHtml, identify } from "./auth";
+import { escapeHtml, identify, studioAppHop } from "./auth";
 import type { Env } from "./index";
 import { track } from "./track";
 import type {
@@ -33,6 +33,7 @@ const providers = new Map<string, OAuthProvider<Env>>();
 export function providerFor(
   origin: string,
   defaultHandler: ExportedHandler<Env>,
+  ensureSchema: (db: D1Database) => Promise<unknown>,
 ) {
   let p = providers.get(origin);
   if (!p) {
@@ -40,9 +41,11 @@ export function providerFor(
       apiRoute: "/mcp",
       apiHandler: {
         fetch: (req: Request, env: Env, ctx: ExecutionContext) =>
-          withAgentGrant(ctx.props, (props) =>
-            handleAgentMcp(req, env, ctx, props),
-          ),
+          withAgentGrant(ctx.props, async (props) => {
+            // The OAuth provider sends /mcp here before the Hono schema middleware.
+            await ensureSchema(env.DB);
+            return handleAgentMcp(req, env, ctx, props);
+          }),
       },
       defaultHandler,
       authorizeEndpoint: "/authorize",
@@ -134,7 +137,17 @@ connect.post("/authorize", async (c) => {
         dims: { client: clientName },
       }),
     );
-    approved.headers.set("location", redirectTo);
+    // A native app of the person gets its own Studio tokens, for its organizations only (src/studioOrgs.ts): the
+    // browser goes once through Studio (no screen when Studio knows it), then to the app's redirect.
+    if (scope.includes(PERSON_SCOPE)) {
+      const hop = await studioAppHop(c.env, new URL(c.req.url).protocol === "https:", {
+        gid,
+        email,
+        to: redirectTo,
+      });
+      approved.headers.append("set-cookie", hop.cookie);
+      approved.headers.set("location", hop.location);
+    } else approved.headers.set("location", redirectTo);
     return new Response(null, { status: 302, headers: approved.headers });
   } catch (e) {
     if (!(e instanceof AuthorizationError && e.redirectTo)) {

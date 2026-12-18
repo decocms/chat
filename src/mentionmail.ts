@@ -28,7 +28,8 @@ export function mentioned(text: string, members: string[], names: Record<string,
   const people = links.filter((l) => l.kind === "person");
   if (!tags.length && !people.length) return [];
   if (room && tags.some((t) => ROOM_TAGS.has(t))) return members.filter((e) => e !== author);
-  const hit = new Set(tags.map((t) => mentionWho(t, { members, names, handles })));
+  // @room, @sala, @todos call the room (above, for people's messages): never a person whose @handle is one of them.
+  const hit = new Set(tags.filter((t) => !ROOM_TAGS.has(t)).map((t) => mentionWho(t, { members, names, handles })));
   for (const l of people) for (const e of members) if (uids[e] === l.id) hit.add(e);
   return members.filter((e) => e !== author && hit.has(e));
 }

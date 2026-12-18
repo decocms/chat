@@ -18,6 +18,8 @@
   import { studioType } from "../../lib/components/type";
   import { closedRoom, corporateDomain } from "../../../shared/dm";
   import OpenToCompany from "./OpenToCompany.svelte";
+  import OpenToOrg from "./OpenToOrg.svelte";
+  import { ORGS_PREVIEW } from "../orgs/flag";
   import { createPeopleRequest, type PeopleRequest } from "./api";
   import {
     canRemove,
@@ -81,6 +83,11 @@
     closedRoom(room.id) || !room.members.includes(room.me)
       ? null
       : corporateDomain(room.me),
+  );
+  /** A member of an open-able room: "Aberta para membros da organização" shows when the room has an organization.
+   *  Only with ?preview=orgs (web/features/orgs/flag.ts). */
+  const inRoom = $derived(
+    ORGS_PREVIEW && !closedRoom(room.id) && room.members.includes(room.me),
   );
   const origin = typeof location === "undefined" ? "" : location.origin;
   const link = $derived(`${origin}/b/${room.id}`);
@@ -548,6 +555,12 @@
         {#if domain}<OpenToCompany
             roomId={room.id}
             {domain}
+            {t}
+            explain
+            class="mt-2 px-0.5"
+          />{/if}
+        {#if inRoom}<OpenToOrg
+            roomId={room.id}
             {t}
             explain
             class="mt-2 px-0.5"

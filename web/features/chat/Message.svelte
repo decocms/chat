@@ -34,7 +34,12 @@
   } from "./model";
   import { messageById } from "../../../shared/replica/privacy";
   import { isCallNote } from "../../../shared/call";
-  import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
+  import {
+    CHANNEL_NAME,
+    isChatChannelId,
+    isChatNotice,
+    isSmartInboxId,
+  } from "../../../shared/dm";
   import { channelBotId } from "../../../shared/channelBot";
   import { sentViaText } from "../../../shared/sentVia";
   import {
@@ -51,6 +56,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import MessageActions from "./MessageActions.svelte";
   import MessageEditor from "./MessageEditor.svelte";
+  import MessageFold from "./MessageFold.svelte";
   import { editingMessage } from "./editing";
   import MessageFooter from "./MessageFooter.svelte";
   import MessageReactions from "./MessageReactions.svelte";
@@ -82,6 +88,7 @@
     ondiscard,
     quiet = false,
     answered = false,
+    still = false,
   }: {
     message: ChatMessage;
     previous?: ChatMessage;
@@ -103,6 +110,8 @@
     /** You reacted to it or wrote after it in its thread (model.ts answeredByReader): its purple mention and its
      *  orange wait go, at once and for good. */
     answered?: boolean;
+    /** A message drawn outside a room (the welcome's guide, web/features/welcome): the same look, no actions. */
+    still?: boolean;
   } = $props();
   // Your message before the room's copy of it (optimistic send, composer/outbox.ts): dimmed while it goes, "Não
   // enviada" when it failed. It has no actions, reactions or footer: it is not in the room yet.
@@ -361,6 +370,15 @@
     return said.length > 0 && said.every((word) => inTitle.has(word));
   });
   const channel = $derived(isChatChannelId(room.id));
+  /** In the Inbox ("chat", the smart Inbox): chat's copy of a notice of the chat channel is an "Aviso oficial"; chat's
+   *  other lines there (the summary of the day) are the person's own, "só você vê" (mock chat-inbox-v3). */
+  const chatMark = $derived(
+    isSmartInboxId(room.id) && m.author === "ai" && !isCallNote(m)
+      ? isChatNotice(m)
+        ? ("notice" as const)
+        : ("private" as const)
+      : null,
+  );
   const author = (message: ChatMessage) =>
     channel && message.author === "ai"
       ? CHANNEL_NAME
@@ -447,8 +465,8 @@
   }}
   bind:this={article}
   data-forward-pick={pickable ? (picked ? "on" : "off") : undefined}
-  onpointerenter={selecting ? undefined : showToolbar}
-  onfocusin={selecting ? undefined : showToolbar}
+  onpointerenter={selecting || still ? undefined : showToolbar}
+  onfocusin={selecting || still ? undefined : showToolbar}
   onclickcapture={pickClick}
   class={[
     // Spacing is the layout's, not the rows': a new group (avatar and name) always starts 24px (mt-5 + pt-1) below the
@@ -474,6 +492,8 @@
     flash || sheet || picked ? "bg-accent" : "",
     // While its text is a box, the message looks selected exactly like on hover, even with the mouse elsewhere.
     editing ? "bg-accent/55" : "",
+    !selecting &&
+      "[&:has([data-message-fold-toggle])_[data-message-head]]:cursor-pointer [&:has([data-message-fold-toggle])_[data-message-fold]]:cursor-pointer",
     // Unsent: the quote line and the row fade while it goes; the room's copy (the same row) fades them back in. Only
     // these two children: the swipe icon and the hover bar keep their own transitions.
     "[&>:is([data-quote],[data-message-row])]:transition-opacity [&>:is([data-quote],[data-message-row])]:duration-200 motion-reduce:[&>:is([data-quote],[data-message-row])]:transition-none",
@@ -689,7 +709,19 @@
                 "transcrição",
               )}</Badge
             >{/if}<time title={timestamp}>{vb.hhmm(m.ts)}</time
-          >{#if sentVia}<!-- Next to the time, and cut when that line is too short (whole in its tooltip). On a phone it is
+          >{#if chatMark === "notice"}<Badge
+              size="sm"
+              class="select-none"
+              variant="lime"
+              data-chat-notice
+              ><Icon icon="bell-01" size={12} />{vb.t("Aviso oficial")}</Badge
+            >{:else if chatMark === "private"}<Badge
+              size="sm"
+              class="select-none"
+              variant="muted"
+              data-chat-private
+              ><Icon icon="lock-01" size={12} />{vb.t("só você vê")}</Badge
+            >{/if}{#if sentVia}<!-- Next to the time, and cut when that line is too short (whole in its tooltip). On a phone it is
                its own line under the name, without the dot: next to the time, an agent's app and model did not fit at
                390 px and wrapped with the dot first. --><span
               data-sent-via
@@ -699,62 +731,72 @@
             >{/if}
         </div>{/if}
       {#if kind === "regular"}
-        {#if m.deleted}<p
-            data-message-deleted
-            class="m-0 text-muted-foreground italic"
-          >
-            {vb.t("Mensagem apagada")}
-          </p>
-        {:else if !m.text && (typing || (m.author === "ai" && !m.poll))}<p
-            data-message-typing
-            role="status"
-            class="m-0 text-muted-foreground"
-          >
-            {typing
-              ? vb.typingNote?.(m.id) ||
-                vb.t("pensando ({mode})", {
-                  mode: vb.typingLabel?.(typing) ?? typing,
-                })
-              : vb.t("pensando…")}{typing ? "…" : ""}
-          </p>
-        {:else if editing}<MessageEditor message={m} {actions} {vb} {room} />
-        {:else if m.text && jumbo}<p
-            data-jumbo-emoji={jumbo}
-            class={cn(
-              "m-0 font-sans tracking-normal whitespace-pre-wrap",
-              jumbo === 1
-                ? "text-2xl max-md:text-3xl"
-                : "text-xl max-md:text-2xl",
-            )}
-          >
-            {m.text.trim()}
-          </p>
-        {:else if m.text && !echoesCard && !briefMessage}{@render rich(
-            m.text,
-            m.author === "ai" || m.kind === "agent" ? "markdown" : "human",
-            speaker,
-          )}{/if}{#if m.edited && !m.deleted && !editing}<span
-            data-message-edited
-            class="text-xs text-muted-foreground select-none"
-            >{vb.t("(editada)")}</span
-          >{/if}
-        <Attachments
-          roomId={room.id}
-          messageThread={m.thread}
-          files={m.files}
-          {actions}
-          {vb}
-        />
-        {#if m.text && !editing}{#each tweetIds(m.text) as id (id)}<TweetCard
-              {id}
-              {vb}
-            />{/each}{/if}
-        {#if m.card || m.choices || m.poll}<DeferredInteractiveBody
-            message={m}
-            {room}
+        <MessageFold
+          {article}
+          {selecting}
+          enabled={!editing &&
+            !m.deleted &&
+            !briefMessage &&
+            !!(m.text || m.files?.length || m.card || m.choices || m.poll)}
+          t={vb.t}
+        >
+          {#if m.deleted}<p
+              data-message-deleted
+              class="m-0 text-muted-foreground italic"
+            >
+              {vb.t("Mensagem apagada")}
+            </p>
+          {:else if !m.text && (typing || (m.author === "ai" && !m.poll))}<p
+              data-message-typing
+              role="status"
+              class="m-0 text-muted-foreground"
+            >
+              {typing
+                ? vb.typingNote?.(m.id) ||
+                  vb.t("pensando ({mode})", {
+                    mode: vb.typingLabel?.(typing) ?? typing,
+                  })
+                : vb.t("pensando…")}{typing ? "…" : ""}
+            </p>
+          {:else if editing}<MessageEditor message={m} {actions} {vb} {room} />
+          {:else if m.text && jumbo}<p
+              data-jumbo-emoji={jumbo}
+              class={cn(
+                "m-0 font-sans tracking-normal whitespace-pre-wrap",
+                jumbo === 1
+                  ? "text-2xl max-md:text-3xl"
+                  : "text-xl max-md:text-2xl",
+              )}
+            >
+              {m.text.trim()}
+            </p>
+          {:else if m.text && !echoesCard && !briefMessage}{@render rich(
+              m.text,
+              m.author === "ai" || m.kind === "agent" ? "markdown" : "human",
+              speaker,
+            )}{/if}{#if m.edited && !m.deleted && !editing}<span
+              data-message-edited
+              class="text-xs text-muted-foreground select-none"
+              >{vb.t("(editada)")}</span
+            >{/if}
+          <Attachments
+            roomId={room.id}
+            messageThread={m.thread}
+            files={m.files}
             {actions}
             {vb}
-          />{/if}
+          />
+          {#if m.text && !editing}{#each tweetIds(m.text) as id (id)}<TweetCard
+                {id}
+                {vb}
+              />{/each}{/if}
+          {#if m.card || m.choices || m.poll}<DeferredInteractiveBody
+              message={m}
+              {room}
+              {actions}
+              {vb}
+            />{/if}
+        </MessageFold>
       {:else if kind === "reminder"}<details class="space-y-2">
           <summary class={SUMMARY}
             >{#if reminder.name}<b>{reminder.name}</b>
@@ -847,7 +889,8 @@
           data-faces-only={facesOnly || undefined}
           class={[
             "flex min-h-6 flex-wrap items-center justify-between gap-x-3 select-none",
-            "[[data-message-attachments]+&]:mt-2 [[data-interactive-state]+&]:mt-2",
+            // A media block at the end of a body sits inside the fold wrapper.
+            "[[data-message-fold]:has(>[data-message-fold-content]>:is([data-message-attachments],[data-interactive-state]):last-child)+&]:mt-2",
             // Right under a thread card it keeps a gap instead of pulling up into it (Gimenes #5477).
             "[[data-thread-card]+&]:mt-1.5",
             // Faces only: the same 24px row, the faces right-aligned on the same middle line as chips would be.
@@ -901,7 +944,7 @@
         onclick={() => ondiscard?.(outgoing.clientId)}>{vb.t("Apagar")}</Button
       >
     </p>{/if}
-  {#if editing || selecting || outgoing}<!-- No toolbar while the text is a box, while messages are picked, or before the room has the message. -->{:else if toolbar}<MessageActions
+  {#if editing || selecting || outgoing || still}<!-- No toolbar while the text is a box, while messages are picked, or before the room has the message. -->{:else if toolbar}<MessageActions
       bind:this={actionController}
       bind:sheet
       floating
@@ -919,10 +962,7 @@
           : undefined}
       threadOpen={!threadable && !!hasThread}
       canEdit={editable}
-      canDelete={!m.deleted &&
-        !startsThread(room, m) &&
-        ((m.author === room.me && m.kind !== "agent") ||
-          room.book.owner === room.me)}
+      canDelete={!m.deleted && !startsThread(room, m) && m.author === room.me}
       history={room.book.owner === room.me && (m.edited || m.deleted)
         ? (room.history?.[m.id] ?? null)
         : undefined}

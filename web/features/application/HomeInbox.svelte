@@ -41,6 +41,7 @@
     idle?: Snippet;
   } = $props();
   const inbox = untrack(() => owner.state),
+    dismissals = untrack(() => owner.dismissals),
     t = untrack(() => services.t),
     personal = untrack(() => services.personal.state),
     application = untrack(() => services.state);
@@ -58,7 +59,12 @@
     if ($inbox.phase === "ready" && $inbox.binding) loaded = $inbox.binding;
   });
   const rows = $derived(
-    threadInboxRows($inbox.threads, $personal.me, $personal.activity),
+    threadInboxRows(
+      $inbox.threads,
+      $personal.me,
+      $personal.activity,
+      $dismissals,
+    ),
   );
   const invites = $derived($personal.me?.invites ?? []),
     requests = $derived($personal.me?.requests ?? []);
@@ -187,6 +193,7 @@
             if (binding && owner.owns(binding)) void owner.loadMore(binding);
           }}
           empty={left ? "" : t("Nada pra você agora.")}
+          menuOwner={owner}
         />{/if}
     </section>{/if}
 </div>

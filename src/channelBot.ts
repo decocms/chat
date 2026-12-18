@@ -41,7 +41,17 @@ import { removeAgent, type AdminDb } from "./agentAdmin";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
 import { safeEqual } from "./auth";
 import { LIVE_SEAT } from "./liveSeat";
-import { newToken, randomHex, RESERVED, sha, slug } from "./hooks";
+import { newToken, randomHex, sha, slug } from "./hooks";
+import {
+  botHandle,
+  claimBotHandle,
+  handleHolder,
+  releaseBotHandle,
+  withSuffix,
+} from "./handles";
+import { namesRoom, type NamesDb } from "./refsNames";
+import { agentClashes, type NamesRoom } from "../shared/refs";
+import { mentionWho } from "../shared/mention";
 import { bookStub } from "./rooms";
 import { RequestBytesError, requestBytes } from "./requestBytes";
 import { findSecret } from "./secrets";
@@ -95,6 +105,77 @@ export function checkBotUrl(raw: string): { url: string } | { error: string } {
   if (u.protocol !== "https:") return { error: "https only" };
   if (u.port && u.port !== "443") return { error: "port 443 only" };
   return ok;
+}
+
+/** The @handle a bot gets when it is installed in `room` (src/handles.ts, one namespace with the people):
+ *  - a bot that has one keeps it in every room; it fails only if an agent here has that full form;
+ *  - else `wanted`, the name's slug, if no one has it and it reads as no agent or person of this room;
+ *  - a person has it: the person keeps it and the bot takes `<wanted>-bot` (or `-bot-2`…), and `asked` says so;
+ *  - a bot or an agent has it: 409 `handle_taken`, with the first free `-bot` name as `suggestion`.
+ *  `claimed`: this call took the row (undo it if the seat is not made). */
+export async function pickBotHandle(
+  db: D1Database,
+  botEmail: string,
+  wanted: string,
+  here: NamesRoom,
+): Promise<
+  { handle: string; claimed: boolean; asked?: string } | (BotFail & { status: 409 })
+> {
+  const inRoom = (h: string) =>
+    agentClashes(here, { email: botEmail, name: h }).length > 0;
+  const own = await botHandle(db, botEmail).catch(() => null);
+  if (own)
+    return inRoom(own)
+      ? { error: "handle_taken", status: 409, taken_by: "agent", handle: own }
+      : { handle: own, claimed: false };
+  // A member of this room whose email reads as the name (dex@… with the handle `dex-silva`) has it here too: the
+  // resolver gives them `@dex` before a bot (shared/refs/resolve.ts resolveTag), so the bot takes `-bot`.
+  const people = {
+    members: here.people.map((p) => p.email),
+    handles: Object.fromEntries(
+      here.people.flatMap((p) => (p.handle ? [[p.email, p.handle]] : [])),
+    ),
+  };
+  const why = async (h: string) =>
+    (await handleHolder(db, h, botEmail)) ??
+    (mentionWho(h, people, { from: 1 }) ? "person" : null) ??
+    (inRoom(h) ? "agent" : null);
+  const free = async () => {
+    for (let i = 1; i <= 5; i++) {
+      const h = withSuffix(wanted, i === 1 ? "-bot" : `-bot-${i}`);
+      if (!(await why(h))) return h;
+    }
+    return undefined;
+  };
+  let taken = await why(wanted);
+  if (!taken) {
+    const r = await claimBotHandle(db, botEmail, wanted);
+    if (r === true) return { handle: wanted, claimed: true };
+    taken = r;
+  }
+  if (taken !== "person") {
+    const suggestion = taken === "reserved" ? undefined : await free();
+    return {
+      error: "handle_taken",
+      status: 409,
+      taken_by: taken,
+      handle: wanted,
+      ...(suggestion ? { suggestion } : {}),
+    };
+  }
+  // The person keeps their @ (Viktor, 2026-12-17): the bot is `<name>-bot`.
+  for (let i = 1; i <= 5; i++) {
+    const h = withSuffix(wanted, i === 1 ? "-bot" : `-bot-${i}`);
+    if (await why(h)) continue;
+    if ((await claimBotHandle(db, botEmail, h)) === true)
+      return { handle: h, claimed: true, asked: wanted };
+  }
+  return {
+    error: "handle_taken",
+    status: 409,
+    taken_by: "person",
+    handle: wanted,
+  };
 }
 
 const LIVE = `FROM room_agents ra WHERE ra.kind = '${CHANNEL_KIND}' AND ${LIVE_SEAT("ra")}`;
@@ -247,8 +328,6 @@ export function botOps(env: Env, email: string) {
       const name = body.name.replace(/\s+/g, " ").trim();
       if (!name || name.length > NAME_MAX)
         return { error: `name: 1 to ${NAME_MAX} characters`, status: 400 };
-      if (RESERVED.test(name) || RESERVED.test(slug(name)))
-        return { error: "this name is reserved", status: 400 };
       const n = await env.DB.prepare(
         `SELECT count(*) AS n ${LIVE} AND ra.book_id = ?`,
       )
@@ -317,16 +396,29 @@ export function botOps(env: Env, email: string) {
           gen: 1,
         };
       }
+      // Its @handle, one for the bot in every room (src/handles.ts): a bot that has one keeps it; otherwise the name's.
+      const picked = await pickBotHandle(
+        env.DB,
+        channelBotEmail(id),
+        slug(name),
+        await namesRoom(env.DB as unknown as NamesDb, room),
+      );
+      if ("error" in picked) return picked;
       // The seat: a real agent of the room, no machine, on. Nothing runs it: the events go out by src/channelOut.ts.
       const seat = await createRoomAgent(db, {
         email: channelBotEmail(id),
         book: room,
-        name: slug(name),
+        name: picked.handle,
         kind: CHANNEL_KIND,
         machine: null,
         on: true,
+        exact: true,
       });
-      if (!seat) return { error: "could not make the bot's seat", status: 400 };
+      if (!seat) {
+        if (picked.claimed)
+          await releaseBotHandle(env.DB, channelBotEmail(id)).catch(() => {});
+        return { error: "could not make the bot's seat", status: 400 };
+      }
       if (!body.bot_id) await env.OAUTH_KV.put(botKey(id), JSON.stringify(rec));
       else if (!(await getBot(env, id))) {
         // A concurrent uninstall of the last seat deleted the record after we read it: no seat without a record.
@@ -351,6 +443,7 @@ export function botOps(env: Env, email: string) {
         ),
         token,
         signing_secret: secret,
+        ...(picked.asked ? { asked: picked.asked } : {}),
       };
     },
     /** A new token. The old one stops at once (the key is rewritten; KV can take up to a minute to show it at another
@@ -524,6 +617,7 @@ export function botOps(env: Env, email: string) {
       if (!left?.n) {
         await env.OAUTH_KV.delete(botKey(id));
         await env.FILES.delete(avatarKey(id));
+        await releaseBotHandle(env.DB, channelBotEmail(id)).catch(() => {});
       }
       await track(env, "channel_bot_removed", {
         user: email,

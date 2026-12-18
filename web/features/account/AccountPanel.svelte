@@ -10,10 +10,8 @@
   import Heading from "../../lib/ui/Heading.svelte";
   import Switch from "../../lib/studio/Switch.svelte";
   import ProfileSettings from "../profile/ProfileSettings.svelte";
-  import ReadReceiptsSetting from "./ReadReceiptsSetting.svelte";
   import AutoApproveSetting from "./AutoApproveSetting.svelte";
-  import MessageViaSetting from "./MessageViaSetting.svelte";
-  import VibeStaleAlertsSetting from "./VibeStaleAlertsSetting.svelte";
+  import NotificationLevelSetting from "./NotificationLevelSetting.svelte";
   import ThemeIcon from "../app-navigation/ThemeIcon.svelte";
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
@@ -23,6 +21,7 @@
   import type { DeviceLock } from "./device";
   import { avatarImage } from "./image";
   import Snapshot from "../../lib/components/Snapshot.svelte";
+  import { recordSettingsUsage } from "./api";
   /**
    * The settings page (/settings): you (name, photo, how you sign in), the
    * agents you connected, cloud agents, this device, and signing out. Each
@@ -98,6 +97,114 @@
     draftAccount === binding.account &&
     event.currentTarget instanceof HTMLElement &&
     event.currentTarget.isConnected;
+
+  function trackUsage(node: HTMLElement, binding: AccountBinding) {
+    if (typeof IntersectionObserver === "undefined") return;
+    const headings = {
+      sign_in: "#settings-signin",
+      agents: "#agents h2",
+      cloud: "#cloud h2",
+    } as const;
+    type Section = keyof typeof headings;
+    const sections = new Map<Element, Section>();
+    const timers = new Map<Element, number>();
+    const acted = new Set<Section>();
+    let locked = false;
+    const canMeasure = () =>
+      !locked && !document.hidden && active && owner.owns(binding);
+    const observing = (element: Element, visible: boolean) => {
+      window.clearTimeout(timers.get(element));
+      timers.delete(element);
+      const section = sections.get(element);
+      if (!section || !visible || !canMeasure()) return;
+      timers.set(
+        element,
+        window.setTimeout(() => {
+          timers.delete(element);
+          if (!canMeasure()) return;
+          observer.unobserve(element);
+          sections.delete(element);
+          recordSettingsUsage({ section, kind: "view" });
+        }, 1000),
+      );
+    };
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries)
+          observing(entry.target, entry.intersectionRatio >= 0.75);
+      },
+      { threshold: 0.75 },
+    );
+    for (const section of ["sign_in", "agents", "cloud"] as const) {
+      const heading = node.querySelector(headings[section]);
+      if (!heading) continue;
+      sections.set(heading, section);
+    }
+    let countedPage = false;
+    const visibility = () => {
+      observer.disconnect();
+      observer.takeRecords();
+      for (const timer of timers.values()) window.clearTimeout(timer);
+      timers.clear();
+      if (!canMeasure()) return;
+      if (!countedPage) {
+        countedPage = true;
+        recordSettingsUsage({ section: "settings", kind: "view" });
+      }
+      sections.forEach((_, heading) => observer.observe(heading));
+    };
+    // Delegation stays within these sections and records only the category of the control.
+    function action(event: Event) {
+      if (
+        !event.isTrusted ||
+        !canMeasure() ||
+        !live(event, binding) ||
+        !(event.target instanceof Element)
+      )
+        return;
+      if (
+        event instanceof KeyboardEvent &&
+        event.key !== "Enter" &&
+        event.key !== " "
+      )
+        return;
+      const control = event.target.closest(
+        event.type === "change"
+          ? "select, input:is([type=checkbox], [type=radio])"
+          : "button, a[href]",
+      );
+      if (!control) return;
+      const section = control.closest(
+        '#agents, #cloud, [aria-labelledby="settings-signin"]',
+      );
+      const area = section?.id || (section ? "sign_in" : undefined);
+      if (area !== "sign_in" && area !== "agents" && area !== "cloud") return;
+      if (acted.has(area)) return;
+      acted.add(area);
+      recordSettingsUsage({ section: area, kind: "action" });
+    }
+    document.addEventListener("visibilitychange", visibility);
+    node.addEventListener("click", action, true);
+    node.addEventListener("change", action, true);
+    node.addEventListener("keydown", action, true);
+    const stopLock = lock.subscribe((state) => {
+      if (state.locked === locked) return;
+      locked = state.locked;
+      visibility();
+    });
+    visibility();
+    return {
+      destroy() {
+        stopLock();
+        observer.disconnect();
+        for (const timer of timers.values()) window.clearTimeout(timer);
+        document.removeEventListener("visibilitychange", visibility);
+        node.removeEventListener("click", action, true);
+        node.removeEventListener("change", action, true);
+        node.removeEventListener("keydown", action, true);
+      },
+    };
+  }
   const busy = $derived(
     $view.phase === "pending" ||
       $view.phase === "confirming" ||
@@ -163,6 +270,7 @@
       >{#snippet children(rendered: AccountBinding)}
         {#if $view.me}<div
             data-account
+            use:trackUsage={rendered}
             class="mx-auto w-full max-w-2xl flex flex-col gap-10 px-4 py-8 font-sans text-sm text-foreground md:px-8 md:py-12"
           >
             {#snippet head(title: string)}<Heading
@@ -444,22 +552,22 @@
             <section class={section} aria-label={en ? "Account" : "Conta"}>
               {@render head(en ? "Account" : "Conta")}
               <div class={card}>
-                {#key $view.me.email}<ReadReceiptsSetting
-                    on={$view.me.read_receipts !== false}
-                    lang={en ? "en" : "pt"}
-                  />{/key}
                 {#key $view.me.email}<AutoApproveSetting
                     on={$view.me.auto_approve !== false}
                     lang={en ? "en" : "pt"}
                   />{/key}
-                {#key $view.me.email}<MessageViaSetting
-                    on={$view.me.show_message_via !== false}
-                    lang={en ? "en" : "pt"}
-                  />{/key}
-                {#key $view.me.email}<VibeStaleAlertsSetting
-                    on={$view.me.vibe_stale_alerts === true}
-                    lang={en ? "en" : "pt"}
-                  />{/key}
+                <NotificationLevelSetting
+                  value={$view.notificationLevelPending ??
+                    $view.me.notification_level ??
+                    "mentions"}
+                  legacyStale={$view.me.notification_level === undefined &&
+                    $view.me.vibe_stale_alerts === true}
+                  busy={!!$view.notificationLevelPending}
+                  failed={$view.notificationLevelError ?? false}
+                  lang={en ? "en" : "pt"}
+                  onchange={(level) =>
+                    owner.setNotificationLevel(rendered, level)}
+                />
                 <div class={rowClass}>
                   <span>{en ? "Archived rooms" : "Salas arquivadas"}</span>
                   <Button

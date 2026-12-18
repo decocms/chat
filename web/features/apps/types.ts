@@ -1,7 +1,7 @@
 import type { InfraWindow } from "../../../shared/schemas";
 import type { Room } from "../../../shared/room";
 import type { RequestRoomCommand } from "../../app/roomConnection";
-import type { AppMetric, AppsApi } from "./api";
+import type { AppMetric, AppMetricFilter, AppsApi } from "./api";
 import type { AppsSession } from "./session";
 import type { Readable } from "svelte/store";
 import type { ConnectionMode } from "./directTypes";
@@ -34,6 +34,7 @@ export type AppsProps = {
     kind: AppMetric,
     roomOnly: boolean,
     days?: InfraWindow,
+    filter?: AppMetricFilter,
   ): Promise<unknown>;
   /** "Privado / Público" in a room app's top bar (web/features/apps/share.ts). None: no select. */
   share?: AppShare;

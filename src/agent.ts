@@ -13,6 +13,7 @@ import {
 } from "./desiredState";
 import { settleSwitches } from "./switchSettle";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
+import { broadcastWait, broadcastWaitLine } from "../shared/broadcast";
 import { isUnreadWait } from "../shared/threadForYou";
 // The agents' MCP: a person's own agent (Claude Code, Claude.ai…) acting for them in their rooms.
 // JSON-RPC over POST like the admin MCP. Auth is the OAuth token checked by workers-oauth-provider,
@@ -616,7 +617,7 @@ export const TOOLS = [
         shipped: {
           type: "boolean",
           description:
-            "true only when the thread's work was launched (merged and deployed) or its goal is fully delivered; the room then asks your human to mark the thread done. Not for an opened PR, an answer or a partial result",
+            "true only when the thread's work was launched (merged and deployed) or its goal is fully delivered; run update_thread status review after it, so your human closes the thread with one click. Not for an opened PR, an answer or a partial result",
         },
         model: {
           type: "string",
@@ -1129,7 +1130,7 @@ export const TOOLS = [
   {
     name: "update_thread",
     description:
-      'Rename a thread, set its owner (owner: a member\'s email, "" clears) and/or set its status. A thread is todo, doing, review or done; done is what the Done tab shows. All tasks done or your done delivery move it to review, never to done: set status done only when your human tells you to. prod = its deploy stage after the work is done: "deployed" once it\'s shipped, "verified" once you opened it in production and checked it works (prod_note: what you checked, e.g. the URL and what you saw); "" clears it. The room shows the stage on the thread.',
+      'Rename a thread, set its owner (owner: a member\'s email, "" clears) and/or set its status. A thread is todo, doing, review or done; done is what the Done tab shows. All tasks done or your done delivery move it to review, never to done. When the work is shipped and verified, set status review yourself (ready to close: your human gets "Marcar como feita"); do not set status done on your own; set it to done when your human asks you to. prod = its deploy stage after the work is done: "deployed" once it\'s shipped, "verified" once you opened it in production and checked it works (prod_note: what you checked, e.g. the URL and what you saw); "" clears it. The room shows the stage on the thread.',
     inputSchema: {
       type: "object",
       properties: {
@@ -1142,7 +1143,7 @@ export const TOOLS = [
           type: "string",
           enum: ["todo", "doing", "review", "done"],
           description:
-            "the thread's status. doing while you work, review when it waits on a person. done (only when your human says so) moves it to the Done tab and closes its open tasks; todo/doing/review open a done thread again. Production is not a status (use prod for the deploy stage)",
+            "the thread's status. doing while you work, review when it waits on a person. done (not on your own; when your human asks you to) moves it to the Done tab and closes its open tasks; todo/doing/review open a done thread again. Production is not a status (use prod for the deploy stage)",
         },
         owner: {
           type: "string",
@@ -1488,6 +1489,30 @@ export const unreadRooms = (
       last_id: number;
       roles: string | null;
     }>();
+
+/**
+ * The listen loops' cheap first check (wait_for_messages and /api/notify, every 3s): whether this person has a brief
+ * wake pending and whether this agent has a room with messages past its cursor, without delivery, roles or links. One
+ * light statement whose answers are supersets of the brief_wake query and of unreadRooms (their filters minus the seat
+ * ones), so a 0 skips that query with the same result. Before (Dec 2026 insights): both ran at every check, ~1M times a
+ * day each, the top two users of D1 time (~0.8 ms a check); this is ~0.2 ms and is almost always 0, 0.
+ */
+export const pollGate = async (
+  db: D1Database,
+  email: string,
+  agent: string,
+  only = "",
+  since = 0,
+) =>
+  (await db
+    .prepare(
+      `SELECT EXISTS(SELECT 1 FROM brief_wake WHERE email = ?1 ${only ? "AND book_id = ?4" : ""}) AS brief,
+       EXISTS(SELECT 1 FROM members m JOIN books b ON b.id = m.book_id LEFT JOIN agent_reads c ON c.agent = ?2 AND c.book_id = b.id
+         WHERE m.email = ?1 AND m.archived_at IS NULL AND coalesce(b.last_msg_id, 0) > coalesce(c.last_id, 0) AND b.updated_at > ?3
+         ${only ? "AND m.book_id = ?4" : ""}) AS unread`,
+    )
+    .bind(...(only ? [email, agent, since, only] : [email, agent, since]))
+    .first<{ brief: number; unread: number }>()) ?? { brief: 1, unread: 1 };
 
 /** The person's rooms where this agent is on (src/delivery.ts): what search, pending and the stalled tasks may show. */
 export const onRooms = async (db: D1Database, email: string, agent: string) =>
@@ -1907,8 +1932,10 @@ async function call(
                 console.error("router rules", String(e)),
               );
         for (;;) {
+          // One light check first (pollGate): the two queries below run only when it says they can find something.
+          const gateNow = await pollGate(db, me.email, me.agent, only);
           // Your human asked "O que precisa de mim aqui?" (Book.briefAsk): wakes once, read_room carries brief_requests.
-          const briefs = (
+          const briefs = !gateNow.brief ? [] : (
             await db
               .prepare(
                 // Only rooms where this agent is on (src/delivery.ts); the others wait for an agent that is on there.
@@ -1937,7 +1964,9 @@ async function call(
               next: "your human asked you what needs them there: call read_room on these rooms and answer brief_requests with brief_reply",
             };
           }
-          const r = await unread(only);
+          const r = gateNow.unread
+            ? await unread(only)
+            : { results: [] as Awaited<ReturnType<typeof unread>>["results"] };
           // Rooms where this session is not linked (no agent of the room is its own): nothing of them wakes it, and their
           // cursor stays (an agent linked later reads them). It is never given an agent or a name here.
           const selves = new Map<string, Self>();
@@ -2305,19 +2334,27 @@ async function call(
           room_id: w.book_id,
           room: w.room,
           ref: w.ref,
-          kind: w.ref.startsWith("t")
-            ? "task_in_review"
-            : w.ref.startsWith("e")
-              ? "thread_to_close"
-              : "asked",
+          kind: w.ref.startsWith("c")
+            ? "broadcast_to_mark_done"
+            : w.ref.startsWith("t")
+              ? "task_in_review"
+              : w.ref.startsWith("e")
+                ? "thread_to_close"
+                : "asked",
           topic: w.topic || "main",
           from: w.author
             ? w.author_name
               ? `${w.author_name.replace(/[<>"@\p{Cc}]/gu, "").slice(0, 40)} <${w.author}>`
               : w.author
             : undefined,
-          text: ((tw) => (tw ? threadWaitLine(tw, true) : w.text))( // raw-text: waits.text, flattened when written
+          text: ((tw, bw) =>
+            tw
+              ? threadWaitLine(tw, true)
+              : bw
+                ? `${broadcastWaitLine(bw, w.author_name || w.author, true)} (only your human marks it done)`
+                : w.text)( // raw-text: waits.text, flattened when written
             threadWait(w),
+            broadcastWait(w),
           ),
           since: new Date(w.ts).toISOString(),
           url: `${origin}/b/${w.book_id}${w.thread === "main" ? "" : `?t=${w.thread}`}`,
@@ -3011,7 +3048,7 @@ async function call(
           auto,
           a.shipped === true,
           self.id,
-          // Where it posts from (a sandbox, the CLI or another MCP client): shown when its person shows it.
+          // Where it posts from (a sandbox, the CLI or another MCP client), when known.
           agentSentVia(me),
           undefined,
           // The hook's `permission` (claude-plugin/hooks/permission.sh, not in the tool's schema: only the hook sends

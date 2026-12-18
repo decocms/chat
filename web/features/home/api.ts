@@ -57,7 +57,7 @@ export function createHomeApi(fetcher?: FetchLike) {
     /** The Inbox's threads: every thread that is for you, across your rooms (src/forYou.ts). */
     inboxThreads: (
       signal?: AbortSignal,
-      page?: { limit: number; cursor?: string | null },
+      page?: { limit: number; cursor?: string | null; room?: string },
       /** "pins": the whole list, for a pinned room's hover list (counted as its use); "folder": the same, read ahead
        *  when the star opens the pinned rooms' folder (counted as an open). */
       via?: "pins" | "folder",
@@ -68,6 +68,7 @@ export function createHomeApi(fetcher?: FetchLike) {
             query: {
               limit: page ? String(page.limit) : undefined,
               cursor: page?.cursor ?? undefined,
+              room: page?.room,
               via,
             },
           },
@@ -120,9 +121,19 @@ export function createHomeApi(fetcher?: FetchLike) {
       api["smart-inbox"].snooze
         .$post({ json: { book_id, thread, until } }, { init: { signal } })
         .then((response) => read(response, OkResult)),
-    startRoom: (text: string, signal?: AbortSignal) =>
+    /** "Não fechar" on a "parece concluída" row of your smart Inbox's summary: not offered as done again until a
+     *  newer line (POST /api/smart-inbox/keep). */
+    smartKeep: (book_id: string, thread: string, signal?: AbortSignal) =>
+      api["smart-inbox"].keep
+        .$post({ json: { book_id, thread } }, { init: { signal } })
+        .then((response) => read(response, OkResult)),
+    /** `org`: one of your deco organizations (DecoOrg.id); the room starts private inside it. */
+    startRoom: (text: string, signal?: AbortSignal, org?: string) =>
       api.books.start
-        .$post({ json: { text } }, { init: { signal } })
+        .$post(
+          { json: org ? { text, org_id: org } : { text } },
+          { init: { signal } },
+        )
         .then((response) => read(response, StartRoomResult)),
     /** One file into a room, as the room's composer uploads it (POST /api/books/:id/files). */
     upload: (id: string, file: File, signal?: AbortSignal) =>

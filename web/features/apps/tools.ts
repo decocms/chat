@@ -3,7 +3,12 @@ import type { Tool, CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Room } from "../../../shared/room";
 import type { Connection, InfraWindow } from "../../../shared/schemas";
 import type { RequestRoomCommand } from "../../app/roomConnection";
-import { isAppFileId, type AppFile, type AppMetric } from "./api";
+import {
+  isAppFileId,
+  type AppFile,
+  type AppMetric,
+  type AppMetricFilter,
+} from "./api";
 import { createSendIds } from "../../lib/client/sendIds";
 export const roomTools: Tool[] = [
   {
@@ -111,10 +116,26 @@ export const roomTools: Tool[] = [
   {
     name: "deco_chat_growth",
     description:
-      "deco.chat's growth, counts only (no e-mails): per São Paulo day for the last `days` days and the `days` before them, oldest first (visitors, pageviews, logins, signups, new rooms, agents connected, active people, messages, agent messages, invites); totals (people, rooms, people with an agent, the app or the CLI in the last 7 days); the window's funnel; weekly retention and signup cohorts; sources and utm_source. days: 7, 14 or 30 (default 30). Only in deco.chat's report rooms.",
+      "deco.chat's growth, counts only (no e-mails): per São Paulo day for the last `days` days and the `days` before them, oldest first (visitors, pageviews, logins, signups, new rooms, agents connected, active people, messages, agent messages, invites); totals (people, rooms, people with an agent, the app or the CLI in the last 7 days); the window's funnel; weekly retention and signup cohorts; sources and utm_source. days: 7, 14 or 30 (default 30). segment: all (default) or external (people outside deco: not deco.cx, decocms.com or their aliases, not test accounts). since: YYYY-MM-DD, only accounts made from that day on. With segment or since, visitors and sources count only signed-in people. Only in deco.chat's report rooms.",
     inputSchema: {
       type: "object",
-      properties: { days: { type: "number", enum: [7, 14, 30] } },
+      properties: {
+        days: { type: "number", enum: [7, 14, 30] },
+        segment: { type: "string", enum: ["all", "external"] },
+        since: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+      },
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "deco_chat_external_people",
+    description:
+      "The people outside deco (not deco.cx, decocms.com or their aliases, not test accounts), one by one, newest accounts first (up to 500): email, name, signup_at, step (the furthest funnel step: joined, room, message, agent, agent_acted), last_seen, active days in the last 7 and 14 days, human and agent messages, rooms, the client of their agent. Messages, active days and agent actions cover the last window_days days (event retention). since: YYYY-MM-DD, only accounts made from that day on. Only in deco.chat's report rooms.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        since: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+      },
     },
     annotations: { readOnlyHint: true },
   },
@@ -199,6 +220,7 @@ export function createRoomAppTools(options: {
     kind: AppMetric,
     roomOnly: boolean,
     days?: InfraWindow,
+    filter?: AppMetricFilter,
   ): Promise<unknown>;
   t(text: string, vars?: Record<string, string | number>): string;
 }) {
@@ -263,20 +285,32 @@ export function createRoomAppTools(options: {
       }
       case "deco_chat_infra":
       case "deco_chat_growth":
+      case "deco_chat_external_people":
       case "deco_chat_costs": {
         const fallback = name === "deco_chat_infra" ? 7 : 30;
         const days =
           args.days === 7 || args.days === 14 || args.days === 30
             ? args.days
             : fallback;
+        // The server checks since too; here a bad one is left out instead of failing the call.
+        const filter: AppMetricFilter = {
+          ...(args.segment === "external" ? { segment: "external" } : {}),
+          ...(typeof args.since === "string" &&
+          /^\d{4}-\d{2}-\d{2}$/.test(args.since)
+            ? { since: args.since }
+            : {}),
+        };
         const value = await options.metric(
           name === "deco_chat_growth"
             ? "growth"
-            : name === "deco_chat_costs"
-              ? "costs"
-              : "infra",
+            : name === "deco_chat_external_people"
+              ? "external_people"
+              : name === "deco_chat_costs"
+                ? "costs"
+                : "infra",
           false,
           days,
+          filter,
         );
         return current()
           ? toolOutput(value)

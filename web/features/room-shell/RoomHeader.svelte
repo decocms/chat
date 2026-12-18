@@ -3,9 +3,12 @@
   import { isGroupBook } from "../room-scope/groupBook";
   import { onDestroy, untrack } from "svelte";
   import { get } from "svelte/store";
+  import { mergeProps } from "bits-ui";
   import type { ComponentProps, Snippet } from "svelte";
   import Separator from "../../lib/studio/Separator.svelte";
   import RoomBarTitle from "./RoomBarTitle.svelte";
+  import RoomActions from "../room-sidebar/RoomActions.svelte";
+  import type { ComposerDrafts } from "../composer/drafts";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { MediaQuery } from "svelte/reactivity";
   import { setFaviconBadge } from "../notifications/favicon";
@@ -19,7 +22,9 @@
   import type { RoomLayoutController } from "../room-layout/types";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Button from "../../lib/studio/Button.svelte";
-  import { buttonVariants } from "../../lib/studio/button";
+  import Tooltip from "../../lib/studio/Tooltip.svelte";
+  import TooltipContent from "../../lib/studio/TooltipContent.svelte";
+  import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import {
@@ -29,12 +34,22 @@
   } from "../room-sidebar/model";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import type { SidebarProps } from "../../app/sidebar";
-  import { isChatChannelId } from "../../../shared/dm";
+  import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
   import { dmPeer, roomAvatarVersion } from "../room-scope/model";
   import { isPanelToggleKey, phoneMenuPanes } from "./panelViews";
   import { sidePanelLauncher } from "./sidePanel";
   import {
+    HEADER_BUTTON,
+    HEADER_COMPACT_BUTTON,
+    HEADER_COMPACT_LABEL,
+    HEADER_CONTAINER,
+    HEADER_ICON_BUTTON,
+    HEADER_PHONE_ICON,
+    HEADER_TITLE_MIN,
+  } from "./shape";
+  import {
     canRenameThread,
+    copyThreadLink,
     killThread,
     renamedTitle,
     renameThread,
@@ -50,18 +65,10 @@
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
+  import DropdownMenuLabel from "../../lib/studio/DropdownMenuLabel.svelte";
+  import { launcherTint, type SidePanelItem } from "./sidePanel";
   import { studioType } from "../../lib/components/type";
-  import {
-    NO_SEARCH,
-    roomSearch,
-    searchActive,
-    searchOf,
-    searchPaneStep,
-    searchPlaceholder,
-    type PaneBefore,
-    type SearchFilter,
-  } from "../chat/roomSearch";
-  import RoomSearchField from "../chat/RoomSearchField.svelte";
+  import { NO_SEARCH, roomSearch, searchPlaceholder } from "../chat/roomSearch";
   import Count from "../../lib/components/Count.svelte";
   import { userCenterCount } from "../user-center/count";
   import { countsOf, totalNeedsYou } from "../waits/model";
@@ -71,9 +78,9 @@
     layout,
     current,
     appNavigation,
+    drafts,
     back,
     tabs,
-    panelFloating = false,
     onPane,
     viewControls,
     agentsOnline = 0,
@@ -83,6 +90,8 @@
     list,
     solo = false,
     agents,
+    cardOpens = false,
+    panelMenu,
   }: {
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
@@ -90,11 +99,10 @@
     current(): boolean;
     /** Search and your settings: on a phone the rail is hidden, so the header carries them. */
     appNavigation?: SidebarProps["appNavigation"];
+    drafts?: Pick<ComposerDrafts, "unsentChanges" | "unsent">;
     back(expectedThread: string): void;
     /** Desktop: the pane tabs live in this bar (one top bar, the split below it). */
     tabs?: ComponentProps<typeof DocumentToolbar>;
-    /** Desktop, no tab open: the launcher floats over the room (no column), so ◫ stays in this bar, pressed. */
-    panelFloating?: boolean;
     onPane?(pane: DocumentPane): void;
     /** Desktop: the controls of the view in the middle, before the pane's tabs,
      * after a vertical divider. See docs/design.md (Top bar). */
@@ -112,6 +120,15 @@
     list?: ApplicationRoomList;
     /** A room of one person (the smart Inbox, src/smartInbox.ts): no Pessoas pane (approved mock, item 5). */
     solo?: boolean;
+    /** Desktop: the card beside the chat opens the panel where the room is wide enough (`@6xl` of the room layout), so ◫ hides there. */
+    cardOpens?: boolean;
+    /** Desktop, the panel shut: the panel's items in ⋮ where the card does not show (a narrow room, a call beside the
+     * chat; Gimenes, msg 2971). The same items and pick as the card. */
+    panelMenu?: {
+      label: string;
+      items: readonly SidePanelItem[];
+      onpick(pane: DocumentPane): void;
+    };
     /** Phone: drawn before the panes (the smart Inbox's "Seus agents" button; a computer has the box over your name). */
     agents?: Snippet;
   } = $props();
@@ -171,9 +188,14 @@
   const roomMain = $derived(
     !conversation && threadTitle(header.room, header.thread) === undefined,
   );
-  // Desktop, a room's own main thread: no name in the bar (the room's actions are in the sidebar's top row,
-  // RoomActions). A thread that is gone keeps its quiet "Sala principal".
-  const mainNoName = $derived(!conversation && header.thread === "main");
+  const roomCrumb = $derived(!conversation && header.thread !== "main");
+  const unsentChanges = untrack(() => drafts?.unsentChanges);
+  const mainDraft = $derived.by(() => {
+    void $unsentChanges;
+    return (
+      roomCrumb && !!drafts?.unsent(header.room.me, header.room.id).has("main")
+    );
+  });
   // Phone title: the most important line first. In a thread, its title, and
   // under it the room with the epic's progress (Gimenes #3739). In a room's
   // main thread, the room's icon and name on one line, like a DM's face and
@@ -206,6 +228,18 @@
   const phoneKillable = $derived(
     !!phoneEpic && canKillThread(phoneEpic, header.room.me),
   );
+  // "Copiar link da thread" in ⋮ (the phone's, and a computer's with no hover), before "Renomear thread", as the thread
+  // menu (ThreadMenu) and the desktop app's (Pamela, 2026-12-17: the same items in both apps).
+  function copyOpenThreadLink() {
+    const epic = phoneEpic;
+    if (!current() || !epic) return;
+    void copyThreadLink(
+      header.room.id,
+      epic.id,
+      (text) => header.vb.notice?.(text),
+      header.vb.t,
+    );
+  }
   function killOpenThread() {
     const epic = phoneEpic;
     if (!current() || !epic || !phoneKillable) return;
@@ -313,9 +347,10 @@
   const phoneMenu = $derived(
     phonePanes.filter((item) => !BAR_PANES.includes(item.pane)),
   );
-  // The smart Inbox's main thread (approved mock v5): "Inbox", and that only you see it.
+  // The smart Inbox's main thread is the conversation "chat" (mock chat-inbox-v3): your Inbox, with chat's notices and
+  // news and a summary that only you see.
   const soloMain = $derived(solo && header.thread === "main");
-  const soloSubtitle = $derived(t("Só você e seus agents veem"));
+  const soloSubtitle = $derived(t("Seu Inbox · resumo só seu"));
   const phoneSubtitle = $derived(
     soloMain
       ? soloSubtitle
@@ -326,7 +361,6 @@
         : roomMain || (group && header.thread === "main")
           ? mainSubtitle
           : [
-              header.room.book.title,
               phoneEpic?.tasks.length
                 ? presentation.services.t("{done} de {total} tarefas", {
                     done: phoneEpic.tasks.filter((task) => task.done).length,
@@ -348,37 +382,21 @@
   // Desktop: the right panel (doc, files, apps, reminders, Equipe) beside the chat. With no pane open, a card beside
   // the chat lists them all (SidePanelCard); with one open, its tabs are at the panel's top (SidePanelTabs). The bar
   // keeps one button that opens and closes the panel (Valls, side panel preview).
-  const split = $derived(
-    !$geometry.mobile && $geometry.documentVisible && !panelFloating,
-  );
+  const split = $derived(!$geometry.mobile && $geometry.documentVisible);
+  // The panel shut: its items are in the panel icon's menu where the card does not show.
+  const panelInMenu = $derived(!split && !!panelMenu?.items.length);
+  // The last input in the window: a pointer or a key. A menu gives the focus back to its button only to the keyboard
+  // (Enter, arrows, Esc), so no tooltip opens after a click (as ThreadMenu).
+  let moreByPointer = true;
+  function closeAutoFocus(event: Event) {
+    if (moreByPointer) event.preventDefault();
+  }
   // ◫ (or ⌥⌘B) opens the panel with no item picked: on a computer the column shows the launcher (Valls).
   function togglePanel() {
     if (!current()) return;
     if (!layout.read().documentVisible && !$geometry.mobile)
       sidePanelLauncher.set(true);
     layout.toggleDocument();
-  }
-  // The room's search (like Discord's): typing or picking a person opens the Search pane beside the chat, which
-  // lists the matches. Clearing it gives the column back as it was: the pane open before, or no pane.
-  const searching = $derived(searchOf($roomSearch, header.room.id));
-  let paneBefore: PaneBefore | null = null;
-  function searchRoom(next: SearchFilter) {
-    if (!current()) return;
-    roomSearch.set({ room: header.room.id, ...next });
-    const step = searchPaneStep(searchActive(next), layout.read(), paneBefore);
-    if (step.kind === "open") {
-      paneBefore = step.before;
-      if (!layout.read().documentVisible) layout.toggleDocument();
-      onPane?.("search");
-    } else if (step.kind === "restore") {
-      paneBefore = null;
-      onPane?.(step.pane);
-    } else if (step.kind === "close") {
-      paneBefore = null;
-      // Back to the old pane first (picking a pane opens it), then closed.
-      layout.setPane(step.pane, { quiet: true });
-      if (layout.read().documentVisible) layout.toggleDocument();
-    } else if (!searchActive(next)) paneBefore = null;
   }
   // The search is this room's: leaving the room ends it.
   onDestroy(() => {
@@ -414,18 +432,31 @@
   }
 </script>
 
-<svelte:window onkeydown={onwindowkeydown} />
-<!-- The room's search field: at the bar's start in the main thread, else at its end. Desktop only: a phone draws it
-     in the Search pane. -->
-{#snippet search(size: string)}<RoomSearchField
-    value={searching}
-    onchange={searchRoom}
-    members={header.room.members}
-    me={header.room.me}
-    placeholder={searchLabel}
-    vb={header.vb}
-    class={["hidden md:flex", size].join(" ")}
-  />{/snippet}
+<svelte:window
+  onkeydowncapture={() => (moreByPointer = false)}
+  onpointerdowncapture={() => (moreByPointer = true)}
+  onkeydown={onwindowkeydown}
+/>
+{#snippet threadActions()}<DropdownMenuItem
+    data-desktop-more-item="link"
+    class="[@media(hover:hover)]:hidden"
+    onSelect={copyOpenThreadLink}
+    ><Icon icon="link-01" />{t("Copiar link da thread")}</DropdownMenuItem
+  ><DropdownMenuItem
+    data-desktop-more-item="rename"
+    class="[@media(hover:hover)]:hidden"
+    onSelect={openRename}
+    ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
+  >{/snippet}
+{#snippet callFace(menu: boolean)}
+  <Icon icon="phone" />
+  <span class={HEADER_COMPACT_LABEL}>{t("Call")}</span>
+  {#if menu}<Icon
+      icon="chevron-down"
+      class={["size-3.5 opacity-70", HEADER_COMPACT_LABEL].join(" ")}
+    />{/if}
+{/snippet}
+
 <!-- The tab's name follows the room (the server's <title> only names the first page, in the room's language). -->
 <svelte:head
   ><title
@@ -436,7 +467,10 @@
 <header
   data-room-bar
   data-room-document-toolbar
-  class="flex min-w-0 flex-1 flex-wrap items-center gap-1 font-sans text-sm text-foreground md:flex-nowrap"
+  class={[
+    HEADER_CONTAINER,
+    "flex min-w-0 flex-1 flex-wrap items-center gap-1 font-sans text-sm text-foreground md:flex-nowrap",
+  ]}
 >
   {#key header.thread}<Snapshot value={header.thread}
       >{#snippet children(expectedThread)}<IconButton
@@ -450,13 +484,7 @@
           tooltipSide="bottom"
           data-phone-back
           size="icon"
-          class={[
-            "size-10 rounded-full",
-            // Desktop: ← only in a thread, back to the room's main thread (Gimenes #6122).
-            expectedThread === "main" || list
-              ? "md:hidden"
-              : "md:-ml-1 md:size-8",
-          ].join(" ")}
+          class={[HEADER_PHONE_ICON, "md:hidden"].join(" ")}
           onclick={(event) => {
             if (!live(event)) return;
             if (sheetPane) layout.closeSheet();
@@ -480,7 +508,13 @@
     onclick={(event) => {
       if (live(event)) header.onopenside();
     }}
-    >{#if group}<!-- A group conversation: two of its people's faces. --><Avatar
+    >{#if soloMain}<!-- The Inbox, "chat": chat's own picture. --><RoomAvatar
+        title={CHANNEL_NAME}
+        icon={null}
+        person={{ email: "ai" }}
+        lang={en ? "en" : "pt"}
+        surface="background"
+      />{:else if group}<!-- A group conversation: two of its people's faces. --><Avatar
         subject={{
           kind: "group",
           people: others,
@@ -506,45 +540,58 @@
       class="flex min-w-0 flex-col items-start"
       ><span
         class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
-        ><span data-phone-thread class="truncate"
+        >{#if roomCrumb && !sheetPane}<span
+            class="max-w-24 min-w-0 truncate text-muted-foreground"
+            >{header.room.book.title}</span
+          ><Icon
+            icon="chevron-right"
+            size={14}
+            class="shrink-0 text-subtle-foreground"
+          />{/if}<span data-phone-thread class="min-w-0 truncate"
           >{sheetPane
             ? paneLabel(sheetPane, en)
             : soloMain
-              ? "Inbox"
+              ? CHANNEL_NAME
               : phoneTitle}</span
         ><Icon icon="chevron-down" size={16} class="shrink-0" /></span
       >{#if sheetPane || phoneSubtitle}<span
           data-phone-room
-          class="max-w-full truncate text-xs leading-4 text-muted-foreground"
-          >{sheetPane ? header.room.book.title : phoneSubtitle}</span
+          class="flex max-w-full min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground"
+          >{#if soloMain && !sheetPane}<Icon
+              icon="lock-01"
+              size={12}
+              class="shrink-0"
+            />{/if}<span class="truncate"
+            >{sheetPane ? header.room.book.title : phoneSubtitle}</span
+          ></span
         >{/if}</span
     ></button
   >
   <!-- Desktop, one bar over chat and pane: what fills the middle (with the epic's actions), then the pane's tabs at the end. -->
   <div class="contents md:flex md:min-w-0 md:flex-1 md:items-center md:gap-1">
-    {#if tabs && !conversation && !list && !solo}<!-- A room: its search at the bar's start, "Buscar em {room}" (Valls, mocks). -->{@render search(
-        [
-          // It shrinks first when the panel's column is wide: the bar ends at the column.
-          "mr-2 h-8 min-w-36 shrink! px-2.5 transition-[width] duration-150",
-          searching.person ? "w-80" : "w-80 focus-within:w-96",
-        ].join(" "),
-      )}{/if}
     <div
       data-header-title
-      class="hidden min-w-0 flex-1 basis-0 md:flex md:min-w-24"
+      class={["hidden flex-1 basis-0 md:flex", HEADER_TITLE_MIN]}
     >
       {#if soloMain}<span
           data-smart-title
           class="flex min-w-0 flex-col leading-5"
-          ><b class="truncate text-sm font-semibold">Inbox</b><span
-            class="truncate text-xs text-muted-foreground">{soloSubtitle}</span
+          ><b class="truncate text-sm font-semibold">{CHANNEL_NAME}</b><span
+            class="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
+            ><span class="truncate"
+              >{t("Seu Inbox · avisos, novidades e resumo")}</span
+            ><span aria-hidden="true">·</span><Icon
+              icon="lock-01"
+              size={12}
+              class="shrink-0"
+            /><span class="shrink-0">{t("resumo só seu")}</span></span
           ></span
         >{:else}<RoomBarTitle
           room={header.room}
           thread={header.thread}
           owner={header.owner}
           vb={header.vb}
-          quietLabel={!mainNoName}
+          {mainDraft}
           {list}
           roomIcon={header.roomIcon}
           lang={en ? "en" : "pt"}
@@ -561,39 +608,49 @@
             class="mx-1.5 h-5 data-[orientation=vertical]:h-5"
           />{/if}
       </div>{/if}
-    <!-- Desktop: a room's search is at the bar's start (above); a DM keeps it here, at the bar's end (Gimenes #4326). -->
-    {#if conversation && !list}{@render search(
-        [
-          "mr-1 h-8 px-2.5 transition-[width] duration-150",
-          searching.person ? "w-64" : "w-44 focus-within:w-60",
-        ].join(" "),
-      )}{/if}
+    <!-- No search in the bar: a room's and a DM's search is the last button of the sidebar's bar (Gimenes,
+         2026-12-18). -->
     {#if tabs}<!-- Desktop: no pane buttons in the bar. The panel's items are on the card beside the chat (no pane
          open) or in the panel's tabs; the bar keeps the invite, the call and one button for the panel. -->
       <div data-header-more class="hidden shrink-0 items-center gap-1 md:flex">
+        {#if !conversation && !list && !solo}<RoomActions
+            roomId={header.room.id}
+            vb={header.vb}
+            {appNavigation}
+            {current}
+          />{/if}
         {#if oninvite && !conversation && !list}<IconButton
             label={t("Convidar pessoas")}
             tooltipSide="bottom"
             data-room-invite-button
             aria-haspopup="dialog"
-            size="icon"
+            size={HEADER_ICON_BUTTON}
             class="shrink-0 text-muted-foreground hover:text-foreground"
             onclick={(event) => {
               if (live(event)) oninvite(event.currentTarget);
             }}><Icon icon="user-plus-01" size={18} /></IconButton
           >{/if}{#if onstartcall && !list}<!-- One labelled "Ligar" button (Valls): with a call without recording, it opens a menu with the two
              calls; without it, it starts the call. Visible with its name, not in ⋮ (AGENTS.md, rule 14). -->{#if onstartcallplain}<DropdownMenu
-              ><DropdownMenuTrigger
-                data-room-call-button
-                class={[
-                  buttonVariants({ variant: "ghost", size: "sm" }),
-                  "shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
-                ].join(" ")}
-                ><Icon icon="phone" />{t("Call")}<Icon
-                  icon="chevron-down"
-                  class="size-3.5 opacity-70"
-                /></DropdownMenuTrigger
-              ><DropdownMenuContent
+            >
+              <Tooltip>
+                <TooltipTrigger>
+                  {#snippet child({ props: tip })}<DropdownMenuTrigger>
+                      {#snippet child({ props: menu })}<Button
+                          {...mergeProps(tip, menu)}
+                          variant="ghost"
+                          size={HEADER_BUTTON}
+                          data-room-call-button
+                          aria-label={t("Call")}
+                          class={[
+                            "text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
+                            HEADER_COMPACT_BUTTON,
+                          ].join(" ")}>{@render callFace(true)}</Button
+                        >{/snippet}
+                    </DropdownMenuTrigger>{/snippet}
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{t("Call")}</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent
                 align="end"
                 sideOffset={6}
                 data-room-call-menu
@@ -613,24 +670,81 @@
                   )}</DropdownMenuItem
                 ></DropdownMenuContent
               ></DropdownMenu
-            >{:else}<Button
+            >{:else}<IconButton
+              label={t("Call")}
+              tooltipSide="bottom"
               variant="ghost"
-              size="sm"
+              size={HEADER_BUTTON}
               data-room-call-button
-              class="shrink-0 text-muted-foreground hover:text-foreground"
+              class={[
+                "text-muted-foreground hover:text-foreground",
+                HEADER_COMPACT_BUTTON,
+              ].join(" ")}
               onclick={(event) => {
                 if (live(event) && current()) onstartcall();
-              }}><Icon icon="phone" />{t("Call")}</Button
-            >{/if}{/if}{#if phoneRenamable}<!-- No hover (a tablet), so no pencil after the title: rename in ⋮, as on
-             the phone. With hover, there is no ⋮: the panes are on the card and in the panel's tabs. --><DropdownMenu
+              }}>{@render callFace(false)}</IconButton
+            >{/if}{/if}{#if panelInMenu}<!-- The panel shut where the card beside the chat does not show (a narrow room, a call
+             beside the chat): the panel's icon opens a menu with the card's items (Valls msg 3009, Gimenes msg 3016).
+             On a tablet the thread's actions follow after a separator: one button, never two. --><DropdownMenu
+            ><DropdownMenuTrigger
+              >{#snippet child({ props })}<IconButton
+                  {...props}
+                  label={t("Painel")}
+                  tooltipSide="bottom"
+                  data-room-panel-menu
+                  size={HEADER_ICON_BUTTON}
+                  class={[
+                    "shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
+                    cardOpens && "@6xl/room-layout:hidden",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  ><Icon icon="layout-right" size={18} /></IconButton
+                >{/snippet}</DropdownMenuTrigger
+            ><DropdownMenuContent
+              align="end"
+              sideOffset={6}
+              data-desktop-more-menu
+              class={[studioType, "w-56"].join(" ")}
+              onCloseAutoFocus={closeAutoFocus}
+              >{#if panelMenu}<DropdownMenuLabel
+                  class="text-xs font-normal text-muted-foreground"
+                  >{panelMenu.label}</DropdownMenuLabel
+                >{#each panelMenu.items as item (item.pane)}<DropdownMenuItem
+                    data-room-panel-menu-item={item.pane}
+                    onSelect={() => {
+                      if (current()) panelMenu.onpick(item.pane);
+                    }}
+                    ><span
+                      class={[
+                        "flex size-6 shrink-0 items-center justify-center rounded-md",
+                        launcherTint(item.pane),
+                      ].join(" ")}><Icon icon={item.icon} size={14} /></span
+                    ><span class="min-w-0 flex-1 truncate">{item.label}</span
+                    >{#if item.count}<span
+                        class="text-xs text-muted-foreground tabular-nums"
+                        >{item.count}</span
+                      >{/if}</DropdownMenuItem
+                  >{/each}{/if}{#if phoneRenamable}<DropdownMenuSeparator
+                  class="[@media(hover:hover)]:hidden"
+                />{@render threadActions()}{/if}</DropdownMenuContent
+            ></DropdownMenu
+          >{/if}{#if phoneRenamable && (!panelInMenu || cardOpens)}<!-- No hover (a tablet), so no pencil after the
+             title: the thread's actions in ⋮, as on the phone. Where the panel's icon holds them (a narrow room) there
+             is no ⋮. With hover there is no ⋮. --><DropdownMenu
             ><DropdownMenuTrigger
               >{#snippet child({ props })}<IconButton
                   {...props}
                   label={t("Mais opções")}
                   tooltipSide="bottom"
                   data-desktop-more
-                  size="icon"
-                  class="shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground [@media(hover:hover)]:hidden"
+                  size={HEADER_ICON_BUTTON}
+                  class={[
+                    "shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground [@media(hover:hover)]:hidden",
+                    panelInMenu && "@max-6xl/room-layout:hidden",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
                   ><Icon icon="dots-vertical" size={18} /></IconButton
                 >{/snippet}</DropdownMenuTrigger
             ><DropdownMenuContent
@@ -638,49 +752,31 @@
               sideOffset={6}
               data-desktop-more-menu
               class={[studioType, "w-56"].join(" ")}
-              onCloseAutoFocus={(event) => {
-                // Like ThreadMenu: no focus back on ⋮, so its tooltip does not open over the panel.
-                event.preventDefault();
-              }}
-              ><DropdownMenuItem
-                data-desktop-more-item="rename"
-                onSelect={openRename}
-                ><Icon icon="pencil-01" />{t(
-                  "Renomear thread",
-                )}</DropdownMenuItem
-              ></DropdownMenuContent
+              onCloseAutoFocus={closeAutoFocus}
+              >{@render threadActions()}</DropdownMenuContent
             ></DropdownMenu
-          >{/if}{#if !split}<!-- The panel closed: ◫ at the bar's end opens it. Open, ◫ is in the panel's own header
-             (SidePanelHeader). --><IconButton
-            label={panelFloating ? t("Fechar painel") : t("Abrir painel")}
-            tooltipSide="bottom"
-            data-room-panel-toggle
-            aria-pressed={panelFloating}
-            size="icon"
-            class="shrink-0 text-muted-foreground hover:text-foreground"
-            onclick={(event) => {
-              if (live(event)) togglePanel();
-            }}><Icon icon="layout-right" size={18} /></IconButton
           >{/if}
       </div>{/if}
     {#if list}<!-- Beside the Home's list: ✕ closes the thread, the list stays (Esc too, HomeDesk). --><IconButton
         data-inbox-close
         label={t("Fechar")}
         tooltipSide="bottom"
-        size="icon-sm"
+        size={HEADER_ICON_BUTTON}
         class="hidden shrink-0 text-muted-foreground hover:text-foreground md:inline-flex"
         onclick={(event) => {
           if (live(event)) list.onclose();
         }}><Icon icon="x" size={16} /></IconButton
       >{/if}
-    {#if agents}<!-- The smart Inbox's "Seus agents" (phone and computer: its sidebar has no agents' box). -->{@render agents()}{/if}
+    {#if $geometry.mobile && agents}{@render agents()}{/if}
     {#if $geometry.mobile}{#each phoneBar as item (item.pane)}<IconButton
           label={item.label}
           tooltipSide="bottom"
           data-room-pane-button={item.pane}
           aria-pressed={sheetPane === item.pane}
           size="icon"
-          class="size-10 shrink-0 rounded-full aria-pressed:bg-accent md:hidden"
+          class={[HEADER_PHONE_ICON, "aria-pressed:bg-accent md:hidden"].join(
+            " ",
+          )}
           onclick={(event) => {
             if (live(event) && current()) onPane?.(item.pane);
           }}><Icon icon={item.icon} size={20} /></IconButton
@@ -690,7 +786,7 @@
         tooltipSide="bottom"
         data-phone-search
         size="icon"
-        class="size-10 shrink-0 rounded-full md:hidden"
+        class={[HEADER_PHONE_ICON, "md:hidden"].join(" ")}
         onclick={(event) => {
           if (live(event)) onPane?.("search");
         }}><Icon icon="search-md" size={20} /></IconButton
@@ -703,24 +799,34 @@
               tooltipSide="bottom"
               data-phone-more
               size="icon"
-              class="size-10 shrink-0 rounded-full data-[state=open]:bg-accent md:hidden"
-              ><Icon icon="dots-vertical" size={20} /></IconButton
+              class={[
+                HEADER_PHONE_ICON,
+                "data-[state=open]:bg-accent md:hidden",
+              ].join(" ")}><Icon icon="dots-vertical" size={20} /></IconButton
             >{/snippet}</DropdownMenuTrigger
         ><DropdownMenuContent
           align="end"
           sideOffset={6}
           data-phone-more-menu
           class={[studioType, "w-56"].join(" ")}
-          >{#if phoneRenamable}<DropdownMenuItem
-              data-phone-more-item="rename"
-              onSelect={openRename}
-              ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
-            >{#if phoneKillable}<DropdownMenuItem
-                data-phone-more-item="kill"
-                variant="destructive"
-                onSelect={killOpenThread}
-                ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
-              >{/if}<DropdownMenuSeparator
+          >{#if phoneEpic}<DropdownMenuItem
+              data-phone-more-item="link"
+              onSelect={copyOpenThreadLink}
+              ><Icon icon="link-01" />{t(
+                "Copiar link da thread",
+              )}</DropdownMenuItem
+            >{#if phoneRenamable}<DropdownMenuItem
+                data-phone-more-item="rename"
+                onSelect={openRename}
+                ><Icon icon="pencil-01" />{t(
+                  "Renomear thread",
+                )}</DropdownMenuItem
+              >{#if phoneKillable}<DropdownMenuItem
+                  data-phone-more-item="kill"
+                  variant="destructive"
+                  onSelect={killOpenThread}
+                  ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
+                >{/if}{/if}<DropdownMenuSeparator
             />{/if}{#if onstartcall}<DropdownMenuItem
               data-phone-more-item="call"
               onSelect={() => {

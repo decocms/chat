@@ -13,6 +13,13 @@
   import type { DocumentPane } from "../documents/types";
   import { paneFocus } from "../room-layout/focus";
   import {
+    HEADER_BUTTON,
+    HEADER_ICON_BUTTON,
+    HEADER_PANEL_TAB,
+    HEADER_PANEL_TAB_CLOSE,
+    HEADER_PANEL_TAB_CONTENT,
+  } from "./shape";
+  import {
     markOverflow,
     markSqueezed,
     splitTabs,
@@ -68,7 +75,7 @@
         >{#snippet child({ props })}<Button
             {...props}
             variant="ghost"
-            size="sm"
+            size={HEADER_BUTTON}
             data-side-panel-back
             aria-label={`${t("Voltar para o chat")}: ${panel.back?.label ?? ""}`}
             class="max-w-60 min-w-0 shrink gap-1.5 px-2 font-normal text-muted-foreground hover:text-foreground"
@@ -110,7 +117,8 @@
             // has its slot on the right, beside the name (Valls, msgs 289, 398). Squeezed (`data-squeezed`: narrower
             // than its name needs, many tabs, msg 224), the right padding tightens and the × sits over the end of the
             // name, which fades out under it (msg 274). The open tab does not shrink; the others shrink or go to ⌄.
-            "group/chip relative flex h-8 max-w-40 min-w-0 items-center rounded-lg border text-sm font-medium transition-colors duration-150",
+            "group/chip relative flex max-w-40 min-w-0 items-center text-sm font-medium transition-colors duration-150",
+            HEADER_PANEL_TAB,
             active
               ? "shrink-0 border-border bg-card text-card-foreground data-squeezed:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))]"
               : "shrink border-transparent text-muted-foreground hover:bg-accent hover:text-foreground data-squeezed:focus-within:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))] data-squeezed:hover:[--tab-hover-mask:linear-gradient(to_right,black_calc(100%-1.625rem),transparent_calc(100%-0.875rem))]",
@@ -126,7 +134,8 @@
                   data-room-pane-button={chip.pane}
                   aria-pressed={active}
                   class={[
-                    "flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent pr-7 pl-2.5 font-sans text-inherit outline-none group-data-squeezed/chip:pr-2.5 focus-visible:ring-2 focus-visible:ring-ring",
+                    HEADER_PANEL_TAB_CONTENT,
+                    "flex h-full w-full min-w-0 cursor-pointer items-center rounded-lg border-0 bg-transparent font-sans text-inherit outline-none group-data-squeezed/chip:pr-2.5 focus-visible:ring-2 focus-visible:ring-ring",
                   ].join(" ")}
                   onclick={(event) => {
                     if (event.currentTarget.isConnected)
@@ -157,7 +166,8 @@
             size="icon-xs"
             data-side-panel-tab-close={chip.pane}
             class={[
-              "absolute inset-y-0 right-0.5 z-10 my-auto size-5 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
+              HEADER_PANEL_TAB_CLOSE,
+              "z-10 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
               active
                 ? ""
                 : "pointer-events-none opacity-0 group-focus-within/chip:pointer-events-auto group-focus-within/chip:opacity-100 group-hover/chip:pointer-events-auto group-hover/chip:opacity-100",
@@ -175,7 +185,7 @@
               label={t("Mais abas")}
               tooltipSide="bottom"
               data-side-panel-overflow
-              size="icon"
+              size={HEADER_ICON_BUTTON}
               class="shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
               ><Icon icon="chevron-down" size={18} /></IconButton
             >{/snippet}</DropdownMenuTrigger
@@ -220,7 +230,7 @@
             tooltipSide="bottom"
             data-side-panel-add
             disabled={!panel.extra.length}
-            size="icon"
+            size={HEADER_ICON_BUTTON}
             class="shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
             ><Icon icon="plus" size={18} /></IconButton
           >{/snippet}</DropdownMenuTrigger
@@ -245,7 +255,7 @@
   {#if panel.current === "doc" || panel.current === "view"}<IconButton
       label={$paneFocus ? t("Sair da tela cheia") : t("Expandir")}
       tooltipSide="bottom"
-      size="icon"
+      size={HEADER_ICON_BUTTON}
       data-document-expand
       aria-pressed={$paneFocus}
       class="shrink-0 text-muted-foreground hover:text-foreground"
@@ -259,12 +269,21 @@
     >{/if}<IconButton
     label={t("Fechar painel")}
     tooltipSide="bottom"
-    size="icon"
-    data-room-panel-toggle
-    aria-pressed="true"
-    class="shrink-0 text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+    size={HEADER_ICON_BUTTON}
+    data-side-panel-close
+    class="shrink-0 text-muted-foreground hover:text-foreground"
     onclick={(event) => {
-      if (event.currentTarget.isConnected) panel.onclosepanel();
-    }}><Icon icon="layout-right" size={18} /></IconButton
+      // A click with no pointer (Enter, Space) has detail 0.
+      if (event.currentTarget.isConnected)
+        panel.onclosepanel(
+          event.currentTarget,
+          event.detail === 0
+            ? "keyboard"
+            : (event as MouseEvent & { pointerType?: string }).pointerType ===
+                "mouse"
+              ? "mouse"
+              : "pointer",
+        );
+    }}><Icon icon="x" size={16} /></IconButton
   >
 </div>

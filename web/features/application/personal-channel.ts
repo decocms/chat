@@ -172,8 +172,11 @@ export function createApplicationPersonalChannel(options: {
         if (unread !== undefined) options.personal.alerted(book, unread);
         options.alert?.(book);
       },
-      onConnected: () => {
-        refresh(true);
+      onConnected: (again) => {
+        // A reconnect (a deploy reconnects every client at once): /api/me and the agents' reads after a random 0-10 s,
+        // so they do not all reach D1 in the same second. The first connect reads at once.
+        if (again) clock.schedule(() => refresh(true), Math.random() * 10_000);
+        else refresh(true);
         if (owns()) options.personal.setPushed(true);
       },
       onDisconnected: () => {

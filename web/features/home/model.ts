@@ -164,8 +164,16 @@ export function inboxDms(me: MeResult | null) {
   const dms = dmEntries(me);
   if (!dms) return [];
   const self = me?.books.find((room) => room.id === me.dm && room.dm);
-  return [...(self?.last_text ? [dms.self] : []), ...dms.talked];
+  // The chat channel is the pinned "chat" on top of the list (web/features/smart-inbox/ChatPinned), not a row.
+  return [
+    ...(self?.last_text ? [dms.self] : []),
+    ...dms.talked.filter((dm) => !isChatChannelId(dm.room.id)),
+  ];
 }
+/** Your chat channel's row in /api/me (src/chatChannel.ts), once chat wrote there: the pinned "chat" reads its last
+ *  line and unread from it, and opening the Inbox marks it read (the Inbox has the same notices). */
+export const chatChannelRow = (me: MeResult | null | undefined) =>
+  me?.books.find((room) => isChatChannelId(room.id)) ?? null;
 /** The DM this room id is, when it's one of yours: whom it's with (its face and name stand for it). */
 export const dmEntry = (me: MeResult | null, roomId: string) =>
   switcherDms(me).find((entry) => entry.room.id === roomId);
@@ -201,8 +209,10 @@ export function unreadDms(
     ...self,
     ...dms.talked.filter(
       (entry) =>
-        unread(entry.room, seen[entry.room.id] ?? 0) ||
-        roomNeedsYou(counts, entry.room.id) > 0,
+        // The chat channel's news show on the Inbox's pinned "chat" (ChatPinned), not as a second picture here.
+        !isChatChannelId(entry.room.id) &&
+        (unread(entry.room, seen[entry.room.id] ?? 0) ||
+          roomNeedsYou(counts, entry.room.id) > 0),
     ),
   ]
     .filter((entry) => entry.room.id !== current)
@@ -343,18 +353,40 @@ export function roomHasUnread(
 }
 /** An ask of you by a person (m<msg>): it @s you, or a person asked you something. */
 export const asksYou = (wait: Wait) => wait.ref.startsWith("m");
-/** What your home knows about someone: a person from your rooms, a connection, who wrote to you, or a DM's other side. */
-const known = (me: MeResult | null, email: string) => [
-  ...(me?.people ?? []).filter((person) => person.email === email),
-  ...(me?.friends ?? []).filter((friend) => friend.email === email),
-  ...(me?.requests ?? []).filter((request) => request.email === email),
-  ...(me?.books ?? [])
-    .filter(
-      (room) =>
-        room.dm && email !== me?.email && roomMembers(room).includes(email),
-    )
-    .map((room) => ({ name: room.peer_name, avatar: room.peer_avatar })),
-];
+type PersonInfo = { name?: string | null; avatar?: number | null };
+// The account session replaces its snapshot when person data changes.
+const peopleBySnapshot = new WeakMap<MeResult, Map<string, PersonInfo>>();
+
+/** The home, Inbox and room views share these lookups for the same account snapshot. */
+function knownPerson(
+  me: MeResult | null,
+  email: string,
+): PersonInfo | undefined {
+  if (!me) return;
+  let people = peopleBySnapshot.get(me);
+  if (!people) {
+    const indexed = new Map<string, PersonInfo>();
+    const add = (email: string, source: PersonInfo) => {
+      const person = indexed.get(email) ?? {};
+      if (!person.name && source.name) person.name = source.name;
+      if (source.avatar && (!person.avatar || source.avatar > person.avatar))
+        person.avatar = source.avatar;
+      indexed.set(email, person);
+    };
+    // Names take the first source that has one. Picture versions take the newest.
+    for (const sources of [me.people, me.friends, me.requests])
+      for (const source of sources ?? []) add(source.email, source);
+    for (const room of me.books ?? []) {
+      if (!room.dm) continue;
+      const source = { name: room.peer_name, avatar: room.peer_avatar };
+      for (const member of roomMembers(room))
+        if (member !== me.email) add(member, source);
+    }
+    peopleBySnapshot.set(me, indexed);
+    people = indexed;
+  }
+  return people.get(email);
+}
 /** The newest of picture versions (they are timestamps): every source agrees on the newest one it has seen. */
 export const newestVersion = (
   versions: readonly (number | null | undefined)[],
@@ -368,12 +400,10 @@ export const newestVersion = (
 export const personVersion = (me: MeResult | null, email: string) =>
   me?.email === email
     ? me.avatar
-    : newestVersion(known(me, email).map((who) => who.avatar));
+    : (knownPerson(me, email)?.avatar ?? undefined);
 /** Their name when your home knows it, else their email. */
 export const personName = (me: MeResult | null, email: string) =>
-  (me?.email === email
-    ? me.name
-    : known(me, email).find((who) => who.name)?.name) || email;
+  (me?.email === email ? me.name : knownPerson(me, email)?.name) || email;
 export const roomMembers = (room: RoomSummary) =>
   (room.members ?? "").split(",").filter(Boolean);
 export const roomIcon = (room: RoomSummary) => roomIconUrl(room.id, room.icon);
@@ -527,7 +557,9 @@ export function plainWaitText(value: string) {
 }
 /** A wait's line for the home, plain: an open thread of yours reads as its state ("Pronta pra fechar · 3/3 tarefas"). */
 export const homeWaitText = (wait: Wait, lang: HomeLanguage) =>
-  plainWaitText(waitText(wait, createApplicationCopy(lang)));
+  plainWaitText(
+    waitText(wait, createApplicationCopy(lang), lang === "en" ? "en" : "pt"),
+  );
 /**
  * The phone's list of rooms, like a chat app: every room and DM you talked in,
  * unread first, then the newest message in each group. Your own DM ("Você")

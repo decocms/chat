@@ -1,5 +1,6 @@
 import { chatMoment, deviceLocale } from "../chat/time";
 import { foldHandle, mentionWho } from "../../../shared/mention";
+import { ROOM_TAGS } from "../../../shared/refs/resolve";
 import { decodeHTML } from "entities";
 import type { Attachment, Room } from "../../../shared/room";
 import type { LinkTarget, RichContext, RichNode } from "./types";
@@ -196,6 +197,8 @@ export function mentionTarget(
 ): string | null {
   const folded = foldHandle(handle);
   if (folded === "vibe" || folded === "ai") return "ai";
+  // @room, @sala, @todos call the room: never a person whose @handle is one of them.
+  if (ROOM_TAGS.has(folded)) return null;
   return mentionWho(handle, {
     members: context.room.members,
     names: { ...context.names, ...context.room.names },
