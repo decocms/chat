@@ -11,7 +11,6 @@
     ChatMessage,
   } from "../../app/chatTypes";
   import Avatar from "../../lib/components/Avatar.svelte";
-  import Badge from "../../lib/studio/Badge.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { IconName } from "../../lib/studio/icons";
@@ -947,9 +946,6 @@
         ></span
       >
     </span>
-    {#if phase === "welcome"}<Badge variant="warning" class="ml-auto shrink-0"
-        >{say("preview")}</Badge
-      >{/if}
     {#if phone && over}<Button
         size="sm"
         variant="ghost"

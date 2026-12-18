@@ -3,6 +3,7 @@ import { get } from "svelte/store";
 import { welcomeText } from "../web/features/welcome/copy";
 import { welcomeLanding } from "../web/features/welcome/landing";
 import { createWelcomeSession } from "../web/features/welcome/session";
+import { me } from "./home-fixtures";
 import {
   EMPTY_PROGRESS,
   LATE_MS,
@@ -22,6 +23,7 @@ import {
   waitingStep,
   waitingStyle,
   waitingSteps,
+  welcomeEligible,
   welcomeFlag,
   type WelcomeLine,
   type WelcomeProgress,
@@ -39,15 +41,42 @@ const kinds = (lines: ReturnType<typeof script>) => lines.map((l) => l.kind);
 
 test("the flag turns on with ?preview=welcome, stays, resets and turns off", () => {
   const storage = memory();
-  expect(welcomeFlag("", storage)).toEqual({ on: false, reset: false });
+  expect(welcomeFlag("", storage)).toEqual({
+    on: false,
+    off: false,
+    reset: false,
+  });
   expect(welcomeFlag("?preview=welcome", storage).on).toBe(true);
   expect(storage.getItem(WELCOME_FLAG_KEY)).toBe("1");
   expect(welcomeFlag("", storage).on).toBe(true);
   expect(welcomeFlag("?preview=welcome-reset", storage)).toEqual({
     on: true,
+    off: false,
     reset: true,
   });
-  expect(welcomeFlag("?preview=welcome-off", storage).on).toBe(false);
+  expect(welcomeFlag("?preview=welcome-off", storage)).toEqual({
+    on: false,
+    off: true,
+    reset: false,
+  });
+  // Off stays off: the old dialog comes back in this browser.
+  expect(welcomeFlag("", storage).off).toBe(true);
+});
+
+test("the welcome is the onboarding of a new person only: no room yet, the old dialog not finished here", () => {
+  const none = { on: false, off: false };
+  const fresh = me({ books: [] });
+  const existing = me();
+  expect(welcomeEligible(fresh, none, false)).toBe(true);
+  // An existing person (a room) never gets it, finished or not.
+  expect(welcomeEligible(existing, none, false)).toBe(false);
+  // The old dialog finished in this browser.
+  expect(welcomeEligible(fresh, none, true)).toBe(false);
+  // Not known yet.
+  expect(welcomeEligible(null, none, false)).toBe(false);
+  // The flag: on for anyone in this browser, off for everyone.
+  expect(welcomeEligible(existing, { on: true, off: false }, false)).toBe(true);
+  expect(welcomeEligible(fresh, { on: false, off: true }, false)).toBe(false);
 });
 
 test("the product comes in around the conversation as the guide talks about it", () => {
@@ -249,6 +278,7 @@ test("the guide's words fill their names", () => {
 test("welcome-fresh starts over on every load", () => {
   expect(welcomeFlag("?preview=welcome-fresh", memory())).toEqual({
     on: true,
+    off: false,
     reset: true,
   });
 });

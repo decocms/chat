@@ -50,13 +50,16 @@
   import { tour } from "../onboarding/tour";
   import { createOnboardingApi } from "../onboarding/api";
   import { createOnboardingSession } from "../onboarding/session";
+  import { ONBOARDING_DONE } from "../onboarding/model";
   import WelcomeChat from "../welcome/WelcomeChat.svelte";
   import WelcomeRow from "../welcome/WelcomeRow.svelte";
   import { REVEAL_STEPS_MS, welcomeLanding } from "../welcome/landing";
   import {
     WELCOME_DM_OPEN_KEY,
     WELCOME_DONE_KEY,
+    WELCOME_FLAG_KEY,
     rowState,
+    welcomeEligible,
     welcomeFlag,
     type WelcomeReveal,
   } from "../welcome/model";
@@ -166,7 +169,8 @@
   // keeps the Home, for its first-room and connect-agent steps. A phone keeps
   // its list of conversations at `/`.
   const phone = new MediaQuery(MOBILE_QUERY);
-  // The welcome conversation (web/features/welcome), a preview behind `?preview=welcome` (kept in this browser): a
+  // The welcome conversation (web/features/welcome), the onboarding of a new person (welcomeEligible: no room yet and
+  // the old dialog not finished here; `?preview=welcome` turns it on in this browser, `?preview=welcome-off` off): a
   // "Boas-vindas" row at the top of the Inbox's sidebar opens the guide's chat in the page, in place of the old
   // first-run dialog. The first run opens clean, with only the conversation; the product comes in around it as the
   // guide talks about it (WelcomeReveal), and all of it when you skip or reach the end (Rafael, msg 349).
@@ -178,7 +182,28 @@
       return welcomeFlag(location.search, null);
     }
   });
-  const welcomeOn = welcomeFlags.on;
+  const onboardingDone = untrack(() => {
+    try {
+      return localStorage.getItem(ONBOARDING_DONE) === "1";
+    } catch {
+      return false;
+    }
+  });
+  // Kept on once it opened: the room the welcome makes (or one you join in it) must not end it.
+  let welcomeKept = $state(welcomeFlags.on);
+  const welcomeOn = $derived(
+    welcomeKept ||
+      welcomeEligible($personal.me ?? null, welcomeFlags, onboardingDone),
+  );
+  $effect(() => {
+    if (!welcomeOn || welcomeKept) return;
+    welcomeKept = true;
+    try {
+      localStorage.setItem(WELCOME_FLAG_KEY, "1");
+    } catch {
+      /* Browser storage may be disabled: kept for this page only. */
+    }
+  });
   // A room the Inbox opened (`/b/:id?…&inbox=1`) on a computer: drawn at the Inbox's right, the list staying put
   // (HomeDesk), as a DM is drawn beside the DM list. A phone shows the room alone, as before.
   const listRoute = $derived(listRoom($application.route) && !phone.current);
@@ -457,13 +482,13 @@
       },
     );
   });
-  // Known before the first paint (no effect): a first run draws only the conversation from the start, so the rail and
-  // the sidebar never show and then hide (Rafael, msg 394).
-  const welcomeFirst = untrack(() => {
+  // Known with the first paint that has your account (no effect): a first run draws only the conversation from the
+  // start, so the rail and the sidebar never show and then hide (Rafael, msg 394).
+  const welcomeFirst = $derived.by(() => {
     if (!welcomeOn) return false;
     if (welcomeFlags.reset) return true;
     try {
-      return !localStorage.getItem(WELCOME_DONE_KEY);
+      return !untrack(() => localStorage.getItem(WELCOME_DONE_KEY));
     } catch {
       return true;
     }

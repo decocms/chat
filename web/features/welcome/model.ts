@@ -1,29 +1,51 @@
 // The welcome conversation (Rafael, thread 346655ee, msgs 229 and 265): after the sign-in, a guide in the chat asks to
-// connect your agent (Claude Code or Codex, or skip), then shows your rooms, how the chat works and makes a room. A
-// preview behind a flag. The guide is a script, not a model: its lines follow from what you did (`WelcomeProgress`) and
+// connect your agent (Claude Code or Codex, or skip), then shows your rooms, how the chat works and makes a room. The
+// onboarding of a new person (welcomeEligible). The guide is a script, not a model: its lines follow from what you did (`WelcomeProgress`) and
 // from what the server says now (`WelcomeLive`). Pure, so scripts/welcome.test.ts reads the same rules as the screen.
 import { isSmartInboxId } from "../../../shared/dm";
-import type { AgentGrant, AgentsResult, MeData } from "../../../shared/schemas";
+import type {
+  AgentGrant,
+  AgentsResult,
+  MeData,
+  MeResult,
+} from "../../../shared/schemas";
+import { onboardingEligible } from "../onboarding/model";
 import type { WelcomeCopyKey } from "./copy";
 
-/** The flag: `?preview=welcome` turns it on in this browser, `?preview=welcome-off` turns it off, and
- *  `?preview=welcome-reset` or `?preview=welcome-fresh` turn it on and start the conversation over (fresh is the test
- *  link: every load of it is a first run). */
+/** The flag, kept in this browser: `?preview=welcome` turns it on, `?preview=welcome-off` turns it off (and keeps it
+ *  off: the old first-run dialog comes back), and `?preview=welcome-reset` or `?preview=welcome-fresh` turn it on and
+ *  start the conversation over (fresh is the test link: every load of it is a first run). Neither on nor off: the
+ *  welcome is the onboarding of a new person (`welcomeEligible`). */
 export const WELCOME_FLAG_KEY = "vb:preview-welcome";
 export function welcomeFlag(
   search: string,
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null,
-): { on: boolean; reset: boolean } {
+): { on: boolean; off: boolean; reset: boolean } {
   const asked = new URLSearchParams(search).get("preview");
   const reset = asked === "welcome-reset" || asked === "welcome-fresh";
   try {
     if (asked === "welcome" || reset) storage?.setItem(WELCOME_FLAG_KEY, "1");
-    if (asked === "welcome-off") storage?.removeItem(WELCOME_FLAG_KEY);
-    return { on: storage?.getItem(WELCOME_FLAG_KEY) === "1", reset };
+    if (asked === "welcome-off") storage?.setItem(WELCOME_FLAG_KEY, "0");
+    const kept = storage?.getItem(WELCOME_FLAG_KEY);
+    return { on: kept === "1", off: kept === "0", reset };
   } catch {
-    return { on: asked === "welcome" || reset, reset };
+    return {
+      on: asked === "welcome" || reset,
+      off: asked === "welcome-off",
+      reset,
+    };
   }
 }
+
+/** The welcome is the onboarding: it opens for the person the old first-run dialog opened for (onboardingEligible: no
+ *  room yet, and that dialog not finished in this browser), in its place. Someone with a room is an existing person
+ *  and never sees it, finished or not. The flag still turns it on or off in this browser. Once it opened, the shell
+ *  keeps it on (WELCOME_FLAG_KEY), so the first room it makes does not end it. */
+export const welcomeEligible = (
+  me: MeResult | null,
+  flag: { on: boolean; off: boolean },
+  onboardingDone: boolean,
+) => flag.on || (!flag.off && onboardingEligible(me, onboardingDone));
 
 /** The agents the guide offers: the two the runner opens today. */
 export type WelcomeAgent = "claude" | "codex";

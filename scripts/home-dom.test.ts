@@ -18,6 +18,8 @@ import type { RoomTarget } from "../web/features/home/model";
 import type { OnboardingApi } from "../web/features/onboarding/api";
 import { tour } from "../web/features/onboarding/tour";
 import { createOnboardingSession } from "../web/features/onboarding/session";
+import { ONBOARDING_DONE } from "../web/features/onboarding/model";
+import { WELCOME_FLAG_KEY } from "../web/features/welcome/model";
 import type { InboxMention, InboxTask } from "../web/app/types";
 import { createPwaService } from "../web/features/pwa/service";
 import {
@@ -287,6 +289,61 @@ test("desktop Home keeps the loaded list without a retry button when refreshing 
   expect(get(h.personal.state).error).toBe("HTTP 500");
   expect(h.target.querySelector(selector)).toBe(list);
   expect(h.retry()).toBeUndefined();
+});
+// The welcome conversation is the onboarding of a new person, and only theirs (web/features/welcome/model.ts
+// welcomeEligible): someone with a room is an existing person and sees no onboarding at all, finished or not.
+async function firstRun(account: MeResult) {
+  environment.happyDOM.setViewport({ width: 1440, height: 900 });
+  cleanups.push(() =>
+    environment.happyDOM.setViewport({ width: 1024, height: 768 }),
+  );
+  const h = shellFixture({
+    me: async () => account,
+    smartInbox: () => new Promise(() => {}),
+  });
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() =>
+    mount(ApplicationShellHarness, {
+      target,
+      props: { services: h.services, effects: h.effects },
+    }),
+  );
+  cleanups.push(() =>
+    flushSync(() => {
+      void unmount(component);
+    }),
+  );
+  await flush();
+  await flush();
+  return {
+    target,
+    welcome: () => target.querySelector("[data-welcome-title]"),
+    dialog: () => document.querySelector("[data-onboarding]"),
+  };
+}
+test("an existing person (a room, no onboarding finished) sees no onboarding: no welcome, no dialog", async () => {
+  expect(localStorage.getItem(ONBOARDING_DONE)).toBe(null);
+  const h = await firstRun(me());
+  await waitForView(h.target, "[data-app-navigation]");
+  expect(h.welcome()).toBe(null);
+  expect(h.dialog()).toBe(null);
+  expect(localStorage.getItem(WELCOME_FLAG_KEY)).toBe(null);
+});
+test("a new account (no room yet) gets the welcome conversation in place of the old dialog, kept on in this browser", async () => {
+  const h = await firstRun(me({ books: [] }));
+  await waitForView(h.target, "[data-welcome-title]");
+  expect(h.welcome()?.getAttribute("data-welcome-title")).toBe("welcome");
+  expect(h.dialog()).toBe(null);
+  // Kept on: the room the welcome makes does not end it.
+  expect(localStorage.getItem(WELCOME_FLAG_KEY)).toBe("1");
+});
+test("a new person who finished the old dialog in this browser does not get the welcome either", async () => {
+  localStorage.setItem(ONBOARDING_DONE, "1");
+  const h = await firstRun(me({ books: [] }));
+  await flush();
+  expect(h.welcome()).toBe(null);
+  expect(h.dialog()).toBe(null);
 });
 test("Inbox → a DM → another DM → Inbox keeps the one DM list: the same nodes, nothing remounted", async () => {
   // The DM list is the smart Inbox sidebar's DMs tab (the last tab picked, this browser).
