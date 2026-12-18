@@ -111,7 +111,7 @@ Send security reports to gui@deco.cx.
 bun install --frozen-lockfile
 cp .dev.vars.example .dev.vars   # OPENROUTER_API_KEY, SESSION_SECRET, …
 bun run dev                      # http://127.0.0.1:8797
-bun run check                    # types, tests, boundaries and format
+bun run check                    # types, builds, boundaries and format
 ```
 
 Use Bun 1.4.4. For the full workflow, see [docs/workflow.md](docs/workflow.md). For the design, see [docs/architecture.md](docs/architecture.md). Agents must read [AGENTS.md](AGENTS.md).
