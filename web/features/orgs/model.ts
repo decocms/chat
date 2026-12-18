@@ -124,7 +124,3 @@ export function roleKey(role: OrgRole): OrgRoleKey {
 /** Studio manages the org (members, roles, domain): the chat links out and does not rebuild it. */
 export const studioOrgUrl = (studioOrigin: string, org: Pick<Org, "slug">) =>
   `${studioOrigin}/${encodeURIComponent(org.slug)}/settings`;
-
-/** `?preview=orgs`: the board with fixture data. Not kept between visits; the app does not change without it. */
-export const orgsPreview = (search: string) =>
-  new URLSearchParams(search).get("preview") === "orgs";
