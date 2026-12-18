@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3788,6 +3788,77 @@ try {
     await wide.screenshot({ path: join(out, "center-room-1440.png") });
     shots.push("center-room-1440.png");
     await context.close();
+  }
+  if (flag("release-notes")) {
+    // "Nova versão" with what is new (thread d0c3fe39), as the desktop app's update card: /api/me says another
+    // version and /auth/app's newest release has notes (chat-desktop's release-notes/1.11.161.json; test data only).
+    // At 1440 px, light and dark, pt and en, closed and open: the room with the user center's row and a close view.
+    const notes = [
+      {
+        version: "1.11.161",
+        pt: [
+          "Resumo do dia no Inbox, com triagem",
+          "Inbox junta threads e DMs, não lidas primeiro",
+          "Canal oficial do chat e links públicos de apps",
+        ],
+        en: [
+          "Daily summary in your Inbox, with triage",
+          "Inbox mixes threads and DMs, unread first",
+          "Official chat channel and public app links",
+        ],
+      },
+    ];
+    for (const [scheme, locale] of [
+      ["light", "pt-BR"],
+      ["dark", "pt-BR"],
+      ["light", "en-US"],
+    ] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale,
+      });
+      const wide = await context.newPage();
+      await wide.route(/\/api\/me(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const me = (await response.json()) as Record<string, unknown>;
+        await route.fulfill({ response, json: { ...me, v: "screens-new" } });
+      });
+      await wide.route(/\/auth\/app(\?|$)/, (route) =>
+        route.fulfill({
+          json: {
+            version: "1.11.161",
+            tag: "v1.11.161",
+            assets: {},
+            notes,
+          },
+        }),
+      );
+      await wide.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      const row = wide.locator("[data-user-center] [data-view='update']");
+      const toggle = row.locator("[data-release-toggle]");
+      await toggle.waitFor();
+      await wide.waitForTimeout(500);
+      const tag = `${scheme}${locale === "en-US" ? "-en" : ""}`;
+      // Closed (as it comes), then open on "Ver novidades".
+      for (const state of ["closed", "open"] as const) {
+        if (state === "open") {
+          await toggle.click();
+          await row.locator("[data-release-notes]").waitFor();
+          await wide.mouse.move(700, 300);
+          await wide.waitForTimeout(300);
+        }
+        await wide.screenshot({
+          path: join(out, `release-notes-${state}-${tag}-1440.png`),
+        });
+        shots.push(`release-notes-${state}-${tag}-1440.png`);
+        await row.screenshot({
+          path: join(out, `release-notes-row-${state}-${tag}-1440.png`),
+        });
+        shots.push(`release-notes-row-${state}-${tag}-1440.png`);
+      }
+      await context.close();
+    }
   }
   if (flag("mention-badge")) {
     // A thread's slot (Gimenes, 2026-12-18): an @ when someone mentioned you there (an m wait), else the number; at
