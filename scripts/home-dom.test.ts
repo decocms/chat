@@ -3052,6 +3052,79 @@ test("home sidebar (the smart Inbox, everyone): /?inbox is Conversas, j/k walk i
   );
 });
 
+test("home Inbox: thread avatars follow their openers and previews follow the last reply", async () => {
+  const { markAvatarShown } =
+    (await import("../web/lib/studio/AvatarTile.svelte")) as unknown as {
+      markAvatarShown: (url: string) => void;
+    };
+  const openerPicture = "/api/avatar/ana%40test?v=37";
+  markAvatarShown(openerPicture);
+  const h = await inboxShell({
+    me: async () =>
+      me({
+        people: [{ email: "ana@test", name: "Ana", avatar: 37, rooms: [] }],
+      }),
+    inboxThreads: async () => ({
+      threads: [
+        inboxThread({
+          thread: "person",
+          title: "Abertura por Ana",
+          creator: "ana@test",
+          last: {
+            id: 2,
+            author: "bia@test",
+            author_name: "Bia",
+            kind: "agent",
+            name: "Claude",
+            via: "claude",
+            text: "Última resposta do agente",
+          },
+        }),
+        inboxThread({
+          thread: "agent",
+          title: "Abertura pelo Codex",
+          creator: "ana@test",
+          creator_agent: { via: "codex" },
+          last: {
+            id: 3,
+            author: "bia@test",
+            author_name: "Bia",
+            kind: null,
+            name: null,
+            via: null,
+            text: "Última resposta da Bia",
+          },
+        }),
+      ],
+    }),
+  });
+  await h.services.personal.refresh();
+  await flush();
+
+  const person = h.target.querySelector(
+    '[data-thread-inbox-row="aaaaaa/person"]',
+  )!;
+  expect(
+    person.querySelector("[data-inbox-avatar] img")?.getAttribute("src"),
+  ).toBe(openerPicture);
+  expect(
+    person.querySelector("[data-inbox-avatar] [data-avatar=agent]"),
+  ).toBeNull();
+  expect(person.querySelector("[data-inbox-preview-text]")?.textContent).toBe(
+    "Última resposta do agente",
+  );
+
+  const agent = h.target.querySelector(
+    '[data-thread-inbox-row="aaaaaa/agent"]',
+  )!;
+  expect(
+    agent.querySelector("[data-inbox-avatar] [data-agent-kind=codex]"),
+  ).not.toBeNull();
+  expect(
+    agent.querySelector("[data-inbox-preview-line]")?.textContent,
+  ).toContain("Bia: Última resposta da Bia");
+});
+
 test("home Inbox: what waits on you is on top, with its priority, reason, request and next action in the row; a colleague's agent says whose it is; a row opens at the message that asks you; Alt+↓ opens the next", async () => {
   const ask = {
     book_id: "aaaaaa",
