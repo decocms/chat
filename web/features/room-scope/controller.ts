@@ -11,7 +11,12 @@ import { HomeFailure } from "../home/api";
 import type { InboxBriefPort } from "../smart-inbox/brief";
 import { classify } from "../optimistic";
 import { derived, get, readonly, writable } from "svelte/store";
-import type { Attachment, Room, RoomEvent } from "../../../shared/room";
+import type {
+  Attachment,
+  Message,
+  Room,
+  RoomEvent,
+} from "../../../shared/room";
 import type { RoomCommand, CommandOutcome } from "../../../shared/commands";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type {
@@ -62,6 +67,7 @@ import { createRoomMutations } from "../room-sidebar/session";
 import {
   THREAD_KILL_UNDO_MS,
   copyThreadLink,
+  dismissThreadNotification,
   killThread,
   type NoticeAction,
 } from "../room-sidebar/threadActions";
@@ -1345,6 +1351,16 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   t,
                 );
             },
+            dismiss: (id, seenId) => {
+              if (owned())
+                void dismissThreadNotification(
+                  threadRequest,
+                  id,
+                  seenId,
+                  (text) => showNotice(text, 2500),
+                  t,
+                );
+            },
             kill: (id) => {
               if (!owned()) return;
               void killThread(
@@ -1860,6 +1876,29 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     else if (intent.target.app) openAppRoute(intent.target.app);
     project("stay");
   }
+  // A private activity notice can reach the dataflow before its message batch.
+  const activityNotices = new Set<number>();
+  const awaitingActivity = new Map<number, string>();
+  function notifyRoomMessage(
+    message: Message,
+    canonical: Room,
+    activity?: { chime: boolean },
+  ) {
+    services.pwa.notify(
+      message,
+      canonical,
+      selected(),
+      (handle) => roomMention(canonical, me(), handle),
+      (message) =>
+        notificationTitle({
+          from: notificationFrom(message),
+          name: name(message.author),
+          room: canonical.book.dm ? null : canonical.book.title,
+          en: lang === "en",
+        }),
+      activity,
+    );
+  }
   function transition(value: RootRoomTransition) {
     if (!current()) return;
     const event = value.event,
@@ -1913,20 +1952,44 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           { reason: event.reason },
         ),
       );
-    if (event.t === "msg") {
-      services.pwa.notify(
-        event.m,
-        canonical,
-        selected(),
-        (handle) => roomMention(canonical, me(), handle),
-        (message) =>
-          notificationTitle({
-            from: notificationFrom(message),
-            name: name(message.author),
-            room: canonical.book.dm ? null : canonical.book.title,
-            en: lang === "en",
-          }),
+    if (event.t === "threadActivity") {
+      if (activityNotices.has(event.msg)) return;
+      activityNotices.add(event.msg);
+      if (activityNotices.size > 500)
+        activityNotices.delete(activityNotices.values().next().value!);
+      if (
+        canonical.dismissedThreads?.includes(event.thread) ||
+        (browser.visible() && event.thread === selected())
+      )
+        return;
+      services.personal.alerted(canonical.id, event.thread);
+      if (!current()) return;
+      const message = canonical.messages.find(
+        (line) => line.id === event.msg && line.thread === event.thread,
       );
+      if (message && visibleMessage(canonical, message)) {
+        notifyRoomMessage(message, canonical, { chime: true });
+      } else if (!message) {
+        awaitingActivity.set(event.msg, event.thread);
+        if (awaitingActivity.size > 32)
+          awaitingActivity.delete(awaitingActivity.keys().next().value!);
+        services.pwa.alert();
+      }
+      return;
+    }
+    if (event.t === "msg") {
+      const activityThread = awaitingActivity.get(event.m.id);
+      if (activityThread) {
+        awaitingActivity.delete(event.m.id);
+        if (
+          activityThread === event.m.thread &&
+          !canonical.dismissedThreads?.includes(activityThread) &&
+          !(browser.visible() && activityThread === selected()) &&
+          visibleMessage(canonical, event.m)
+        )
+          notifyRoomMessage(event.m, canonical, { chime: false });
+      }
+      notifyRoomMessage(event.m, canonical);
       project(
         viewport.pinned() ||
           (event.m.author === canonical.me && event.m.kind !== "agent")

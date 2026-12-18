@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import {
   inboxAsk,
+  inboxDismissSeenId,
   inboxSections,
   inboxTarget,
   mentionedRooms,
@@ -188,6 +189,31 @@ const wait = (
   over: Partial<ReturnType<typeof u>> = {},
 ) => ({ ...u("aaaaaa", thread), ref, ...over });
 
+test("dismissal uses the displayed ask or message and never a preview hidden by an ask or draft", () => {
+  const items = [
+    thread({
+      thread: "e1",
+      last: {
+        id: 42,
+        author: "bia@test",
+        author_name: "Bia",
+        kind: null,
+        name: null,
+        via: null,
+        text: "@Ana olha a nova versão",
+      },
+    }),
+  ];
+  const rowWithWait = (ref: string) =>
+    threadInboxRows(items, { waits: [wait(ref, "e1")], counts: {} })[0]!;
+  const following = threadInboxRows(items, null)[0]!;
+
+  expect(inboxDismissSeenId(rowWithWait("m41"), "meu rascunho")).toBe(41);
+  expect(inboxDismissSeenId(rowWithWait("tk1"))).toBe(0);
+  expect(inboxDismissSeenId(following, "meu rascunho")).toBe(0);
+  expect(inboxDismissSeenId(following)).toBe(42);
+});
+
 test("what waits on you is its own part, on top: an ask, your agent's question, a review, a thread ready to close; unread or mentioned only is not", () => {
   const me = {
     waits: [
@@ -269,6 +295,21 @@ test("a weekly report by a colleague's agent that says something waits on 'você
   expect(rows[0]!.ask).toBe(null);
   expect(rows[0]!.strong).toBe(true);
   expect(inboxSections(rows).waiting).toEqual([]);
+});
+
+test("a review wait keeps its own record without bringing a dismissed thread back to the Inbox", () => {
+  const hidden = {
+    ...u("aaaaaa", "e1"),
+    ref: "t-review",
+    thread_dismissed: 1 as const,
+  };
+  const following = { ...u("aaaaaa", "e2"), ref: "t-other" };
+  const me = { waits: [hidden, following] };
+  expect(
+    threadInboxRows([thread({ thread: "e1" })], me).map((row) => row.key),
+  ).toEqual(["aaaaaa/e2"]);
+  expect(threadInboxRows([], me).map((row) => row.key)).toEqual(["aaaaaa/e2"]);
+  expect(me.waits).toContain(hidden);
 });
 
 test("an ask whose thread is not in the list yet is a row of its own, from its wait; never a room's main, a done thread or the smart Inbox", () => {
@@ -377,4 +418,27 @@ test("the pinned rooms' hover lists: one whole-list read (via=pins) per 30 s for
   answers.push(async () => ({ threads: [] }));
   await pinned.read(false, "folder");
   expect(asked.at(-1)).toEqual([undefined, undefined, "folder"]);
+});
+
+test("optimistic not interested hides only the captured activity", () => {
+  const key = "aaaaaa/e1";
+  const pending = new Map([
+    [key, { confirmed: false as const, seenId: 1, at: 1 }],
+  ]);
+  const row = thread({ thread: "e1", ts: 1 });
+  expect(threadInboxRows([row], null, {}, pending)).toEqual([]);
+  expect(
+    threadInboxRows([row], null, { [key]: 2 }, pending).map((item) => item.key),
+  ).toEqual([key]);
+  const mention = { ...u("aaaaaa", "e1"), ref: "m2", ts: 2 };
+  expect(
+    threadInboxRows([row], { waits: [mention] }, {}, pending).map(
+      (item) => item.key,
+    ),
+  ).toEqual([key]);
+
+  const confirmed = new Map([[key, { confirmed: true as const, revision: 7 }]]);
+  expect(
+    threadInboxRows([row], { waits: [mention] }, { [key]: 2 }, confirmed),
+  ).toEqual([]);
 });

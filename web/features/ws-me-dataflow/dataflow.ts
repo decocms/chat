@@ -183,6 +183,7 @@ export function createDataflowHub(options: {
   api: DataflowApi;
   cache?: ReplicaStorage;
   account(): string | null;
+  followingProjected?(book: string): void;
   storage?: SeqStorage;
 }) {
   const listeners = new Map<string, Set<RoomListener>>();
@@ -237,6 +238,13 @@ export function createDataflowHub(options: {
         // A repeat (a catch-up that overlaps what came live, events.since after the socket): already applied.
         if (seq !== null && notice.seq <= seq) return;
         saveSeq(notice.seq);
+      }
+      if (
+        notice.change === "state" &&
+        notice.what === "threadFollowProjected"
+      ) {
+        options.followingProjected?.(notice.book);
+        return;
       }
       const open = listeners.get(notice.book);
       if (open?.size) {

@@ -8,6 +8,7 @@ import {
   documentProgress,
   documentWidth,
   preferredDocumentWidth,
+  DOCUMENT_MIN,
   DOCUMENT_WIDTH_KEY,
   sheetEasing,
   SHEET_OPEN_MS,
@@ -65,8 +66,24 @@ export function createRoomGeometry(options: {
     ),
     doc = createRoomPlayback(cells.document, () => "vb-room-pane", issue);
   const docWidth = createRoomPlayback(cells.document, widthName, issue);
+  // Desktop, ◫: the column slides open and shut (Valls). Its reveal (a max-width from 0) and its content, kept at the
+  // column's width (clipped, never squeezed) and fading in a little after the slide starts.
+  const reveal = createRoomPlayback(
+      cells.document,
+      () => "vb-room-column-reveal",
+      issue,
+    ),
+    content = cells.documentContent,
+    contentWidth = content
+      ? createRoomPlayback(content, widthName, issue)
+      : null,
+    contentFade = content
+      ? createRoomPlayback(content, () => "vb-room-column-fade", issue)
+      : null;
   const extraWidths = new Map<HTMLElement, RoomPlayback>();
-  const all: RoomPlayback[] = [viewport, doc, docWidth];
+  const all: RoomPlayback[] = [viewport, doc, docWidth, reveal];
+  if (contentWidth) all.push(contentWidth);
+  if (contentFade) all.push(contentFade);
   let resize: {
     id: number;
     input: HTMLInputElement;
@@ -173,12 +190,109 @@ export function createRoomGeometry(options: {
   function placeWidth(width: number, value: RoomLayoutState) {
     teamShown = width;
     const progress = documentProgress(width, rootWidth, value.sidebarCollapsed);
-    if (!value.mobile && value.documentVisible) docWidth.set(progress);
-    else docWidth.suspend();
+    // A column that slides shut is still drawn: it keeps its width until it is gone.
+    const drawn =
+      !value.mobile && (value.documentVisible || columnSliding === "close");
+    if (drawn) {
+      docWidth.set(progress);
+      contentWidth?.set(progress);
+      revealAt(revealed);
+    } else {
+      docWidth.suspend();
+      contentWidth?.suspend();
+      reveal.suspend();
+      contentFade?.suspend();
+    }
     for (const [node, player] of extraWidths) {
       if (value.mobile || !node.isConnected) player.suspend();
       else player.set(progress);
     }
+  }
+  const COLUMN_SLIDE_MS = 220,
+    COLUMN_FADE_DELAY_MS = 60,
+    COLUMN_FADE_OUT_MS = 120;
+  let columnOpen: boolean | null = null,
+    columnSliding: "open" | "close" | null = null,
+    columnMotion: number | null = null,
+    revealed = 1,
+    faded = 1;
+  /** How much of the column shows (0..1 of its width) and how opaque its content is. */
+  function revealAt(fraction: number, opacity = faded) {
+    revealed = fraction;
+    faded = opacity;
+    const width = teamShown ?? options.read().documentWidth;
+    reveal.set(
+      fraction >= 1
+        ? 1
+        : (fraction * width) / Math.max(DOCUMENT_MIN, rootWidth),
+    );
+    contentFade?.set(opacity);
+  }
+  function stopColumnMotion() {
+    if (columnMotion !== null) win.cancelAnimationFrame(columnMotion);
+    columnMotion = null;
+  }
+  function setSliding(value: "open" | "close" | null) {
+    columnSliding = value;
+    if (options.read().columnSliding !== value)
+      options.changed({ columnSliding: value });
+  }
+  function slideColumn(open: boolean) {
+    stopColumnMotion();
+    setSliding(open ? "open" : "close");
+    const start = win.performance.now(),
+      from = revealed;
+    const run = () => {
+      columnMotion = null;
+      if (!current()) return;
+      const elapsed = win.performance.now() - start,
+        fraction = clamp(elapsed / COLUMN_SLIDE_MS, 0, 1),
+        eased = easeOut(fraction);
+      revealAt(
+        open ? from + (1 - from) * eased : from * (1 - eased),
+        open
+          ? clamp(
+              (elapsed - COLUMN_FADE_DELAY_MS) /
+                (COLUMN_SLIDE_MS - COLUMN_FADE_DELAY_MS),
+              0,
+              1,
+            )
+          : 1 - clamp(elapsed / COLUMN_FADE_OUT_MS, 0, 1),
+      );
+      if (fraction < 1) {
+        columnMotion = win.requestAnimationFrame(run);
+        return;
+      }
+      setSliding(null);
+      if (!open) {
+        reveal.suspend();
+        contentWidth?.suspend();
+        contentFade?.suspend();
+        docWidth.suspend();
+      }
+    };
+    run();
+  }
+  /** ◫ opened or shut the column: it slides, except on the first draw, on a phone and with reduced motion. */
+  function followColumn(value: RoomLayoutState) {
+    const open = value.documentVisible;
+    if (value.mobile) {
+      stopColumnMotion();
+      // A phone has a sheet, so the next desktop layout starts at its resting width.
+      columnOpen = null;
+      if (columnSliding) setSliding(null);
+      return;
+    }
+    if (columnOpen === open) return;
+    const first = columnOpen === null;
+    columnOpen = open;
+    if (first || reduced.matches) {
+      stopColumnMotion();
+      if (columnSliding) setSliding(null);
+      revealAt(open ? 1 : 0, 1);
+      return;
+    }
+    slideColumn(open);
   }
   /** The column's width; it slides only when Equipe's narrowing turns on or off, else it follows at once. */
   function slideWidth(target: number, narrow: boolean, value: RoomLayoutState) {
@@ -252,6 +366,7 @@ export function createRoomGeometry(options: {
     if (!current()) return;
     const target =
       value.mobile && value.sheet === "doc" && value.documentVisible;
+    followColumn(value);
     if (!value.mobile) {
       cancelMotion();
       releaseResize();
@@ -300,8 +415,14 @@ export function createRoomGeometry(options: {
     sync(options.read());
   };
   const motionChanged = () => {
-    if (current() && reduced.matches && shown)
-      settle(options.read().sheet === "doc" ? 1 : 0);
+    if (!current() || !reduced.matches) return;
+    const value = options.read();
+    if (shown) settle(value.sheet === "doc" ? 1 : 0);
+    if (columnSliding) {
+      columnOpen = null;
+      followColumn(value);
+      measure();
+    }
   };
   const escape = (event: KeyboardEvent) => {
     if (
@@ -416,6 +537,7 @@ export function createRoomGeometry(options: {
       syncRevision++;
       cancelMotion();
       stopTeamMotion();
+      stopColumnMotion();
       releaseResize();
       observer.disconnect();
       for (const stop of [...stops]) stop();

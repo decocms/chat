@@ -823,6 +823,20 @@
   --animate-room-document-width-rail: vb-room-document-width-rail 1s linear both
     paused;
   --animate-room-viewport: vb-room-viewport 1s linear both paused;
+  /* The desktop column: its width and its reveal from 0 (◫ slides it open and shut, geometry.ts seeks both). */
+  --animate-room-column:
+    vb-room-document-width 1s linear both paused,
+    vb-room-column-reveal 1s linear both paused;
+  --animate-room-column-rail:
+    vb-room-document-width-rail 1s linear both paused,
+    vb-room-column-reveal 1s linear both paused;
+  /* Its content: the column's full width while it slides (clipped, never squeezed), and its fade. */
+  --animate-room-column-content:
+    vb-room-document-width 1s linear both paused,
+    vb-room-column-fade 1s linear both paused;
+  --animate-room-column-content-rail:
+    vb-room-document-width-rail 1s linear both paused,
+    vb-room-column-fade 1s linear both paused;
   @keyframes vb-drawer-top {
     from {
       transform: translateY(-100%);
@@ -888,6 +902,23 @@
     }
     to {
       width: max(260px, calc(100cqw - 388px));
+    }
+  }
+  /* Match the room width and minimum pane width in geometry.ts. */
+  @keyframes vb-room-column-reveal {
+    from {
+      max-width: 0;
+    }
+    to {
+      max-width: max(260px, 100cqw);
+    }
+  }
+  @keyframes vb-room-column-fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
     }
   }
   @keyframes vb-room-viewport {

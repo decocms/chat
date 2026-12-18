@@ -33,6 +33,7 @@ const providers = new Map<string, OAuthProvider<Env>>();
 export function providerFor(
   origin: string,
   defaultHandler: ExportedHandler<Env>,
+  ensureSchema: (db: D1Database) => Promise<unknown>,
 ) {
   let p = providers.get(origin);
   if (!p) {
@@ -40,9 +41,11 @@ export function providerFor(
       apiRoute: "/mcp",
       apiHandler: {
         fetch: (req: Request, env: Env, ctx: ExecutionContext) =>
-          withAgentGrant(ctx.props, (props) =>
-            handleAgentMcp(req, env, ctx, props),
-          ),
+          withAgentGrant(ctx.props, async (props) => {
+            // The OAuth provider sends /mcp here before the Hono schema middleware.
+            await ensureSchema(env.DB);
+            return handleAgentMcp(req, env, ctx, props);
+          }),
       },
       defaultHandler,
       authorizeEndpoint: "/authorize",

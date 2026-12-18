@@ -83,6 +83,7 @@ const EN: Readonly<Record<string, string>> = {
   "Esperando confirmação…": "Waiting for confirmation…",
   Remover: "Remove",
   "Tentar de novo": "Try again",
+  "Não deu para carregar as threads.": "Couldn’t load threads.",
   "enviando…": "sending…",
   "Não enviada": "Not sent",
   "A sala recusou esta mensagem. Seu rascunho foi mantido.":
@@ -334,6 +335,10 @@ const EN: Readonly<Record<string, string>> = {
   "aberta há {ago}": "opened {ago} ago",
   "Buscar threads e mensagens": "Search threads and messages",
   "Fechar busca": "Close search",
+  "Buscar no Inbox": "Search the Inbox",
+  "Busque por texto de mensagem.": "Search by message text.",
+  "Nenhum resultado": "No results",
+  "Não foi possível buscar no histórico.": "Could not search message history.",
   "Buscar (/)": "Search (/)",
   "Atalho: {keys}": "Shortcut: {keys}",
   "Mostrar fixados": "Show pinned",
@@ -807,6 +812,24 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu pra marcar como feita. Tente de novo.":
     "Couldn't mark it as done. Try again.",
   "Copiar link da thread": "Copy thread link",
+  "Não tenho interesse": "Not interested",
+  "Nível de notificações": "Notification level",
+  "Só menções": "Mentions only",
+  Atividade: "Activity",
+  Detalhado: "Detailed",
+  "Menções, respostas e avisos dirigidos a você.":
+    "Mentions, replies, and alerts addressed to you.",
+  "Também avisa sobre atividade nas threads que você acompanha.":
+    "Also alerts you about activity in threads you follow.",
+  "Inclui a atividade e os avisos de threads paradas ou fechadas.":
+    "Includes activity and alerts about stalled or closed threads.",
+  "Os avisos de threads paradas continuam ligados até você escolher um nível.":
+    "Stalled-thread alerts stay on until you choose a level.",
+  "Notificações dispensadas": "Notifications dismissed",
+  "A thread tem mensagens novas. Abra a thread e tente de novo.":
+    "There are new messages. Open the thread and try again.",
+  "Não deu pra dispensar as notificações. Tente de novo.":
+    "Couldn't dismiss notifications. Try again.",
   "Matar thread": "Kill thread",
   "Thread morta": "Thread killed",
   "Thread de volta": "Thread restored",
@@ -1096,6 +1119,8 @@ const EN: Readonly<Record<string, string>> = {
   "{n} coisas esperando você aqui": "{n} things waiting on you here",
   "{who} está trabalhando aqui": "{who} is working here",
   "Recolher menu": "Collapse menu",
+  "Recolher mensagem": "Collapse message",
+  "Expandir mensagem": "Expand message",
   "nova thread": "new thread",
   Outro: "Other",
   Todos: "All",
@@ -1193,6 +1218,7 @@ const EN: Readonly<Record<string, string>> = {
   "Abrir conversa com {name}": "Open conversation with {name}",
   "Cancelar convite": "Cancel invite",
   "Remover da sala": "Remove from room",
+  "Mais ações para {name}": "More actions for {name}",
   "Música de espera desligada": "Hold music is off",
   "Ligar a música": "Turn the music on",
   "Desligar a música": "Turn the music off",
@@ -1467,8 +1493,6 @@ const EN: Readonly<Record<string, string>> = {
   "Escolha uma thread da lista.": "Pick a thread from the list.",
   "1 thread": "1 thread",
   "{n} threads": "{n} threads",
-  "anda na lista": "move in the list",
-  abre: "opens",
   "e mais {n}": "and {n} more",
   "Você foi marcado": "You were mentioned",
   "Você abriu ou escreveu": "You opened or wrote in it",
@@ -1490,7 +1514,6 @@ const EN: Readonly<Record<string, string>> = {
   "Revisar a tarefa": "Review the task",
   "Decidir o próximo passo": "Decide the next step",
   "{agent} de {name}": "{name}'s {agent}",
-  "próxima/anterior": "next/previous",
   Ciente: "Got it",
   Reprovar: "Send back",
   "Tarefa devolvida": "Task sent back",
@@ -1825,9 +1848,6 @@ const EN: Readonly<Record<string, string>> = {
   "Ver o tour": "Show the tour",
   // Where a message was sent from (shared/sentVia.ts): the app's name is the same in both languages.
   "via {app}": "via {app}",
-  "Mostrar de onde envio minhas mensagens": "Show where I send messages from",
-  "Suas mensagens novas mostram o app, como “via Decochat for iOS”.":
-    "Your new messages show the app, like “via Decochat for iOS”.",
   "Avisos de threads paradas": "Stalled thread alerts",
   "O chat avisa na Caixa de entrada quando uma thread sua fica parada por 3 dias.":
     "chat alerts you in the Inbox when a thread you own has been idle for 3 days.",

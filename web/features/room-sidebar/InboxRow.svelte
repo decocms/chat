@@ -1,6 +1,6 @@
 <script lang="ts">
   // One row of an inbox: a room's thread (InboxList) or a DM (DmNav). The thread passes its
-  // progress and status tooltip; a DM is the simple variant, with neither. A thread of the Inbox that waits on you
+  // task count and status tooltip; a DM is the simple variant, with neither. A thread of the Inbox that waits on you
   // (`ask`) says why and how urgent in the row; what is asked and what to do next are in its tooltip.
   import type { Snippet } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -36,7 +36,7 @@
     pending = false,
     badge = null,
     t,
-    progress,
+    tasks = null,
     tip,
     labels,
     avatar,
@@ -75,8 +75,9 @@
     badge?: StateBadgeInput | null;
     /** The app's copy, for the badge's label and tooltip. */
     t: BadgeCopy;
-    /** A thread's progress, 0..1, and its status text color (epicStatusLooks). */
-    progress?: { value: number; color: string };
+    /** A thread's tasks, "3/7" at the end of the preview line (inbox.ts inboxTaskCount, as the desktop app). None:
+     *  no tasks. `complete`: all done on an open thread, in the success green. */
+    tasks?: { text: string; complete: boolean } | null;
     /** On hover, the app's tooltip (portalled: never under the next row): its lines, the first one bolder. */
     tip?: string[];
     labels: { you: string };
@@ -197,18 +198,14 @@
           {t}
           tooltip={!tip?.length}
         />{/if}{#if done}<span class="text-xs text-muted-foreground">✓</span
+        >{/if}{#if tasks}<!-- The tasks under the time, last on the line (Pamela: the desktop's count, no bar). The tooltip says "{d}/{n} tarefas". --><span
+          data-inbox-tasks={tasks.complete ? "complete" : "open"}
+          class={cn(
+            "shrink-0 text-[11px] tabular-nums",
+            tasks.complete ? "text-success" : "text-muted-foreground",
+          )}>{tasks.text}</span
         >{/if}
     </span>
-    {#if progress}<!-- The progress, a thin bar under the preview in the status color, out of the flow: every row has the same two lines' height (Gimenes #12975). A native value: no inline styles here. -->
-      <progress
-        aria-hidden="true"
-        value={progress.value * 100}
-        max="100"
-        class={cn(
-          "pointer-events-none absolute inset-x-0 -bottom-1.5 block h-[2px] w-full appearance-none overflow-hidden rounded-full border-0 bg-transparent [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-current",
-          progress.color,
-        )}
-      ></progress>{/if}
   </span>
 {/snippet}
 

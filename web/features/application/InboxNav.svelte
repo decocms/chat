@@ -6,15 +6,10 @@
   // HomeDesk). No header of its own (SmartSidebar's). A right-click,
   // a long press or Shift+F10 on a row opens the room's thread menu (ThreadMenu, as in a room's sidebar; Gimenes
   // #12622): copy its link, mark it done (POST /api/books/:id/threads/:epic/done, then the row leaves the list).
-  // Under the list, its keys (HomeDesk handles them), always in view: the list is worked from the keyboard too.
   import { onMount, untrack } from "svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { homeText } from "../home/copy";
   import { personVersion, roomIcon } from "../home/model";
-  import {
-    altShortcut as ALT_KEY,
-    KBD_CLASS as KBD,
-  } from "../app-navigation/shortcut";
   import ThreadInbox from "./ThreadInbox.svelte";
   import { countsOf } from "../waits/model";
   import ConversationRow from "../app-navigation/ConversationRow.svelte";
@@ -25,12 +20,9 @@
     type DmEntry,
     type GroupEntry,
   } from "../home/model";
-  import ThreadMenu from "../room-sidebar/ThreadMenu.svelte";
-  import { copyThreadLink } from "../room-sidebar/threadActions";
-  import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
   import type { BrowserApplicationServices } from "./browser";
   import type { ComposerDrafts } from "../composer/drafts";
-  import type { ApplicationInbox } from "./inbox";
+  import type { ApplicationInbox, InboxBinding } from "./inbox";
   import {
     inboxTarget,
     threadInboxRows,
@@ -48,14 +40,18 @@
   } = $props();
   const inbox = untrack(() => owner.state),
     done = untrack(() => owner.done),
+    dismissals = untrack(() => owner.dismissals),
     personal = untrack(() => services.personal.state),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const followed = $derived(
-    threadInboxRows($inbox.threads, $personal.me, $personal.activity).filter(
-      (row) => !$done.has(row.key),
-    ),
+    threadInboxRows(
+      $inbox.threads,
+      $personal.me,
+      $personal.activity,
+      $dismissals,
+    ).filter((row) => !$done.has(row.key)),
   );
   // The conversation open beside the list (a DM is drawn in the home's frame): no number on its row while you read.
   const openRoom = $derived(
@@ -146,31 +142,18 @@
     const binding = $inbox.binding;
     return binding && owner.owns(binding) ? binding : null;
   };
-  // A thread row's menu (ThreadMenu): one for the whole list, at the pointer (or under the row from the keyboard).
-  let menu = $state<{
-    row: ThreadInboxRow;
-    trigger: HTMLElement;
-    point: MenuPoint;
-    keyboard: boolean;
-  } | null>(null);
-  let announcement = $state("");
-  const say = (text: string) => (announcement = text);
-  function closeMenu() {
-    // From the keyboard the focus goes back to the row; after a pointer it does not (as in a room's sidebar).
-    const trigger = menu?.keyboard ? menu.trigger : null;
-    menu = null;
-    requestAnimationFrame(() => {
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-    });
-  }
   /** "Marcar como feita": done in its room, then out of the list; the thread open beside the list closes with it. */
-  async function markDone(row: ThreadInboxRow) {
-    const binding = owns();
-    if (!binding) return;
+  async function markDone(
+    binding: InboxBinding,
+    row: ThreadInboxRow,
+    say: (text: string) => void,
+  ) {
+    if (!owner.owns(binding)) return;
     try {
       await services.personal.api.threadDone(row.item.book_id, row.item.thread);
     } catch {
-      say(t("Não deu pra marcar como feita. Tente de novo."));
+      if (owner.owns(binding))
+        say(t("Não deu pra marcar como feita. Tente de novo."));
       return;
     }
     if (!owner.owns(binding)) return;
@@ -198,7 +181,8 @@
             if (binding) void owner.refresh(binding);
           }}
           retryLabel={t("Tentar de novo")}
-        />{:else}<ThreadInbox
+        />{/if}
+      {#if !$inbox.error || rows.length}<ThreadInbox
           {rows}
           conversations={conversationItems}
           me={$personal.me?.email ?? ""}
@@ -221,17 +205,8 @@
           }}
           empty={t("Nada pra você agora.")}
           drafts={unsent}
-          menuKey={menu?.row.key ?? null}
-          onmenu={(row) => (trigger, point) => {
-            if (!owns()) return;
-            const box = trigger.getBoundingClientRect();
-            menu = {
-              row,
-              trigger,
-              point: point ?? { x: box.left + 12, y: box.bottom },
-              keyboard: !point,
-            };
-          }}
+          menuOwner={owner}
+          onstatus={markDone}
           >{#snippet conversation(key)}{@const item =
               conversationByKey.get(key)}{#if item}<div
                 data-inbox-conversation={key.slice(3)}
@@ -252,30 +227,4 @@
               </div>{/if}{/snippet}</ThreadInbox
         >{/if}
     </div>{/key}
-  <p
-    data-inbox-keys
-    class="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-1 text-xs text-muted-foreground max-md:hidden"
-  >
-    <span class="flex items-center gap-1"
-      ><kbd class={KBD}>J</kbd><kbd class={KBD}>K</kbd>{t(
-        "anda na lista",
-      )}</span
-    ><span class="flex items-center gap-1"
-      ><kbd class={KBD}>↵</kbd>{t("abre")}</span
-    ><span class="flex items-center gap-1"
-      ><kbd class={KBD}>{ALT_KEY}↓</kbd><kbd class={KBD}>{ALT_KEY}↑</kbd>{t(
-        "próxima/anterior",
-      )}</span
-    >
-  </p>
-  {#key menu}{#if menu}{@const row = menu.row}<ThreadMenu
-        epic={{ id: row.item.thread, title: row.item.title, done: row.done }}
-        point={menu.point}
-        {t}
-        onclose={closeMenu}
-        oncopy={() =>
-          void copyThreadLink(row.item.book_id, row.item.thread, say, t)}
-        onstatus={() => void markDone(row)}
-      />{/if}{/key}
-  <p role="status" aria-live="polite" class="sr-only">{announcement}</p>
 </nav>

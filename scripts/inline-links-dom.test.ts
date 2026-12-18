@@ -605,7 +605,7 @@ test("your agent's card says the pace of each plan window and what it leads to, 
       week(80, 0.4),
       "pt",
       "out",
-      /^No ritmo atual, acaba [a-zç]+ às? \d+h$/,
+      /^No ritmo atual, acaba [a-zçá]+ às? \d+h$/,
       "Semana 80%. Ritmo: 60%",
     ],
     [

@@ -399,6 +399,44 @@ test("foreground policy alerts only for a message addressed to you; each switch 
     policy({ ...plain, kind: "agent" }, true, undefined, true),
   ).toMatchObject({ chime: false });
 });
+test("a scheduled reminder with a room mention alerts only its recipient", () => {
+  const recipient = "recipient@example.test";
+  const spectator = "spectator@example.test";
+  const reminder = {
+    author: "ai",
+    thread: "main",
+    for_who: recipient,
+  };
+  const policy = (
+    message: Parameters<typeof notificationPolicy>[0],
+    me: string,
+    hidden: boolean,
+  ) =>
+    notificationPolicy(
+      message,
+      { me, messages: [] },
+      "main",
+      hidden,
+      { notifications: true, sound: true },
+      () => null,
+    );
+
+  for (const alias of ["@room", "@sala", "@todos"]) {
+    const message = { ...reminder, text: `Review the checklist ${alias}` };
+    expect(policy(message, spectator, true)).toMatchObject({
+      chime: false,
+      browser: false,
+    });
+    expect(policy(message, spectator, false).chime).toBe(false);
+    expect(policy(message, recipient, true)).toMatchObject({
+      chime: true,
+      browser: true,
+    });
+    expect(
+      policy({ ...message, for_who: undefined }, spectator, true),
+    ).toMatchObject({ chime: true, browser: true });
+  }
+});
 test("install outcomes and typed push responses reject malformed data; sent zero remains zero", async () => {
   expect(installOutcome({ outcome: "dismissed" })).toBe("dismissed");
   expect(() => installOutcome({ outcome: "success" })).toThrow();

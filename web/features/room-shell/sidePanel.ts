@@ -33,7 +33,7 @@ export type SidePanelBar = {
   onpick(pane: DocumentPane): void;
   onclose(pane: DocumentPane): void;
   /** The column header's ◫: the panel closes and the card comes back. */
-  onclosepanel(): void;
+  onclosepanel(from: HTMLElement): void;
   /** Full screen: where the chat was (the thread's title, else the room's name), shown at the bar's left as the way
    * back (Valls). Its click leaves full screen. */
   back?: { label: string; onback(): void };
@@ -275,7 +275,7 @@ export function markSqueezed(
   node: HTMLElement,
   tab: { label: string; active: boolean },
 ) {
-  let open = tab.active;
+  let { label, active: open } = tab;
   const check = () => {
     const title = node.querySelector<HTMLElement>(
       "[data-side-panel-chip-title]",
@@ -292,14 +292,21 @@ export function markSqueezed(
   const observer =
     typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
   observer?.observe(node);
+  // Font swaps can change the title's scroll width without resizing the tab.
+  const fonts = node.ownerDocument.fonts;
+  fonts?.addEventListener("loadingdone", check);
   check();
   return {
     update(next: { label: string; active: boolean }) {
+      // A new tab object can have the same contents. Actual resizes are observed.
+      if (next.label === label && next.active === open) return;
+      label = next.label;
       open = next.active;
       check();
     },
     destroy() {
       observer?.disconnect();
+      fonts?.removeEventListener("loadingdone", check);
     },
   };
 }

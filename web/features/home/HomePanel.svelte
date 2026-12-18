@@ -473,6 +473,7 @@
               void inbox.loadMore(binding);
           }}
           empty={appText("Nada pra você agora.")}
+          menuOwner={inbox}
         />
       </nav>{/if}
   </main>

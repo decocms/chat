@@ -110,7 +110,7 @@ function fakeEnv(
         first: async () => {
           reads.push(sql);
           if (
-            sql.includes("show_message_via, vibe_stale_alerts,") &&
+            sql.includes("THEN u.vibe_stale_alerts") &&
             options.profileReadError
           )
             throw options.profileReadError;
@@ -186,9 +186,9 @@ test("a cache miss keeps the profile readable while the stalled-alerts column is
     name: "A",
     vibe_stale_alerts: false,
   });
-  expect(f.reads.filter((sql) => sql.includes("show_message_via,"))).toEqual([
-    expect.stringContaining("show_message_via, vibe_stale_alerts,"),
-    expect.stringContaining("show_message_via, NULL AS vibe_stale_alerts,"),
+  expect(f.reads.filter((sql) => sql.includes("auto_approve,"))).toEqual([
+    expect.stringContaining("THEN u.vibe_stale_alerts"),
+    expect.stringContaining("ns.level = 'verbose' AS vibe_stale_alerts"),
   ]);
 });
 
@@ -200,9 +200,29 @@ test("unrelated profile query errors still fail a cache miss", async () => {
   await expect(meFor(f.env, ctx, "a@x.com", req)).rejects.toThrow(
     error.message,
   );
-  expect(
-    f.reads.filter((sql) => sql.includes("show_message_via,")),
-  ).toHaveLength(1);
+  expect(f.reads.filter((sql) => sql.includes("auto_approve,"))).toHaveLength(
+    1,
+  );
+});
+
+test("retired account switches stay on even when the previous cache set them off", async () => {
+  const live = await meFor(
+    fakeEnv(undefined).env,
+    ctx,
+    "a@x.com",
+    withoutChoice,
+  );
+  const cached = fakeEnv({
+    ...live,
+    read_receipts: false,
+    show_message_via: false,
+  });
+  expect(await meFor(cached.env, ctx, "a@x.com", withoutChoice)).toMatchObject({
+    cached: true,
+    read_receipts: true,
+    show_message_via: true,
+  });
+  expect(cached.reads).toHaveLength(0);
 });
 
 test("an off-schema cache is recomputed, replaced, and the next request skips D1", async () => {

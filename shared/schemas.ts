@@ -34,7 +34,7 @@ export const PostMessageBody = z.object({
     }),
   ),
   /** The app it is sent from (shared/sentVia.ts SENT_VIA); another value is dropped. The room keeps it only when the
-   *  author shows it (users.show_message_via). */
+   *  client supplies it or the server can identify the agent's app. */
   sent_via: z.optional(z.string()),
   /** The older name of the Android Auto app's sent_via: "car" is "android-auto". Nothing else reads it. */
   via: z.optional(z.string()),
@@ -991,6 +991,9 @@ export const MePerson = z.object({
   rooms: z.array(z.string()),
   /** A colleague: your company email domain, with no room shared (Gimenes #5006). */
   domain: z.optional(z.boolean()),
+  /** Their @handle (users.handle): the composer's @ list finds a colleague outside the room by it. Absent from an
+   *  older server or cache. */
+  handle: z.optional(str),
 });
 export type MePerson = z.infer<typeof MePerson>;
 /** Writing to someone: `id` = the DM, open now; no id = it went as a message request. */
@@ -1032,7 +1035,15 @@ export const MeWait = z.object({
   about: z.optional(str),
   /** A wait from your agent (a<msg>, its hook question): its kind, for its tile. Null on other waits and older rows. */
   via: z.optional(str),
+  /** The person still has the wait, but the thread is hidden from their Inbox. */
+  thread_dismissed: z.optional(z.nullable(z.literal(1))),
 });
+export const NotificationLevel = z.enum(["mentions", "activity", "verbose"]);
+export type NotificationLevel = z.infer<typeof NotificationLevel>;
+export const NotificationLevelBody = z.object({ level: NotificationLevel });
+export const NotificationLevelResult = NotificationLevelBody;
+export type NotificationLevelResult = z.infer<typeof NotificationLevelResult>;
+
 export const MeData = z.object({
   email: z.string(),
   name: str,
@@ -1056,16 +1067,16 @@ export const MeData = z.object({
   counts: z.optional(z.record(z.string(), z.record(z.string(), z.number()))),
   /** Your folders on the rail (absent from a cache written before folders). */
   folders: z.optional(z.array(MeFolder)),
-  /** Read receipts in DMs (Settings → Account), on unless turned off; rooms always show them. Absent from older caches. */
+  /** Always on. Kept for released clients that still show the former switch. */
   read_receipts: z.optional(z.boolean()),
   /** "Aprovar tudo" (Settings → Account): every permission of your agents is approved by the server. On unless turned
    *  off (users.auto_approve = 0; Gimenes, Dec 2026). Absent from older caches (= on). */
   auto_approve: z.optional(z.boolean()),
-  /** "Mostrar de onde envio minhas mensagens" (Settings → Account): your new messages, and your agents', store the app
-   *  they were sent from (messages.sent_via). On unless turned off. Absent from older caches (= on). */
+  /** Always on. Kept for released clients that still show the former switch. */
   show_message_via: z.optional(z.boolean()),
   /** The chat's private stale-thread alerts. Absent from older caches (off). */
   vibe_stale_alerts: z.optional(z.boolean()),
+  notification_level: z.optional(NotificationLevel),
   /** How many DMs you archived: the DM list links to the Archive when there is one. Absent from older caches. */
   archived_dms: z.optional(z.number()),
 });
@@ -1159,12 +1170,16 @@ export const InboxThread = z.object({
   /** The thread's status (shared/epicStatus.ts): todo | doing | review | done. */
   status: z.string(),
   tasks: z.object({ done: z.number(), total: z.number() }),
+  /** The last reentry after dismiss, when the room's revision has reached the Inbox projection. */
+  follow_revision: z.optional(z.number()),
 });
 export type InboxThread = z.infer<typeof InboxThread>;
 export const InboxThreadsResult = z.object({
   threads: z.array(InboxThread),
   /** With ?limit= (pages: open threads only): the cursor of the next page, null at the end. Absent without ?limit=. */
   next: z.optional(z.nullable(z.string())),
+  /** Scoped pages may end before the room has projected every followed thread to D1. */
+  scope_complete: z.optional(z.boolean()),
 });
 export type InboxThreadsResult = z.infer<typeof InboxThreadsResult>;
 
@@ -1708,16 +1723,28 @@ export const AgentResult = z.object({
 });
 export type AgentResult = z.infer<typeof AgentResult>;
 export const ProfileSettingsBody = z.object({ public: z.boolean() });
-/** POST /api/me/read-receipts: read receipts in your DMs, reciprocal (off hides yours and theirs). */
+/** Legacy request. Read receipts are always on. */
 export const ReadReceiptsBody = z.object({ on: z.boolean() });
 export const AutoApproveBody = z.object({ on: z.boolean() });
 export const AutoApproveResult = z.object({ on: z.boolean() });
 export type AutoApproveResult = z.infer<typeof AutoApproveResult>;
-/** POST /api/me/message-via: show where you send your messages from (shared/sentVia.ts), the same body as auto-approve. */
+/** Legacy request. Known message sources always show. */
 export const MessageViaBody = z.object({ on: z.boolean() });
 export const MessageViaResult = z.object({ on: z.boolean() });
 export type MessageViaResult = z.infer<typeof MessageViaResult>;
 export const VibeStaleAlertsBody = z.object({ on: z.boolean() });
+export const SettingsUsageBody = z.union([
+  z.object({ section: z.literal("settings"), kind: z.literal("view") }),
+  z.object({
+    section: z.literal("sign_in"),
+    kind: z.enum(["view", "action"]),
+  }),
+  z.object({
+    section: z.enum(["agents", "cloud"]),
+    kind: z.enum(["view", "navigate", "action"]),
+  }),
+]);
+export type SettingsUsage = z.infer<typeof SettingsUsageBody>;
 export const ReadReceiptsResult = z.object({ on: z.boolean() });
 export type ReadReceiptsResult = z.infer<typeof ReadReceiptsResult>;
 export const ProfileSettingsResult = z.object({

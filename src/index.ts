@@ -306,6 +306,7 @@ const SCHEMA = [
   ...RUM_SCHEMA,
   // The Inbox's threads (src/forYou.ts): every thread that is for a person, across their rooms, written by the rooms.
   ...FOR_YOU_SCHEMA,
+  `CREATE TABLE IF NOT EXISTS notification_settings (email TEXT PRIMARY KEY, level TEXT NOT NULL)`,
   // Public links to a room app (src/share.ts).
   ...FILE_SHARES_SCHEMA,
 ];
@@ -379,11 +380,8 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN in_call TEXT`,
   `ALTER TABLE books ADD COLUMN guide TEXT`,
   `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`,
-  `ALTER TABLE users ADD COLUMN read_receipts INTEGER`,
   `ALTER TABLE users ADD COLUMN auto_approve INTEGER`,
-  // Settings → Account "Mostrar de onde envio minhas mensagens" (shared/sentVia.ts): on unless 0 (the owner, Dec 2026).
-  // Production's column was added with DEFAULT 0 and SQLite cannot change a default, so each INSERT INTO users sets 1.
-  `ALTER TABLE users ADD COLUMN show_message_via INTEGER DEFAULT 1`,
+  `ALTER TABLE thread_dismissals ADD COLUMN revision INTEGER`,
   ...AGENT_ENTITY_ALTERS,
   `ALTER TABLE router_log ADD COLUMN to_ids TEXT`,
   `ALTER TABLE router_log ADD COLUMN to_names TEXT`,
@@ -1120,7 +1118,7 @@ app.use("*", async (c, next) => {
     knownUsers.add(email);
     c.executionCtx.waitUntil(
       c.env.DB.prepare(
-        `INSERT OR IGNORE INTO users (email, created_at, uid, show_message_via) VALUES (?, ?, ${USER_UID}, 1)`,
+        `INSERT OR IGNORE INTO users (email, created_at, uid) VALUES (?, ?, ${USER_UID})`,
       )
         .bind(email, Date.now())
         .run()
@@ -1134,11 +1132,12 @@ app.use("*", async (c, next) => {
   if (channelWrite(c.req.method, new URL(c.req.url).pathname))
     return c.json({ error: CHANNEL_REFUSED }, 403);
   await next();
-  // The content API sends its own account pokes.
+  // The content API sends its own account pokes. Settings usage only writes analytics.
   if (
     c.req.method !== "GET" &&
     c.req.path.startsWith("/api/") &&
     c.req.path !== "/api/rpc" &&
+    c.req.path !== "/api/me/settings-usage" &&
     !isAppDocumentNavigation(c.req.raw) &&
     c.res.status < 400
   ) {
@@ -1488,7 +1487,11 @@ export default {
     }
     if (url.pathname === "/mcp" && isAdminMcp(request, env))
       return handleMcp(request, env);
-    return providerFor(url.origin, appHandler).fetch(request, env, ctx);
+    return providerFor(url.origin, appHandler, ensureSchema).fetch(
+      request,
+      env,
+      ctx,
+    );
   },
   // 11:00 and 21:00 UTC = 8h and 18h in São Paulo: the catch-up e-mail.
   scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {

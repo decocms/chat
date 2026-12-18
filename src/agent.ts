@@ -2967,7 +2967,7 @@ async function call(
           auto,
           a.shipped === true,
           self.id,
-          // Where it posts from (a sandbox, the CLI or another MCP client): shown when its person shows it.
+          // Where it posts from (a sandbox, the CLI or another MCP client), when known.
           agentSentVia(me),
           undefined,
           // The hook's `permission` (claude-plugin/hooks/permission.sh, not in the tool's schema: only the hook sends

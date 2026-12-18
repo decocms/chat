@@ -6,6 +6,7 @@
   import { agentLive, provideAgentRoom } from "../profile/agentLive";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import type { ApplicationRoomScope } from "../application/types";
+  import { createApplicationInbox, INBOX_PAGE } from "../application/inbox";
   import type { RoomResources } from "../application/roomResources";
   import type { RoomScope, RoomScopeBrowser } from "../room-scope/types";
   import type { RoomLayoutBrowser } from "../room-layout/types";
@@ -52,7 +53,6 @@
   import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
   import SmartAgents from "../smart-inbox/SmartAgents.svelte";
   import SmartUsage from "../smart-inbox/SmartUsage.svelte";
-  import SmartReviewHint from "../smart-inbox/SmartReviewHint.svelte";
   import { homeText } from "../home/copy";
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
@@ -173,6 +173,103 @@
   scoped = owner;
   const beside = $derived(
     !!presentation.list && opened($application.route) && !$geometry.mobile,
+  );
+  const roomInbox = untrack(() =>
+    createApplicationInbox(services, undefined, captured.roomId),
+  );
+  const roomInboxView = roomInbox.state;
+  const roomDismissals = roomInbox.dismissals;
+  const canShowRoomInbox = $derived(
+    !conversation &&
+      !smartRoom &&
+      !beside &&
+      !channelRoom &&
+      $application.route.kind === "room" &&
+      $application.route.target.roomId === captured.roomId &&
+      (!$geometry.mobile ||
+        $geometry.sheet === "side" ||
+        !!$roomInboxView.binding) &&
+      !!$view &&
+      $view.sidebar.room.members.includes($view.sidebar.room.me) &&
+      !$view.sidebar.collapsed &&
+      !!$personal.me &&
+      current(),
+  );
+  $effect(() => {
+    if (canShowRoomInbox && !$roomInboxView.binding) {
+      untrack(() =>
+        roomInbox.open(
+          undefined,
+          (route) =>
+            current() &&
+            route.kind === "room" &&
+            route.target.roomId === captured.roomId &&
+            (!route.target.inbox || layout.read().mobile),
+        ),
+      );
+    } else if (!canShowRoomInbox && $roomInboxView.binding) {
+      untrack(() => roomInbox.close());
+    }
+  });
+  const scopedForYou = $derived(
+    canShowRoomInbox
+      ? {
+          ids: new Set($roomInboxView.threads.map((row) => row.thread)),
+          complete: $roomInboxView.scopeComplete,
+          previewLimit: INBOX_PAGE,
+          loading:
+            $roomInboxView.phase === "idle" ||
+            ($roomInboxView.phase === "loading" &&
+              !$roomInboxView.threads.length),
+          paging: $roomInboxView.more,
+          dismissals: new Map(
+            [...$roomDismissals]
+              .filter(([key]) => key.startsWith(`${captured.roomId}/`))
+              .map(([key, action]) => [
+                key.slice(captured.roomId.length + 1),
+                action,
+              ]),
+          ),
+          dismiss: (
+            thread: string,
+            seenId: number,
+            at: number,
+            say: (text: string) => void,
+          ) => {
+            const binding = get(roomInboxView).binding;
+            if (!binding || !roomInbox.owns(binding)) return false;
+            void roomInbox.dismiss(
+              binding,
+              { book_id: captured.roomId, thread, ts: at },
+              seenId,
+              say,
+              services.t,
+            );
+            return true;
+          },
+          replicaChanged:
+            $roomInboxView.phase === "ready"
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) roomInbox.refreshSoon(binding);
+                }
+              : undefined,
+          retry:
+            $roomInboxView.phase === "error"
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) void roomInbox.refresh(binding);
+                }
+              : undefined,
+          more:
+            $roomInboxView.phase === "ready" && $roomInboxView.next
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) void roomInbox.loadMore(binding);
+                }
+              : undefined,
+        }
+      : undefined,
   );
   // Selection mode of "Encaminhar" in this thread: its bar takes the composer's place, as in WhatsApp.
   const forwarding = $derived(
@@ -524,6 +621,7 @@
     appsModule.dispose();
     viewerModule.dispose();
     sideModule.dispose();
+    roomInbox.dispose();
     owner.dispose();
     layout.dispose();
     scoped = undefined;
@@ -589,6 +687,14 @@
   );
   const shownPane = $derived($geometry.pane);
   const panelShown = $derived($geometry.documentVisible);
+  // Keep the launcher and its empty tab bar together until the column has closed.
+  let launcherBeforeClose = $state(false);
+  $effect.pre(() => {
+    if (panelShown) launcherBeforeClose = launching;
+  });
+  const showLauncher = $derived(
+    launching || ($geometry.columnSliding === "close" && launcherBeforeClose),
+  );
   // Full screen belongs to an open pane: the panel closing (◫, ⌥⌘B) or the launcher taking the column ends it, so a
   // pane opened later comes back beside the chat, not over it.
   $effect(() => {
@@ -611,11 +717,22 @@
     } else if (shown) launcherPane = pane;
   });
   const panelTabs = $derived(
-    launching
+    showLauncher
       ? []
       : sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane),
   );
   const panelExtra = $derived(sidePanelExtra(panelItems, panelTabs));
+  function closePanel(from: HTMLElement) {
+    if (!current() || !layout.read().documentVisible) return;
+    const room = from.closest("[data-room-layout]");
+    layout.toggleDocument();
+    void tick().then(() => {
+      if (!current()) return;
+      room
+        ?.querySelector<HTMLElement>("[data-room-bar] [data-room-panel-toggle]")
+        ?.focus();
+    });
+  }
   // A pane that opens (a click, a link, a bot's row, the panel button) stays a tab. Not the search: it goes away when
   // its words are cleared.
   $effect(() => {
@@ -666,8 +783,7 @@
   // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
   // shell's user center the same way, from this view's own connection (no second socket).
   $effect(() => {
-    // Not the smart Inbox: no agents' box there (the shell draws none).
-    if (smartRoom || (!conversation && !beside)) return;
+    if (!conversation && !smartRoom && !beside) return;
     dmFoot.set(dmAgents);
     return () => {
       if (get(dmFoot) === dmAgents) dmFoot.set(null);
@@ -751,6 +867,7 @@
         ago={$view.sidebar.vb.ago}
         phone={$geometry.mobile}
         {queuePanel}
+        onsummary={smartRoom ? () => openAgents("agents") : undefined}
       />
     </div>{:else if $view}<div class="px-1.5 empty:hidden">
       <AgentPresenceRows
@@ -785,21 +902,18 @@
 {#snippet launcher()}<SidePanelLauncher
     items={panelItems}
     label={services.t("Abrir nesta sala")}
+    active={panelShown}
     onpick={pickFromLauncher}
-    onclose={() => {
-      if (current() && layout.read().documentVisible) layout.toggleDocument();
-    }}
+    onclose={closePanel}
   />{/snippet}
 {#snippet panelHeader()}<SidePanelHeader
     panel={{
       chips: panelTabs,
       extra: panelExtra,
-      current: launching ? null : $geometry.pane,
+      current: showLauncher ? null : $geometry.pane,
       onpick: pickPanel,
       onclose: closePanelTab,
-      onclosepanel: () => {
-        if (current() && layout.read().documentVisible) layout.toggleDocument();
-      },
+      onclosepanel: closePanel,
       back: $view
         ? {
             label:
@@ -821,12 +935,13 @@
   noSidebar={conversation || beside || smartRoom}
   idle={$view && panelItems.length ? idle : undefined}
   panelHeader={$view && panelItems.length ? panelHeader : undefined}
-  launcher={$view && launching ? launcher : undefined}
+  launcher={$view && showLauncher ? launcher : undefined}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
 >
   {#snippet sidebar()}{#if $view}<Sidebar
         {...$view.sidebar}
+        {scopedForYou}
         search={(filter, signal) =>
           services.personal.api.roomSearch(
             $view!.sidebar.room.id,
@@ -890,11 +1005,11 @@
         {presentation}
         header={$view.header}
         appNavigation={$view.sidebar.appNavigation}
+        drafts={$view.sidebar.drafts}
         {layout}
         {current}
         {back}
         tabs={$view.toolbar}
-        panelFloating={launching}
         list={beside ? presentation.list : undefined}
         viewControls={callReady && !callIdle ? callControls : undefined}
         agentsOnline={$view.sidebar.presence?.agents.filter(
@@ -986,12 +1101,6 @@
             $view?.chat?.actions.forward
               ? copyForward($view.chat.actions.forward)
               : Promise.resolve(false)}
-        />{/if}{#if smartRoom && $view.trigger && $view.header.thread === "main" && !forwarding && !channelRoom}<!-- With no agent of yours on here: a slim banner over the box; it takes no height. --><SmartReviewHint
-          owner={$view.trigger.owner}
-          account={$personal.me?.email}
-          room={$view.composer.room.id}
-          lang={services.language === "en" ? "en" : "pt"}
-          onopen={() => openAgents("agents")}
         />{/if}{#if channelRoom}{#if !forwarding}<p
             data-receive-only
             class="px-4 py-3 text-center text-sm text-muted-foreground"
@@ -1104,6 +1213,7 @@
             part="people"
             sidebar={$view.sidebar}
             members
+            phone={$geometry.mobile}
             mine={$view.trigger ? mine : undefined}
             onself={$view.trigger
               ? (anchor) => {
@@ -1244,14 +1354,13 @@
     lang={services.language === "en" ? "en" : "pt"}
     phone={$geometry.mobile}
   />{/if}
-<!-- The top bar's button for "Seus agents", on a phone and on a computer: the smart Inbox's sidebar has no agents' box
-     (Pamela, 2026-12-17: it duplicated the banner over the composer). -->
+<!-- Phone: the bar's button for "Seus agents" (a computer has the box over your name). -->
 {#snippet smartAgentsButton()}<IconButton
     label={homeText(services.language, "smartAgentButton")}
     tooltipSide="bottom"
     data-smart-agents-button
     size="icon"
-    class="size-10 shrink-0 rounded-full text-muted-foreground hover:text-foreground md:size-9"
+    class="size-10 shrink-0 rounded-full md:hidden"
     onclick={() => openAgents("agents")}
     ><Icon icon="cpu-chip-01" size={20} /></IconButton
   >{/snippet}

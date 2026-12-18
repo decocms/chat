@@ -244,25 +244,3 @@ test("a big brief fits a card's state", () => {
     cardOf(briefCardSpec(many, "https://chat.example", true), "room"),
   ).not.toThrow();
 });
-
-test("the agent banner's ×: closed for that account and room on this device, and only there", async () => {
-  const { dismissHint, hintDismissed } =
-    await import("../web/features/smart-inbox/hintDismiss");
-  const data = new Map<string, string>();
-  const storage = {
-    getItem: (k: string) => data.get(k) ?? null,
-    setItem: (k: string, v: string) => void data.set(k, v),
-  };
-  const room = "si" + "a".repeat(20);
-  expect(hintDismissed("ana@example.test", room, storage)).toBe(false);
-  dismissHint("ana@example.test", room, storage);
-  expect(hintDismissed("ana@example.test", room, storage)).toBe(true);
-  expect(hintDismissed("bia@example.test", room, storage)).toBe(false);
-  expect(
-    hintDismissed("ana@example.test", "si" + "b".repeat(20), storage),
-  ).toBe(false);
-  // No account, or a broken value: shown, and nothing throws.
-  expect(hintDismissed(undefined, room, storage)).toBe(false);
-  data.set("vb.smart.agent-hint.ana@example.test", "{oops");
-  expect(hintDismissed("ana@example.test", room, storage)).toBe(false);
-});

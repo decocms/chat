@@ -52,6 +52,7 @@ function fixture() {
     CREATE TABLE books (id TEXT PRIMARY KEY, epics TEXT, title TEXT, owner TEXT);
     CREATE TABLE members (book_id TEXT, email TEXT);
     CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, vibe_stale_alerts INTEGER);
+    CREATE TABLE notification_settings (email TEXT PRIMARY KEY, level TEXT NOT NULL);
     CREATE TABLE events (name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER);
     CREATE TABLE human_reads (email TEXT, book_id TEXT, last_id INTEGER, PRIMARY KEY (email, book_id));
     CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER, PRIMARY KEY (email, book_id, msg_id));

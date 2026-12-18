@@ -23,6 +23,17 @@ export const mine = (line: ThreadLine, me: string) =>
 export const myAgents = (line: ThreadLine, me: string) =>
   line.author === me && isAgentLine(line);
 
+/** The participation that makes a thread followed, including after a dismissal. */
+export function threadReason(
+  line: ThreadLine & { mentions?: readonly string[] },
+  me: string,
+) {
+  if (mine(line, me)) return "wrote";
+  if (myAgents(line, me)) return "agentWrote";
+  if (line.mentions?.includes(me)) return "mentioned";
+  return null;
+}
+
 /** A message that makes its conversation unread (bold) for `me`: not your own words, not a quiet line, a card (a
  *  poll, an app's line; not a webhook's), an issue, call or presence line, a deleted one, a reminder for someone else or someone else's private
  *  line. An agent's line counts, your own Claude's too. The one rule of the room (src/book.ts unreadThreads) and the
@@ -95,15 +106,12 @@ export function threadReasons(
   lines: Iterable<ThreadLine & { mentions?: readonly string[] }>,
   me: string,
 ) {
-  let wrote = false,
-    agentWrote = false,
-    mentioned = false;
+  const reasons = { wrote: false, agentWrote: false, mentioned: false };
   for (const line of lines) {
-    if (mine(line, me)) wrote = true;
-    else if (myAgents(line, me)) agentWrote = true;
-    else if (line.mentions?.includes(me)) mentioned = true;
+    const reason = threadReason(line, me);
+    if (reason) reasons[reason] = true;
   }
-  return { wrote, mentioned, agentWrote };
+  return reasons;
 }
 
 /** The For-you rule. Done threads are never for you (they are only in Done). */

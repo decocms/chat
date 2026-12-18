@@ -5,11 +5,12 @@
 import type { InboxThread, MeResult } from "../../../shared/schemas";
 import type { EpicStatus } from "../../../shared/room";
 import { epicStatus } from "../../../shared/epicStatus";
-import { needsYouHere } from "../waits/model";
+import { countsOf, needsYouHere, threadNeedsYou } from "../waits/model";
 import { isSmartInboxId } from "../../../shared/dm";
 import { urgentThreadWait, threadWait } from "../../../shared/threadWait";
 import type { StateBadgeInput } from "../waits/badge";
 import { messageIdentity, plainWaitText } from "../home/model";
+import type { ThreadDismissal } from "../home/personal";
 
 type MeWait = MeResult["waits"][number];
 
@@ -108,6 +109,16 @@ export type ThreadInboxRow = {
   ask: InboxAsk | null;
 };
 
+/** Match InboxRow's preview priority when recording what was visible at menu open. */
+export function inboxDismissSeenId(
+  row: ThreadInboxRow,
+  draft?: string,
+): number {
+  if (row.ask) return row.ask.messageId ?? 0;
+  if (draft) return 0;
+  return row.item.last?.id ?? 0;
+}
+
 export const threadKey = (item: Pick<InboxThread, "book_id" | "thread">) =>
   `${item.book_id}/${item.thread}`;
 
@@ -118,13 +129,42 @@ export function threadInboxRows(
   threads: readonly InboxThread[],
   me: Pick<MeResult, "waits" | "counts"> | null | undefined,
   activity: Readonly<Record<string, number>> = {},
+  dismissals?: ReadonlyMap<string, ThreadDismissal>,
 ): ThreadInboxRow[] {
   const seen = new Set<string>();
+  const waitsByThread = new Map<string, MeWait[]>();
+  const dismissed = new Set<string>();
+  for (const wait of me?.waits ?? []) {
+    const key = threadKey(wait);
+    if (wait.thread_dismissed) dismissed.add(key);
+    const waits = waitsByThread.get(key);
+    if (waits) waits.push(wait);
+    else waitsByThread.set(key, [wait]);
+  }
+  const counts = countsOf(me);
+  const hereFor = (item: Pick<InboxThread, "book_id" | "thread">) => ({
+    count: threadNeedsYou(counts, item.book_id, item.thread),
+    waits: waitsByThread.get(threadKey(item)) ?? [],
+  });
+  const hidden = (key: string, item: InboxThread) => {
+    const action = dismissals?.get(key);
+    if (!action) return false;
+    if (action.confirmed) return true;
+    return (
+      Math.max(item.ts, activity[key] ?? 0) <= action.at &&
+      (item.last?.id ?? 0) <= action.seenId &&
+      !(waitsByThread.get(key) ?? []).some((wait) => {
+        const id = messageIdentity(/^m(\d+)$/.exec(wait.ref)?.[1]);
+        return id !== undefined && id > action.seenId;
+      })
+    );
+  };
   const rows: ThreadInboxRow[] = [];
   for (const read of threads) {
     // The smart Inbox's own threads are not "for you" elsewhere: it is where you read the others.
     if (isSmartInboxId(read.book_id)) continue;
     const key = threadKey(read);
+    if (dismissed.has(key)) continue;
     // Its time too ("agora"), not only its place. Max: a read without it yet cannot move it back down.
     const at = activity[key];
     const item = at !== undefined && at > read.ts ? { ...read, ts: at } : read;
@@ -137,7 +177,8 @@ export function threadInboxRows(
     const done = item.done || status === "done";
     // The Inbox lists open threads only (Gimenes: no done section).
     if (done) continue;
-    const here = needsYouHere(me, item.book_id, item.thread);
+    if (hidden(key, item)) continue;
+    const here = hereFor(item);
     rows.push({
       key,
       item,
@@ -156,39 +197,43 @@ export function threadInboxRows(
   for (const wait of me?.waits ?? []) {
     if (wait.thread === "main" || isSmartInboxId(wait.book_id)) continue;
     const key = threadKey(wait);
-    if (seen.has(key) || !waitAsk(wait)) continue;
-    asked.set(key, [...(asked.get(key) ?? []), wait]);
+    if (seen.has(key) || dismissed.has(key) || !waitAsk(wait)) continue;
+    const known = asked.get(key);
+    if (known) known.push(wait);
+    else asked.set(key, [wait]);
   }
   for (const [key, waits] of asked) {
-    const here = needsYouHere(me, waits[0]!.book_id, waits[0]!.thread);
+    const here = hereFor(waits[0]!);
     const ask = inboxAsk(here.waits)!;
     const said = here.waits.find((wait) => /^[mu]/.test(wait.ref));
+    const item: InboxThread = {
+      book_id: waits[0]!.book_id,
+      room: waits[0]!.room,
+      thread: waits[0]!.thread,
+      title: waits.find((wait) => wait.topic)?.topic ?? "",
+      why: ["need"],
+      creator: null,
+      creator_agent: null,
+      last: said
+        ? {
+            id: messageIdentity(/^m(\d+)$/.exec(said.ref)?.[1]) ?? 0,
+            author: said.author,
+            author_name: said.author_name,
+            kind: null,
+            name: null,
+            via: null,
+            text: said.text, // raw-text: waits.text, flattened when written
+          }
+        : null,
+      ts: Math.max(...here.waits.map((wait) => wait.ts)),
+      done: false,
+      status: "todo",
+      tasks: { done: 0, total: 0 },
+    };
+    if (hidden(key, item)) continue;
     rows.push({
       key,
-      item: {
-        book_id: waits[0]!.book_id,
-        room: waits[0]!.room,
-        thread: waits[0]!.thread,
-        title: waits.find((wait) => wait.topic)?.topic ?? "",
-        why: ["need"],
-        creator: null,
-        creator_agent: null,
-        last: said
-          ? {
-              id: messageIdentity(/^m(\d+)$/.exec(said.ref)?.[1]) ?? 0,
-              author: said.author,
-              author_name: said.author_name,
-              kind: null,
-              name: null,
-              via: null,
-              text: said.text, // raw-text: waits.text, flattened when written
-            }
-          : null,
-        ts: Math.max(...here.waits.map((wait) => wait.ts)),
-        done: false,
-        status: "todo",
-        tasks: { done: 0, total: 0 },
-      },
+      item,
       status: "todo",
       done: false,
       strong: here.count > 0,

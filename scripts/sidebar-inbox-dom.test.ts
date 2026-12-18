@@ -17,6 +17,7 @@ for (const name of [
   "Element",
   "HTMLElement",
   "HTMLButtonElement",
+  "HTMLMediaElement",
   "SVGElement",
   "DocumentFragment",
   "Text",
@@ -190,10 +191,15 @@ test("the skeleton has the real row's shape", () => {
   const skelAvatar = skeleton.querySelector("[data-slot=skeleton]")!;
   expect(sizeOf(skelAvatar)).toEqual(sizeOf(realAvatar));
   expect(classes(skelAvatar).has("rounded-full")).toBe(true);
-  // Title line with the time, the preview line, the thin bar: the same lines in the same column spacing.
-  const realColumn = row.querySelector("progress")!.parentElement!;
+  // Title line with the time and the preview line, no bar (the task count is on the preview line): the same lines
+  // in the same column spacing.
+  expect(row.querySelector("progress")).toBeNull();
+  const realColumn = row.querySelector(
+    "[data-inbox-title-line]",
+  )!.parentElement!;
   const skelColumn = skelAvatar.nextElementSibling!;
   expect(skelColumn.children.length).toBe(realColumn.children.length);
+  expect(skelColumn.children.length).toBe(2);
   expect([...classes(skelColumn)].filter((c) => c.startsWith("gap-"))).toEqual(
     [...classes(realColumn)].filter((c) => c.startsWith("gap-")),
   );
@@ -201,9 +207,6 @@ test("the skeleton has the real row's shape", () => {
     skelColumn.firstElementChild!.querySelectorAll("[data-slot=skeleton]")
       .length,
   ).toBe(2); // title + time
-  const bar = skelColumn.lastElementChild!;
-  for (const name of ["h-[2px]", "mt-1", "rounded-full"])
-    expect(classes(bar).has(name)).toBe(true);
   loading.done();
   real.done();
 });
@@ -303,6 +306,80 @@ test("a thread with an unsent draft shows it on its preview line, with the penci
     expect(other.querySelector("[data-inbox-draft]")).toBeNull();
     expect(other.querySelector("[data-inbox-preview-text]")).not.toBeNull();
   }
+  view.done();
+});
+
+const task = (id: string, done: boolean) => ({
+  id,
+  title: id,
+  done,
+  status: done ? "done" : "todo",
+  owner: null,
+  due: null,
+});
+
+test("a thread row shows its tasks as done/total at the end of the preview line, no progress bar (as the desktop)", () => {
+  const room = baseRoom({
+    at: 1,
+    epics: [
+      epic("half", "Metade", {
+        tasks: [task("a", true), task("b", false)],
+      }),
+      epic("all", "Todas feitas", {
+        tasks: [task("a", true), task("b", true)],
+      }),
+      epic("none", "Sem tarefas"),
+      epic("closed", "Fechada", {
+        status: "done",
+        tasks: [task("a", true)],
+      }),
+    ] as Room["epics"],
+    messages: [
+      message(1, "half", "um"),
+      message(2, "all", "dois"),
+      message(3, "none", "três"),
+      message(4, "closed", "quatro"),
+    ],
+  });
+  const view = render(room);
+  view.target
+    .querySelector<HTMLButtonElement>('[data-inbox-chip="all"]')
+    ?.click();
+  flushSync();
+  const done = view.target.querySelector<HTMLButtonElement>(
+    '[data-inbox-chip="done"]',
+  );
+  const tasks = (id: string) =>
+    view.target.querySelector(`[data-inbox-row=${id}] [data-inbox-tasks]`);
+  // No row draws the old bar.
+  expect(view.target.querySelector("[data-inbox-row] progress")).toBeNull();
+  // Mid-way: muted "1/2", the last thing on the preview line (after the badge), in the time's size.
+  const half = tasks("half")!;
+  expect(half.textContent).toBe("1/2");
+  expect(half.getAttribute("data-inbox-tasks")).toBe("open");
+  expect(classes(half).has("text-muted-foreground")).toBe(true);
+  expect(classes(half).has("text-[11px]")).toBe(true);
+  expect(classes(half).has("shrink-0")).toBe(true);
+  expect(half.parentElement!.hasAttribute("data-inbox-preview-line")).toBe(
+    true,
+  );
+  expect(half.parentElement!.lastElementChild).toBe(half);
+  // Every task done on an open thread: green.
+  const all = tasks("all")!;
+  expect(all.textContent).toBe("2/2");
+  expect(all.getAttribute("data-inbox-tasks")).toBe("complete");
+  expect(classes(all).has("text-success")).toBe(true);
+  expect(classes(all).has("text-muted-foreground")).toBe(false);
+  // No tasks: nothing.
+  expect(view.target.querySelector("[data-inbox-row=none]")).not.toBeNull();
+  expect(tasks("none")).toBeNull();
+  // A done thread keeps its count, muted: nothing is left to mark.
+  done?.click();
+  flushSync();
+  const closed = tasks("closed")!;
+  expect(closed.textContent).toBe("1/1");
+  expect(classes(closed).has("text-muted-foreground")).toBe(true);
+  expect(classes(closed).has("text-success")).toBe(false);
   view.done();
 });
 
@@ -1248,12 +1325,6 @@ test("digits: fewer than 8 rows number only those rows, and a digit past the las
 // and a pinned room app must open through onopenapp (the apps pane), never in a floating window.
 test("pins: a live pin's window is portalled out of the sidebar; a pinned app opens through onopenapp", async () => {
   environment.happyDOM.settings.disableIframePageLoading = true;
-  // Svelte checks `instanceof HTMLMediaElement` when it sets an iframe's `src`.
-  Object.defineProperty(globalThis, "HTMLMediaElement", {
-    value: environment.HTMLMediaElement,
-    configurable: true,
-    writable: true,
-  });
   const { default: PinnedItems } =
     await import("../web/features/pins/PinnedItems.svelte");
   const { createPinsSession } = await import("../web/features/pins/session");
