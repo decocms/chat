@@ -3978,13 +3978,16 @@ try {
   }
   if (flag("phone-thread-bar")) {
     // A thread on a phone (A, Gimenes df22340d msg 2985): the foot bar is the thread's, the same bar as the tabs
-    // (PhoneBar), one order with Chat in the middle (msgs 3042, 3065): Doc · Apps · Chat · Busca · Mais, in a room's
-    // thread and in the smart Inbox's. Apps lists the other panes (Equipe in a room, Arquivos…). Chat (the middle) is open while the conversation shows; Doc opens the doc and is
-    // open. The top bar keeps only ← and the title. At 390 px, light and dark, a room's thread and an Inbox thread,
-    // with Chat open, Doc open and Arquivos open from Apps. The run fails if a tap on the composer moves it or hides the bar, the bar shows over a (faked) keyboard or does not come back when it goes without a blur, anything is typed (msg 3238), if the open item is not filled or has no bar, another item is
-    // filled or has a bar, the top bar has a button after the title, a tap on the title opens anything (no threads
-    // drawer, msg 3135; light and dark, `phone-title-tap-*`), a Mais item is under 44 px tall (msg 3266, `phone-more-*`), or the
-    // composer is not right on the bar.
+    // (PhoneBar), one order with Chat in the middle, all direct actions (msgs 3268, 3272, 3279): Doc · Apps · Chat ·
+    // Link · Chamada, in a room's thread and in the smart Inbox's. The top bar has ←, the title, Busca and ⋮; ⋮ has the
+    // other panes (Equipe in a room, Arquivos, Lembretes). At 390 px, light and dark, a room's thread and an Inbox
+    // thread, with Chat open, Doc open, Apps open and each ⋮ pane open. The run fails if a tap on the composer moves it
+    // or hides the bar, the bar shows over a (faked) keyboard or does not come back when it goes without a blur,
+    // anything is typed (msg 3238), if the open item is not filled or has no bar, another item is filled or has a bar,
+    // Apps or Doc opens a menu and not its pane, ⋮ misses Equipe (room only), Arquivos or Lembretes or one does not open
+    // its pane, Link does not say "Copiado", the top bar has other buttons than Busca and ⋮ after the title, a tap on
+    // the title opens anything (no threads drawer, msg 3135; light and dark, `phone-title-tap-*`), a ⋮ item is under
+    // 44 px tall (msg 3266, `phone-more-*`), or the composer is not right on the bar.
     const seed = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
@@ -4020,18 +4023,8 @@ try {
     await seed.close();
     for (const scheme of ["light", "dark"] as const)
       for (const [where, room, id, left] of [
-        [
-          "room",
-          product,
-          thread.room,
-          ["doc", "apps", "chat", "search", "more"],
-        ],
-        [
-          "inbox",
-          inbox,
-          thread.inbox,
-          ["doc", "apps", "chat", "search", "more"],
-        ],
+        ["room", product, thread.room, ["doc", "apps", "chat", "link", "call"]],
+        ["inbox", inbox, thread.inbox, ["doc", "apps", "chat", "link", "call"]],
       ] as const) {
         const context = await browser.newContext({
           viewport: { width: 390, height: 844 },
@@ -4101,18 +4094,37 @@ try {
           .locator("[data-room-bar]")
           .evaluate((header) => {
             const title = header.querySelector("[data-phone-title]")!;
-            return [...header.querySelectorAll("button")].filter(
-              (button) =>
-                button.checkVisibility() &&
-                title.compareDocumentPosition(button) &
-                  Node.DOCUMENT_POSITION_FOLLOWING &&
-                !title.contains(button),
-            ).length;
+            return [...header.querySelectorAll("button")]
+              .filter(
+                (button) =>
+                  button.checkVisibility() &&
+                  title.compareDocumentPosition(button) &
+                    Node.DOCUMENT_POSITION_FOLLOWING &&
+                  !title.contains(button),
+              )
+              .map((button) =>
+                button.hasAttribute("data-phone-search")
+                  ? "search"
+                  : button.hasAttribute("data-phone-more")
+                    ? "more"
+                    : button.outerHTML.slice(0, 80),
+              );
           });
-        assert.equal(
+        assert.deepEqual(
           after,
-          0,
-          `${where}: the top bar has buttons after the title`,
+          ["search", "more"],
+          `${where}: the top bar's buttons after the title (msg 3279)`,
+        );
+        // Link copies the thread's link with a toast, and is never the open item (msg 3279).
+        await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+        await bar.locator('[data-phone-thread-item="link"]').click();
+        await page.getByText("Copiado").first().waitFor({ timeout: 3000 });
+        assert.equal(
+          await bar
+            .locator('[data-phone-thread-item="link"]')
+            .getAttribute("aria-current"),
+          null,
+          `${where}: Link is an open item`,
         );
         // The title is only where you are (Gimenes, df22340d msg 3135): a tap on it opens nothing (no threads
         // drawer, no sheet, no new address).
@@ -4151,8 +4163,8 @@ try {
           path: join(out, `phone-title-tap-${where}-${scheme}-390.png`),
         });
         shots.push(`phone-title-tap-${where}-${scheme}-390.png`);
-        // Mais: every item is a finger's target, at least 44 px tall (Apple HIG; Gimenes, df22340d msg 3266).
-        await bar.locator('[data-phone-thread-item="more"]').click();
+        // ⋮: every item is a finger's target, at least 44 px tall (Apple HIG; Gimenes, df22340d msg 3266).
+        await page.locator("[data-room-bar] [data-phone-more]").click();
         const more = page.locator("[data-phone-more-item]");
         await more.first().waitFor();
         await page.waitForTimeout(400);
@@ -4184,8 +4196,47 @@ try {
           },
         });
         shots.push(`phone-more-${where}-${scheme}-390.png`);
-        await page.keyboard.press("Escape");
-        await page.waitForTimeout(300);
+        // ⋮ › Threads first in a room (not in the smart Inbox; Gimenes, df22340d thread 08810332 msg 3283): it opens the
+        // room's threads in the drawer, with this thread marked; Back closes it.
+        if (where === "room")
+          assert.equal(
+            await more.first().getAttribute("data-phone-more-item"),
+            "threads",
+            `${where}: Threads is not ⋮'s first item`,
+          );
+        assert.equal(
+          await page.locator('[data-phone-more-item="threads"]').count(),
+          where === "room" ? 1 : 0,
+          `${where}: Threads in ⋮`,
+        );
+        if (where === "room") {
+          await page.locator('[data-phone-more-item="threads"]').click();
+          const drawer = page.locator("[data-room-sidebar]");
+          await drawer.waitFor();
+          await page.waitForTimeout(500);
+          assert.equal(
+            await drawer
+              .locator('[aria-current="page"]')
+              .filter({ hasText: "Barra de abas no celular" })
+              .count(),
+            1,
+            `${where}: the drawer does not mark the thread`,
+          );
+          await page.screenshot({
+            path: join(out, `phone-threads-drawer-${scheme}-390.png`),
+          });
+          shots.push(`phone-threads-drawer-${scheme}-390.png`);
+          await page.goBack();
+          await page.waitForTimeout(700);
+          assert.equal(
+            await page.locator("[data-room-sidebar]").count(),
+            0,
+            `${where}: Back does not close the threads drawer`,
+          );
+        } else {
+          await page.keyboard.press("Escape");
+          await page.waitForTimeout(300);
+        }
         const composer = (await page
           .locator("[data-room-composer]")
           .boundingBox())!;
@@ -4194,23 +4245,82 @@ try {
           Math.abs(composer.y + composer.height - box.y) <= 2,
           `${where}: the composer is ${box.y - composer.y - composer.height}px over the bar`,
         );
-        for (const open of ["chat", "doc", "apps"] as const) {
-          if (open === "doc") {
-            await bar.locator('[data-phone-thread-item="doc"]').click();
+        // Apps opens the apps pane itself (Gimenes, df22340d msg 3268); the top bar's ⋮ holds the room's other panes
+        // (msgs 3272, 3279): Equipe in a room (not in the Inbox), Arquivos, Lembretes, each opening its pane.
+        const others =
+          where === "room"
+            ? ["people", "files", "reminders"]
+            : ["files", "reminders"];
+        for (const open of ["chat", "doc", "apps", ...others] as const) {
+          const lit = others.includes(open) ? "" : open;
+          if (open === "doc" || open === "apps") {
+            await bar.locator(`[data-phone-thread-item="${open}"]`).click();
             await page.waitForTimeout(700);
-          }
-          if (open === "apps") {
-            // Apps lists the other panes, as the desktop's card: Equipe in a room (not in the Inbox), Arquivos.
-            await bar.locator('[data-phone-thread-item="apps"]').click();
-            const menu = page.locator("[data-phone-apps-menu]");
-            await menu.waitFor();
             assert.equal(
-              await menu.locator('[data-phone-apps-item="people"]').count(),
-              where === "room" ? 1 : 0,
-              `${where}: Equipe under Apps`,
+              await page
+                .locator("[data-room-layout]")
+                .getAttribute("data-pane"),
+              open,
+              `${where}: ${open} does not open its pane`,
             );
-            await menu.locator('[data-phone-apps-item="files"]').click();
+            assert.equal(
+              await page.locator("[data-phone-apps-menu]").count(),
+              0,
+              `${where}: ${open} opens a menu`,
+            );
+          }
+          if (others.includes(open)) {
+            await page.locator("[data-room-bar] [data-phone-more]").click();
+            const menu = page.locator("[data-phone-more-menu]");
+            await menu.waitFor();
+            await page.waitForTimeout(400);
+            assert.deepEqual(
+              await menu
+                .locator("[data-phone-more-item]")
+                .evaluateAll((items) =>
+                  items.map((item) =>
+                    item.getAttribute("data-phone-more-item"),
+                  ),
+                ),
+              [
+                ...(where === "room"
+                  ? ["threads", "rename", "kill"]
+                  : ["rename", "kill"]),
+                ...others,
+              ],
+              `${where}: ⋮'s items and order (msg 3283)`,
+            );
+            assert.equal(
+              await menu.locator('[data-phone-more-item="people"]').count(),
+              where === "room" ? 1 : 0,
+              `${where}: Equipe under ⋮`,
+            );
+            for (const pane of ["files", "reminders"])
+              assert.equal(
+                await menu.locator(`[data-phone-more-item="${pane}"]`).count(),
+                1,
+                `${where}: ${pane} not under ⋮`,
+              );
+            if (open === others[0]) {
+              await page.screenshot({
+                path: join(
+                  out,
+                  `phone-thread-bar-${where}-more-menu-${scheme}-390.png`,
+                ),
+              });
+              shots.push(
+                `phone-thread-bar-${where}-more-menu-${scheme}-390.png`,
+              );
+            }
+            await menu.locator(`[data-phone-more-item="${open}"]`).click();
             await page.waitForTimeout(700);
+            assert.equal(
+              await page
+                .locator("[data-room-layout]")
+                .getAttribute("data-pane"),
+              open,
+              `${where}: ⋮ › ${open} does not open its pane`,
+            );
           }
           const items = await bar
             .locator("[data-phone-thread-item]")
@@ -4224,7 +4334,7 @@ try {
               })),
             );
           for (const item of items) {
-            const on = item.id === open;
+            const on = item.id === lit;
             assert.equal(
               item.filled,
               on,
@@ -4326,11 +4436,16 @@ try {
           shots.push(`phone-keyboard-closed-${scheme}-390.png`);
         }
         if (where === "room") {
-          // The room's main (Gui, df22340d thread 08810332): the title stays plain, the Threads button opens the
-          // drawer with the room's threads, and a thread's row there opens the thread.
+          // The room's main (Gui, df22340d thread 08810332; Gimenes msgs 3279, 3283): the title stays plain, no Threads
+          // button in the top bar; ⋮ › Threads (first) opens the drawer with the room's threads, and a thread's row there
+          // opens the thread.
           await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-          const threads = page.locator("[data-room-bar] [data-phone-threads]");
-          await threads.waitFor();
+          await page.locator("[data-room-bar] [data-phone-more]").waitFor();
+          assert.equal(
+            await page.locator("[data-phone-threads]").count(),
+            0,
+            "main: a Threads button in the top bar",
+          );
           assert.equal(
             await page
               .locator("[data-room-bar] [data-phone-title]")
@@ -4339,10 +4454,18 @@ try {
             "main: the title is a button",
           );
           await page.screenshot({
-            path: join(out, `phone-main-threads-button-${scheme}-390.png`),
+            path: join(out, `phone-main-topbar-${scheme}-390.png`),
           });
-          shots.push(`phone-main-threads-button-${scheme}-390.png`);
-          await threads.tap();
+          shots.push(`phone-main-topbar-${scheme}-390.png`);
+          await page.locator("[data-room-bar] [data-phone-more]").click();
+          const first = page.locator("[data-phone-more-item]").first();
+          await first.waitFor();
+          assert.equal(
+            await first.getAttribute("data-phone-more-item"),
+            "threads",
+            "main: Threads is not ⋮'s first item",
+          );
+          await first.click();
           const drawer = page.locator("[data-room-sidebar]");
           await drawer.getByText(threadName).first().waitFor();
           await page.waitForTimeout(700);
