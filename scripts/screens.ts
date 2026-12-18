@@ -57,6 +57,23 @@ async function send(page: Page, text: string) {
     .waitFor();
 }
 
+/** Desktop: ◫ (or ⌥⌘B where the card beside the chat replaces ◫, Gimenes 2026-12-18) opens the panel with no pick. */
+async function openPanel(page: Page) {
+  const toggle = page.locator("[data-room-bar] [data-room-panel-toggle]");
+  if (await toggle.isVisible()) await toggle.click();
+  else await page.keyboard.press("ControlOrMeta+Alt+KeyB");
+}
+/** Desktop: the panel's ✕, when the panel is open. */
+async function closePanel(page: Page) {
+  const close = page.locator(
+    "[data-side-panel-header] [data-side-panel-close]",
+  );
+  if (!(await close.count())) return;
+  await close.click();
+  // The top bar takes no hover until the pointer moves after ✕ (RoomScene's closePanel): move it.
+  await page.mouse.move(600, 400, { steps: 2 });
+}
+
 /** A message action from its hover bar, or from its ⋯ menu when the bar does not keep it (Valls). */
 async function act(message: Locator, attr: string) {
   const inBar = message.locator(`[data-message-toolbar] [${attr}]`).first();
@@ -5976,9 +5993,7 @@ async function mainActionsScreens(
     // A clean start: no pane open (before: the chip's ×; now: the bar's panel button).
     const chip = page.locator("[data-header-pane-chip]");
     if (await chip.isVisible()) await chip.getByRole("button").click();
-    const panel = page.locator("[data-room-panel-toggle]");
-    if ((await panel.getAttribute("aria-pressed").catch(() => null)) === "true")
-      await panel.click();
+    await closePanel(page);
     await page.mouse.move(700, 600);
     await shot("bar");
     if (!before) {
@@ -9016,7 +9031,8 @@ async function inboxCrumbVideo(
   shots.push(file);
 }
 
-// A video at 1440 of the right dock (the side panel, Doc open) open → close → open → close (Gimenes, 2026-12-18). The
+// A video at 1440, light and dark, of the right dock (the side panel, Doc open) close → open → close → open (Gimenes,
+// 2026-12-18): ✕ in its header shuts it, the card beside the chat opens it. The
 // dock fades and slides with transform and opacity only (compositor), and the chat column changes its width once per
 // toggle, never on each frame. The run fails if the chat column has more than one width in a toggle, or the dock's
 // transition is not on translate and opacity.
@@ -9039,76 +9055,91 @@ async function dockVideo(browser: import("playwright").Browser) {
     colleague,
   );
   await setup.close();
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-    locale: "pt-BR",
-    recordVideo: {
-      dir: join(out, "dock-video"),
-      size: { width: 1440, height: 900 },
-    },
-  });
-  const page = await context.newPage();
-  await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  const toggle = page.locator("[data-room-panel-toggle]").first();
-  await toggle.waitFor();
-  if ((await toggle.getAttribute("aria-pressed")) === "true") {
-    await toggle.click();
-    await page.waitForTimeout(600);
-  }
-  await page
-    .locator('[data-side-panel-card] [data-room-pane-button="doc"]')
-    .click();
-  await page.locator("[data-side-panel-header]").waitFor();
-  await page.waitForTimeout(800);
-  // Click ◫ and sample, on each frame for 700 ms, the chat column's width and the dock's opacity.
-  const toggleDock = (direction: "open" | "close") =>
-    page.evaluate(async (direction) => {
-      const bar = direction === "open" ? "room-bar" : "side-panel-header";
-      document
-        .querySelector<HTMLElement>(`[data-${bar}] [data-room-panel-toggle]`)!
-        .click();
-      const chat = document.querySelector<HTMLElement>("[data-room-chat]")!;
-      const dock = document.querySelector<HTMLElement>("[data-room-document]")!;
-      const widths: number[] = [],
-        opacities: number[] = [];
-      const end = performance.now() + 700;
-      while (performance.now() < end) {
-        await new Promise<void>((done) => requestAnimationFrame(() => done()));
-        widths.push(Math.round(chat.getBoundingClientRect().width));
-        opacities.push(Number(getComputedStyle(dock).opacity));
-      }
-      return {
-        widths: [...new Set(widths)],
-        faded: opacities.some((value) => value > 0.02 && value < 0.98),
-        transition: getComputedStyle(dock).transitionProperty,
-      };
-    }, direction);
-  for (const direction of ["close", "open", "close", "open"] as const) {
-    const { widths, faded, transition } = await toggleDock(direction);
-    console.log(
-      `dock ${direction}: chat widths ${widths.join(" → ")}, faded ${faded}, transition ${transition}`,
-    );
-    if (!process.env.DOCK_BEFORE) {
-      assert(
-        widths.length <= 2,
-        `dock ${direction}: the chat column had ${widths.length} widths (${widths.join(", ")}), not one change`,
-      );
-      assert(faded, `dock ${direction}: the dock did not fade`);
-      assert(
-        transition
-          .split(",")
-          .every((name) => ["translate", "opacity"].includes(name.trim())),
-        `dock ${direction}: the dock transitions ${transition}, not translate and opacity`,
-      );
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+      recordVideo: {
+        dir: join(out, "dock-video"),
+        size: { width: 1440, height: 900 },
+      },
+    });
+    const page = await context.newPage();
+    await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await page
+      .locator(
+        "[data-side-panel-close]:visible, [data-side-panel-card]:visible",
+      )
+      .first()
+      .waitFor();
+    if (await page.locator("[data-side-panel-close]").count()) {
+      await closePanel(page);
+      await page.waitForTimeout(600);
     }
-    await page.waitForTimeout(700);
+    await page
+      .locator('[data-side-panel-card] [data-room-pane-button="doc"]')
+      .click();
+    await page.locator("[data-side-panel-header]").waitFor();
+    await page.waitForTimeout(800);
+    // Click ◫ and sample, on each frame for 700 ms, the chat column's width and the dock's opacity.
+    const toggleDock = (direction: "open" | "close") =>
+      page.evaluate(async (direction) => {
+        // Shut with the panel's ✕, open from the card beside the chat (Gimenes, 2026-12-18).
+        document
+          .querySelector<HTMLElement>(
+            direction === "open"
+              ? '[data-side-panel-card] [data-room-pane-button="doc"]'
+              : "[data-side-panel-header] [data-side-panel-close]",
+          )!
+          .click();
+        const chat = document.querySelector<HTMLElement>("[data-room-chat]")!;
+        const dock = document.querySelector<HTMLElement>(
+          "[data-room-document]",
+        )!;
+        const widths: number[] = [],
+          opacities: number[] = [];
+        const end = performance.now() + 700;
+        while (performance.now() < end) {
+          await new Promise<void>((done) =>
+            requestAnimationFrame(() => done()),
+          );
+          widths.push(Math.round(chat.getBoundingClientRect().width));
+          opacities.push(Number(getComputedStyle(dock).opacity));
+        }
+        return {
+          widths: [...new Set(widths)],
+          faded: opacities.some((value) => value > 0.02 && value < 0.98),
+          transition: getComputedStyle(dock).transitionProperty,
+        };
+      }, direction);
+    for (const direction of ["close", "open", "close", "open"] as const) {
+      const { widths, faded, transition } = await toggleDock(direction);
+      console.log(
+        `dock ${scheme} ${direction}: chat widths ${widths.join(" → ")}, faded ${faded}, transition ${transition}`,
+      );
+      if (!process.env.DOCK_BEFORE) {
+        assert(
+          widths.length <= 2,
+          `dock ${direction}: the chat column had ${widths.length} widths (${widths.join(", ")}), not one change`,
+        );
+        assert(faded, `dock ${direction}: the dock did not fade`);
+        assert(
+          transition
+            .split(",")
+            .every((name) => ["translate", "opacity"].includes(name.trim())),
+          `dock ${direction}: the dock transitions ${transition}, not translate and opacity`,
+        );
+      }
+      await page.waitForTimeout(700);
+    }
+    const video = page.video();
+    await context.close();
+    const file = `dock-1440-${scheme}${process.env.DOCK_BEFORE ? "-before" : ""}.webm`;
+    await video?.saveAs(join(out, file));
+    await rm(join(out, "dock-video"), { recursive: true, force: true });
+    videos.push(file);
   }
-  const video = page.video();
-  await context.close();
-  const file = `dock-1440${process.env.DOCK_BEFORE ? "-before" : ""}.webm`;
-  await video?.saveAs(join(out, file));
-  await rm(join(out, "dock-video"), { recursive: true, force: true });
-  videos.push(file);
 }
 
 async function unreadOnlyScreens(
@@ -9641,17 +9672,30 @@ async function sidePanelScreens(
         const composer = document.querySelector<HTMLElement>(
           "[data-room-composer]",
         )!;
-        const bar = direction === "open" ? "room-bar" : "side-panel-header";
         const button = document.querySelector<HTMLElement>(
-          `[data-${bar}] [data-room-panel-toggle]`,
-        )!;
+          direction === "open"
+            ? "[data-room-bar] [data-room-panel-toggle]"
+            : "[data-side-panel-header] [data-side-panel-close]",
+        );
         const sample = () => ({
           column: column.getBoundingClientRect().width,
           composer: composer.getBoundingClientRect().width,
           opacity: Number(getComputedStyle(column).opacity),
         });
         const frames = [sample()];
-        button.click();
+        // Where the card shows, the bar has no ◫: ⌥⌘B opens the panel with no pick.
+        if (button?.getClientRects().length) button.click();
+        else {
+          const mac = /Mac/.test(navigator.platform);
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              code: "KeyB",
+              altKey: true,
+              metaKey: mac,
+              ctrlKey: !mac,
+            }),
+          );
+        }
         const deadline = performance.now() + 1_500;
         while (performance.now() < deadline) {
           await new Promise<void>((resolve) =>
@@ -9686,12 +9730,20 @@ async function sidePanelScreens(
         );
     };
     await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-    const toggle = desk.locator("[data-room-panel-toggle]");
-    await toggle.waitFor();
-    if ((await toggle.getAttribute("aria-pressed")) === "true")
-      await toggle.click();
+    await desk
+      .locator(
+        "[data-side-panel-close]:visible, [data-side-panel-card]:visible",
+      )
+      .first()
+      .waitFor();
+    await closePanel(desk);
     const card = desk.locator("[data-side-panel-card]");
     await card.waitFor();
+    // The card opens the panel: the bar has no ◫ beside it (Gimenes, 2026-12-18).
+    if (
+      await desk.locator("[data-room-bar] [data-room-panel-toggle]").isVisible()
+    )
+      throw new Error("the top bar has ◫ beside the card");
     const listed = await card
       .locator("[data-room-pane-button]")
       .evaluateAll((nodes) =>
@@ -9790,12 +9842,16 @@ async function sidePanelScreens(
         '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
       )
       .waitFor();
-    // With tabs open, ◫ opens the panel on an active tab, never on the launcher (Valls, msg 217).
+    // ✕ with the mouse: the panel shuts, and no tooltip stays open (Gimenes, 2026-12-18).
     await desk
-      .locator("[data-side-panel-header] [data-room-panel-toggle]")
+      .locator("[data-side-panel-header] [data-side-panel-close]")
       .click();
     await card.waitFor();
-    await desk.locator("[data-room-bar] [data-room-panel-toggle]").click();
+    await desk.waitForTimeout(400);
+    if (await desk.locator('[data-slot="tooltip-content"]').count())
+      throw new Error("a tooltip stays open after ✕");
+    // With tabs open, ⌥⌘B opens the panel on an active tab, never on the launcher (Valls, msg 217).
+    await openPanel(desk);
     await desk
       .locator(
         '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
@@ -9829,9 +9885,13 @@ async function sidePanelScreens(
     };
     const header = desk.locator("[data-side-panel-header]");
     const show = async (pane: string) => {
-      const toggle = desk.locator("[data-room-panel-toggle]").first();
-      await toggle.waitFor();
-      if ((await toggle.getAttribute("aria-pressed")) !== "true") {
+      await desk
+        .locator(
+          "[data-side-panel-close]:visible, [data-side-panel-card]:visible",
+        )
+        .first()
+        .waitFor();
+      if (!(await desk.locator("[data-side-panel-close]").count())) {
         await desk
           .locator(`[data-side-panel-card] [data-room-pane-button="${pane}"]`)
           .click();
@@ -9907,10 +9967,14 @@ async function sidePanelScreens(
   });
   const small = await narrow.newPage();
   await small.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  const smallToggle = small.locator("[data-room-panel-toggle]");
-  await smallToggle.waitFor();
-  if ((await smallToggle.getAttribute("aria-pressed")) === "true")
-    await smallToggle.click();
+  const smallToggle = small.locator("[data-room-bar] [data-room-panel-toggle]");
+  await small
+    .locator(
+      "[data-side-panel-close], [data-room-bar] [data-room-panel-toggle]",
+    )
+    .first()
+    .waitFor();
+  await closePanel(small);
   await small.waitForTimeout(400);
   await small.screenshot({ path: join(out, "side-panel-narrow-1100.png") });
   shots.push("side-panel-narrow-1100.png");
@@ -9924,9 +9988,7 @@ async function sidePanelScreens(
     path: join(out, "side-panel-narrow-open-1100.png"),
   });
   shots.push("side-panel-narrow-open-1100.png");
-  await small
-    .locator("[data-side-panel-header] [data-room-panel-toggle]")
-    .click();
+  await closePanel(small);
   await small.locator("[data-room-document]").waitFor({ state: "hidden" });
   // Open Doc on a phone, then return to desktop with the same room still mounted.
   await small.setViewportSize({ width: 390, height: 800 });
@@ -10027,9 +10089,11 @@ async function topbarScreens(
   await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
   await name.waitFor();
   // A clean start: no pane open (the card beside the chat shows).
-  const toggle = desk.locator("[data-room-panel-toggle]");
-  if ((await toggle.getAttribute("aria-pressed")) === "true")
-    await toggle.click();
+  await desk
+    .locator("[data-side-panel-close]:visible, [data-side-panel-card]:visible")
+    .first()
+    .waitFor();
+  await closePanel(desk);
   await desk.locator("[data-side-panel-card]").waitFor();
   await shot("topbar-main-1440.png");
   const top = (await name.boundingBox())?.y ?? -1;

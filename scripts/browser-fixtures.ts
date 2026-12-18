@@ -132,13 +132,19 @@ export async function pickDesktopPane(
   page: Page,
   pane: Exclude<DocumentPane, "view">,
 ) {
-  const toggle = page.locator("[data-room-panel-toggle]");
+  // The panel open has ✕ in its header; shut, the bar has ◫ only where the card does not show (Gimenes, 2026-12-18).
+  const close = page.locator(
+    "[data-side-panel-header] [data-side-panel-close]",
+  );
+  const toggle = page.locator("[data-room-bar] [data-room-panel-toggle]");
   const layout = page.locator("[data-room-layout]");
   if (
-    (await toggle.getAttribute("aria-pressed")) === "true" &&
+    (await close.count()) &&
     (await layout.getAttribute("data-pane")) === pane
   ) {
-    await toggle.click();
+    await close.click();
+    // The top bar takes no hover until the pointer moves after ✕ (RoomScene's closePanel): move it.
+    await page.mouse.move(600, 400, { steps: 2 });
     return;
   }
   const card = page.locator(
@@ -149,8 +155,7 @@ export async function pickDesktopPane(
     return;
   }
   // A narrow window has no card: the panel's button opens the panel and its chips.
-  if ((await toggle.getAttribute("aria-pressed")) !== "true")
-    await toggle.click();
+  if (!(await close.count())) await toggle.click();
   const tab = page.locator(
     `[data-side-panel-tabs] [data-room-pane-button="${pane}"]:visible`,
   );

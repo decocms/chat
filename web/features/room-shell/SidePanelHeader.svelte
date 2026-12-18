@@ -270,12 +270,20 @@
     label={t("Fechar painel")}
     tooltipSide="bottom"
     size={HEADER_ICON_BUTTON}
-    data-room-panel-toggle
-    aria-pressed="true"
-    class="shrink-0 text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+    data-side-panel-close
+    class="shrink-0 text-muted-foreground hover:text-foreground"
     onclick={(event) => {
+      // A click with no pointer (Enter, Space) has detail 0.
       if (event.currentTarget.isConnected)
-        panel.onclosepanel(event.currentTarget);
-    }}><Icon icon="layout-right" size={18} /></IconButton
+        panel.onclosepanel(
+          event.currentTarget,
+          event.detail === 0
+            ? "keyboard"
+            : (event as MouseEvent & { pointerType?: string }).pointerType ===
+                "mouse"
+              ? "mouse"
+              : "pointer",
+        );
+    }}><Icon icon="x" size={16} /></IconButton
   >
 </div>
