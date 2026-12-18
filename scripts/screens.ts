@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3495,6 +3495,7 @@ try {
   if (flag("agent-picture")) await agentPictureScreens(browser, shots);
   if (flag("bot-existing")) await botExistingScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
+  if (flag("unread-only")) await unreadOnlyScreens(browser, shots);
   if (flag("done-avatar")) await doneAvatarScreens(browser, shots);
   if (flag("for-you-empty")) await forYouEmptyScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
@@ -8300,6 +8301,131 @@ async function inboxBriefScreens(
     }
 }
 
+/**
+ * The "Não lidas" toggle of the room's inbox (--unread-only): a colleague writes in the two oldest threads, then the
+ * test email writes in two newer ones. At 1440 px (Portuguese, light and dark) and 390 px (English) it saves Todas with
+ * the toggle off (every thread, the unread ones first) and on (only the unread threads), and after a reload (the toggle
+ * stays on). The run fails if a list is wrong or the toggle does not stay on.
+ */
+async function unreadOnlyScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const setup = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const page = await setup.newPage();
+  const titles = [
+    "Revisar o fluxo de cadastro",
+    "Atualizar a página de preços",
+    "Preparar a demo de sexta",
+    "Escrever o guia de onboarding",
+    "Medir o tempo de carga",
+    "Fechar o relatório do mês",
+  ];
+  const tid = (index: number) => `e000000${index + 1}`;
+  const id = await threadRoom(
+    "Sala com não lidas",
+    // The last one is done: the Done chip shows too, the widest bar.
+    titles.map((title, index) => ({
+      id: tid(index),
+      title,
+      done: index === titles.length - 1,
+    })),
+    page,
+    colleague,
+  );
+  await page.goto(`${base}/`, { waitUntil: "networkidle" });
+  // The colleague writes first, in the two oldest threads: unread for the test email.
+  const other = await browser.newContext({ locale: "pt-BR" });
+  await other.addCookies([
+    { name: "dev_as", value: encodeURIComponent(colleague), url: base },
+  ]);
+  const bia = await other.newPage();
+  await bia.goto(`${base}/`, { waitUntil: "networkidle" });
+  await commands(bia, id, [
+    { t: "msg", thread: tid(0), text: "Pode olhar isto?" },
+    { t: "msg", thread: tid(1), text: "Atualizei os valores." },
+  ]);
+  await other.close();
+  // Then the test email writes in two newer threads: their last interaction is later, and they are read.
+  await commands(page, id, [
+    { t: "msg", thread: tid(2), text: "Eu vejo isto hoje." },
+    { t: "msg", thread: tid(3), text: "Eu vejo isto amanhã." },
+  ]);
+  await setup.close();
+  const order = (p: Page) =>
+    p
+      .locator("[data-inbox-wrap]:visible")
+      .evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute("data-inbox-wrap")),
+      );
+  const runs = [
+    [1440, 900, "pt-BR", "light", "1440"],
+    [1440, 900, "pt-BR", "dark", "dark-1440"],
+    [390, 844, "en-US", "light", "390"],
+  ] as const;
+  for (const [width, height, locale, scheme, tag] of runs) {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      locale,
+      colorScheme: scheme,
+      ...(width < 900 ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const desk = await context.newPage();
+    await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    if (width < 900) {
+      await desk.locator("[data-phone-title]").tap();
+    }
+    const toggle = desk.locator("[data-inbox-unread-only]:visible");
+    await desk.locator("[data-inbox-chip=all]:visible").click();
+    await desk.locator("[data-inbox-wrap]:visible").first().waitFor();
+    await toggle.waitFor();
+    const shot = async (file: string) => {
+      await desk.waitForTimeout(400);
+      await desk.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    assert.equal(await toggle.getAttribute("aria-pressed"), "false");
+    const off = await order(desk);
+    assert.deepEqual(off.slice(0, 4), [tid(1), tid(0), tid(3), tid(2)]);
+    await shot(`unread-only-off-${tag}.png`);
+    await toggle.click();
+    await desk.waitForTimeout(400);
+    assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+    const on = await order(desk);
+    assert.deepEqual(on, [tid(1), tid(0)]);
+    await shot(`unread-only-on-${tag}.png`);
+    // The choice stays in this browser.
+    await desk.reload({ waitUntil: "networkidle" });
+    // A phone may come back with its drawer open: the title is inert then.
+    if (width < 900) {
+      await desk
+        .locator("[data-inbox-chip=all]:visible, [data-phone-title]:visible")
+        .first()
+        .waitFor();
+      if (!(await desk.locator("[data-inbox-chip=all]:visible").count()))
+        await desk.locator("[data-phone-title]").tap();
+    }
+    await desk.locator("[data-inbox-chip=all]:visible").click();
+    await desk.locator("[data-inbox-wrap]:visible").first().waitFor();
+    await toggle.waitFor();
+    assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await order(desk), on);
+    // Off again: every thread.
+    await toggle.click();
+    await desk.waitForTimeout(400);
+    assert.deepEqual((await order(desk)).slice(0, 4), off.slice(0, 4));
+    await context.close();
+  }
+}
 /**
  * The digits of the room's inbox (--digits): at 1440 px, under each chip, the first 8 rows as drawn carry the keys of
  * 1 to 8 as a hint that shows only while the pointer is on the row, and the modifier with 2 opens the second row, also

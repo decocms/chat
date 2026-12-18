@@ -7022,6 +7022,26 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert this commit.
 - Status: open
 
+### 2026-12-16 · codex/hub-login-13032 · Check the session before a socket retry
+
+- Agent: gpt-6.3-astra
+- Context: The hub tried to open its socket every minute after the CLI reported that login was necessary.
+- Decision: Check the local session file every 15 seconds after exit code 77. Record its state before each connection attempt so a concurrent login can restart the socket.
+- Other options: A change to the shared session function would also affect explicit calls. The hub can still serve those calls during the wait.
+- Risk: medium. A temporary read error can delay the connection for 15 minutes. After 60 checks, the hub tries again.
+- Undo: Revert this commit.
+- Status: open
+
+### 2026-12-16 · codex/hub-read-13036 · Retry local socket read errors
+
+- Agent: gpt-6.3-astra
+- Context: The first socket read returned the same result for an absent file and a temporary read error.
+- Decision: Use the existing retry delay for local I/O errors. Check for a missing file every 15 seconds.
+- Other options: A retry for every login error would repeat requests after a refused login.
+- Risk: low. Only the first local read for the automatic connection changes.
+- Undo: Revert this commit.
+- Status: open
+
 ### 2026-12-15 · feat/dismiss-agent-question · Close your Claude's question without answering
 
 - Agent: claude-opus-5-5
@@ -7576,4 +7596,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A global message search would also search other rooms. The Inbox search uses its own room ID.
 - Risk: low.
 - Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · inbox-unread-first · Room inbox: "Não lidas" filter toggle
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked for a "Não lidas" toggle on the Inbox screen, next to the filter chips (first as a sort: unread threads first). Since then #1359 sorts every Inbox unread first, so a sort toggle would change nothing. Gimenes asked to rebase; the toggle now filters.
+- Decision:
+  - The toggle is in the room sidebar inbox (`InboxList.svelte`), before the magnifier, a toggle like the pins button, labelled "Não lidas" / "Unread" (screen readers only under 20rem; the tooltip "Só não lidas" stays). It is outside the tablist, so it applies under every chip.
+  - On, `inboxUnreadOnly` keeps the rows with `unread > 0`; the order stays `conversationOrder`.
+  - One choice for all rooms, in `localStorage` (`vb:inboxUnreadOnly`, a new key so a sort choice saved by the first version does not hide threads), off by default. The browser app has no `track()`, so it sends no event.
+- Other options: a fourth chip "Não lidas" (it would replace the chip, not combine with Pra você or Done); a toggle per room.
+- Risk: low. It is local and off by default.
+- Undo: revert the commit.
 - Status: open

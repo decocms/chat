@@ -351,6 +351,15 @@ export function scopedForYouPreview(
   return preview;
 }
 
+/** The "Não lidas" toggle on (Gimenes, "Notificações na tela de Inbox"): only the threads with something unread for
+ *  you. The order stays conversationOrder, which already puts the unread ones first. Off, every row. */
+export function inboxUnreadOnly<T extends Pick<InboxRow, "unread">>(
+  rows: T[],
+  on: boolean,
+): T[] {
+  return on ? rows.filter((row) => row.unread > 0) : rows;
+}
+
 export function inboxView(rows: InboxRow[], filter: InboxFilter) {
   const counts = {
     you: rows.filter((row) => row.forYou).length,

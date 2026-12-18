@@ -1,7 +1,7 @@
 // The welcome conversation (Rafael, thread 346655ee, msgs 229 and 265): after the sign-in, a guide in the chat asks to
 // connect your agent (Claude Code or Codex, or skip), then shows your rooms, how the chat works and makes a room. The
 // onboarding of a new person (welcomeEligible). The guide is a script, not a model: its lines follow from what you did (`WelcomeProgress`) and
-// from what the server says now (`WelcomeLive`). Pure, so scripts/welcome.test.ts reads the same rules as the screen.
+// from what the server says now (`WelcomeLive`). Pure: the screen reads these rules (scripts/welcome-browser.ts walks the flow).
 import { isSmartInboxId } from "../../../shared/dm";
 import type {
   AgentGrant,
