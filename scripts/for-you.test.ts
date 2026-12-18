@@ -79,6 +79,7 @@ function fixture(
       last_human_id INTEGER, last_agent_id INTEGER, last_news_id INTEGER);
     CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER);
     CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, lang TEXT, uid TEXT);
+    CREATE TABLE notification_settings (email TEXT PRIMARY KEY, level TEXT NOT NULL);
     CREATE TABLE events (name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER);
     CREATE TABLE human_reads (email TEXT, book_id TEXT, last_id INTEGER, PRIMARY KEY (email, book_id));
     CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER, PRIMARY KEY (email, book_id, msg_id));
@@ -808,3 +809,52 @@ test("pages: 10 open threads at a time with a cursor, every waiting thread on th
   expect(whole.threads.map((x) => x.thread)).toContain(done);
   expect(whole.threads).toHaveLength(14);
 }, 60_000);
+
+test("scoped Inbox filters page and priority waits to the room before applying their limits", async () => {
+  const a = fixture({ bookId: "roomA0" });
+  const older = await a.thread("A older");
+  await a.say(older, voce, "I follow this thread");
+  const newer = await a.thread("A newer");
+  await a.say(newer, voce, "And this one");
+  const b = fixture({ bookId: "roomB0", db: a.db });
+  const outside = await b.thread("Different room");
+  const post = await b.say(outside, voce, "Followed too");
+  await b.say(outside, ana, "Directed reply", { replyTo: post.id });
+  const env = {
+    DB: workerDb(a.db),
+  } as unknown as Parameters<typeof inboxThreads>[0];
+  const first = await inboxThreads(env, voce, undefined, {
+    limit: 1,
+    room: "roomA0",
+  });
+  expect(first.threads.map((row) => row.thread)).toEqual([newer]);
+  expect(first.next).toBeString();
+  const second = await inboxThreads(env, voce, undefined, {
+    limit: 1,
+    room: "roomA0",
+    cursor: first.next!,
+  });
+  expect(second.threads.map((row) => row.thread)).toEqual([older]);
+  const wrongRoom = await inboxThreads(env, voce, undefined, {
+    limit: 1,
+    room: "roomB0",
+    cursor: first.next!,
+  });
+  expect(wrongRoom).toEqual({ threads: [], next: null });
+});
+
+test("ordinary activity marks a followed thread unread only for the opted-in follower", async () => {
+  const f = fixture();
+  const t = await f.thread("Activity");
+  await f.say(t, voce, "I follow this thread");
+  await f.say(t, bia, "So do I");
+  f.db.exec(
+    `INSERT INTO notification_settings VALUES ('${voce}', 'activity'), ('${dani}', 'activity')`,
+  );
+  await f.say(t, ana, "New ordinary message");
+  expect(f.news()).toEqual([`voce:u${t}`]);
+  await f.say(t, voce, "Reading it clears the ping");
+  expect(f.news()).toEqual([]);
+  await f.say(t, voce, "My own agent is also activity", { kind: "agent" });
+  expect(f.news()).toEqual([`voce:u${t}`]);
+});

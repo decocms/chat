@@ -1038,6 +1038,12 @@ export const MeWait = z.object({
   /** The person still has the wait, but the thread is hidden from their Inbox. */
   thread_dismissed: z.optional(z.nullable(z.literal(1))),
 });
+export const NotificationLevel = z.enum(["mentions", "activity", "verbose"]);
+export type NotificationLevel = z.infer<typeof NotificationLevel>;
+export const NotificationLevelBody = z.object({ level: NotificationLevel });
+export const NotificationLevelResult = NotificationLevelBody;
+export type NotificationLevelResult = z.infer<typeof NotificationLevelResult>;
+
 export const MeData = z.object({
   email: z.string(),
   name: str,
@@ -1070,6 +1076,7 @@ export const MeData = z.object({
   show_message_via: z.optional(z.boolean()),
   /** The chat's private stale-thread alerts. Absent from older caches (off). */
   vibe_stale_alerts: z.optional(z.boolean()),
+  notification_level: z.optional(NotificationLevel),
   /** How many DMs you archived: the DM list links to the Archive when there is one. Absent from older caches. */
   archived_dms: z.optional(z.number()),
 });

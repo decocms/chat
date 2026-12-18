@@ -17,6 +17,7 @@ export const FOR_YOU_SCHEMA = [
     done INTEGER, status TEXT, tasks_done INTEGER, tasks_total INTEGER,
     PRIMARY KEY (book_id, thread, email))`,
   `CREATE INDEX IF NOT EXISTS for_you_email ON for_you (email, done, ts)`,
+  `CREATE INDEX IF NOT EXISTS for_you_room_page ON for_you (email, book_id, done, ts DESC, thread DESC)`,
   `CREATE TABLE IF NOT EXISTS thread_dismissals (book_id TEXT, thread TEXT, email TEXT, marker INTEGER,
     dismissed INTEGER, revision INTEGER, PRIMARY KEY (book_id, thread, email))`,
 ];
@@ -243,16 +244,21 @@ export function forYouEpicSig(
  *  writes its row (Book.forYouNeed), so no thread counts in the Inbox number without a row (Gimenes: "the numbers
  *  don't match"). Never main: main and DMs are the rail's and the DM rows'. An agent's question older than 15
  *  minutes is gone, as in waitsFor. */
-export const FOR_YOU_GAPS_SQL = `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author,
+const gapsSql = (
+  room = false,
+) => `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author,
     u.name AS author_name, w.text, w.ts, w.last_id -- raw-text: waits.text, flattened when written
   FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
   LEFT JOIN users u ON u.email = w.author
   WHERE w.email = ?1 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND w.thread IS NOT NULL AND w.thread != 'main'
     AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%' OR w.ref LIKE 'e%')
     AND NOT (w.ref LIKE 'a%' AND w.ts < ?2)
+    ${room ? "AND w.book_id = ?3" : ""}
     AND ${FOLLOWING_SQL("w")}
     AND NOT EXISTS (SELECT 1 FROM for_you f WHERE f.book_id = w.book_id AND f.thread = w.thread AND f.email = w.email)
   ORDER BY w.ts DESC LIMIT 100`;
+export const FOR_YOU_GAPS_SQL = gapsSql();
+export const FOR_YOU_ROOM_GAPS_SQL = gapsSql(true);
 export type ForYouGap = {
   book_id: string;
   room: string | null;
@@ -318,24 +324,34 @@ export function gapThreads(gaps: readonly ForYouGap[]): InboxThread[] {
 /** The web's Inbox in pages (GET /api/inbox/threads?limit=10&cursor=…, Gimenes: "load about 10 and scroll for
  *  more"): open threads only (no done section), newest first, keyset on (ts, book_id, thread) so a page never skips
  *  or repeats a row while new ones arrive on top. */
-export const FOR_YOU_PAGE_SQL = `SELECT f.*, b.title AS room, u.name AS last_author_name FROM for_you f
+const pageSql = (
+  room = false,
+) => `SELECT f.*, b.title AS room, u.name AS last_author_name FROM for_you f
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
   LEFT JOIN users u ON u.email = f.last_author
   WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL("f")}
+    ${room ? "AND f.book_id = ?6" : ""}
     AND (?2 IS NULL OR f.ts < ?2 OR (f.ts = ?2 AND (f.book_id < ?3 OR (f.book_id = ?3 AND f.thread < ?4))))
   ORDER BY f.ts DESC, f.book_id DESC, f.thread DESC LIMIT ?5`;
+export const FOR_YOU_PAGE_SQL = pageSql();
+export const FOR_YOU_ROOM_PAGE_SQL = pageSql(true);
 /** The open threads where something waits on the person (their red number, or a task, a question, a thread of
  *  theirs): on the first page whatever their age, so every row with a badge is in the list from the start and the
  *  Inbox number always has its rows. */
-export const FOR_YOU_WAITING_SQL = `SELECT DISTINCT f.*, b.title AS room, u.name AS last_author_name FROM for_you f
+const waitingSql = (
+  room = false,
+) => `SELECT DISTINCT f.*, b.title AS room, u.name AS last_author_name FROM for_you f
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
   JOIN waits w ON w.book_id = f.book_id AND w.thread = f.thread AND w.email = f.email
   LEFT JOIN users u ON u.email = f.last_author
   WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL("f")}
+    ${room ? "AND f.book_id = ?2" : ""}
     AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%')
   ORDER BY f.ts DESC LIMIT 100`;
+export const FOR_YOU_WAITING_SQL = waitingSql();
+export const FOR_YOU_ROOM_WAITING_SQL = waitingSql(true);
 export const FOR_YOU_PAGE_MAX = 50;
 /** A page's position: the last row's (ts, book_id, thread), opaque to clients. */
 export type ForYouCursor = { ts: number; book: string; thread: string };
