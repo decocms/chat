@@ -1035,6 +1035,9 @@ export const MeWait = z.object({
   about: z.optional(str),
   /** A wait from your agent (a<msg>, its hook question): its kind, for its tile. Null on other waits and older rows. */
   via: z.optional(str),
+  /** A u<thread> wait: the message that made the conversation unread for you (a mention, a reply, @room). A click on
+   *  its notification or its Inbox row opens the thread at it. Null on other waits and older rows. */
+  msg: z.optional(num),
   /** The person still has the wait, but the thread is hidden from their Inbox. */
   thread_dismissed: z.optional(z.nullable(z.literal(1))),
 });

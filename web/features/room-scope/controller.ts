@@ -1897,6 +1897,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           room: canonical.book.dm ? null : canonical.book.title,
           en: lang === "en",
         }),
+      // Also after this room was left: the app goes back to it.
+      (message) =>
+        services.actions.navigate({
+          roomId: scope.roomId,
+          thread: message.thread || "main",
+          messageId: message.id,
+        }),
       activity,
     );
   }

@@ -8,6 +8,7 @@ import { epicStatus } from "../../../shared/epicStatus";
 import { countsOf, needsYouHere, threadNeedsYou } from "../waits/model";
 import { isSmartInboxId } from "../../../shared/dm";
 import { urgentThreadWait, threadWait } from "../../../shared/threadWait";
+import { isUnreadWait } from "../../../shared/threadForYou";
 import type { StateBadgeInput } from "../waits/badge";
 import { messageIdentity, plainWaitText } from "../home/model";
 import type { ThreadDismissal } from "../home/personal";
@@ -107,6 +108,9 @@ export type ThreadInboxRow = {
   badge: StateBadgeInput | null;
   /** What waits on you there (the "Esperam por você" part of the list), or null: you only follow it. */
   ask: InboxAsk | null;
+  /** The message that made it unread for you (its u wait: a mention, a reply, @room): where the row opens without an
+   *  ask. */
+  unreadId?: number;
 };
 
 /** Match InboxRow's preview priority when recording what was visible at menu open. */
@@ -192,6 +196,7 @@ export function threadInboxRows(
       // As the room's row: a done thread has no badge; an open one shows what waits on you there.
       badge: done ? null : { waits: here.waits, count: here.count, level },
       ask: inboxAsk(here.waits),
+      unreadId: unreadId(here.waits),
     });
   }
   // An ask whose thread is not in the list yet (a later page, or a thread with no for_you row: Jev read a message
@@ -243,6 +248,7 @@ export function threadInboxRows(
       strong: here.count > 0,
       badge: { waits: here.waits, count: here.count, level },
       ask,
+      unreadId: unreadId(here.waits),
     });
   }
   return rows.sort(
@@ -267,12 +273,21 @@ export function inboxSections<T extends Pick<ThreadInboxRow, "ask">>(
   return { waiting, following: rows.filter((row) => !row.ask) };
 }
 
-/** Where a row opens: its thread, at the message that asks you (the room scrolls to it and lights it). */
-export const inboxTarget = (row: Pick<ThreadInboxRow, "item" | "ask">) => ({
-  roomId: row.item.book_id,
-  thread: row.item.thread,
-  ...(row.ask?.messageId !== undefined ? { messageId: row.ask.messageId } : {}),
-});
+const unreadId = (waits: readonly MeWait[]) =>
+  waits.find(isUnreadWait)?.msg ?? undefined;
+
+/** Where a row opens: its thread, at the message that asks you, else at the one that made it unread for you (the room
+ *  scrolls to it and lights it). */
+export const inboxTarget = (
+  row: Pick<ThreadInboxRow, "item" | "ask" | "unreadId">,
+) => {
+  const messageId = row.ask?.messageId ?? row.unreadId;
+  return {
+    roomId: row.item.book_id,
+    thread: row.item.thread,
+    ...(messageId !== undefined ? { messageId } : {}),
+  };
+};
 
 /** The Inbox's one number: the open threads unread for you (1 each), as the tray counts them. */
 export const threadInboxUnread = (rows: readonly ThreadInboxRow[]) =>
