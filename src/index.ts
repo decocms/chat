@@ -366,6 +366,8 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN busy_until INTEGER`,
   `ALTER TABLE members ADD COLUMN opened_at INTEGER`,
   `ALTER TABLE users ADD COLUMN lang TEXT`,
+  // 1: users.lang came from the PT · EN switch (the vb_lang cookie), not from the browser's language (src/lang.ts).
+  `ALTER TABLE users ADD COLUMN lang_set INTEGER`,
   `ALTER TABLE agents ADD COLUMN ctx_tokens INTEGER`,
   `ALTER TABLE agents ADD COLUMN ctx_window INTEGER`,
   `ALTER TABLE agents ADD COLUMN ctx_at INTEGER`,

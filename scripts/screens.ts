@@ -11972,9 +11972,12 @@ async function enterScreens(
  * room's chip and Dani (by the search) make the list, Caio is taken out ("Excluídos" with "Desfazer"), then the
  * message step with Feito and a due day. At 1440 px light it sends: the 5 s "Desfazer", then the broadcast's thread in
  * the smart Inbox. Then, as Bia, at each size and theme: the Inbox row ("Comunicado de …"), the DM's line with the
- * thread's card, and the thread with its card and "Marcar como feito"; after the click, the thread with "Feito". The
- * run fails if the list does not have the two people, Caio is not left out, the send does not reach Bia, the Inbox
- * row is not a broadcast's, or the card does not turn to Feito.
+ * thread's card and its "Marcar como feito", and the thread with its card and "Marcar como feito"; after the click,
+ * the thread with "Feito". As Dani, "Marcar como feito" on the DM's card (at 1440 px light), then the DM's card with
+ * "feito" at each size and theme. As the sender, the DM with Bia: the card has no button. The run fails if the list
+ * does not have the two people, Caio is not left out, the send does not reach Bia and Dani, the Inbox row is not a
+ * broadcast's, the DM's line is not in Portuguese with the due day as the app writes it ("seg., 21/12"), the DM's card
+ * has no button for its recipient or has one for the sender, or a card does not turn to Feito.
  */
 async function broadcastScreens(
   browser: import("playwright").Browser,
@@ -12133,8 +12136,10 @@ async function broadcastScreens(
   );
   const id = broadcasts[0]?.id;
   if (!id) throw new Error("broadcast: nothing was sent");
-  let target: { book_id: string; thread: string } | null = null;
-  for (let i = 0; i < 40 && !target; i++) {
+  type Target = { book_id: string; thread: string };
+  let target: Target | null = null,
+    daniTarget: Target | null = null;
+  for (let i = 0; i < 40 && !(target && daniTarget); i++) {
     const detail = await call<{
       recipients: {
         email: string;
@@ -12142,13 +12147,30 @@ async function broadcastScreens(
         thread: string | null;
       }[];
     }>(`/api/broadcasts/${id}`);
-    const row = detail.recipients.find((r) => r.email === bia);
-    if (row?.book_id && row.thread)
-      target = { book_id: row.book_id, thread: row.thread };
-    else await Bun.sleep(500);
+    const at = (email: string) => {
+      const row = detail.recipients.find((r) => r.email === email);
+      return row?.book_id && row.thread
+        ? { book_id: row.book_id, thread: row.thread }
+        : null;
+    };
+    target = at(bia);
+    daniTarget = at(dani);
+    if (!(target && daniTarget)) await Bun.sleep(500);
   }
   if (!target) throw new Error("broadcast: it never reached Bia");
+  if (!daniTarget) throw new Error("broadcast: it never reached Dani");
   const { book_id: dm, thread } = target;
+  // The DM's line: in Portuguese (nobody picked a language, so the team's default), with the due day as the app
+  // writes it, not the ISO date.
+  const dmLine = async (page: Page) => {
+    const text = await page
+      .locator("[data-chat-message]", { hasText: "Ligar o 2FA até sexta" })
+      .first()
+      .innerText();
+    assert.match(text, /Comunicado: Ligar o 2FA até sexta/);
+    assert.match(text, /Prazo: [a-zá]{3}\., \d{2}\/\d{2}/);
+    assert.doesNotMatch(text, /\d{4}-\d{2}-\d{2}|Announcement|Due:/);
+  };
 
   // The recipient (Bia): the Inbox row, the DM's line and the thread's card, then Feito.
   for (const [width, scheme] of combos) {
@@ -12168,12 +12190,28 @@ async function broadcastScreens(
     await skipTour(page);
     await page.locator(`[data-thread-card="${thread}"]`).waitFor();
     await page.locator("[data-thread-card-broadcast]").first().waitFor();
+    await page.locator(`[data-thread-card-done="${thread}"]`).waitFor();
+    await dmLine(page);
     if (!phone) await plainPreviews(page);
     await shot(page, `broadcast-dm-${suffix}.png`);
     await page.locator(`[data-thread-card="${thread}"]`).click();
     await page.locator('[data-broadcast-card="open"]').waitFor();
     await page.locator("[data-broadcast-done-button]").waitFor();
     await shot(page, `broadcast-thread-${suffix}.png`);
+    await context.close();
+  }
+  // The sender sees the DM's card while Bia's task is pending: no button.
+  {
+    const { context, page } = await open(1440, "light");
+    await page.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+    await skipTour(page);
+    await page.locator(`[data-thread-card="${thread}"]`).waitFor();
+    assert.equal(
+      await page.locator("[data-thread-card-done]").count(),
+      0,
+      "broadcast: the sender's DM card has the recipient's button",
+    );
+    await shot(page, "broadcast-dm-sender-light-1440.png");
     await context.close();
   }
   {
@@ -12203,14 +12241,52 @@ async function broadcastScreens(
     await shot(page, `broadcast-done-${scheme}-${width}.png`);
     await context.close();
   }
+  // Dani: "Marcar como feito" on the DM's card, without opening the thread. The card says "feito" at once.
+  {
+    const { context, page } = await open(1440, "light", dani);
+    await page.goto(`${base}/b/${daniTarget.book_id}`, {
+      waitUntil: "networkidle",
+    });
+    await skipTour(page);
+    await page
+      .locator(`[data-thread-card-done="${daniTarget.thread}"]`)
+      .click();
+    await page
+      .locator(
+        `[data-thread-card="${daniTarget.thread}"][data-thread-card-state="done"]`,
+      )
+      .waitFor({ timeout: 10_000 });
+    await context.close();
+  }
+  for (const [width, scheme] of combos) {
+    const { context, page } = await open(width, scheme, dani);
+    await page.goto(`${base}/b/${daniTarget.book_id}`, {
+      waitUntil: "networkidle",
+    });
+    await skipTour(page);
+    const card = page.locator(`[data-thread-card="${daniTarget.thread}"]`);
+    await card.and(page.locator('[data-thread-card-state="done"]')).waitFor();
+    assert.match(await card.innerText(), /feito/);
+    assert.equal(
+      await page.locator("[data-thread-card-done]").count(),
+      0,
+      "broadcast: a done card still has its button",
+    );
+    await shot(page, `broadcast-dm-done-${scheme}-${width}.png`);
+    await context.close();
+  }
   const after = await call<{ recipients: { email: string; status: string }[] }>(
     `/api/broadcasts/${id}`,
   );
-  assert.equal(
-    after.recipients.find((r) => r.email === bia)?.status,
-    "done",
-    "broadcast: Bia's Feito did not reach the sender's list",
-  );
+  for (const [email, name] of [
+    [bia, "Bia"],
+    [dani, "Dani"],
+  ] as const)
+    assert.equal(
+      after.recipients.find((r) => r.email === email)?.status,
+      "done",
+      `broadcast: ${name}'s Feito did not reach the sender's list`,
+    );
 }
 
 /**
