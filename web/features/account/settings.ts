@@ -3,6 +3,7 @@ export const SETTINGS_SECTIONS = [
   "profile",
   "agents",
   "cloud",
+  "emoji",
   "device",
 ] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
@@ -12,6 +13,7 @@ const pt = {
   profile: "Perfil",
   agents: "Agents",
   cloud: "Agents na nuvem",
+  emoji: "Emojis da empresa",
   device: "Este aparelho",
 };
 const en: Record<keyof typeof pt, string> = {
@@ -19,6 +21,7 @@ const en: Record<keyof typeof pt, string> = {
   profile: "Profile",
   agents: "Agents",
   cloud: "Cloud agents",
+  emoji: "Company emoji",
   device: "This device",
 };
 export const settingsText = (lang: "pt" | "en", key: keyof typeof pt) =>

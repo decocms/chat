@@ -291,6 +291,21 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       saved.push({ table: "avatar", value: `${type}:${bytes.byteLength}` });
       return 7;
     },
+    customEmoji: {
+      list: async () => ({ org: "example.com", emoji: [] }),
+      add: async (name, img) => {
+        saved.push({ table: "custom_emoji", value: `${name}:${img.type}` });
+        return name === "taken"
+          ? { error: ":taken: is already in use.", status: 409 }
+          : {
+              name,
+              key: `:example.com/${name}:`,
+              added_by: "test@example.com",
+              added_at: 1,
+            };
+      },
+      remove: async (name) => name === "hugo",
+    },
     setRoomIcon: async (_room, img) => {
       if (img && img.type !== "image/png")
         throw new Error("Use PNG, JPEG, WebP, GIF ou ICO.");
@@ -1737,6 +1752,49 @@ test("personal event contracts decode raw ws-me data and retain the literal new-
   });
   // The old tagged frame is not a JSON-RPC notification.
   expect(parsePersonEvent('{"t":"me"}')).toBeNull();
+});
+
+test("custom emoji: list, add a checked picture, refuse a name in use, remove (src/customEmoji.ts)", async () => {
+  const f = fixture();
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const put = (name: string, type: string, body: BodyInit) =>
+    f.app.request(`/api/org/emoji/${name}`, {
+      method: "PUT",
+      headers: { "content-type": type },
+      body,
+    });
+  expect(await (await f.app.request("/api/org/emoji")).json()).toEqual({
+    org: "example.com",
+    emoji: [],
+  });
+  expect(await (await put("hugo", "image/png", png)).json()).toEqual({
+    ok: true,
+    emoji: {
+      name: "hugo",
+      key: ":example.com/hugo:",
+      added_by: "test@example.com",
+      added_at: 1,
+    },
+  });
+  expect(f.saved).toContainEqual({
+    table: "custom_emoji",
+    value: "hugo:image/png",
+  });
+  // The content must be the declared type, like every picture.
+  expect((await put("hugo", "image/jpeg", png)).status).toBe(415);
+  expect((await put("hugo", "image/svg+xml", png)).status).toBe(415);
+  expect((await put("taken", "image/png", png)).status).toBe(409);
+  expect(
+    (await f.app.request("/api/org/emoji/hugo", { method: "DELETE" })).status,
+  ).toBe(200);
+  expect(
+    (await f.app.request("/api/org/emoji/nope", { method: "DELETE" })).status,
+  ).toBe(404);
+  const crossSite = fixture({ sameOrigin: false });
+  expect(
+    (await crossSite.app.request("/api/org/emoji/hugo", { method: "DELETE" }))
+      .status,
+  ).toBe(403);
 });
 
 test("avatar and room icon: same origin, type, size and rate limits keep their old answers", async () => {

@@ -29,6 +29,7 @@
     profile: "user-01",
     agents: "stars-01",
     cloud: "cloud-01",
+    emoji: "face-smile",
     device: "phone-01",
   };
   let current = $state<SettingsSection>(

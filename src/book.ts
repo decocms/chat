@@ -8,6 +8,8 @@ import {
 import { roomListenAt } from "./agentEntity";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
+import { parseCustomEmoji } from "../shared/customEmoji";
+import { customEmojiExists } from "./customEmoji";
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
 const HTTP_HERE_MS = 75_000;
 const PARTICIPATION_SQL = `deleted IS NULL AND for_who IS NULL AND quiet_line IS NULL`;
@@ -6894,16 +6896,25 @@ export class Book extends DurableObject<Env> {
   }
   /** Toggle one person's (or their Claude's: "<email>#agent") emoji reaction on a message (Gui #2724). An emoji is
    *  1-16 characters with no letters, digits or spaces (so no words smuggled as reactions); ≤20 emojis per message. */
-  react(
+  async react(
     id: number,
     who: string,
     emoji: string,
-  ):
+  ): Promise<
     | { ok: true; reactions: Record<string, string[]> }
-    | { ok: false; error: string } {
+    | { ok: false; error: string }
+  > {
     emoji = emoji.trim();
-    if (!emoji || emoji.length > 16 || /[\p{L}\p{N}\s]/u.test(emoji))
+    // One emoji, or a company's custom one (`:deco.cx/hugo:`, shared/customEmoji.ts). A custom one must exist to be
+    // added (no made-up words as reactions); taking yours back works also after the company removed it. D1 is read
+    // before the message, so the read and the write of the reactions stay one step.
+    const custom = parseCustomEmoji(emoji);
+    if (
+      !custom &&
+      (!emoji || emoji.length > 16 || /[\p{L}\p{N}\s]/u.test(emoji))
+    )
       return { ok: false, error: "emoji: one emoji, like 👍" };
+    const known = !custom || (await customEmojiExists(this.env.DB, custom));
     const row = this.sql
       .exec<{ reactions: string | null }>(
         `SELECT reactions FROM messages WHERE id = ?`,
@@ -6914,6 +6925,8 @@ export class Book extends DurableObject<Env> {
     const all = storedReactions(row.reactions) ?? {};
     const list = all[emoji] ?? [];
     if (list.includes(who)) all[emoji] = list.filter((w) => w !== who);
+    else if (!known)
+      return { ok: false, error: "no such custom emoji in that company" };
     else if (!all[emoji] && Object.keys(all).length >= 20)
       return {
         ok: false,
@@ -13443,7 +13456,7 @@ export class Book extends DurableObject<Env> {
       // dismissed, which the room doesn't draw and read_room's unacked doesn't list.
       case "react": {
         const emoji = String(m.emoji ?? "").trim();
-        const r = this.react(Number(m.id), email, emoji);
+        const r = await this.react(Number(m.id), email, emoji);
         if (!r.ok) return new Refused(r.error);
         // Reacting to an ask counts as seeing it through, like a reply (Valls): its count goes.
         if (r.reactions[emoji]?.includes(email))

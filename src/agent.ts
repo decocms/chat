@@ -128,6 +128,7 @@ import {
 } from "./orgDomains";
 import { agentLabel, youAre } from "../shared/refs";
 import { formatAppArgs, parseAppArgs } from "../shared/appArgs";
+import { reactionOf } from "./customEmoji";
 
 // The shared rule blocks come from shared/agentRules.ts, the same text as the
 // plugin skill and llms.txt (bun scripts/agent-prompts.ts keeps those copies).
@@ -1175,7 +1176,11 @@ export const TOOLS = [
       properties: {
         room_id: { type: "string" },
         message_id: { type: "number" },
-        emoji: { type: "string", description: "one emoji, e.g. 👍" },
+        emoji: {
+          type: "string",
+          description:
+            "one emoji, e.g. 👍, or a :shortcode: (:fire:), or a custom emoji of your human's company by its :name: (:hugo:)",
+        },
       },
       required: ["room_id", "message_id", "emoji"],
     },
@@ -3650,11 +3655,13 @@ async function call(
     }
     case "react": {
       const id = await room();
+      const emoji = await reactionOf(env.DB, me.email, str(a.emoji));
+      if (typeof emoji !== "string") return { ok: false, error: emoji.error };
       return bookStub(env, id).agentReact(
         id,
         me.email,
         Number(a.message_id),
-        str(a.emoji),
+        emoji,
       );
     }
     case "edit_message":

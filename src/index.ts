@@ -2,6 +2,8 @@ import { r2FileResponse } from "./r2FileResponse";
 import { botAckRoute, botAvatar, botMembersRoute, botPostRoute, botThreadRoute } from "./channelBot";
 import { LIVE_SEAT } from "./liveSeat";
 import { pictureResponse } from "./avatarStore";
+import { customEmojiObject } from "./customEmoji";
+import { customEmojiKey, parseCustomEmoji } from "../shared/customEmoji";
 import { agentAvatarKey } from "./agentAdmin";
 import { hookRoute } from "./hooks";
 import {
@@ -296,6 +298,8 @@ const SCHEMA = [
   // Folders on a person's rail (src/railFolders.ts): yours only; members.rail_folder says which folder a room is in.
   // Company domain aliases (src/orgDomains.ts ORG_DOMAINS_SCHEMA, same text: scripts read this file's SQL).
   `CREATE TABLE IF NOT EXISTS org_domains (alias TEXT PRIMARY KEY, canonical TEXT NOT NULL, token TEXT NOT NULL, added_by TEXT, added_at INTEGER, verified_at INTEGER)`,
+  // A company's custom emoji (src/customEmoji.ts CUSTOM_EMOJI_SCHEMA, same text); the pictures are R2 emoji/<org>/<name>.
+  `CREATE TABLE IF NOT EXISTS custom_emoji (org TEXT NOT NULL, name TEXT NOT NULL, added_by TEXT NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (org, name))`,
   // Incoming webhooks (src/hooks.ts): agent_id is the hook's bot (agents + room_agents, kind webhook); token_hash finds it, enc/iv is the token sealed so a member can see the URL again.
   `CREATE TABLE IF NOT EXISTS thread_hooks (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, thread TEXT NOT NULL, name TEXT NOT NULL, agent_id TEXT NOT NULL REFERENCES agents (id), avatar INTEGER, token_hash TEXT NOT NULL, enc TEXT NOT NULL, iv TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS thread_hooks_thread ON thread_hooks (book_id, thread)`,
@@ -1250,6 +1254,15 @@ app.get("/api/books/:id/bot-avatar/:bot", async (c) => {
   return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
 });
 
+// A custom emoji's picture (src/customEmoji.ts): any signed-in person, because a reaction with it shows in rooms of
+// people of other companies. The URL has no version (it is the reaction's key): revalidated by its ETag.
+app.get("/api/emoji/:org/:name", async (c) => {
+  const custom = parseCustomEmoji(
+    customEmojiKey(c.req.param("org"), c.req.param("name")),
+  );
+  const obj = custom && (await c.env.FILES.get(customEmojiObject(custom.org, custom.name)));
+  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
+});
 // Signed-in people only; the URL carries ?v=<version>, so it caches for good.
 app.get("/api/avatar/:email", (c) =>
   edgeCached(c, async () => {
