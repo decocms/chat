@@ -7836,3 +7836,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-18 · perf/me-cache-activity-stale · /api/me reuses people after activity pokes
+
+- Agent: Claude Opus 5.5
+- Context: D1 was overloaded (500 bursts on `/api/me`, `/api/rpc` and `/mcp`). Each new message pokes every member of the room `{t:"me", msg:1}`, and the unread writes poke them again. Each poke deleted the person's cached `/api/me`, so each member's next `/api/me` ran all of its reads again. The costliest read is the people query (about 5.9k rows a run in production).
+- Decision: A message poke (`msg: 1`) and an unread or read poke (`poke(..., { activity: true })` in `Book.pingUnread`, `readWaits`, `clearUnreadWait`) mark the cache stale and keep it. The next `/api/me` reads the rooms, waits and counts again, but reuses the kept `people` list when it is less than 5 min old (the same age as a cached answer). Every other poke still drops the cache. The response shape does not change.
+- Other options: Single-flight per person per isolate (a promise shared between requests can hang when the first request ends, and the devices of one person seldom share an isolate). A debounce or a short TTL on every poke (unread numbers and the rail would lag). A cheaper people query with a new index (a D1 migration, slower to ship during the incident).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
