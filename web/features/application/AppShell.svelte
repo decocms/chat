@@ -939,7 +939,13 @@
             {services}
             {ago}
           />{/snippet}</AppNavigation
-      >{/if}
+      >{:else if homeInbox}<!-- A phone's Inbox while your account loads: the bar's row (56px), so the list does not move
+           down when the bar lands (Gimenes, df22340d msg 3296). -->
+      <div
+        aria-hidden="true"
+        data-app-navigation-placeholder
+        class="sticky top-0 col-start-1 row-start-1 h-14 bg-sidebar md:hidden"
+      ></div>{/if}
     {#if $personal.me && framed}<!-- Desktop: one framed surface under the DM list and the page,
       the same as a room's (RoomLayoutFrame), so the list doesn't jump when you go from a DM back home. -->
       <div
@@ -956,6 +962,9 @@
         class={[
           phoneWelcome && "max-md:hidden",
           settings || dmRoute ? "hidden md:flex" : "",
+          // Nor under the phone's Threads (HomeInbox, `/?inbox`): the DMs are in Salas (smartTab), and under the list they
+          // jumped down when it loaded (Gimenes, df22340d msg 3296).
+          "max-md:group-has-[[data-home-phone-inbox]]/shell:hidden",
           "max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overscroll-contain md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2",
           // The settings' sections scroll with the aside; the home's lists scroll themselves (SmartSidebar), one scroll
           // each, with the user center pinned under them.

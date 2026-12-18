@@ -1895,14 +1895,18 @@ try {
           .locator("[data-chat-message]", { hasText: "O que falta" })
           .waitFor();
         await view.waitForTimeout(400);
-        // The timeline's foot is the chat's foot, and the space is above the first message.
+        // The timeline's foot is the chat's foot, and the space is above the first message. The timeline is as tall as
+        // the chat (msg 3296, so it does not move when older messages land): the space is above its first row.
         const gaps = () =>
           view.locator("[data-room-chat]").evaluate((node) => {
             const timeline = node.querySelector("[data-chat-timeline]")!;
             const frame = node.getBoundingClientRect(),
-              box = timeline.getBoundingClientRect();
+              box = timeline.getBoundingClientRect(),
+              first = (
+                timeline.firstElementChild ?? timeline
+              ).getBoundingClientRect();
             return {
-              above: box.top - frame.top,
+              above: first.top - frame.top,
               below: frame.bottom - box.bottom,
               scroll: node.scrollHeight - node.clientHeight,
             };
@@ -11534,7 +11538,7 @@ async function topbarClsScreens(
  * controls, the composer's box and the foot bar, and the page's `layout-shift` entries (the whole viewport, not only
  * the bar). The run fails if a control, the box or the foot bar differs by more than 0.5 px between the loading state
  * and the loaded view, if one moves after the load, or if the page's CLS is 0.001 or more (`--before` prints the
- * numbers without failing). The Inbox is only measured for now. It saves the loading and loaded room's thread.
+ * numbers without failing). Then it opens the Doc, Apps and search panes of a loaded thread while their data waits; each fails at a CLS of 0.05. It saves the loading and loaded room's thread and each pane.
  */
 async function phoneClsScreens(
   browser: import("playwright").Browser,
@@ -11777,12 +11781,7 @@ async function phoneClsScreens(
         moved,
         shifts: probe.shifts,
       });
-      // The phone's Inbox (`/?inbox`) is measured, not checked yet: its loading list shows the DM list under it
-      // (AppShell's aside, before `data-home-layout=chats` is there) and moves (a follow-up of msg 3296).
-      if (where === "inbox") continue;
-      // A DM's timeline swaps a 40 px row at its top for a 118 px one right after it loads: the messages at its foot
-      // stay, but the browser counts the timeline's top (measured, not checked yet; a follow-up of msg 3296).
-      if (probe.cls >= 0.001 && where !== "dm")
+      if (probe.cls >= 0.001)
         problems.push(`${label}: the page's CLS is ${probe.cls.toFixed(4)}`);
       if (drift > 0.5)
         problems.push(
@@ -11794,9 +11793,124 @@ async function phoneClsScreens(
         );
     }
   }
+  // The panes of a loaded room's thread (Doc in the foot bar, Apps in ⋮, the search): the data holds again while the
+  // pane opens, then lands. Shifts in the 500 ms after the tap count as the tap's (hadRecentInput); the pane's data
+  // lands after that.
+  const paneResults: { where: string; cls: number; shifts: unknown[] }[] = [];
+  for (const scheme of ["light", "dark"] as const) {
+    for (const pane of ["doc", "apps", "search"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        colorScheme: scheme,
+        locale: "pt-BR",
+      });
+      let release = () => {};
+      let hold: Promise<void> = Promise.resolve();
+      await context.route("**/api/**", async (route) => {
+        if (new URL(route.request().url()).pathname !== "/api/me") await hold;
+        await route.continue().catch(() => {});
+      });
+      await context.routeWebSocket(
+        (url) =>
+          url.pathname === "/realtime" || url.pathname.startsWith("/ws/"),
+        (socket) => {
+          const server = socket.connectToServer();
+          let order: Promise<void> = Promise.resolve();
+          socket.onMessage((frame) => server.send(frame));
+          server.onMessage((frame) => {
+            const wait = hold;
+            order = order.then(() => wait).then(() => socket.send(frame));
+          });
+        },
+      );
+      await context.addInitScript(() => {
+        const probe = { cls: 0, shifts: [] as unknown[] };
+        (window as unknown as { __pane: typeof probe }).__pane = probe;
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries() as (PerformanceEntry & {
+            value: number;
+            hadRecentInput: boolean;
+            sources?: { node?: Node | null }[];
+          })[]) {
+            if (entry.hadRecentInput) continue;
+            probe.cls += entry.value;
+            probe.shifts.push({
+              value: entry.value,
+              sources: (entry.sources ?? []).slice(0, 3).map((source) => {
+                const node = source.node;
+                const element =
+                  node instanceof Element
+                    ? node
+                    : (node?.parentElement ?? null);
+                return element
+                  ? `${element.tagName.toLowerCase()} ${[...element.attributes]
+                      .filter((attribute) => attribute.name.startsWith("data-"))
+                      .map((attribute) => attribute.name)
+                      .join(",")} ${element.className}`.slice(0, 120)
+                  : "?";
+              }),
+            });
+          }
+        }).observe({ type: "layout-shift", buffered: true });
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${id}?t=${thread}`, {
+        waitUntil: "networkidle",
+      });
+      await page.locator("[data-phone-thread-bar]").waitFor();
+      await page.waitForTimeout(1500);
+      await page.evaluate(() => {
+        const probe = (
+          window as unknown as { __pane: { cls: number; shifts: unknown[] } }
+        ).__pane;
+        probe.cls = 0;
+        probe.shifts = [];
+      });
+      hold = new Promise<void>((done) => (release = done));
+      if (pane === "doc")
+        await page.locator('[data-phone-thread-item="doc"]').tap();
+      else if (pane === "search")
+        await page.locator("[data-phone-search]:visible").tap();
+      else {
+        await page.locator("[data-phone-more]:visible").tap();
+        await page.locator('[data-phone-more-item="apps"]').tap();
+      }
+      await page.waitForTimeout(1200);
+      release();
+      await page.waitForLoadState("networkidle");
+      await page.waitForTimeout(2000);
+      // The pane shows: the phone's bar names it, with the room under it (RoomHeader's sheetPane).
+      await page
+        .locator("[data-room-bar]:visible [data-phone-room]")
+        .first()
+        .waitFor();
+      if (scheme === "light") {
+        const file = `phone-cls-${pane}-pane.png`;
+        await page.screenshot({ path: join(out, file) });
+        shots.push(file);
+      }
+      const probe = (await page.evaluate(
+        () => (window as unknown as { __pane: unknown }).__pane,
+      )) as { cls: number; shifts: unknown[] };
+      await context.close();
+      paneResults.push({
+        where: `${pane}-pane 390 ${scheme}`,
+        cls: probe.cls,
+        shifts: probe.shifts,
+      });
+      if (probe.cls >= 0.05)
+        problems.push(
+          `${pane}-pane 390 ${scheme}: the page's CLS is ${probe.cls.toFixed(4)}: ${JSON.stringify(probe.shifts)}`,
+        );
+    }
+  }
+  for (const result of paneResults)
+    console.log(`phone-cls ${result.where}: CLS ${result.cls.toFixed(4)}`);
   await Bun.write(
     join(out, "phone-cls.json"),
-    JSON.stringify(results, null, 2),
+    JSON.stringify({ views: results, panes: paneResults }, null, 2),
   );
   for (const result of results)
     console.log(

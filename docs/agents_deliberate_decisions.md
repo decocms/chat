@@ -8250,3 +8250,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-18 · fix/phone-cls-inbox-dm · The phone's Inbox and a DM load without moving: what landed late gets a reserved place or a new node
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3296), the coordinator's phase 3: fix the Inbox (`/?inbox`) CLS of 0.27 and a DM's of 0.07–0.20 at 390 px; measure the Doc, Apps and search panes. `--phone-cls` named the sources: the Inbox's list moved 56 px down when the bar (AppNavigation, drawn only with your account) landed; the DM list (AppShell's `aside[data-home-dms]`) sat under the Threads list and jumped down as it loaded; the list's loading row slid down when the next page came. In a short DM the timeline (bottom-anchored with `mt-auto`) grew upwards when older messages landed, and the older-messages line moved up over them.
+- Decision: AppShell keeps the bar's 56 px row (`data-app-navigation-placeholder`, phone only) on the Inbox route until your account loads. The DM list is hidden under the phone's Threads (`data-home-phone-inbox`): AppShell's comment says the DMs are in Salas, and the list was only reachable by scrolling past every thread. The timeline is `flex min-h-full flex-col justify-end` (its rows still at the chat's foot, the start of a long chat still reachable) so its box does not move. The loading row of the thread list and the older-messages line are keyed by page (`{#key}`), so the next page replaces them with a new node instead of moving them; surface.ts already re-observes the older line after each mutation. All views are 0.0000 now; the panes were already 0.0000 (they draw from the room's data).
+- Other options: Make the loading rows `position: absolute` (they would cover rows). Keep the DM list under Threads and reserve the viewport under the loading list (the list would jump up when short).
+- Risk: medium (the timeline's layout is in every chat; `--popin` checks that a short conversation stays at the foot)
+- Undo: Revert the pull request.
+- Status: open
