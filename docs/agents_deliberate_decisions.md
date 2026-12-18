@@ -8134,6 +8134,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Context: Gimenes (deco.chat 38fcd452 msg 3126): the sidebar's pinned "chat" (ChatPinned, #1379) was drawn by a different component than the other rows, and was narrower. It wrapped InboxRow without the rows' edge-to-edge inset (`-mx-2`) and had its own red dot instead of the unread number.
 - Decision: ChatPinned draws `ConversationRow` (the DM and group row of DmNav and of Pra você) with the Inbox's room (`inboxChatRow`, #1460) as its DM, in a `-mx-2` wrapper as DmNav's `li`. ConversationRow takes four optional props for chat only: `title`, `href` (null: a button, the Inbox opens on click), `pinned` and `fallback` (the line before chat wrote anything). The unread is the rows' number (StateBadge), so InboxRow's `dot` prop, used only here, is gone. Before the Inbox has a line, the row's room is the DM stand-in (`standIn`, now exported). `--inbox-chat` asserts that chat's row has the same box (left, width, height, padding) as a thread row under it, and the same left, width and padding as a DM row on the DMs tab, in light and dark.
 - Other options: Keep InboxRow and only add the inset (two components would drift again). A dot for news without a number (the rows have none).
+
+### 2026-12-18 · fix/phone-threads-button · Phone: a Threads button opens the room's threads
+
+- Agent: Claude Opus 5.5
+- Context: After #1462 (no threads drawer from the title) a phone had no way to the room's threads from the room's main chat: ← there goes to the home, and the home's Threads tab lists only your threads, not the room's. Gui reported it as a regression (deco.chat df22340d thread 08810332). Option A: a Threads button in the top bar of the room's main chat; the title stays plain (Gimenes, msg 3135).
+- Decision:
+  - The phone's `side` sheet and its Drawer come back as before #1462 (`RoomSheet` `"side"`, RoomLayoutFrame's Drawer, the `inert` guards, `closeSidebar`, `header.onopenside`). The Sidebar's grab handle does not come back: RoomScene hid it.
+  - The button is the first icon at the end of the bar, only in a room's main chat (not in a thread, a DM, a group or the smart Inbox). Its icon is `layers-two-01`, the icon of the home's Threads tab, and its label is "Threads".
+  - `--phone-thread-bar` also opens the room's main chat (light and dark, 390 px): the title is not a button, the Threads button opens the drawer with the thread, and a tap on the thread opens it and closes the drawer.
+- Other options: Revert #1462 (option B: the title opens the drawer again). Put the threads in ⋮ (hidden in a menu, against "Obvious before clean").
 - Risk: low
 
 ### 2026-12-18 · pager-tts · Text to speech for the deco pager: Aura in English, WAV 16 kHz

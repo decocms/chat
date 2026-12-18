@@ -526,8 +526,8 @@
             />{/if}</IconButton
         >{/snippet}</Snapshot
     >{/key}
-  <!-- Only the place you are in: no tap opens a list of the room's threads (Gimenes, df22340d msg 3135); ← goes back
-       to the room, and the Home's Threads tab lists them. -->
+  <!-- Only the place you are in: a tap on the title opens nothing (Gimenes, df22340d msg 3135). The room's threads are
+       the Threads button on the right (the room's main) and ← (a thread). -->
   <div
     data-phone-title
     class="flex min-w-0 flex-1 basis-0 items-center justify-start gap-2 px-1.5 py-1 text-left font-sans text-foreground md:hidden"
@@ -782,6 +782,21 @@
           >{/if}
       </div>{/if}
     <!-- In a thread the top bar keeps only ← and the title (A, msg 2985): "Seus agents" stays on the Inbox's main. -->
+    <!-- Phone, a room's main: Threads opens the drawer with the room's threads (Gui, df22340d thread 08810332); the
+         title stays plain text (Gimenes, msg 3135). -->
+    {#if $geometry.mobile && !threadBar && roomMain && !solo}<IconButton
+        label={t("Threads")}
+        tooltipSide="bottom"
+        data-phone-threads
+        aria-pressed={$geometry.sheet === "side"}
+        size="icon"
+        class={[HEADER_PHONE_ICON, "aria-pressed:bg-accent md:hidden"].join(
+          " ",
+        )}
+        onclick={(event) => {
+          if (live(event)) header.onopenside();
+        }}><Icon icon="layers-two-01" size={20} /></IconButton
+      >{/if}
     {#if $geometry.mobile && agents && !threadBar}{@render agents()}{/if}
     {#if $geometry.mobile && !threadBar}{#each phoneBar as item (item.pane)}<IconButton
           label={item.label}
