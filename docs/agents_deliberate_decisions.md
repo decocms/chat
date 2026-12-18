@@ -7717,3 +7717,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. After a reload of an in-app page, back still pops to the page before (the browser keeps the entry and its mark).
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-17 · feat/folders-rename-move · Folder names, delete and undo without a new route
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the mock "pastas" (rename inline, "Cor da pasta ›", "Excluir pasta" with "Desfazer", "Mover para pasta ›", a new folder with its name field). Some details were not in the mock.
+- Decision:
+  - "Excluir pasta" and "Desfazer" use the existing routes: `POST /api/rail` without the folder (the server already deletes a folder that is not sent), then `POST /api/rail` with the old rail and `POST /api/rail/folders/:id` with the old name and color. The native clients need no server change.
+  - A new folder gets its first room's name and the next free color on the server at once, before its name field opens. Thus no client ever shows an unnamed folder, also when the person closes the tab with the field open.
+  - A folder that has no name (made before this change) shows its first room's name in every place, not "Pasta".
+  - A room dropped on a room also opens the new folder's name field, as "Nova pasta…" does.
+  - `FolderSettings` (the name and color dialog) is deleted: the menu's "Cor da pasta ›" and the name field do its work.
+  - The folder changes go one after the other (`later` in the navigation controller), because the rooms session runs one rail save at a time and drops a second one.
+- Other options: A `DELETE /api/rail/folders/:id` route (a server change for each client, for a result that two calls already give). Keep the name `null` until Enter (an unnamed folder stays if the tab closes). Show "Pasta" for old folders (the feedback was "Pasta, Pasta, Pasta").
+- Risk: low. "Desfazer" after a reload is not possible: the rail before the delete is only in memory.
+- Undo: Revert the commit.
+- Status: open
