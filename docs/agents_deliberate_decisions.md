@@ -7520,3 +7520,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. At "Só menções" (the default) a reply, a DM line, a task in review or an agent's question no longer shows a number on a thread row; the row is still bold. An `@mention` that Jev does not read as an ask, from an agent, has no `m` wait.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · feat/sidebar-topbar-search-right · One sidebar top bar for room and Inbox
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked that the room's and the Inbox's sidebar top bars have the same button size and place, search always last, tooltips on every button, no "Done" chip in a room, and "Pra você" and "DMs" in the Inbox.
+- Decision:
+  - A new `SidebarBarButton` (`web/lib/components/`): 26px high (as `FilterChip`), square for an icon, ghost and muted, filled when pressed, with a tooltip under it. No existing component has this size: `IconButton` is 24, 28 or 32px. The room's Não lidas, pins and search and the Inbox's search use it. The Inbox's `+` (`NewMessage`, an `IconButton`) is sized to 26px by its slot, so `NewMessage` does not change.
+  - `FilterChip` gets an optional `tooltip`. Both bars use 26px controls (not the 32px of the main top bar) and 12px of side padding (the room's value; the Inbox had 8px).
+  - Order: room is Pra você, Todas | Não lidas, pins, search. Inbox is Pra você, DMs | +, search. On a phone the room's search button stays hidden (the phone's top bar has search).
+  - "Done" is removed as a chip and from `InboxFilter`. A done thread stays in "Todas", muted, and its row menu still has "Reabrir thread". The "Todas" tooltip says that done threads are there.
+  - Tooltip texts: "Threads que esperam por você", "Todas as threads da sala, feitas também", "Threads e conversas para você, de todas as salas", "Suas mensagens diretas e grupos", "Buscar na sala (/)" (Gimenes), "Buscar no Inbox (/)", "Só não lidas", "Fixados".
+- Other options: use 32px controls in both bars (the main top bar's size; the pills would then be shorter than the buttons); keep a "Done" view in a menu.
+- Risk: low. Only the look of two bars and one filter change.
+- Undo: revert the commit.
+- Status: open

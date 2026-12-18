@@ -338,6 +338,14 @@ const EN: Readonly<Record<string, string>> = {
   "Buscar threads e mensagens": "Search threads and messages",
   "Fechar busca": "Close search",
   "Buscar no Inbox": "Search the Inbox",
+  "Buscar no Inbox (/)": "Search the Inbox (/)",
+  "Buscar na sala (/)": "Search this room (/)",
+  "Threads que esperam por você": "Threads waiting on you",
+  "Todas as threads da sala, feitas também":
+    "Every thread in the room, done ones too",
+  "Threads e conversas para você, de todas as salas":
+    "Threads and chats for you, from all your rooms",
+  "Suas mensagens diretas e grupos": "Your direct messages and groups",
   "Busque por texto de mensagem.": "Search by message text.",
   "Nenhum resultado": "No results",
   "Não foi possível buscar no histórico.": "Could not search message history.",

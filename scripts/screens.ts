@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3496,6 +3496,7 @@ try {
   if (flag("bot-existing")) await botExistingScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("unread-only")) await unreadOnlyScreens(browser, shots);
+  if (flag("sidebar-bar")) await sidebarBarScreens(browser, shots);
   if (flag("done-avatar")) await doneAvatarScreens(browser, shots);
   if (flag("for-you-empty")) await forYouEmptyScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
@@ -7022,7 +7023,7 @@ async function threadParityScreens(
       await page.mouse.move(0, 0);
       await rows(page);
       await shot("sidebar");
-      await page.locator("[data-inbox-chip=done]").click();
+      await page.locator("[data-inbox-chip=all]").click();
       await row(page, closed).waitFor();
       await page.mouse.move(0, 0);
       if (!phone) await shot("sidebar-done");
@@ -7075,10 +7076,10 @@ async function threadParityScreens(
 
 /**
  * A thread row's menu in the room's inbox (--threadmenu): a right-click at 1440 px, "Copiar link da thread" and the
- * room's "Copiado", "Marcar como feita" (the row reads as done at once and moves to the Done chip), then the Done
- * chip with "Reabrir thread". At 390 px a long press in the drawer opens the same menu (the thread does not open,
+ * room's "Copiado", "Marcar como feita" (the row reads as done at once and stays in Todas, muted), then Todas with
+ * "Reabrir thread". At 390 px a long press in the drawer opens the same menu (the thread does not open,
  * the drawer stays), then the status item.
- * The run fails if the clipboard does not hold the thread's link or the thread is not under the Done chip.
+ * The run fails if the clipboard does not hold the thread's link or the thread is not under Todas.
  */
 async function threadMenuScreens(
   browser: import("playwright").Browser,
@@ -7145,7 +7146,7 @@ async function threadMenuScreens(
     .waitFor();
   await desk.mouse.move(0, 0);
   await shot(desk, "threadmenu-done-all-chip-1440.png");
-  await desk.locator("[data-inbox-chip=done]").click();
+  await desk.locator("[data-inbox-chip=all]").click();
   await row(desk, thread).waitFor({ state: "visible" });
   await row(desk, thread).click({ button: "right" });
   await menu(desk).locator("[data-thread-menu-status=reopen]").waitFor();
@@ -7183,7 +7184,7 @@ async function threadMenuScreens(
   await phone
     .locator(`[data-thread-menu="${other}"] [data-thread-menu-status=done]`)
     .tap();
-  await phone.locator("[data-inbox-chip=done]").tap();
+  await phone.locator("[data-inbox-chip=all]").tap();
   await row(phone, other).waitFor({ state: "visible" });
   await shot(phone, "threadmenu-done-390.png");
   await phone.close();
@@ -8455,6 +8456,113 @@ async function inboxBriefScreens(
  * the toggle off (every thread, the unread ones first) and on (only the unread threads), and after a reload (the toggle
  * stays on). The run fails if a list is wrong or the toggle does not stay on.
  */
+/** The sidebar's top bar in a room and in the Inbox (Gimenes, 2026-12-18): the same 26px buttons in the same place,
+ *  search always last, a tooltip on each, "Pra você | Todas" in a room (no Done) and "Pra você | DMs" in the Inbox. At
+ *  1440 px in light and dark it saves each bar, then each with the search's tooltip open. The run fails if search is
+ *  not the last button, a room shows a Done chip, or the two bars' buttons differ in size or in their right margin. */
+async function sidebarBarScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const id = await threadRoom(
+    "Sala da barra",
+    [
+      { id: "e0000b01", title: "Revisar o fluxo de cadastro", pinned: true },
+      { id: "e0000b02", title: "Atualizar a página de preços" },
+      { id: "e0000b03", title: "Fechar o relatório do mês", done: true },
+    ],
+    setup,
+    colleague,
+  );
+  await setup.close();
+  type Box = { width: number; height: number; right: number };
+  const buttons = (p: Page, bar: string) =>
+    p
+      .locator(`${bar} [data-sidebar-header]`)
+      .first()
+      .evaluate((header) => {
+        const edge = header.getBoundingClientRect().right;
+        return [...header.querySelectorAll("button")]
+          .filter(
+            (b) =>
+              b.getAttribute("role") !== "tab" &&
+              !b.closest("[data-inbox-search]") &&
+              b.offsetParent,
+          )
+          .map((b) => {
+            const r = b.getBoundingClientRect();
+            return {
+              search: b.hasAttribute("data-inbox-search-open"),
+              width: r.width,
+              height: r.height,
+              right: edge - r.right,
+            };
+          });
+      });
+  const sizes: Record<string, Box[]> = {};
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    const page = await context.newPage();
+    for (const [where, path, bar] of [
+      ["room", `/b/${id}`, "[data-sidebar-inbox]"],
+      ["inbox", "/", "[data-home-sidebar]"],
+    ] as const) {
+      await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
+      await page.locator(`${bar} [data-inbox-search-open]`).waitFor();
+      await page.mouse.move(700, 600);
+      await page.waitForTimeout(400);
+      const found = await buttons(page, bar);
+      assert(found.at(-1)?.search, `${where}: search is not the last button`);
+      if (where === "room") {
+        const chips = await page
+          .locator(`${bar} [data-inbox-chip]`)
+          .evaluateAll((all) =>
+            all.map((c) => c.getAttribute("data-inbox-chip")),
+          );
+        assert(
+          chips.join() === "you,all",
+          `room: chips are ${chips.join()}, not you,all`,
+        );
+      }
+      sizes[where] = found;
+      const box = (await page.locator(bar).first().boundingBox())!;
+      // Wider than the sidebar: the search's tooltip opens past its right edge.
+      const clip = { x: box.x, y: box.y, width: box.width + 120, height: 120 };
+      const file = `sidebar-bar-${where}-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, file), clip });
+      shots.push(file);
+      await page.locator(`${bar} [data-inbox-search-open]`).hover();
+      await page.locator("[data-slot=tooltip-content]").waitFor();
+      await page.waitForTimeout(300);
+      const tip = `sidebar-bar-${where}-tooltip-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, tip), clip });
+      shots.push(tip);
+    }
+    const [room, inbox] = [sizes.room!, sizes.inbox!];
+    const last = (list: Box[]) => list.at(-1)!;
+    assert(
+      last(room).height === last(inbox).height &&
+        last(room).width === last(inbox).width &&
+        Math.abs(last(room).right - last(inbox).right) < 1,
+      `the search buttons differ: room ${JSON.stringify(last(room))}, inbox ${JSON.stringify(last(inbox))}`,
+    );
+    await context.close();
+  }
+}
+
 async function unreadOnlyScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -8481,7 +8589,7 @@ async function unreadOnlyScreens(
   const tid = (index: number) => `e000000${index + 1}`;
   const id = await threadRoom(
     "Sala com não lidas",
-    // The last one is done: the Done chip shows too, the widest bar.
+    // The last one is done: it stays in Todas, muted.
     titles.map((title, index) => ({
       id: tid(index),
       title,
