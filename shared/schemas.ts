@@ -1396,6 +1396,18 @@ export const AppRelease = z.object({
   /** The deco-chat CLI version inside this release (decocms/chat-desktop's release.json; a tray-v release of decocms/chat
    *  carries its own version). Absent when it could not be read. src/updateHint.ts compares the app's CLI with it. */
   cli: z.optional(z.string()),
+  /** What is new, release by release, newest first (decocms/chat-desktop's release.json `notes`: the newest versions up to
+   *  this one, 1-3 short lines each in pt and en). The app's update card shows those above the installed version.
+   *  Absent when release.json has none (a tray-v release, an older release, or it could not be read). */
+  notes: z.optional(
+    z.array(
+      z.object({
+        version: z.string(),
+        pt: z.array(z.string()),
+        en: z.array(z.string()),
+      }),
+    ),
+  ),
 });
 export type AppRelease = z.infer<typeof AppRelease>;
 export const LoginContextQuery = z.object({
