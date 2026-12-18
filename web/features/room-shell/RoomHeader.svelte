@@ -382,19 +382,14 @@
   // the chat lists them all (SidePanelCard); with one open, its tabs are at the panel's top (SidePanelTabs). The bar
   // keeps one button that opens and closes the panel (Valls, side panel preview).
   const split = $derived(!$geometry.mobile && $geometry.documentVisible);
-  // The panel's items go in ⋮ while the panel is shut; ⋮ hides where nothing is left for it to show.
+  // The panel shut: its items are in the panel icon's menu where the card does not show.
   const panelInMenu = $derived(!split && !!panelMenu?.items.length);
-  const moreHidden = $derived(
-    panelInMenu
-      ? cardOpens
-        ? phoneRenamable
-          ? "[@media(hover:hover)]:@6xl/room-layout:hidden"
-          : "@6xl/room-layout:hidden"
-        : ""
-      : "[@media(hover:hover)]:hidden",
-  );
-  // The last input in the window: a pointer or a key. ⋮ gives the focus back only to the keyboard.
+  // The last input in the window: a pointer or a key. A menu gives the focus back to its button only to the keyboard
+  // (Enter, arrows, Esc), so no tooltip opens after a click (as ThreadMenu).
   let moreByPointer = true;
+  function closeAutoFocus(event: Event) {
+    if (moreByPointer) event.preventDefault();
+  }
   // ◫ (or ⌥⌘B) opens the panel with no item picked: on a computer the column shows the launcher (Valls).
   function togglePanel() {
     if (!current()) return;
@@ -441,6 +436,17 @@
   onpointerdowncapture={() => (moreByPointer = true)}
   onkeydown={onwindowkeydown}
 />
+{#snippet threadActions()}<DropdownMenuItem
+    data-desktop-more-item="link"
+    class="[@media(hover:hover)]:hidden"
+    onSelect={copyOpenThreadLink}
+    ><Icon icon="link-01" />{t("Copiar link da thread")}</DropdownMenuItem
+  ><DropdownMenuItem
+    data-desktop-more-item="rename"
+    class="[@media(hover:hover)]:hidden"
+    onSelect={openRename}
+    ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
+  >{/snippet}
 {#snippet callFace(menu: boolean)}
   <Icon icon="phone" />
   <span class={HEADER_COMPACT_LABEL}>{t("Call")}</span>
@@ -657,35 +663,31 @@
               onclick={(event) => {
                 if (live(event) && current()) onstartcall();
               }}>{@render callFace(false)}</IconButton
-            >{/if}{/if}{#if panelInMenu || phoneRenamable}<!-- One ⋮ ("Mais opções") at the bar's end (Gimenes, msg 2971). With the panel
-             shut, where the card beside the chat does not show (a narrow room, a call beside the chat), it lists the
-             panel's items, as the card does. With no hover (a tablet) it also has the thread's actions (no pencil
-             after the title there). With hover and the card on screen there is no ⋮. --><DropdownMenu
+            >{/if}{/if}{#if panelInMenu}<!-- The panel shut where the card beside the chat does not show (a narrow room, a call
+             beside the chat): the panel's icon opens a menu with the card's items (Valls msg 3009, Gimenes msg 3016).
+             On a tablet the thread's actions follow after a separator: one button, never two. --><DropdownMenu
             ><DropdownMenuTrigger
               >{#snippet child({ props })}<IconButton
                   {...props}
-                  label={t("Mais opções")}
+                  label={t("Painel")}
                   tooltipSide="bottom"
-                  data-desktop-more
-                  data-room-panel-menu={panelInMenu ? "" : undefined}
+                  data-room-panel-menu
                   size={HEADER_ICON_BUTTON}
                   class={[
                     "shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
-                    moreHidden,
-                  ].join(" ")}
-                  ><Icon icon="dots-vertical" size={18} /></IconButton
+                    cardOpens && "@6xl/room-layout:hidden",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  ><Icon icon="layout-right" size={18} /></IconButton
                 >{/snippet}</DropdownMenuTrigger
             ><DropdownMenuContent
               align="end"
               sideOffset={6}
               data-desktop-more-menu
               class={[studioType, "w-56"].join(" ")}
-              onCloseAutoFocus={(event) => {
-                // A pointer: no focus back on ⋮, so its tooltip does not open over the panel (as ThreadMenu). The
-                // keyboard (Enter, arrows, Esc) gets its focus back.
-                if (moreByPointer) event.preventDefault();
-              }}
-              >{#if panelInMenu && panelMenu}<DropdownMenuLabel
+              onCloseAutoFocus={closeAutoFocus}
+              >{#if panelMenu}<DropdownMenuLabel
                   class="text-xs font-normal text-muted-foreground"
                   >{panelMenu.label}</DropdownMenuLabel
                 >{#each panelMenu.items as item (item.pane)}<DropdownMenuItem
@@ -703,23 +705,35 @@
                         class="text-xs text-muted-foreground tabular-nums"
                         >{item.count}</span
                       >{/if}</DropdownMenuItem
-                  >{/each}{/if}{#if phoneRenamable}{#if panelInMenu}<DropdownMenuSeparator
-                    class="[@media(hover:hover)]:hidden"
-                  />{/if}<DropdownMenuItem
-                  data-desktop-more-item="link"
+                  >{/each}{/if}{#if phoneRenamable}<DropdownMenuSeparator
                   class="[@media(hover:hover)]:hidden"
-                  onSelect={copyOpenThreadLink}
-                  ><Icon icon="link-01" />{t(
-                    "Copiar link da thread",
-                  )}</DropdownMenuItem
-                ><DropdownMenuItem
-                  data-desktop-more-item="rename"
-                  class="[@media(hover:hover)]:hidden"
-                  onSelect={openRename}
-                  ><Icon icon="pencil-01" />{t(
-                    "Renomear thread",
-                  )}</DropdownMenuItem
-                >{/if}</DropdownMenuContent
+                />{@render threadActions()}{/if}</DropdownMenuContent
+            ></DropdownMenu
+          >{/if}{#if phoneRenamable && (!panelInMenu || cardOpens)}<!-- No hover (a tablet), so no pencil after the
+             title: the thread's actions in ⋮, as on the phone. Where the panel's icon holds them (a narrow room) there
+             is no ⋮. With hover there is no ⋮. --><DropdownMenu
+            ><DropdownMenuTrigger
+              >{#snippet child({ props })}<IconButton
+                  {...props}
+                  label={t("Mais opções")}
+                  tooltipSide="bottom"
+                  data-desktop-more
+                  size={HEADER_ICON_BUTTON}
+                  class={[
+                    "shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground [@media(hover:hover)]:hidden",
+                    panelInMenu && "@max-6xl/room-layout:hidden",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  ><Icon icon="dots-vertical" size={18} /></IconButton
+                >{/snippet}</DropdownMenuTrigger
+            ><DropdownMenuContent
+              align="end"
+              sideOffset={6}
+              data-desktop-more-menu
+              class={[studioType, "w-56"].join(" ")}
+              onCloseAutoFocus={closeAutoFocus}
+              >{@render threadActions()}</DropdownMenuContent
             ></DropdownMenu
           >{/if}
       </div>{/if}

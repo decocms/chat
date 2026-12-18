@@ -132,7 +132,7 @@ export async function pickDesktopPane(
   page: Page,
   pane: Exclude<DocumentPane, "view">,
 ) {
-  // The panel open has ✕ in its header; shut, the card or, in a narrow room, the bar's ⋮ opens it (Gimenes).
+  // The panel open has ✕ in its header; shut, the card or, in a narrow room, the bar's panel icon opens it (Gimenes).
   const close = page.locator(
     "[data-side-panel-header] [data-side-panel-close]",
   );
@@ -154,7 +154,7 @@ export async function pickDesktopPane(
     return;
   }
   if (!(await close.count())) {
-    // A narrow room: the bar's ⋮ lists the panel's items (Gimenes, msg 2971).
+    // A narrow room: the bar's panel icon opens a menu with the panel's items (Gimenes, msgs 2971, 3016).
     await page.locator("[data-room-bar] [data-room-panel-menu]").click();
     await page
       .locator(`[data-desktop-more-menu] [data-room-panel-menu-item="${pane}"]`)

@@ -7987,3 +7987,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · docs/rule-14-narrow · Narrow room: the panel icon opens the menu
+
+- Agent: Claude Opus 5.5
+- Context: After #1450, Valls (thread e29d6c87, msg 3009) asked that the narrow room's menu open from the panel icon, which already holds the items to open; Gimenes approved (msg 3016).
+- Decision: In a narrow room or with a call beside the chat, the panel shut, the bar's button is the panel icon ("Painel", `data-room-panel-menu`) and its menu has the panel's items, then the thread's actions after a separator on a tablet. Where the card shows, a tablet keeps ⋮ with only the thread's actions. The two buttons hide each other with the same container query (`@6xl` and `@max-6xl` of the room layout), so the bar never has both. The wide tablet's ⋮ no longer lists the panel's items beside the card.
+- Other options: One button whose icon changes with the width (its label and tooltip cannot follow a container query).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

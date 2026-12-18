@@ -726,8 +726,8 @@
       : sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane),
   );
   const panelExtra = $derived(sidePanelExtra(panelItems, panelTabs));
-  // The panel's ✕ (or Esc on the launcher). Only a keyboard close moves the focus: to the bar's ⋮ with the panel's
-  // items where the room is too narrow for the card, else to the composer. A pointer close moves no focus. After a mouse close the top bar,
+  // The panel's ✕ (or Esc on the launcher). Only a keyboard close moves the focus: to the bar's panel icon (its menu has
+  // the panel's items) where the room is too narrow for the card, else to the composer. A pointer close moves no focus. After a mouse close the top bar,
   // whose buttons now run under the pointer, takes no hover until the mouse moves, so no tooltip opens on its own
   // (Gimenes, 2026-12-18). Not after a touch: a tap has no move, so the bar would miss the next tap. `card`: the last
   // tab's × (its button is gone), whose keyboard close goes to what opens the panel again, the card's first row, where
@@ -830,9 +830,9 @@
       if ($geometry.pane === "view") paneFocus.set(false);
       $view?.sideFile.owner.close();
     }
-    // The last tab's ×: the panel closes and the card beside the chat comes back (the narrow room's ⋮ where it has no
-    // card), as on the desktop (Valls, Dec 18, chat-desktop#268; before, the column stayed open on the launcher).
-    // ⌥⌘B with no tab still opens the launcher.
+    // The last tab's ×: the panel closes and the card beside the chat comes back (the narrow room's panel icon where
+    // it has no card), as on the desktop (Valls, Dec 18, chat-desktop#268; before, the column stayed open on the
+    // launcher). ⌥⌘B with no tab still opens the launcher.
     if (last) {
       sidePanelLauncher.set(false);
       closePanel(from, by, true);
