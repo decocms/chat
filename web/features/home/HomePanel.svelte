@@ -37,6 +37,7 @@
   import Requests from "../app-navigation/Requests.svelte";
   import InboxShortcut from "../user-center/InboxShortcut.svelte";
   import CompanyRooms from "../app-navigation/CompanyRooms.svelte";
+  import { ORGS_PREVIEW } from "../orgs/flag";
   import { corporateDomain } from "../../../shared/dm";
   import { userCenterCount } from "../user-center/count";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -73,6 +74,8 @@
     ondismiss,
     ongroup,
     company,
+    orgs,
+    onorg,
     oncompany,
     oncompanyopen,
     oncompanyclose,
@@ -369,11 +372,14 @@
           : text("chatsTitle")}
       </h1>
       <!-- Rooms open to your company that you did not join (2×2 grid): never in the list, join one from here. -->
-      {#if $account.me && corporateDomain($account.me.email)}<CompanyRooms
+      {#if $account.me && (corporateDomain($account.me.email) || (ORGS_PREVIEW && $orgs?.list.length))}<CompanyRooms
           phone
           rooms={$company ?? []}
+          orgs={$orgs?.list ?? []}
+          orgsState={$orgs?.state ?? "fresh"}
           {lang}
           onjoin={oncompany}
+          onopenorg={onorg}
           onopen={oncompanyopen}
           onclose={oncompanyclose}
         />{/if}

@@ -39,6 +39,7 @@
   import RailCube from "../home/RailCube.svelte";
   import AccountRow from "./AccountRow.svelte";
   import CompanyRooms from "./CompanyRooms.svelte";
+  import { ORGS_PREVIEW } from "../orgs/flag";
   import {
     switcherDms,
     unreadDms,
@@ -95,7 +96,8 @@
     nav = $derived(controller.state),
     mutations = $derived(controller.rooms.state),
     search = $derived(controller.search.state),
-    company = $derived(controller.company);
+    company = $derived(controller.company),
+    orgs = $derived(controller.orgs);
   const appText = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
   const text = (
     key: Parameters<typeof homeText>[1],
@@ -625,11 +627,15 @@
       onback && "max-md:hidden",
     )}
   >
-    <!-- Rooms open to your company that you did not join (2×2 grid): they stay out of the list, join one from here. -->
-    {#if $personal.me && corporateDomain($personal.me.email)}<CompanyRooms
+    <!-- Rooms open to your company that you did not join (2×2 grid): they stay out of the list, join one from here.
+      Your deco organizations are on top of it, only with ?preview=orgs (web/features/orgs/flag.ts). -->
+    {#if $personal.me && (corporateDomain($personal.me.email) || (ORGS_PREVIEW && $orgs.list.length))}<CompanyRooms
         rooms={$company}
+        orgs={$orgs.list}
+        orgsState={$orgs.state}
         {lang}
         onjoin={controller.joinCompany}
+        onopenorg={controller.openOrg}
         onopen={controller.openCompany}
         onclose={controller.closeCompany}
       />{/if}

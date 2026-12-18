@@ -30,6 +30,10 @@ export const CHANNEL_COMMANDS: ReadonlySet<string> = new Set([
   "brief.dismiss",
 ]);
 
+/** The main room of a deco organization (src/orgMain.ts): "om" + 20 hex, from the organization's id. Every member of the
+ *  organization is in it; it is not closed. */
+export const isOrgMainId = (id: string) => /^om[0-9a-f]{20}$/.test(id);
+
 /** A room of one person: its owner is its only member, whatever the rows say. */
 export const isOwnerOnlyId = (id: string) =>
   isSmartInboxId(id) || isChatChannelId(id);
