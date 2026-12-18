@@ -1085,12 +1085,14 @@ export type MeData = z.infer<typeof MeData>;
 export const MeResult = z.extend(MeData, {
   v: z.string(),
   /** Your feature flags, decided by the server (src/flags.ts). dataflow "wsme": the ws-me data flow. calls true: the
-   *  native desktop app may join calls (phase 1, decocms/chat-desktop). smart_inbox true: everyone, since
-   *  2026-12-15 (POST /api/smart-inbox); kept for the clients that read it. */
+   *  native desktop app may join calls (phase 1, decocms/chat-desktop). pilot true: the native desktop app shows
+   *  "Deco Pilot (experimental)" (decocms/chat-desktop). smart_inbox true: everyone, since 2026-12-15 (POST
+   *  /api/smart-inbox); kept for the clients that read it. */
   flags: z.optional(
     z.object({
       dataflow: z.optional(z.literal("wsme")),
       calls: z.optional(z.literal(true)),
+      pilot: z.optional(z.literal(true)),
       smart_inbox: z.optional(z.literal(true)),
     }),
   ),
