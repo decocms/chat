@@ -10178,11 +10178,11 @@ async function topbarScreens(
     ).email.split("@")[1] ?? "";
   const colleague = `bia@${domain}`;
   await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
-  const context = await browser.newContext({
+  const setup = await browser.newContext({
     viewport: { width: 1440, height: 700 },
     locale: "pt-BR",
   });
-  const desk = await context.newPage();
+  const seed = await setup.newPage();
   const titles = [
     "Revisar o fluxo de cadastro",
     "Atualizar a página de preços",
@@ -10208,70 +10208,87 @@ async function topbarScreens(
       theirs: i % 3 === 1,
       status: i % 2 ? "doing" : undefined,
     })),
-    desk,
+    seed,
     colleague,
   );
-  await commands(desk, id, [
+  await commands(seed, id, [
     { t: "task.add", epic: thread, title: "Montar o roteiro" },
     { t: "task.add", epic: thread, title: "Gravar o vídeo" },
   ]);
-  const shot = async (file: string) => {
-    await desk.waitForTimeout(400);
-    await desk.screenshot({ path: join(out, file) });
-    shots.push(file);
-  };
-  const name = desk.locator("[data-room-sidebar] [data-room-home]");
-  await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  await name.waitFor();
-  // A clean start: no pane open (the card beside the chat shows).
-  await desk
-    .locator("[data-side-panel-close]:visible, [data-side-panel-card]:visible")
-    .first()
-    .waitFor();
-  await closePanel(desk);
-  await desk.locator("[data-side-panel-card]").waitFor();
-  await shot("topbar-main-1440.png");
-  const top = (await name.boundingBox())?.y ?? -1;
-  await desk
-    .locator("[data-room-sidebar-panel]")
-    .evaluate((node) => node.scrollTo(0, node.scrollHeight));
-  await desk.waitForTimeout(200);
-  const after = (await name.boundingBox())?.y ?? -2;
-  if (Math.abs(after - top) > 1)
-    throw new Error(`the room's name scrolled from ${top} to ${after}`);
-  await shot("topbar-sidebar-scrolled-1440.png");
-  // The panes are on the card beside the chat (rule 14: visible, with their names); the bar has the panel's button.
-  if (await desk.locator("[data-room-bar] [data-room-pane-button]").count())
-    throw new Error("the top bar still has pane buttons");
-  await desk
-    .locator('[data-side-panel-card] [data-room-pane-button="people"]')
-    .click();
-  await desk.locator("[data-pane-people]").waitFor();
-  await shot("topbar-people-open-1440.png");
-  // The bar's button closes the panel: the card comes back.
-  await toggle.click();
-  await desk.locator("[data-pane-people]").waitFor({ state: "hidden" });
-  await desk.locator("[data-side-panel-card]").waitFor();
-  await shot("topbar-no-pane-1440.png");
-  await desk
-    .locator('[data-side-panel-card] [data-room-pane-button="doc"]')
-    .click();
-  await desk
-    .locator(
-      '[data-side-panel-tabs] [data-room-pane-button="doc"][aria-pressed="true"]',
-    )
-    .waitFor();
-  await desk.locator("[data-threads-tab=open]").click();
-  await desk
-    .locator(`[data-room-sidebar] [data-epic-thread="${thread}"]`)
-    .click();
-  await desk.waitForURL((url) => url.href.includes(thread));
-  await desk.locator("[data-phone-back]").waitFor();
-  await shot("topbar-thread-1440.png");
-  await desk.locator("[data-phone-back]").click();
-  await desk.waitForURL((url) => !url.href.includes(thread));
-  await shot("topbar-back-main-1440.png");
-  await context.close();
+  await setup.close();
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 700 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const desk = await context.newPage();
+    // Light keeps the old file names; dark adds "-dark".
+    const shot = async (file: string) => {
+      if (scheme === "dark") file = file.replace(/\.png$/, "-dark.png");
+      await desk.waitForTimeout(400);
+      await desk.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    // The room's name is in the top bar since #1385 (RoomBarTitle), no longer at the sidebar's top.
+    const name = desk.locator("[data-room-bar] [data-room-bar-title]");
+    await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await name.waitFor();
+    // A clean start: no pane open (the card beside the chat shows).
+    await desk
+      .locator(
+        "[data-side-panel-close]:visible, [data-side-panel-card]:visible",
+      )
+      .first()
+      .waitFor();
+    await closePanel(desk);
+    await desk.locator("[data-side-panel-card]").waitFor();
+    await shot("topbar-main-1440.png");
+    const top = (await name.boundingBox())?.y ?? -1;
+    await desk
+      .locator("[data-room-sidebar-panel]")
+      .evaluate((node) => node.scrollTo(0, node.scrollHeight));
+    await desk.waitForTimeout(200);
+    const after = (await name.boundingBox())?.y ?? -2;
+    if (Math.abs(after - top) > 1)
+      throw new Error(`the room's name scrolled from ${top} to ${after}`);
+    await shot("topbar-sidebar-scrolled-1440.png");
+    // The panes are on the card beside the chat (rule 14: visible, with their names); the card opens the panel.
+    if (await desk.locator("[data-room-bar] [data-room-pane-button]").count())
+      throw new Error("the top bar still has pane buttons");
+    await desk
+      .locator('[data-side-panel-card] [data-room-pane-button="people"]')
+      .click();
+    await desk.locator("[data-pane-people]").waitFor();
+    await shot("topbar-people-open-1440.png");
+    // The panel's ✕ closes it: the card comes back.
+    await closePanel(desk);
+    await desk.locator("[data-pane-people]").waitFor({ state: "hidden" });
+    await desk.locator("[data-side-panel-card]").waitFor();
+    await shot("topbar-no-pane-1440.png");
+    await desk
+      .locator('[data-side-panel-card] [data-room-pane-button="doc"]')
+      .click();
+    await desk
+      .locator(
+        '[data-side-panel-tabs] [data-room-pane-button="doc"][aria-pressed="true"]',
+      )
+      .waitFor();
+    // The sidebar is the room's inbox since #863: the thread's row under Todas.
+    await desk.locator("[data-inbox-chip=all]").click();
+    await desk
+      .locator(`[data-room-sidebar] [data-inbox-row="${thread}"]`)
+      .click();
+    await desk.waitForURL((url) => url.href.includes(thread));
+    // On a computer the way back is the room's crumb in the top bar (#1385); ← is only on a phone.
+    const crumb = desk.locator("[data-room-bar] [data-room-home]");
+    await crumb.waitFor();
+    await shot("topbar-thread-1440.png");
+    await crumb.click();
+    await desk.waitForURL((url) => !url.href.includes(thread));
+    await shot("topbar-back-main-1440.png");
+    await context.close();
+  }
   const phoneContext = await browser.newContext({
     viewport: { width: 390, height: 844 },
     locale: "pt-BR",
