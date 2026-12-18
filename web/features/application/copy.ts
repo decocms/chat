@@ -1158,8 +1158,18 @@ const EN: Readonly<Record<string, string>> = {
   DMs: "DMs",
   "Lista da barra lateral": "Sidebar list",
   "Abas do início": "Home tabs",
+  "Barra da thread": "Thread bar",
+  Busca: "Search",
+  Mais: "More",
+  Apps: "Apps",
+  Chat: "Chat",
   // The chat channel (src/chatChannel.ts), in the composer's place.
   "Esta conversa é só para receber.": "This conversation is receive-only.",
+  "Sala arquivada": "Archived room",
+  "{who} arquivou em {when}. Fora da busca geral e do Inbox; agents e lembretes pausados.":
+    "{who} archived it on {when}. Out of the search and the Inbox; agents and reminders paused.",
+  "Sala arquivada: só leitura.": "Archived room: read-only.",
+  "Restaurar para escrever": "Restore to write",
   // The threads tabs: the same English words in both languages (Viktor).
   Mine: "Mine",
   Open: "Open",

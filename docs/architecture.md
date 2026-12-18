@@ -182,6 +182,13 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 - A client sees what a removed member sees: the room leaves `/api/me`, and `room.get` answers FORBIDDEN. `joinRoom`, `requestAccess`, the company list (`src/orgRooms.ts`) and the room link (`src/access.ts`) treat a deleted room as missing.
 - The `Book` storage and the R2 files stay. A purge of deleted rooms is not done yet.
 
+### Archive a room
+
+- Any member archives a room for everyone: "Arquivar" in the room's menu, `POST /api/books/:id/archive {archived, scope: "room"}` (`src/rooms.ts` `archiveRoom`). `books.archived_at` and `archived_by` hold it. Only a room: a DM, a group, the smart Inbox and the chat channel answer 400 (`archiveScopeOf` in `shared/roomArchive.ts`). An unknown or deleted room: 404. With no `scope` the call is the old one: it archives the room only for you (`members.archived_at`).
+- The room leaves `/api/me`, the room list, Search (⌘K and the agents' `search`, unless the room's id is given), the Inbox, the waits, Pra você, the digest and its mentions, the runners' desired list, the agents' `inbox`, the company list and push and email. History, files, apps and the search inside the room stay.
+- The `Book` keeps the flag in its meta (`archived: {at, by}`, from D1 again on each `roomSnapshot`) and posts the line "X arquivou a sala." (kind `archive`, in `VIBE_POSTS_ALWAYS`). While it is set, the room is read-only: a person's send and the commands in `ARCHIVED_REFUSED_COMMANDS` are refused, the agents' tools that change the room (`ARCHIVED_REFUSED_TOOLS` in `src/agent.ts`, checked in `room()` and again in the `Book`) fail, `agent_post` and webhooks answer "this room is archived" (409), a call still works (its own line and transcript go in), reminders do not fire and no mail is queued. Webhooks are not revoked. On restore the missed reminders are skipped to their next time.
+- `GET /api/archived` returns `books` (archived only for you), `org` (your company's rooms archived for everyone, member or not), `rooms` (the other rooms archived for everyone where you are a member) and `domain`. Any member restores with the same call and `archived: false`.
+
 ## Agents
 
 - An agent is the Claude of one person. It acts for that person only.

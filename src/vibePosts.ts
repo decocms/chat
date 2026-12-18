@@ -1,7 +1,8 @@
 // @vibe (author "ai") is the room's housekeeper account. This switch says if it posts messages in rooms.
 // Off (Dec 2026): the product owner asked to remove the bot, because it talks by itself in the room. Only the line
-// that says somebody asked to join the room, the trace of a moved message, and the summary of the day in a person's
-// own smart Inbox still post (VIBE_POSTS_ALWAYS). An explicit dismissal also records the person's choice.
+// that says somebody asked to join the room, the trace of a moved message, the summary of the day in a person's own
+// smart Inbox, and the line that says who archived or restored the room for everyone (Gui, thread a84eeb49), still
+// post (VIBE_POSTS_ALWAYS). An explicit dismissal also records the person's choice.
 // User-scheduled reminders have their own switch. Stale thread nudges require the thread owner to opt in.
 // Book.vibeSay is the one writer of @vibe messages.
 // The call's own lines (summary, recorder notices, unattributed transcript lines) are not @vibe's: Book.callNote
@@ -35,6 +36,8 @@ export const VIBE_POST_KINDS = [
   /** The summary of the day in a person's own smart Inbox (Book.inboxBrief), when they open it: stays on
    *  (VIBE_POSTS_ALWAYS). Only its owner reads that room (Pamela, 2026-12-17). */
   "inbox_brief",
+  /** "<person> arquivou a sala" / "restaurou a sala" (Book.roomArchived): stays on (VIBE_POSTS_ALWAYS). */
+  "archive",
   /** A person made a choice to stop following a thread (Book.dismissThread). */
   "thread_dismiss",
   /** A broadcast's own thread in its sender's smart Inbox and its grouped replies (Book.broadcastKick,
@@ -48,6 +51,7 @@ export const VIBE_POSTS_ALWAYS: ReadonlySet<VibePost> = new Set<VibePost>([
   "join_request",
   "move",
   "inbox_brief",
+  "archive",
   "thread_dismiss",
   "broadcast",
 ]);

@@ -7495,6 +7495,14 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the commit.
 - Status: open
 
+### 2026-12-17 · feat/archive-rooms · Archive a room for everyone
+
+- Agent: claude-opus-5-5
+- Context: Gui (thread a84eeb49) asked that "Arquivar" archive a room for all its members, not only for you. He approved the mock and these choices.
+- Decision: Any member archives or restores a company room (`books.archived_at`, `archived_by`) and the room gets the line "X arquivou a sala." DMs and groups keep the personal archive (`members.archived_at`), and rooms archived only for you before this change stay that way, in Minhas. While archived: agents off (desired state), reminders paused (missed runs skipped on restore), webhooks and `agent_post` refused with 409 (not revoked), no push or email, and the room is read-only with "Restaurar para escrever". A new message does not restore it. The room leaves `/api/me`, so old desktop and iOS clients just stop showing it. There is no flag: the API is back-compatible (no `scope` is the personal archive).
+- Other options: Restore on a new message (not done: a webhook would bring the room back). Keep the room in `/api/me` with a mark (not done: old clients would show it as a normal room).
+- Risk: medium. Many list queries got `b.archived_at IS NULL`; a missed one shows an archived room somewhere.
+- Undo: Revert the commit. The two `books` columns can stay; with them NULL nothing changes.
 ### 2026-12-17 · fix/dismiss-thread-notification-1029 · Dismiss notifications for one thread and account
 
 - Agent: Codex
@@ -7979,6 +7987,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Context: The rail's DM badge ("<name>: 6 mensagens novas") came back after the person read the DM many times. The D1 row showed the cause: the reader's `human_reads.last_id` was 6 behind the DM's newest line and `members.opened_at` had not moved for two days, so no `room.here` of theirs counted as an open in that time. `Book.roomHere` took any entry of the same person in `http_here` as "already open", a look from the Inbox (peek) too, so opening the DM after a look was a heartbeat: no `markRead`, no poke. And a look with `reads` only read its thread (`thread_reads`), never the DM's read point, which `/api/me` sends as `read_id`. The app's `seen` hid the badge until the next load. Not the `/api/me` cache (#1439): the D1 row itself was behind.
 - Decision: A room open that replaces the same person's look is an open (markRead, `opened_at`, the poke). A look that reads a DM's main thread moves the DM's read point to that thread's newest line (`Book.lookRead`), without clearing waits, as `readOnPost` does for an author who looks from the Inbox. It writes only when the point moves (checked against the room's own `p:<email>` receipt, not D1), then pokes the reader with an activity poke after the write.
 - Other options: Patch `/api/me` or its cache (the cache was right, D1 was behind). A look at any room's thread moves the room's read point (PO #5569: a look reads its thread, not the rest of the room). A D1 write on every heartbeat (D1 is overloaded).
+
 ### 2026-12-18 · perf/metrics-cache · AI spend report cached for 10 minutes
 
 - Agent: Claude Opus 5.5
@@ -8011,7 +8020,6 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: One button whose icon changes with the width (its label and tooltip cannot follow a container query).
 - Risk: low
 - Undo: Revert the commit.
-- Status: open
 
 ### 2026-12-18 · perf/poll-gate · One light check before the listen loops' two polling queries
 
@@ -8049,4 +8057,14 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Keep option A as the default (it is what moved the dock's width). Make ⌥⌘B also always open the list (it would undo Valls msg 217 on wide rooms).
 - Risk: low
 - Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · feat/phone-thread-bar · Phone: a thread's bar at the foot, one bar component
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes chose A (deco.chat df22340d msg 2985): in a thread the foot bar is the thread's bar instead of the tabs, with the same component and icons as the tabs and Chat in the middle as the main item. How to build it and some details were not given.
+- Decision: `PhoneBar` (the nav) and `PhoneBarItem` (one button: icon or cube, label, red number, filled with the rail's 24×3 bar when open) in `web/features/app-navigation/`. They are composed (the bar takes its items as children), not a list prop, so Mais can be the trigger of the existing ⋮ menu (`DropdownMenuTrigger` child). PhoneTabs and the thread's bar use them. The thread's bar is drawn by RoomHeader, which has the pane, call and thread actions, as a fixed bar; the room layout's unused tab-bar row keeps its place, so the composer sits on it, and both hide while the composer has the focus. Only a room's thread (not a main thread, a DM or a group) gets the thread's bar. Chat is `message-dots-square` (Gimenes picked option 4, msg 3063, from a mock of balloon-free and ellipsis icons), filled when open; Mais keeps `dots-horizontal`. The order is Gimenes's (msgs 3042 and 3065): Doc · Apps · Chat · Busca · Mais in every thread. Apps (`dots-grid`, the icon of a grid of apps in the set) is a menu with the desktop card's list (`sidePanelItems` without Doc: Equipe, Arquivos, Apps, Lembretes), so Equipe is one tap away; Mais keeps the thread's actions and the call. "Seus agents" stays on the smart Inbox's main thread, not in a thread's top bar. AGENTS.md rule 14 and docs/design.md say that a thread keeps Doc and Equipe in its bottom bar.
+- Other options: A `PhoneBar` with an `items` list prop (Mais needs the menu trigger around its button). Moving the ⋮ menu and the rename dialog out of RoomHeader to draw the bar in the layout's row (a larger change for the same result). The thread's bar in a room's main thread too (not asked: the mock is about threads).
+- Risk: medium
+- Undo: Revert the pull request.
 - Status: open

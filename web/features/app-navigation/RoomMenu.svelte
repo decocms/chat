@@ -312,6 +312,7 @@
           <DropdownMenuItem
             variant="destructive"
             class={cn(itemClass, destructiveFocus)}
+            data-room-menu-archive
             onSelect={() => controller.askArchive(id)}
             ><Icon icon="archive" />{t("Arquivar")}</DropdownMenuItem
           >{:else if !self}<DropdownMenuSeparator />

@@ -326,6 +326,15 @@ let schemaReady: Promise<unknown> | undefined;
 let schemaRetry:
   | { at: number; run: (db: D1Database) => Promise<void> }
   | undefined;
+// "Arquivar sala" (books.archived_at): read by /api/me, the Inbox, search and the runners' desired state, so finishSchema
+// checks both columns before it marks the schema, like STALE_ALERTS_ALTER (#1318: a swallowed ALTER must never be
+// marked as done). Each is read first, and added only when the read fails.
+const ARCHIVED_AT_ALTER = `ALTER TABLE books ADD COLUMN archived_at INTEGER`;
+const ARCHIVED_BY_ALTER = `ALTER TABLE books ADD COLUMN archived_by TEXT`;
+const ARCHIVE_COLUMNS = [
+  { probe: `SELECT archived_at FROM books LIMIT 0`, alter: ARCHIVED_AT_ALTER },
+  { probe: `SELECT archived_by FROM books LIMIT 0`, alter: ARCHIVED_BY_ALTER },
+];
 // Columns added after launch; ALTER fails harmlessly once they exist.
 const ALTERS = [
   `ALTER TABLE sandboxes ADD COLUMN provider TEXT`,
@@ -436,6 +445,10 @@ const ALTERS = [
   // TEMPORARY (the Inbox threads' fill, src/rooms.ts inboxThreads; removed with it): the fill version done for this
   // person (src/forYou.ts FOR_YOU_VERSION). Null = not filled yet.
   `ALTER TABLE users ADD COLUMN for_you_v INTEGER`,
+  // "Arquivar sala" for everyone (src/rooms.ts archiveRoom): when and by whom (an email). Null = not archived. Every
+  // list of rooms reads archived_at, so finishSchema checks both columns before it marks the schema (ARCHIVE_COLUMNS).
+  ARCHIVED_AT_ALTER,
+  ARCHIVED_BY_ALTER,
   // The deco organization (Studio) a room belongs to (src/orgRooms.ts, src/orgMain.ts): Studio's org id, never its
   // slug. Null = no organization (every room made before 2026-12-18). org_open = 1: a member of that organization
   // joins with one click ("Aberta para membros da organização"); who turned it on and when, for the list's "new".
@@ -447,6 +460,8 @@ const ALTERS = [
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [
+  // /api/archived reads only the archived rooms (src/archived.ts ARCHIVED_FOR_ALL_SQL).
+  `CREATE INDEX IF NOT EXISTS books_archived ON books (archived_at) WHERE archived_at IS NOT NULL`,
   AGENTS_CONN_INDEX,
   // The @name is unique among live seats only (soft delete, refs plan PR 4a).
   ROOM_AGENTS_NAME_INDEX,
@@ -501,6 +516,26 @@ async function finishSchema(db: D1Database, indexesReady: boolean) {
       return;
     }
   }
+  for (const { probe, alter } of ARCHIVE_COLUMNS)
+    try {
+      await db.prepare(probe).first();
+    } catch {
+      try {
+        await db.prepare(alter).run();
+      } catch (error) {
+        // Another isolate may have added it in the meantime: read it again before giving up.
+        try {
+          await db.prepare(probe).first();
+        } catch {
+          console.error("ARCHIVE_COLUMNS", String(error));
+          schemaRetry = {
+            at: Date.now() + SCHEMA_RETRY_MS,
+            run: (db) => finishSchema(db, indexesReady),
+          };
+          return;
+        }
+      }
+    }
   if (indexesReady) await markSchema(db);
 }
 async function markSchema(db: D1Database) {

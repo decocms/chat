@@ -494,9 +494,12 @@
       }
     }),
   );
+  // The smart Inbox's room, its main thread: in one of its threads the foot bar is the thread's (RoomHeader, A, Gimenes
+  // df22340d msg 2985), not the tabs.
   const smartPhoneRoom = $derived(
     $application.route.kind === "room" &&
-      isSmartInboxId($application.route.target.roomId),
+      isSmartInboxId($application.route.target.roomId) &&
+      ($application.route.target.thread ?? "main") === "main",
   );
   const phoneTabs = $derived(
     phone.current &&
