@@ -386,6 +386,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       for (const r of sends)
         saved.push({ table: "send", value: `${r.sid}:${r.outcome}` });
     },
+    allowSettingsUsage: async () => true,
     recordRum: async (report) => {
       saved.push({ table: "rum", value: JSON.stringify(report) });
       return true;
@@ -2139,6 +2140,32 @@ test("rum: the app's JSON or its text/plain beacon; bad, too many or too large r
   // Over the person's rate limit.
   const limited = fixture({ recordRum: async () => false });
   expect((await limited.json("/api/metrics/rum", report)).status).toBe(429);
+});
+
+test("settings usage accepts only a known signal and checks the write limit", async () => {
+  const route = "/api/me/settings-usage";
+  const event = { section: "cloud", kind: "navigate" };
+  const events: unknown[] = [];
+  const track: ApiServices["track"] = (name, dims) => {
+    events.push({ name, dims });
+  };
+  expect((await fixture({ track }).json(route, event)).status).toBe(204);
+  expect(
+    (await fixture({ track }).json(route, { ...event, section: "other" }))
+      .status,
+  ).toBe(400);
+  expect(
+    (await fixture({ track, sameOrigin: false }).json(route, event)).status,
+  ).toBe(403);
+  expect(
+    (
+      await fixture({ track, allowSettingsUsage: async () => false }).json(
+        route,
+        event,
+      )
+    ).status,
+  ).toBe(429);
+  expect(events).toEqual([{ name: "settings_usage", dims: event }]);
 });
 
 test("costs: only in the report rooms, for their members, 30 days by default", async () => {
