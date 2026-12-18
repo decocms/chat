@@ -35,7 +35,7 @@
       if (
         !from ||
         from === node.ownerDocument.body ||
-        (from.closest("[data-room-panel-toggle]") &&
+        (from.closest("[data-room-panel-menu]") &&
           from.closest("[data-room-layout]") === room)
       )
         node
