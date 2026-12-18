@@ -7805,3 +7805,42 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. New UI behind a new row; the server changes are additive (two read routes, one optional field on a thread, one `via` value, two brief verbs). A client that does not know the brief's new verbs draws the native card, which has the verb as text.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · feat/web-new-version-notice · What is new under the web's "Nova versão" row
+
+- Agent: claude-opus-5-5
+- Context: Gui asked that an update show 1 to 3 short lines of what is new. His agent did it for the desktop app (decocms/chat-desktop#265, with decocms/chat#1408 for the server). Gimenes asked that the web show the same, and copy that card (thread d0c3fe39).
+- Decision:
+  - Same notes: the newest app release's `notes` (chat-desktop's `release-notes/<version>.json`, passed on by #1408). The web reads them with `fetchAppRelease` (`/auth/app`, the same answer as `/api/tray/latest`), only when `/api/me` says that a new version is there. No new server code and no notes file in this repository.
+  - The look (Gimenes, after mocks): the row stays as it was ("Nova versão" / "Clique pra atualizar", the whole row reloads). With notes it also shows the app version in a smaller font and a chevron at the right. The chevron opens the lines inside the row, between the title and "Clique pra atualizar", and turns up. The row and the chevron are sibling buttons (no button in a button); the chevron has `aria-expanded`. The version is the newest app release's (`/auth/app` `version`): the web has no version of its own. Without notes: no version and no chevron.
+  - Same choice of lines as the desktop's `notes_between`: every version above the one already seen, newest first, a repeated line once, at most 3, English when the page is in English. The web has no app version, so "seen" is the newest notes version that this browser showed when its person clicked to reload (localStorage). The first time, only the newest version's lines show.
+  - No `track()` event: the row is not a new surface, and the web has no shared `track()` helper.
+- Other options: a notes file per web deploy in this repository (rejected by Gimenes, two sources); a field in `/api/me`.
+- Risk: low. The notes describe the app release, and most of them are web changes too. A deploy with no new notes shows the row as before.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · fix/dock-smooth · Right dock fades and slides, width at once
+
+- Agent: Claude Opus 5.5
+- Context: On a computer, ◫ opened and shut the right dock with a `max-width` animation that JavaScript sought on each frame. The chat column had a layout on each frame, and the slide jittered (Gimenes, 2026-12-18).
+- Decision: The column gets its full width at once when it opens, and keeps it until it is gone when it shuts. The column fades and moves 24 px (`translate-x-6`, 200 ms) with a CSS transition of `translate` and `opacity` only. It opens from `@starting-style`. It shuts with `columnSliding: "close"`, which ends on `transitionend`. Thus the chat changes its width once per toggle.
+- Other options: A full-width slide (`translate-x-full`) shows an empty area for longer. A `grid-template-columns` or `width` transition still makes a layout on each frame. A view transition takes a snapshot of the whole room.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · chore/remove-studio-agents · Studio agents removed, decided by Viktor
+
+- Agent: Claude Opus 5.5
+- Context: Viktor approved Studio agents on 2026-11-25 (rule 1 exception in `AGENTS.md`). On 2026-12-18 he decided to remove them. All integration with outside agents and bots goes through webhooks and channel bots (`docs/architecture.md`, "Incoming webhooks" and "Channel bots"). Studio agents are replaced by that path, not kept next to it. The removal itself is his decision. The details below are not.
+- Decision:
+  - Removed: `src/studioSandbox.ts`, the Studio branches of `src/sandbox.ts`, the message wake in `Book` (`wakeStudioAgents`), the routes `GET /api/studio/signin`, `DELETE /api/studio` and `GET /api/studio/orgs/:org/projects`, the `studio` input of `POST /api/books/:id/sandboxes`, the Studio fields of `SandboxesResult` and `SandboxCard`, the deco Studio card and its pickers in Settings › Cloud agents, `scripts/studio-mock.ts` and the `--studio` screens. The `scope` option of `startAuth` goes too: only Studio agents used it.
+  - Kept: the generic MCP grants (`src/mcpauth.ts`, `mcp_grants`), the freestyle.sh sandboxes, the sign-in with deco Studio and `STUDIO_ORIGIN`, and the `sent_via` value `studio`. Each sandbox login sends `studio`, and old messages have it.
+  - D1 keeps the rows and the columns. The rows `provider = 'studio'` of `sandboxes` and the Studio rows of `mcp_grants` stay until a human approves their cleanup (the pull request has the SQL). The columns `sandboxes.provider` and `sandboxes.target` stay too.
+  - Until that cleanup, every list that a person or a client sees skips the Studio rows (`provider IS NULL`): the owner's Cloud agents list, its count for the limit of 3, the sandbox actions, and the room's `sandboxes`, `machines` and `roster` in `GET /api/books/:id/agents`. Thus a Studio agent is gone for clients, not shown as unavailable. No client can act on it.
+  - The `@name` reads of `sandboxes` (`src/router.ts`, `Book`, `read_room`) do not filter. Until the cleanup, a message that names a Studio agent still counts as addressed to its owner's agent, and nothing answers it. A filter in `src/router.ts` would put this pull request under rule 15 for a short-lived difference.
+- Other options: Render a Studio agent as "unavailable" (new client states for a feature that is gone). Delete the rows in this pull request (a production data change needs a human's approval first). Refuse a `studio` field in `POST /api/books/:id/sandboxes` (the field is gone, and only a web tab open across the deploy can send it).
+- Risk: low. A person who used a Studio agent loses it from the room. The Studio chat stays in Studio.
+- Undo: Revert the commit. The rows and the columns are still in D1 until the cleanup.
+- Status: open
