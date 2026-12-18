@@ -35,6 +35,14 @@
   // The row's width (tabs, ⌄ and +): the tabs that do not fit at their narrowest go to the ⌄ menu.
   let rowWidth = $state(0);
   const split = $derived(splitTabs(panel.chips, panel.current, rowWidth));
+  // How a × or ✕ was pressed: a click with no pointer (Enter, Space) has detail 0.
+  function closedBy(event: MouseEvent): "keyboard" | "mouse" | "pointer" {
+    if (event.detail === 0) return "keyboard";
+    return (event as MouseEvent & { pointerType?: string }).pointerType ===
+      "mouse"
+      ? "mouse"
+      : "pointer";
+  }
   /** The tab's tooltip: its full title, then what it is. */
   function kind(pane: DocumentPane): string {
     switch (pane) {
@@ -173,7 +181,8 @@
                 : "pointer-events-none opacity-0 group-focus-within/chip:pointer-events-auto group-focus-within/chip:opacity-100 group-hover/chip:pointer-events-auto group-hover/chip:opacity-100",
             ].join(" ")}
             onclick={(event) => {
-              if (event.currentTarget.isConnected) panel.onclose(chip.pane);
+              if (event.currentTarget.isConnected)
+                panel.onclose(chip.pane, event.currentTarget, closedBy(event));
             }}><Icon icon="x" size={14} /></IconButton
           ></span
         >{/each}
@@ -216,7 +225,12 @@
                 onclick={(event) => {
                   event.stopPropagation();
                   event.preventDefault();
-                  if (event.currentTarget.isConnected) panel.onclose(item.pane);
+                  if (event.currentTarget.isConnected)
+                    panel.onclose(
+                      item.pane,
+                      event.currentTarget,
+                      closedBy(event),
+                    );
                 }}><Icon icon="x" size={14} /></Button
               ></DropdownMenuItem
             >{/each}</DropdownMenuContent
@@ -273,17 +287,8 @@
     data-side-panel-close
     class="shrink-0 text-muted-foreground hover:text-foreground"
     onclick={(event) => {
-      // A click with no pointer (Enter, Space) has detail 0.
       if (event.currentTarget.isConnected)
-        panel.onclosepanel(
-          event.currentTarget,
-          event.detail === 0
-            ? "keyboard"
-            : (event as MouseEvent & { pointerType?: string }).pointerType ===
-                "mouse"
-              ? "mouse"
-              : "pointer",
-        );
+        panel.onclosepanel(event.currentTarget, closedBy(event));
     }}><Icon icon="x" size={16} /></IconButton
   >
 </div>

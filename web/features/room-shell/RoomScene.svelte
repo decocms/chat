@@ -727,8 +727,8 @@
       reminders: Number.isFinite(reminders) ? reminders : 0,
     });
   });
-  // No tab open (◫ with no tab yet, or the last tab closed): the column shows the launcher. With tabs, the panel shows
-  // the open pane as the active tab, never tabs with none active (Valls, msg 217).
+  // No tab open (⌥⌘B with no tab yet): the column shows the launcher; the last tab's × closes the panel instead. With
+  // tabs, the panel shows the open pane as the active tab, never tabs with none active (Valls, msg 217).
   const launching = $derived(
     launcherShows($sidePanelLauncher, panelItems, $sidePanelOpened) &&
       !$geometry.mobile &&
@@ -775,10 +775,13 @@
   // The panel's ✕ (or Esc on the launcher). Only a keyboard close moves the focus: to the bar's ◫ (it opens the panel's
   // list) where the room is too narrow for the card, else to the composer. A pointer close moves no focus. After a mouse close the top bar,
   // whose buttons now run under the pointer, takes no hover until the mouse moves, so no tooltip opens on its own
-  // (Gimenes, 2026-12-18). Not after a touch: a tap has no move, so the bar would miss the next tap.
+  // (Gimenes, 2026-12-18). Not after a touch: a tap has no move, so the bar would miss the next tap. `card`: the last
+  // tab's × (its button is gone), whose keyboard close goes to what opens the panel again, the card's first row, where
+  // the room has the card.
   function closePanel(
     from: HTMLElement,
     by: "keyboard" | "mouse" | "pointer" = "keyboard",
+    card = false,
   ) {
     if (!current() || !layout.read().documentVisible) return;
     const room = from.closest("[data-room-layout]");
@@ -802,12 +805,28 @@
       const toggle = room.querySelector<HTMLElement>(
         "[data-room-bar] [data-room-panel-toggle]",
       );
-      (toggle?.getClientRects().length
-        ? toggle
-        : room.querySelector<HTMLElement>(
+      if (toggle?.getClientRects().length) return toggle.focus();
+      const composer = () =>
+        room
+          .querySelector<HTMLElement>(
             '[data-room-composer] [contenteditable="true"], [data-room-composer] textarea',
           )
-      )?.focus();
+          ?.focus();
+      if (!card) return composer();
+      // The card comes back once the column has slid shut (RoomLayoutFrame): wait for its first row, a second at most.
+      const until = performance.now() + 1_000;
+      const seek = () => {
+        if (!current() || layout.read().documentVisible) return;
+        const row = room.querySelector<HTMLElement>(
+          "[data-side-panel-card] [data-room-pane-button]",
+        );
+        // Drawn before it is shown (`invisible` until the column is gone): only a focus that took ends the wait.
+        row?.focus();
+        if (row && document.activeElement === row) return;
+        if (performance.now() < until) requestAnimationFrame(seek);
+        else composer();
+      };
+      seek();
     });
   }
   // A pane that opens (a click, a link, a bot's row, the panel button) stays a tab. Not the search: it goes away when
@@ -849,7 +868,11 @@
     if ($sidePanelOpened.length) pickPanel(pane);
     else pickFromCard(pane);
   }
-  function closePanelTab(pane: DocumentPane) {
+  function closePanelTab(
+    pane: DocumentPane,
+    from: HTMLElement,
+    by: "keyboard" | "mouse" | "pointer",
+  ) {
     if (!current()) return;
     const next =
       $geometry.pane === pane ? nextAfterClose(panelTabs, pane) : undefined;
@@ -861,9 +884,13 @@
       if ($geometry.pane === "view") paneFocus.set(false);
       $view?.sideFile.owner.close();
     }
-    // The last tab's ×: the column stays open on the launcher (Valls, msg 217); its ◫ closes it.
-    if (last) sidePanelLauncher.set(true);
-    else if (next) owner.actions.setPane(next, { open: true });
+    // The last tab's ×: the panel closes and the card beside the chat comes back (the narrow room's panel icon where
+    // it has no card), as on the desktop (Valls, Dec 18, chat-desktop#268; before, the column stayed open on the
+    // launcher). ⌥⌘B with no tab still opens the launcher.
+    if (last) {
+      sidePanelLauncher.set(false);
+      closePanel(from, by, true);
+    } else if (next) owner.actions.setPane(next, { open: true });
   }
   // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
   // shell's user center the same way, from this view's own connection (no second socket).

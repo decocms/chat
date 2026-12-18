@@ -31,7 +31,12 @@ export type SidePanelBar = {
   /** The pane on screen; null while the launcher shows (no chip is active). */
   current: DocumentPane | null;
   onpick(pane: DocumentPane): void;
-  onclose(pane: DocumentPane): void;
+  /** A tab's ×. The last one closes the panel; `from` and `by` as for `onclosepanel`. */
+  onclose(
+    pane: DocumentPane,
+    from: HTMLElement,
+    by: "keyboard" | "mouse" | "pointer",
+  ): void;
   /** The column header's ✕: the panel closes and the card comes back. `by`: a key, a mouse, or another pointer. */
   onclosepanel(from: HTMLElement, by: "keyboard" | "mouse" | "pointer"): void;
   /** Full screen: where the chat was (the thread's title, else the room's name), shown at the bar's left as the way
@@ -164,8 +169,9 @@ export function nextAfterClose(
 export const sidePanelOpened = writable<DocumentPane[]>([]);
 
 /**
- * Asked for the launcher (`SidePanelLauncher`): ◫ opened the panel, or the last tab closed. It shows only with no tab
- * open (`launcherShows`), until a pick, another pane (a link, the search) or the panel closes. For this browser tab.
+ * Asked for the launcher (`SidePanelLauncher`): ⌥⌘B opened the panel with no tab (the last tab's × closes the panel
+ * instead). It shows only with no tab open (`launcherShows`), until a pick, another pane (a link, the search) or the
+ * panel closes. For this browser tab.
  */
 export const sidePanelLauncher = writable(false);
 

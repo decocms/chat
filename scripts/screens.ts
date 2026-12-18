@@ -10055,8 +10055,8 @@ async function draftScreens(
  * px phone (Valls, mocks 1, 3 and 4). No pane open: the card "Abrir nesta sala" with every pane, and the bar has only
  * the search, the invite, the call and the panel button. A pane from the card: its chip and Equipe's in the top bar,
  * "+" with the other panes, and no tab row in the panel. The run fails if the card misses a pane, the bar has a chip
- * with no pane open, Equipe is not the second chip, a chip's × does not close it, or the card does not come back. It
- * also saves the top bar's "Call" menu, and the launcher that ◫ opens with no item picked (it fails on a missing tile).
+ * with no pane open, Equipe is not the second chip, a chip's × does not close it, or the card does not come back after
+ * the last ×. It also saves the top bar's "Call" menu, and the launcher that ◫ opens with no item picked (it fails on a missing tile).
  */
 async function sidePanelScreens(
   browser: import("playwright").Browser,
@@ -10233,19 +10233,49 @@ async function sidePanelScreens(
       });
       await shot("side-panel-people-wide-light-1440.png");
     }
-    // The last × leaves the launcher in the column. The column's ◫ closes it and brings the card back.
+    // The last × closes the panel and brings the card back, as on the desktop (chat-desktop#268). The last one from
+    // the keyboard: the focus goes to the card's first row, which opens the panel again.
     for (const pane of ["doc", "files", "people"]) {
+      const close = desk.locator(`[data-side-panel-tab-close="${pane}"]`);
+      if (pane === "people") {
+        await close.focus();
+        await desk.keyboard.press("Enter");
+        continue;
+      }
       await desk.locator(`[data-side-panel-chip="${pane}"]`).hover();
-      await desk.locator(`[data-side-panel-tab-close="${pane}"]`).click();
+      await close.click();
       await desk
         .locator(`[data-side-panel-chip="${pane}"]`)
         .waitFor({ state: "detached" });
     }
-    const launcher = desk.locator("[data-side-panel-launcher]");
-    await launcher.waitFor();
-    await slidePanel("close");
     await card.waitFor();
-    // ◫ with no tab open: the launcher again.
+    await desk
+      .locator("[data-side-panel-header]")
+      .waitFor({ state: "detached" });
+    const launcher = desk.locator("[data-side-panel-launcher]");
+    if (await launcher.count())
+      throw new Error("the last tab's × left the launcher");
+    await desk
+      .waitForFunction(
+        () =>
+          document.activeElement ===
+          document.querySelector(
+            "[data-side-panel-card] [data-room-pane-button]",
+          ),
+        undefined,
+        { timeout: 2_000 },
+      )
+      .catch(() => null);
+    if (
+      !(await card
+        .locator("[data-room-pane-button]")
+        .first()
+        .evaluate((node) => node === document.activeElement))
+    )
+      throw new Error(
+        "the last tab's × from the keyboard did not focus the card",
+      );
+    // ⌥⌘B with no tab open: the launcher again.
     await slidePanel("open");
     await launcher.waitFor();
     const composerConfined = await desk
@@ -10295,7 +10325,9 @@ async function sidePanelScreens(
     await desk.locator('[data-side-panel-tab-close="files"]').click();
     await desk.locator('[data-side-panel-chip="people"]').hover();
     await desk.locator('[data-side-panel-tab-close="people"]').click();
-    await launcher.waitFor();
+    await card.waitFor();
+    if (await launcher.count())
+      throw new Error("the last tab's × left the launcher");
     await context.close();
   }
   // Round 4 (Valls): the Doc expanded, a file beside the chat (then expanded), and Equipe in a wide column with the
@@ -10505,8 +10537,31 @@ async function sidePanelScreens(
       throw new Error(
         `narrow: the dock is ${narrowDoc} px for the Doc and ${narrowPeople} px for Equipe`,
       );
-    await closePanel(small);
+    // The last tab's × from the keyboard closes the panel (no list left), and the focus goes to ◫ (no card here).
+    const smallClose = small.locator("[data-side-panel-tab-close]");
+    for (let left = await smallClose.count(); left > 0; left--) {
+      if (left === 1) {
+        await smallClose.first().focus();
+        await small.keyboard.press("Enter");
+        break;
+      }
+      await small.locator("[data-side-panel-chip]").first().hover();
+      await smallClose.first().click();
+      await small.waitForFunction(
+        (n) =>
+          document.querySelectorAll("[data-side-panel-tab-close]").length === n,
+        left - 1,
+      );
+    }
     await small.locator("[data-room-document]").waitFor({ state: "hidden" });
+    await dock.waitFor();
+    if (await small.locator("[data-side-panel-launcher]").count())
+      throw new Error("the last tab's × left the list at 1100 px");
+    await small.waitForFunction(() =>
+      document.activeElement?.matches(
+        "[data-room-bar] [data-room-panel-toggle]",
+      ),
+    );
     await dock.click();
     await list.waitFor();
     await closePanel(small);
