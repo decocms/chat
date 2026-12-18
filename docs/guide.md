@@ -49,6 +49,6 @@ Instale o app (Mac, Windows, Linux) em chat.decocms.com/download para ter uma ja
 
 # Notificações
 
-- O deco.chat avisa só quando a mensagem é para você: alguém te menciona com @ (ou chama a sala toda com @room / @todos), responde a uma mensagem sua ou te escreve numa DM, ou o seu Claude espera uma resposta. Uma thread em que você escreveu não avisa a cada mensagem: ela só fica em negrito.
+- O deco.chat avisa só quando a mensagem é para você: alguém te menciona com @ (ou chama a sala toda com @room / @todos), responde a uma mensagem sua, faz isso com o seu Claude ou te escreve numa DM, ou o seu Claude espera uma resposta. Uma thread em que você escreveu não avisa a cada mensagem: ela só fica em negrito.
 - O número amarelo é o que pede a sua resposta; ele some quando você escreve na thread.
 - Ative as notificações do navegador ou do app no sino; no iPhone, instale o app na tela inicial.

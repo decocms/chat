@@ -7696,6 +7696,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Grouping with the title slowed the local test with long titles. Ranking all rooms changed results for equal timestamps.
 - Risk: medium
 - Undo: Restore the original subquery in `src/services.ts`. No migration is necessary.
+### 2026-12-17 · notify-only-mentions-replies · A message to your agent notifies you
+
+- Agent: claude-opus-5-5
+- Context: Bia asked for a notification each time that she or her Claude is mentioned or answered, in a thread and in main, and for none when other people only continue a thread. #1325 (Viktor, 2026-12-16) already gives the second part, and it notifies for a mention of the person and a reply to the person. It left out the person's agent: "a reply to your agent's message does not count". The agent rules already say that another person's agent mentioned by name "is notified to its human".
+- Decision:
+  - Two reasons are added to #1325's rule, on the server and in the open tab: somebody else's message names your agent, or replies to a message of your agent. The second one replaces that part of #1325's decision.
+  - Who writes it can be a person or another person's agent. What you say to your agent, and what your agents say to each other, does not notify you.
+  - All the rest of #1325 stays, also where the first version of this branch was different: your own agent's routine line does not notify you, `@room` and `@todos` notify every member also in main and from an agent, and the open tab does not alert for each message of a person in main.
+  - Not in a DM. There the other person's agent still notifies only with a mention of you or a reply to you.
+  - An agent is found by the id of its link (`linkAgents`), so a renamed or removed agent still counts for its person.
+  - Each such message alerts you again while the conversation is unread, as a mention does (#1377, `again`). It does not bring back a thread that you dismissed (#1363): only a mention of you does.
+- Other options: Only a person's message to your agent counts (then an agent that asks your agent something goes unseen). Your own agent's lines notify you again, as before #1325 (Viktor removed it because it was noisy).
+- Risk: medium. In a room where agents of different people talk to each other by name, each person gets one unread conversation until they read it.
+- Undo: Revert this commit.
 - Status: open
 
 ### 2026-12-18 · fix/open-room-link-joins-company · Opening a company room's link joins you

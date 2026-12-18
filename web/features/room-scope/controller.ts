@@ -1900,6 +1900,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           en: lang === "en",
         }),
       activity,
+      // Not in a DM: there the other person's agent alerts you only when it mentions you.
+      (agent && !canonical.book.dm
+        ? (rosterAll(get(agent.state).data) ?? [])
+        : []
+      ).flatMap((a) =>
+        a.email === canonical.me && a.agent_id ? [a.agent_id] : [],
+      ),
     );
   }
   function transition(value: RootRoomTransition) {
