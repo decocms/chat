@@ -5253,17 +5253,62 @@ export class Book extends DurableObject<Env> {
     }));
   }
   /** Which of a legacy channel's messages this smart Inbox has already: the copies the old mirror made and earlier runs
-   *  of the move, by their client_id (CHAT_NOTICE_PREFIX + the channel's id). */
-  noticesHeld(bookId: string): number[] {
+   *  of the move, by their client_id (CHAT_NOTICE_PREFIX + the channel's id), each with the ids of its files. */
+  noticesHeld(bookId: string): { id: number; files: string[] }[] {
     this.bind(bookId);
     return this.sql
-      .exec<{ client_id: string }>(
-        `SELECT client_id FROM messages WHERE author = 'ai' AND client_id GLOB ?`,
+      .exec<{ client_id: string; files: string | null }>(
+        `SELECT client_id, files FROM messages WHERE author = 'ai' AND deleted IS NULL AND client_id GLOB ?`,
         `${CHAT_NOTICE_PREFIX}[0-9]*`,
       )
       .toArray()
-      .map((r) => Number(r.client_id.slice(CHAT_NOTICE_PREFIX.length)))
-      .filter((n) => Number.isInteger(n) && n > 0);
+      .map((r) => ({
+        id: Number(r.client_id.slice(CHAT_NOTICE_PREFIX.length)),
+        files: r.files
+          ? (JSON.parse(r.files) as { id: string }[]).map((f) => f.id)
+          : [],
+      }))
+      .filter((n) => Number.isInteger(n.id) && n.id > 0);
+  }
+  /** The old mirror's copies of channel messages with files had only a link to the channel: the move puts the files
+   *  on them (their bytes already copied under this room), and drops the link, so they no longer need the channel. A
+   *  file already on the copy is not added twice. Returns how many copies changed. */
+  attachNoticeFiles(
+    bookId: string,
+    items: readonly { id: number; files: FileMeta[] }[],
+  ): number {
+    this.bind(bookId);
+    if (!this.isSmartInbox || this.deleted) return 0;
+    let changed = 0;
+    for (const item of items) {
+      const row = this.sql
+        .exec<{ id: number; files: string | null }>(
+          `SELECT id, files FROM messages WHERE author = 'ai' AND client_id = ?`,
+          `${CHAT_NOTICE_PREFIX}${item.id}`,
+        )
+        .toArray()[0];
+      if (!row) continue;
+      const files = (row.files ? JSON.parse(row.files) : []) as FileMeta[];
+      const add = item.files.filter((f) => !files.some((g) => g.id === f.id));
+      if (!add.length) continue;
+      for (const f of add)
+        this.sql.exec(
+          `INSERT OR IGNORE INTO files (id, name, type, size, author, ts) VALUES (?, ?, ?, ?, ?, ?)`,
+          f.id,
+          f.name,
+          f.type,
+          f.size,
+          f.author,
+          f.ts,
+        );
+      this.sql.exec(
+        `UPDATE messages SET files = ?, card = NULL WHERE id = ?`,
+        JSON.stringify([...files, ...add]),
+        row.id,
+      );
+      changed++;
+    }
+    return changed;
   }
   /** The one-time move (Gimenes, msg 3122): a legacy channel's messages into this smart Inbox, oldest first, each with
    *  its original time and files (their bytes were copied under this room first: src/smartInbox.ts moveChannel). One

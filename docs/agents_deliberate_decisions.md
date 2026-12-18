@@ -8136,6 +8136,15 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Keep InboxRow and only add the inset (two components would drift again). A dot for news without a number (the rows have none).
 - Risk: low
 - Undo: Revert the pull request.
+
+### 2026-12-18 · fix/delete-legacy-channels · The legacy chat channels are deleted only when their Inbox holds them
+
+- Agent: Claude Opus 5.5
+- Context: After the move (#1460) Gimenes approved deleting the old `ch…` rooms (deco.chat 38fcd452, msg 3219). The coordinator asked to delete only the rooms that are fully covered. The app had no way to delete one: `deleteRoom` refuses a closed room.
+- Decision: `deleteChannels` (`src/smartInbox.ts`), run by `chat_channel_move {delete: true}` or `POST /api/admin/chat-channel/move {delete: true}`: a channel counts as covered when each of its messages with text or files has its copy in the owner's Inbox (`chat-notice-<id>`) with the same file ids. A covered channel is deleted with `deleteRoom` and a new `legacyChannel` flag that lets only a `ch…` room past the closed-room refusal. That is the app's own soft deletion (D1 rows, seats, waits, the Book closed); R2 bytes and Durable Object storage stay, as for any deleted room. The old mirror's copies of a message with files had only a link to the channel, so the move now puts the files on those copies (`Book.attachNoticeFiles`: R2 bytes copied under the Inbox, the file rows, the link card dropped; a file already there is not added twice), as the coordinator asked after Gimenes's yes. Coverage also checks that each file's bytes are in the Inbox's R2.
+- Other options: Raw SQL in D1 (skips the Book and the cleanup). Deleting every channel (the files the mirror only linked to would be lost).
+- Risk: low (`dry` first; only covered channels go)
+- Undo: Revert the pull request; a deleted room's data stays in D1 and R2.
 - Status: open
 
 ### 2026-12-18 · fix/phone-bar-keyboard · The phone's foot bar hides on the keyboard, not the focus
