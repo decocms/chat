@@ -13,6 +13,7 @@
   import SelectTrigger from "../../lib/studio/SelectTrigger.svelte";
   import SelectValue from "../../lib/studio/SelectValue.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
+  import { ORGS_PREVIEW } from "../orgs/flag";
   import Textarea from "../../lib/studio/Textarea.svelte";
   import { homeText, homeIssue, type HomeLanguage } from "../home/copy";
   import { dmEntry, roomIcon, type RoomSummary } from "../home/model";
@@ -304,8 +305,9 @@
                         }
                       }}
                     />
-                    <!-- One of your deco organizations, when you have one: the room belongs to it, private at first. -->
-                    {#if $orgs.list.length}<div
+                    <!-- One of your deco organizations, when you have one: the room belongs to it, private at first.
+                      Only with ?preview=orgs (web/features/orgs/flag.ts). -->
+                    {#if ORGS_PREVIEW && $orgs.list.length}<div
                         data-new-room-org
                         class="flex flex-col gap-1.5"
                       >

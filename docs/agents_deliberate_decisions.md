@@ -7934,3 +7934,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low.
 - Undo: Add the tests to the repository if the team wants them back.
 - Status: open
+
+### 2026-12-18 · feat/deco-org-rooms · Org link shipped dark; UI and main rooms behind ?preview=orgs until Valls's UX
+
+- Agent: Claude Opus 5.5
+- Context: Viktor wants the link between a room and a deco organization in production now, without a UI change. Rafael Valls designs the orgs UX in a separate pull request (#1434) behind `?preview=orgs`.
+- Decision: The backend and the data ship on: the sealed Studio tokens (web and native), `orgsFor`, `books.org_id`/`org_open*` and their index, `POST /api/books/:id/org-open`, `org_id` on `POST /api/books` and `/api/books/start`, `org_id` in `/api/me` rooms (one more column, no new query), the org fields of `GET /api/books/:id/org`, and the org path of `openToMe`/`requestAccess` (it matters only for a room with `org_id` and `org_open`, which no default screen sets). The web screens (the orgs in "Salas da empresa", the picker in "Nova sala", `OpenToOrg` in People and the invite dialog, "Entrar de novo") show only with `?preview=orgs` (`web/features/orgs/flag.ts`, the query param of #1434). Without it the web reads "Salas da empresa" only for a company email, as before. Main rooms are off (`ORG_MAIN_ROOMS = false`, `src/orgMain.ts`): `GET /api/org/rooms` makes no room and adds no member, and answers `main: null`. Its `orgs` and `orgs_state` stay (`orgsFor` is cached 5 minutes per person; no D1).
+- Other options: Hold the whole pull request until the UX lands (the token scope and the column would then ship with the UI, and old sessions would wait longer for a refresh token). Gate the main rooms with the query param (anyone could then make rooms by adding it).
+- Risk: low. The one visible change is Studio's consent for `offline_access` at the next sign-in.
+- Undo: Set `ORG_MAIN_ROOMS` to true and drop the `ORGS_PREVIEW` checks when the UX ships.
+- Status: open

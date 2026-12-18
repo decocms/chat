@@ -19,6 +19,7 @@
   import InviteDialog from "./InviteDialog.svelte";
   import OpenToCompany from "./OpenToCompany.svelte";
   import OpenToOrg from "./OpenToOrg.svelte";
+  import { ORGS_PREVIEW } from "../orgs/flag";
   import PresenceDot from "../../lib/components/PresenceDot.svelte";
   import TapTooltip from "../../lib/components/TapTooltip.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
@@ -87,9 +88,10 @@
       ? null
       : corporateDomain(room.me),
   );
-  /** A member of an open-able room: "Aberta para membros da organização" shows when the room has an organization. */
+  /** A member of an open-able room: "Aberta para membros da organização" shows when the room has an organization.
+   *  Only with ?preview=orgs (web/features/orgs/flag.ts). */
   const inRoom = $derived(
-    !closedRoom(room.id) && room.members.includes(room.me),
+    ORGS_PREVIEW && !closedRoom(room.id) && room.members.includes(room.me),
   );
   /** A smart Inbox is only for its owner: nobody to invite. */
   const solo = $derived(isSmartInboxId(room.id));

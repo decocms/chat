@@ -383,7 +383,8 @@ export const DecoOrg = z.object({
   slug: z.string(),
   name: z.string(),
   logo: z.nullable(z.string()),
-  main: z.string(),
+  /** Its main room; null while main rooms are off (src/orgMain.ts ORG_MAIN_ROOMS). */
+  main: z.nullable(z.string()),
 });
 export type DecoOrg = z.infer<typeof DecoOrg>;
 export const OrgRoomsResult = z.object({

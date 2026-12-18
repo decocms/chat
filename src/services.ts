@@ -36,7 +36,7 @@ import {
 } from "../shared/schemas";
 import { startRoom } from "./start-room";
 import type { OrgsAnswer } from "./studioOrgs";
-import { syncOrgMains } from "./orgMain";
+import { ORG_MAIN_ROOMS, syncOrgMains } from "./orgMain";
 import { ARCHIVED_DMS_SQL } from "./archived";
 import { canDm, dmIds, openDmWith } from "./dm";
 import { openSmartInbox } from "./smartInbox";
@@ -1009,11 +1009,14 @@ export function services(
       setRoomOrgOpen(env.DB, roomId, email, open, myOrgs),
     saveRail: (items) => saveRail(env.DB, email, items),
     setRailFolder: (id, patch) => setRailFolder(env.DB, email, id, patch),
-    // Your deco organizations first: their main rooms are made, and you are put in them, before the list is read
-    // (src/orgMain.ts; one D1 batch at most once an hour). The rooms that got you tell their members' lists.
+    // Your deco organizations, with the rooms open to their members. Their main rooms (src/orgMain.ts) are made, and
+    // you are put in them, only when ORG_MAIN_ROOMS is on (off for now: no D1 write here). Then one D1 batch at most
+    // once an hour, and the rooms that got you tell their members' lists.
     orgRooms: async () => {
       const mine = await orgs();
-      const synced = await syncOrgMains(env, email, mine.orgs);
+      const synced = ORG_MAIN_ROOMS
+        ? await syncOrgMains(env, email, mine.orgs)
+        : { orgs: mine.orgs.map((o) => ({ ...o, main: null })), joined: [] };
       if (synced.joined.length)
         ctx.waitUntil(
           Promise.all([

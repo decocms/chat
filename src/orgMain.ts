@@ -11,6 +11,11 @@ import { isOrgMainId } from "../shared/dm";
 import type { Env } from "./index";
 import type { StudioOrg } from "./studioOrgs";
 
+/** Off for now (Viktor, 2026-12-18): no main room is made and nobody is put in one. The org link ships dark; main
+ *  rooms wait for the orgs UX (`?preview=orgs`, Rafael). While false, GET /api/org/rooms never calls syncOrgMains and
+ *  its orgs have `main: null`. Turn on only with that UX. */
+export const ORG_MAIN_ROOMS = false;
+
 const te = new TextEncoder();
 
 /** "om" + 20 hex, from the organization's id (Studio's id, never the slug: a slug can change). */

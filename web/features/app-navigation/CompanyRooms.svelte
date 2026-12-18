@@ -14,6 +14,7 @@
   import RailButton from "./RailButton.svelte";
   import CompanyRoomRow from "./CompanyRoomRow.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import { ORGS_PREVIEW } from "../orgs/flag";
   import { homeText, type HomeLanguage } from "../home/copy";
   import type { DecoOrg, OrgRoom } from "../../../shared/schemas";
   /**
@@ -26,13 +27,14 @@
    * A room opened to the company after you last looked (`new`) puts a dot on
    * the button and a "Nova" pill on its row, first in the list; closing the
    * list makes them seen.
-   * Your deco organizations (Studio) come first, each with "Abrir" for its main room (src/orgMain.ts): you are in
-   * it already. A session with no access to them (signed in before 2026-12-18) gets "Entrar de novo".
+   * With ?preview=orgs only (web/features/orgs/flag.ts): your deco organizations (Studio) come first, each with
+   * "Abrir" for its main room when main rooms are on (src/orgMain.ts ORG_MAIN_ROOMS). A session with no access to
+   * them (signed in before 2026-12-18) gets "Entrar de novo". Without the flag the list is as before.
    */
   let {
     rooms,
-    orgs = [],
-    orgsState = "fresh",
+    orgs: orgsIn = [],
+    orgsState: orgsStateIn = "fresh",
     lang,
     phone = false,
     onjoin,
@@ -57,6 +59,9 @@
     /** Called when the list closes: nothing in it is new anymore. */
     onclose?: () => void;
   } = $props();
+  // Hidden without ?preview=orgs: no org list, no "Entrar de novo".
+  const orgs = $derived(ORGS_PREVIEW ? orgsIn : []);
+  const orgsState = $derived(ORGS_PREVIEW ? orgsStateIn : "fresh");
   const mobile = new MediaQuery(MOBILE_QUERY);
   let open = $state(false),
     busy = $state<string | null>(null),
@@ -151,20 +156,21 @@
           <RoomAvatar size="sm" title={org.name} {lang} surface="background" />
           <span class="flex min-w-0 flex-1 flex-col">
             <span class="truncate text-sm font-medium">{org.name}</span>
-            <span class="truncate text-xs leading-4 text-muted-foreground"
-              >{homeText(lang, "orgMainRoom")}</span
-            >
+            {#if org.main}<span
+                class="truncate text-xs leading-4 text-muted-foreground"
+                >{homeText(lang, "orgMainRoom")}</span
+              >{/if}
           </span>
-          <Button
-            size="xs"
-            variant="secondary"
-            class="shrink-0"
-            disabled={!onopenorg}
-            onclick={() => {
-              open = false;
-              onopenorg?.(org.main);
-            }}>{homeText(lang, "open")}</Button
-          >
+          {#if org.main}{@const main = org.main}<Button
+              size="xs"
+              variant="secondary"
+              class="shrink-0"
+              disabled={!onopenorg}
+              onclick={() => {
+                open = false;
+                onopenorg?.(main);
+              }}>{homeText(lang, "open")}</Button
+            >{/if}
         </li>{/each}
     </ul>{:else if orgsState === "none"}<div
       data-deco-orgs-signin

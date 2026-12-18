@@ -29,6 +29,8 @@ import { createNewRoomSession } from "../home/session";
 import { createSearchSession } from "./search";
 import type { RecentPlace } from "../navigation/recent";
 import { authClock, type AuthClock } from "../auth/owner";
+import { corporateDomain } from "../../../shared/dm";
+import { ORGS_PREVIEW } from "../orgs/flag";
 import type {
   DecoOrg,
   MeAppResult,
@@ -270,12 +272,14 @@ export function createAppNavigationSession(
   let companyKey = "",
     companyKeyAt = 0,
     companyLoad: AbortController | null = null;
-  // Read for everyone: a person without a company email can still be in a deco organization (the server answers
-  // without D1 when you have neither).
-  function loadCompany(expiredAt?: number): Promise<void> {
+  // Read for a company email, as before organizations. With ?preview=orgs (web/features/orgs/flag.ts) for everyone:
+  // a person without a company email can still be in a deco organization.
+  function loadCompany(email: string, expiredAt?: number): Promise<void> {
     const load = callbacks.orgRooms;
     if (!load) return Promise.resolve();
     companyLoad?.abort();
+    if (!ORGS_PREVIEW && !corporateDomain(email))
+      return Promise.resolve(company.set([]));
     const abort = (companyLoad = new AbortController());
     // A failed read keeps the list as it was; it never reaches the personal store's other readers.
     return Promise.resolve(abort.signal)
@@ -309,12 +313,12 @@ export function createAppNavigationSession(
     if (key === companyKey && Date.now() - companyKeyAt < companyTTL) return;
     companyKey = key;
     companyKeyAt = Date.now();
-    loadCompany();
+    loadCompany(value.me.email);
   });
   /** Reads the company's rooms again (the "Salas da empresa" dialog, each time it opens, and the app regaining focus). */
   function refreshCompany() {
     const me = get(personal.state).me;
-    return me ? loadCompany() : Promise.resolve();
+    return me ? loadCompany(me.email) : Promise.resolve();
   }
   /** The list opened: read it again, then tell the server that what it shows was seen (every device drops the dot).
    *  The rows keep their "New" pill until the list closes. */
@@ -352,7 +356,7 @@ export function createAppNavigationSession(
     const expiredAt =
       companyAt - companyKeyAt >= companyTTL ? companyKeyAt : undefined;
     if (expiredAt !== undefined) companyKeyAt = companyAt;
-    void loadCompany(expiredAt);
+    void loadCompany(me.email, expiredAt);
   };
   if (typeof document !== "undefined")
     document.addEventListener("visibilitychange", companyBack, true);

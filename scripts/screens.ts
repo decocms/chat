@@ -15226,8 +15226,8 @@ async function mentionMeScreens(
   }
 }
 
-/** --org-rooms: deco organizations (Viktor, 2026-12-18). Studio is not reached: the page's answers are faked with test
- *  organizations. "Salas da empresa" with your organizations and their main rooms on top and a room open to an
+/** --org-rooms: deco organizations (Viktor, 2026-12-18), behind `?preview=orgs` (web/features/orgs/flag.ts). Studio is
+ *  not reached: the page's answers are faked with test organizations. "Salas da empresa" with your organizations and their main rooms on top and a room open to an
  *  organization; the same list for a session that can't read them ("Entrar de novo"); "Nova sala" with its
  *  "Organização" picker; People with "Aberta para membros da <org>". 1440 px light and dark, and the phone's sheet. */
 async function orgRoomsScreens(
@@ -15287,7 +15287,7 @@ async function orgRoomsScreens(
     });
     const page = await context.newPage();
     await fake(page, "fresh");
-    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await page.goto(`${base}/b/${room}?preview=orgs`, { waitUntil: "networkidle" });
     // The company email of the test person may be a free one: the button shows for the organizations alone.
     await page.locator("[data-company-rooms-button]").first().click();
     await page.locator("[data-deco-orgs]").waitFor();
@@ -15313,7 +15313,7 @@ async function orgRoomsScreens(
   });
   const page = await old.newPage();
   await fake(page, "none");
-  await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await page.goto(`${base}/b/${room}?preview=orgs`, { waitUntil: "networkidle" });
   const button = page.locator("[data-company-rooms-button]").first();
   if (await button.isVisible()) {
     await button.click();
@@ -15329,7 +15329,7 @@ async function orgRoomsScreens(
   });
   const mobile = await phone.newPage();
   await fake(mobile, "fresh");
-  await mobile.goto(`${base}/`, { waitUntil: "networkidle" });
+  await mobile.goto(`${base}/?preview=orgs`, { waitUntil: "networkidle" });
   const sheet = mobile.locator("[data-company-rooms-button]").first();
   if (await sheet.isVisible()) {
     await sheet.click();

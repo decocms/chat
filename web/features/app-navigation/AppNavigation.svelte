@@ -39,6 +39,7 @@
   import RailCube from "../home/RailCube.svelte";
   import AccountRow from "./AccountRow.svelte";
   import CompanyRooms from "./CompanyRooms.svelte";
+  import { ORGS_PREVIEW } from "../orgs/flag";
   import {
     switcherDms,
     unreadDms,
@@ -627,8 +628,8 @@
     )}
   >
     <!-- Rooms open to your company that you did not join (2×2 grid): they stay out of the list, join one from here.
-      Your deco organizations and their main rooms are on top of it. -->
-    {#if $personal.me && (corporateDomain($personal.me.email) || $orgs.list.length)}<CompanyRooms
+      Your deco organizations are on top of it, only with ?preview=orgs (web/features/orgs/flag.ts). -->
+    {#if $personal.me && (corporateDomain($personal.me.email) || (ORGS_PREVIEW && $orgs.list.length))}<CompanyRooms
         rooms={$company}
         orgs={$orgs.list}
         orgsState={$orgs.state}
