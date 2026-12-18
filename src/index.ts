@@ -48,6 +48,7 @@ import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
 import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
+import { BROADCAST_SCHEMA } from "./broadcasts";
 import {
   HANDLES_BACKFILL,
   HANDLES_OWNER_INDEX,
@@ -315,6 +316,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS notification_settings (email TEXT PRIMARY KEY, level TEXT NOT NULL)`,
   // Public links to a room app (src/share.ts).
   ...FILE_SHARES_SCHEMA,
+  // Broadcasts ("Comunicados") and their recipients (src/broadcasts.ts).
+  ...BROADCAST_SCHEMA,
   // One namespace for the @handles of people and channel bots (src/handles.ts).
   HANDLES_TABLE,
 ];

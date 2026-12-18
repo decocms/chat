@@ -48,5 +48,8 @@
         )}>{@render children()}</button
       >{/snippet}
   </TooltipTrigger>
-  <TooltipContent side="bottom">{tooltip ?? label}</TooltipContent>
+  <!-- Escape is the sheet's or dialog's under it (the phone sidebar autofocuses this bar), not the tooltip's. -->
+  <TooltipContent side="bottom" escapeKeydownBehavior="defer-otherwise-close"
+    >{tooltip ?? label}</TooltipContent
+  >
 </Tooltip>
