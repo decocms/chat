@@ -1,0 +1,588 @@
+{
+  "views": [
+    {
+      "where": "room-main 390 light",
+      "cls": 0,
+      "loading": {
+        "kind": "loading",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "loaded": {
+        "kind": "loaded",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "drift": 0,
+      "moved": 0,
+      "shifts": []
+    },
+    {
+      "where": "room-thread 390 light",
+      "cls": 0,
+      "loading": {
+        "kind": "loading",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "loaded": {
+        "kind": "loaded",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "drift": 0,
+      "moved": 0,
+      "shifts": []
+    },
+    {
+      "where": "dm 390 light",
+      "cls": 0.19935864319862884,
+      "loading": {
+        "kind": "loading",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          772,
+          366,
+          60
+        ],
+        "bar": null
+      },
+      "loaded": {
+        "kind": "loaded",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          772,
+          366,
+          60
+        ],
+        "bar": null
+      },
+      "drift": 0,
+      "moved": 0,
+      "shifts": [
+        {
+          "value": 0.19935864319862884,
+          "at": 1823,
+          "during": "loaded",
+          "sources": [
+            [
+              "section[data-chat-timeline] mt-auto shrink-0 pb-6 font-sans text-sm text-foreground",
+              446,
+              182
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "where": "inbox 390 light",
+      "cls": 0.2695762972558614,
+      "loading": null,
+      "loaded": null,
+      "drift": 0,
+      "moved": 0,
+      "shifts": [
+        {
+          "value": 0.06635071090047394,
+          "at": 1411,
+          "during": "loaded",
+          "sources": [
+            [
+              "div[data-application-route] col-start-1 row-start-2 min-w-0 md:row-start-1 md:my-2 md:mr-2 md:min-h-0 md:overflow-y-auto",
+              0,
+              56
+            ]
+          ]
+        },
+        {
+          "value": 0.000004000920913726106,
+          "at": 1424,
+          "during": "loaded",
+          "sources": [
+            [
+              "svg[] [object SVGAnimatedString]",
+              20,
+              20
+            ]
+          ]
+        },
+        {
+          "value": 0.13751937288021382,
+          "at": 10969,
+          "during": "loaded",
+          "sources": [
+            [
+              "aside[data-home-dms] max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 ",
+              528,
+              838
+            ],
+            [
+              "button[data-slot,data-state,data-delay-duration,data-tooltip-trigger,data-popover-trigger,data-new-message] relative inl",
+              536,
+              0
+            ]
+          ]
+        },
+        {
+          "value": 0.0657022125542599,
+          "at": 11004,
+          "during": "loaded",
+          "sources": [
+            [
+              "div[data-thread-inbox-more] grid grid-cols-[32px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 px-3 py-2.5",
+              704,
+              0
+            ],
+            [
+              "aside[data-home-dms] max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 ",
+              838,
+              0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "where": "room-main 390 dark",
+      "cls": 0,
+      "loading": {
+        "kind": "loading",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "loaded": {
+        "kind": "loaded",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "drift": 0,
+      "moved": 0,
+      "shifts": []
+    },
+    {
+      "where": "room-thread 390 dark",
+      "cls": 0,
+      "loading": {
+        "kind": "loading",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "loaded": {
+        "kind": "loaded",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "drift": 0,
+      "moved": 0,
+      "shifts": []
+    },
+    {
+      "where": "dm 390 dark",
+      "cls": 0.19935864319862884,
+      "loading": {
+        "kind": "loading",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          772,
+          366,
+          60
+        ],
+        "bar": null
+      },
+      "loaded": {
+        "kind": "loaded",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          772,
+          366,
+          60
+        ],
+        "bar": null
+      },
+      "drift": 0,
+      "moved": 0,
+      "shifts": [
+        {
+          "value": 0.19935864319862884,
+          "at": 1354,
+          "during": "loaded",
+          "sources": [
+            [
+              "section[data-chat-timeline] mt-auto shrink-0 pb-6 font-sans text-sm text-foreground",
+              446,
+              182
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "where": "inbox 390 dark",
+      "cls": 0.2695762972558614,
+      "loading": null,
+      "loaded": null,
+      "drift": 0,
+      "moved": 0,
+      "shifts": [
+        {
+          "value": 0.06635071090047394,
+          "at": 1243,
+          "during": "loaded",
+          "sources": [
+            [
+              "div[data-application-route] col-start-1 row-start-2 min-w-0 md:row-start-1 md:my-2 md:mr-2 md:min-h-0 md:overflow-y-auto",
+              0,
+              56
+            ]
+          ]
+        },
+        {
+          "value": 0.000004000920913726106,
+          "at": 1257,
+          "during": "loaded",
+          "sources": [
+            [
+              "svg[] [object SVGAnimatedString]",
+              20,
+              20
+            ]
+          ]
+        },
+        {
+          "value": 0.13751937288021382,
+          "at": 10883,
+          "during": "loaded",
+          "sources": [
+            [
+              "aside[data-home-dms] max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 ",
+              528,
+              838
+            ],
+            [
+              "button[data-slot,data-state,data-delay-duration,data-tooltip-trigger,data-popover-trigger,data-new-message] relative inl",
+              536,
+              0
+            ]
+          ]
+        },
+        {
+          "value": 0.0657022125542599,
+          "at": 10912,
+          "during": "loaded",
+          "sources": [
+            [
+              "div[data-thread-inbox-more] grid grid-cols-[32px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 px-3 py-2.5",
+              704,
+              0
+            ],
+            [
+              "aside[data-home-dms] max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 ",
+              838,
+              0
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "panes": [
+    {
+      "where": "doc-pane 390 light",
+      "cls": 0,
+      "shifts": []
+    },
+    {
+      "where": "apps-pane 390 light",
+      "cls": 0,
+      "shifts": []
+    },
+    {
+      "where": "search-pane 390 light",
+      "cls": 0,
+      "shifts": []
+    },
+    {
+      "where": "doc-pane 390 dark",
+      "cls": 0,
+      "shifts": []
+    },
+    {
+      "where": "apps-pane 390 dark",
+      "cls": 0,
+      "shifts": []
+    },
+    {
+      "where": "search-pane 390 dark",
+      "cls": 0,
+      "shifts": []
+    }
+  ]
+}

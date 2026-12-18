@@ -1,0 +1,470 @@
+{
+  "views": [
+    {
+      "where": "room-main 390 light",
+      "cls": 0,
+      "loading": {
+        "kind": "loading",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "loaded": {
+        "kind": "loaded",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "drift": 0,
+      "moved": 0,
+      "shifts": []
+    },
+    {
+      "where": "room-thread 390 light",
+      "cls": 0,
+      "loading": {
+        "kind": "loading",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "loaded": {
+        "kind": "loaded",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "drift": 0,
+      "moved": 0,
+      "shifts": []
+    },
+    {
+      "where": "dm 390 light",
+      "cls": 0,
+      "loading": {
+        "kind": "loading",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          772,
+          366,
+          60
+        ],
+        "bar": null
+      },
+      "loaded": {
+        "kind": "loaded",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          772,
+          366,
+          60
+        ],
+        "bar": null
+      },
+      "drift": 0,
+      "moved": 0,
+      "shifts": []
+    },
+    {
+      "where": "inbox 390 light",
+      "cls": 0.000004000920913726106,
+      "loading": null,
+      "loaded": null,
+      "drift": 0,
+      "moved": 0,
+      "shifts": [
+        {
+          "value": 0.000004000920913726106,
+          "at": 1092,
+          "during": "loaded",
+          "sources": [
+            [
+              "svg[] [object SVGAnimatedString]",
+              20,
+              20
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "where": "room-main 390 dark",
+      "cls": 0,
+      "loading": {
+        "kind": "loading",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "loaded": {
+        "kind": "loaded",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "drift": 0,
+      "moved": 0,
+      "shifts": []
+    },
+    {
+      "where": "room-thread 390 dark",
+      "cls": 0,
+      "loading": {
+        "kind": "loading",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "loaded": {
+        "kind": "loaded",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          714,
+          366,
+          60
+        ],
+        "bar": [
+          785,
+          59
+        ]
+      },
+      "drift": 0,
+      "moved": 0,
+      "shifts": []
+    },
+    {
+      "where": "dm 390 dark",
+      "cls": 0,
+      "loading": {
+        "kind": "loading",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          772,
+          366,
+          60
+        ],
+        "bar": null
+      },
+      "loaded": {
+        "kind": "loaded",
+        "top": [
+          [
+            16,
+            14,
+            40
+          ],
+          [
+            290,
+            14,
+            40
+          ],
+          [
+            334,
+            14,
+            40
+          ]
+        ],
+        "box": [
+          12,
+          772,
+          366,
+          60
+        ],
+        "bar": null
+      },
+      "drift": 0,
+      "moved": 0,
+      "shifts": []
+    },
+    {
+      "where": "inbox 390 dark",
+      "cls": 0.000004000920913726106,
+      "loading": null,
+      "loaded": null,
+      "drift": 0,
+      "moved": 0,
+      "shifts": [
+        {
+          "value": 0.000004000920913726106,
+          "at": 1222,
+          "during": "loaded",
+          "sources": [
+            [
+              "svg[] [object SVGAnimatedString]",
+              20,
+              20
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "panes": [
+    {
+      "where": "doc-pane 390 light",
+      "cls": 0,
+      "shifts": []
+    },
+    {
+      "where": "apps-pane 390 light",
+      "cls": 0,
+      "shifts": []
+    },
+    {
+      "where": "search-pane 390 light",
+      "cls": 0,
+      "shifts": []
+    },
+    {
+      "where": "doc-pane 390 dark",
+      "cls": 0,
+      "shifts": []
+    },
+    {
+      "where": "apps-pane 390 dark",
+      "cls": 0,
+      "shifts": []
+    },
+    {
+      "where": "search-pane 390 dark",
+      "cls": 0,
+      "shifts": []
+    }
+  ]
+}
