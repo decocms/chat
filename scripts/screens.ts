@@ -3817,7 +3817,9 @@ try {
     // The phone's foot bar with numbers on Inbox and Threads (Gimenes, 2026-12-18: the red number touched the bar's top
     // line). The page's /api/me is faked (test data): 52 mention waits (Inbox) and 11 unread in one thread (Threads).
     // At 390 px, light and dark, it saves the bar's bottom 120 px. The run fails if a number is less than 2 px under
-    // the bar's top line, or if the two numbers differ in height or in where they sit.
+    // the bar's top line, or if the two numbers differ in height or in where they sit. The desktop rail's mark
+    // (RailPill, Gimenes chose B in df22340d): the open tab (Threads) has a 24×3 px bar, the tab with news (Inbox) an
+    // 8×3 px bar, Salas none; each 2 px above its tab's foot. The run fails if one is missing or not there.
     const book = "ffffffffffff";
     const fake = (page: Page) =>
       page.route(/\/api\/me(\?|$)/, async (route) => {
@@ -3882,6 +3884,35 @@ try {
         inbox.y,
         threads.y,
         "the two numbers are not at the same height",
+      );
+      for (const [tab, state, width] of [
+        ["threads", "selected", 24],
+        ["inbox", "human", 8],
+      ] as const) {
+        const button = (await bar
+          .locator(`[data-phone-tab="${tab}"]`)
+          .boundingBox())!;
+        const pill = (await bar
+          .locator(`[data-phone-tab="${tab}"] [data-rail-pill="${state}"]`)
+          .boundingBox())!;
+        assert.ok(pill, `${tab} has no ${state} bar`);
+        assert.equal(pill.width, width, `${tab}'s bar is not ${width}px wide`);
+        assert.equal(pill.height, 3, `${tab}'s bar is not 3px high`);
+        assert.equal(
+          button.y + button.height - (pill.y + pill.height),
+          2,
+          `${tab}'s bar is not 2px above the tab's foot`,
+        );
+        assert.ok(
+          Math.abs(pill.x + pill.width / 2 - (button.x + button.width / 2)) <
+            0.5,
+          `${tab}'s bar is not centred`,
+        );
+      }
+      assert.equal(
+        await bar.locator('[data-phone-tab="rooms"] [data-rail-pill]').count(),
+        0,
+        "Salas has a bar without news",
       );
       await page.screenshot({
         path: join(out, `phone-tabs-${scheme}-390.png`),
