@@ -140,8 +140,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.171" */
-const VERSION = "1.10.171";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.172" */
+const VERSION = "1.10.172";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1970,12 +1970,15 @@ const kindName = (kind: Kind) => (kind === "codex" ? "Codex" : "Claude");
 const coreFree = (t?: CoreTerminal) =>
   !!t && (t.status === "idle" || t.status === "done");
 /** The argv of an agent's terminal, with its launch token and room in its env. An app opened from Finder has a short
- *  PATH, so on macOS and Linux the agent starts through the person's login shell (their PATH, as in a terminal). */
+ *  PATH, so on macOS and Linux the agent starts through the person's login shell (their PATH, as in a terminal). On
+ *  Windows there is no login shell: the program is `bin`, the absolute path that resolveAgent found, because herdr-core's
+ *  PATH can be older than the install or miss %USERPROFILE%\.local\bin (it said "claude: not found on PATH"). */
 function coreArgv(
   d: DesiredAgent,
   o: { session?: string; fresh: boolean },
   includeOnly: string[],
   codexFlags: string[] = [],
+  bin: string = d.kind,
 ): string[] {
   const vars: Record<string, string> = {
     DECO_CHAT_ROOM: d.room_id,
@@ -1988,7 +1991,7 @@ function coreArgv(
     ...agentArgs(d.kind, o.session, o.fresh, vars, includeOnly, codexFlags),
     listenTask(d.kind, d.room_id),
   ];
-  if (process.platform === "win32") return argv;
+  if (process.platform === "win32") return [bin, ...argv.slice(1)];
   const shell = process.env.SHELL || "/bin/zsh";
   // fish has no "$0"/"$@": the POSIX form ran `exec ""` (exit 127) (Viktor #6423). fish passes the extra arguments in $argv.
   const exec = /(^|\/)fish$/.test(shell) ? "exec $argv" : 'exec "$0" "$@"';
@@ -2054,6 +2057,15 @@ const booting = (e: Tended | undefined) =>
 const START_TRIES = 2;
 /** The failed starts of each agent's current launch (epoch), and what its screen showed at the last one. */
 const startFails = new Map<string, { epoch: number; n: number; screen: string }>();
+/** Claude Code's first-run screens: the theme picker, the login, its security notes, the terminal setup, a custom API
+ *  key, the bypass warning (when skipDangerousModePermissionPrompt did not take), or a session with no login. Nobody
+ *  answers them in the runner's hidden terminal, and opening it again shows the same screen. A Windows user who just
+ *  ran Claude Code's installer meets them first: on macOS and Linux most people ran `claude` by hand before. The folder
+ *  trust is not here: the runner answers it itself (trustFolder). */
+const FIRST_RUN =
+  /Choose the text style|Select login method|Paste code here if prompted|Security notes:|Use Claude Code's terminal setup|Do you want to use this API key|running in Bypass Permissions mode|Please run \/login/;
+/** How long after its start a Claude that does not listen yet is checked for a first-run screen. */
+const FIRST_RUN_WINDOW = 5 * 60_000;
 /** Whether the agent of this terminal waits for an answer in the room (reported `asking`). */
 const asking = (e: Tended | undefined) =>
   !!e?.ask && Date.now() - (e.blocked_since ?? 0) < ASK_HOLD;
@@ -2527,12 +2539,28 @@ const codexFlags = () =>
   codexDaemonArgs(
     (codexHelp ||= codexResumeHelp(findAgent("codex") || "codex")),
   );
-/** Open a desired agent in a new terminal, with its launch token. True when it opened. */
+/** Open a desired agent in a new terminal, with its launch token. True when it opened; "missing" when this computer
+ *  does not have its client (nothing opens: the runner reports it `gave_up` with the reason, and the switch goes off). */
 async function openAgent(
   d: DesiredAgent,
   why: string,
   spaces: AppSpace[] | null,
-): Promise<boolean> {
+): Promise<boolean | "missing"> {
+  // Before hc: on Windows `hc run` of a missing claude failed with spawn_failed, the runner reported `failed`, and the
+  // app showed "Abrindo o Claude Code…" for a minute, then "o runner não respondeu".
+  const bin = await resolveAgent(d.kind);
+  // The kinds of the check-in (an hour's memo) look again when they disagree with what this open found.
+  if (kindsMemo && !!kindsMemo.kinds[d.kind] !== !!bin) kindsMemo = null;
+  if (!bin) {
+    lastError.set(d.agent_id, missingText(d.kind));
+    log(
+      "error",
+      "reconcile",
+      `${agentLabel(d.name)} (${d.title}): could not open a ${kindName(d.kind)}: ${lastError.get(d.agent_id)}`,
+      { room: d.room_id, agent: short(d.agent_id, 10) },
+    );
+    return "missing";
+  }
   if (d.kind === "codex" && !codexReady) {
     codexReady = true;
     ensureCodex();
@@ -2584,7 +2612,13 @@ async function openAgent(
       "--outlive-parent",
       "--rm",
       "--",
-      ...coreArgv(d, o, includeOnly, d.kind === "codex" ? codexFlags() : []),
+      ...coreArgv(
+        d,
+        o,
+        includeOnly,
+        d.kind === "codex" ? codexFlags() : [],
+        bin,
+      ),
     );
     const address = String(r.address ?? terminalName(d.agent_id, d.epoch));
     if (p?.do === "place" && spaces) placed(d, address, folder, p, spaces);
@@ -2984,6 +3018,32 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       );
       return;
     }
+    // A Claude at a first-run screen: end it and stop opening this launch now (no 2-minute wait, no second try). The
+    // next pass reports it `gave_up` with the screen, and the app says to open Claude Code there once.
+    if (
+      d.kind === "claude" &&
+      !d.listening &&
+      t.status !== "working" &&
+      Date.now() - (e.opened_at ?? 0) < FIRST_RUN_WINDOW
+    ) {
+      const screen = String(hc("read", t.address, "--lines", "30").text ?? ""); // raw-text: a tool or terminal result, not a message
+      if (FIRST_RUN.test(screen)) {
+        hc("kill", t.address);
+        forget(t.address);
+        startFails.set(d.agent_id, {
+          epoch: d.epoch,
+          n: START_TRIES,
+          screen: screenTail(screen),
+        });
+        log(
+          "warn",
+          "reconcile",
+          `${label}: its Claude Code waits at a first-run screen (login or setup) in terminal ${t.address}; ended it and stopped opening it: run \`claude\` once on this computer and answer it, then turn the agent on again`,
+          { room: d.room_id },
+        );
+        return;
+      }
+    }
     if (t.agent !== hcApp(d.kind)) {
       // A Codex at a menu before its hooks run ("Hooks need review", for one) is not known to herdr as Codex yet: the
       // terminal shows the program that started it (`env`) and no status. Its menu goes to the room like a blocked
@@ -3201,6 +3261,8 @@ type RunnerReport = {
       | "gave_up"
       | "killed"
       | "kill_failed";
+    /** With gave_up: "missing" when this computer does not have the agent's client (CLI 1.10.172). */
+    reason?: "missing";
     error?: string;
   }[];
   usage?: SubscriptionUsage;
@@ -3335,6 +3397,18 @@ async function runnerPass(agent: string, tools: Tool[]) {
         continue;
       }
       const ok = await openAgent(a.agent, a.why, spaces);
+      if (ok === "missing") {
+        // The server turns the switch off now with the reason; its error is this computer's platform, so the app
+        // shows the install command for it (shared/agentStageText.ts). Each new turn on looks for the client again.
+        pending.agents.push({
+          agent_id: a.agent.agent_id,
+          epoch: a.agent.epoch,
+          state: "gave_up",
+          reason: "missing",
+          error: process.platform,
+        });
+        continue;
+      }
       pending.agents.push({
         agent_id: a.agent.agent_id,
         epoch: a.agent.epoch,
@@ -3478,11 +3552,23 @@ const npmUpdateLine = () =>
     : inApp(import.meta.url.replace(/^file:\/\//, ""), [])
       ? "atualize o app deco.chat"
       : `npm i -g ${PKG}@latest`;
-/** Where CLIs install besides PATH: an app started at login (LaunchAgent, systemd) has a short PATH. */
+/** Where CLIs install besides PATH: an app started at login (LaunchAgent, systemd) has a short PATH. On Windows the
+ *  native installer of Claude Code writes %USERPROFILE%\.local\bin\claude.exe and often does not add that folder to PATH,
+ *  npm writes %APPDATA%\npm\claude.cmd, and winget links in %LOCALAPPDATA%\Microsoft\WinGet\Links. A runner started
+ *  before the install also has the old PATH. */
 const agentDirs = () => {
   const h = homedir();
+  const win =
+    process.platform === "win32"
+      ? [
+          process.env.APPDATA && join(process.env.APPDATA, "npm"),
+          process.env.LOCALAPPDATA &&
+            join(process.env.LOCALAPPDATA, "Microsoft", "WinGet", "Links"),
+        ]
+      : [];
   return [
     ...(process.env.PATH ?? "").split(process.platform === "win32" ? ";" : ":"),
+    ...win,
     join(h, ".local", "bin"),
     join(h, ".claude", "local"),
     join(h, ".bun", "bin"),
@@ -3491,7 +3577,7 @@ const agentDirs = () => {
     "/opt/homebrew/bin",
     "/usr/local/bin",
     "/usr/bin",
-  ].filter(Boolean);
+  ].filter((d): d is string => !!d);
 };
 /** herdr-core's hc (Gimenes #6147): DECO_CHAT_HC, else an installed hc on PATH (the one the person's Herdr app talks
  *  to), else the one the app ships ($DECO_CHAT_HERDR_DIR/hc). "" when there is none. Only watch and its runner need it. */
@@ -3516,12 +3602,46 @@ function hcMissing(
   );
   process.exit(1);
 }
+/** A command's absolute path in agentDirs. On Windows an .exe anywhere comes before a .cmd (npm's shim): a batch file
+ *  runs through cmd.exe, which refuses some arguments. */
 function findAgent(cmd: string): string | undefined {
   const names =
     process.platform === "win32" ? [`${cmd}.exe`, `${cmd}.cmd`] : [cmd];
-  for (const d of agentDirs())
-    for (const n of names) if (existsSync(join(d, n))) return join(d, n);
+  const dirs = agentDirs();
+  for (const n of names)
+    for (const d of dirs) if (existsSync(join(d, n))) return join(d, n);
   return undefined;
+}
+/** The program the runner opens for an agent of this kind, looked up on each open (no memo: a client installed a
+ *  minute ago counts): its absolute path (agentDirs), the bare name when only the person's login shell finds it, or null
+ *  when this computer does not have it. On macOS and Linux the agent starts through the login shell (coreArgv), whose
+ *  PATH can have it where agentDirs does not look (nvm, asdf, a line in a profile): only `command -v` exiting 1 there
+ *  means missing. A shell that fails or takes over 8 s is no proof, and the runner opens the agent as before. */
+async function resolveAgent(kind: Kind): Promise<string | null> {
+  const bin = findAgent(kind);
+  if (bin) return bin;
+  if (process.platform === "win32") return null;
+  const code = await new Promise<number | null>((done) => {
+    execFile(
+      process.env.SHELL || "/bin/zsh",
+      ["-ilc", `command -v ${kind}`],
+      { timeout: 8000, windowsHide: true },
+      (e) => {
+        const c = (e as { code?: unknown } | null)?.code;
+        done(!e ? 0 : typeof c === "number" ? c : null);
+      },
+    ).stdin?.end();
+  });
+  return code === 1 ? null : kind;
+}
+/** The runner's log line and report error for an agent whose client is not on this computer: how to install it here.
+ *  The app writes its own text from the reason (`missing`, shared/agentStageText.ts). */
+function missingText(kind: Kind): string {
+  if (kind === "codex")
+    return "Codex is not installed on this computer. Install it with: npm i -g @openai/codex";
+  return process.platform === "win32"
+    ? "Claude Code is not installed on this computer. Install it in PowerShell with: irm https://claude.ai/install.ps1 | iex (it needs Git for Windows; add %USERPROFILE%\\.local\\bin to PATH if the installer says it is not there)"
+    : "Claude Code is not installed on this computer. Install it with: curl -fsSL https://claude.ai/install.sh | bash";
 }
 /** Where a runner that another process starts writes its lines (~/.deco-chat/<name>.log; before, /dev/null). A file
  *  over 5 MB moves to <name>.log.1 first. "ignore" when the folder cannot be written. */
