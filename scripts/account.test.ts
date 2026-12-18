@@ -487,3 +487,31 @@ test("notification level shows pending selection then rolls back on refusal and 
   expect(get(h.owner.state).binding?.account).toBe("other@test");
   h.dispose();
 });
+
+test("closing Settings keeps the current account's notification write pending", async () => {
+  const first = deferred<{ level: "activity" }>();
+  let writes = 0;
+  const h = await fixture({
+    notificationLevel: async (level) => {
+      writes++;
+      return writes === 1 ? first.promise : { level };
+    },
+  });
+  const before = get(h.owner.state).binding!;
+  h.owner.setNotificationLevel(before, "activity");
+  h.owner.close(before);
+  h.owner.open();
+  const reopened = get(h.owner.state).binding!;
+  expect(get(h.owner.state).notificationLevelPending).toBe("activity");
+  h.owner.setNotificationLevel(reopened, "mentions");
+  expect(writes).toBe(1);
+
+  first.resolve({ level: "activity" });
+  await settle();
+  expect(h.personal.peek()?.notification_level).toBe("activity");
+  h.owner.setNotificationLevel(reopened, "mentions");
+  await settle();
+  expect(writes).toBe(2);
+  expect(h.personal.peek()?.notification_level).toBe("mentions");
+  h.dispose();
+});

@@ -28,12 +28,14 @@
   const items = $derived([
     { value: "mentions", label: t("Só menções") },
     { value: "activity", label: t("Atividade") },
-    { value: "verbose", label: t("Verboso") },
+    { value: "verbose", label: t("Detalhado") },
   ]);
   const descriptions = $derived({
     mentions: t("Menções, respostas e avisos dirigidos a você."),
     activity: t("Também avisa sobre atividade nas threads que você acompanha."),
-    verbose: t("Inclui a atividade e os avisos de threads paradas."),
+    verbose: t(
+      "Inclui a atividade e os avisos de threads paradas ou fechadas.",
+    ),
   });
 </script>
 

@@ -1953,14 +1953,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         ),
       );
     if (event.t === "threadActivity") {
-      if (
-        activityNotices.has(event.msg) ||
-        (browser.visible() && event.thread === selected())
-      )
-        return;
+      if (activityNotices.has(event.msg)) return;
       activityNotices.add(event.msg);
       if (activityNotices.size > 500)
         activityNotices.delete(activityNotices.values().next().value!);
+      if (
+        canonical.dismissedThreads?.includes(event.thread) ||
+        (browser.visible() && event.thread === selected())
+      )
+        return;
       services.personal.alerted(canonical.id, event.thread);
       if (!current()) return;
       const message = canonical.messages.find(
@@ -1982,10 +1983,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         awaitingActivity.delete(event.m.id);
         if (
           activityThread === event.m.thread &&
+          !canonical.dismissedThreads?.includes(activityThread) &&
+          !(browser.visible() && activityThread === selected()) &&
           visibleMessage(canonical, event.m)
         )
           notifyRoomMessage(event.m, canonical, { chime: false });
-      } else notifyRoomMessage(event.m, canonical);
+      }
+      notifyRoomMessage(event.m, canonical);
       project(
         viewport.pinned() ||
           (event.m.author === canonical.me && event.m.kind !== "agent")

@@ -301,11 +301,13 @@ export function inboxRows(
 export type ScopedForYou = {
   ids: ReadonlySet<string>;
   complete: boolean;
-  watermark: number;
+  previewLimit: number;
+  replicaChanged?: () => void;
+  retry?: () => void;
   loading: boolean;
   more?: () => void;
   paging: boolean;
-  dismissals?: ReadonlyMap<string, { seenId: number; at: number }>;
+  dismissals?: ReadonlySet<string>;
   dismiss?: (
     thread: string,
     seenId: number,
@@ -313,21 +315,33 @@ export type ScopedForYou = {
     say: (text: string) => void,
   ) => boolean;
 };
-export function scopedForYou(row: InboxRow, scope: ScopedForYou): boolean {
-  const dismissed = scope.dismissals?.get(row.epic.id);
-  if (
-    dismissed &&
-    row.at <= dismissed.at &&
-    (row.lastId ?? 0) <= dismissed.seenId
-  )
-    return false;
+export function scopedForYou(
+  row: InboxRow,
+  scope: ScopedForYou,
+  preview: ReadonlySet<string>,
+): boolean {
+  const id = row.epic.id;
   return (
     !row.done &&
     !row.dismissed &&
-    (scope.ids.has(row.epic.id) ||
-      row.need ||
-      (row.forYou && (!scope.complete || (row.lastId ?? 0) > scope.watermark)))
+    !scope.dismissals?.has(id) &&
+    (scope.ids.has(id) || row.need || preview.has(id))
   );
+}
+
+/** The room can draw its recent followed threads while D1 catches up. This list has no cursor. */
+export function scopedForYouPreview(
+  rows: readonly InboxRow[],
+  scope: ScopedForYou,
+): Set<string> {
+  const preview = new Set<string>();
+  if (scope.complete) return preview;
+  for (const row of rows) {
+    if (row.forYou && !row.need && !row.done && !row.dismissed)
+      preview.add(row.epic.id);
+    if (preview.size >= scope.previewLimit) break;
+  }
+  return preview;
 }
 
 export function inboxView(rows: InboxRow[], filter: InboxFilter) {

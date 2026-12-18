@@ -7,7 +7,7 @@ import { HomeFailure } from "../home/api";
 import { AUTH_REQUEST_TIMEOUT, type AuthClock } from "../auth/owner";
 import { createAgentLease } from "../agents/lease";
 import { clientClock } from "../../lib/client/clock";
-import { CONFIRM_MS } from "../optimistic";
+import type { ThreadDismissal } from "../home/personal";
 import { threadKey } from "./threadInbox";
 import { dismissThreadNotification } from "../room-sidebar/threadActions";
 export type InboxBinding = {
@@ -32,9 +32,8 @@ export type InboxSnapshot = {
   more: boolean;
   phase: "idle" | "loading" | "ready" | "error";
   error: string | null;
-  /** A complete answer for the room rather than an unscoped answer from an older server. */
+  /** The server has reconciled the room projection. Its page cursor is independent. */
   scopeComplete: boolean;
-  scopeWatermark?: number;
 };
 /** The Inbox reads about this many threads at a time, and the next ones as you scroll (Gimenes: "load about 10
  *  and do infinite scroll"). */
@@ -72,8 +71,7 @@ export function createApplicationInbox(
   // has them done too (for_you done = 1), so a read that lands before the room wrote it does not bring them back.
   // The sidebar's list (InboxNav) and the page beside it (HomeDesk) read the same set. A new binding clears it.
   const done = writable<ReadonlySet<string>>(new Set());
-  type Dismissal = { seenId: number; at: number; confirmed: boolean };
-  const dismissals = writable<ReadonlyMap<string, Dismissal>>(new Map());
+  const dismissals = services.personal.threadDismissals;
   const state = writable<InboxSnapshot>({
     binding: null,
     threads: [],
@@ -116,7 +114,6 @@ export function createApplicationInbox(
     reader.cancel();
     timers.cancel(again);
     again = undefined;
-    dismissals.set(new Map());
     state.update((value) => ({
       ...value,
       binding: null,
@@ -169,6 +166,13 @@ export function createApplicationInbox(
       refreshSoon(binding);
     }
   });
+  const stopFollowing = services.personal.followingProjected.subscribe(
+    (notice) => {
+      const binding = get(state).binding;
+      if (notice && (!room || notice.book === room) && binding && owns(binding))
+        refreshSoon(binding);
+    },
+  );
   let navigation = get(services.state).navigationGeneration;
   const stopRoute = services.state.subscribe((value) => {
     const page = get(state).binding?.page;
@@ -190,12 +194,6 @@ export function createApplicationInbox(
     timers.cancel(again);
     again = undefined;
     const ticket = ++readRevision;
-    const roomState = room ? get(services.rootRoom.state).room : null;
-    const scopeWatermark =
-      roomState?.id === room ? (roomState?.messages.at(-1)?.id ?? 0) : 0;
-    const confirmed = [...get(dismissals)].filter(
-      ([, entry]) => entry.confirmed,
-    );
     state.update((value) => ({
       ...value,
       phase: "loading",
@@ -229,15 +227,9 @@ export function createApplicationInbox(
         next: matchesScope ? (read.next ?? null) : null,
         phase: "ready",
         error: null,
-        scopeComplete: !!room && matchesScope && !read.next,
-        scopeWatermark,
+        scopeComplete: !!room && matchesScope && read.scope_complete === true,
       }));
-      if (owns(binding) && ticket === readRevision && confirmed.length) {
-        const rest = new Map(get(dismissals));
-        for (const [key, entry] of confirmed)
-          if (rest.get(key) === entry) rest.delete(key);
-        dismissals.set(rest);
-      }
+      confirmFollowing(read.threads);
     } catch (error) {
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
@@ -287,15 +279,33 @@ export function createApplicationInbox(
           threads: [...rows.values()],
           next: matchesScope ? (read.next ?? null) : null,
           more: false,
-          scopeComplete: !!room && matchesScope && !read.next,
+          scopeComplete: !!room && matchesScope && read.scope_complete === true,
         };
       });
+      confirmFollowing(read.threads);
     } catch (error) {
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
         services.actions.sessionLost();
       else state.update((value) => ({ ...value, more: false }));
     }
+  }
+  function confirmFollowing(rows: readonly InboxThread[]) {
+    const current = get(dismissals);
+    let next: Map<string, ThreadDismissal> | undefined;
+    for (const row of rows) {
+      const key = threadKey(row),
+        action = current.get(key);
+      if (
+        action?.confirmed &&
+        action.revision !== undefined &&
+        (row.follow_revision ?? 0) > action.revision
+      ) {
+        next ??= new Map(current);
+        next.delete(key);
+      }
+    }
+    if (next) dismissals.set(next);
   }
   /** The Home's open thread changed something in a room: /api/me and the list read again. */
   function changed(binding: InboxBinding) {
@@ -309,6 +319,7 @@ export function createApplicationInbox(
     dismissals,
     owns,
     refresh,
+    refreshSoon,
     loadMore,
     open(trigger?: HTMLElement, page?: (route: ApplicationRoute) => boolean) {
       if (!active || !services.active()) return;
@@ -373,7 +384,7 @@ export function createApplicationInbox(
     },
     async dismiss(
       binding: InboxBinding,
-      row: Pick<InboxThread, "book_id" | "thread" | "ts">,
+      row: Pick<InboxThread, "book_id" | "thread">,
       seenId: number,
       say: (text: string) => void,
       t: (text: string) => string,
@@ -381,7 +392,11 @@ export function createApplicationInbox(
       if (!owns(binding)) return;
       const key = threadKey(row);
       if (get(dismissals).has(key)) return;
-      const pending = { seenId, at: row.ts, confirmed: false };
+      const pending: ThreadDismissal = { confirmed: false };
+      const sameAccount = () =>
+        services.active() &&
+        get(services.personal.state).identityRevision === binding.revision &&
+        services.personal.peek()?.email === binding.account;
       dismissals.set(new Map(get(dismissals)).set(key, pending));
       try {
         const result = await dismissThreadNotification(
@@ -393,24 +408,21 @@ export function createApplicationInbox(
           },
           t,
         );
-        if (!owns(binding)) return;
-        if (result.ok) {
-          const confirmed = { ...pending, confirmed: true };
-          dismissals.set(new Map(get(dismissals)).set(key, confirmed));
-          timers.schedule(() => {
-            if (!owns(binding) || get(dismissals).get(key) !== confirmed)
-              return;
-            const rest = new Map(get(dismissals));
-            rest.delete(key);
-            dismissals.set(rest);
-          }, CONFIRM_MS);
-        }
+        if (!sameAccount() || get(dismissals).get(key) !== pending) return;
+        if (result.ok)
+          dismissals.set(
+            new Map(get(dismissals)).set(key, {
+              confirmed: true,
+              revision: result.dismiss_revision,
+            }),
+          );
+        if (result.ok && owns(binding)) confirmFollowing(get(state).threads);
         if (result.ok || result.error === "thread changed") changed(binding);
       } catch {
         if (owns(binding))
           say(t("Não deu pra dispensar as notificações. Tente de novo."));
       } finally {
-        if (owns(binding) && get(dismissals).get(key) === pending) {
+        if (sameAccount() && get(dismissals).get(key) === pending) {
           const rest = new Map(get(dismissals));
           rest.delete(key);
           dismissals.set(rest);
@@ -423,11 +435,11 @@ export function createApplicationInbox(
       active = false;
       readRevision++;
       stopPersonal();
+      stopFollowing();
       stopRoute();
       stopRoom();
       reader.cancel();
       timers.cancel(again);
-      dismissals.set(new Map());
       state.update((value) => ({
         ...value,
         binding: null,

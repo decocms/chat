@@ -19,6 +19,8 @@ import {
   inboxTaskCount,
   inboxRows,
   inboxView,
+  scopedForYou,
+  scopedForYouPreview,
   mentionsMe,
   digitRow,
   inboxCache,
@@ -782,4 +784,31 @@ test("incremental rows: the same result as a full rebuild", () => {
   expect(inboxRows(more, (id) => id === "f4", undefined, cache)).toEqual(
     inboxRows(more, (id) => id === "f4"),
   );
+});
+
+test("a partial room page retains a bounded replica preview and never revives a dismissed row", () => {
+  const rows = inboxRows(
+    {
+      me: ME,
+      epics: ["a", "b", "c", "d"].map((id) => epic(id)),
+      messages: ["a", "b", "c", "d"].map((id) => msg(id, ME, "Message")),
+    },
+    () => false,
+  );
+  const sorted = inboxView(rows, "all").rows;
+  const page = {
+    ids: new Set(["a"]),
+    complete: false,
+    previewLimit: 2,
+    loading: false,
+    paging: false,
+    dismissals: new Set(["c"]),
+  };
+  const preview = scopedForYouPreview(sorted, page);
+  expect([...preview]).toEqual(["d", "c"]);
+  expect(
+    sorted
+      .filter((row) => scopedForYou(row, page, preview))
+      .map((row) => row.epic.id),
+  ).toEqual(["d", "a"]);
 });

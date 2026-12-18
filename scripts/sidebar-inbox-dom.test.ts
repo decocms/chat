@@ -17,6 +17,7 @@ for (const name of [
   "Element",
   "HTMLElement",
   "HTMLButtonElement",
+  "HTMLMediaElement",
   "SVGElement",
   "DocumentFragment",
   "Text",
@@ -1324,12 +1325,6 @@ test("digits: fewer than 8 rows number only those rows, and a digit past the las
 // and a pinned room app must open through onopenapp (the apps pane), never in a floating window.
 test("pins: a live pin's window is portalled out of the sidebar; a pinned app opens through onopenapp", async () => {
   environment.happyDOM.settings.disableIframePageLoading = true;
-  // Svelte checks `instanceof HTMLMediaElement` when it sets an iframe's `src`.
-  Object.defineProperty(globalThis, "HTMLMediaElement", {
-    value: environment.HTMLMediaElement,
-    configurable: true,
-    writable: true,
-  });
   const { default: PinnedItems } =
     await import("../web/features/pins/PinnedItems.svelte");
   const { createPinsSession } = await import("../web/features/pins/session");

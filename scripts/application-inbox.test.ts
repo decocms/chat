@@ -371,3 +371,43 @@ test("room Inbox keeps the same scope on every page and rejects a mixed legacy p
   scoped.dispose();
   h.dispose();
 });
+
+test("confirmed dismiss survives a stale page, a missing row and reopening until a newer follow revision", async () => {
+  let response: Threads = {
+    threads: [{ ...thread("e1"), follow_revision: 4 }],
+  };
+  const h = await fixture(undefined, async () => response);
+  h.services.actions.dismissThread = async () => ({
+    ok: true,
+    dismiss_revision: 7,
+  });
+  h.inbox.open();
+  await settle();
+  const first = get(h.inbox.state).binding!;
+  await h.inbox.dismiss(
+    first,
+    thread("e1"),
+    4,
+    () => {},
+    (text) => text,
+  );
+  expect(get(h.inbox.dismissals).get("aaaaaa/e1")).toEqual({
+    confirmed: true,
+    revision: 7,
+  });
+  response = { threads: [] };
+  await h.inbox.refresh(first);
+  h.inbox.close(first);
+  h.inbox.open();
+  await settle();
+
+  const reopened = get(h.inbox.state).binding!;
+  response = { threads: [{ ...thread("e1"), ts: 500, follow_revision: 4 }] };
+  await h.inbox.refresh(reopened);
+  expect(get(h.inbox.dismissals).has("aaaaaa/e1")).toBe(true);
+
+  response = { threads: [{ ...thread("e1"), follow_revision: 8 }] };
+  await h.inbox.refresh(reopened);
+  expect(get(h.inbox.dismissals).has("aaaaaa/e1")).toBe(false);
+  h.dispose();
+});

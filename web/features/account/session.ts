@@ -54,6 +54,7 @@ export function createAccountSession(
     timer: unknown | null = null;
   let operation: { ticket: number; ack: boolean; change?: Change } | null =
     null;
+  let notificationWrite: NotificationLevel | undefined;
   const cancel = () => {
     sequence++;
     writes.cancel();
@@ -95,6 +96,7 @@ export function createAccountSession(
       cancel();
       reads.cancel();
       preferences.cancel();
+      notificationWrite = undefined;
       account = "";
       identity = next.identityRevision;
       state.set({
@@ -203,7 +205,6 @@ export function createAccountSession(
     pageEpoch++;
     cancel();
     reads.cancel();
-    preferences.cancel();
     account = me.email;
     identity = get(personal.state).identityRevision;
     state.set({
@@ -212,6 +213,7 @@ export function createAccountSession(
       presentation,
       me,
       phase: "idle",
+      notificationLevelPending: notificationWrite,
       error: "",
       logins: null,
       loginsLoading: false,
@@ -235,7 +237,6 @@ export function createAccountSession(
       pageEpoch++;
       cancel();
       reads.cancel();
-      preferences.cancel();
       state.update((s) => ({
         ...s,
         binding: null,
@@ -260,36 +261,38 @@ export function createAccountSession(
       get(personal.state).identityRevision === identity &&
       personal.peek()?.email === account,
     setNotificationLevel(binding: AccountBinding, level: NotificationLevel) {
-      const current = () =>
+      const sameAccount = () =>
         active &&
-        get(state).binding === binding &&
         get(personal.state).identityRevision === binding.revision &&
         personal.peek()?.email === binding.account;
       if (
-        !current() ||
-        get(state).notificationLevelPending ||
+        !sameAccount() ||
+        get(state).binding !== binding ||
+        notificationWrite ||
         personal.peek()?.notification_level === level
       )
         return;
+      // Keep the write owned by the account when it closes and reopens Settings.
+      notificationWrite = level;
       state.update((s) => ({
         ...s,
         notificationLevelPending: level,
         notificationLevelError: false,
       }));
       void preferences.run(
-        (signal) =>
-          current() ? api.notificationLevel(level, signal) : Promise.reject(),
+        (signal) => api.notificationLevel(level, signal),
         (result) => {
-          if (!current()) return;
+          if (!sameAccount()) return;
+          notificationWrite = undefined;
           personal.savedNotificationLevel(result.level);
-          if (current())
-            state.update((s) => ({
-              ...s,
-              notificationLevelPending: undefined,
-            }));
+          state.update((s) => ({
+            ...s,
+            notificationLevelPending: undefined,
+          }));
         },
         (error) => {
-          if (!current()) return;
+          if (!sameAccount()) return;
+          notificationWrite = undefined;
           state.update((s) => ({
             ...s,
             notificationLevelPending: undefined,

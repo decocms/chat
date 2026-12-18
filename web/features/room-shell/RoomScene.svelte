@@ -6,7 +6,7 @@
   import { agentLive, provideAgentRoom } from "../profile/agentLive";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import type { ApplicationRoomScope } from "../application/types";
-  import { createApplicationInbox } from "../application/inbox";
+  import { createApplicationInbox, INBOX_PAGE } from "../application/inbox";
   import type { RoomResources } from "../application/roomResources";
   import type { RoomScope, RoomScopeBrowser } from "../room-scope/types";
   import type { RoomLayoutBrowser } from "../room-layout/types";
@@ -214,41 +214,55 @@
       ? {
           ids: new Set($roomInboxView.threads.map((row) => row.thread)),
           complete: $roomInboxView.scopeComplete,
-          watermark: $roomInboxView.scopeWatermark ?? 0,
+          previewLimit: INBOX_PAGE,
           loading:
             $roomInboxView.phase === "idle" ||
             ($roomInboxView.phase === "loading" &&
               !$roomInboxView.threads.length),
           paging: $roomInboxView.more,
-          dismissals: new Map(
-            [...$roomDismissals].map(([key, action]) => [
-              key.slice(captured.roomId.length + 1),
-              action,
-            ]),
+          dismissals: new Set(
+            [...$roomDismissals.keys()]
+              .filter((key) => key.startsWith(`${captured.roomId}/`))
+              .map((key) => key.slice(captured.roomId.length + 1)),
           ),
           dismiss: (
             thread: string,
             seenId: number,
-            at: number,
+            _at: number,
             say: (text: string) => void,
           ) => {
             const binding = get(roomInboxView).binding;
             if (!binding || !roomInbox.owns(binding)) return false;
             void roomInbox.dismiss(
               binding,
-              { book_id: captured.roomId, thread, ts: at },
+              { book_id: captured.roomId, thread },
               seenId,
               say,
               services.t,
             );
             return true;
           },
-          more: $roomInboxView.next
-            ? () => {
-                const binding = get(roomInboxView).binding;
-                if (binding) void roomInbox.loadMore(binding);
-              }
-            : undefined,
+          replicaChanged:
+            $roomInboxView.phase === "ready"
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) roomInbox.refreshSoon(binding);
+                }
+              : undefined,
+          retry:
+            $roomInboxView.phase === "error"
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) void roomInbox.refresh(binding);
+                }
+              : undefined,
+          more:
+            $roomInboxView.phase === "ready" && $roomInboxView.next
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) void roomInbox.loadMore(binding);
+                }
+              : undefined,
         }
       : undefined,
   );
