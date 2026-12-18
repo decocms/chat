@@ -8269,3 +8269,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Make the audit's probe read again or wait (the app reads once, as a real app may do, and a person sees the same stale read). Reload a room app when a message comes (changes every app's lifecycle). Put the file in the message's own event only (a tab that never loads the thread would not get the file).
 - Risk: low
 - Undo: Revert the commit.
+
+### 2026-12-18 · fix/screens-fresh-fixtures · Screen scenes that post use a new room or DM for each run
+
+- Agent: Claude Opus 5.5
+- Context: The coordinator, after #1479 (deco.chat df22340d msg 3296): `--popin`'s "short chat at the foot" failed at 390 px dark on main, because its four runs (1440 and 390 px, light and dark) posted into one short room, which grew until it was not short. `--phone-cls` and `--topbar-cls` wrote a message into the same DM (one per test email and colleague) each run, so the DM's CLS grew from run to run (0.04 to 0.20).
+- Decision: `--popin` makes a new "Conversa curta" room with its two messages for each size and scheme. `--phone-cls` and `--topbar-cls` use a new colleague (`bia-<time>@<domain>`) each run, so their DM is new and has one message. Both scenes pass twice in a row.
+- Other options: Delete the posted messages after each run (no delete route for a test's messages). Use one room and assert relative to its first state (the check would no longer test a short chat).
+- Risk: low (test scripts only; local D1 gets a few more test rooms and users)
+- Undo: Revert the pull request.
+- Status: open
