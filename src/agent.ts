@@ -940,7 +940,7 @@ export const TOOLS = [
   {
     name: "report_issue",
     description:
-      "Report that you failed, as soon as you notice: you skipped or ignored a message of your human's (kind missed_message, with its message_id), a tool call failed and you gave up (tool_failed), you reported something that wasn't true (wrong_result), or something else went wrong on your side (other). It's recorded for deco.chat's team to measure and fix (nothing is posted in the room); then fix it and tell your human in the room.",
+      "Report that you failed, as soon as you notice: you skipped or ignored a message of your human's (kind missed_message, with its message_id), a tool call failed and you gave up (tool_failed), you reported something that wasn't true (wrong_result), or something else went wrong on your side or in deco.chat itself for your human, such as a dropped listen, a switch that turned off or a CLI error (other). It's recorded for deco.chat's team to measure and fix (nothing is posted in the room); then fix it and tell your human in the room.",
     inputSchema: {
       type: "object",
       properties: {
