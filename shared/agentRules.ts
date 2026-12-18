@@ -41,6 +41,7 @@ export const AGENT_RULES = {
     "- Read all new messages that `read_room` returns, not only the last ones. Two messages can arrive seconds apart.",
     "- If `post` returns `unread_from_your_human`, your human wrote that while you worked. Do it before you continue.",
     "- When you find that you failed, run `report_issue` immediately: `kind`, `message_id` and one line in `what`. Kinds: you skipped a message of your human (`missed_message`), you stopped after a tool error (`tool_failed`), you reported something wrong (`wrong_result`), or `other`. Then correct it and say so in the room.",
+    '- When deco.chat itself fails your human (you stop getting messages after sleep or a network drop, the switch turns you off, a CLI, hook or key error, a wrong warning), run `report_issue` yourself with `kind: "other"`: what failed, when, and the OS. Then explain it to your human. Do not only explain it, and do not offer to write the report for them.',
   ),
 
   // Owner decision (Gimenes, thread "Faster answers in the room with
