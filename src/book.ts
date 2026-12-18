@@ -347,8 +347,6 @@ import {
   type ScanLine,
 } from "./forYou";
 import type { InboxThreadReason } from "../shared/schemas";
-import { studioAgentsIn } from "./sandbox";
-import { studioAuth, studioSend, studioWakeText } from "./studioSandbox";
 import { pushTo } from "./webpush";
 import { fcmTo } from "./fcm";
 import { bumpStat, ensureHandle } from "./profile";
@@ -5307,13 +5305,6 @@ export class Book extends DurableObject<Env> {
       !extra.noMail
     )
       this.ctx.waitUntil(this.queueMentions(m));
-    // A person named one of their own Studio agents: nothing listens there, so the message is sent to its Studio chat.
-    if (byPerson && text.includes("@") && !extra.quiet && !extra.forWho)
-      this.ctx.waitUntil(
-        this.wakeStudioAgents(m).catch((e) =>
-          console.error("studio agent wake", String(e)),
-        ),
-      );
     return m;
   }
   /** The signed events of a new public line to the channel bots it is for (src/channelOut.ts). */
@@ -5377,55 +5368,6 @@ export class Book extends DurableObject<Env> {
     this.bind(bookId);
     this.sql.exec(`DELETE FROM bot_fail WHERE bot = ?`, bot);
   }
-  /** Sends a person's message to each Studio agent of theirs that it names (src/studioSandbox.ts). Only the author's
-   *  own agents: another member's `@name` never starts a run with someone else's Studio access. */
-  private async wakeStudioAgents(m: Msg) {
-    const bookId = this.get("book_id") ?? "";
-    if (!bookId) return;
-    const agents = await studioAgentsIn(this.env, bookId, m.author);
-    if (!agents.length) return;
-    const named = new Set(
-      addressTags(flatText(m.text)).map((x) => foldHandle(x)),
-    );
-    const origin = publicOrigin(this.env);
-    const book = await this.env.DB.prepare(
-      `SELECT title FROM books WHERE id = ?`,
-    )
-      .bind(bookId)
-      .first<{ title: string }>();
-    for (const a of agents.filter((x) => named.has(x.name))) {
-      const auth = await studioAuth(this.env, origin, m.author, a.target.org);
-      let ok = false;
-      if (auth)
-        ok = await studioSend(
-          this.env,
-          auth,
-          a.threadId,
-          a.target,
-          studioWakeText({
-            room: bookId,
-            title: String(book?.title ?? ""),
-            name: a.name,
-            thread: m.thread,
-            msgId: m.id,
-            text: flatText(m.text),
-          }),
-        ).then(
-          () => true,
-          (e) => {
-            console.error("studio agent send", String(e));
-            return false;
-          },
-        );
-      this.ctx.waitUntil(
-        track(this.env, "studio_agent_wake", {
-          user: m.author,
-          dims: { book: bookId, ok },
-        }),
-      );
-    }
-  }
-
   /** The author's message with this client_id: this send is a retry of it (docs/architecture.md, "One send, one
    *  message"). Only the text the client sent decides. The room can change the thread, the reply, the files and the
    *  choices after the insert (move_message, closeAsk, a deleted file), and a retry must still find its message.

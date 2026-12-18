@@ -94,7 +94,6 @@ import {
 import { pushTo } from "./webpush";
 import { fcmOn, fcmTo } from "./fcm";
 import { checkFreestyleKey, sandboxOps, saveKey } from "./sandbox";
-import { studioProjects, studioSignOut } from "./studioSandbox";
 import { connOps } from "./mcpconn";
 import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
@@ -1087,11 +1086,6 @@ export function services(
       (await env.LOGIN_LIMIT.limit({ key })).success,
     saveSecret: (table, value) => saveKey(env, email, value, table),
     checkFreestyleKey: (key) => checkFreestyleKey(env, key),
-    studio: {
-      disconnect: () => studioSignOut(env, email),
-      projects: (org) =>
-        studioProjects(env, new URL(req0.url).origin, email, org),
-    },
     listenFresh: LISTEN_FRESH,
     hubSockets: async () => {
       const r = await env.PEOPLE.get(
