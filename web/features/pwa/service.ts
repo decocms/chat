@@ -324,6 +324,8 @@ export function createPwaService() {
       target: (handle: string) => string | null | undefined,
       /** The notification's whole title (shared/notificationTitle.ts): "Ana · Produto", "Agente · Produto", "Ana" in a DM. */
       title: (message: Message) => string,
+      /** A click on the notification: the room opens at this message (its thread, scrolled to it and lit). */
+      open: (message: Message) => void,
       activity?: { chime: boolean },
     ) {
       if (!active || leaving || account !== room.me) return;
@@ -361,7 +363,10 @@ export function createPwaService() {
             icon: "/apple-touch-icon.png?v=deco",
           });
           notification.onclick = () => {
-            if (active) window.focus();
+            if (active) {
+              window.focus();
+              open(message);
+            }
             notification.close();
           };
         } catch {

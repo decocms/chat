@@ -542,6 +542,7 @@ export const waitsFor = async (
       .prepare(
         // raw-text: waits.text, flattened when written
         `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via,
+          CASE WHEN w.ref LIKE 'u%' THEN w.last_id END AS msg,
           (SELECT 1 FROM thread_dismissals d WHERE d.book_id = w.book_id AND d.thread = w.thread
             AND d.email = w.email AND d.dismissed = 1) AS thread_dismissed
          FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
@@ -562,6 +563,7 @@ export const waitsFor = async (
         ts: number;
         about: string | null;
         via: string | null;
+        msg: number | null;
         thread_dismissed: 1 | null;
       }>()
   ).results;

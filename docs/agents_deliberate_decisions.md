@@ -7489,3 +7489,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. It is local and off by default.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-18 · fix/notification-opens-message · A click opens the first unread message
+
+- Agent: claude-opus-5-5
+- Context: Hugo asked that a click on a notification of a thread opens the message that notified him, not the end of the thread (deco.chat room b1e9be13fb69).
+- Decision:
+  - An Inbox row without an ask opens at its `u<thread>` wait's `msg`: the message that made the conversation unread for you. When more messages for you came after it, the row opens at the first one. The push and the in-tab notification open at their own message.
+  - The value is the wait's `last_id`, which pingUnread already writes. No new column, no new write.
+  - The room sidebar's "Pra você" chip still opens a thread at its end. It is a list of threads, not a notification.
+- Other options: open at the newest message for you (the server would write the id on each `again` push); open every thread at its first unread message, also from the sidebar.
+- Risk: low. A client that does not read `msg` opens the thread as before.
+- Undo: Revert the commit.
+- Status: open
