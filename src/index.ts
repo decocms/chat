@@ -21,7 +21,7 @@ import "server-only";
 import { type Context, Hono } from "hono";
 import { cookieLang, reqLang } from "./lang";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
-import { ensureAgent, markDelivered, openMade, unreadRooms } from "./agent";
+import { ensureAgent, markDelivered, openMade, pollGate, unreadRooms } from "./agent";
 import { roomAccess, roomMeta } from "./access";
 import { CHANNEL_REFUSED } from "../shared/dm";
 import {
@@ -985,13 +985,11 @@ app.get("/api/notify", async (c) => {
   const deadline = Date.now() + 50_000;
   for (;;) {
     // ponytail: D1 every 3s per listener, same as wait_for_messages; a per-person DO with push is the upgrade.
-    const r = await unreadRooms(
-      c.env.DB,
-      row.email,
-      row.agent,
-      onlyRoom,
-      since,
-    );
+    // One light check first (src/agent.ts pollGate): the full query only when some room is past this agent's cursor.
+    const r = (await pollGate(c.env.DB, row.email, row.agent, onlyRoom, since))
+      .unread
+      ? await unreadRooms(c.env.DB, row.email, row.agent, onlyRoom, since)
+      : { results: [] as Awaited<ReturnType<typeof unreadRooms>>["results"] };
     if (r.results.length) {
       c.executionCtx.waitUntil(
         markDelivered(
