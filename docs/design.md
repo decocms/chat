@@ -179,7 +179,7 @@ The separator divides two scopes. On its left, the controls change the view in t
 
 ### The room's search
 
-Open the desktop sidebar search with the magnifier or `/`. The field starts closed. The field replaces the filters while it is open. Matches replace the thread list. Click a matching message to jump to it. The smart Inbox uses this search for messages in its own room. A DM or a group conversation uses it too: the last button of the sidebar's bar (`SmartSidebar`), "Buscar na conversa (/)", searches the open conversation (Gimenes, 2026-12-18).
+Open the desktop sidebar search with the magnifier or `/`. The field starts closed. The field replaces the filters while it is open. Matches replace the thread list. Click a matching message to jump to it. The smart Inbox uses this search for messages in its own room. A DM or a group conversation uses it too: the last button of the sidebar's bar (`SmartSidebar`), "Buscar na conversa (/)", searches the open conversation (Gimenes, 2026-12-18). The sidebar's bar always has this search, last, in every view on a computer: a room and its threads ("Buscar na sala (/)"), a DM or a group ("Buscar na conversa (/)"), and the Inbox, `/?inbox` and a thread the Inbox opened ("Buscar no Inbox (/)", the smart Inbox's room). `bun run screens --sidebar-search` checks each view.
 
 `RoomSearchField` finds messages by words, a person, or both. A room's sidebar search also finds thread titles.
 

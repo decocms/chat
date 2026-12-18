@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -3574,6 +3574,7 @@ try {
   if (flag("unread-only")) await unreadOnlyScreens(browser, shots);
   if (flag("sidebar-bar")) await sidebarBarScreens(browser, shots);
   if (flag("dm-search")) await dmSearchScreens(browser, shots);
+  if (flag("sidebar-search")) await sidebarSearchScreens(browser, shots);
   if (flag("done-avatar")) await doneAvatarScreens(browser, shots);
   if (flag("for-you-empty")) await forYouEmptyScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
@@ -8899,6 +8900,99 @@ async function dmSearchScreens(
     const typed = `dm-search-open-1440-${scheme}.png`;
     await page.screenshot({ path: join(out, typed) });
     shots.push(typed);
+    await context.close();
+  }
+}
+
+// The sidebar's top bar always has its search, last, with the view's tooltip (Gimenes, 2026-12-18): a room and a
+// thread in it, a DM, the smart Inbox (`/`), `/?inbox` and a thread the Inbox opened (`?inbox=1`). Local D1 only.
+async function sidebarSearchScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const colleague = `bia@${email.split("@")[1] ?? ""}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const secret = (await Bun.file(".dev.vars").text()).match(
+    /^SESSION_SECRET=["']?([^"'\n]+)/m,
+  )?.[1];
+  if (!secret)
+    throw new Error("sidebar-search: SESSION_SECRET is not in .dev.vars");
+  const dm = await dmId({ SESSION_SECRET: secret } as never, email, colleague);
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const id = await threadRoom(
+    "Sala da busca",
+    [
+      { id: "e0000c01", title: "Revisar o fluxo de cadastro" },
+      { id: "e0000c02", title: "Atualizar a página de preços" },
+    ],
+    setup,
+    colleague,
+  );
+  await setup.close();
+  const room = "[data-sidebar-inbox]",
+    home = "[data-home-sidebar]";
+  const views = [
+    ["room", `/b/${id}`, room, "Buscar na sala (/)"],
+    ["room-thread", `/b/${id}?t=e0000c01`, room, "Buscar na sala (/)"],
+    ["dm", `/b/${dm}`, home, "Buscar na conversa (/)"],
+    ["inbox", "/", home, "Buscar no Inbox (/)"],
+    ["inbox-list", "/?inbox", home, "Buscar no Inbox (/)"],
+    [
+      "inbox-thread",
+      `/b/${id}?t=e0000c01&inbox=1`,
+      home,
+      "Buscar no Inbox (/)",
+    ],
+  ] as const;
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    const page = await context.newPage();
+    for (const [where, path, bar, tooltip] of views) {
+      await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
+      const open = page.locator(`${bar} [data-inbox-search-open]`).first();
+      await open.waitFor({ timeout: 10_000 }).catch(() => {
+        throw new Error(`sidebar-search: ${where} has no search in its bar`);
+      });
+      // Last: no button after it in the bar.
+      const last = await page
+        .locator(`${bar} [data-sidebar-header]`)
+        .first()
+        .evaluate((header) => {
+          const all = [...header.querySelectorAll("button")].filter(
+            (b) =>
+              b.getAttribute("role") !== "tab" &&
+              !b.closest("[data-inbox-search]") &&
+              b.offsetParent,
+          );
+          return all.at(-1)?.hasAttribute("data-inbox-search-open") ?? false;
+        });
+      assert(last, `sidebar-search: ${where}: search is not the last button`);
+      await page.mouse.move(900, 600);
+      await page.waitForTimeout(300);
+      await open.hover();
+      const tip = page.locator("[data-slot=tooltip-content]").first();
+      await tip.waitFor();
+      const text = await tip.innerText();
+      assert(
+        text.includes(tooltip),
+        `sidebar-search: ${where}: the tooltip is "${text}", not "${tooltip}"`,
+      );
+      if (where === "inbox-thread") {
+        await page.waitForTimeout(300);
+        const file = `sidebar-search-inbox-thread-1440-${scheme}.png`;
+        await page.screenshot({ path: join(out, file) });
+        shots.push(file);
+      }
+    }
     await context.close();
   }
 }
