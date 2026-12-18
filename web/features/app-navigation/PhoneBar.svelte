@@ -16,6 +16,7 @@
 </script>
 
 <nav
+  data-phone-bar
   {...rest}
   class={cn(
     "fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-background pt-0.5 pb-[env(safe-area-inset-bottom)] md:hidden",

@@ -29,6 +29,10 @@ export const HEADER_PANEL_TAB_CONTENT = "gap-1.5 pr-7 pl-2.5";
 /** The tab's ×: one place for the real tab (SidePanelHeader) and its loading state (RoomSkeleton). */
 export const HEADER_PANEL_TAB_CLOSE =
   "absolute inset-y-0 right-1 my-auto size-6";
+/** Phone, a room's thread: the room's place for the fixed thread bar (PhoneBar, 56px items + its 2px top) under the
+ *  composer, in the room (RoomScene's tabbar) and in its loading state (RoomSkeleton). */
+export const PHONE_THREAD_BAR_SPACE =
+  "h-[calc(3.625rem+env(safe-area-inset-bottom))]";
 export const HEADER_PHONE_ICON = "size-10 shrink-0 rounded-full";
 
 /** A message (chat/Message.svelte): the avatar column, then the body. */
