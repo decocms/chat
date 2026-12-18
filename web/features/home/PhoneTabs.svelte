@@ -41,7 +41,7 @@
 <nav
   data-phone-tabs
   aria-label={t("Abas do início")}
-  class="fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
+  class="fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-background pt-0.5 pb-[env(safe-area-inset-bottom)] md:hidden"
 >
   {#each tabs as tab (tab.id)}<button
       type="button"
