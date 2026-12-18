@@ -8117,4 +8117,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Make ⚡ open the thread's webhooks in a thread. Keep the invite and the call out of the Inbox's narrower column.
 - Risk: low
 - Undo: Revert the commit.
+
+### 2026-12-18 · perf/costs-single-flight · Costs report read once per isolate at a time
+
+- Agent: Claude Opus 5.5
+- Context: D1 analytics showed the costs query (`costsReport`, `src/costs.ts`) as 198 runs, 20.9M rows and 59.8 s at 21:18. On prod (read-only GraphQL) that is one sampled row with `sampleInterval` 198: one or a few real runs (~302 ms, ~105k rows each), 3 s after the 25ac5fc deploy, whose Durable Object resets match the errors of that minute. Its only caller is `GET /api/metrics/costs` (the app's `deco_chat_costs` tool goes through it), which already had the 10-minute Cache API entry. But N calls on a cold cache still ran N reads.
+- Decision: Single-flight per window in the isolate: concurrent calls await one promise; the first call's `waitUntil` keeps it alive, and a joiner waits at most 25 s before it reads alone (the hang that #1447's entry named). The cache, the access check before it and the response stay as they were. No retry-after error: no agent looped.
+- Other options: A cache shared across colos (KV, a D1 rollup): a schema or a binding for a report read a few times an hour. Single-flight for `aiSpend` and `infraMonitor` too: not asked; the same few lines can follow.
+- Risk: low
+- Undo: Revert the pull request.
 - Status: open

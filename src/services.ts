@@ -1334,6 +1334,7 @@ export function services(
     growthMetrics: (window, segment, since) =>
       growthMetrics(env, window, Date.now(), { segment, since }),
     externalPeople: (since) => externalPeople(env, since),
-    costs: (window) => costsReport(env, window),
+    costs: (window) =>
+      costsReport(env, window, Date.now(), (p) => ctx.waitUntil(p)),
   };
 }
