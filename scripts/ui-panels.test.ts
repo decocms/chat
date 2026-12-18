@@ -9178,7 +9178,7 @@ describe("room sidebar header and suggestion ownership", () => {
       thread: "e",
       vb: {
         ...bridge,
-        avatarVersion: (person) => {
+        avatarVersion: (person: string) => {
           seen.push(person);
           return 37;
         },

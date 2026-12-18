@@ -4127,7 +4127,8 @@ test("a DM still loading draws your real DM list beside the placeholder chat; a 
 test("a room still loading draws the saved Doc or Team pane when open", async () => {
   const { default: RoomSkeleton } =
     await import("../web/features/room-shell/RoomSkeleton.svelte");
-  const h = shellFixture();
+  const book = room();
+  const h = shellFixture({ me: async () => me({ books: [book] }) });
   h.services.start();
   await h.services.personal.refresh();
   cleanups.push(() => h.services.dispose());
@@ -4177,9 +4178,14 @@ test("a room still loading draws the saved Doc or Team pane when open", async ()
   expect(team.querySelector('use[href$="#users-01"]')).not.toBeNull();
   expect(team.querySelector('use[href$="#expand-01"]')).toBeNull();
   expect(team.querySelector('use[href$="#layout-right"]')).not.toBeNull();
-  const inbox = (await draw(`si${"a".repeat(20)}`)).querySelector(
-    "[data-room-skeleton-document]",
-  )!;
+  const inboxLoading = await draw(`si${"a".repeat(20)}`);
+  const inbox = inboxLoading.querySelector("[data-room-skeleton-document]")!;
+  expect(inboxLoading.querySelector("aside")).toBeNull();
+  expect(
+    inboxLoading.querySelector(
+      '[data-room-skeleton-header] use[href$="#layout-right"]',
+    ),
+  ).toBeNull();
   expect(inbox.querySelector('use[href$="#file-02"]')).not.toBeNull();
   expect(inbox.querySelector('use[href$="#expand-01"]')).not.toBeNull();
   expect(
@@ -4202,7 +4208,7 @@ test("a room still loading draws the saved Doc or Team pane when open", async ()
   const phoneTitle = pendingThread.querySelector("main header")!;
   const crumbIcon = phoneTitle.querySelector('use[href$="#chevron-right"]')!;
   const roomName = crumbIcon.parentElement?.previousElementSibling;
-  expect(roomName?.textContent).toBe(h.canonical.books[0]?.title);
+  expect(roomName?.textContent).toBe(book.title);
   expect(roomName?.parentElement?.parentElement?.childElementCount).toBe(1);
 });
 

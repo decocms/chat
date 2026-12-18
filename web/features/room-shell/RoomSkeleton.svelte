@@ -93,7 +93,7 @@
     services.t(text, vars);
   const browser = typeof window === "undefined" ? undefined : window;
   // The pane as the room will open it (Gimenes #3938). The smart Inbox only has its doc.
-  const documentOpen = roomDocumentOpen(browser);
+  const documentOpen = $derived(!dm && !beside && roomDocumentOpen(browser));
   const savedPane = restingPane(
     browser ? createRoomLayoutBrowser(browser).storage : null,
   );
@@ -282,7 +282,7 @@
           "dots-vertical",
           "[@media(hover:hover)]:hidden",
         )}{/if}
-      {#if half || !documentOpen}{@render desktopIcon("layout-right")}{/if}
+      {#if !documentOpen}{@render desktopIcon("layout-right")}{/if}
       {#if beside}{@render desktopIcon("x")}{/if}
       {#if solo}{@render desktopIcon("cpu-chip-01", "size-9 rounded-full")}{/if}
     </header>
@@ -420,7 +420,7 @@
     </main>
 
     <!-- The open panel has its own header, in the same column as the pane. -->
-    {#if !half && documentOpen}<section
+    {#if documentOpen}<section
         data-room-skeleton-document
         aria-hidden="true"
         use:roomDocumentWidth={documentPane}

@@ -106,7 +106,7 @@
     current(): boolean;
     /** Search and your settings: on a phone the rail is hidden, so the header carries them. */
     appNavigation?: SidebarProps["appNavigation"];
-    drafts?: ComposerDrafts;
+    drafts?: Pick<ComposerDrafts, "unsentChanges" | "unsent">;
     back(expectedThread: string): void;
     /** Desktop: the pane tabs live in this bar (one top bar, the split below it). */
     tabs?: ComponentProps<typeof DocumentToolbar>;
