@@ -707,7 +707,6 @@
           {selecting}
           enabled={!editing &&
             !m.deleted &&
-            !outgoing &&
             !briefMessage &&
             !!(m.text || m.files?.length || m.card || m.choices || m.poll)}
           t={vb.t}

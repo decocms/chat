@@ -1672,7 +1672,15 @@ describe("chat", () => {
       override observe(target: Element) {
         observations.set(target, (blockSize) =>
           this.notify(
-            [{ target, borderBoxSize: [{ blockSize }] } as ResizeObserverEntry],
+            [
+              {
+                target,
+                contentRect: target.getBoundingClientRect(),
+                borderBoxSize: [{ blockSize, inlineSize: 0 }],
+                contentBoxSize: [],
+                devicePixelContentBoxSize: [],
+              },
+            ],
             this,
           ),
         );
