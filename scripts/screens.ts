@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -347,8 +347,6 @@ try {
             json: {
               connected: false,
               claude: false,
-              studio: false,
-              studio_orgs: [],
               sandboxes: [],
             },
           })
@@ -2044,166 +2042,9 @@ try {
     shots.push("hints-1440.png");
     await field.fill("");
   }
-  if (flag("studio")) {
-    // Studio agents (Settings › Cloud): the deco Studio card before and after connecting, and an agent in the room.
-    // Needs `bun scripts/studio-mock.ts` and STUDIO_ORIGIN=http://127.0.0.1:8798 in .dev.vars.
-    const cloud = await browser.newPage({
-      viewport: { width: 1440, height: 900 },
-    });
-    const card = cloud.locator("[data-studio-connection]");
-    const shot = async (file: string) => {
-      await card.scrollIntoViewIfNeeded();
-      await cloud.mouse.move(0, 0);
-      await cloud.waitForTimeout(400);
-      await cloud.screenshot({ path: join(out, file) });
-      shots.push(file);
-    };
-    // A second run starts from "not connected" again.
-    await fetch(`${base}/api/studio`, {
-      method: "DELETE",
-      headers: { origin: base },
-    });
-    await cloud.goto(`${base}/settings?room=${room}#cloud`, {
-      waitUntil: "networkidle",
-    });
-    await card.waitFor();
-    await shot("studio-disconnected-1440.png");
-    await card.locator('a[href^="/api/studio/signin"]').click();
-    await cloud.locator("[data-studio-create]").waitFor();
-    await shot("studio-connected-1440.png");
-    // The organization is picked in its searchable list; its projects load right after.
-    await cloud.locator("[data-studio-org] button").click();
-    await cloud.getByRole("option", { name: "Example Org" }).click();
-    await cloud.locator("[data-studio-projects] button").waitFor();
-    await cloud.locator("[data-studio-create]").click();
-    await cloud
-      .locator("[data-sandbox-id]", { hasText: "org-example-agent" })
-      .waitFor();
-    await cloud.waitForTimeout(1500);
-    await shot("studio-agent-1440.png");
-    // The owner names the agent in the room: the mock must receive that one message.
-    await send(desk, "@org-example-agent liste as tarefas abertas.");
-    await desk.waitForTimeout(1500);
-    const sent = (
-      (await (
-        await fetch(
-          `${process.env.STUDIO_ORIGIN ?? "http://127.0.0.1:8798"}/_log`,
-        )
-      ).json()) as { path: string; body: unknown }[]
-    ).filter(
-      (call) =>
-        call.path.endsWith("/messages") &&
-        JSON.stringify(call.body).includes(`room_id ${room}`),
-    ).length;
-    if (sent !== 1)
-      throw new Error(`the Studio mock received ${sent} messages, not 1`);
-    // A project's agent: it takes the project's title in Studio as its name and @handle.
-    await cloud.locator("[data-studio-projects] button").click();
-    await cloud.getByRole("option", { name: "Example Store" }).click();
-    await cloud.locator("[data-studio-create]").click();
-    const project = cloud.locator("[data-sandbox-id]", {
-      hasText: "example-store",
-    });
-    await project.waitFor();
-    await cloud.waitForTimeout(1500);
-    await project.scrollIntoViewIfNeeded();
-    await cloud.screenshot({
-      path: join(out, "studio-project-agent-1440.png"),
-    });
-    shots.push("studio-project-agent-1440.png");
-    // The two confirmations: remove one agent from the room, remove the Studio connection.
-    const remove = /^(Remove|Remover)$/;
-    const dialog = cloud.getByRole("alertdialog").or(cloud.getByRole("dialog"));
-    await project.getByRole("button", { name: remove }).click();
-    await dialog.first().waitFor();
-    await cloud.waitForTimeout(400);
-    await cloud.screenshot({ path: join(out, "studio-remove-agent-1440.png") });
-    shots.push("studio-remove-agent-1440.png");
-    await cloud.keyboard.press("Escape");
-    await dialog.first().waitFor({ state: "hidden" });
-    await card.getByRole("button", { name: remove }).click();
-    await dialog.first().waitFor();
-    await cloud.waitForTimeout(400);
-    await cloud.screenshot({
-      path: join(out, "studio-remove-connection-1440.png"),
-    });
-    shots.push("studio-remove-connection-1440.png");
-    await cloud.keyboard.press("Escape");
-    await cloud.close();
-    const phone = await browser.newPage({
-      viewport: { width: 390, height: 844 },
-    });
-    await phone.goto(`${base}/settings?room=${room}#cloud`, {
-      waitUntil: "networkidle",
-    });
-    await phone.locator("[data-studio-create]").waitFor();
-    await phone.locator("[data-studio-connection]").scrollIntoViewIfNeeded();
-    await phone.waitForTimeout(600);
-    await phone.screenshot({ path: join(out, "studio-390.png") });
-    shots.push("studio-390.png");
-    await phone.close();
-  }
   if (flag("settings")) {
-    // Settings › Cloud agents: the section stays drawn while /api/me refreshes, and each state of the Studio
-    // pickers. The Studio reads go through the Worker with the person's grant, so the page's own routes are
-    // stubbed here with fake test organizations and projects: no Studio (or its mock) is needed.
-    const orgs = [
-      "Example Org",
-      "Exemplo Testes",
-      "Demo Org Alpha",
-      "Demo Org Beta",
-      "Fixture Labs",
-      "Sample Agency",
-      "Test Org Empty",
-      "Test Org Error",
-      "Test Org Slow",
-      "Placeholder Co",
-      "Org de Exemplo",
-      "Mock Studio Team",
-    ].map((title) => ({
-      slug: title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-      name: title,
-    }));
-    const projects = Array.from({ length: 24 }, (_, i) => ({
-      id: `vir_test_${i + 1}`,
-      title: [
-        "Example Store",
-        "Example Blog",
-        "Test Landing Page",
-        "Demo Checkout",
-        "Sample Docs",
-        "Fixture Dashboard",
-      ][i % 6]!.concat(i < 6 ? "" : ` ${Math.floor(i / 6) + 1}`),
-    }));
-    let release = () => {};
-    const stub = async (page: Page) => {
-      await page.route("**/api/books/*/sandboxes", (route) =>
-        route.request().method() === "GET"
-          ? route.fulfill({
-              json: {
-                connected: false,
-                claude: false,
-                studio: true,
-                studio_orgs: orgs,
-                sandboxes: [],
-              },
-            })
-          : route.fallback(),
-      );
-      await page.route("**/api/studio/orgs/*/projects", async (route) => {
-        const org = new URL(route.request().url()).pathname.split("/")[4];
-        if (org === "test-org-error")
-          return route.fulfill({
-            status: 502,
-            json: { error: "studio unavailable (test)" },
-          });
-        if (org === "test-org-slow")
-          await new Promise<void>((resolve) => (release = resolve));
-        return route.fulfill({
-          json: { projects: org === "test-org-empty" ? [] : projects },
-        });
-      });
-    };
+    // Settings › Cloud agents: the section stays drawn while /api/me refreshes. The sandboxes read is stubbed, so the
+    // page needs no freestyle account.
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
       [390, 844, "390"],
@@ -2212,40 +2053,22 @@ try {
         viewport: { width, height },
         ...(width < 800 ? { isMobile: true, hasTouch: true } : {}),
       });
-      await stub(page);
-      const studio = page.locator("[data-studio-connection]");
-      // Puts a part at the top of its scrolled page, under the phone's bar.
-      const top = (at: typeof studio) =>
-        at.evaluate((node) => {
-          node.scrollIntoView({ block: "start" });
-          let box = node.parentElement;
-          while (box && box.scrollHeight <= box.clientHeight)
-            box = box.parentElement;
-          (box ?? document.scrollingElement)?.scrollBy(0, -72);
-        });
-      const shot = async (file: string, at = studio) => {
-        await top(at);
-        await page.mouse.move(0, 0);
-        await page.waitForTimeout(400);
-        await page.screenshot({ path: join(out, `${file}-${tag}.png`) });
-        shots.push(`${file}-${tag}.png`);
-      };
-      const closed = () =>
-        page.getByRole("option").first().waitFor({ state: "detached" });
-      const pick = async (org: string) => {
-        await page.locator("[data-studio-org] button").click();
-        await page.getByRole("option", { name: org, exact: true }).click();
-        await closed();
-      };
+      await page.route("**/api/books/*/sandboxes", (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({
+              json: { connected: false, claude: false, sandboxes: [] },
+            })
+          : route.fallback(),
+      );
       await page.goto(`${base}/settings?room=${room}#cloud`, {
         waitUntil: "networkidle",
       });
       const section = page.locator("#cloud");
-      await studio.waitFor();
       // The cloud agents section, then a /api/me refresh: it must keep the same panel and the typed text.
       const field = page
         .locator("[data-sandboxes] input[type=password]")
         .first();
+      await field.waitFor();
       await field.fill("texto de teste");
       await page.evaluate(() => {
         const panel = document.querySelector("[data-sandboxes]");
@@ -2269,36 +2092,17 @@ try {
         throw new Error("the cloud agents panel was drawn again");
       await field.fill("");
       await field.blur();
-      await shot("cloud", section);
-      await shot("studio-org-closed");
-      await page.locator("[data-studio-org] button").click();
-      await page.keyboard.type("demo");
-      await page.getByRole("option", { name: "Demo Org Beta" }).waitFor();
-      await shot("studio-org-search");
-      await page.keyboard.press("Escape");
-      await closed();
-      await pick("Test Org Slow");
-      await page.locator('[data-studio-projects] [role="status"]').waitFor();
-      await shot("studio-projects-loading");
-      release();
-      await pick("Example Org");
-      // The card at the top of the page, so the list opens under the field and the organization stays in view.
-      await top(studio);
-      await page.locator("[data-studio-projects] button").click();
-      await page.getByRole("option", { name: "Fixture Dashboard 4" }).waitFor();
-      await shot("studio-projects");
-      await page.keyboard.press("Escape");
-      await closed();
-      await pick("Test Org Empty");
-      await page
-        .locator("[data-studio-projects]", {
-          hasText: /no projects|não tem projetos/,
-        })
-        .waitFor();
-      await shot("studio-projects-empty");
-      await pick("Test Org Error");
-      await page.locator('[data-studio-projects] [role="alert"]').waitFor();
-      await shot("studio-projects-error");
+      await section.evaluate((node) => {
+        node.scrollIntoView({ block: "start" });
+        let box = node.parentElement;
+        while (box && box.scrollHeight <= box.clientHeight)
+          box = box.parentElement;
+        (box ?? document.scrollingElement)?.scrollBy(0, -72);
+      });
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, `cloud-${tag}.png`) });
+      shots.push(`cloud-${tag}.png`);
       await page.close();
     }
   }

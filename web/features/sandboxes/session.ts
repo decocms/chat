@@ -215,7 +215,7 @@ export function createSandboxSession(
             readError: "",
           }));
           credentials.authorize();
-          credentials.sync(data.connected, data.claude, data.studio ?? false);
+          credentials.sync(data.connected, data.claude);
           settle();
           schedule();
         },
@@ -245,12 +245,7 @@ export function createSandboxSession(
     readPromise = job;
     return job;
   }
-  async function run(
-    kind: Operation["kind"],
-    id: string,
-    input: string,
-    studio?: { org: string; project?: string },
-  ) {
+  async function run(kind: Operation["kind"], id: string, input: string) {
     const data = get(state).data;
     if (
       !active ||
@@ -288,7 +283,7 @@ export function createSandboxSession(
       const result = await writer.run<SandboxWriteResult>(
         (signal) =>
           kind === "create"
-            ? api.create(roomId, input, signal, studio)
+            ? api.create(roomId, input, signal)
             : kind === "setup"
               ? api.setup(id, signal)
               : kind === "remove"
@@ -413,12 +408,8 @@ export function createSandboxSession(
         }
       }
     },
-    /** The projects of one of the person's Studio organizations, for the project picker. A read: no state here. */
-    studioProjects: (org: string, signal: AbortSignal) =>
-      api.studioProjects(org, signal),
-    /** `studio` = a deco Studio agent of that organization instead of a freestyle sandbox. */
-    create(name = "", studio?: { org: string; project?: string }) {
-      return run("create", "", name, studio);
+    create(name = "") {
+      return run("create", "", name);
     },
     power(id: string, action: "start" | "pause", expected: string) {
       const card = get(state).data?.sandboxes.find((item) => item.id === id);
