@@ -167,7 +167,7 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 
 ### Edit and delete
 
-- The author edits a message (`msg.edit`, agent tool `edit_message`). The author or the room owner deletes it (`msg.delete`, `delete_message`). An agent changes only the messages that it posted.
+- The author edits a message (`msg.edit`, agent tool `edit_message`). The author deletes it (`msg.delete`, `delete_message`). A person also deletes the messages of their own agents (`author` = their email, `kind = 'agent'`). Nobody deletes the message of another person, also not the room or DM owner (P0, Gimenes #2958). The `UPDATE` itself has the ownership condition (`OWN_DELETE_SQL` in `src/book.ts`): 0 rows changed gives 403, no message gives 404. An agent changes only the messages that it posted. A thread (`epic.del`) is deleted only when all its messages are from the caller or vibe (`ai`).
 - The `msgEdit` event carries only the new text (or the delete). The old text, files and card go to `message_edits`. Only the room owner gets them, with `msg.history` and the `history` event to that tab.
 - An edit goes through the secret filter like a send. A deleted message keeps its row and its place, with no text, files or card.
 

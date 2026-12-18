@@ -936,10 +936,7 @@
           : undefined}
       threadOpen={!threadable && !!hasThread}
       canEdit={editable}
-      canDelete={!m.deleted &&
-        !startsThread(room, m) &&
-        ((m.author === room.me && m.kind !== "agent") ||
-          room.book.owner === room.me)}
+      canDelete={!m.deleted && !startsThread(room, m) && m.author === room.me}
       history={room.book.owner === room.me && (m.edited || m.deleted)
         ? (room.history?.[m.id] ?? null)
         : undefined}

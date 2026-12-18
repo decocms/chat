@@ -103,7 +103,8 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("ack.dismiss"), id: num }),
   // Toggle your emoji reaction on a message (Gui #2724).
   z.object({ t: z.literal("react"), id: num, emoji: z.string() }),
-  // Edit or delete a message (Gui #4276): the author edits, the author or the room owner deletes; the owner reads
+  // Edit or delete a message (Gui #4276): the author edits; the author deletes, a person also their own agents' messages,
+  // never another person's (P0, Gimenes #2958; the owner no longer deletes any); the owner reads
   // the earlier versions with msg.history (answered with the "history" event to that tab only).
   z.object({
     t: z.literal("msg.edit"),
