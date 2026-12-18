@@ -408,7 +408,11 @@
       <!-- The composer, alone at the bottom on phones: it carries the home-bar inset. -->
       <div
         aria-hidden="true"
-        class="shrink-0 max-md:pb-[env(safe-area-inset-bottom)]"
+        class={[
+          "shrink-0",
+          // The foot bar's place carries the home-bar inset (RoomLayoutFrame's composer cell with tabs).
+          !phoneFoot && "max-md:pb-[env(safe-area-inset-bottom)]",
+        ]}
       >
         <!-- The composer's own shape (composer/shape.ts), so nothing moves when it loads. -->
         {#if !channel}<div class={["max-md:contents", COMPOSER_SLOT]}>
