@@ -7997,3 +7997,15 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · perf/poll-gate · One light check before the listen loops' two polling queries
+
+- Agent: Claude Opus 5.5
+- Context: D1 insights (24 h, read-only) put the unread-per-agent query (unreadRooms, 427 s) and the brief_wake query (382 s) at the top of D1 time, each ~1M runs a day from the 3-second loops of wait_for_messages and /api/notify. "D1 DB is overloaded" bursts still happen.
+- Decision:
+  - `pollGate` (src/agent.ts): one statement with two EXISTS (a brief_wake row of the person; a room past this agent's cursor, without the seat, role and link filters). The full queries run only when their flag is 1. Each flag is a superset of its query, so the result is the same.
+  - Measured on prod (one-room listener, caught up): before 2 statements, ~0.35 + ~0.45 ms; after 1 statement, ~0.2 ms (~-70% per idle check). A room with unread but switched off still runs the full unread query, and the gate replaces the brief_wake query there, so that case is cheaper too.
+- Other options: A covering index (the queries read 0-6 rows; their cost is the statement, not the rows). An in-isolate "last change" cache (isolates do not share it, a listener's next call lands elsewhere). A per-person Durable Object with push (the real upgrade; larger change).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
