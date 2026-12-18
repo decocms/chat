@@ -30,7 +30,9 @@ import { createSearchSession } from "./search";
 import type { RecentPlace } from "../navigation/recent";
 import { authClock, type AuthClock } from "../auth/owner";
 import { corporateDomain } from "../../../shared/dm";
+import { ORGS_PREVIEW } from "../orgs/flag";
 import type {
+  DecoOrg,
   MeAppResult,
   OrgRoom,
   OrgRoomsResult,
@@ -261,22 +263,35 @@ export function createAppNavigationSession(
   // when the list opens or the app regains focus. Not on every /api/me: that changes with every message, and this
   // read followed it one for one (40k a day, Dec 2026, epic fd428278).
   const company = writable<readonly OrgRoom[]>([]);
+  // Your deco organizations and their main rooms (the same read: GET /api/org/rooms), and whether the list is known.
+  const orgs = writable<{
+    list: readonly DecoOrg[];
+    state: NonNullable<OrgRoomsResult["orgs_state"]>;
+  }>({ list: [], state: "none" });
   const companyTTL = 5 * 60_000;
   let companyKey = "",
     companyKeyAt = 0,
     companyLoad: AbortController | null = null;
+  // Read for a company email, as before organizations. With ?preview=orgs (web/features/orgs/flag.ts) for everyone:
+  // a person without a company email can still be in a deco organization.
   function loadCompany(email: string, expiredAt?: number): Promise<void> {
     const load = callbacks.orgRooms;
     if (!load) return Promise.resolve();
     companyLoad?.abort();
-    if (!corporateDomain(email)) return Promise.resolve(company.set([]));
+    if (!ORGS_PREVIEW && !corporateDomain(email))
+      return Promise.resolve(company.set([]));
     const abort = (companyLoad = new AbortController());
     // A failed read keeps the list as it was; it never reaches the personal store's other readers.
     return Promise.resolve(abort.signal)
       .then(load)
       .then(
         (result) => {
-          if (companyLoad === abort) company.set(result.rooms);
+          if (companyLoad !== abort) return;
+          company.set(result.rooms);
+          orgs.set({
+            list: result.orgs ?? [],
+            state: result.orgs_state ?? "none",
+          });
         },
         () => {
           // Only the focus read that reserved this timer may release it.
@@ -375,6 +390,11 @@ export function createAppNavigationSession(
     rooms,
     state,
     company: { subscribe: company.subscribe },
+    orgs: { subscribe: orgs.subscribe },
+    /** Opens the main room of one of your deco organizations (you are in it since the list's read). */
+    openOrg(main: string) {
+      callbacks.navigate({ roomId: main });
+    },
     appInstalled: { subscribe: appInstalled.subscribe },
     joinCompany,
     refreshCompany,

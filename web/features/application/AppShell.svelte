@@ -772,6 +772,8 @@
     ondismiss: services.navigation.callbacks.dismiss,
     ongroup: services.navigation.callbacks.group,
     company: services.navigation.company,
+    orgs: services.navigation.orgs,
+    onorg: services.navigation.openOrg,
     oncompany: services.navigation.joinCompany,
     oncompanyopen: services.navigation.openCompany,
     oncompanyclose: services.navigation.closeCompany,

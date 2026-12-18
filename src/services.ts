@@ -35,6 +35,8 @@ import {
   NotificationLevel,
 } from "../shared/schemas";
 import { startRoom } from "./start-room";
+import type { OrgsAnswer } from "./studioOrgs";
+import { ORG_MAIN_ROOMS, syncOrgMains } from "./orgMain";
 import { ARCHIVED_DMS_SQL } from "./archived";
 import { canDm, dmIds, openDmWith } from "./dm";
 import { openSmartInbox } from "./smartInbox";
@@ -121,6 +123,7 @@ import {
   orgRooms,
   requestAccess,
   roomOrg,
+  setRoomOrgOpen,
   seeOrgRooms,
   setRoomOrg,
 } from "./orgRooms";
@@ -282,7 +285,7 @@ export async function meFor(
     db
       .prepare(
         // raw-text: books.last_text, flattened when written (Book.touch)
-        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.grp AS "group", b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
+        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.grp AS "group", b.org_id, b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
          coalesce(b.last_news_id, 0) AS last_news_id,
          coalesce(r.last_id, 0) AS read_id, b.last_by, b.last_text, b.last_deleted, b.last_agent,
          -- The last agent's current name by its id (a rename shows at once), the stored one for a row with no id.
@@ -537,9 +540,20 @@ export function services(
   ctx: { waitUntil(p: Promise<unknown>): void },
   email: string,
   req0: Request,
-  opts: { agentRpc?: boolean } = {},
+  opts: {
+    agentRpc?: boolean;
+    /** The person's deco organizations from this request's session (src/auth.ts orgsForRequest). */
+    orgs?: () => Promise<OrgsAnswer>;
+  } = {},
 ): ApiServices {
   const en = reqLang(req0) === "en";
+  // Asked only when a route needs them, and at most once a request (src/studioOrgs.ts caches them per person).
+  let orgsOnce: Promise<OrgsAnswer> | undefined;
+  const orgs = (): Promise<OrgsAnswer> =>
+    (orgsOnce ??= opts.orgs
+      ? opts.orgs()
+      : Promise.resolve({ state: "none", orgs: [] }));
+  const myOrgs = async () => (await orgs()).orgs;
   return {
     en,
     isMember: (roomId) => isMember(env.DB, roomId, email),
@@ -637,7 +651,10 @@ export function services(
       // grant (it only reads).
       ...(opts.agentRpc
         ? {}
-        : { openRoom: (roomId: string) => openRoom(env, roomId, email) }),
+        : {
+            openRoom: (roomId: string) =>
+              openRoom(env, roomId, email, myOrgs),
+          }),
     },
     roomState: (roomId, query) =>
       bookStub(env, roomId).roomState(roomId, email, query),
@@ -999,17 +1016,55 @@ export function services(
         },
         roomId,
         email,
+        myOrgs,
       ),
-    roomOrg: (roomId) => roomOrg(env.DB, roomId, email),
+    roomOrg: (roomId) => roomOrg(env.DB, roomId, email, myOrgs),
     shareApp: (roomId, fileId) =>
       createShare(env, email, new URL(req0.url).origin, roomId, fileId, en),
     unshareApp: (token) => revokeShare(env, email, token),
     sharedApp: (roomId, fileId) =>
       findShare(env, email, new URL(req0.url).origin, roomId, fileId),
     setRoomOrg: (roomId, open) => setRoomOrg(env.DB, roomId, email, open),
+    setRoomOrgOpen: (roomId, open) =>
+      setRoomOrgOpen(env.DB, roomId, email, open, myOrgs),
     saveRail: (items) => saveRail(env.DB, email, items),
     setRailFolder: (id, patch) => setRailFolder(env.DB, email, id, patch),
-    orgRooms: () => orgRooms(env.DB, email),
+    // Your deco organizations, with the rooms open to their members. Their main rooms (src/orgMain.ts) are made, and
+    // you are put in them, only when ORG_MAIN_ROOMS is on (off for now: no D1 write here). Then one D1 batch at most
+    // once an hour, and the rooms that got you tell their members' lists.
+    orgRooms: async () => {
+      const mine = await orgs();
+      const synced = ORG_MAIN_ROOMS
+        ? await syncOrgMains(env, email, mine.orgs)
+        : { orgs: mine.orgs.map((o) => ({ ...o, main: null })), joined: [] };
+      if (synced.joined.length)
+        ctx.waitUntil(
+          Promise.all([
+            ...synced.joined.map((id) =>
+              bookStub(env, id)
+                .fetch("https://book/members-changed", { method: "POST" })
+                .catch(() => {}),
+            ),
+            poke(env, [email], { t: "me" }),
+            track(env, "org_main_joined", {
+              user: email,
+              dims: { n: synced.joined.length },
+            }),
+          ]),
+        );
+      const out = await orgRooms(env.DB, email, Date.now(), myOrgs);
+      return {
+        ...out,
+        orgs: synced.orgs.map(({ id, slug, name, logo, main }) => ({
+          id,
+          slug,
+          name,
+          logo,
+          main,
+        })),
+        orgs_state: mine.state,
+      };
+    },
     seeOrgRooms: (until) => seeOrgRooms(env.DB, email, until),
     decideRequest: async (roomId, who, approve) => {
       if (closedRoom(roomId)) return false;
@@ -1048,7 +1103,11 @@ export function services(
       });
       return true;
     },
-    createRoom: (title) => createBook(env, email, title),
+    createRoom: async (title, orgId) => {
+      if (orgId && !(await myOrgs()).some((o) => o.id === orgId))
+        return "not_in_org";
+      return createBook(env, email, title, orgId);
+    },
     openSmartInbox: () => openSmartInbox(env, email, en, ctx),
     snoozeBrief: async (book, thread, until) => {
       const id = await openSmartInbox(env, email, en);
@@ -1128,7 +1187,9 @@ export function services(
         );
       return out;
     },
-    startRoom: async (text) => {
+    startRoom: async (text, orgId) => {
+      if (orgId && !(await myOrgs()).some((o) => o.id === orgId))
+        return "not_in_org";
       if (!(await env.AI_LIMIT.limit({ key: email })).success) return false;
       const out = await startRoom(
         env,
@@ -1137,6 +1198,7 @@ export function services(
         email,
         text,
         reqLang(req0),
+        orgId,
       );
       ctx.waitUntil(
         track(env, "book_created", {

@@ -1,29 +1,97 @@
-// Rooms open to your company: a member can open a room to their company email domain (shared/dm.ts corporateDomain).
-// Then anyone signed in with that domain sees its title and people on the home ("Da sua empresa") and joins it with
-// one click, like an accepted invite. A DM never opens. Only D1 here, so the rules run in bun tests.
-import { closedRoom } from "../shared/dm";
+// Rooms open to your company, two ways (they live side by side until the domain one is retired):
+// - Email domain: a member can open a room to their company email domain (shared/dm.ts corporateDomain, `books.org`).
+//   Then anyone signed in with that domain sees its title and people on the home ("Da sua empresa") and joins it with
+//   one click, like an accepted invite.
+// - deco organization (Viktor, 2026-12-18): a room can belong to one of your Studio organizations (`books.org_id`).
+//   With `org_open = 1` ("Aberta para membros da organização") a member of that organization joins with one click.
+//   Who is a member comes from Studio for each person (src/studioOrgs.ts orgsFor), never from D1.
+// A DM never opens. Only D1 here (the organizations come in as a function), so the rules run without the Worker.
+import { closedRoom, isOrgMainId } from "../shared/dm";
 import { orgDomain } from "./orgDomains";
-import type { OrgRoom } from "../shared/schemas";
+import type { OrgRoom, RoomOrgResult } from "../shared/schemas";
 
-/** The room is open to your domain, and is not a DM: asking to join it makes you a member at once. */
-export async function openToMe(db: D1Database, roomId: string, email: string) {
-  const domain = await orgDomain(db, email);
-  if (!domain || closedRoom(roomId)) return false;
-  return !!(await db
+/** The ids of your deco organizations (src/studioOrgs.ts orgsFor). Called only when a room needs them. */
+export type MyOrgs = () => Promise<readonly { id: string; name: string }[]>;
+
+/** The room is open to you, and is not a DM: asking to join it makes you a member at once. Open to your email
+ *  domain, or open to the members of its deco organization (a main room always is) and you are one. */
+export async function openToMe(
+  db: D1Database,
+  roomId: string,
+  email: string,
+  myOrgs?: MyOrgs,
+) {
+  if (closedRoom(roomId)) return false;
+  const room = await db
     .prepare(
-      `SELECT 1 FROM books WHERE id = ? AND org = ? AND dm IS NULL AND deleted_at IS NULL`,
+      `SELECT org, org_id, org_open FROM books WHERE id = ? AND dm IS NULL AND deleted_at IS NULL`,
     )
-    .bind(roomId, domain)
-    .first());
+    .bind(roomId)
+    .first<{ org: string | null; org_id: string | null; org_open: number | null }>();
+  if (!room) return false;
+  if (
+    room.org_id &&
+    (room.org_open || isOrgMainId(roomId)) &&
+    myOrgs &&
+    (await myOrgs()).some((o) => o.id === room.org_id)
+  )
+    return true;
+  return !!room.org && (await orgDomain(db, email)) === room.org;
 }
 
-/** Your company domain (null for a free provider) and the domain the room is open to (null = private). */
-export async function roomOrg(db: D1Database, roomId: string, email: string) {
+/** Your company domain (null for a free provider) and the domain the room is open to (null = private), and the
+ *  room's deco organization: its name only when you are in it (so you can switch it). */
+export async function roomOrg(
+  db: D1Database,
+  roomId: string,
+  email: string,
+  myOrgs?: MyOrgs,
+): Promise<RoomOrgResult> {
   const row = await db
-    .prepare(`SELECT org FROM books WHERE id = ?`)
+    .prepare(`SELECT org, org_id, org_open FROM books WHERE id = ?`)
     .bind(roomId)
-    .first<{ org: string | null }>();
-  return { domain: await orgDomain(db, email), org: row?.org ?? null };
+    .first<{ org: string | null; org_id: string | null; org_open: number | null }>();
+  const mine =
+    row?.org_id && myOrgs
+      ? (await myOrgs()).find((o) => o.id === row.org_id)
+      : undefined;
+  return {
+    domain: await orgDomain(db, email),
+    org: row?.org ?? null,
+    org_id: row?.org_id ?? null,
+    org_name: mine?.name ?? null,
+    org_open: !!row?.org_open || (!!row?.org_id && isOrgMainId(roomId)),
+    org_main: isOrgMainId(roomId),
+  };
+}
+
+/** "Aberta para membros da organização" on or off. Only a member of the room's organization switches it; a main
+ *  room is always open. The caller checks room membership. */
+export async function setRoomOrgOpen(
+  db: D1Database,
+  roomId: string,
+  email: string,
+  open: boolean,
+  myOrgs: MyOrgs,
+  now = Date.now(),
+): Promise<"dm" | "main" | "no_org" | "not_in_org" | { org_open: boolean }> {
+  if (closedRoom(roomId)) return "dm";
+  if (isOrgMainId(roomId)) return "main";
+  const row = await db
+    .prepare(`SELECT org_id FROM books WHERE id = ? AND dm IS NULL`)
+    .bind(roomId)
+    .first<{ org_id: string | null }>();
+  if (!row?.org_id) return "no_org";
+  if (!(await myOrgs()).some((o) => o.id === row.org_id)) return "not_in_org";
+  await db
+    .prepare(
+      `UPDATE books SET org_open = ?1, org_open_by = ?2,
+              org_open_at = CASE WHEN ?1 = 0 THEN NULL WHEN org_open = 1 THEN org_open_at ELSE ?3 END
+        WHERE id = ?4 AND dm IS NULL`,
+    )
+    .bind(open ? 1 : 0, open ? email : null, now, roomId)
+    .run();
+  return { org_open: open };
 }
 
 /** Opens the room to your domain, or closes it. People who joined stay members. The caller checks membership.
@@ -49,16 +117,18 @@ export async function setRoomOrg(
   return { org: open ? domain : null };
 }
 
-/** The rooms open to your domain where you are not a member yet, unseen first, then newest: only their cover, never
- *  content. A room opened to the company after you last looked at the list (`users.org_seen_at`) is `new`. The first
+/** The rooms open to your domain or to your deco organizations where you are not a member yet, unseen first, then
+ *  newest: only their cover, never content. A room opened to the company after you last looked at the list (`users.org_seen_at`) is `new`. The first
  *  read starts that marker at now, so rooms opened before this shipped are never new. */
 export async function orgRooms(
   db: D1Database,
   email: string,
   now = Date.now(),
+  myOrgs?: MyOrgs,
 ): Promise<{ domain: string | null; rooms: OrgRoom[] }> {
   const domain = await orgDomain(db, email);
-  if (!domain) return { domain, rooms: [] };
+  const orgIds = myOrgs ? (await myOrgs()).map((o) => o.id) : [];
+  if (!domain && !orgIds.length) return { domain, rooms: [] };
   let seen = (
     await db
       .prepare(`SELECT org_seen_at FROM users WHERE email = ?`)
@@ -74,23 +144,60 @@ export async function orgRooms(
       .bind(now, email)
       .run();
   }
-  const rows = (
-    await db
-      .prepare(
-        `SELECT b.id, b.title, b.icon, b.org_by AS opened_by, u.name AS opened_by_name, b.org_at AS opened_at,
-                (SELECT count(*) FROM members m WHERE m.book_id = b.id) AS people
+  type Row = Omit<OrgRoom, "new" | "org_id"> & {
+    org_id: string | null;
+    updated_at: number | null;
+  };
+  const byDomain = domain
+    ? (
+        await db
+          .prepare(
+            `SELECT b.id, b.title, b.icon, b.org_by AS opened_by, u.name AS opened_by_name, b.org_at AS opened_at,
+                (SELECT count(*) FROM members m WHERE m.book_id = b.id) AS people, NULL AS org_id, b.updated_at
            FROM books b LEFT JOIN users u ON u.email = b.org_by
           WHERE b.org = ?1 AND b.dm IS NULL AND b.deleted_at IS NULL
             AND NOT EXISTS (SELECT 1 FROM members m WHERE m.book_id = b.id AND m.email = ?2)
           ORDER BY (COALESCE(b.org_at, 0) > ?3) DESC, b.updated_at DESC LIMIT 50`,
-      )
-      .bind(domain, email, seen)
-      .all<Omit<OrgRoom, "new">>()
-  ).results;
-  const rooms = rows.map((room) => ({
-    ...room,
-    new: room.opened_at != null && room.opened_at > seen,
-  }));
+          )
+          .bind(domain, email, seen)
+          .all<Row>()
+      ).results
+    : [];
+  // The rooms open to the members of your deco organizations (books_org_id). A main room is in it only before your
+  // first sync put you in (src/orgMain.ts).
+  const byOrg = orgIds.length
+    ? (
+        await db
+          .prepare(
+            `SELECT b.id, b.title, b.icon, b.org_open_by AS opened_by, u.name AS opened_by_name,
+                b.org_open_at AS opened_at, (SELECT count(*) FROM members m WHERE m.book_id = b.id) AS people,
+                b.org_id, b.updated_at
+           FROM books b LEFT JOIN users u ON u.email = b.org_open_by
+          WHERE b.org_id IN (SELECT value FROM json_each(?1)) AND b.org_open = 1 AND b.dm IS NULL
+            AND b.deleted_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM members m WHERE m.book_id = b.id AND m.email = ?2)
+          ORDER BY (COALESCE(b.org_open_at, 0) > ?3) DESC, b.updated_at DESC LIMIT 50`,
+          )
+          .bind(JSON.stringify(orgIds), email, seen)
+          .all<Row>()
+      ).results
+    : [];
+  // A room open both ways shows once; unseen first, then the newest.
+  const ids = new Set<string>();
+  const rooms = [...byOrg, ...byDomain]
+    .filter((room) => !ids.has(room.id) && !!ids.add(room.id))
+    .map((room) => ({
+      ...room,
+      new: room.opened_at != null && room.opened_at > seen,
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.new) - Number(a.new) ||
+        (b.updated_at ?? 0) - (a.updated_at ?? 0),
+    )
+    .map(({ updated_at: _, org_id, ...room }): OrgRoom =>
+      org_id ? { ...room, org_id } : room,
+    );
   return { domain, rooms };
 }
 
@@ -124,11 +231,12 @@ export type AccessPorts = {
 };
 
 /** Ask to join a room: unknown room, already a member, over the rate limit, or asked (the members are told once).
- *  A room open to your company domain lets you in at once. */
+ *  A room open to your company domain, or to your deco organization, lets you in at once. */
 export async function requestAccess(
   p: AccessPorts,
   roomId: string,
   email: string,
+  myOrgs?: MyOrgs,
 ): Promise<"not_found" | "member" | "limited" | "asked"> {
   // A DM can't be asked into (src/dm.ts), nor a smart Inbox: to anyone outside it, it doesn't exist. Nor does a
   // deleted room.
@@ -141,7 +249,7 @@ export async function requestAccess(
   )
     return "not_found";
   if (await p.isMember(roomId)) return "member";
-  if (await openToMe(p.db, roomId, email)) {
+  if (await openToMe(p.db, roomId, email, myOrgs)) {
     await p.join(roomId);
     p.track("org_room_joined", roomId);
     return "member";

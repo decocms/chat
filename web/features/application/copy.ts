@@ -1219,6 +1219,11 @@ const EN: Readonly<Record<string, string>> = {
   "Sugestões do chat": "chat's suggestions",
   "Pedindo pra entrar": "Asking to join",
   "Aberta pra @{domain}": "Open to @{domain}",
+  "Aberta para membros da {org}": "Open to members of {org}",
+  "A sala principal da organização fica sempre aberta.":
+    "The organization's main room is always open.",
+  "Quem é da {org} entra direto pelo link.":
+    "Members of {org} join straight from the link.",
   "pediu {ago}": "asked {ago} ago",
   "Liberar: entra na sala e recebe o link por email":
     "Let in: joins the room and gets the link by email",

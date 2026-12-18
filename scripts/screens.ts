@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--inbox-chat] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3445,6 +3445,7 @@ try {
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
   if (flag("inbox-brief")) await inboxBriefScreens(browser, shots);
   if (flag("inbox-chat")) await inboxBriefScreens(browser, shots, true);
+  if (flag("org-rooms")) await orgRoomsScreens(browser, shots, room);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
@@ -15485,4 +15486,117 @@ async function mentionMeScreens(
         `mention-me (${scheme}): expected one tinted row, the mention; found ${count}`,
       );
   }
+}
+
+/** --org-rooms: deco organizations (Viktor, 2026-12-18), behind `?preview=orgs` (web/features/orgs/flag.ts). Studio is
+ *  not reached: the page's answers are faked with test organizations. "Salas da empresa" with your organizations and their main rooms on top and a room open to an
+ *  organization; the same list for a session that can't read them ("Entrar de novo"); "Nova sala" with its
+ *  "Organização" picker; People with "Aberta para membros da <org>". 1440 px light and dark, and the phone's sheet. */
+async function orgRoomsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const orgs = [
+    { id: "org_example", slug: "example", name: "Example Org", logo: null, main: room },
+    { id: "org_other", slug: "other", name: "Outra Org", logo: null, main: room },
+  ];
+  const open = {
+    id: "aaaaaaaaaaaa",
+    title: "Planejamento do trimestre",
+    icon: null,
+    people: 4,
+    opened_by: "bia@example.test",
+    opened_by_name: "Bia Souza",
+    opened_at: Date.now() - 3_600_000,
+    new: true,
+    org_id: "org_example",
+  };
+  const fake = async (page: Page, state: "fresh" | "none") => {
+    await page.route(/\/api\/org\/rooms(\?|$)/, (route) =>
+      route.fulfill({
+        json: {
+          domain: null,
+          rooms: state === "fresh" ? [open] : [],
+          orgs: state === "fresh" ? orgs : [],
+          orgs_state: state,
+        },
+      }),
+    );
+    await page.route(new RegExp(`/api/books/${room}/org(\\?|$)`), (route) =>
+      route.fulfill({
+        json: {
+          domain: "example.test",
+          org: null,
+          org_id: "org_example",
+          org_name: "Example Org",
+          org_open: true,
+          org_main: false,
+        },
+      }),
+    );
+  };
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    const page = await context.newPage();
+    await fake(page, "fresh");
+    await page.goto(`${base}/b/${room}?preview=orgs`, { waitUntil: "networkidle" });
+    // The company email of the test person may be a free one: the button shows for the organizations alone.
+    await page.locator("[data-company-rooms-button]").first().click();
+    await page.locator("[data-deco-orgs]").waitFor();
+    assert.equal(await page.locator("[data-deco-org]").count(), 2);
+    await shot(page, `org-rooms-list-1440-${scheme}.png`);
+    await page.keyboard.press("Escape");
+    await page.locator('[data-tour="new"]').first().click();
+    await page.locator("[data-new-room-org]").waitFor();
+    await page.locator("#new-room-org").click();
+    await page.getByRole("option", { name: "Example Org" }).click();
+    await shot(page, `org-rooms-new-room-1440-${scheme}.png`);
+    await page.keyboard.press("Escape");
+    const pane = page.locator('[data-room-pane-button="people"]');
+    if ((await pane.getAttribute("aria-pressed")) !== "true") await pane.click();
+    await page.locator("[data-room-org-open]").first().waitFor();
+    await shot(page, `org-rooms-people-1440-${scheme}.png`);
+    await context.close();
+  }
+  // A session from before the change: no access to the organizations; the list offers to sign in again.
+  const old = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const page = await old.newPage();
+  await fake(page, "none");
+  await page.goto(`${base}/b/${room}?preview=orgs`, { waitUntil: "networkidle" });
+  const button = page.locator("[data-company-rooms-button]").first();
+  if (await button.isVisible()) {
+    await button.click();
+    await page.locator("[data-company-rooms]").waitFor();
+    await shot(page, "org-rooms-signin-1440.png");
+  }
+  await old.close();
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "pt-BR",
+  });
+  const mobile = await phone.newPage();
+  await fake(mobile, "fresh");
+  await mobile.goto(`${base}/?preview=orgs`, { waitUntil: "networkidle" });
+  const sheet = mobile.locator("[data-company-rooms-button]").first();
+  if (await sheet.isVisible()) {
+    await sheet.click();
+    await mobile.locator("[data-deco-orgs]").waitFor();
+    await shot(mobile, "org-rooms-list-390.png");
+  }
+  await phone.close();
 }
