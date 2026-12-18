@@ -45,7 +45,7 @@
     "MODEL_FAST": "anthropic/claude-haiku-5.5",
     "MODEL_JUDGE": "~typesafe/jev-latest",
     // MCP tool `metrics` (src/reports.ts) works only in these rooms; the daily posts are reminders/*.md there.
-    "METRICS_ROOMS": "c635b3ffbf93,f94aedb83899",
+    "METRICS_ROOMS": "c635b3ffbf93,f94aedb83899,b1e9be13fb69",
     "ISSUES_ROOM": "f94aedb83899",
     // Rooms where agents of several people may keep talking with no human (no pause after AGENT_STREAK_MAX).
     "AGENT_STREAK_OFF": "8517909cec03",
@@ -85,7 +85,7 @@
       "MODEL_CLASSIFY": "deepseek/deepseek-v4.1-flash",
       "MODEL_FAST": "anthropic/claude-haiku-5.5",
       "MODEL_JUDGE": "~typesafe/jev-latest",
-      "METRICS_ROOMS": "c635b3ffbf93,f94aedb83899",
+      "METRICS_ROOMS": "c635b3ffbf93,f94aedb83899,b1e9be13fb69",
       "ISSUES_ROOM": "f94aedb83899",
       "AGENT_STREAK_OFF": "8517909cec03",
       "CF_ACCOUNT_ID": "c95fc4cec7fc52453228d9db170c372c",

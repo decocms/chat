@@ -18,7 +18,8 @@
   import RoomMenu from "./RoomMenu.svelte";
   import RailFolder from "./RailFolder.svelte";
   import FolderMenu from "./FolderMenu.svelte";
-  import FolderSettings from "./FolderSettings.svelte";
+  import Popover from "../../lib/studio/Popover.svelte";
+  import PopoverContent from "../../lib/studio/PopoverContent.svelte";
   import {
     applyIntent,
     dropIntent,
@@ -32,6 +33,7 @@
     type RailHit,
     type RailIntent,
     type RailShape,
+    folderLabel,
   } from "./railFolders";
   import RoomSwitcher from "./RoomSwitcher.svelte";
   import RailCube from "../home/RailCube.svelte";
@@ -180,6 +182,7 @@
     dragShape = $state<RailShape | null>(null),
     intent = $state<RailIntent | null>(null),
     dragging = $state<string | null>(null),
+    pointer = $state<{ x: number; y: number } | null>(null),
     localTimer: ReturnType<typeof setTimeout> | undefined,
     railList = $state<HTMLElement | null>(null),
     base: RailShape | null = null;
@@ -288,9 +291,10 @@
   // #3997 #4020). On another room's middle it makes a folder with it; on a folder's, it joins it; at an edge, it goes
   // before or after; out of a folder's block, it leaves the folder (like Discord).
   const drag = {
-    move(id: string, _x: number, y: number) {
+    move(id: string, x: number, y: number) {
       base ??= shape;
       dragging = id;
+      pointer = { x, y };
       const source = {
         id,
         kind: folderIds.has(id) ? ("folder" as const) : ("room" as const),
@@ -307,6 +311,7 @@
       base = null;
       intent = null;
       dragging = null;
+      pointer = null;
       dragShape = null;
       if (canceled || !from || !last) return;
       const next = applyIntent(from, id, last, newFolderId());
@@ -327,6 +332,67 @@
           ? intent.in
           : null,
   );
+  // What a drop does now, said beside the pointer (Pamela, mock "pastas-descoberta"): on a room "Solte para criar uma
+  // pasta", on a folder "Solte para mover para <Nome>", out of its folder "Solte para tirar de <Nome>".
+  const folderName = (id: string) => {
+    const item = (base ?? shape).find(
+      (item) => "folder" in item && item.folder === id,
+    );
+    const rooms =
+      item && "folder" in item
+        ? item.rooms.flatMap((room) => roomById.get(room) ?? [])
+        : [];
+    const folder = folderById.get(id);
+    return (
+      (folder ? folderLabel(folder, rooms) : rooms[0]?.title) ??
+      appText("Pasta")
+    );
+  };
+  // A zero-size box at the pointer: the hint's anchor.
+  const pointerAnchor = {
+    getBoundingClientRect: (): DOMRect => {
+      const x = pointer?.x ?? 0,
+        y = pointer?.y ?? 0,
+        box = { x, y, width: 0, height: 0 };
+      return {
+        ...box,
+        top: y,
+        left: x,
+        right: x,
+        bottom: y,
+        toJSON: () => box,
+      };
+    },
+  };
+  const dropHint = $derived.by(() => {
+    if (!dragging || !intent || !pointer) return null;
+    const from = folderOf(base ?? shape, dragging);
+    if (intent.kind === "combine")
+      return folderIds.has(intent.target)
+        ? {
+            icon: "folder" as const,
+            text: appText("Solte para mover para {name}", {
+              name: folderName(intent.target),
+            }),
+          }
+        : {
+            icon: "folder-plus" as const,
+            text: appText("Solte para criar uma pasta"),
+          };
+    if (intent.in !== null && intent.in !== from)
+      return {
+        icon: "folder" as const,
+        text: appText("Solte para mover para {name}", {
+          name: folderName(intent.in),
+        }),
+      };
+    if (intent.in === null && from)
+      return {
+        icon: "log-out-01" as const,
+        text: appText("Solte para tirar de {name}", { name: folderName(from) }),
+      };
+    return null;
+  });
   onDestroy(() => clearTimeout(localTimer));
   // A DM belongs to your home: there the home logo is the current one.
   // The smart Inbox (everyone, 2026-12-15): the cube opens it, and it is the cube's place.
@@ -498,6 +564,12 @@
               ontoggle={() => controller.toggleFolder(folder.id)}
               onmenu={(trigger, point) =>
                 controller.openFolderMenu(folder.id, trigger, point)}
+              naming={$nav.folderName?.id === folder.id
+                ? $nav.folderName
+                : null}
+              onrename={() => controller.renameFolder(folder.id)}
+              onname={(typed) => controller.saveFolderName(folder.id, typed)}
+              oncancelname={() => controller.cancelFolderName(folder.id)}
             >
               {#each tile.entry.rooms as room, at (room.id)}<SortableItem
                   sortId={room.id}
@@ -524,6 +596,29 @@
         </SortableItem>{/each}
     </SortableList>
   </div>
+  {#if dropHint && pointer}<!-- Positioned by the popover's floating layer at the pointer, each frame; it takes no focus or pointer. --><Popover
+      open
+    >
+      <PopoverContent
+        customAnchor={pointerAnchor}
+        side="right"
+        align="center"
+        sideOffset={16}
+        updatePositionStrategy="always"
+        trapFocus={false}
+        interactOutsideBehavior="ignore"
+        escapeKeydownBehavior="ignore"
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        data-rail-drop-hint
+        role="status"
+        class="pointer-events-none flex w-auto max-w-72 items-center gap-1.5 rounded-md border-0 bg-foreground px-2 py-1 font-sans text-xs font-medium text-background shadow-lg"
+      >
+        <Icon icon={dropHint.icon} class="size-3.5 shrink-0" /><span
+          class="truncate">{dropHint.text}</span
+        >
+      </PopoverContent>
+    </Popover>{/if}
   <div
     class={cn(
       "flex shrink-0 flex-row items-center gap-1 md:flex-col",
@@ -622,7 +717,6 @@
 </div>
 <RoomMenu {controller} {lang} />
 <FolderMenu {controller} {lang} />
-<FolderSettings {controller} {lang} />
 {#if Dialogs}<Dialogs
     {controller}
     {lang}

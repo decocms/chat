@@ -23,6 +23,12 @@
   import type { ComposerDrafts } from "../composer/drafts";
   import InboxNav from "./InboxNav.svelte";
   import NewMessage from "../app-navigation/NewMessage.svelte";
+  import {
+    broadcastComposerOpen,
+    openBroadcastComposer,
+  } from "../broadcasts/composer";
+  import BroadcastComposer from "../broadcasts/BroadcastComposer.svelte";
+  import { createBroadcastApi } from "../broadcasts/api";
   import PinnedRooms from "./PinnedRooms.svelte";
   import SmartSidebar, {
     type SmartSidebarTab,
@@ -35,6 +41,11 @@
   import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
   import { waitsByAction } from "../smart-inbox/groups";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
+  import type { Room } from "../../../shared/room";
+  import {
+    rememberSmartInboxId,
+    smartInboxId as askSmartInboxId,
+  } from "../smart-inbox/inboxId";
   import SettingsNav from "../app-navigation/SettingsNav.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
@@ -387,15 +398,63 @@
       $application.route.kind === "room" &&
       isSmartInboxId($application.route.target.roomId),
   );
-  // The sidebar bar's search (SmartSidebar, its last button) searches the open room on a computer: the smart Inbox's,
-  // or a DM's or a group's. A DM's bar has no search (Gimenes, 2026-12-18: one search, in the sidebar's bar).
-  const smartSearchRoom = $derived(
+  // The sidebar bar's search (SmartSidebar, its last button) is always there on a computer (Gimenes, 2026-12-18: one
+  // search, in the sidebar's bar). Only what it searches changes: the open DM or group ("Buscar na conversa"), else
+  // the smart Inbox's room ("Buscar no Inbox"): open, or by its id under the home, `/?inbox` and a thread the Inbox
+  // opened (the server's search; no messages loaded here).
+  const openConversation = $derived(
     !phone.current &&
       dmRoute &&
       $application.route.kind === "room" &&
       $room.room?.id === $application.route.target.roomId
       ? $room.room
       : undefined,
+  );
+  // The smart Inbox's id (it is not among /api/me's books): kept in this browser per account, and one shared request
+  // for the landing and the sidebar (inboxId.ts). A remount or a route change asks nothing more, and never cancels it.
+  const account = $derived(
+    phone.current ? null : ($personal.me?.email ?? null),
+  );
+  let smartInboxFound = $state<{ account: string; id: string } | null>(null);
+  const smartInboxId = $derived(
+    account && smartInboxFound?.account === account ? smartInboxFound.id : null,
+  );
+  $effect(() => {
+    if (!account || smartInboxId) return;
+    if (smartRoomDesk && $application.route.kind === "room") {
+      const id = $application.route.target.roomId;
+      rememberSmartInboxId(account, id);
+      smartInboxFound = { account, id };
+      return;
+    }
+    const asking = account;
+    void askSmartInboxId(asking, services.personal.api.smartInbox).then(
+      (id) => {
+        if (current()) smartInboxFound = { account: asking, id };
+      },
+      () => {
+        /* Offline: asked again on the next account or route change. */
+      },
+    );
+  });
+  const smartSearchRoom = $derived.by(() => {
+    if (phone.current) return undefined;
+    if (openConversation) return openConversation;
+    const me = $personal.me;
+    const id = smartInboxId;
+    if (!me || !id) return undefined;
+    return {
+      id,
+      me: me.email,
+      members: [me.email],
+      names: undefined as Record<string, string> | undefined,
+      messages: [] as Room["messages"],
+      epics: [] as Room["epics"],
+      book: { title: "Inbox" },
+    };
+  });
+  const searchInbox = $derived(
+    !smartSearchRoom || isSmartInboxId(smartSearchRoom.id),
   );
   function smartKeys(event: KeyboardEvent) {
     if (!smartRoomDesk || event.defaultPrevented || !current()) return;
@@ -645,6 +704,22 @@
       $application.route.kind === "room" &&
       $application.route.target.roomId === landedRoom,
   );
+
+  // A broadcast was sent: its thread in your smart Inbox opens ("Comunicado: …", sent to N people). Its delivery goes
+  // on in the background; nothing opens when the read fails.
+  const broadcastApi = createBroadcastApi();
+  function openSentBroadcast(id: string) {
+    void broadcastApi
+      .get(id, AbortSignal.timeout(15_000))
+      .then(({ broadcast }) => {
+        if (broadcast.tracker && current())
+          services.actions.navigate({
+            roomId: broadcast.tracker.book_id,
+            thread: broadcast.tracker.thread,
+          });
+      })
+      .catch(() => {});
+  }
   const home = $derived<HomeBridge>({
     pwa: services.pwa,
     personal: services.personal,
@@ -891,33 +966,32 @@
             t={services.t}
             onpick={pickSmart}
             top={welcome && $welcomeView ? welcomeTop : undefined}
-            search={smartSearchRoom ? inboxSearch : undefined}
-            searchLabel={smartRoomDesk
+            search={inboxSearch}
+            searchLabel={searchInbox
               ? services.t("Buscar no Inbox")
               : services.t("Buscar na conversa")}
-            searchTooltip={smartRoomDesk
+            searchTooltip={searchInbox
               ? services.t("Buscar no Inbox (/)")
               : services.t("Buscar na conversa (/)")}
-            searchPeople={smartSearchRoom
-              ? {
-                  me: smartSearchRoom.me,
-                  members: smartSearchRoom.members,
-                  vb: {
-                    t: services.t,
-                    name: (email) =>
-                      smartSearchRoom?.names?.[email] ??
-                      personName($personal.me ?? null, email),
-                    avatarVersion: (email) =>
-                      personVersion($personal.me ?? null, email),
-                  },
-                }
-              : undefined}
+            searchPeople={{
+              me: smartSearchRoom?.me ?? $personal.me?.email ?? "",
+              members: smartSearchRoom?.members ?? [],
+              vb: {
+                t: services.t,
+                name: (email) =>
+                  smartSearchRoom?.names?.[email] ??
+                  personName($personal.me ?? null, email),
+                avatarVersion: (email) =>
+                  personVersion($personal.me ?? null, email),
+              },
+            }}
             >{#snippet action()}{#if $personal.me}<NewMessage
                   me={$personal.me}
                   lang={services.language}
                   onconnect={services.navigation.callbacks.connect}
                   ondismiss={services.navigation.callbacks.dismiss}
                   ongroup={services.navigation.callbacks.group}
+                  onbroadcast={openBroadcastComposer}
                 />{/if}{/snippet}{#snippet chats()}<InboxNav
                 owner={inbox}
                 {services}
@@ -991,7 +1065,7 @@
             "col-start-1 row-start-1 h-full min-h-0 min-w-0 overflow-hidden",
             dmRoute ? "md:col-start-3" : "md:col-start-2",
             // The smart Inbox's foot bar (PhoneTabs) under the room.
-            phoneTabs && "pb-[calc(3.5rem+env(safe-area-inset-bottom))]",
+            phoneTabs && "pb-[calc(3.625rem+env(safe-area-inset-bottom))]",
           ]
         : homeInbox && !phone.current
           ? // The Inbox's list and what it opened, full height: each draws its part of the home's frame (HomeDesk).
@@ -1130,5 +1204,14 @@
   {#if $personal.me}<Tour
       {tour}
       lang={services.language === "en" ? "en" : "pt"}
+    />{/if}
+  <!-- "Novo comunicado" (the + of a new DM): one dialog over any page, its draft kept until it is sent. -->
+  {#if $personal.me}<BroadcastComposer
+      bind:open={$broadcastComposerOpen}
+      me={$personal.me}
+      lang={services.language === "en" ? "en" : "pt"}
+      t={services.t}
+      api={broadcastApi}
+      onsent={openSentBroadcast}
     />{/if}
 </div>

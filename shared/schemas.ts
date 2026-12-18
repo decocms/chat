@@ -604,6 +604,24 @@ export const BroadcastNudgeResult = z.object({
   next_at: z.nullable(z.number()),
 });
 export type BroadcastNudgeResult = z.infer<typeof BroadcastNudgeResult>;
+/** GET /api/broadcasts/domains: your own company's domains (the canonical one and its verified aliases), the create
+ *  screen's domain chips. Empty on a free provider. */
+export const BroadcastDomainsResult = z.object({
+  domains: z.array(z.string()),
+});
+export type BroadcastDomainsResult = z.infer<typeof BroadcastDomainsResult>;
+/** GET /api/broadcasts/people?q=: people you can DM without a request whose name, handle or email has every word of
+ *  `q` (src/broadcasts.ts searchPeople), past the 200 people of /api/me. At most 20, by name. */
+export const BroadcastPeopleResult = z.object({
+  people: z.array(
+    z.object({
+      email: z.string(),
+      name: z.nullable(z.string()),
+      avatar: z.nullable(z.number()),
+    }),
+  ),
+});
+export type BroadcastPeopleResult = z.infer<typeof BroadcastPeopleResult>;
 export const TextBody = z.object({ text: z.optional(z.string()) });
 export const StartRoomResult = z.object({
   id: z.string(),
@@ -1645,11 +1663,19 @@ export const CostsReport = z.object({
 });
 export type CostsReport = z.infer<typeof CostsReport>;
 
+/** Who the growth numbers count: everyone (default) or the external people (shared/internalPeople.ts). */
+export const GrowthSegment = z.enum(["all", "external"]);
+export type GrowthSegment = z.infer<typeof GrowthSegment>;
+
 /** deco.chat's growth, for the report rooms' app apps/growth.html (src/reports.ts growthMetrics). Counts only, no
  *  e-mails. days: per São Paulo day for 2 × window days (this window and the one before), oldest first. Test people
  *  (shared/testPeople.ts) are left out. */
 export const GrowthMetrics = z.object({
   window: InfraWindow,
+  /** external: only external people (shared/internalPeople.ts); since: only people whose account was made on or after
+   *  this ISO day. Anonymous rows (visitors before login) have no person, so a filtered view leaves them out. */
+  segment: z.optional(GrowthSegment),
+  since: z.optional(z.nullable(z.string())),
   days: z.array(
     z.object({
       day: z.string(),
@@ -1691,6 +1717,32 @@ export const GrowthMetrics = z.object({
   generated_at: z.string(),
 });
 export type GrowthMetrics = z.infer<typeof GrowthMetrics>;
+
+/** The external people one by one (src/externalPeople.ts), for the report rooms' app apps/growth.html. The only report
+ *  with e-mails in a room app (Cecilia, 2026-12-16), only in the report rooms (METRICS_ROOMS). step: the furthest funnel
+ *  step reached (joined, room, message, agent, agent_acted). The message, active-day and agent-action counts read D1
+ *  `events`, which keeps `window_days` days; last_seen also reads what the retention folded (event_totals). */
+export const ExternalPerson = z.object({
+  email: z.string(),
+  name: z.nullable(z.string()),
+  signup_at: z.nullable(z.string()),
+  step: z.enum(["joined", "room", "message", "agent", "agent_acted"]),
+  last_seen: z.nullable(z.string()),
+  active_days_7d: z.number(),
+  active_days_14d: z.number(),
+  human_messages: z.number(),
+  agent_messages: z.number(),
+  rooms: z.number(),
+  agent_client: z.nullable(z.string()),
+});
+export type ExternalPerson = z.infer<typeof ExternalPerson>;
+export const ExternalPeople = z.object({
+  since: z.nullable(z.string()),
+  window_days: z.number(),
+  people: z.array(ExternalPerson),
+  generated_at: z.string(),
+});
+export type ExternalPeople = z.infer<typeof ExternalPeople>;
 
 export const SttQuery = z.object({
   lang: z.optional(z.string()),

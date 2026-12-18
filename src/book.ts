@@ -969,6 +969,28 @@ export class Book extends DurableObject<Env> {
         .toArray()
         .map((r) => [r.thread, r.ts]),
     );
+    // A broadcast's thread in a DM (broadcast_threads): its mode, due day and sender go with the thread, so the app's
+    // card still knows them once the recipient's c wait is gone.
+    const broadcasts = new Map(
+      (this.isDm
+        ? this.sql
+            .exec<{
+              thread: string;
+              mode: string | null;
+              due: string | null;
+              sender: string;
+            }>(`SELECT thread, mode, due, sender FROM broadcast_threads`)
+            .toArray()
+        : []
+      ).map((r) => [
+        r.thread,
+        {
+          mode: r.mode === "ack" ? "ack" : "done",
+          due: r.due ?? null,
+          sender: r.sender,
+        },
+      ]),
+    );
     // A killed thread (shared/threadKill.ts) is in no list: every reader of epics() skips it.
     return this.sql
       .exec<{
@@ -1032,6 +1054,9 @@ export class Book extends DurableObject<Env> {
             ...(ts ? { created: ts } : {}),
             ...(pinned ? { pinned: true } : {}),
             ...(killers ? { can_kill: killers } : {}),
+            ...(broadcasts.has(e.id)
+              ? { broadcast: broadcasts.get(e.id)! }
+              : {}),
             flags: f[e.id],
             tasks: tasks
               .filter((t) => t.epic_id === e.id)

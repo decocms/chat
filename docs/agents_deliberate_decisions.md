@@ -7717,6 +7717,76 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. After a reload of an in-app page, back still pops to the page before (the browser keeps the entry and its mark).
 - Undo: Revert the commit.
 - Status: open
+- Amended 2026-12-18 (fix/crumb-back-same-room): the computer's room crumb pops only when the page before is its own page, the room's main chat (`vbFrom`, the path and query that the router records on each push). From another room it follows its link. Otherwise a room opened from the rail, which reopens the thread you left, had no way to its main chat on a computer: the crumb took you back to the other room (main CI, application lifecycle audit). The phone's ←, the edge swipe and Settings still pop to any page of the app.
+
+### 2026-12-17 · feat/folders-rename-move · Folder names, delete and undo without a new route
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the mock "pastas" (rename inline, "Cor da pasta ›", "Excluir pasta" with "Desfazer", "Mover para pasta ›", a new folder with its name field). Some details were not in the mock.
+- Decision:
+  - "Excluir pasta" and "Desfazer" use the existing routes: `POST /api/rail` without the folder (the server already deletes a folder that is not sent), then `POST /api/rail` with the old rail and `POST /api/rail/folders/:id` with the old name and color. The native clients need no server change.
+  - A new folder gets its first room's name and the next free color on the server at once, before its name field opens. Thus no client ever shows an unnamed folder, also when the person closes the tab with the field open.
+  - A folder that has no name (made before this change) shows its first room's name in every place, not "Pasta".
+  - A room dropped on a room also opens the new folder's name field, as "Nova pasta…" does.
+  - `FolderSettings` (the name and color dialog) is deleted: the menu's "Cor da pasta ›" and the name field do its work.
+  - The folder changes go one after the other (`later` in the navigation controller), because the rooms session runs one rail save at a time and drops a second one.
+- Other options: A `DELETE /api/rail/folders/:id` route (a server change for each client, for a result that two calls already give). Keep the name `null` until Enter (an unnamed folder stays if the tab closes). Show "Pasta" for old folders (the feedback was "Pasta, Pasta, Pasta").
+- Risk: low. "Desfazer" after a reload is not possible: the rail before the delete is only in memory.
+- Undo: Revert the commit.
+
+### 2026-12-18 · 346655ee/instalar-dependencias · Installers add Node.js and Claude Code
+
+- Agent: claude-opus-5-5
+- Context: Dex approved "verify, install, continue": the installers install what they can without sudo, all at once. He did not say which Node.js version, how a person says no, or what the hooks do without Node.js.
+- Decision:
+  - `install.sh` takes the newest LTS line from nodejs.org that runs on the computer (22 or newer). It is not a pinned version. Node.js 26 needs `libatomic.so.1` on Linux, which slim Debian does not have, so the script then takes 24. Each file must match `SHASUMS256.txt`. A mismatch stops the script, and the script does not try another version.
+  - Opt-outs are environment variables, not questions: `DECO_CHAT_NO_NODE=1`, `DECO_CHAT_NO_CLAUDE=1`, and `DECO_CHAT_NODE_VERSION` to pin a release. `curl … | sh` has no terminal to ask in.
+  - `setup.sh` installs Claude Code only when neither Claude Code nor Codex is present. A failed agent, plugin, Node.js or herdr step gives a warning, and the script continues.
+  - Without Node.js, `permission.sh`, `question.sh` and `notify.sh` print one line on stderr and exit 1. They do this only in a folder that is linked to a room. Claude Code shows exit 1 as a notice and does not block. `allow-cli.mjs` and `stop-listen.mjs` run on each Bash call and each turn in every folder, so `node.sh` exits 0 for them. Their line shows only in the debug log.
+  - `deco-chat doctor` checks the network with a direct `fetch`, not through the hub, because a broken hub is one of the things it looks for. Its text is in English, as the `watch` log is. git counts as a failure when Claude Code or Codex is present, because their plugin install clones the marketplace with git.
+  - `repoRoot` does not run `git` on a Mac without the Command Line Tools. There, `/usr/bin/git` only opens the install dialog.
+- Other options: a pinned Node.js major (simpler, but it ages). A prompt before each install (no terminal under `curl | sh`). Exit 1 in every hook (a notice on each Bash call in every session of a person without Node.js).
+- Risk: medium
+- Undo: revert this branch's changes to `public/install.sh`, `public/setup.sh`, `cli/doctor.ts` and the plugin hooks.
+- Status: open
+
+### 2026-12-16 · feat/growth-external-segment · Emails of external people in the report rooms
+
+- Agent: claude-opus-5-5
+- Context: deco brings people from outside deco into deco.chat this week, and the team must follow each of them. Cecilia approved "Conserta + filtro externos + visão por pessoa": a filter for external people in the growth numbers and a view per person. The entry "Growth numbers for a pinned room app" (2026-11-27) said "counts only: no e-mail leaves `growthMetrics`".
+- Decision:
+  - Cecilia approved e-mails per person in the report rooms, to follow the external people. This changes "counts only" for this one view: `GET /api/metrics/external-people` and the room app tool `deco_chat_external_people` (`src/externalPeople.ts`). They have the same access check as `deco_chat_growth`: a room in `METRICS_ROOMS`, members only. `growthMetrics` stays counts only.
+  - External: the domain of the e-mail is not in `INTERNAL_DOMAINS` (`shared/internalPeople.ts`, the one list: `deco.cx`, `decocms.com`), not a subdomain of one, and not a verified alias of one in `org_domains`. Test people are not external. An alias that is not verified does not count.
+  - `segment=external` and `since=` (a signup cohort) filter every number of `growthMetrics` by the person of the row. Anonymous rows (visitors before login) have no person, so with a filter, visitors, sources and utm count only the pageviews of signed-in people.
+  - The furthest step of a person: joined (has an account), room (a member of a room that is not a DM, the smart Inbox or the chat channel), message (a message without the agent mark), agent (an agents row or an `agent_connected`), agent acted (an agent message or an agent call that is not `inbox`). It is the last step reached, not a strict chain.
+  - Messages, active days and agent actions read the last 91 days of `events` (`EVENTS_KEEP_DAYS`). Last seen also reads `event_totals` (`*`), so it stays after the retention. At most 500 people, newest accounts first.
+  - The old room app tool name is not an alias again: the old name is purged (`check:legacy-names`, Gimenes, Dec 2026). The app `apps/growth.html` changes to `deco_chat_growth`.
+  - 2026-12-18: Cecilia asked for the growth app to live in the deco.chat unified room (`b1e9be13fb69`), so its members see the growth counts and the e-mails of external people. `METRICS_ROOMS` is now `c635b3ffbf93,f94aedb83899,b1e9be13fb69`.
+- Other options: Only counts for the external segment (does not show who is stuck). A list of people for any room (not approved).
+- Risk: medium (e-mails of people in a room app; the access is the same as the other report apps)
+- Undo: Revert the commit. Remove the "Pessoas externas" tab from `apps/growth.html`.
+- Status: open
+
+### 2026-12-17 · feat/broadcasts-web-create · Broadcasts: the create screen and the recipient's side in the web
+
+- Agent: claude-opus-5-5
+- Context: Viktor approved the broadcasts MVP in three pull requests. This is the second: the web screen that makes and sends a broadcast, and what the recipient sees. Nobody chose the details below.
+- Decision:
+  - Entry: a "Novo comunicado" row on top of the `+` of a new DM (`NewMessage`), on the computer's smart Inbox sidebar, the phone's home and the DM list. It is a visible row, not a ⋮ item (rule 14). The room's ⋮ and `/comunicado` are later.
+  - One dialog for the whole app (`BroadcastComposer`, drawn once by `AppShell`), in two steps: "Para" (chips, the live list, who is left out) and the message. The draft stays when the dialog closes and goes after a send. Closing the dialog during the 5 s is "Desfazer".
+  - Chips: the sender's domains ("Todos de @…", from `GET /api/broadcasts/domains`), rooms from `/api/me` (not a DM, a smart Inbox or a chat channel; a group conversation counts, as on the server), and people. The people search merges the app's contacts (`contacts`) with the server's search (`GET /api/broadcasts/people`), which goes past the 200 of `/api/me`. There is no glob rule (the server has none).
+  - The list shows up to 500 people (the preview's cap) with no paging and no search inside it, and one remove button for each person (`exclude`). Those left out show by reason, and a person you removed has "Desfazer".
+  - The due day is a calendar in a popover (studio `Calendar`), not `<input type="date">`, because rule 13 forbids a control that the browser draws as an icon. Days before today are off.
+  - After the send, the app opens the broadcast's thread in the sender's smart Inbox (from `GET /api/broadcasts/:id`), which says "Enviado para N pessoas". The tracking card is the third pull request.
+  - Recipient: a `c` wait is a new ask kind, `broadcast`, of medium priority (as an ask of a person or a review): "Comunicado de <name> · prazo <day>", next action "Marcar como feito" or "Marcar como ciente". The home's line (`waitText`), the room sidebar's kinds, the smart Inbox's groups (`waitsDo`, "Fazer") and the old Inbox model (`roomInboxModel`: an ask of a person, never your Claude's) say the same.
+  - The thread's card is in the thread's head, under the first line (`Chat.svelte`'s origin box), not a message. It reads a new additive field `broadcast` of the thread (server), not the wait, so it still says Feito or Ciente when the wait is gone. Its button marks the thread done (`epic.status`, `via: "broadcast"`), as the server's ✓ on the wait does.
+  - The thread's card under the DM's line (`ThreadCards`) says "Comunicado", the due day and the state, with the sender's face (the thread has no owner). The origin box's link in a DM or a group says "ver na conversa", not "ver na sala principal".
+  - The summary of the day lists a `c` wait from a DM (DMs stay out for every other wait), with two new verbs: `do` ("fazer") and `confirm` ("confirmar").
+  - Events: the server's `broadcast_compose` (the screen asked for its domains, once per opening) and `broadcast_sent` (PR 1), and `epic_status` with `via: "broadcast"` for the card's button. The browser has no event path of its own.
+- Other options: A page of its own (`/comunicado`) instead of a dialog. Chips for domains only from the people's emails (no route). `<input type="date">`. The card as a message of the sender (it would scroll away and need a new message kind). A `c` in the composer's bar (`doneAction`) instead of a card. Keep DMs out of the summary of the day.
+- Risk: low. New UI behind a new row; the server changes are additive (two read routes, one optional field on a thread, one `via` value, two brief verbs). A client that does not know the brief's new verbs draws the native card, which has the verb as text.
+- Undo: Revert the commit.
+- Status: open
 
 ### 2026-12-18 · chore/remove-studio-agents · Studio agents removed, decided by Viktor
 

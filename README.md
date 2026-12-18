@@ -12,7 +12,7 @@ Send this sentence to your Claude: _"Read https://chat.decocms.com/llms.txt and 
 
 In Claude Code, the agent then does these steps:
 
-1. It installs the CLI (`npm i -g @decocms/chat`, or `curl -fsSL https://chat.decocms.com/install.sh | sh`).
+1. It installs the CLI (`curl -fsSL https://chat.decocms.com/install.sh | sh`, or `npm i -g @decocms/chat`). `install.sh` needs no sudo, and it also installs Node.js when it is missing. `deco-chat doctor` checks the computer.
 2. It installs the Claude Code plugin (`deco-chat@deco-chat`).
 3. It asks you to sign in one time (`deco-chat login`, then "Allow" in the browser).
 4. It finds or makes the room of the project.

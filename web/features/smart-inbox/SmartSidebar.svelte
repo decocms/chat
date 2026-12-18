@@ -42,7 +42,7 @@
     chats: Snippet;
     /** The DM list (DmNav). */
     dms: Snippet;
-    /** Message search in the personal Inbox's room. */
+    /** The search of the sidebar bar, always passed on a computer (AppShell): the open DM, else the smart Inbox. */
     search?: Snippet<[SearchFilter]>;
     searchPeople?: Pick<
       ComponentProps<typeof InboxSearchField>,

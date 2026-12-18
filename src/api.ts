@@ -199,6 +199,8 @@ import {
   type BroadcastResult,
   type BroadcastNudgeResult,
   type BroadcastAudience,
+  type BroadcastDomainsResult,
+  type BroadcastPeopleResult,
   type RoomOrgResult,
   type OrgRoomsResult,
   type UploadFileResult,
@@ -216,12 +218,15 @@ import {
   type InfraMonitor,
   type CostsReport,
   type GrowthMetrics,
+  GrowthSegment,
+  type ExternalPeople,
   InfraWindow,
   SendReportBody,
   type SendRecord,
 } from "../shared/schemas";
 import type { RoomStateEvent } from "../shared/events";
 import { LOGINS_SQL } from "./eventTotals";
+import { parseSince } from "../shared/internalPeople";
 import { RUM_BODY_MAX, RumReportBody } from "../shared/rum";
 import { LIVE_SEAT } from "./liveSeat";
 
@@ -501,6 +506,10 @@ export interface ApiServices {
     close(id: string): Promise<"ok" | "not_found" | "closed">;
     /** ✓ on a broadcast's wait (c<task>) in your Inbox: its room marks it done (Book.broadcastCheck). */
     check(roomId: string, task: string): Promise<boolean>;
+    /** Your own company's domains, for the create screen's chips (src/broadcasts.ts ownDomains). */
+    domains(): Promise<string[]>;
+    /** People you can DM without a request whose name, handle or email has `q` (src/broadcasts.ts searchPeople). */
+    people(q: string): Promise<BroadcastPeopleResult["people"]>;
   };
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
   startRoom(text: string): Promise<unknown | false>;
@@ -686,8 +695,11 @@ export interface ApiServices {
   /** Browser RUM (src/rum.ts): false = over the person's rate limit; else the report is rolled up in the background. */
   recordRum(report: RumReportBody): Promise<boolean>;
   allowSettingsUsage(): Promise<boolean>;
-  /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. */
-  growthMetrics(window: InfraWindow): Promise<GrowthMetrics>;
+  /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. segment and since
+   *  (ms) keep only the external people and the accounts made from then on. */
+  growthMetrics(window: InfraWindow, segment?: GrowthSegment, since?: number | null): Promise<GrowthMetrics>;
+  /** The external people one by one, with their e-mails (src/externalPeople.ts), same rooms and people as aiSpend. */
+  externalPeople(since: number | null): Promise<ExternalPeople>;
   /** What deco.chat costs, by branch and leaf, per day (src/costs.ts costsReport), same rooms and people as aiSpend. */
   costs(window: InfraWindow): Promise<CostsReport>;
   consentContext(): Promise<
@@ -2126,6 +2138,30 @@ export const homeApi = roomApi
     if (!out.repeat) svc.track("broadcast_sent", { count: out.total });
     return c.json(out satisfies BroadcastCreateResult, 200);
   })
+  // The create screen opens: your company's domains for its chips. Its event says the screen was opened.
+  .get("/api/broadcasts/domains", async (c) => {
+    const svc = c.get("svc"),
+      domains = await svc.broadcasts.domains();
+    svc.track("broadcast_compose", { domains: domains.length });
+    return c.json({ domains } satisfies BroadcastDomainsResult, 200);
+  })
+  // The create screen's people search: only people you can DM without a request, past the 200 of /api/me.
+  .get(
+    "/api/broadcasts/people",
+    validator("query", (value, c) => {
+      const r = SearchQuery.safeParse({
+        q: Array.isArray(value.q) ? value.q[0] : value.q,
+      });
+      return r.success
+        ? r.data
+        : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    }),
+    async (c) => {
+      const q = (c.req.valid("query").q ?? "").trim().slice(0, 120);
+      const people = q.length < 2 ? [] : await c.get("svc").broadcasts.people(q);
+      return c.json({ people } satisfies BroadcastPeopleResult, 200);
+    },
+  )
   .get("/api/broadcasts", async (c) =>
     c.json(
       (await c.get("svc").broadcasts.list()) satisfies BroadcastsResult,
@@ -3370,6 +3406,7 @@ export const uploadsApi = meApi
     );
   })
   // deco.chat's growth (counts only), for the report rooms' app apps/growth.html (deco_chat_growth).
+  // segment=external: only the people from outside deco (shared/internalPeople.ts); since=YYYY-MM-DD: a signup cohort.
   .get("/api/metrics/growth", async (c) => {
     const svc = c.get("svc"),
       room = c.req.query("room") ?? "";
@@ -3381,8 +3418,42 @@ export const uploadsApi = meApi
         { error: "days must be 7, 14 or 30" } satisfies ErrorBody,
         400,
       );
+    const segment = GrowthSegment.safeParse(c.req.query("segment") || "all");
+    if (!segment.success)
+      return c.json(
+        { error: "segment must be all or external" } satisfies ErrorBody,
+        400,
+      );
+    const since = parseSince(c.req.query("since"));
+    if (since === undefined)
+      return c.json(
+        { error: "since must be a date (YYYY-MM-DD)" } satisfies ErrorBody,
+        400,
+      );
     return c.json(
-      (await svc.growthMetrics(days.data)) satisfies GrowthMetrics,
+      (await svc.growthMetrics(
+        days.data,
+        segment.data,
+        since,
+      )) satisfies GrowthMetrics,
+      200,
+    );
+  })
+  // The external people one by one, with e-mails, for the same app (deco_chat_external_people). Only the report rooms
+  // (Cecilia, 2026-12-16; see docs/agents_deliberate_decisions.md).
+  .get("/api/metrics/external-people", async (c) => {
+    const svc = c.get("svc"),
+      room = c.req.query("room") ?? "";
+    if (!svc.reportRoom(room) || !(await svc.isMember(room)))
+      return c.json(forbidden, 403);
+    const since = parseSince(c.req.query("since"));
+    if (since === undefined)
+      return c.json(
+        { error: "since must be a date (YYYY-MM-DD)" } satisfies ErrorBody,
+        400,
+      );
+    return c.json(
+      (await svc.externalPeople(since)) satisfies ExternalPeople,
       200,
     );
   })

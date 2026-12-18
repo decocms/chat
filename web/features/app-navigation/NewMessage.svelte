@@ -35,6 +35,7 @@
     ongroup,
     trigger,
     onroom,
+    onbroadcast,
     side = "bottom",
     sheet = false,
   }: {
@@ -44,6 +45,8 @@
     trigger?: Snippet<[{ props: Record<string, unknown> }]>;
     /** A "Nova sala" row on top: the phone's `+` makes a DM or a room (Gui #4572). */
     onroom?: (trigger?: HTMLElement) => void;
+    /** A "Novo comunicado" row on top (shared/broadcast.ts): one message to many people, each in their DM with you. */
+    onbroadcast?: () => void;
     side?: "bottom" | "top";
     /** Phone: a sheet from the bottom, the screen's width, in place of the popover (Gimenes #6146, #6161). */
     sheet?: boolean;
@@ -165,6 +168,21 @@
           ><Icon icon="plus" class="size-5" /></span
         >{:else}<Icon icon="plus" class="size-5 shrink-0" />{/if}<span
         class="min-w-0 flex-1 truncate">{text("new")}</span
+      ></button
+    >{/if}
+  {#if onbroadcast}<button
+      type="button"
+      data-new-broadcast
+      class={row}
+      onclick={() => {
+        open = false;
+        onbroadcast();
+      }}
+      >{#if sheet}<span
+          class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
+          ><Icon icon="bell-01" class="size-5" /></span
+        >{:else}<Icon icon="bell-01" class="size-5 shrink-0" />{/if}<span
+        class="min-w-0 flex-1 truncate">{text("newBroadcast")}</span
       ></button
     >{/if}
   <p class="m-0 px-1 text-sm font-medium">

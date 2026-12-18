@@ -1,7 +1,7 @@
 // Folders on the rail (like Discord's server folders), per person: the rail as items (a room alone, or a folder with
 // its rooms) and the changes a drop or a menu item makes. Pure: the rail draws a layout, a change gives the next
 // one, and POST /api/rail saves it (src/railFolders.ts).
-import type { MeFolder, RailItem } from "../../../shared/schemas";
+import { TINTS, type MeFolder, type RailItem } from "../../../shared/schemas";
 import {
   callNames,
   orderedRooms,
@@ -180,6 +180,39 @@ const after = (shape: RailShape, rest: RailShape, folder: string) => {
   const at = rootIndex(shape, folder);
   return rest.length < shape.length ? at : at + 1;
 };
+
+/** "Excluir pasta": its rooms stand on the rail where the folder was, in the folder's order. Nothing else moves. */
+export const dropFolder = (shape: RailShape, folder: string): RailShape =>
+  shape.flatMap((item) =>
+    "folder" in item && item.folder === folder
+      ? item.rooms.map((room) => ({ room }))
+      : [item],
+  );
+
+/** A new folder's color: the first one no folder of yours has (blue, green, …), else the next in turn. */
+export function nextTint(folders: readonly Pick<MeFolder, "tint">[]) {
+  const used = new Set(folders.map((folder) => folder.tint));
+  return (
+    TINTS.find((tint) => !used.has(tint)) ??
+    TINTS[folders.length % TINTS.length]!
+  );
+}
+
+/** A folder's name as the person typed it, as the server keeps it (src/railFolders.ts folderName): one line, no
+ *  markup characters, at most 40 characters; empty = null. */
+export const cleanFolderName = (value: string) =>
+  value
+    .replace(/\s+/g, " ")
+    .replace(/[<>"\p{Cc}]/gu, "")
+    .trim()
+    .slice(0, 40) || null;
+
+/** The one name a folder shows everywhere (the tooltip, its menu, "Mover para pasta"): its own, else its first
+ *  room's (a folder from before names were asked), else null (the caller says "Pasta"). */
+export const folderLabel = (
+  folder: Pick<MeFolder, "name">,
+  rooms: readonly Pick<RoomSummary, "title">[],
+) => folder.name || rooms[0]?.title || null;
 
 /** A room out of its folder (dragged out, or "Tirar da pasta"): it stands alone at root index `to` (default: right
  *  after the folder). */

@@ -16,6 +16,7 @@ import {
 } from "../../../shared/threadForYou";
 import type { BadgeWait, StateBadgeInput } from "../waits/badge";
 import type { ThreadDismissal } from "../home/personal";
+import { plainWaitText } from "../home/model";
 
 /** The room sidebar's chips. There is no "Done" chip (Gimenes, 2026-12-18): a done thread stays in "Todas", muted. */
 export type InboxFilter = "you" | "all";
@@ -397,7 +398,8 @@ export function dmInbox(
   /** A group conversation: another person's line names them (a DM's other person is implied). */
   group = false,
 ) {
-  const text = room.last_text ?? "";
+  // One plain line, as the home's lastLine: a broadcast's first line starts with "**Comunicado: …**".
+  const text = plainWaitText(room.last_text ?? "");
   const by = room.last_by ?? "";
   const who: InboxPreviewWho = !text
     ? null
@@ -480,9 +482,10 @@ export function keepForYou<
 }
 const keptCopies = new WeakMap<object, object>();
 
-export type WaitKind = "question" | "review" | "agent" | "thread" | "answer";
+export type WaitKind =
+  "question" | "review" | "agent" | "thread" | "answer" | "broadcast";
 /** What a wait on you is, from its ref (MeWait.ref): m an ask, t a task in review, a/b your agent waiting, e your open
- *  thread, r an answer to your ask. Each kind once. */
+ *  thread, r an answer to your ask, c a broadcast to mark done. Each kind once. */
 export function waitKinds(waits: readonly { ref: string }[]): WaitKind[] {
   const kind: Record<string, WaitKind> = {
     m: "question",
@@ -491,6 +494,7 @@ export function waitKinds(waits: readonly { ref: string }[]): WaitKind[] {
     b: "agent",
     e: "thread",
     r: "answer",
+    c: "broadcast",
   };
   return [
     ...new Set(waits.map((w) => kind[w.ref[0] ?? ""]).filter((k) => !!k)),

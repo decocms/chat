@@ -5,6 +5,10 @@
 # (decocms/chat-desktop, docs/app.md; it ships herdr-core, runs `deco-chat watch`, and starts at login). The runner opens each agent
 # in a herdr-core terminal with no window (owner, Dec 2026: herdr-core only; the old herdr plugin is removed).
 # DECO_CHAT_NO_TRAY=1 skips the app.
+# No sudo anywhere. Claude Code or Codex: when neither is here, step 2 installs Claude Code with Anthropic's own installer
+# (https://claude.ai/install.sh, into ~/.local/bin); DECO_CHAT_NO_CLAUDE=1 skips that. The plugin's hooks need Node.js
+# 18+: install.sh puts one in ~/.deco-chat/node when there is none (DECO_CHAT_NO_NODE=1 skips that). The agent's own
+# login stays with the person: step 2 only says the command. `deco-chat doctor` checks all of it later.
 # macOS (Dec 2026): the app is the deco.chat desktop client (decocms/chat-desktop, a native window for the rooms) and
 # the menu bar app in one; same release files, same ~/Applications/deco.chat.app. At login it starts in the menu bar only.
 # macOS with the app (Dec 2026): the app's own binary is the deco-chat CLI. ~/.local/bin/deco-chat links to it, a bun
@@ -168,25 +172,91 @@ elif [ -n "$(vb)" ]; then
   echo "ok: $(vb) $V"
 else step "1/6 deco-chat CLI"; curl -fsSL "$ORIGIN/install.sh" | sh; fi
 
-step "2/6 deco-chat in Claude Code"
-command -v claude >/dev/null 2>&1 || fail "Claude Code not found. Install it (https://claude.com/claude-code), then run this line again."
-claude plugin marketplace add decocms/chat >/dev/null 2>&1 || true
-# Claude Code keeps one name for each source: a computer that added decocms/chat under its old name keeps that name,
-# so the `add` above does nothing and there is no marketplace called deco-chat. MK = the name decocms/chat has here
-# (Claude Code's list, else its known_marketplaces.json), else deco-chat. Renaming it would remove the plugin first.
-CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-MK=$({ claude plugin marketplace list --json 2>/dev/null; cat "$CLAUDE_DIR/plugins/known_marketplaces.json" 2>/dev/null; } | tr -d ' \n' |
-  sed -n 's/.*{"name":"\([^"]*\)","source":"github","repo":"decocms\/chat".*/\1/p; s/.*"\([^"]*\)":{"source":{"source":"github","repo":"decocms\/chat".*/\1/p' | head -1)
-[ -n "$MK" ] || MK=deco-chat
-claude plugin marketplace update "$MK" >/dev/null 2>&1 || true
-# A plugin step that fails never stops the rest (the app's update, Gui 2026-12-07: "Nova versão" ended here).
-if claude plugin install "deco-chat@$MK" >/dev/null 2>&1; then echo "ok: deco-chat@$MK"
-elif claude plugin list 2>/dev/null | grep -q "deco-chat@$MK"; then echo "ok: deco-chat@$MK (already installed; its update failed)"
-else echo "warning: couldn't install the deco-chat plugin. Run: claude plugin install deco-chat@$MK"; fi
+step "2/6 Your agent (Claude Code or Codex) and deco-chat in it"
+CLI_HOME="${DECO_CHAT_HOME:-$HOME/.deco-chat}"
+claude_plugin() {
+  claude plugin marketplace add decocms/chat >/dev/null 2>&1 || true
+  # Claude Code keeps one name for each source: a computer that added decocms/chat under its old name keeps that name,
+  # so the `add` above does nothing and there is no marketplace called deco-chat. MK = the name decocms/chat has here
+  # (Claude Code's list, else its known_marketplaces.json), else deco-chat. Renaming it would remove the plugin first.
+  CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  MK=$({ claude plugin marketplace list --json 2>/dev/null; cat "$CLAUDE_DIR/plugins/known_marketplaces.json" 2>/dev/null; } | tr -d ' \n' |
+    sed -n 's/.*{"name":"\([^"]*\)","source":"github","repo":"decocms\/chat".*/\1/p; s/.*"\([^"]*\)":{"source":{"source":"github","repo":"decocms\/chat".*/\1/p' | head -1)
+  [ -n "$MK" ] || MK=deco-chat
+  claude plugin marketplace update "$MK" >/dev/null 2>&1 || true
+  # A plugin step that fails never stops the rest (the app's update, Gui 2026-12-07: "Nova versão" ended here).
+  if claude plugin install "deco-chat@$MK" >/dev/null 2>&1; then echo "ok: deco-chat@$MK"
+  elif claude plugin list 2>/dev/null | grep -q "deco-chat@$MK"; then echo "ok: deco-chat@$MK (already installed; its update failed)"
+  else echo "warning: couldn't install the deco-chat plugin. Run: claude plugin install deco-chat@$MK"; fi
+}
+# The login is the person's: only say the command. `claude auth status` prints JSON with "loggedIn".
+claude_login() {
+  case "$(claude auth status </dev/null 2>/dev/null | tr -d ' \n')" in
+    *'"loggedIn":true'*) echo "ok: Claude Code is logged in";;
+    *'"loggedIn":false'*) echo "Claude Code is not logged in. Run this once in a terminal: claude auth login";;
+    *) echo "warning: couldn't read the Claude Code login (claude auth status). If Claude asks you to log in, run: claude auth login";;
+  esac
+}
+# Codex 0.172+ (codex queue, plugin list --json), its deco-chat plugin from the same marketplace, and its login.
+# </dev/null: this script is the stdin of `curl … | sh`, and a command that reads stdin would eat the rest of it.
+codex_setup() {
+  CV=$(codex --version </dev/null 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
+  if older "${CV:-0.0.0}" 0.172.0; then echo "warning: Codex ${CV:-(unknown version)} is too old: deco.chat needs 0.172 or newer. Update Codex, then run this line again."
+  else echo "ok: Codex $CV"; fi
+  if ! git_ok; then echo "$NO_GIT"
+  else
+    codex plugin marketplace add decocms/chat </dev/null >/dev/null 2>&1 || true
+    if codex plugin add deco-chat@deco-chat </dev/null >/dev/null 2>&1; then echo "ok: deco-chat in Codex"
+    else echo "warning: couldn't add the deco-chat plugin to Codex. Run: codex plugin add deco-chat@deco-chat"; fi
+  fi
+  if codex login status </dev/null >/dev/null 2>&1; then echo "ok: Codex is logged in"
+  else echo "Codex is not logged in. Run this once in a terminal: codex login"; fi
+}
+# Claude Code and Codex download the plugin's marketplace from GitHub with git. On a Mac without the Command Line Tools,
+# /usr/bin/git only opens the "install the tools" dialog.
+git_ok() {
+  command -v git >/dev/null 2>&1 || return 1
+  [ "$(uname -s)" != Darwin ] || [ "$(command -v git)" != /usr/bin/git ] || xcode-select -p >/dev/null 2>&1
+}
+NO_GIT="warning: the deco-chat plugin needs git (it comes from GitHub through git), and git is not here. Install git (macOS: xcode-select --install; Linux: your package manager, for example sudo apt install git), then run this line again."
+# A Node.js 18+ for the plugin's hooks: on PATH, or in ~/.deco-chat/node.
+node_ok() {
+  for n in "$(command -v node 2>/dev/null || true)" "$CLI_HOME/node/bin/node"; do
+    [ -n "$n" ] && [ -x "$n" ] || continue
+    M=$("$n" -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)
+    case "$M" in ''|*[!0-9]*) ;; *) [ "$M" -ge 18 ] && { echo "$n"; return 0; };; esac
+  done
+  return 1
+}
+if ! command -v claude >/dev/null 2>&1 && ! command -v codex >/dev/null 2>&1; then
+  if [ -n "${DECO_CHAT_NO_CLAUDE:-}" ]; then echo "skipped: no Claude Code or Codex here, and DECO_CHAT_NO_CLAUDE is set. Install one, then run this line again."
+  elif ! command -v bash >/dev/null 2>&1; then echo "warning: no Claude Code or Codex here, and Claude Code's installer needs bash. Install Claude Code (https://code.claude.com/docs/en/setup), then run this line again."
+  else
+    echo "No Claude Code or Codex here: installing Claude Code with Anthropic's installer (https://claude.ai/install.sh, into ~/.local/bin, no sudo)"
+    curl -fsSL https://claude.ai/install.sh | bash || true
+    hash -r 2>/dev/null || true
+    command -v claude >/dev/null 2>&1 || echo "warning: Claude Code didn't install. Run: curl -fsSL https://claude.ai/install.sh | bash"
+  fi
+fi
+if command -v claude >/dev/null 2>&1; then echo "ok: Claude Code $(claude --version 2>/dev/null | head -n 1) at $(command -v claude)"
+  if git_ok; then claude_plugin; else echo "$NO_GIT"; fi
+  claude_login
+fi
+if command -v codex >/dev/null 2>&1; then codex_setup; fi
+if command -v claude >/dev/null 2>&1 || command -v codex >/dev/null 2>&1; then
+  if N=$(node_ok); then echo "ok: Node.js $("$N" --version) for the plugin's hooks ($N)"
+  elif [ -n "${DECO_CHAT_NO_NODE:-}" ]; then echo "warning: no Node.js 18+ for the plugin's hooks, and DECO_CHAT_NO_NODE is set. Install Node.js (https://nodejs.org)."
+  else
+    echo "The plugin's hooks need Node.js 18+, and there is none here: installing it in $CLI_HOME/node"
+    curl -fsSL "$ORIGIN/install.sh" | sh -s -- --node-only || echo "warning: Node.js didn't install. Run: deco-chat doctor --fix"
+  fi
+fi
 
 step "3/6 herdr (where your Claudes open, herdr.dev)"
 if command -v herdr >/dev/null 2>&1; then echo "ok: $(command -v herdr)"
-else curl -fsSL https://herdr.dev/install.sh | sh; command -v herdr >/dev/null 2>&1 || fail "herdr didn't install. See https://herdr.dev"; fi
+# Optional: herdr.dev down must not stop the login and the app.
+elif curl -fsSL https://herdr.dev/install.sh | sh && command -v herdr >/dev/null 2>&1; then echo "ok: $(command -v herdr)"
+else echo "warning: herdr didn't install (https://herdr.dev). The rest goes on; to add it later: curl -fsSL https://herdr.dev/install.sh | sh"; fi
 
 step "4/6 herdr-core (the terminals your agents run in)"
 # The deco.chat plugin in herdr ran a second kind of runner in a herdr tab. Since 1.10.10 only `deco-chat watch` (the
@@ -198,7 +268,6 @@ if command -v hc >/dev/null 2>&1; then echo "ok: $(command -v hc)"
 else echo "the deco.chat app ships herdr-core (hc). Without the app, install herdr-core from https://herdr.dev"; fi
 
 step "5/6 Connect this computer"
-CLI_HOME="${DECO_CHAT_HOME:-$HOME/.deco-chat}"
 SESSION="$CLI_HOME/session.json"
 # A session made for another server (before CLI 1.7.0) is no connection here: set aside, log in again.
 if [ -f "$SESSION" ] && grep -q "\"origin\": *\"$ORIGIN\"" "$SESSION"; then echo "ok: already connected"

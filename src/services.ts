@@ -43,9 +43,11 @@ import {
   createBroadcast,
   listBroadcasts,
   nudgeBroadcast,
+  ownDomains,
   previewOf,
   QUIET_BROADCAST_DM_SQL,
   resolveAudience,
+  searchPeople,
 } from "./broadcasts";
 import { findSecret } from "./secrets";
 import {
@@ -99,6 +101,7 @@ import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
 import { setHandle, setProfilePublic } from "./profile";
 import { aiSpend, growthMetrics, infraMonitor, recordSends } from "./reports";
+import { externalPeople } from "./externalPeople";
 import { recordRum } from "./rum";
 import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
@@ -1032,6 +1035,8 @@ export function services(
       close: (id) => closeBroadcast(env, email, id),
       check: (roomId, task) =>
         bookStub(env, roomId).broadcastCheck(roomId, email, task),
+      domains: () => ownDomains(env.DB, email),
+      people: (q) => searchPeople(env.DB, email, q),
     },
     openGroup: async (emails) => {
       const out = await openGroup(
@@ -1179,7 +1184,9 @@ export function services(
       ctx.waitUntil(recordRum(env, report));
       return true;
     },
-    growthMetrics: (window) => growthMetrics(env, window),
+    growthMetrics: (window, segment, since) =>
+      growthMetrics(env, window, Date.now(), { segment, since }),
+    externalPeople: (since) => externalPeople(env, since),
     costs: (window) => costsReport(env, window),
   };
 }

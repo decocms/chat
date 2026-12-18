@@ -10,6 +10,7 @@ import { isSmartInboxId } from "../../../shared/dm";
 import { urgentThreadWait, threadWait } from "../../../shared/threadWait";
 import type { StateBadgeInput } from "../waits/badge";
 import { messageIdentity, plainWaitText } from "../home/model";
+import { broadcastWait, type BroadcastMode } from "../../../shared/broadcast";
 import type { ThreadDismissal } from "../home/personal";
 
 type MeWait = MeResult["waits"][number];
@@ -19,9 +20,10 @@ type MeWait = MeResult["waits"][number];
 export type InboxPriority = "high" | "medium" | "low";
 /** What waits on you in a thread, from its wait (/api/me): b your agent is blocked in the terminal, a your agent
  *  asks (with choices), m someone asks you (Jev read the message as a reply, decision, approval, review or action
- *  for you), t your task is in review, e your open thread is ready to close or stood still. */
+ *  for you), t your task is in review, c a broadcast to mark done or read (shared/broadcast.ts), e your open thread
+ *  is ready to close or stood still. */
 export type InboxAskKind =
-  "blocked" | "question" | "ask" | "review" | "close" | "stale";
+  "blocked" | "question" | "ask" | "review" | "broadcast" | "close" | "stale";
 export type InboxAsk = {
   kind: InboxAskKind;
   priority: InboxPriority;
@@ -34,6 +36,8 @@ export type InboxAsk = {
   ts: number;
   /** The other asks in the same thread. */
   more: number;
+  /** A broadcast (c): Feito or Ciente, and its due day. */
+  broadcast?: { mode: BroadcastMode; due: string | null };
 };
 
 const PRIORITY_RANK: Record<InboxPriority, number> = {
@@ -54,11 +58,13 @@ export function waitAsk(wait: MeWait): Omit<InboxAsk, "more"> | null {
         ? "ask"
         : wait.ref.startsWith("t")
           ? "review"
-          : urgentThreadWait(wait)
-            ? threadWait(wait)?.stale
-              ? "stale"
-              : "close"
-            : null;
+          : wait.ref.startsWith("c")
+            ? "broadcast"
+            : urgentThreadWait(wait)
+              ? threadWait(wait)?.stale
+                ? "stale"
+                : "close"
+              : null;
   if (!kind) return null;
   const message = /^[mab](\d+)$/.exec(wait.ref)?.[1];
   return {
@@ -66,20 +72,26 @@ export function waitAsk(wait: MeWait): Omit<InboxAsk, "more"> | null {
     priority:
       kind === "blocked" || kind === "question"
         ? "high"
-        : kind === "ask" || kind === "review"
+        : kind === "ask" || kind === "review" || kind === "broadcast"
           ? "medium"
           : "low",
     from:
-      kind === "ask" && wait.author && wait.author !== "ai"
+      (kind === "ask" || kind === "broadcast") &&
+      wait.author &&
+      wait.author !== "ai"
         ? { email: wait.author, name: wait.author_name }
         : null,
-    // A thread wait's text is machine-readable (shared/threadWait.ts): the reason says it.
+    // A thread or broadcast wait's text is machine-readable (shared/threadWait.ts, shared/broadcast.ts): the reason
+    // says it.
     text:
-      kind === "close" || kind === "stale"
+      kind === "close" || kind === "stale" || kind === "broadcast"
         ? ""
         : plainWaitText(wait.text).replace(AGENT_OPENER, ""),
     messageId: messageIdentity(message),
     ts: wait.ts,
+    ...(kind === "broadcast"
+      ? { broadcast: broadcastWait(wait) ?? { mode: "done", due: null } }
+      : {}),
   };
 }
 
