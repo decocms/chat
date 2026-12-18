@@ -2,6 +2,8 @@
 // chips "Pra você" / "Todas" / "Done". Pure: it reads the room the app already has (epics, loaded messages, receipts,
 // unread ids) and the waits on you (with the optimistic overlay), nothing from the server of its own.
 import type { Epic, EpicStatus, Message, Room } from "../../../shared/room";
+import { agentVia } from "../../lib/components/agent";
+import type { AvatarSubject } from "../../lib/components/avatar";
 import { conversationOrder } from "../../lib/conversationOrder";
 import { epicStatus } from "./model";
 import {
@@ -43,6 +45,24 @@ export type InboxRow = {
   /** Why it is for you (empty: it isn't), in this order. */
   why: InboxReason[];
 };
+/** The stable face of the thread. The person also appears in the corner of an agent's tile in the room. */
+export function inboxCreatorAvatar(
+  author: string | null,
+  originAgent: Parameters<typeof agentVia>[0] | null,
+  avatarVersion: (email: string) => number | null | undefined,
+) {
+  const person = {
+    kind: "person",
+    email: author,
+    version: author ? avatarVersion(author) : undefined,
+  } satisfies AvatarSubject;
+  const agent =
+    author && originAgent
+      ? ({ kind: "agent", via: agentVia(originAgent) } satisfies AvatarSubject)
+      : null;
+  return { person, agent };
+}
+
 export type InboxReason = "need" | "mentioned" | "wrote" | "agent";
 type RoomPart = Pick<Room, "me" | "epics" | "messages"> &
   Partial<

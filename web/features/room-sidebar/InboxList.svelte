@@ -30,6 +30,7 @@
     INBOX_ROW_HEIGHT,
     digitRow,
     inboxCache,
+    inboxCreatorAvatar,
     inboxReveal,
     inboxWindow,
     inboxDiff,
@@ -891,36 +892,33 @@
                       ? digitKeys(digits.get(row.epic.id)!)
                       : null}
                   >
-                    {#snippet avatar()}{#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
+                    {#snippet avatar()}
+                      {@const { person, agent } = inboxCreatorAvatar(
+                        row.creator.author,
+                        row.creator.agent,
+                        vb.avatarVersion,
+                      )}
+                      {#if agent}
                         <span class="relative block size-8 max-md:size-10"
                           ><Avatar
-                            subject={{
-                              kind: "agent",
-                              via: agentVia(row.creator.agent),
-                            }}
+                            subject={agent}
                             size="base"
                             tint
                             class="size-8 text-base max-md:size-10 max-md:text-lg"
                           /><Avatar
-                            subject={{
-                              kind: "person",
-                              email: row.creator.author,
-                              version: vb.avatarVersion(row.creator.author),
-                            }}
+                            subject={person}
                             size="xs"
                             class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
                           /></span
-                        >{:else}<Avatar
-                          subject={{
-                            kind: "person",
-                            email: row.creator.author ?? undefined,
-                            version: row.creator.author
-                              ? vb.avatarVersion(row.creator.author)
-                              : undefined,
-                          }}
+                        >
+                      {:else}
+                        <Avatar
+                          subject={person}
                           size="xs"
                           class="size-8 max-md:size-10"
-                        />{/if}{/snippet}
+                        />
+                      {/if}
+                    {/snippet}
                   </InboxRow>
                 </div>
               </div>
