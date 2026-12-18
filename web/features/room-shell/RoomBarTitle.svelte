@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { backLink } from "../navigation/back";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { tick, untrack } from "svelte";
   import { isGroupBook } from "../room-scope/groupBook";
@@ -133,6 +134,11 @@
       data-inbox-crumb-link={list ? "" : undefined}
       title={room.book.title}
       href={targetHref({ roomId: room.id })}
+      onclick={(event) => {
+        // The top bar's back on a computer (Gimenes df22340d): the page before when it is in the app. Beside the
+        // Home's list it stays the link to the room without the list.
+        if (!list) backLink(event);
+      }}
       class="flex min-w-0 max-w-56 shrink cursor-pointer items-center rounded-md text-muted-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
       ><RoomAvatar
         title={room.book.title}

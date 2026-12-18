@@ -7564,3 +7564,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. Opening the link of a room open to your company makes you a member, as a click on "Entrar" would. Someone removed from such a room comes back by its link, as they already could with "Pedir acesso".
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · fix/nav-back-history · Top bar back pops the in-app history
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (thread df22340d): the top bar's back went into the room (a new history entry) instead of a history pop, on the phone and on the computer. The app's router keeps no stack of its own.
+- Decision: The router marks each entry that it pushes (`vbInApp` in `history.state`, `web/features/navigation/back.ts`). `goBack(fallback)` pops when the current entry has the mark, else it goes to the parent route as before. It is used by the phone's ← in a room and a thread, the edge swipe, the loading room's ← and the Settings ←. On a computer the top bar has no ←: the room's crumb in a thread is the way back, so a plain click on it pops too (⌘-click still opens the room in a tab). Beside the Home's list the crumb stays the link to the room without the list (Gimenes).
+- Other options: A counter of in-app moves in memory or in `sessionStorage` (lost or wrong after a reload or with two tabs). Compare `history.length` with the first page's (it does not see a Back followed by a new page). Keep the crumb as a plain link and change only the phone's ←.
+- Risk: low. After a reload of an in-app page, back still pops to the page before (the browser keeps the entry and its mark).
+- Undo: Revert the commit.
+- Status: open

@@ -363,19 +363,8 @@
   }
   // Phones: Settings has only a back in its bar (Gimenes #4068). It returns to the page you came
   // from in this app; a Settings page that was the first page loaded goes to Home instead.
-  let landing: string | undefined,
-    moved = $state(false);
-  $effect(() => {
-    const href = $application.href;
-    untrack(() => {
-      if (landing === undefined) landing = href;
-      else if (href !== landing) moved = true;
-    });
-  });
   function settingsBack() {
-    if (!current()) return;
-    if (moved) effects.back();
-    else services.actions.home();
+    if (current()) services.actions.back(services.actions.home);
   }
   const settingsRoom = $derived(
     $application.route.kind === "settings"
