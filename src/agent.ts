@@ -22,6 +22,7 @@ import { gate, routerOn, routerStats } from "./router";
 import { FEEDBACK_ACTIONS, FEEDBACK_READINGS } from "./routerActions";
 import { ownSession } from "./ownSession";
 import { CHANNEL_REFUSED, closedRoom, isChatChannelId } from "../shared/dm";
+import { moveChannels } from "./smartInbox";
 import { ROLE_NAME } from "../shared/roles";
 import { agentSentVia } from "../shared/sentVia";
 import {
@@ -253,6 +254,15 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: { room_id: { type: "string" } },
+    },
+  },
+  {
+    name: "chat_channel_move",
+    description:
+      "Admin, once: move every message of the legacy chat channels into each owner's smart Inbox (skips what is already there). dry (default true) only counts. Only in deco.chat's own report rooms (METRICS_ROOMS).",
+    inputSchema: {
+      type: "object",
+      properties: { room_id: { type: "string" }, dry: { type: "boolean" } },
     },
   },
   {
@@ -1651,6 +1661,7 @@ const ROOM_SCOPED_DENY = new Set([
   "sandbox_power",
   "metrics",
   "ai_spend",
+  "chat_channel_move",
   "my_work",
 ]);
 
@@ -1669,6 +1680,7 @@ const OFF_OK = new Set([
   "sandbox_power",
   "metrics",
   "ai_spend",
+  "chat_channel_move",
   "router_stats",
   "router_feedback_suggested",
   "report_issue",
@@ -3161,6 +3173,20 @@ async function call(
             ? await productReport(env)
             : await growthReport(env),
       };
+    }
+    case "chat_channel_move": {
+      const id = await room();
+      if (
+        !(env.METRICS_ROOMS ?? "")
+          .split(",")
+          .map((x) => x.trim())
+          .includes(id)
+      )
+        throw new Error(
+          "chat_channel_move only works in deco.chat's own report rooms",
+        );
+      const dry = a.dry !== false;
+      return { dry, people: await moveChannels(env, dry) };
     }
     case "ai_spend": {
       const id = await room();

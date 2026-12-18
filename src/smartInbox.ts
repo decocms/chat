@@ -1,10 +1,10 @@
 // The smart Inbox: one private room per person, where they and their agents go through what waits for them. An ordinary
 // room (chat, threads, a doc), but nobody else is ever in it: shared/dm.ts closedRoom refuses each way in, and isMember
-// (src/rooms.ts) asks for the owner. It is in no list of rooms: the app opens it from its own button.
+// (src/rooms.ts) asks for the owner. It is the one conversation "chat" (Pamela, #1379): chat's notices are written here
+// (src/chatChannel.ts), and once it has a line, /api/me lists it as the pinned "chat" (src/services.ts).
 import { isChatChannelId, isSmartInboxId } from "../shared/dm";
 import { briefDay } from "../shared/inboxBrief";
 import { dmId } from "./dm";
-import { publicOrigin } from "./host";
 import type { Env } from "./index";
 import { bookStub } from "./rooms";
 
@@ -19,61 +19,97 @@ export async function openSmartInbox(
   ctx?: { waitUntil(p: Promise<unknown>): void },
 ): Promise<string> {
   const id = await smartInboxRoom(env, email.toLowerCase(), en);
-  // chat's news first (the chat channel's messages since the last open), then the summary of the day.
   ctx?.waitUntil(
-    mirrorChannel(env, email.toLowerCase(), id, en)
-      .catch((e) => console.error("chat mirror", String(e)))
-      .then(() => bookStub(env, id).smartReview(id, email.toLowerCase(), en))
+    bookStub(env, id)
+      .smartReview(id, email.toLowerCase(), en)
       .catch(() => {}),
   );
   return id;
 }
 
-/** How many of the chat channel's latest messages a smart Inbox copies on its first open: older news stays in the
- *  channel. */
-export const MIRROR_FIRST = 3;
+/** Their smart Inbox, made when it is missing, in their language: where chat's notices go (src/chatChannel.ts). */
+export async function inboxRoomOf(env: Env, email: string): Promise<string> {
+  const me = email.toLowerCase();
+  const lang = (
+    await env.DB.prepare(`SELECT lang FROM users WHERE email = ?`)
+      .bind(me)
+      .first<{ lang: string | null }>()
+  )?.lang;
+  return smartInboxRoom(env, me, !!lang?.startsWith("en"));
+}
+
+/** One person's legacy chat channel against their smart Inbox: how many messages it has, how many the Inbox already
+ *  holds, how many the move copies (or copied). */
+export type ChannelMove = {
+  email: string;
+  channel: string;
+  inbox: string | null;
+  total: number;
+  held: number;
+  copy: number;
+  copied?: number;
+};
 
 /**
- * The Inbox is one conversation, "chat" (Pamela, 2026-12-17, mock chat-inbox-v3): chat's official notices, the
- * summary of the day and the threads you follow. The notices are written in the chat channel (src/chatChannel.ts, the
- * admin route, the native apps read it there); this copies the ones the smart Inbox does not have yet into it, as
- * chat's quiet lines (Book.chatMirror). It runs on each open of the smart Inbox and after each send to the channel.
- * No room is made here: no channel or no smart Inbox yet, nothing to copy. `si`: the smart Inbox, when the caller
- * knows it. Returns how many it copied.
+ * The one-time move of the legacy chat channels into the smart Inboxes (Gimenes, deco.chat msg 3122: "ter somente o
+ * Inbox, mover as mensagens para lá"). Every chat message of each `ch…` room goes into its owner's smart Inbox, oldest
+ * first, with its time and files (the bytes copied in R2 under the Inbox, same file id). A message already there (the
+ * old mirror's copy, or an earlier run) is skipped by its client_id, so running it again copies nothing. `dry`: counts
+ * only, nothing is made or written (a person with no Inbox yet shows inbox null). The channel rooms stay as they are.
  */
-export async function mirrorChannel(
+export async function moveChannels(
   env: Env,
-  email: string,
-  si?: string,
-  en?: boolean,
-): Promise<number> {
-  const me = email.toLowerCase();
+  dry: boolean,
+): Promise<ChannelMove[]> {
   const rows = await env.DB.prepare(
-    `SELECT b.id FROM members m JOIN books b ON b.id = m.book_id WHERE m.email = ?1 AND b.owner = ?1 AND (b.id GLOB 'ch*' OR b.id GLOB 'si*')`,
-  )
-    .bind(me)
-    .all<{ id: string }>();
-  const ids = rows.results.map((r) => r.id);
-  const channel = ids.find(isChatChannelId);
-  const inbox = si ?? ids.find(isSmartInboxId);
-  if (!channel || !inbox) return 0;
-  const lang =
-    en ??
-    (
-      await env.DB.prepare(`SELECT lang FROM users WHERE email = ?`)
-        .bind(me)
-        .first<{ lang: string | null }>()
-    )?.lang?.startsWith("en") ??
-    false;
-  const target = bookStub(env, inbox);
-  const mark = await target.chatMirrorMark(inbox);
-  const items = await bookStub(env, channel).channelSince(
-    channel,
-    mark,
-    mark ? 20 : MIRROR_FIRST,
-  );
-  if (!items.length) return 0;
-  return target.chatMirror(inbox, channel, items, publicOrigin(env), lang);
+    `SELECT id, owner FROM books WHERE id GLOB 'ch*' AND owner IS NOT NULL ORDER BY created_at`,
+  ).all<{ id: string; owner: string }>();
+  const out: ChannelMove[] = [];
+  for (const row of rows.results) {
+    if (!isChatChannelId(row.id)) continue;
+    const email = row.owner.toLowerCase();
+    const items = await bookStub(env, row.id).channelExport(row.id);
+    const found = await env.DB.prepare(
+      `SELECT b.id FROM members m JOIN books b ON b.id = m.book_id WHERE m.email = ?1 AND b.owner = ?1 AND b.id GLOB 'si*'`,
+    )
+      .bind(email)
+      .first<{ id: string }>();
+    const inbox =
+      found && isSmartInboxId(found.id)
+        ? found.id
+        : dry
+          ? null
+          : await inboxRoomOf(env, email);
+    const held = new Set(
+      inbox ? await bookStub(env, inbox).noticesHeld(inbox) : [],
+    );
+    const todo = items.filter(
+      (item) => !held.has(item.id) && (item.text.trim() || item.files.length), // raw-text: empty notices are not copied
+    );
+    const move: ChannelMove = {
+      email,
+      channel: row.id,
+      inbox,
+      total: items.length,
+      held: items.filter((item) => held.has(item.id)).length,
+      copy: todo.length,
+    };
+    if (!dry && inbox && todo.length) {
+      for (const f of todo.flatMap((item) => item.files)) {
+        const to = `${inbox}/${f.id}`;
+        if (await env.FILES.head(to)) continue;
+        const obj = await env.FILES.get(`${row.id}/${f.id}`);
+        if (!obj) continue;
+        await env.FILES.put(to, await obj.arrayBuffer(), {
+          httpMetadata: obj.httpMetadata,
+          customMetadata: obj.customMetadata,
+        });
+      }
+      move.copied = await bookStub(env, inbox).importNotices(inbox, todo);
+    }
+    out.push(move);
+  }
+  return out;
 }
 
 /** The id comes from your email and the secret, as a DM's does, so two tabs at once write the same rows. A room made
