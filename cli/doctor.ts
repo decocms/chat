@@ -142,7 +142,7 @@ export async function checks(ctx: DoctorContext): Promise<Check[]> {
   else if (ctx.install.runtime === "node" && major(process.versions.node) < 22)
     add({ id: "node", status: "warn", title: "Node.js", detail: `${process.versions.node}: before 22 there is no WebSocket, so listen falls back to polling`, fix: "use Node.js 22+ (https://nodejs.org)" });
   else if (ctx.install.runtime === "node" || hooks)
-    add({ id: "node", status: "ok", title: "Node.js", detail: node ? `${nodeV} at ${tilde(node)}` : `${process.versions.node} (runs this CLI)` });
+    add({ id: "node", status: "ok", title: "Node.js", detail: hooks ? `${nodeV} at ${tilde(node)}` : `${process.versions.node} (runs this CLI)` });
   else add({ id: "node", status: "skip", title: "Node.js", detail: "not needed: this CLI has its own runtime, and there is no Claude Code or Codex here" });
 
   // git: Claude Code and Codex download the plugin's marketplace with it; without an agent it is optional (the CLI
