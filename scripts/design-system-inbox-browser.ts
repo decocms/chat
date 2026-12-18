@@ -100,7 +100,14 @@ export async function auditDesignSystemInbox(
       result.profileReads++;
       await route.fulfill({
         response,
-        json: MeResult.parse({ ...me, waits, counts: undefined }),
+        // "activity": a thread row shows its red number for a u wait. At the default level ("mentions", #1401)
+        // a row shows only the @ of a mention, and this audit checks the number.
+        json: MeResult.parse({
+          ...me,
+          waits,
+          counts: undefined,
+          notification_level: "activity",
+        }),
       });
     } catch (error) {
       if (!tearingDown) throw error;

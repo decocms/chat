@@ -48,5 +48,9 @@
         )}>{@render children()}</button
       >{/snippet}
   </TooltipTrigger>
-  <TooltipContent side="bottom">{tooltip ?? label}</TooltipContent>
+  <!-- Escape goes to the surface around the bar: opening the phone's thread drawer focuses its first button, which
+       opens this tooltip, and Escape then has to close the drawer, not only the tooltip. -->
+  <TooltipContent side="bottom" escapeKeydownBehavior="defer-otherwise-close"
+    >{tooltip ?? label}</TooltipContent
+  >
 </Tooltip>

@@ -45,7 +45,10 @@
           class={classes}>{@render children()}</button
         >{/snippet}
     </TooltipTrigger>
-    <TooltipContent side="bottom">{tooltip}</TooltipContent>
+    <!-- As SidebarBarButton: Escape closes the drawer around the pill, not only its tooltip. -->
+    <TooltipContent side="bottom" escapeKeydownBehavior="defer-otherwise-close"
+      >{tooltip}</TooltipContent
+    >
   </Tooltip>{:else}<button
     type="button"
     role="tab"
