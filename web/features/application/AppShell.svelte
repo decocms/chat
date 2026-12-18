@@ -991,7 +991,7 @@
             "col-start-1 row-start-1 h-full min-h-0 min-w-0 overflow-hidden",
             dmRoute ? "md:col-start-3" : "md:col-start-2",
             // The smart Inbox's foot bar (PhoneTabs) under the room.
-            phoneTabs && "pb-[calc(3.5rem+env(safe-area-inset-bottom))]",
+            phoneTabs && "pb-[calc(3.625rem+env(safe-area-inset-bottom))]",
           ]
         : homeInbox && !phone.current
           ? // The Inbox's list and what it opened, full height: each draws its part of the home's frame (HomeDesk).
