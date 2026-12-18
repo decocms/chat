@@ -29,7 +29,7 @@ export type MessageRefs = {
 };
 
 /** @room, @sala, @todos: everyone (src/mentionmail.ts ROOM_TAGS). */
-const ROOM_TAGS = new Set(["room", "sala", "todos"]);
+export const ROOM_TAGS = new Set(["room", "sala", "todos"]);
 /** Does this text call everyone (@room, @sala, @todos)? The open tab's check (web/features/notifications/policy.ts);
  *  the server reads MessageRefs.room. */
 export const mentionsRoom = (text: string) =>
