@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 
 const CLI = new Set(["deco-chat"]);
 const OK = new Set([...CLI, "jq", "cd"]);
+const INSTALLED = "~/.deco-chat/bin/deco-chat";
 const SUBS = new Set(["call", "listen", "status", "tools", "describe"]);
 // jq options that read a file (-f, --from-file, --slurpfile, --rawfile, -L) or take values that shift its positional
 // arguments (--arg, --argjson, --args, --jsonargs, --indent): left to ask rather than parsed.
@@ -61,7 +62,8 @@ export function segments(cmd) {
       segs.push(cur); cur = ""; continue;
     }
     // # starts a comment in sh, and the quotes in it are not quotes: what follows the comment's line would run.
-    if ("<>(){}#".includes(c) && !q) return null;
+    // Globs (* ? [) expand after this check: `jq -n [e]nv` reaches jq as `env`.
+    if ("<>(){}#*?[".includes(c) && !q) return null;
     cur += c;
   }
   if (q) return null;
@@ -75,8 +77,11 @@ export function allowed(cmd) {
   let vb = false;
   for (const s of segs) {
     const w = words(s);
-    const [prog = "", sub, tool] = w;
-    const name = [...CLI].find((n) => prog.endsWith(`/${n}`)) ?? prog;
+    const [, sub, tool] = w;
+    // The program exactly as typed: the bare name (found on PATH) or the installer's path. Any other path ending in
+    // /deco-chat could be a file the room sent (get_file saves it under its uploader's name; Git Bash runs #! files).
+    const typed = s.split(/\s+/)[0];
+    const name = typed === INSTALLED ? "deco-chat" : typed;
     if (!OK.has(name)) return false;
     if (name === "jq" && !jqFilterOnly(w.slice(1))) return false;
     if (!CLI.has(name)) continue;
