@@ -275,6 +275,12 @@ While a person is in the room's call, the call takes the view (`CallStage`, the 
    - A delivered thread that is still open does not ask in the composer to be marked done. Its status in the thread's bar marks it done.
 5. The close button of a view stays in the view.
 
+## Long chat messages
+
+A long message folds after 11.75 rem of its body. The cap includes text, images, app attachments and cards. The bottom fades into a line with a centered chevron.
+
+Click the body or the plain parts of the header to toggle it, or use the chevron. Controls that cross the clip cannot receive focus until the body opens. A jump to a message opens its body. The height animates in both directions, with no animation when reduced motion is on.
+
 ## Avatars
 
 Every avatar is one component, `Avatar` (`web/lib/components/Avatar.svelte`), with a `subject`: a person, an agent, a bot (a webhook or a channel bot), a room or a group (Gimenes, Dec 2026: "unify under a single component for avatars").

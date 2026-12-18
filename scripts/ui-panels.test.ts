@@ -1644,6 +1644,133 @@ describe("chat", () => {
       },
     };
   }
+  test("long messages fold their text and attachments without hiding short messages or intercepting app links", () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    const observations = new Map<Element, () => void>();
+    globalThis.ResizeObserver = class extends originalResizeObserver {
+      constructor(private notify: ResizeObserverCallback) {
+        super(notify);
+      }
+      override observe(target: Element) {
+        observations.set(target, () =>
+          this.notify([{ target } as ResizeObserverEntry], this),
+        );
+      }
+      override unobserve(target: Element) {
+        observations.delete(target);
+      }
+    };
+    try {
+      const files = [
+        {
+          id: "photo",
+          name: "photo.png",
+          type: "image/png",
+          author: "you@test",
+          ts: 1,
+          size: 10,
+        },
+        {
+          id: "app",
+          name: "apps/demo.html",
+          type: "text/html",
+          author: "you@test",
+          ts: 1,
+          size: 10,
+        },
+      ];
+      const apps: string[] = [];
+      const { target } = renderChat(
+        {
+          ...fixture(),
+          messages: [
+            { ...message(1, "Long message"), files },
+            message(2, "Short reply"),
+          ],
+        },
+        {
+          actions: {
+            request: async () => ({ ok: true }),
+            draftReply: () => {},
+            reply: () => {},
+            navigate: () => {},
+            openFile: () => {},
+            openApp: ({ tool }) => apps.push(tool),
+          },
+        },
+      );
+      flushSync();
+
+      const row = target.querySelector<HTMLElement>("#m1")!;
+      const fold = row.querySelector<HTMLElement>("[data-message-fold]")!;
+      const body = fold.querySelector<HTMLElement>(
+        "[data-message-fold-content]",
+      )!;
+      const image = body.querySelector<HTMLElement>("[data-message-image]")!;
+      const app = body.querySelector<HTMLButtonElement>(
+        "[data-room-app-open]",
+      )!;
+      const short = target.querySelector<HTMLElement>(
+        "#m2 [data-message-fold-content]",
+      )!;
+      for (const cap of target.querySelectorAll("[data-message-fold-limit]")) {
+        Object.defineProperty(cap, "offsetHeight", { value: 188 });
+      }
+      let height = 310;
+      Object.defineProperty(body, "offsetHeight", { get: () => height });
+      Object.defineProperty(short, "offsetHeight", { value: 30 });
+      Object.defineProperty(image, "getClientRects", {
+        value: () => [new DOMRect(0, 120, 180, 100)],
+      });
+      Object.defineProperty(app, "getClientRects", {
+        value: () => [new DOMRect(0, 230, 180, 30)],
+      });
+      observations.get(body)!();
+      observations.get(short)!();
+      flushSync();
+
+      const toggle = row.querySelector<HTMLButtonElement>(
+        "[data-message-fold-toggle]",
+      )!;
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(target.querySelector("#m2 [data-message-fold-toggle]")).toBeNull();
+      expect(image.hasAttribute("inert")).toBe(true);
+      expect(app.hasAttribute("inert")).toBe(true);
+
+      const selection = document.getSelection()!;
+      const range = document.createRange();
+      range.selectNodeContents(body.querySelector("[data-rich-content]")!);
+      selection.addRange(range);
+      body.click();
+      flushSync();
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      selection.removeAllRanges();
+
+      row.querySelector<HTMLElement>("[data-message-head] time")!.click();
+      flushSync();
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(image.hasAttribute("inert")).toBe(false);
+      expect(app.hasAttribute("inert")).toBe(false);
+      app.click();
+      flushSync();
+      expect(apps).toEqual(["demo"]);
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+      toggle.click();
+      flushSync();
+      expect(app.hasAttribute("inert")).toBe(true);
+      row.dispatchEvent(new CustomEvent("vb:message-highlight"));
+      flushSync();
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      height = 170;
+      observations.get(body)!();
+      flushSync();
+      expect(row.querySelector("[data-message-fold-toggle]")).toBeNull();
+    } finally {
+      document.getSelection()?.removeAllRanges();
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
   // Pop-in (web/features/chat/arrivals.ts): a row appended after the first draw opens like a new row of the user
   // center; the first draw, history loaded above, a row drawn again and reduced motion do not.
   describe("pop-in of new rows", () => {
