@@ -574,6 +574,14 @@
         <DropdownMenuItem onSelect={() => tour.start()}
           ><Icon icon="play" />{appText("Ver o tour")}</DropdownMenuItem
         >
+        <!-- The onboarding from its start, whoever you are (?onboarding=1, web/features/welcome/model.ts). -->
+        <DropdownMenuItem
+          data-guide-onboarding
+          onSelect={() => window.location.assign("/?onboarding=1")}
+          ><Icon icon="refresh-cw-01" />{appText(
+            "Rever onboarding",
+          )}</DropdownMenuItem
+        >
       </DropdownMenuContent>
     </DropdownMenu>
     <RailButton

@@ -58,9 +58,12 @@
     WELCOME_DM_OPEN_KEY,
     WELCOME_DONE_KEY,
     WELCOME_FLAG_KEY,
+    forcedOnboarding,
+    memoryStorage,
     rowState,
     welcomeEligible,
     welcomeFlag,
+    type WelcomeStorage,
     type WelcomeReveal,
   } from "../welcome/model";
   import {
@@ -175,13 +178,27 @@
   // first-run dialog. The first run opens clean, with only the conversation; the product comes in around it as the
   // guide talks about it (WelcomeReveal), and all of it when you skip or reach the end (Rafael, msg 349).
   // `?preview=welcome-reset` starts it over.
-  const welcomeFlags = untrack(() => {
+  // `?onboarding=1` (the team's test link, and "Rever onboarding" in the guide's menu): the welcome from its start on
+  // this page, whoever you are, on a storage in memory: nothing saved is read or changed. The param leaves the URL.
+  const forced = untrack(() => {
+    const asked = forcedOnboarding(location.href);
+    if (asked.stripped !== null)
+      history.replaceState(history.state, "", asked.stripped);
+    return asked.forced;
+  });
+  const welcomeStorage = untrack((): WelcomeStorage | null => {
+    if (forced) return memoryStorage();
     try {
-      return welcomeFlag(location.search, localStorage);
+      return localStorage;
     } catch {
-      return welcomeFlag(location.search, null);
+      return null;
     }
   });
+  const welcomeFlags = untrack(() =>
+    forced
+      ? { on: true, off: false, reset: false }
+      : welcomeFlag(location.search, welcomeStorage),
+  );
   const onboardingDone = untrack(() => {
     try {
       return localStorage.getItem(ONBOARDING_DONE) === "1";
@@ -199,7 +216,7 @@
     if (!welcomeOn || welcomeKept) return;
     welcomeKept = true;
     try {
-      localStorage.setItem(WELCOME_FLAG_KEY, "1");
+      welcomeStorage?.setItem(WELCOME_FLAG_KEY, "1");
     } catch {
       /* Browser storage may be disabled: kept for this page only. */
     }
@@ -488,7 +505,7 @@
     if (!welcomeOn) return false;
     if (welcomeFlags.reset) return true;
     try {
-      return !untrack(() => localStorage.getItem(WELCOME_DONE_KEY));
+      return !untrack(() => welcomeStorage?.getItem(WELCOME_DONE_KEY));
     } catch {
       return true;
     }
@@ -500,12 +517,7 @@
     const email = $personal.me?.email;
     if (!welcomeOn || !email || welcome) return;
     untrack(() => {
-      let storage: Storage | null = null;
-      try {
-        storage = localStorage;
-      } catch {
-        /* Browser storage may be disabled. */
-      }
+      const storage = welcomeStorage;
       const session = createWelcomeSession(email, storage, welcomeFlags.reset);
       const { progress } = get(session.state);
       welcome = session;
@@ -529,8 +541,8 @@
     if (!welcome || !email) return;
     const open = welcomeShown && !!$welcomeView?.progress.finished;
     try {
-      if (open) localStorage.setItem(WELCOME_DM_OPEN_KEY, email);
-      else localStorage.removeItem(WELCOME_DM_OPEN_KEY);
+      if (open) welcomeStorage?.setItem(WELCOME_DM_OPEN_KEY, email);
+      else welcomeStorage?.removeItem(WELCOME_DM_OPEN_KEY);
     } catch {
       /* Browser storage may be disabled. */
     }

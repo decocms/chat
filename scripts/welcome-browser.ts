@@ -1,7 +1,8 @@
 // The welcome conversation as the onboarding, end to end, against a local Worker (`bun run dev`, DEV_EMAIL set), with
 // a screen of each step in TEST_OUTPUT_DIR (default /tmp/deco-chat-welcome). Test data only: a new company domain per
 // run, a colleague opens a room to it, and new people of that domain go through it:
-// - an existing person (with a room, no onboarding finished) sees no onboarding at all;
+// - an existing person (with a room, no onboarding finished) sees no onboarding at all, unless `?onboarding=1` (or
+//   "Rever onboarding" in the guide's menu) runs it from its start, saving nothing;
 // - a new person: the conversation, Claude Code picked and its prompt copied;
 // - a new person: Pular, the company's room joined, a room made, and the welcome lands in it.
 // The run fails if a step does not show what it should.
@@ -90,6 +91,59 @@ try {
   await expect(page.locator("[data-welcome-title]")).toHaveCount(0);
   await expect(page.locator("[data-onboarding]")).toHaveCount(0);
   await shot(page, "01-existing-person");
+  // `?onboarding=1`: the welcome from its start anyway, the param out of the URL, no onboarding state saved.
+  const savedBefore = await page.evaluate(() =>
+    JSON.stringify(
+      Object.entries(localStorage).filter(([key]) =>
+        /welcome|obDone/.test(key),
+      ),
+    ),
+  );
+  await page.goto(`${base}/?onboarding=1`, { waitUntil: "networkidle" });
+  await expect(page.locator('[data-welcome-title="welcome"]')).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(page.locator("[data-welcome]")).toContainText("Oi, Lia!", {
+    timeout: 15_000,
+  });
+  await expect(page.locator("[data-onboarding]")).toHaveCount(0);
+  assert(
+    !new URL(page.url()).searchParams.has("onboarding"),
+    "the param leaves the URL",
+  );
+  await page.getByRole("button", { name: "Pular por agora" }).click();
+  await expect(
+    page.locator("[data-welcome-org], [data-welcome-picks]").first(),
+  ).toBeVisible({
+    timeout: 20_000,
+  });
+  await shot(page, "01b-forced-onboarding");
+  assert.equal(
+    await page.evaluate(() =>
+      JSON.stringify(
+        Object.entries(localStorage).filter(([key]) =>
+          /welcome|obDone/.test(key),
+        ),
+      ),
+    ),
+    savedBefore,
+    "the forced onboarding saves nothing",
+  );
+  // Without the param: no onboarding again.
+  await page.goto(`${base}/`, { waitUntil: "networkidle" });
+  await expect(page.locator("[data-app-navigation]")).toBeVisible();
+  await page.waitForTimeout(1_500);
+  await expect(page.locator("[data-welcome-title]")).toHaveCount(0);
+  // The guide's menu on the rail: "Rever onboarding" opens it the same way.
+  await page.locator('[data-tour="guide"]').click();
+  await page.locator("[data-guide-onboarding]").click();
+  await expect(page.locator('[data-welcome-title="welcome"]')).toBeVisible({
+    timeout: 15_000,
+  });
+  assert(
+    !new URL(page.url()).searchParams.has("onboarding"),
+    "the param leaves the URL",
+  );
   await lia.close();
 
   // 2. A new person: the conversation, Claude Code, its prompt copied.

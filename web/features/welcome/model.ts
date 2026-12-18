@@ -37,6 +37,35 @@ export function welcomeFlag(
   }
 }
 
+/** `?onboarding=1`: the team's link to go through the onboarding again, whoever you are (a room, or the onboarding
+ *  finished). The shell runs the welcome from its start for that page, on a storage in memory (`memoryStorage`), so
+ *  nothing saved is read or changed, and takes the param out of the URL (`stripped`: the URL without it, or null when
+ *  it was not there). */
+export function forcedOnboarding(href: string): {
+  forced: boolean;
+  stripped: string | null;
+} {
+  const url = new URL(href);
+  if (!url.searchParams.has("onboarding"))
+    return { forced: false, stripped: null };
+  const forced = url.searchParams.get("onboarding") === "1";
+  url.searchParams.delete("onboarding");
+  return { forced, stripped: url.pathname + url.search + url.hash };
+}
+export type WelcomeStorage = Pick<
+  Storage,
+  "getItem" | "setItem" | "removeItem"
+>;
+/** A storage that lives as long as the page: the forced onboarding's. */
+export function memoryStorage(): WelcomeStorage {
+  const kept = new Map<string, string>();
+  return {
+    getItem: (key) => kept.get(key) ?? null,
+    setItem: (key, value) => void kept.set(key, value),
+    removeItem: (key) => void kept.delete(key),
+  };
+}
+
 /** The welcome is the onboarding: it opens for the person the old first-run dialog opened for (onboardingEligible: no
  *  room yet, and that dialog not finished in this browser), in its place. Someone with a room is an existing person
  *  and never sees it, finished or not. The flag still turns it on or off in this browser. Once it opened, the shell

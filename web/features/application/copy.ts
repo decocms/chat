@@ -1847,6 +1847,7 @@ const EN: Readonly<Record<string, string>> = {
     "The deco.chat guide lives here, and so does this tour if you want it again.",
   "Abrir o guia": "Open the guide",
   "Ver o tour": "Show the tour",
+  "Rever onboarding": "Replay onboarding",
   // Where a message was sent from (shared/sentVia.ts): the app's name is the same in both languages.
   "via {app}": "via {app}",
   "Avisos de threads paradas": "Stalled thread alerts",
