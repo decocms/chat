@@ -1333,6 +1333,26 @@ test("a late row keeps the first message when the reader is at the top of a full
   h.view.dispose();
 });
 
+test("the first jump unfolds a message before scrolling to its final height", () => {
+  const doc = new Window().document as unknown as Document;
+  const chat = doc.createElement("div");
+  const row = doc.createElement("article");
+  row.id = "m42";
+  chat.append(row);
+  doc.body.append(chat);
+  Object.defineProperty(chat, "clientHeight", { value: 400 });
+  chat.getClientRects = () => [{}] as unknown as DOMRectList;
+  const steps: string[] = [];
+  row.addEventListener("vb:message-unfold", () => steps.push("unfold"));
+  row.scrollIntoView = () => steps.push("scroll");
+
+  const hit = createChatSurface(chat).message(42)!;
+  hit.reveal();
+  expect(steps).toEqual(["unfold", "scroll"]);
+  hit.reveal(true);
+  expect(steps).toEqual(["unfold", "scroll", "scroll"]);
+});
+
 test("history anchors the text when a message loses its author header", () => {
   const doc = new Window().document as unknown as Document;
   const chat = doc.createElement("div");

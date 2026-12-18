@@ -861,7 +861,8 @@
           data-faces-only={facesOnly || undefined}
           class={[
             "flex min-h-6 flex-wrap items-center justify-between gap-x-3 select-none",
-            "[[data-message-attachments]+&]:mt-2 [[data-interactive-state]+&]:mt-2",
+            // A media block at the end of a body sits inside the fold wrapper.
+            "[[data-message-fold]:has(>[data-message-fold-content]>:is([data-message-attachments],[data-interactive-state]):last-child)+&]:mt-2",
             // Right under a thread card it keeps a gap instead of pulling up into it (Gimenes #5477).
             "[[data-thread-card]+&]:mt-1.5",
             // Faces only: the same 24px row, the faces right-aligned on the same middle line as chips would be.

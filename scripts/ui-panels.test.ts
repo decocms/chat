@@ -1644,8 +1644,15 @@ describe("chat", () => {
       },
     };
   }
-  test("long messages fold their text and attachments without hiding short messages or intercepting app links", () => {
+  test("a long message folds its media, reveals its controls after motion and starts keyboard focus in the open content", async () => {
     const originalResizeObserver = globalThis.ResizeObserver;
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = (query) => {
+      const list = originalMatchMedia.call(window, query);
+      if (query.includes("prefers-reduced-motion"))
+        Object.defineProperty(list, "matches", { value: false });
+      return list;
+    };
     const observations = new Map<Element, () => void>();
     globalThis.ResizeObserver = class extends originalResizeObserver {
       constructor(private notify: ResizeObserverCallback) {
@@ -1671,6 +1678,14 @@ describe("chat", () => {
           size: 10,
         },
         {
+          id: "video",
+          name: "clip.mp4",
+          type: "video/mp4",
+          author: "you@test",
+          ts: 1,
+          size: 10,
+        },
+        {
           id: "app",
           name: "apps/demo.html",
           type: "text/html",
@@ -1684,7 +1699,11 @@ describe("chat", () => {
         {
           ...fixture(),
           messages: [
-            { ...message(1, "Long message"), files },
+            {
+              ...message(1, "Long message"),
+              files,
+              reactions: { "👍": ["me@test"] },
+            },
             message(2, "Short reply"),
           ],
         },
@@ -1707,6 +1726,7 @@ describe("chat", () => {
         "[data-message-fold-content]",
       )!;
       const image = body.querySelector<HTMLElement>("[data-message-image]")!;
+      const video = body.querySelector<HTMLVideoElement>("video")!;
       const app = body.querySelector<HTMLButtonElement>(
         "[data-room-app-open]",
       )!;
@@ -1716,8 +1736,34 @@ describe("chat", () => {
       for (const cap of target.querySelectorAll("[data-message-fold-limit]")) {
         Object.defineProperty(cap, "offsetHeight", { value: 188 });
       }
-      let height = 310;
+      let height = 310,
+        visibleHeight = 188,
+        playing = false;
+      const pauses: number[] = [];
+      const animations: {
+        keyframes: Keyframe[];
+        onfinish?: () => Promise<void>;
+        cancel(): void;
+      }[] = [];
       Object.defineProperty(body, "offsetHeight", { get: () => height });
+      Object.defineProperty(fold, "offsetHeight", { get: () => visibleHeight });
+      Object.defineProperty(fold, "animate", {
+        value: (keyframes: Keyframe[]) => {
+          const animation = { keyframes, cancel() {} };
+          animations.push(animation);
+          return animation;
+        },
+      });
+      Object.defineProperty(video, "paused", { get: () => !playing });
+      Object.defineProperty(video, "pause", {
+        value: () => {
+          pauses.push(video.currentTime);
+          playing = false;
+        },
+      });
+      Object.defineProperty(video, "getClientRects", {
+        value: () => [new DOMRect(0, 160, 180, 140)],
+      });
       Object.defineProperty(short, "offsetHeight", { value: 30 });
       Object.defineProperty(image, "getClientRects", {
         value: () => [new DOMRect(0, 120, 180, 100)],
@@ -1749,25 +1795,73 @@ describe("chat", () => {
       row.querySelector<HTMLElement>("[data-message-head] time")!.click();
       flushSync();
       expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(image.hasAttribute("inert")).toBe(true);
+      expect(app.hasAttribute("inert")).toBe(true);
+      expect(animations[0]?.keyframes).toEqual([
+        { height: "188px" },
+        { height: "310px" },
+      ]);
+
+      // A late image or card can enlarge the body while it is opening.
+      visibleHeight = 250;
+      height = 350;
+      observations.get(body)!();
+      flushSync();
+      expect(animations[1]?.keyframes).toEqual([
+        { height: "250px" },
+        { height: "350px" },
+      ]);
+      visibleHeight = height;
+      await animations[1]!.onfinish!();
       expect(image.hasAttribute("inert")).toBe(false);
       expect(app.hasAttribute("inert")).toBe(false);
+      expect(document.activeElement === body).toBe(false);
       app.click();
       flushSync();
       expect(apps).toEqual(["demo"]);
       expect(toggle.getAttribute("aria-expanded")).toBe("true");
 
+      playing = true;
+      video.currentTime = 12;
       toggle.click();
       flushSync();
       expect(app.hasAttribute("inert")).toBe(true);
-      row.dispatchEvent(new CustomEvent("vb:message-highlight"));
+      expect(pauses).toEqual([12]);
+      expect(video.currentTime).toBe(12);
+      visibleHeight = 188;
+      await animations.at(-1)!.onfinish!();
+
+      // A keyboard activation starts forward tab order inside the body after the controls are available.
+      toggle.focus();
+      toggle.click();
       flushSync();
+      expect(document.activeElement === toggle).toBe(true);
+      expect(app.hasAttribute("inert")).toBe(true);
+      visibleHeight = height;
+      await animations.at(-1)!.onfinish!();
+      await tick();
+      expect(document.activeElement === body).toBe(true);
+      expect(app.hasAttribute("inert")).toBe(false);
+
+      toggle.click();
+      flushSync();
+      row.dispatchEvent(new CustomEvent("vb:message-unfold"));
       expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(app.hasAttribute("inert")).toBe(false);
       height = 170;
       observations.get(body)!();
       flushSync();
       expect(row.querySelector("[data-message-fold-toggle]")).toBeNull();
+      expect(
+        row.querySelector("[data-reaction-row]")?.previousElementSibling ===
+          fold,
+      ).toBe(true);
+      expect(
+        body.lastElementChild?.hasAttribute("data-message-attachments"),
+      ).toBe(true);
     } finally {
       document.getSelection()?.removeAllRanges();
+      window.matchMedia = originalMatchMedia;
       globalThis.ResizeObserver = originalResizeObserver;
     }
   });
@@ -3421,10 +3515,7 @@ describe("chat", () => {
     expect(row?.className.split(/\s+/)).not.toContain("mt-2");
     expect(row?.className.split(/\s+/)).not.toContain("-mt-1");
     expect(row?.className.split(/\s+/)).toContain(
-      "[[data-message-attachments]+&]:mt-2",
-    );
-    expect(row?.className.split(/\s+/)).toContain(
-      "[[data-interactive-state]+&]:mt-2",
+      "[[data-message-fold]:has(>[data-message-fold-content]>:is([data-message-attachments],[data-interactive-state]):last-child)+&]:mt-2",
     );
     // A click reacts; on yours it takes it back (the same toggle).
     bar(10).querySelector<HTMLElement>('[data-quick-react="😂"]')!.click();
