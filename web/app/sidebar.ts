@@ -18,6 +18,9 @@ export type SidebarBridge = {
   ) => readonly import("../features/waits/badge").BadgeWait[];
   /** What waits on you in a thread of this room, as one number (shared/needsYou.ts threadNeedsYou). */
   needsYouIn: (thread: string) => number;
+  /** Your notification level (/api/me, absent = "mentions"): a thread's slot shows an @ for a mention, else the
+   *  number, and at "mentions" only the @ (waits/badge.ts stateBadge). */
+  notificationLevel?: () => import("../../shared/schemas").NotificationLevel;
   /** Everything waiting on you in this room (the Inbox's "this room" count). */
   waitsInRoom?: () => readonly import("../features/waits/model").WaitReference[];
   /** The room's notice at the foot of the screen (a thread menu's "Copiado"), with a button when `action` is given
@@ -29,6 +32,7 @@ export type SidebarBridge = {
 };
 
 export type SidebarProps = {
+  scopedForYou?: import("../features/room-sidebar/inbox").ScopedForYou;
   appNavigation?: { controller: AppNavigationSession; lang: HomeLanguage };
   room: Room;
   thread: string;

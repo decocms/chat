@@ -8,10 +8,22 @@ import {
   ErrorBody,
   GroupResult,
   LoginsResult,
+  NotificationLevelResult,
+  type NotificationLevel,
   OkResult,
   SetNameResult,
+  type SettingsUsage,
 } from "../../../shared/schemas";
 import type { FetchLike } from "../../app/transport";
+
+const settingsUsage = client().api.me["settings-usage"];
+
+export function recordSettingsUsage(event: SettingsUsage) {
+  void settingsUsage
+    .$post({ json: event }, { init: { keepalive: true } })
+    .catch(() => {});
+}
+
 export class AccountFailure extends Error {
   constructor(
     message: string,
@@ -45,6 +57,10 @@ export function createAccountApi(fetcher?: FetchLike) {
       api.me.logins
         .$get({}, { init: { signal, cache: "no-store" } })
         .then((response) => read(response, LoginsResult)),
+    notificationLevel: (level: NotificationLevel, signal: AbortSignal) =>
+      api.me["notification-level"]
+        .$post({ json: { level } }, { init: { signal } })
+        .then((response) => read(response, NotificationLevelResult)),
     name: (name: string, signal: AbortSignal) =>
       api.me
         .$post({ json: { name } }, { init: { signal } })

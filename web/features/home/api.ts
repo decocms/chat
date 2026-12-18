@@ -57,7 +57,7 @@ export function createHomeApi(fetcher?: FetchLike) {
     /** The Inbox's threads: every thread that is for you, across your rooms (src/forYou.ts). */
     inboxThreads: (
       signal?: AbortSignal,
-      page?: { limit: number; cursor?: string | null },
+      page?: { limit: number; cursor?: string | null; room?: string },
       /** "pins": the whole list, for a pinned room's hover list (counted as its use); "folder": the same, read ahead
        *  when the star opens the pinned rooms' folder (counted as an open). */
       via?: "pins" | "folder",
@@ -68,6 +68,7 @@ export function createHomeApi(fetcher?: FetchLike) {
             query: {
               limit: page ? String(page.limit) : undefined,
               cursor: page?.cursor ?? undefined,
+              room: page?.room,
               via,
             },
           },

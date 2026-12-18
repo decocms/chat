@@ -78,11 +78,22 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
       return target
         ? {
             reveal(instant = false) {
-              if (visible() && target.isConnected && element.contains(target))
-                target.scrollIntoView({
-                  block: "center",
-                  behavior: instant || reducedMotion() ? "instant" : "smooth",
-                });
+              if (
+                !visible() ||
+                !target.isConnected ||
+                !element.contains(target)
+              )
+                return;
+              // The first scroll uses the expanded geometry. An instant settle must not undo a fold the reader made.
+              if (!instant) {
+                const ViewEvent =
+                  element.ownerDocument.defaultView?.CustomEvent ?? CustomEvent;
+                target.dispatchEvent(new ViewEvent("vb:message-unfold"));
+              }
+              target.scrollIntoView({
+                block: "center",
+                behavior: instant || reducedMotion() ? "instant" : "smooth",
+              });
             },
             centered() {
               if (!visible() || !target.isConnected) return true;

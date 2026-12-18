@@ -4,7 +4,6 @@
 
 export const SENT_VIA = [
   "web",
-  "pwa",
   "ios",
   "android",
   "android-auto",
@@ -19,8 +18,7 @@ export type SentVia = (typeof SENT_VIA)[number];
 
 /** What each app reads as after "via": product names, the same in Portuguese and English. */
 export const SENT_VIA_LABELS: Record<SentVia, string> = {
-  web: "Decochat for Web",
-  pwa: "Decochat Web App",
+  web: "Decochat Web",
   ios: "Decochat for iOS",
   android: "Decochat for Android",
   "android-auto": "Decochat for Android Auto",
@@ -32,11 +30,14 @@ export const SENT_VIA_LABELS: Record<SentVia, string> = {
   studio: "Decochat Studio",
 };
 
-/** One of SENT_VIA, else null: another value is dropped, never refused. */
-export const sentViaOf = (value: unknown): SentVia | null =>
-  typeof value === "string" && (SENT_VIA as readonly string[]).includes(value)
+/** Read the old installed-web value as web. Unknown values are ignored. */
+export function sentViaOf(value: unknown): SentVia | null {
+  if (value === "pwa") return "web";
+  return typeof value === "string" &&
+    (SENT_VIA as readonly string[]).includes(value)
     ? (value as SentVia)
     : null;
+}
 
 /** A person's send: its `sent_via`, else the older `via: "car"` of the Android Auto app. */
 export const humanSentVia = (sentVia: unknown, via?: unknown): SentVia | null =>

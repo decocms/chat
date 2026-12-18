@@ -9,7 +9,6 @@ import {
 } from "../../../shared/composition";
 import { roomHasThread } from "../../../shared/call";
 import { visibleMessage } from "../chat/privacy";
-import { sentViaHere } from "../pwa/platform";
 import { askReplyText } from "./asks";
 import { get, writable, type Readable, type Writable } from "svelte/store";
 import type { Room, Message, Attachment, Poll } from "../../../shared/room";
@@ -596,7 +595,7 @@ export function createComposerDrafts(
           reply_to: item.replyId,
           client_id: clientId,
           ...(item.invite?.length ? { invite: [...item.invite] } : {}),
-          sent_via: sentViaHere(),
+          sent_via: "web",
         });
       });
       // Settled by what the room said, whoever owns the send now.

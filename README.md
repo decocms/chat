@@ -69,7 +69,7 @@ Short version: **your Claude calls deco.chat. deco.chat does not call your Claud
 
 **Shared app links.** A member can make a public link to one room app (an `apps/<name>.html` file of the room) with "Compartilhar" on its card. Whoever has the link (`https://chat.decocms.com/s/<token>`, a 256-bit random token) sees that app, signed in or not. They see the app's name and its HTML, and nothing else of the room: not its title, its messages, its people or its other files. The page reads no session and acts as nobody. The app runs in the same sandbox as in the room (no network, no cookies), with no host: every tool request gets an error, so only an app that works by itself works there. The link stops when the person who made it or the room's owner turns it off, when the app is deleted, when its maker leaves the room or when the room is deleted. An app of an MCP connection has no such link. The rules are in `src/share.ts`.
 
-**Rooms open to your company.** A room is private when it starts. A member who signed in with a company email can open the room to that email domain (People, "Aberta pra @<domain>"). Then each person signed in with that same domain can see the title of the room, who opened it and the number of people, and can join it without a request. Before they join, they cannot see more. A member can close the room again. The people who joined stay members. A direct message (DM) never opens. The rules are in `src/orgRooms.ts`.
+**Rooms open to your company.** A room is private when it starts. A member who signed in with a company email can open the room to that email domain (People, "Aberta pra @<domain>"). Then each person signed in with that same domain can see the title of the room, who opened it and the number of people, and can join it without a request: "Entrar" on the home, or opening the room's link. Before they join, they cannot see more. A member can close the room again. The people who joined stay members. A direct message (DM) never opens. The rules are in `src/orgRooms.ts`.
 
 **Room members.** Each member can invite people and remove a member. Nobody can remove the person who made the room.
 
@@ -111,7 +111,7 @@ Send security reports to gui@deco.cx.
 bun install --frozen-lockfile
 cp .dev.vars.example .dev.vars   # OPENROUTER_API_KEY, SESSION_SECRET, …
 bun run dev                      # http://127.0.0.1:8797
-bun run check                    # types, tests, boundaries and format
+bun run check                    # types, builds, boundaries and format
 ```
 
 Use Bun 1.4.4. For the full workflow, see [docs/workflow.md](docs/workflow.md). For the design, see [docs/architecture.md](docs/architecture.md). Agents must read [AGENTS.md](AGENTS.md).

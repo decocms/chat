@@ -58,12 +58,15 @@ export const vibeMayPost = (
   on: boolean = VIBE_POSTS,
   reminders: boolean = VIBE_REMINDERS,
   staleNudgeOptIn = false,
+  verboseCloseOptIn = false,
 ) =>
   kind === "reminder"
     ? reminders
     : kind === "stale_nudge"
       ? staleNudgeOptIn
-      : on || VIBE_POSTS_ALWAYS.has(kind);
+      : on ||
+        (kind === "done_guess" && verboseCloseOptIn) ||
+        VIBE_POSTS_ALWAYS.has(kind);
 
 /** What save_reminder and list_reminders tell the agent while reminders do not post. */
 export const REMINDERS_PAUSED_NOTE =

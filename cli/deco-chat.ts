@@ -30,6 +30,7 @@ import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { HUB_GRACE_MS, hubMissing } from "./hubGrace";
+import { connectHubSocket, readHubSession } from "./hubReconnect";
 import {
   hubErrorExit,
   NEEDS_LOGIN,
@@ -138,8 +139,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.164" */
-const VERSION = "1.10.164";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.167" */
+const VERSION = "1.10.167";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -505,8 +506,10 @@ async function exchange(
 // Several deco-chat processes share one session (listen, herdr, every call): only one may spend the refresh token,
 // or the others' copies die with it. A lock dir serializes the refresh; whoever waited re-reads the fresh tokens.
 const fresh = (s: Session | null) => !!s && Date.now() < s.expires_at - 60_000;
-async function session(): Promise<Session> {
-  let s = readJson<Session | null>(SESSION, null);
+async function session(source?: "socket"): Promise<Session> {
+  let s = source === "socket"
+    ? readHubSession<Session>(() => readFileSync(SESSION, "utf8"))
+    : readJson<Session | null>(SESSION, null);
   if (!s)
     return die(
       "Not logged in. Ask your human to run, in their own terminal: deco-chat login",
@@ -4364,11 +4367,13 @@ async function hub() {
   const retry = () => {
     clearInterval(ping);
     note({ kind: "retry", ms: backoff });
-    setTimeout(() => connect().catch(retry), backoff);
+    setTimeout(connect, backoff);
     backoff = Math.min(backoff * 2, 60_000);
   };
-  const connect = async () => {
-    const s = await session();
+  const connect = () =>
+    connectHubSocket(openSocket, () => statSync(SESSION), retry);
+  const openSocket = async () => {
+    const s = await session("socket");
     // Its machine: the server tags the socket with it, and its close or silence makes the machine's agents down.
     const account = loggedInAs(s)?.toLowerCase();
     if (replicaMode && !replica && account)
@@ -4510,7 +4515,7 @@ async function hub() {
     ws.onclose = again;
     ws.onerror = again;
   };
-  await connect().catch(retry);
+  await connect();
   void sock;
 }
 

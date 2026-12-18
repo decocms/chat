@@ -1173,6 +1173,12 @@ export const MeWait = z.object({
   /** The person still has the wait, but the thread is hidden from their Inbox. */
   thread_dismissed: z.optional(z.nullable(z.literal(1))),
 });
+export const NotificationLevel = z.enum(["mentions", "activity", "verbose"]);
+export type NotificationLevel = z.infer<typeof NotificationLevel>;
+export const NotificationLevelBody = z.object({ level: NotificationLevel });
+export const NotificationLevelResult = NotificationLevelBody;
+export type NotificationLevelResult = z.infer<typeof NotificationLevelResult>;
+
 export const MeData = z.object({
   email: z.string(),
   name: str,
@@ -1205,6 +1211,7 @@ export const MeData = z.object({
   show_message_via: z.optional(z.boolean()),
   /** The chat's private stale-thread alerts. Absent from older caches (off). */
   vibe_stale_alerts: z.optional(z.boolean()),
+  notification_level: z.optional(NotificationLevel),
   /** How many DMs you archived: the DM list links to the Archive when there is one. Absent from older caches. */
   archived_dms: z.optional(z.number()),
 });
@@ -1298,12 +1305,16 @@ export const InboxThread = z.object({
   /** The thread's status (shared/epicStatus.ts): todo | doing | review | done. */
   status: z.string(),
   tasks: z.object({ done: z.number(), total: z.number() }),
+  /** The last reentry after dismiss, when the room's revision has reached the Inbox projection. */
+  follow_revision: z.optional(z.number()),
 });
 export type InboxThread = z.infer<typeof InboxThread>;
 export const InboxThreadsResult = z.object({
   threads: z.array(InboxThread),
   /** With ?limit= (pages: open threads only): the cursor of the next page, null at the end. Absent without ?limit=. */
   next: z.optional(z.nullable(z.string())),
+  /** Scoped pages may end before the room has projected every followed thread to D1. */
+  scope_complete: z.optional(z.boolean()),
 });
 export type InboxThreadsResult = z.infer<typeof InboxThreadsResult>;
 
@@ -1857,6 +1868,18 @@ export const MessageViaBody = z.object({ on: z.boolean() });
 export const MessageViaResult = z.object({ on: z.boolean() });
 export type MessageViaResult = z.infer<typeof MessageViaResult>;
 export const VibeStaleAlertsBody = z.object({ on: z.boolean() });
+export const SettingsUsageBody = z.union([
+  z.object({ section: z.literal("settings"), kind: z.literal("view") }),
+  z.object({
+    section: z.literal("sign_in"),
+    kind: z.enum(["view", "action"]),
+  }),
+  z.object({
+    section: z.enum(["agents", "cloud"]),
+    kind: z.enum(["view", "navigate", "action"]),
+  }),
+]);
+export type SettingsUsage = z.infer<typeof SettingsUsageBody>;
 export const ReadReceiptsResult = z.object({ on: z.boolean() });
 export type ReadReceiptsResult = z.infer<typeof ReadReceiptsResult>;
 export const ProfileSettingsResult = z.object({
