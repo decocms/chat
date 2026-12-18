@@ -1552,6 +1552,81 @@ try {
     await desk.locator("[data-image-preview]").waitFor({ state: "detached" });
     await desk.setViewportSize({ width: 1440, height: 900 });
   }
+  if (flag("image-versions")) {
+    // An image with three versions (the same name sent three times) in the full-screen viewer (Gimenes, df22340d):
+    // on a phone the bar has no file name, and the close, the version picker and the actions do not overlap.
+    for (const step of [1, 2, 3]) {
+      const data = await desk.evaluate((step) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1200;
+        canvas.height = 900;
+        const g = canvas.getContext("2d")!;
+        g.fillStyle = ["#dbe7ff", "#ffe4d6", "#dcf5e3"][step - 1]!;
+        g.fillRect(0, 0, 1200, 900);
+        g.fillStyle = "#1c2a4a";
+        g.font = "bold 72px sans-serif";
+        g.fillText(`Versão ${step}`, 80, 160);
+        return canvas.toDataURL("image/png").split(",")[1]!;
+      }, step);
+      await desk.locator('[data-composer] input[type="file"]').setInputFiles({
+        name: "mockup-da-home-com-nome-bem-comprido.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(data, "base64"),
+      });
+      await desk.waitForTimeout(1500);
+      await send(desk, `Mockup, versão ${step}`);
+    }
+    for (const [width, height, schemes] of [
+      [1440, 900, ["light"]],
+      [390, 844, ["light", "dark"]],
+      [360, 780, ["light"]],
+    ] as const) {
+      await desk.setViewportSize({ width, height });
+      for (const scheme of schemes) {
+        await desk.emulateMedia({ colorScheme: scheme });
+        await desk
+          .locator(
+            '[data-chat-message] img[alt="mockup-da-home-com-nome-bem-comprido.png"]',
+          )
+          .last()
+          .click();
+        const bar = desk.locator(
+          "[data-file-stage] [data-file-version-target]",
+        );
+        await bar.waitFor();
+        await desk.mouse.move(0, 0);
+        await desk.waitForTimeout(600);
+        // The bar's controls must not overlap or leave the window.
+        const boxes = await desk
+          .locator(
+            '[data-file-stage] [data-slot="dialog-header"] > :not(.sr-only)',
+          )
+          .evaluateAll((nodes) =>
+            nodes
+              .map((node) => node.getBoundingClientRect())
+              // The file name is only for screen readers on a phone (1 px).
+              .filter((box) => box.width > 1)
+              .map((box) => ({ left: box.left, right: box.right })),
+          );
+        for (const [i, box] of boxes.entries()) {
+          if (box.left < 0 || box.right > width)
+            throw new Error(`image-versions: a bar control leaves ${width}px`);
+          const next = boxes[i + 1];
+          if (next && next.left < box.right - 0.5)
+            throw new Error(
+              `image-versions: bar controls overlap at ${width}px`,
+            );
+        }
+        const file = `image-versions-${scheme}-${width}.png`;
+        await desk.screenshot({ path: join(out, file) });
+        shots.push(file);
+        await desk.keyboard.press("Escape");
+        await desk.locator("[data-file-stage]").waitFor({ state: "detached" });
+      }
+    }
+    await desk.emulateMedia({ colorScheme: "light" });
+    await desk.setViewportSize({ width: 1440, height: 900 });
+  }
   if (flag("thread")) {
     // A message with a thread card and a reaction (Gimenes #5477): the reaction row keeps a gap under the card, and
     // the 🙂 button shows only on hover, also when there are chips.
