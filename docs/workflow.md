@@ -126,7 +126,7 @@ Each merge into `main` is a release. Workers Builds deploys the `chat` Worker (b
 4. Wait for the merge. If `verify` fails, fix the branch and push again.
 5. After the merge, watch the checks of the merged commit on `main` (`gh run list --branch main --commit <sha>`, `gh run watch <id>`). This includes the browser jobs.
    - A newer push to `main` cancels the older run. If your run is cancelled, watch the run of the newest commit on `main`. It contains your change.
-6. If a check on `main` fails, open a new pull request with the fix at once. Use the same procedure. Do not start other work before `main` is green. The open `main-red` issue shows the failed jobs. It closes when `main` is green.
+6. If a check on `main` fails, open a new pull request with the fix at once. Use the same procedure. Fix forward. Revert only if a fix is not quick. Link the pull request that broke `main`, and say so in the deco.chat thread. Do not start other work, and do not merge other pull requests, before `main` is green. The open `main-red` issue shows the failed jobs. It closes when `main` is green.
 7. Look at the Workers Builds deploy in the Deployments tab of the Worker.
 8. Check the change in production.
 9. Report the release in the project room.
