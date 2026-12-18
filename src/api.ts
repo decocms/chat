@@ -53,6 +53,7 @@ import { humanSentVia, type SentVia } from "../shared/sentVia";
 import { ARCHIVED_SQL } from "./archived";
 import { FAVORITE_SQL } from "./favorite";
 import { resolvedReads, resolveStatements } from "./resolveWaits";
+import { BROADCAST_DAY_MAX, BROADCAST_MAX_PEOPLE } from "../shared/broadcast";
 // Typed application routes: validated Hono handlers chained into one app whose type (AppType) the browser client
 // consumes through hc<AppType> (web/lib/client/api.ts, import type only: no backend code reaches the browser).
 // index.ts mounts this app after its auth middleware.
@@ -115,6 +116,7 @@ import {
   ReadReceiptsResult,
   SetHandleBody,
   type SetHandleResult,
+  type HandleTaken,
   type ProfileSettingsResult,
   ClaudeTokenBody,
   type ConnectedResult,
@@ -190,6 +192,14 @@ import {
   OrgRoomsSeenBody,
   type SmartInboxResult,
   BriefSnoozeBody,
+  BroadcastPreviewBody,
+  type BroadcastPreviewResult,
+  BroadcastCreateBody,
+  type BroadcastCreateResult,
+  type BroadcastsResult,
+  type BroadcastResult,
+  type BroadcastNudgeResult,
+  type BroadcastAudience,
   type RoomOrgResult,
   type OrgRoomsResult,
   type UploadFileResult,
@@ -220,6 +230,11 @@ import { RUM_BODY_MAX, RumReportBody } from "../shared/rum";
 import { LIVE_SEAT } from "./liveSeat";
 
 export type Bind = string | number | null;
+/** Why a broadcast cannot be previewed or sent (src/broadcasts.ts): `items` names the domains or rooms refused. */
+export type BroadcastFail = {
+  error: "bad_domain" | "bad_room" | "empty" | "over" | "daily" | "secret";
+  items?: string[];
+};
 /** What the typed routes may do, bound to the signed-in person. Authorization stays in each route (isMember). */
 export interface ApiServices {
   /** The signed-in person reads English (reqLang): the error texts below follow it. */
@@ -470,6 +485,27 @@ export interface ApiServices {
   snoozeBrief(book: string, thread: string, until: number): Promise<boolean>;
   /** A private group conversation with these people (src/rooms.ts openGroup); null = fewer than two other people. */
   openGroup(emails: string[]): Promise<GroupResult | null>;
+  /** The broadcasts you send ("Comunicados", src/broadcasts.ts). Each one is only yours: another person's id is
+   *  not found. */
+  broadcasts: {
+    preview(
+      audience: BroadcastAudience,
+    ): Promise<BroadcastPreviewResult | BroadcastFail>;
+    create(
+      body: z.infer<typeof BroadcastCreateBody>,
+    ): Promise<BroadcastCreateResult | BroadcastFail>;
+    list(): Promise<BroadcastsResult>;
+    get(id: string): Promise<BroadcastResult | null>;
+    nudge(
+      id: string,
+    ): Promise<
+      | BroadcastNudgeResult
+      | { error: "not_found" | "closed" | "too_soon"; next_at?: number }
+    >;
+    close(id: string): Promise<"ok" | "not_found" | "closed">;
+    /** ✓ on a broadcast's wait (c<task>) in your Inbox: its room marks it done (Book.broadcastCheck). */
+    check(roomId: string, task: string): Promise<boolean>;
+  };
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
   startRoom(text: string): Promise<unknown | false>;
   /** The request came from our own pages (no Origin, or ours). */
@@ -643,10 +679,14 @@ export interface ApiServices {
     level: NotificationLevel,
   ): Promise<NotificationLevelResult>;
   setVibeStaleAlerts(on: boolean): Promise<{ on: boolean }>;
-  /** Change your @handle (unique); "taken" when someone has it. */
+  /** Change your @handle (unique among people and bots); "taken" when someone has it, or it is reserved. */
   setHandle(
     handle: string,
-  ): Promise<{ handle: string } | { error: "invalid" | "taken" }>;
+  ): Promise<
+    | { handle: string }
+    | { error: "invalid" }
+    | { error: "taken"; taken_by: HandleTaken["taken_by"]; handle: string }
+  >;
   /** deco.chat's model spend (src/reports.ts aiSpend), only for members of the report rooms (METRICS_ROOMS). */
   reportRoom(roomId: string): boolean;
   aiSpend(): Promise<AiSpend>;
@@ -765,6 +805,44 @@ const reviewsDismissed = async (
   await Promise.all(
     [...rooms].map(([room, ids]) => svc.reviewsDismissed(room, ids)),
   );
+};
+/** The broadcasts (c<task>) among what a ✓ cleared: their rooms mark them done (Book.broadcastCheck). */
+const broadcastsChecked = (
+  svc: ApiServices,
+  items: readonly { book_id: string; ref: string }[],
+) =>
+  Promise.all(
+    items
+      .filter((item) => item.ref.startsWith("c"))
+      .map((item) => svc.broadcasts.check(item.book_id, item.ref.slice(1))),
+  );
+/** The text of a broadcast refusal, in the person's language. */
+const broadcastError = (f: BroadcastFail, en: boolean) => {
+  const items = f.items?.length ? ` (${f.items.join(", ")})` : "";
+  switch (f.error) {
+    case "bad_domain":
+      return en
+        ? `Only your own company's domains${items}.`
+        : `Só os domínios da sua empresa${items}.`;
+    case "bad_room":
+      return en
+        ? `Only rooms you are a member of${items}.`
+        : `Só salas de que você é membro${items}.`;
+    case "empty":
+      return en ? "Nobody to send it to." : "Ninguém para receber.";
+    case "over":
+      return en
+        ? `At most ${BROADCAST_MAX_PEOPLE} people in one announcement.`
+        : `No máximo ${BROADCAST_MAX_PEOPLE} pessoas num comunicado.`;
+    case "daily":
+      return en
+        ? `At most ${BROADCAST_DAY_MAX} announcements in 24 hours.`
+        : `No máximo ${BROADCAST_DAY_MAX} comunicados em 24 horas.`;
+    case "secret":
+      return en
+        ? "Not sent: it looks like a secret."
+        : "Não enviei: parece um segredo.";
+  }
 };
 /** The conversations a ✓ read (src/resolveWaits.ts resolvedReads), read by their rooms. */
 const readResolved = (
@@ -994,6 +1072,7 @@ export const api = roomPosts
     await svc.sqlEach(resolveStatements(c.get("email"), item));
     await readResolved(svc, [item]);
     await reviewsDismissed(svc, [item]);
+    await broadcastsChecked(svc, [item]);
     await svc.pokeMe(); // this tab's next read, and your other tabs and devices
     if (!item.ref.startsWith("d")) svc.waitCleared(item.book_id, item.ref);
     // kind: t, a, b are "Pra fazer"'s ✓ Feito (RoomInbox), m/r/d the other rows'.
@@ -1008,6 +1087,7 @@ export const api = roomPosts
     await svc.sqlEach(items.flatMap((item) => resolveStatements(email, item)));
     await readResolved(svc, items);
     await reviewsDismissed(svc, items);
+    await broadcastsChecked(svc, items);
     await svc.pokeMe();
     svc.track("wait_resolved", { n: items.length, many: 1 });
     return c.json(ok, 200);
@@ -2037,6 +2117,77 @@ export const homeApi = roomApi
       );
     return c.json(out satisfies GroupResult, 200);
   })
+  // Broadcasts ("Comunicados", src/broadcasts.ts). The list of people, as the create screen shows it before the send.
+  .post("/api/broadcasts/preview", body(BroadcastPreviewBody), async (c) => {
+    const svc = c.get("svc"),
+      out = await svc.broadcasts.preview(c.req.valid("json").audience);
+    if ("error" in out)
+      return c.json(
+        { error: broadcastError(out, svc.en) } satisfies ErrorBody,
+        400,
+      );
+    return c.json(out satisfies BroadcastPreviewResult, 200);
+  })
+  // Send: each person gets a thread in their DM with you, in batches. A retry with the same client_id sends nothing new.
+  .post("/api/broadcasts", body(BroadcastCreateBody), async (c) => {
+    const svc = c.get("svc"),
+      out = await svc.broadcasts.create(c.req.valid("json"));
+    if ("error" in out)
+      return c.json(
+        { error: broadcastError(out, svc.en) } satisfies ErrorBody,
+        out.error === "daily" ? 429 : 400,
+      );
+    if (!out.repeat) svc.track("broadcast_sent", { count: out.total });
+    return c.json(out satisfies BroadcastCreateResult, 200);
+  })
+  .get("/api/broadcasts", async (c) =>
+    c.json(
+      (await c.get("svc").broadcasts.list()) satisfies BroadcastsResult,
+      200,
+    ),
+  )
+  .get("/api/broadcasts/:id", async (c) => {
+    const out = await c.get("svc").broadcasts.get(c.req.param("id"));
+    if (!out) return c.json({ error: "not found" } satisfies ErrorBody, 404);
+    return c.json(out satisfies BroadcastResult, 200);
+  })
+  // "Lembrar pendentes": an @mention in each pending thread, at most once in 24 hours.
+  .post("/api/broadcasts/:id/nudge", async (c) => {
+    const svc = c.get("svc"),
+      out = await svc.broadcasts.nudge(c.req.param("id"));
+    if ("error" in out) {
+      if (out.error === "too_soon")
+        return c.json(
+          {
+            nudged: 0,
+            next_at: out.next_at ?? null,
+          } satisfies BroadcastNudgeResult,
+          429,
+        );
+      return c.json(
+        {
+          error:
+            out.error === "closed"
+              ? svc.en
+                ? "This announcement is closed."
+                : "Este comunicado foi encerrado."
+              : "not found",
+        } satisfies ErrorBody,
+        out.error === "closed" ? 409 : 404,
+      );
+    }
+    svc.track("broadcast_nudged", { count: out.nudged });
+    return c.json(out satisfies BroadcastNudgeResult, 200);
+  })
+  // "Encerrar": no more deliveries or reminders, and the pending people lose its wait. The threads stay.
+  .post("/api/broadcasts/:id/close", async (c) => {
+    const svc = c.get("svc"),
+      out = await svc.broadcasts.close(c.req.param("id"));
+    if (out === "not_found")
+      return c.json({ error: "not found" } satisfies ErrorBody, 404);
+    if (out === "ok") svc.track("broadcast_closed", {});
+    return c.json(ok, 200);
+  })
   .post("/api/books/start", body(TextBody), async (c) => {
     const svc = c.get("svc"),
       text = (c.req.valid("json").text ?? "").trim(); // raw-text: a new room's first text, from the request (stored as sent)
@@ -2306,13 +2457,13 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       // Every agent of the room, of every member (its @name for its person here): the app shows only these (an ack, a
       // "visto" face). A removed agent has no room row any more, so its old acks do not show "working" forever.
       svc.sqlAll(
-        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar FROM room_agents ra LEFT JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")} AND (m.email IS NOT NULL OR ra.kind = '${CHANNEL_KIND}')`, // a channel bot is in no room's members: its live seat is in the roster so the @ list offers it
+        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar, u.handle AS owner_handle FROM room_agents ra LEFT JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id LEFT JOIN users u ON u.email = ra.email WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")} AND (m.email IS NOT NULL OR ra.kind = '${CHANNEL_KIND}')`, // a channel bot is in no room's members: its live seat is in the roster so the @ list offers it
         id,
       ),
       // The room's other agents by id, removed or of a past member (roster_removed): only so their old messages and acks
       // show their name by id. The newest row of each id first.
       svc.sqlAll(
-        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar FROM room_agents ra WHERE ra.book_id = ?1 AND ra.agent_id IS NOT NULL /* removed seats too: names of old rows */
+        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar, u.handle AS owner_handle FROM room_agents ra LEFT JOIN users u ON u.email = ra.email WHERE ra.book_id = ?1 AND ra.agent_id IS NOT NULL /* removed seats too: names of old rows */
          ORDER BY ra.removed_at IS NULL DESC, ra.removed_at DESC LIMIT 500`,
         id,
       ),
@@ -2880,7 +3031,15 @@ export const hooksApi = connectionsApi
 
 // A room's channel bots (src/channelBot.ts): any member lists, installs and uninstalls them. The token and the signing
 // secret come once, in the answer to the install: no cache keeps them.
-const botFail = (r: BotFail) => ({ error: r.error }) satisfies ErrorBody;
+const botFail = (r: BotFail) =>
+  r.taken_by
+    ? ({
+        error: "handle_taken",
+        taken_by: r.taken_by,
+        ...(r.handle ? { handle: r.handle } : {}),
+        ...(r.suggestion ? { suggestion: r.suggestion } : {}),
+      } satisfies HandleTaken)
+    : ({ error: r.error } satisfies ErrorBody);
 export const botsApi = hooksApi
   .get("/api/books/:id/bots", async (c) => {
     const svc = c.get("svc"),
@@ -3072,10 +3231,16 @@ export const meApi = botsApi
   .post("/api/me/handle", body(SetHandleBody), async (c) => {
     const r = await c.get("svc").setHandle(c.req.valid("json").handle);
     if ("error" in r)
-      return c.json(
-        { error: r.error } satisfies ErrorBody,
-        r.error === "taken" ? 409 : 400,
-      );
+      return r.error === "taken"
+        ? c.json(
+            {
+              error: "handle_taken",
+              taken_by: r.taken_by,
+              handle: r.handle,
+            } satisfies HandleTaken,
+            409,
+          )
+        : c.json({ error: r.error } satisfies ErrorBody, 400);
     return c.json(r satisfies SetHandleResult, 200);
   });
 

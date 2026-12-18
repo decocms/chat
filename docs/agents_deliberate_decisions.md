@@ -7568,6 +7568,49 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Do not pass `again` from `Book.unreadWaits`.
 - Status: open
 
+### 2026-12-17 · feat/broadcasts-server · Broadcasts: the server's open details
+
+- Agent: claude-opus-5-5
+- Context: Viktor approved broadcasts ("Comunicados") as option B: one thread for each recipient in the DM with the sender, one task the recipient owns, private replies, anyone may send to people they can DM, 200 people and 10 broadcasts a day. He told the agent to follow the proposal's recommendations for its other questions. This pull request is the server only. He did not choose the details below.
+- Decision:
+  - From the proposal: a domain rule takes only the sender's own company domains (each one named, the canonical one or a verified alias). There is no pattern rule (no regex, no glob). The list is frozen at send. "Feito" and "Ciente" are two labels of one state (`mode` done or ack). The recipient's agent cannot mark it done. Up to 20 recipients each reply alerts the sender; above 20 the replies are grouped in the broadcast's thread of the sender's smart Inbox.
+  - Done is the task done or the thread done. A new line in a done thread opens the thread again (the rule of every thread), but the task stays done, so the person stays done.
+  - A ✓ on the `c` wait in the Inbox marks the thread done (as "Marcar como feito"). It does not only hide the wait, because the wait is "until done".
+  - The day cap counts the last 24 hours, not the day in São Paulo. A nudge with nobody pending does nothing and does not start its 24 hours.
+  - The first line and the nudge are in the recipient's language (`users.lang`). The task's title is the broadcast's title in both modes.
+  - The broadcast's thread in the sender's smart Inbox is made at send in this pull request, because the grouped replies need it. Its card comes in the tracking pull request. A grouped line is a `for_who` line of chat, changed in place while it is unread for the sender.
+  - The DM leaves the sender's `/api/me` list while it has only the sender's broadcast lines (`dm_quiet`). Any other line of a person (a reply, or a line in main by either person) brings it back. A DM that had a conversation before is never hidden.
+  - Read is the recipient reading the DM past the first line, or opening the thread.
+  - The first line is an ordinary person's line in a DM for the router. The recipient's agents wake as for any DM line.
+  - A room rule takes any room the sender is in that is not a DM, a smart Inbox or a chat channel. A group conversation counts.
+  - A delivery that fails 3 times is `failed` (`delivery`). A person whom the sender cannot DM at delivery is `failed` (`out_of_reach`). A queued person of a closed broadcast shows as `cancelled`.
+  - New files: `shared/broadcast.ts` (rules for the Worker, the rooms and the clients) and `src/broadcasts.ts` (D1 and routes), because no existing module holds one message to many people. New `@vibe` kind `broadcast`, always on, only in the sender's own smart Inbox.
+- Other options: A ✓ that only hides the wait (it comes back on the next board change, as a task in review does). A day in São Paulo for the cap. Reopening the task when the thread opens again (the proposal's text): a follow-up question would count as not done. A pattern rule (Viktor: no regex). A tracking thread only in the next pull request (the grouped replies would have no place).
+- Risk: medium. People and agents cannot start a thread in a DM today (the web's `canStartThread`, the agents' `start_thread`), so broadcasts make the first threads in DMs. The web opens a thread from its message, but the DM's sidebar lists no threads: the next pull request must check the web and the native clients. Until then, the web's thread Inbox ignores a `c` wait (`waitAsk`), and its older wait lists (`home/model.ts`, `roomInboxModel.ts`) show it as an ask.
+- Undo: Revert the commit. The D1 tables and the rooms' `broadcast_threads` stay, unused.
+
+### 2026-12-17 · feat/unique-handles · Unique @handles: the defaults that no one gave
+
+- Agent: claude-opus-5-5
+- Context: Viktor approved one @handle namespace for people and channel bots. He chose three rules: the person keeps the @ and the bot becomes `@<name>-bot`; one handle for each bot in all its rooms; and a plain `@name` calls a bot only through the resolver (refs). The proposal had seven more open questions. I used its recommendation where it gave one. He did not choose the details below.
+- Decision:
+  - `.`, `_` and `-` count as one character for uniqueness (`handleKey`): `dex.silva` blocks `dex-silva`. A mention still resolves by `foldHandle`, which keeps the punctuation.
+  - The reserved list is the proposal's list, with `deco`, `admin` and `suporte` (`RESERVED_HANDLES`), plus the agents' names (`AGENT_HANDLE`). The list is in code, not in table rows, so the web, the server and the tests read one list. People who already have a reserved handle keep it. The audit counts them, and a person decides.
+  - The fallback by email and by first name stays. It is used when no exact handle or agent full form matches, and it comes before a channel bot's handle (`resolveTag`). The namespace checks a bot's handle only against people's handles, so a bot named "Dex" could otherwise take `@dex` from a member `dex@…` whose handle is `dex-silva`, and get the lines meant for them (review of the PR). For the same reason a bot installed in a room where a member's email or first name reads as its name gets `-bot`.
+  - Renamed bots: no code sends a notice. The rename is a one-off step that a human runs (`scripts/handles-audit.ts --plan`). The notice is part of that step: a DM or email to the creator, and a line in each room of the bot. There is no `bot.renamed` event.
+  - When a person changes their handle, the old key is held for that person for `NAME_KEEP` (3 days), as agent names are. `/u/<old>` does not redirect.
+  - The handle is not made at login. It is still made on first use (`ensureHandle`). A person with no handle yet counts as their email's local part when a bot takes a name, so the person keeps their @.
+  - Bot install: if a person has the name, the bot gets `<name>-bot` (or `-bot-2`…) with no error, and the answer has `asked`. If another bot has the name, or the name is the full form of an agent in the room, the answer is 409 with a free `-bot` name as `suggestion` (first come, first served).
+  - Agents stay out of the table. Their full form is checked in each room against bots too (`collide.ts` reads a bot by its handle). There is no global check.
+  - The web @ list uses the roster's `handle` and still removes duplicates only among agents. A person and a bot with one tag (old data) both stay in the list until the one-off rename, because hiding the bot would leave no way to call it. The proposal said to remove duplicates in all rows.
+  - `read_room` now lists the room's channel bots in `participants.agents` with `full` = the bot's handle and `bot: true`.
+  - New file `src/handles.ts`. No existing module owns D1 handle writes for both people and bots.
+  - The backfill runs in `POST_ALTERS`, marked TEMPORARY, with `INSERT OR IGNORE`. People come first (oldest account first), then bots (each bot with the name it has in most rooms). A bot whose key a person has gets no row until the one-off rename.
+- Other options: Bots always have a suffix (option B of the proposal). Reserved words as table rows. Make the handle at login. Remove the fallback by email and by first name. A `bot.renamed` event. A 409 also when a person has the name (the approved rule says that the bot becomes `-bot`).
+- Risk: medium. Before the one-off rename, a bot that has the name of a person keeps that name. The person wins a plain `@name`, so that bot can be called only by a link. Production data stays the same until a human runs the plan.
+- Undo: Revert the commit. The `handles` table can stay, nothing else reads it.
+- Status: open
+
 ### 2026-12-17 · feat/long-message-fold-1799 · Clip one measured message body
 
 - Agent: Codex
@@ -7672,6 +7715,23 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Decision: The router marks each entry that it pushes (`vbInApp` in `history.state`, `web/features/navigation/back.ts`). `goBack(fallback)` pops when the current entry has the mark, else it goes to the parent route as before. It is used by the phone's ← in a room and a thread, the edge swipe, the loading room's ← and the Settings ←. On a computer the top bar has no ←: the room's crumb in a thread is the way back, so a plain click on it pops too (⌘-click still opens the room in a tab). Beside the Home's list the crumb stays the link to the room without the list (Gimenes).
 - Other options: A counter of in-app moves in memory or in `sessionStorage` (lost or wrong after a reload or with two tabs). Compare `history.length` with the first page's (it does not see a Back followed by a new page). Keep the crumb as a plain link and change only the phone's ←.
 - Risk: low. After a reload of an in-app page, back still pops to the page before (the browser keeps the entry and its mark).
+- Undo: Revert the commit.
+- Status: open
+- Amended 2026-12-18 (fix/crumb-back-same-room): the computer's room crumb pops only when the page before is its own page, the room's main chat (`vbFrom`, the path and query that the router records on each push). From another room it follows its link. Otherwise a room opened from the rail, which reopens the thread you left, had no way to its main chat on a computer: the crumb took you back to the other room (main CI, application lifecycle audit). The phone's ←, the edge swipe and Settings still pop to any page of the app.
+
+### 2026-12-17 · feat/folders-rename-move · Folder names, delete and undo without a new route
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the mock "pastas" (rename inline, "Cor da pasta ›", "Excluir pasta" with "Desfazer", "Mover para pasta ›", a new folder with its name field). Some details were not in the mock.
+- Decision:
+  - "Excluir pasta" and "Desfazer" use the existing routes: `POST /api/rail` without the folder (the server already deletes a folder that is not sent), then `POST /api/rail` with the old rail and `POST /api/rail/folders/:id` with the old name and color. The native clients need no server change.
+  - A new folder gets its first room's name and the next free color on the server at once, before its name field opens. Thus no client ever shows an unnamed folder, also when the person closes the tab with the field open.
+  - A folder that has no name (made before this change) shows its first room's name in every place, not "Pasta".
+  - A room dropped on a room also opens the new folder's name field, as "Nova pasta…" does.
+  - `FolderSettings` (the name and color dialog) is deleted: the menu's "Cor da pasta ›" and the name field do its work.
+  - The folder changes go one after the other (`later` in the navigation controller), because the rooms session runs one rail save at a time and drops a second one.
+- Other options: A `DELETE /api/rail/folders/:id` route (a server change for each client, for a result that two calls already give). Keep the name `null` until Enter (an unnamed folder stays if the tab closes). Show "Pasta" for old folders (the feedback was "Pasta, Pasta, Pasta").
+- Risk: low. "Desfazer" after a reload is not possible: the rail before the delete is only in memory.
 - Undo: Revert the commit.
 - Status: open
 

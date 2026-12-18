@@ -22,8 +22,12 @@ export const roomIdFromPath = (pathname: string) =>
 export function roomTransition(from: ApplicationRoute, to: ApplicationRoute) {
   // Between the Home's list and what it opens, the list stays: no transition (it froze the list while the room loads).
   if (listPage(from) && listPage(to)) return false;
+  // The same room in and out of the Home's list (the crumb, Back, Forward) changes the whole frame: the Inbox's sidebar
+  // and the room's. Without a transition it cut to the room's skeleton (Gimenes, 2026-12-18).
   if (from.kind === "room" && to.kind === "room")
-    return from.target.roomId !== to.target.roomId;
+    return (
+      from.target.roomId !== to.target.roomId || listRoom(from) !== listRoom(to)
+    );
   return (
     (from.kind === "home" && to.kind === "room") ||
     (from.kind === "room" && to.kind === "home")
@@ -137,7 +141,15 @@ export function createApplicationRouter(options: {
         "",
         selected,
       );
-    else options.history.pushState(inAppEntry(), "", selected);
+    else {
+      // Where it came from: the room crumb pops only back to its own page (navigation/back.ts backLink).
+      const from = new URL(options.current());
+      options.history.pushState(
+        inAppEntry(from.pathname + from.search),
+        "",
+        selected,
+      );
+    }
     if (route.kind === "room" && options.sameRoom(route.target)) return;
     options.activate(route);
   }

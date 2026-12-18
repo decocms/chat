@@ -12,6 +12,7 @@ import {
 } from "./desiredState";
 import { settleSwitches } from "./switchSettle";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
+import { broadcastWait, broadcastWaitLine } from "../shared/broadcast";
 import { isUnreadWait } from "../shared/threadForYou";
 // The agents' MCP: a person's own agent (Claude Code, Claude.ai…) acting for them in their rooms.
 // JSON-RPC over POST like the admin MCP. Auth is the OAuth token checked by workers-oauth-provider,
@@ -2261,19 +2262,27 @@ async function call(
           room_id: w.book_id,
           room: w.room,
           ref: w.ref,
-          kind: w.ref.startsWith("t")
-            ? "task_in_review"
-            : w.ref.startsWith("e")
-              ? "thread_to_close"
-              : "asked",
+          kind: w.ref.startsWith("c")
+            ? "broadcast_to_mark_done"
+            : w.ref.startsWith("t")
+              ? "task_in_review"
+              : w.ref.startsWith("e")
+                ? "thread_to_close"
+                : "asked",
           topic: w.topic || "main",
           from: w.author
             ? w.author_name
               ? `${w.author_name.replace(/[<>"@\p{Cc}]/gu, "").slice(0, 40)} <${w.author}>`
               : w.author
             : undefined,
-          text: ((tw) => (tw ? threadWaitLine(tw, true) : w.text))( // raw-text: waits.text, flattened when written
+          text: ((tw, bw) =>
+            tw
+              ? threadWaitLine(tw, true)
+              : bw
+                ? `${broadcastWaitLine(bw, w.author_name || w.author, true)} (only your human marks it done)`
+                : w.text)( // raw-text: waits.text, flattened when written
             threadWait(w),
+            broadcastWait(w),
           ),
           since: new Date(w.ts).toISOString(),
           url: `${origin}/b/${w.book_id}${w.thread === "main" ? "" : `?t=${w.thread}`}`,
