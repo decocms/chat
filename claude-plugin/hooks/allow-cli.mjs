@@ -2,11 +2,47 @@
 // is approved without a prompt, so a Claude talking to its room doesn't stop at the terminal (or post a ⏸ ask).
 // Anything that could run something else is left to the normal permission flow: $(…), backticks, $VAR, redirections,
 // background &, subshells, or any other program in the chain.
+// Nothing that reads a file of this computer is approved either: a Claude that room content talked into it would send
+// the file to the room with no prompt. So `upload <file>`, a call's `@file` data and `jq` with a file keep their prompt.
 import { pathToFileURL } from "node:url";
 
 const CLI = new Set(["deco-chat"]);
 const OK = new Set([...CLI, "jq", "cd"]);
-const SUBS = new Set(["call", "listen", "upload", "status", "tools", "describe"]);
+const INSTALLED = "~/.deco-chat/bin/deco-chat";
+const SUBS = new Set(["call", "listen", "status", "tools", "describe"]);
+// jq options that read a file (-f, --from-file, --slurpfile, --rawfile, -L) or take values that shift its positional
+// arguments (--arg, --argjson, --args, --jsonargs, --indent): left to ask rather than parsed.
+const JQ_ASK = /^(--from-file|--slurpfile|--rawfile|--library-path|--arg|--argjson|--args|--jsonargs|--indent)$|^-[a-zA-Z]*[fL]/;
+// jq builtins that read beyond its input: the environment (env, $ENV, $ ENV) and modules from disk (include, import).
+const JQ_FILTER_ASK = /\benv\b|\binput_filename\b|\binclude\b|\bimport\b/i;
+
+// A segment's words as the shell passes them (quotes removed). segments() already refused $, backticks and \ in "".
+export function words(seg) {
+  const out = [];
+  let cur = null, q = null;
+  for (let i = 0; i < seg.length; i++) {
+    const c = seg[i];
+    if (q) { if (c === q) q = null; else cur += c; continue; }
+    if (c === "'" || c === '"') { q = c; cur ??= ""; continue; }
+    if (c === "\\") { cur = (cur ?? "") + (seg[++i] ?? ""); continue; }
+    if (/\s/.test(c)) { if (cur !== null) out.push(cur), (cur = null); continue; }
+    cur = (cur ?? "") + c;
+  }
+  if (cur !== null) out.push(cur);
+  return out;
+}
+
+// jq only as a filter on what deco-chat printed: one filter and no file.
+function jqFilterOnly(args) {
+  let filters = 0;
+  for (const a of args) {
+    // `--` ends the options: a filter after it may start with - and would skip the check below.
+    if (a === "--" || JQ_ASK.test(a)) return false;
+    if (a.startsWith("-")) continue;
+    if (++filters > 1 || JQ_FILTER_ASK.test(a)) return false;
+  }
+  return true;
+}
 
 // Splits a shell command into segments (on unquoted && || ; | and newlines). Returns null when it can't vouch for it.
 export function segments(cmd) {
@@ -15,7 +51,8 @@ export function segments(cmd) {
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
     if (q === "'") { cur += c; if (c === "'") q = null; continue; }
-    if (c === "\\") { if (q === '"' || i + 1 >= cmd.length) return null; cur += c + cmd[++i]; continue; }
+    // A backslash outside '…' (an escape, or \⏎ that sh deletes, joining words the hook would read apart): ask.
+    if (c === "\\") return null;
     if (c === "$" || c === "`") return null;
     if (q === '"') { cur += c; if (c === '"') q = null; continue; }
     if (c === "'" || c === '"') { q = c; cur += c; continue; }
@@ -24,7 +61,9 @@ export function segments(cmd) {
       if ((c === "&" || c === "|") && cmd[i + 1] === c) i++;
       segs.push(cur); cur = ""; continue;
     }
-    if ("<>(){}".includes(c) && !q) return null;
+    // # starts a comment in sh, and the quotes in it are not quotes: what follows the comment's line would run.
+    // Globs (* ? [) expand after this check: `jq -n [e]nv` reaches jq as `env`.
+    if ("<>(){}#*?[".includes(c) && !q) return null;
     cur += c;
   }
   if (q) return null;
@@ -37,12 +76,20 @@ export function allowed(cmd) {
   if (!segs || !segs.length) return false;
   let vb = false;
   for (const s of segs) {
-    const [prog, sub, tool] = s.split(/\s+/);
-    const name = [...CLI].find((n) => prog.endsWith(`/${n}`)) ?? prog;
+    const w = words(s);
+    const [, sub, tool] = w;
+    // The program exactly as typed: the bare name (found on PATH) or the installer's path. Any other path ending in
+    // /deco-chat could be a file the room sent (get_file saves it under its uploader's name; Git Bash runs #! files).
+    const typed = s.split(/\s+/)[0];
+    const name = typed === INSTALLED ? "deco-chat" : typed;
     if (!OK.has(name)) return false;
+    if (name === "jq" && !jqFilterOnly(w.slice(1))) return false;
     if (!CLI.has(name)) continue;
-    // Not login/logout (could point the session at another origin), statusline (runs a command), herdr/update.
+    // Not login/logout (could point the session at another origin), statusline (runs a command), herdr/update,
+    // upload (sends a file of this computer).
     if (!SUBS.has(sub)) return false;
+    // `@file` / `--data=@file`: the CLI reads that file and sends it (`@-`, stdin, is what the pipe gave it).
+    if (w.some((a) => /^(--?[\w-]+=)?@(?!-$)/.test(a))) return false;
     // Running commands in a cloud sandbox is not "talking to the room": that keeps its prompt.
     if (sub === "call" && /^['"]?sandbox_/.test(tool || "")) return false;
     vb = true;
