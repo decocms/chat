@@ -100,7 +100,8 @@ export function createPersonalConnection(options: {
   /** A room event for the room open over HTTP. */
   onLive?: (book: string, event: unknown) => void;
   onVisible: () => void;
-  onConnected?: () => void;
+  /** `again`: a socket of this connection opened before (a reconnect, e.g. after a deploy), not the first one. */
+  onConnected?: (again: boolean) => void;
   onDisconnected?: () => void;
   currentRoom: () => string | null;
   visible: () => boolean;
@@ -116,6 +117,7 @@ export function createPersonalConnection(options: {
     retry: unknown | null = null,
     stable: unknown | null = null,
     tries = 0,
+    opens = 0,
     unlisten = () => {};
   const clear = (handle: unknown | null) => {
     if (handle !== null) clock.cancel(handle);
@@ -131,7 +133,7 @@ export function createPersonalConnection(options: {
       if (!active || socket !== current || opened) return;
       opened = true;
       noteRealtime("open");
-      options.onConnected?.();
+      options.onConnected?.(opens++ > 0);
       clear(stable);
       stable = clock.schedule(() => {
         if (active && socket === current) tries = 0;
@@ -185,7 +187,8 @@ export function createPersonalConnection(options: {
             retry = null;
             connect();
           },
-          Math.min(30_000, 1000 * 2 ** tries++),
+          // Jittered (x0.5-1.5): a deploy closes every socket at once, and they must not all come back in one second.
+          Math.min(30_000, 1000 * 2 ** tries++) * (0.5 + Math.random()),
         );
       }
     };

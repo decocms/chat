@@ -8024,3 +8024,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · perf/reconnect-jitter · Jitter on reconnects and on the listen loops' failed checks
+
+- Agent: Claude Opus 5.5
+- Context: The ops round (coordinator, after #1454) saw the /api/me 500 bursts 1-3 min after each Worker deploy (17:00, 17:15, 18:18, 18:49, 19:48). At 19:48 /api/me went from ~170 to 596/min, D1 reads doubled to 15.5k/min, and the unread poll went from ~800 to 2,076/min. Every client and agent reconnects at once.
+- Decision:
+  - Web: the person and room sockets retry after the same backoff times x0.5-1.5. On a reconnect (not the first connect), the person channel's refresh (/api/me, the agents' reads) waits a random 0-10 s.
+  - CLI hub: the socket retry is jittered x0.5-1.5. On a reconnect (not the first open), the wake of every local listener (each runs one wait_for_messages) waits a random 0-10 s.
+  - CLI listen: a failed check waits 15 s doubling to 5 min, jittered x0.5-1.5, reset on success. Before, it waited a flat 15 s.
+- Other options: Jitter on the server (wait_for_messages' first check): it cannot tell a reconnect from a normal call, and it would delay every first answer. Claude.ai and other MCP clients' long-polls are not ours to change.
+- Risk: low (after a deploy, the web's /api/me and a listener's wake can come up to 10 s later).
+- Undo: Revert the commit.
+- Status: open
