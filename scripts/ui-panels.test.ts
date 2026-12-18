@@ -1791,7 +1791,7 @@ describe("chat", () => {
       const link = body.querySelector<HTMLElement>(
         'a[href="https://example.test/"]',
       )!;
-      expect(fold.classList.contains("max-h-47")).toBe(true);
+      expect(fold.classList.contains("max-h-70.5")).toBe(true);
       expect(fold.classList.contains("overflow-clip")).toBe(true);
       expect(row.querySelector("[data-message-fold-toggle]")).toBeNull();
 
@@ -1805,9 +1805,9 @@ describe("chat", () => {
         },
       });
       for (const cap of target.querySelectorAll("[data-message-fold-limit]"))
-        observations.get(cap)!(188);
+        observations.get(cap)!(282);
       observations.get(body)!(310);
-      observations.get(short)!(30);
+      observations.get(short)!(240);
       flushSync();
       intersections.get(link)!(1);
       intersections.get(image)!(0.5);
@@ -1838,7 +1838,7 @@ describe("chat", () => {
       expect(image.hasAttribute("inert")).toBe(true);
       expect(app.hasAttribute("inert")).toBe(true);
       expect(fold.classList.contains("transition-[block-size]")).toBe(true);
-      expect(fold.classList.contains("max-h-47")).toBe(false);
+      expect(fold.classList.contains("max-h-70.5")).toBe(false);
       const finish = () => {
         const complete = new Event("transitionend", { bubbles: true });
         Object.defineProperty(complete, "propertyName", { value: "height" });
@@ -1883,13 +1883,13 @@ describe("chat", () => {
       reduce = true;
       toggle.click();
       flushSync();
-      expect(fold.classList.contains("max-h-47")).toBe(true);
+      expect(fold.classList.contains("max-h-70.5")).toBe(true);
       expect(fold.classList.contains("transition-[block-size]")).toBe(false);
       reduce = false;
       intrinsicSize = false;
       toggle.click();
       flushSync();
-      expect(fold.classList.contains("max-h-47")).toBe(false);
+      expect(fold.classList.contains("max-h-70.5")).toBe(false);
       expect(fold.classList.contains("transition-[block-size]")).toBe(false);
       expect(app.hasAttribute("inert")).toBe(false);
       observations.get(body)!(170);
