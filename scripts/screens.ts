@@ -3,9 +3,10 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -3443,6 +3444,7 @@ try {
   if (flag("mention-me")) await mentionMeScreens(browser, shots, room);
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
   if (flag("inbox-brief")) await inboxBriefScreens(browser, shots);
+  if (flag("inbox-chat")) await inboxBriefScreens(browser, shots, true);
   if (flag("org-rooms")) await orgRoomsScreens(browser, shots, room);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
@@ -8470,6 +8472,7 @@ async function smartInboxScreens(
 async function inboxBriefScreens(
   browser: import("playwright").Browser,
   shots: string[],
+  chat = false,
 ) {
   const call = async (path: string, body: unknown, email?: string) => {
     const response = await fetch(`${base}${path}`, {
@@ -8586,6 +8589,32 @@ async function inboxBriefScreens(
       )
       .join(", ")}`,
   );
+  // --inbox-chat: chat's official notice, written in the chat channel by the admin route (local token of .dev.vars),
+  // reaches the Inbox ("chat") too (src/smartInbox.ts mirrorChannel).
+  const notice = async (to: string) => {
+    if (!chat) return;
+    const vars = readFileSync(".dev.vars", "utf8");
+    const token = /^MCP_AUTH_TOKEN=(.+)$/m.exec(vars)?.[1]?.trim();
+    if (!token)
+      throw new Error("--inbox-chat needs MCP_AUTH_TOKEN in .dev.vars");
+    const response = await fetch(`${base}/api/admin/chat-channel/send`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        email: to,
+        key: `inbox-chat-${to.split("@")[0]}-v1`,
+        text: "O Inbox agora mora no chat: avisos, novidades e o seu resumo do dia numa conversa só.",
+      }),
+    });
+    if (!response.ok)
+      throw new Error(
+        `chat-channel/send: ${response.status} ${await response.text()}`,
+      );
+  };
+  await notice(email);
   await call("/api/me", { name: "Ana Lima" }); // makes /api/me read D1 again
   const { id: inbox } = await call("/api/smart-inbox", {});
   const take = async (page: Page, file: string) => {
@@ -8594,6 +8623,47 @@ async function inboxBriefScreens(
     await page.screenshot({ path: join(out, file) });
     shots.push(file);
   };
+  if (chat) {
+    // The default open (mock chat-inbox-v3, item 1): a person with nothing waiting and no agent. The Inbox is "chat":
+    // the official notice, the summary ("só você vê"), and the notice bar in the composer's place.
+    const carla = "carla@example.test";
+    await call("/api/me", { name: "Carla Dias" }, carla);
+    await notice(carla);
+    const { id: carlaInbox } = await call("/api/smart-inbox", {}, carla);
+    for (const scheme of ["light", "dark"] as const)
+      for (const [width, height] of [
+        [1440, 900],
+        [390, 844],
+      ] as const) {
+        const context = await browser.newContext({
+          viewport: { width, height },
+          locale: "pt-BR",
+          colorScheme: scheme,
+          ...(width < 900 ? { isMobile: true, hasTouch: true } : {}),
+        });
+        await context.addCookies([
+          { name: "dev_as", value: encodeURIComponent(carla), url: base },
+        ]);
+        const page = await context.newPage();
+        await page.goto(`${base}/b/${carlaInbox}`, {
+          waitUntil: "networkidle",
+        });
+        await page
+          .locator("[data-smart-brief]:visible")
+          .last()
+          // A new person's first summary can take a while on a busy local Worker.
+          .waitFor({ timeout: 45_000 });
+        await page.locator("[data-chat-notice]:visible").first().waitFor();
+        await page.locator("[data-smart-agent-off]:visible").waitFor();
+        assert.equal(
+          (await page.locator("[data-chat-private]:visible").count()) > 0,
+          true,
+          "the summary says only you see it",
+        );
+        await take(page, `inbox-chat-default-${scheme}-${width}.png`);
+        await context.close();
+      }
+  }
   for (const scheme of ["light", "dark"] as const)
     for (const [width, height] of [
       [1440, 900],
@@ -8610,6 +8680,9 @@ async function inboxBriefScreens(
       await page.route(
         /\/api\/(books\/[^/]+\/threads\/[^/]+\/done|waits\/resolve-many|smart-inbox\/snooze)(\?|$)/,
         (route) => route.fulfill({ json: { ok: true } }),
+      );
+      await page.route(/\/api\/smart-inbox\/keep(\?|$)/, (route) =>
+        route.fulfill({ json: { ok: true } }),
       );
       await page.goto(`${base}/b/${inbox}`, { waitUntil: "networkidle" });
       const brief = page.locator("[data-smart-brief]:visible").last();
@@ -8644,9 +8717,71 @@ async function inboxBriefScreens(
             : "[data-agent-footer] [data-agent-connect]:visible",
         )
         .waitFor();
+      if (chat) {
+        // Needs you, with "Parecem concluídas" one by one (mock chat-inbox-v3, item 2): one row concluded (its receipt
+        // with Desfazer in place), the pointer on the next one (✓ and x; a phone shows them always).
+        const rows = brief.locator("[data-brief-done-row]");
+        await rows.first().waitFor();
+        const first = (await rows.first().getAttribute("data-brief-done-row"))!;
+        await brief
+          .locator(`[data-brief-done-conclude="${first}"]`)
+          .click({ force: true });
+        await brief.locator(`[data-brief-done-receipt="${first}"]`).waitFor();
+        await brief.locator("[data-brief-done]").scrollIntoViewIfNeeded();
+        if (width > 900) {
+          const next = brief.locator("[data-brief-done-row]").first();
+          await next.hover();
+          await next.locator("[data-brief-done-conclude]").hover();
+          await page.waitForTimeout(900);
+          await page.screenshot({
+            path: join(out, `inbox-chat-needs-${scheme}-${width}.png`),
+          });
+          shots.push(`inbox-chat-needs-${scheme}-${width}.png`);
+        } else await take(page, `inbox-chat-needs-${scheme}-${width}.png`);
+        // Triage (T) on a row that looks done: E Concluir, M Manter aberta, Enter Abrir (mock chat-inbox-v3, item 3).
+        await page.mouse.click(width > 900 ? 900 : 200, 160);
+        await page.keyboard.press("t");
+        const card = brief.locator("[data-brief-card]");
+        await card.waitFor();
+        for (let i = 0; i < 12; i++) {
+          if (((await card.textContent()) ?? "").includes("parece concluída"))
+            break;
+          await page.keyboard.press(i % 2 ? "s" : "e");
+          await page.waitForTimeout(150);
+        }
+        assert.match((await card.textContent()) ?? "", /parece concluída/);
+        assert.ok(
+          await card.locator('[data-brief-key="M"]').count(),
+          "triage: no M",
+        );
+        await take(page, `inbox-chat-triage-${scheme}-${width}.png`);
+        await page.keyboard.press("Escape");
+        if (width > 900) {
+          // "chat" pinned on top of both tabs of the sidebar (mock chat-inbox-v3, item 4).
+          const aside = page.locator("[data-home-dms]:visible");
+          await aside.locator("[data-chat-pinned]").waitFor();
+          await aside.screenshot({
+            path: join(out, `inbox-chat-sidebar-all-${scheme}-${width}.png`),
+          });
+          shots.push(`inbox-chat-sidebar-all-${scheme}-${width}.png`);
+          await aside.locator('[data-home-tab="dms"]').click();
+          await aside
+            .locator('[data-home-pane="dms"] [data-chat-pinned]')
+            .waitFor();
+          await page.mouse.move(0, 0);
+          await page.waitForTimeout(400);
+          await aside.screenshot({
+            path: join(out, `inbox-chat-sidebar-dms-${scheme}-${width}.png`),
+          });
+          shots.push(`inbox-chat-sidebar-dms-${scheme}-${width}.png`);
+          await aside.locator('[data-home-tab="all"]').click();
+        }
+        await context.close();
+        continue;
+      }
       await take(page, `inbox-brief-${scheme}-${width}.png`);
       if (width > 900) {
-        await brief.locator("[data-brief-done-proofs]").click();
+        await brief.locator("[data-brief-done-row]").first().hover();
         await take(page, `inbox-brief-proofs-${scheme}-${width}.png`);
         await brief.locator("[data-brief-remind]").first().click();
         await brief.locator("[data-brief-remind-confirm]").waitFor();

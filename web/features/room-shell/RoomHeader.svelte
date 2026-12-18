@@ -34,7 +34,7 @@
   } from "../room-sidebar/model";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import type { SidebarProps } from "../../app/sidebar";
-  import { isChatChannelId } from "../../../shared/dm";
+  import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
   import { dmPeer, roomAvatarVersion } from "../room-scope/model";
   import { isPanelToggleKey, phoneMenuPanes } from "./panelViews";
   import { sidePanelLauncher } from "./sidePanel";
@@ -347,9 +347,10 @@
   const phoneMenu = $derived(
     phonePanes.filter((item) => !BAR_PANES.includes(item.pane)),
   );
-  // The smart Inbox's main thread (approved mock v5): "Inbox", and that only you see it.
+  // The smart Inbox's main thread is the conversation "chat" (mock chat-inbox-v3): your Inbox, with chat's notices and
+  // news and a summary that only you see.
   const soloMain = $derived(solo && header.thread === "main");
-  const soloSubtitle = $derived(t("Só você e seus agents veem"));
+  const soloSubtitle = $derived(t("Seu Inbox · resumo só seu"));
   const phoneSubtitle = $derived(
     soloMain
       ? soloSubtitle
@@ -507,7 +508,13 @@
     onclick={(event) => {
       if (live(event)) header.onopenside();
     }}
-    >{#if group}<!-- A group conversation: two of its people's faces. --><Avatar
+    >{#if soloMain}<!-- The Inbox, "chat": chat's own picture. --><RoomAvatar
+        title={CHANNEL_NAME}
+        icon={null}
+        person={{ email: "ai" }}
+        lang={en ? "en" : "pt"}
+        surface="background"
+      />{:else if group}<!-- A group conversation: two of its people's faces. --><Avatar
         subject={{
           kind: "group",
           people: others,
@@ -544,13 +551,19 @@
           >{sheetPane
             ? paneLabel(sheetPane, en)
             : soloMain
-              ? "Inbox"
+              ? CHANNEL_NAME
               : phoneTitle}</span
         ><Icon icon="chevron-down" size={16} class="shrink-0" /></span
       >{#if sheetPane || phoneSubtitle}<span
           data-phone-room
-          class="max-w-full truncate text-xs leading-4 text-muted-foreground"
-          >{sheetPane ? header.room.book.title : phoneSubtitle}</span
+          class="flex max-w-full min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground"
+          >{#if soloMain && !sheetPane}<Icon
+              icon="lock-01"
+              size={12}
+              class="shrink-0"
+            />{/if}<span class="truncate"
+            >{sheetPane ? header.room.book.title : phoneSubtitle}</span
+          ></span
         >{/if}</span
     ></button
   >
@@ -563,8 +576,15 @@
       {#if soloMain}<span
           data-smart-title
           class="flex min-w-0 flex-col leading-5"
-          ><b class="truncate text-sm font-semibold">Inbox</b><span
-            class="truncate text-xs text-muted-foreground">{soloSubtitle}</span
+          ><b class="truncate text-sm font-semibold">{CHANNEL_NAME}</b><span
+            class="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
+            ><span class="truncate"
+              >{t("Seu Inbox · avisos, novidades e resumo")}</span
+            ><span aria-hidden="true">·</span><Icon
+              icon="lock-01"
+              size={12}
+              class="shrink-0"
+            /><span class="shrink-0">{t("resumo só seu")}</span></span
           ></span
         >{:else}<RoomBarTitle
           room={header.room}

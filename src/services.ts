@@ -1118,6 +1118,10 @@ export function services(
         until,
       );
     },
+    keepBrief: async (book, thread) => {
+      const id = await openSmartInbox(env, email, en);
+      return bookStub(env, id).briefKeep(id, email, `${book}/${thread}`);
+    },
     broadcasts: {
       preview: async (audience) => {
         const r = await resolveAudience(env.DB, email, audience);

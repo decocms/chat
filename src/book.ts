@@ -240,6 +240,7 @@ import {
   CHANNEL_COMMANDS,
   CHANNEL_NAME,
   CHANNEL_REFUSED,
+  CHAT_NOTICE_PREFIX,
   isChatChannelId,
   isSmartInboxId,
 } from "../shared/dm";
@@ -501,6 +502,11 @@ const SMART_REVIEW_KEY = "smart_review_day";
 const BRIEF_KEY = "inbox_brief";
 /** What the summary hides until a time ("Adiar"): key (book/thread) → until (ms). */
 const BRIEF_SNOOZE_KEY = "inbox_brief_snooze";
+/** "Não fechar" on a "parece concluída" row: key (book/thread) → when (ms). Not offered as done again before a newer
+ *  line (shared/inboxBrief.ts classifyBrief `kept`). */
+const BRIEF_KEEP_KEY = "inbox_brief_keep";
+/** The last chat channel message id that this smart Inbox copied (Book.chatMirror). */
+const CHAT_MIRROR_KEY = "chat_mirror";
 /** Who each stuck thread waits on, as found before (src/inboxBrief.ts WhoCache). */
 const BRIEF_WHO_KEY = "inbox_brief_who";
 /** A poll's options as stored: trimmed, cut to their limit, the empty ones dropped, at most POLL_MAX_OPTIONS. */
@@ -639,7 +645,15 @@ export function coalesce(box: PersonEvent[], event: PersonEvent) {
 }
 /** New threads a channel bot may open in one room in an hour (botThread): a leaked token can't flood a room. */
 export const BOT_THREADS_PER_HOUR = 60;
-export type BotThreadCode = "not_found" | "not_own" | "not_main" | "killed" | "taken" | "absent" | "limit" | "failed";
+export type BotThreadCode =
+  | "not_found"
+  | "not_own"
+  | "not_main"
+  | "killed"
+  | "taken"
+  | "absent"
+  | "limit"
+  | "failed";
 
 export class Book extends DurableObject<Env> {
   sql: SqlStorage;
@@ -1237,7 +1251,15 @@ export class Book extends DurableObject<Env> {
             ...review.map(({ t, e }) =>
               DB.prepare(
                 `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, '', ?, ?)`,
-              ).bind(id, `t${t.id}`, t.owner, e.id, e.title, t.title, Date.now()),
+              ).bind(
+                id,
+                `t${t.id}`,
+                t.owner,
+                e.id,
+                e.title,
+                t.title,
+                Date.now(),
+              ),
             ),
             ...threadWaits,
             ...bc.statements,
@@ -1419,7 +1441,9 @@ export class Book extends DurableObject<Env> {
   async syncThreadWaits(owners?: string[]) {
     const id = this.get("book_id");
     if (!id) return;
-    await this.writeThreadWaits(id, (statements) => this.env.DB.batch(statements));
+    await this.writeThreadWaits(id, (statements) =>
+      this.env.DB.batch(statements),
+    );
     if (owners) this.ctx.waitUntil(poke(this.env, owners, { t: "me" }));
     else this.pokeMembers();
   }
@@ -3175,16 +3199,19 @@ export class Book extends DurableObject<Env> {
     } else {
       // The Inbox may show a draft or a task instead of a post. Count messages
       // the caller already read in this thread too, without the room's baseline.
-      const seen = this.sql.exec<{ id: number | null }>(
-        `SELECT max(id) AS id FROM messages
+      const seen =
+        this.sql
+          .exec<{ id: number | null }>(
+            `SELECT max(id) AS id FROM messages
          WHERE thread = ?1 AND id <= max(?2, coalesce((
            SELECT last_id FROM thread_reads WHERE email = ?3 AND thread = ?1
          ), 0)) AND ${VISIBLE_SQL()}`,
-        thread,
-        seenId ?? Number.MAX_SAFE_INTEGER,
-        email,
-        email,
-      ).one().id ?? 0;
+            thread,
+            seenId ?? Number.MAX_SAFE_INTEGER,
+            email,
+            email,
+          )
+          .one().id ?? 0;
       // A newer post for this person may have resolved its mention with an older ping still in the unread slot.
       const refsContext = {
         members,
@@ -3200,21 +3227,22 @@ export class Book extends DurableObject<Env> {
         refs: string | null;
         text: string | null;
       }>(
-          // raw-text: resolveRefs reads only the public mention links and tags.
-          `SELECT author, kind, refs, CASE WHEN private_to IS NULL AND refs IS NULL THEN text END AS text FROM messages
+        // raw-text: resolveRefs reads only the public mention links and tags.
+        `SELECT author, kind, refs, CASE WHEN private_to IS NULL AND refs IS NULL THEN text END AS text FROM messages
            WHERE thread = ? AND id > ? AND (
              (${INBOX_PREVIEW_SQL} AND (author = ? OR instr(refs, ?) > 0 OR (refs IS NULL AND instr(text, '@') > 0)))
              OR (private_to = ? AND author = ? AND ${PARTICIPATION_SQL})
            )`,
-          thread,
-          seen,
-          email,
-          JSON.stringify(email),
-          email,
-          email,
-        );
+        thread,
+        seen,
+        email,
+        JSON.stringify(email),
+        email,
+        email,
+      );
       for (const row of newLines) {
-        const refs = storedRefs(row.refs) ??
+        const refs =
+          storedRefs(row.refs) ??
           (row.text ? resolveRefs(row.text, refsContext, row.author) : null); // raw-text: only its mentions are read
         const mentions = refs?.people.map((person) => person.email);
         if (threadReason({ ...row, mentions }, email))
@@ -3282,7 +3310,8 @@ export class Book extends DurableObject<Env> {
     for (const { email } of restored) {
       // The post that brought the person back is the first new message they can be notified about.
       this.readThread(email, line.thread, line.id - 1);
-      const unread = !seen.has(email) && this.unreadThreads(email, "", line.thread).length;
+      const unread =
+        !seen.has(email) && this.unreadThreads(email, "", line.thread).length;
       this.threadFollowChanged(email, unread ? line.thread : undefined);
     }
     this.ctx.waitUntil(this.syncThreadDismissals());
@@ -3291,13 +3320,23 @@ export class Book extends DurableObject<Env> {
   }
   /** Project dismissal changes on the same queue as the unread waits. After a failure the room's alarm retries. */
   private syncThreadDismissals() {
-    if (!this.sql.exec(`SELECT 1 FROM thread_dismissals WHERE synced = 0 LIMIT 1`).toArray().length)
+    if (
+      !this.sql
+        .exec(`SELECT 1 FROM thread_dismissals WHERE synced = 0 LIMIT 1`)
+        .toArray().length
+    )
       return Promise.resolve();
     return this.unreadD1(async () => {
       const book = this.get("book_id");
       if (!book || this.deleted) return;
       const rows = this.sql
-        .exec<{ email: string; thread: string; marker: number; dismissed: number; revision: number }>(
+        .exec<{
+          email: string;
+          thread: string;
+          marker: number;
+          dismissed: number;
+          revision: number;
+        }>(
           `SELECT email, thread, marker, dismissed, coalesce(revision, marker) AS revision
            FROM thread_dismissals WHERE synced = 0 LIMIT 25`,
         )
@@ -3307,17 +3346,23 @@ export class Book extends DurableObject<Env> {
       try {
         await db.batch(
           rows.flatMap(({ email, thread, marker, dismissed, revision }) => [
-            db.prepare(
-              `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision)
+            db
+              .prepare(
+                `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision)
                SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at IS NULL)
                ON CONFLICT (book_id, thread, email) DO UPDATE SET marker = excluded.marker,
                  dismissed = excluded.dismissed, revision = excluded.revision
                WHERE coalesce(thread_dismissals.revision, thread_dismissals.marker) <= excluded.revision`,
-            ).bind(book, thread, email, marker, dismissed, revision),
+              )
+              .bind(book, thread, email, marker, dismissed, revision),
             ...(dismissed
-              ? [db.prepare(
-                  `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref = ? AND coalesce(last_id, 0) <= ?`,
-                ).bind(book, email, unreadWaitRef(thread), revision)]
+              ? [
+                  db
+                    .prepare(
+                      `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref = ? AND coalesce(last_id, 0) <= ?`,
+                    )
+                    .bind(book, email, unreadWaitRef(thread), revision),
+                ]
               : []),
           ]),
         );
@@ -3967,6 +4012,7 @@ export class Book extends DurableObject<Env> {
       now,
       snoozed,
       this.jsonMeta<WhoCache>(BRIEF_WHO_KEY) ?? {},
+      this.jsonMeta<Record<string, number>>(BRIEF_KEEP_KEY) ?? {},
     );
     this.set(BRIEF_WHO_KEY, JSON.stringify(cache));
     const sig = briefSig(brief);
@@ -4057,6 +4103,26 @@ export class Book extends DurableObject<Env> {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 200);
     this.set(BRIEF_SNOOZE_KEY, JSON.stringify(Object.fromEntries(kept)));
+    return true;
+  }
+  /** "Não fechar" (M) on a "parece concluída" row: that thread is not offered as done again until a newer line, for
+   *  the owner of this smart Inbox only. At most 200 rows: the oldest go first. No D1. */
+  async briefKeep(
+    bookId: string,
+    owner: string,
+    key: string,
+    now = Date.now(),
+  ): Promise<boolean> {
+    this.bind(bookId);
+    if (!this.isSmartInbox || this.deleted) return false;
+    if (!(await this.members()).includes(owner)) return false;
+    const all = this.jsonMeta<Record<string, number>>(BRIEF_KEEP_KEY) ?? {};
+    all[key] = now;
+    const kept = Object.entries(all)
+      .filter(([, at]) => typeof at === "number")
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 200);
+    this.set(BRIEF_KEEP_KEY, JSON.stringify(Object.fromEntries(kept)));
     return true;
   }
   /** The person a stuck thread of `me` waits on (src/inboxBrief.ts): the last other person who wrote in it (not an
@@ -5097,6 +5163,94 @@ export class Book extends DurableObject<Env> {
         },
       );
     return { ok: true, id: m.id };
+  }
+  /** chat's messages in this channel after `after`, oldest first (at most `limit`, the newest ones): what the owner's
+   *  smart Inbox copies (src/smartInbox.ts mirrorChannel). Deleted ones are left out. */
+  channelSince(
+    bookId: string,
+    after: number,
+    limit = 20,
+  ): { id: number; text: string; files: number }[] {
+    this.bind(bookId);
+    if (!this.isChannel) return [];
+    return this.sql
+      .exec<{ id: number; text: string | null; files: string | null }>(
+        `SELECT id, text, files FROM messages WHERE author = 'ai' AND id > ? AND deleted IS NULL ORDER BY id DESC LIMIT ?`,
+        after,
+        Math.max(1, Math.min(limit, 50)),
+      )
+      .toArray()
+      .reverse()
+      .map((r) => ({
+        id: r.id,
+        text: r.text ?? "", // raw-text: copied as is into the smart Inbox (chatMirror), the same message
+        files: r.files ? (JSON.parse(r.files) as unknown[]).length : 0,
+      }));
+  }
+  /** The last chat channel message that this smart Inbox copied (0: none yet). */
+  chatMirrorMark(bookId: string): number {
+    this.bind(bookId);
+    return Number(this.get(CHAT_MIRROR_KEY) ?? 0) || 0;
+  }
+  /** Copies chat's channel messages into this smart Inbox (src/smartInbox.ts mirrorChannel), so the person reads one
+   *  conversation, "chat": each one as chat's line, with client_id CHAT_NOTICE_PREFIX + its channel id (one copy, also
+   *  when two opens run at once) and, when it had files, a link to it in the channel. Quiet: no unread, no push (the
+   *  channel already notified), no agent wakes. Returns how many it posted. */
+  chatMirror(
+    bookId: string,
+    channel: string,
+    items: readonly { id: number; text: string; files: number }[],
+    origin: string,
+    en: boolean,
+  ): number {
+    this.bind(bookId);
+    if (!this.isSmartInbox || this.deleted || !isChatChannelId(channel))
+      return 0;
+    let posted = 0;
+    let mark = this.chatMirrorMark(bookId);
+    for (const item of items) {
+      if (item.id <= mark) continue;
+      mark = item.id;
+      const key = `${CHAT_NOTICE_PREFIX}${item.id}`;
+      // No wait from the check to the insert: a second open at the same time finds it.
+      if (this.byClientId("ai", null, key, item.text)) continue; // raw-text: the copy's own text, for its dedupe
+      if (!item.text.trim() && !item.files) continue; // raw-text: an empty notice with no file is not copied
+      const card = item.files
+        ? cardOf(
+            {
+              root: "c",
+              elements: {
+                c: { type: "Card", props: {}, children: ["a"] },
+                a: { type: "Actions", props: {}, children: ["b"] },
+                b: {
+                  type: "LinkButton",
+                  props: {
+                    label: en ? "See the files" : "Ver os arquivos",
+                    url: `${origin}/b/${channel}#m${item.id}`,
+                  },
+                  children: [],
+                },
+              },
+            },
+            bookId,
+          )
+        : undefined;
+      this.addMessage(
+        "main",
+        "ai",
+        item.text /* raw-text: a copy of the channel's message */,
+        {
+          clientId: key,
+          quiet: true,
+          noWake: true,
+          noPush: true,
+          ...(card ? { card } : {}),
+        },
+      );
+      posted++;
+    }
+    this.set(CHAT_MIRROR_KEY, String(mark));
+    return posted;
   }
   /** The file that this key put in the channel; with `id`, keeps it under the key (the first one stays). */
   channelFile(bookId: string, key: string, id?: string): string | null {
@@ -7848,7 +8002,10 @@ export class Book extends DurableObject<Env> {
       .exec<{
         name: string;
         type: string;
-      }>(`SELECT name, type FROM files WHERE id = ? AND deleted IS NULL`, fileId)
+      }>(
+        `SELECT name, type FROM files WHERE id = ? AND deleted IS NULL`,
+        fileId,
+      )
       .toArray()[0];
     return row ? { name: row.name, type: row.type } : null;
   }
@@ -8799,7 +8956,12 @@ export class Book extends DurableObject<Env> {
    *  row "*" is where the person started to be tracked; nothing before it is new to them. Reading up to the message
    *  that made the conversation unread for you (ping_id) reads it: its u row leaves D1. A heartbeat with nothing new
    *  writes nothing (both statements are conditional). */
-  readThread(email: string, thread: string, upto?: number, clearThrough?: number) {
+  readThread(
+    email: string,
+    thread: string,
+    upto?: number,
+    clearThrough?: number,
+  ) {
     const id =
       upto ??
       (this.sql
@@ -9391,9 +9553,9 @@ export class Book extends DurableObject<Env> {
     );
     const start = reads.get("*") ?? top;
     const dismissed = new Set(this.dismissedThreads(email));
-    const threads = (only ? [only] : ["main", ...this.epics().map((e) => e.id)]).filter(
-      (t) => t !== open && !dismissed.has(t),
-    );
+    const threads = (
+      only ? [only] : ["main", ...this.epics().map((e) => e.id)]
+    ).filter((t) => t !== open && !dismissed.has(t));
     // The rule is the replica's (shared/threadForYou.ts unreadLine); the cursor stops at the first line that counts.
     return threads.filter((thread) => {
       for (const line of this.sql.exec<{
@@ -10139,7 +10301,8 @@ export class Book extends DurableObject<Env> {
     };
     // The claim on each message of its human (msg 7268, PR 4): the agent of theirs that took it first.
     // A webhook's line is claimed room-wide (agentAck): every agent sees who took it.
-    const hook = (m: { agent_kind?: string | null }) => m.agent_kind === WEBHOOK_KIND;
+    const hook = (m: { agent_kind?: string | null }) =>
+      m.agent_kind === WEBHOOK_KIND;
     const hooked = new Set(rows.filter(hook).map((m) => m.id));
     const claims = email
       ? this.claimsOf([...own.map((m) => m.id), ...hooked])
@@ -10240,7 +10403,9 @@ export class Book extends DurableObject<Env> {
               )
             : undefined,
         claimed_by_id:
-          (m.author === email && !m.kind) || hook(m) ? claimedById(m.id) : undefined,
+          (m.author === email && !m.kind) || hook(m)
+            ? claimedById(m.id)
+            : undefined,
         agent_id: m.agent_id || undefined,
         refs: m.refs,
         // It is for agents of the human that are offline (msg 7268 2.4): it waits in their queue until they come back.
@@ -11321,7 +11486,10 @@ export class Book extends DurableObject<Env> {
     // two people's reviewers raced on decocms/editor#194 with a wait-and-reread claim).
     const hook =
       this.sql
-        .exec<{ k: string | null }>(`SELECT agent_kind AS k FROM messages WHERE id = ?`, id)
+        .exec<{ k: string | null }>(
+          `SELECT agent_kind AS k FROM messages WHERE id = ?`,
+          id,
+        )
         .toArray()[0]?.k === WEBHOOK_KIND;
     if ((shared || hook) && status === "doing")
       this.sql.exec(
@@ -12758,7 +12926,13 @@ export class Book extends DurableObject<Env> {
     create = true,
     now = Date.now(),
   ): Promise<
-    | { ok: true; thread: string; created: boolean; done: boolean; bot_lines: number }
+    | {
+        ok: true;
+        thread: string;
+        created: boolean;
+        done: boolean;
+        bot_lines: number;
+      }
     | { ok: false; code: BotThreadCode; error: string; thread?: string }
   > {
     this.bind(bookId);
@@ -12769,11 +12943,24 @@ export class Book extends DurableObject<Env> {
         fromMsg,
       )
       .toArray()[0];
-    if (!line) return { ok: false, code: "not_found", error: "from_message_id: not found" };
+    if (!line)
+      return {
+        ok: false,
+        code: "not_found",
+        error: "from_message_id: not found",
+      };
     if (line.author.toLowerCase() !== me)
-      return { ok: false, code: "not_own", error: "from_message_id: a bot opens threads from its own lines only" };
+      return {
+        ok: false,
+        code: "not_own",
+        error: "from_message_id: a bot opens threads from its own lines only",
+      };
     if (line.thread !== "main")
-      return { ok: false, code: "not_main", error: "from_message_id: a line in main (a thread starts there)" };
+      return {
+        ok: false,
+        code: "not_main",
+        error: "from_message_id: a line in main (a thread starts there)",
+      };
     const killed = this.killedOfMessage(fromMsg);
     if (killed) return { ok: false, code: "killed", error: THREAD_KILLED };
     const found = (id: string, created: boolean) => {
@@ -12802,22 +12989,57 @@ export class Book extends DurableObject<Env> {
     if (had) return found(had.id, false);
     // Someone else's thread from this line (a person's, an answer or auto thread): never taken, never reopened.
     const theirs = this.sql
-      .exec<{ id: string }>(`SELECT id FROM epics WHERE from_msg = ? AND killed IS NULL ORDER BY ts LIMIT 1`, fromMsg)
+      .exec<{ id: string }>(
+        `SELECT id FROM epics WHERE from_msg = ? AND killed IS NULL ORDER BY ts LIMIT 1`,
+        fromMsg,
+      )
       .toArray()[0];
     if (theirs)
-      return { ok: false, code: "taken", error: "someone else opened a thread from this line", thread: theirs.id };
-    if (!create) return { ok: false, code: "absent", error: "no thread from this line yet" };
+      return {
+        ok: false,
+        code: "taken",
+        error: "someone else opened a thread from this line",
+        thread: theirs.id,
+      };
+    if (!create)
+      return {
+        ok: false,
+        code: "absent",
+        error: "no thread from this line yet",
+      };
     const recent = Number(
       this.sql
-        .exec<{ n: number }>(`SELECT count(*) AS n FROM epics WHERE created_by = ? AND ts > ?`, me, now - 3_600_000)
+        .exec<{ n: number }>(
+          `SELECT count(*) AS n FROM epics WHERE created_by = ? AND ts > ?`,
+          me,
+          now - 3_600_000,
+        )
         .toArray()[0]?.n ?? 0,
     );
     if (recent >= BOT_THREADS_PER_HOUR)
-      return { ok: false, code: "limit", error: `at most ${BOT_THREADS_PER_HOUR} new threads an hour for a bot in a room` };
-    const out = await this.agentEpic(bookId, email, title, why, [], via, fromMsg, "", true);
+      return {
+        ok: false,
+        code: "limit",
+        error: `at most ${BOT_THREADS_PER_HOUR} new threads an hour for a bot in a room`,
+      };
+    const out = await this.agentEpic(
+      bookId,
+      email,
+      title,
+      why,
+      [],
+      via,
+      fromMsg,
+      "",
+      true,
+    );
     if (!out.ok || !("epic_id" in out) || !out.epic_id) {
       const error = ("error" in out && out.error) || "thread not created";
-      return { ok: false, code: error === THREAD_KILLED ? "killed" : "failed", error };
+      return {
+        ok: false,
+        code: error === THREAD_KILLED ? "killed" : "failed",
+        error,
+      };
     }
     return found(out.epic_id, true);
   }

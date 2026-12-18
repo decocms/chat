@@ -30,11 +30,18 @@
   import BroadcastComposer from "../broadcasts/BroadcastComposer.svelte";
   import { createBroadcastApi } from "../broadcasts/api";
   import PinnedRooms from "./PinnedRooms.svelte";
+  import ChatPinned from "../smart-inbox/ChatPinned.svelte";
   import SmartSidebar, {
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
   import { inboxNeedsYou } from "../waits/model";
-  import { isConversationRoom, personName, personVersion } from "../home/model";
+  import {
+    chatChannelRow,
+    isConversationRoom,
+    personName,
+    personVersion,
+    unreadCount,
+  } from "../home/model";
   import InboxSearchResults from "../room-sidebar/InboxSearchResults.svelte";
   import type { SearchFilter } from "../chat/roomSearch";
   import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
@@ -398,6 +405,17 @@
       $application.route.kind === "room" &&
       isSmartInboxId($application.route.target.roomId),
   );
+  // The Inbox, "chat", has chat's notices of the chat channel (src/smartInbox.ts mirrorChannel): open, it reads them
+  // there, so the channel's row (the pinned "chat"'s dot) is read too.
+  $effect(() => {
+    if (!smartRoomDesk && !smartPhoneRoom) return;
+    const channel = chatChannelRow($personal.me);
+    if (
+      channel &&
+      unreadCount(channel, $personal.seen[channel.id] ?? 0) !== null
+    )
+      untrack(() => services.navigation.markRead(channel.id));
+  });
   // The sidebar bar's search (SmartSidebar, its last button) is always there on a computer (Gimenes, 2026-12-18: one
   // search, in the sidebar's bar). Only what it searches changes: the open DM or group ("Buscar na conversa"), else
   // the smart Inbox's room ("Buscar no Inbox"): open, or by its id under the home, `/?inbox` and a thread the Inbox
@@ -987,7 +1005,19 @@
                   personVersion($personal.me ?? null, email),
               },
             }}
-            >{#snippet action()}{#if $personal.me}<NewMessage
+            >{#snippet pinned()}<ChatPinned
+                me={$personal.me}
+                seen={$personal.seen}
+                selected={smartRoomDesk}
+                lang={services.language === "en" ? "en" : "pt"}
+                now={$personal.now}
+                onopen={() => {
+                  if (current())
+                    void services.navigation.callbacks
+                      .smartInbox?.()
+                      .catch(() => {});
+                }}
+              />{/snippet}{#snippet action()}{#if $personal.me}<NewMessage
                   me={$personal.me}
                   lang={services.language}
                   onconnect={services.navigation.callbacks.connect}
