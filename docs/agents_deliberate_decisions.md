@@ -8199,4 +8199,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Keep `users.lang` as is (the line stays in English for these people). Always use the sender's language (Viktor asked for the recipient's first). Count a guessed language of the sender (the same guess that caused this). A new `via` for the DM card (a protocol change for an analytics detail).
 - Risk: low. A person who reads English and never used the switch gets a Portuguese line from a sender with no picked language.
 - Undo: Revert the pull request. The column stays, unused.
+
+### 2026-12-18 · fix/topbar-loading-slots · The top bar's loading state has the loaded bar's slots; the status pill has one width
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat e29d6c87, msg 3287): the loading states of the top bar must match the buttons that render, to minimize its layout shift. `--topbar-cls` measured the desktop bar at 1440 px and 1100 px with calls on: a room's main thread and a DM already matched; a room's thread had no slot for its status pill (the loaded bar added a 113 px pill); a thread the Inbox opened (`?inbox=1`) drew ◫ and an old ✕ (2 slots) where the bar has the status, link, Webhooks, Convidar pessoas, Call and ◫ (6 slots).
+- Decision: `RoomSkeleton` draws the loaded bar's slots from the route: in a room's thread (also beside the Inbox's list) the status pill's slot first, then the star (only in the room), link, Webhooks, the invite (a member), Call, ⋮ (no hover) and ◫; no ✕. The status pill in the top bar has one width whatever its status, 128 px (the widest label, "Em revisão", is 126 px; 32 px with only its icon in a narrow bar), in `room-shell/shape.ts` for the bar and its loading slot, because the status is not known before the room loads. Call stays reserved, as before, where the room has calls (production); without `REALTIME_SFU_*` the loaded bar has no Call, so the scene needs calls on.
+- Other options: A loading pill as wide as "Fazendo" that grows or shrinks with the status (it moves the title and, beside the Inbox's list, all the buttons). Draw the status only after the room loads (the bar's buttons on the right stay, but the title shrinks).
+- Risk: low
+- Undo: Revert the pull request.
 - Status: open

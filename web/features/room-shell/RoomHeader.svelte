@@ -52,6 +52,7 @@
     HEADER_CONTAINER,
     HEADER_ICON_BUTTON,
     HEADER_PHONE_ICON,
+    HEADER_STATUS_WIDTH,
     HEADER_TITLE_MIN,
   } from "./shape";
   import {
@@ -647,7 +648,10 @@
          and beside the Home's list (Gimenes msg 3102). A narrow bar keeps only its icon. Phones have none (#4065). -->
       <div
         data-header-status
-        class="hidden shrink-0 items-center @max-xl/room-topbar:[--epic-status-detail:none] @max-xl/room-topbar:[--epic-status-padding:0px] @max-xl/room-topbar:[--epic-status-width:calc(var(--spacing)*8)] md:flex"
+        class={[
+          "hidden shrink-0 items-center @max-xl/room-topbar:[--epic-status-detail:none] @max-xl/room-topbar:[--epic-status-padding:0px] md:flex",
+          HEADER_STATUS_WIDTH,
+        ]}
       >
         <EpicActions
           epic={statusEpic}

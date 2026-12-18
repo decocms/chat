@@ -31,6 +31,7 @@
     HEADER_PANEL_TAB_CLOSE,
     HEADER_PANEL_TAB_CONTENT,
     HEADER_PHONE_ICON,
+    HEADER_STATUS_SLOT,
     HEADER_TITLE_MIN,
     MESSAGE_AVATAR,
     MESSAGE_ROW,
@@ -97,6 +98,10 @@
     browser ? createRoomLayoutBrowser(browser).storage : null,
   );
   const documentPane = $derived(solo ? "doc" : savedPane);
+  // A room's bar (not a DM, a group conversation or the smart Inbox): the room's actions and the invite.
+  const roomBar = $derived(!dm && !solo);
+  // A room's thread has its status first on the right, beside the Inbox's list too.
+  const statusSlot = $derived(roomBar && thread !== "main");
 </script>
 
 {#snippet mark(size: string, square = "")}
@@ -115,6 +120,7 @@
 
 {#snippet desktopIcon(icon: IconName, extra = "")}
   <span
+    data-bar-slot
     class={[
       buttonVariants({ variant: "ghost", size: HEADER_ICON_BUTTON }),
       "text-muted-foreground",
@@ -219,7 +225,10 @@
         "pointer-events-none hidden min-w-0 items-center gap-1 border-b border-border pr-3 pl-5 md:col-start-2 md:row-start-1 md:flex",
       ]}
     >
-      <div class={["flex flex-1 items-center", HEADER_TITLE_MIN]}>
+      <div
+        data-header-title
+        class={["flex flex-1 items-center", HEADER_TITLE_MIN]}
+      >
         {#if solo && thread === "main"}<span
             class="flex min-w-0 flex-col leading-5"
             ><b class="truncate text-sm font-semibold">chat</b><span
@@ -244,11 +253,17 @@
           </span>
         {/if}
       </div>
-      {#if !half && !solo}{#each ["star-01", "link-01", "zap"] as const as icon (icon)}
+      <!-- The loaded bar's slots, in its order and sizes (RoomHeader), from what the route already says (Gimenes msg
+           3287): a thread's status, the room's actions (the star only in the room, not beside the Inbox's list), the
+           invite, the call, ⋮ without hover, ◫. Nothing here is added or removed when the room lands. -->
+      {#if statusSlot}<Skeleton data-bar-slot class={HEADER_STATUS_SLOT} />{/if}
+      {#if roomBar && !beside}{@render desktopIcon("star-01")}{/if}
+      {#if roomBar}{#each ["link-01", "zap"] as const as icon (icon)}
           {@render desktopIcon(icon)}
         {/each}{/if}
-      {#if !half && !solo && member}{@render desktopIcon("user-plus-01")}{/if}
-      {#if !beside && !channel && !room?.in_call}<span
+      {#if roomBar && member}{@render desktopIcon("user-plus-01")}{/if}
+      {#if !channel && !room?.in_call}<span
+          data-bar-slot
           class={[
             buttonVariants({ variant: "ghost", size: HEADER_BUTTON }),
             HEADER_COMPACT_BUTTON,
@@ -258,12 +273,11 @@
             >{t("Call")}</span
           ></span
         >{/if}
-      {#if !beside && thread !== "main" && member}{@render desktopIcon(
+      {#if thread !== "main" && member}{@render desktopIcon(
           "dots-vertical",
           "[@media(hover:hover)]:hidden",
         )}{/if}
       {#if !documentOpen}{@render desktopIcon("layout-right")}{/if}
-      {#if beside}{@render desktopIcon("x")}{/if}
       {#if solo}{@render desktopIcon("cpu-chip-01", "size-9 rounded-full")}{/if}
     </header>
 
