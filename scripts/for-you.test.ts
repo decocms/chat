@@ -129,6 +129,7 @@ function fixture(
   };
   const pending: Promise<unknown>[] = [];
   const poked: string[] = [];
+  const followingProjected: { email: string; book: string }[] = [];
   const log: string[] = [];
   const ctx = {
     storage: { sql, getAlarm: async () => null, setAlarm: async () => {} },
@@ -145,8 +146,13 @@ function fixture(
       PEOPLE: {
         idFromName: (email: string) => email,
         get: (email: string) => ({
-          fetch: async () => {
+          fetch: async (url: string, init?: RequestInit) => {
             poked.push(email);
+            if (url === "https://person/poke" && typeof init?.body === "string") {
+              const event = JSON.parse(init.body);
+              if (event?.what === "threadFollowProjected")
+                followingProjected.push({ email, book: event.book });
+            }
             return new Response("ok");
           },
         }),
@@ -206,7 +212,19 @@ function fixture(
     await settle();
     return id;
   };
-  return { book, db, room, news, row, say, thread, settle, poked, log };
+  return {
+    book,
+    db,
+    room,
+    news,
+    row,
+    say,
+    thread,
+    settle,
+    poked,
+    followingProjected,
+    log,
+  };
 }
 
 type Row = {
@@ -740,6 +758,27 @@ test("a newer private question protects only its own account from a stale dismis
   });
   expect(f.news()).toEqual([]);
   expect(f.row(voce, `a${ask.id}`)).toBeTruthy();
+});
+
+test("a recovered For You row tells only its owner to refresh the room projection", async () => {
+  const f = fixture();
+  const thread = await f.thread("Retomar");
+  f.room
+    .query(`INSERT INTO for_you_retry (thread, scan, reasons) VALUES (?, 0, ?)`)
+    .run(thread, JSON.stringify([[bia, ["wrote"]], [dani, ["wrote"]]]));
+  f.db.query(`DELETE FROM members WHERE email = ?`).run(dani);
+  expect(who(f, thread).bia).toBeUndefined();
+  expect(f.followingProjected).toEqual([]);
+
+  await f.book.forYouFlush();
+  await f.settle();
+  expect(who(f, thread).bia).toEqual(["wrote"]);
+  expect(who(f, thread).dani).toBeUndefined();
+  expect(f.followingProjected).toEqual([{ email: bia, book: "room01" }]);
+
+  await f.book.forYouFlush();
+  await f.settle();
+  expect(f.followingProjected).toEqual([{ email: bia, book: "room01" }]);
 });
 
 test("a retry cannot restore a departed member's Inbox row, but joining can reproject it", async () => {

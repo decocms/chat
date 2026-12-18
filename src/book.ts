@@ -1866,6 +1866,8 @@ export class Book extends DurableObject<Env> {
         `SELECT thread, scan, reasons FROM for_you_retry LIMIT 40`,
       )
       .toArray();
+    const retriedThreads = new Set(retries.map(({ thread }) => thread));
+    const recovered = new Set<string>();
     for (const { thread, scan, reasons } of retries) {
       const entry = this.forYouPending.get(thread) ?? {
         scan: false,
@@ -1963,6 +1965,7 @@ export class Book extends DurableObject<Env> {
             p.email,
             p.why,
           );
+          if (retriedThreads.has(thread)) recovered.add(p.email);
         }
         this.sql.exec(
           `INSERT INTO for_you_heads (thread, sig, esig) VALUES (?, ?, ?)
@@ -1995,6 +1998,9 @@ export class Book extends DurableObject<Env> {
         `DELETE FROM for_you_retry WHERE thread IN (SELECT value FROM json_each(?))`,
         JSON.stringify(pending.map(([thread]) => thread)),
       );
+    // A successful scoped read may have stopped at the local preview before this retry restored its cursor.
+    if (recovered.size)
+      this.ctx.waitUntil(this.followingProjected(bookId, recovered));
     // More than one batch's worth: the rest goes next, in the same queue.
     if (this.forYouPending.size || retries.length === 40) {
       const next = this.forYouQ
@@ -3249,19 +3255,22 @@ export class Book extends DurableObject<Env> {
         .map((row) => row.email);
       if (restored.length)
         this.ctx.waitUntil(
-          this.forYouQ.then(() =>
-            poke(this.env, restored, {
-              t: "room",
-              book,
-              kind: "state",
-              what: "threadFollowProjected",
-              ids: [],
-            }),
-          ),
+          this.forYouQ.then(() => this.followingProjected(book, restored)),
         );
       await poke(this.env, rows.map(({ email }) => email), { t: "me" });
       if (rows.length === 25) await this.wakeAt(Date.now() + 1_000);
     });
+  }
+  private async followingProjected(book: string, emails: Iterable<string>) {
+    const people = [...new Set(emails)];
+    for (let i = 0; i < people.length; i += 50)
+      await poke(this.env, people.slice(i, i + 50), {
+        t: "room",
+        book,
+        kind: "state",
+        what: "threadFollowProjected",
+        ids: [],
+      });
   }
   /** The members' open apps refetch what they see outside this room (rail, waits): src/person.ts. */
   // msg: only a new message or rename (touch): a tab with this room open already has it and skips the /api/me refetch.
