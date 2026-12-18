@@ -46,7 +46,7 @@ export type ApplicationState = {
 export type ApplicationBrowser = {
   origin: string;
   href(): string;
-  history: Pick<History, "pushState" | "replaceState">;
+  history: Pick<History, "pushState" | "replaceState" | "back" | "state">;
   socketUrl(path: string): string;
   visible(): boolean;
   listenVisibility(callback: () => void): () => void;

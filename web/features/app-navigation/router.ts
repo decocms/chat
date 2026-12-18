@@ -5,6 +5,7 @@ import {
   type RoomTarget,
 } from "../home/model";
 import { appRouteTarget } from "../apps/model";
+import { inAppEntry, keepInApp } from "../navigation/back";
 export type ApplicationRoute =
   /** `/?inbox`: your Inbox for all rooms, as the home's page (HomeInbox). */
   | { kind: "home"; inbox?: true }
@@ -85,7 +86,7 @@ export function applicationRoute(href: string): ApplicationRoute {
 /** URL/history only. Room/editor/viewer internals remain explicit lifecycle callbacks during their migration. */
 export function createApplicationRouter(options: {
   current: () => string;
-  history: Pick<History, "pushState" | "replaceState">;
+  history: Pick<History, "pushState" | "replaceState" | "state">;
   activate: (route: ApplicationRoute) => void;
   beforeChange: () => void;
   sameRoom: (target: RoomTarget) => boolean;
@@ -129,7 +130,14 @@ export function createApplicationRouter(options: {
       return;
     }
     options.beforeChange();
-    options.history[replace ? "replaceState" : "pushState"](null, "", selected);
+    // The mark tells the top bar's back that the entry before is in the app (navigation/back.ts).
+    if (replace)
+      options.history.replaceState(
+        keepInApp(options.history.state),
+        "",
+        selected,
+      );
+    else options.history.pushState(inAppEntry(), "", selected);
     if (route.kind === "room" && options.sameRoom(route.target)) return;
     options.activate(route);
   }
@@ -148,7 +156,7 @@ export function createApplicationRouter(options: {
       if (thread !== "main") url.searchParams.set("t", thread);
       url.hash = doc ? "#doc" : "";
       options.history.replaceState(
-        null,
+        keepInApp(options.history.state),
         "",
         url.pathname + url.search + url.hash,
       );
