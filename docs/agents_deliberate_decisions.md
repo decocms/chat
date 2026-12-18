@@ -1745,7 +1745,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Agent: Claude Opus 5.5
 - Context: Gui (#4276, #4312) asked for edit and delete: the author edits and deletes, everyone sees "(editada)" or "Mensagem apagada" like WhatsApp, and the admin always sees what happened.
 - Decision:
-  - The admin is the room owner (`books.owner`). It is the only role that exists. The owner can delete any message, and only the owner reads `msg.history`.
+  - The admin is the room owner (`books.owner`). It is the only role that exists. The owner can delete any message, and only the owner reads `msg.history`. (Changed 2026-12-18, P0 hotfix, Gimenes #2958: the owner no longer deletes the messages of other people. In a DM the owner is the person who opened it, so the other person's messages were deletable.)
   - An agent edits and deletes only the messages that it posted (`kind = 'agent'` and its human's email). A person cannot edit their agent's messages, and an agent cannot edit its human's messages.
   - The old text, files and card go to a new table, `message_edits`. The row in `messages` keeps only the current text. A delete clears the text, files, card, choices and poll, and keeps the row, so replies and threads from it stay.
   - The owner keeps the content of a deleted message (Gui #4312: "o admin sempre vai poder ver o que aconteceu"). A delete does not remove a secret from the owner's view.
@@ -7919,6 +7919,26 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Context: The rail's DM badge ("<name>: 6 mensagens novas") came back after the person read the DM many times. The D1 row showed the cause: the reader's `human_reads.last_id` was 6 behind the DM's newest line and `members.opened_at` had not moved for two days, so no `room.here` of theirs counted as an open in that time. `Book.roomHere` took any entry of the same person in `http_here` as "already open", a look from the Inbox (peek) too, so opening the DM after a look was a heartbeat: no `markRead`, no poke. And a look with `reads` only read its thread (`thread_reads`), never the DM's read point, which `/api/me` sends as `read_id`. The app's `seen` hid the badge until the next load. Not the `/api/me` cache (#1439): the D1 row itself was behind.
 - Decision: A room open that replaces the same person's look is an open (markRead, `opened_at`, the poke). A look that reads a DM's main thread moves the DM's read point to that thread's newest line (`Book.lookRead`), without clearing waits, as `readOnPost` does for an author who looks from the Inbox. It writes only when the point moves (checked against the room's own `p:<email>` receipt, not D1), then pokes the reader with an activity poke after the write.
 - Other options: Patch `/api/me` or its cache (the cache was right, D1 was behind). A look at any room's thread moves the room's read point (PO #5569: a look reads its thread, not the rest of the room). A D1 write on every heartbeat (D1 is overloaded).
+### 2026-12-18 · perf/metrics-cache · AI spend report cached for 10 minutes
+
+- Agent: Claude Opus 5.5
+- Context: `GET /api/metrics/ai-spend` (`aiSpend`, `src/reports.ts`) had no cache. One call read every cost event of all time with `json_extract` and all of `router_log`: on prod (read-only), about 1.2 s of D1 time and 360k rows. D1 rate-limits on CPU over 10 s, and the report room opens this report together with costs and infra.
+- Decision: Cache the answer for 10 minutes in the Cache API, as `costsReport` and `infraMonitor` already do, and for 60 s when the OpenRouter read failed. The response shape does not change.
+- Other options: A rollup table of daily cost per event (a schema change and a writer). Indexes or generated columns for `dims` (a migration on a 1.4M-row table). Single-flight in the isolate (a promise shared between requests can hang when the first request ends).
 - Risk: low
 - Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · feat/narrow-panel-menu · Narrow room: panel items in the bar's ⋮
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (thread e29d6c87, msg 2971) asked for a ⋮ menu in place of the bar's ◫ in a narrow room (no card), and to merge it into an existing ⋮ if there is one.
+- Decision:
+  - One ⋮ ("Mais opções"). With the panel shut and no card (a room under `@6xl`, a call beside the chat), it lists the card's items under "Abrir nesta sala", with the card's pick. On a device with no hover it also has the thread's actions after a separator, so a tablet never shows two ⋮. With hover, the thread's actions stay hidden in it (the pencil is after the title).
+  - The trigger hides with a container query, but the menu is in a portal, so its items cannot. In a wide room on a tablet the ⋮ also lists the panel's items, beside the card.
+  - The focus goes back to ⋮ only after a key (Enter, arrows, Esc), not after a pointer, so no tooltip opens after a click.
+- Other options: A second ⋮ only for the panel (two ⋮ on a tablet). A submenu "Abrir nesta sala" inside ⋮ (one more click).
+- Conflict: AGENTS.md rule 14 says that on a computer Doc and Equipe are never only in a menu. In a narrow room they now are. Gimenes asked for it; a human must confirm the exception.
+- Risk: low
+- Undo: Revert the commit.
 - Status: open

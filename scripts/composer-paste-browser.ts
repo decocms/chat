@@ -240,12 +240,9 @@ try {
   await run("c-paste-image-topbar-menu-open", async () => {
     await open(page, room);
     // The top bar has no ⋮ on a computer now: the panel's "+" in the bar is the menu (side panel preview).
-    // The panel shut: ◫ where the room is narrow, else ⌥⌘B (the card replaces ◫, Gimenes 2026-12-18).
-    if (!(await page.locator("[data-side-panel-close]").count())) {
-      const toggle = page.locator("[data-room-bar] [data-room-panel-toggle]");
-      if (await toggle.isVisible()) await toggle.click();
-      else await page.keyboard.press("ControlOrMeta+Alt+KeyB");
-    }
+    // The panel shut: ⌥⌘B opens it (the bar has no ◫, Gimenes 2026-12-18).
+    if (!(await page.locator("[data-side-panel-close]").count()))
+      await page.keyboard.press("ControlOrMeta+Alt+KeyB");
     await textarea(page).click();
     await page
       .locator("[data-side-panel-header] [data-side-panel-add]")

@@ -58,11 +58,9 @@ async function send(page: Page, text: string) {
     .waitFor();
 }
 
-/** Desktop: ◫ (or ⌥⌘B where the card beside the chat replaces ◫, Gimenes 2026-12-18) opens the panel with no pick. */
+/** Desktop: ⌥⌘B opens the panel with no pick (the bar has no ◫: the card, or ⋮ in a narrow room, picks an item). */
 async function openPanel(page: Page) {
-  const toggle = page.locator("[data-room-bar] [data-room-panel-toggle]");
-  if (await toggle.isVisible()) await toggle.click();
-  else await page.keyboard.press("ControlOrMeta+Alt+KeyB");
+  await page.keyboard.press("ControlOrMeta+Alt+KeyB");
 }
 /** Desktop: the panel's ✕, when the panel is open. */
 async function closePanel(page: Page) {
@@ -9809,7 +9807,7 @@ async function sidePanelScreens(
         )!;
         const button = document.querySelector<HTMLElement>(
           direction === "open"
-            ? "[data-room-bar] [data-room-panel-toggle]"
+            ? "[data-no-panel-button]"
             : "[data-side-panel-header] [data-side-panel-close]",
         );
         const sample = () => ({
@@ -9876,7 +9874,7 @@ async function sidePanelScreens(
     await card.waitFor();
     // The card opens the panel: the bar has no ◫ beside it (Gimenes, 2026-12-18).
     if (
-      await desk.locator("[data-room-bar] [data-room-panel-toggle]").isVisible()
+      await desk.locator("[data-room-bar] [data-room-panel-menu]").isVisible()
     )
       throw new Error("the top bar has ◫ beside the card");
     const listed = await card
@@ -10095,36 +10093,84 @@ async function sidePanelScreens(
     await desk.goto(`${base}/b/${id}?team=off`, { waitUntil: "networkidle" });
     await context.close();
   }
-  // A narrow window: no card, the bar's button opens the panel with the launcher.
-  const narrow = await browser.newContext({
-    viewport: { width: 1100, height: 800 },
-    locale: "pt-BR",
-  });
-  const small = await narrow.newPage();
-  await small.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  const smallToggle = small.locator("[data-room-bar] [data-room-panel-toggle]");
-  await small
-    .locator(
-      "[data-side-panel-close], [data-room-bar] [data-room-panel-toggle]",
-    )
-    .first()
-    .waitFor();
-  await closePanel(small);
-  await small.waitForTimeout(400);
-  await small.screenshot({ path: join(out, "side-panel-narrow-1100.png") });
-  shots.push("side-panel-narrow-1100.png");
-  await smallToggle.click();
-  // The room opened on the Doc, so ◫ brings its tab back (msg 217); the launcher comes once the last tab closes.
-  const smallClose = small.locator("[data-side-panel-tab-close]");
-  while (await smallClose.count()) await smallClose.first().click();
-  await small.locator("[data-side-panel-launcher]").waitFor();
-  await small.waitForTimeout(400);
-  await small.screenshot({
-    path: join(out, "side-panel-narrow-open-1100.png"),
-  });
-  shots.push("side-panel-narrow-open-1100.png");
-  await closePanel(small);
-  await small.locator("[data-room-document]").waitFor({ state: "hidden" });
+  // A narrow window: no card, so the bar's ⋮ lists the panel's items (Gimenes, msg 2971), light and dark. The run fails
+  // if ⋮ misses an item, if the keyboard cannot open it (Enter), move in it (arrows) or close it (Esc), or if a pick
+  // does not open that pane.
+  let small!: Page;
+  let narrow!: import("playwright").BrowserContext;
+  for (const scheme of ["light", "dark"] as const) {
+    narrow = await browser.newContext({
+      viewport: { width: 1100, height: 800 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    small = await narrow.newPage();
+    await small.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await small
+      .locator(
+        "[data-side-panel-close], [data-room-bar] [data-room-panel-menu]",
+      )
+      .first()
+      .waitFor();
+    await closePanel(small);
+    const more = small.locator("[data-room-bar] [data-room-panel-menu]");
+    await more.waitFor();
+    await small.waitForTimeout(400);
+    await small.screenshot({
+      path: join(out, `side-panel-narrow-${scheme}-1100.png`),
+    });
+    shots.push(`side-panel-narrow-${scheme}-1100.png`);
+    await more.click();
+    const menu = small.locator("[data-desktop-more-menu]");
+    await menu.waitFor();
+    const items = await menu
+      .locator("[data-room-panel-menu-item]")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-room-panel-menu-item")),
+      );
+    if (items.join() !== panes.join())
+      throw new Error(`the narrow ⋮ lists ${items.join()}`);
+    await small.mouse.move(200, 700);
+    await small.waitForTimeout(400);
+    await small.screenshot({
+      path: join(out, `side-panel-narrow-menu-${scheme}-1100.png`),
+    });
+    shots.push(`side-panel-narrow-menu-${scheme}-1100.png`);
+    await small.keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+    // The keyboard: Enter opens ⋮, the arrows move, Esc closes it and gives the focus back to ⋮.
+    await more.focus();
+    await small.keyboard.press("Enter");
+    await menu.waitFor();
+    await small.keyboard.press("ArrowDown");
+    const highlighted = await small.evaluate(
+      () =>
+        document.activeElement?.getAttribute("data-room-panel-menu-item") ?? "",
+    );
+    if (!highlighted) throw new Error("the arrows do not move in the narrow ⋮");
+    await small.keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+    if (!(await more.evaluate((node) => node === document.activeElement)))
+      throw new Error("Esc does not give the focus back to ⋮");
+    // A pick opens that pane, then ✕ shuts it and ⋮ comes back.
+    await more.click();
+    await menu.locator('[data-room-panel-menu-item="files"]').click();
+    await small
+      .locator(
+        '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
+      )
+      .waitFor();
+    if (await more.isVisible()) throw new Error("⋮ shows with the panel open");
+    await small.waitForTimeout(400);
+    await small.screenshot({
+      path: join(out, `side-panel-narrow-open-${scheme}-1100.png`),
+    });
+    shots.push(`side-panel-narrow-open-${scheme}-1100.png`);
+    await closePanel(small);
+    await small.locator("[data-room-document]").waitFor({ state: "hidden" });
+    await more.waitFor();
+    if (scheme === "light") await narrow.close();
+  }
   // Open Doc on a phone, then return to desktop with the same room still mounted.
   await small.setViewportSize({ width: 390, height: 800 });
   await small.locator('[data-room-bar] [data-room-pane-button="doc"]').click();
