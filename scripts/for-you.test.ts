@@ -465,14 +465,23 @@ test("dismissing a thread removes its notification and Inbox row until a new men
       id: thread,
       client_id,
     });
+  const projectedFollow = () =>
+    f.db
+      .query<{ dismissed: number; revision: number }, [string, string]>(
+        `SELECT dismissed, coalesce(revision, marker) AS revision
+         FROM thread_dismissals WHERE email = ? AND thread = ?`,
+      )
+      .get(voce, thread);
   const dismissed = await dismiss("dismiss-one");
-  expect(dismissed).toMatchObject({
-    ok: true,
-    events: [],
-    dismiss_revision: expect.any(Number),
-  });
   if (!dismissed.ok) throw Error(dismissed.error);
-  expect(await dismiss("dismiss-one")).toEqual(dismissed);
+  const dismissedRevision = dismissed.dismiss_revision;
+  expect(typeof dismissedRevision).toBe("number");
+  expect(dismissed.events).toEqual([]);
+  expect(projectedFollow()).toEqual({
+    dismissed: 1,
+    revision: dismissedRevision,
+  });
+  expect(await dismiss("dismiss-one")).toStrictEqual(dismissed);
   expect(f.news()).toEqual([`bia:u${thread}`]);
   expect(inbox(f, voce)).toEqual([]);
   expect(inbox(f, bia).map((item) => item.thread)).toEqual([thread]);
@@ -494,19 +503,14 @@ test("dismissing a thread removes its notification and Inbox row until a new men
 
   await f.say(thread, ana, "@voce, terminou.");
   expect(f.news()).toContain(`voce:u${thread}`);
-  const restored = f.db
-    .query<{ dismissed: number; revision: number }, [string, string]>(
-      `SELECT dismissed, coalesce(revision, marker) AS revision
-       FROM thread_dismissals WHERE email = ? AND thread = ?`,
-    )
-    .get(voce, thread);
-  expect(restored).toMatchObject({ dismissed: 0, revision: expect.any(Number) });
-  expect(typeof dismissed.dismiss_revision).toBe("number");
-  expect(restored!.revision).toBeGreaterThan(dismissed.dismiss_revision!);
+  const restored = projectedFollow();
+  expect(restored?.dismissed).toBe(0);
+  expect(typeof restored?.revision).toBe("number");
+  expect(restored!.revision).toBeGreaterThan(dismissedRevision!);
   expect(inbox(f, voce)).toMatchObject([
     { thread, follow_revision: restored!.revision },
   ]);
-  expect(await dismiss("dismiss-one")).toEqual(dismissed);
+  expect(await dismiss("dismiss-one")).toStrictEqual(dismissed);
   expect(inbox(f, voce).map((item) => item.thread)).toEqual([thread]);
 
   expect(await dismiss("dismiss-two")).toMatchObject({ ok: true });
