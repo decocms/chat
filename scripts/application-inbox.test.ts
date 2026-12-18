@@ -319,3 +319,55 @@ test("the Home's list (a page binding) stays open while you move between its pag
   expect(h.inbox.owns(binding)).toBe(false);
   h.dispose();
 });
+
+test("refresh releases paging and a stale page 401 cannot revoke the current session", async () => {
+  const page = deferred<Threads>();
+  let calls = 0;
+  const h = await fixture(undefined, async (_signal, query) => {
+    calls++;
+    if (query?.cursor === "old") return page.promise;
+    if (query?.cursor === "new") return { threads: [thread("next")] };
+    return { threads: [thread("head")], next: calls === 1 ? "old" : "new" };
+  });
+  h.inbox.open();
+  await settle();
+  const binding = get(h.inbox.state).binding!;
+  const waiting = h.inbox.loadMore(binding);
+  await settle();
+  expect(get(h.inbox.state).more).toBe(true);
+  await h.inbox.refresh(binding);
+  expect(get(h.inbox.state).more).toBe(false);
+  page.reject(new HomeFailure("unauthenticated", 401));
+  await waiting;
+  await settle();
+  expect(get(h.services.state).sessionDenied).toBe(false);
+  await h.inbox.loadMore(binding);
+  expect(get(h.inbox.state).threads.map((item) => item.thread)).toEqual([
+    "head",
+    "next",
+  ]);
+  h.dispose();
+});
+
+test("room Inbox keeps the same scope on every page and rejects a mixed legacy page as incomplete", async () => {
+  const calls: { room?: string; cursor?: string | null }[] = [];
+  const h = await fixture(undefined, async (_signal, query) => {
+    calls.push({ room: query?.room, cursor: query?.cursor });
+    return query?.cursor
+      ? { threads: [{ ...thread("elsewhere"), book_id: "bbbbbb" }] }
+      : { threads: [thread("here")], next: "within-room" };
+  });
+  const scoped = createApplicationInbox(h.services, h.timer.clock, "aaaaaa");
+  scoped.open();
+  await settle();
+  const binding = get(scoped.state).binding!;
+  await scoped.loadMore(binding);
+  expect(calls).toEqual([
+    { room: "aaaaaa", cursor: undefined },
+    { room: "aaaaaa", cursor: "within-room" },
+  ]);
+  expect(get(scoped.state).threads.map((row) => row.thread)).toEqual(["here"]);
+  expect(get(scoped.state).scopeComplete).toBe(false);
+  scoped.dispose();
+  h.dispose();
+});

@@ -322,6 +322,7 @@ export function createPwaService() {
       target: (handle: string) => string | null | undefined,
       /** The notification's whole title (shared/notificationTitle.ts): "Ana · Produto", "Agente · Produto", "Ana" in a DM. */
       title: (message: Message) => string,
+      activity?: { chime: boolean },
     ) {
       if (
         !active ||
@@ -330,17 +331,28 @@ export function createPwaService() {
         observed.has(`${room.id}:${message.id}`)
       )
         return;
+      const alerts = get(state);
+      const policy = activity
+        ? {
+            chime: activity.chime && alerts.sound,
+            browser: document.hidden && alerts.notifications,
+          }
+        : notificationPolicy(
+            message,
+            room,
+            thread,
+            document.hidden,
+            alerts,
+            target,
+          );
+      // An ordinary message can be followed by the server's activity event.
+      if (!policy.chime && !policy.browser) return;
       observed.add(`${room.id}:${message.id}`);
       if (observed.size > 500) observed.delete(observed.values().next().value!);
-      const policy = notificationPolicy(
-        message,
-        room,
-        thread,
-        document.hidden,
-        get(state),
-        target,
-      );
-      if (policy.chime) sound.play();
+      if (policy.chime) {
+        if (activity) this.alert();
+        else sound.play();
+      }
       if (policy.browser && get(state).permission === "granted") {
         try {
           const notification = new Notification(title(message), {

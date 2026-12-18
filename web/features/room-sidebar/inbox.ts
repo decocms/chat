@@ -31,6 +31,8 @@ export type InboxRow = {
     Message,
     "author" | "text" | "kind" | "agent_name" | "via" | "agent_kind"
   > | null;
+  /** The message behind the visible preview, for a dismiss command and newer arrivals. */
+  lastId?: number;
   /** Who made the thread (the row's avatar, stable): its first message's author, an agent when an agent posted it. */
   creator: {
     author: string | null;
@@ -268,6 +270,7 @@ export function inboxRows(
       mentioned: mentionedNow,
       unread,
       last,
+      lastId: last?.id,
       creator,
       // The newest one: the loaded messages can be an older window than the server's `last` (a copy from IndexedDB).
       at: Math.max(
@@ -294,6 +297,39 @@ export function inboxRows(
     };
   }
 }
+/** Reconcile a paged membership list with the fast room replica. */
+export type ScopedForYou = {
+  ids: ReadonlySet<string>;
+  complete: boolean;
+  watermark: number;
+  loading: boolean;
+  more?: () => void;
+  paging: boolean;
+  dismissals?: ReadonlyMap<string, { seenId: number; at: number }>;
+  dismiss?: (
+    thread: string,
+    seenId: number,
+    at: number,
+    say: (text: string) => void,
+  ) => boolean;
+};
+export function scopedForYou(row: InboxRow, scope: ScopedForYou): boolean {
+  const dismissed = scope.dismissals?.get(row.epic.id);
+  if (
+    dismissed &&
+    row.at <= dismissed.at &&
+    (row.lastId ?? 0) <= dismissed.seenId
+  )
+    return false;
+  return (
+    !row.done &&
+    !row.dismissed &&
+    (scope.ids.has(row.epic.id) ||
+      row.need ||
+      (row.forYou && (!scope.complete || (row.lastId ?? 0) > scope.watermark)))
+  );
+}
+
 export function inboxView(rows: InboxRow[], filter: InboxFilter) {
   const counts = {
     you: rows.filter((row) => row.forYou).length,

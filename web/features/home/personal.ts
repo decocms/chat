@@ -404,6 +404,20 @@ export function createPersonalSession(
     },
     acceptIdentity,
     invalidate: invalidated,
+    savedNotificationLevel(level: NonNullable<MeResult["notification_level"]>) {
+      if (!active || !get(state).me) return;
+      // Fence a /api/me request that started before this account preference was saved.
+      invalidated();
+      state.update((s) => ({
+        ...s,
+        me: s.me
+          ? {
+              ...s.me,
+              notification_level: level,
+            }
+          : null,
+      }));
+    },
     peek: () => get(state).me,
     updateAvailable(value: boolean) {
       if (active) state.update((s) => ({ ...s, updateAvailable: value }));

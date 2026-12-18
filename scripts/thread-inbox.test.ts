@@ -419,3 +419,19 @@ test("the pinned rooms' hover lists: one whole-list read (via=pins) per 30 s for
   await pinned.read(false, "folder");
   expect(asked.at(-1)).toEqual([undefined, undefined, "folder"]);
 });
+
+test("optimistic not interested hides only the captured activity", () => {
+  const key = "aaaaaa/e1";
+  const pending = new Map([[key, { seenId: 1, at: 1 }]]);
+  const row = thread({ thread: "e1", ts: 1 });
+  expect(threadInboxRows([row], null, {}, pending)).toEqual([]);
+  expect(
+    threadInboxRows([row], null, { [key]: 2 }, pending).map((item) => item.key),
+  ).toEqual([key]);
+  const mention = { ...u("aaaaaa", "e1"), ref: "m2", ts: 2 };
+  expect(
+    threadInboxRows([row], { waits: [mention] }, {}, pending).map(
+      (item) => item.key,
+    ),
+  ).toEqual([key]);
+});

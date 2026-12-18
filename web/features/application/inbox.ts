@@ -7,6 +7,8 @@ import { HomeFailure } from "../home/api";
 import { AUTH_REQUEST_TIMEOUT, type AuthClock } from "../auth/owner";
 import { createAgentLease } from "../agents/lease";
 import { clientClock } from "../../lib/client/clock";
+import { CONFIRM_MS } from "../optimistic";
+import { threadKey } from "./threadInbox";
 import { dismissThreadNotification } from "../room-sidebar/threadActions";
 export type InboxBinding = {
   account: string;
@@ -30,6 +32,9 @@ export type InboxSnapshot = {
   more: boolean;
   phase: "idle" | "loading" | "ready" | "error";
   error: string | null;
+  /** A complete answer for the room rather than an unscoped answer from an older server. */
+  scopeComplete: boolean;
+  scopeWatermark?: number;
 };
 /** The Inbox reads about this many threads at a time, and the next ones as you scroll (Gimenes: "load about 10
  *  and do infinite scroll"). */
@@ -61,11 +66,14 @@ export function createApplicationInbox(
     | "ownsRoom"
   >,
   clock?: AuthClock,
+  room?: string,
 ) {
   // Threads marked done from the open thread (`markDone`): out of the list at once, before the server's next read
   // has them done too (for_you done = 1), so a read that lands before the room wrote it does not bring them back.
   // The sidebar's list (InboxNav) and the page beside it (HomeDesk) read the same set. A new binding clears it.
   const done = writable<ReadonlySet<string>>(new Set());
+  type Dismissal = { seenId: number; at: number; confirmed: boolean };
+  const dismissals = writable<ReadonlyMap<string, Dismissal>>(new Map());
   const state = writable<InboxSnapshot>({
     binding: null,
     threads: [],
@@ -73,6 +81,7 @@ export function createApplicationInbox(
     more: false,
     phase: "idle",
     error: null,
+    scopeComplete: false,
   });
   const timers = clock ?? clientClock;
   let again: unknown;
@@ -107,6 +116,7 @@ export function createApplicationInbox(
     reader.cancel();
     timers.cancel(again);
     again = undefined;
+    dismissals.set(new Map());
     state.update((value) => ({
       ...value,
       binding: null,
@@ -115,11 +125,36 @@ export function createApplicationInbox(
       more: false,
       phase: "idle",
       error: null,
+      scopeComplete: false,
     }));
   }
-  let lastWaits = services.personal.peek()?.waits;
+  const signature = (
+    waits: NonNullable<ReturnType<typeof services.personal.peek>>["waits"],
+  ) =>
+    JSON.stringify(
+      waits
+        .filter((wait) => !room || wait.book_id === room)
+        .map((wait) => [
+          wait.book_id,
+          wait.thread,
+          wait.ref,
+          wait.ts,
+          wait.thread_dismissed,
+        ]),
+    );
+  let waitsRef = services.personal.peek()?.waits;
+  let lastWaits = signature(waitsRef ?? []);
+  function refreshSoon(binding: InboxBinding) {
+    timers.cancel(again);
+    again = timers.schedule(() => {
+      again = undefined;
+      if (owns(binding)) void refresh(binding);
+    }, THREADS_AGAIN_MS);
+  }
   const stopPersonal = services.personal.state.subscribe((value) => {
-    const nextWaits = value.me?.waits;
+    const waits = value.me?.waits;
+    const nextWaits = waits === waitsRef ? lastWaits : signature(waits ?? []);
+    waitsRef = waits;
     const changed = nextWaits !== lastWaits;
     lastWaits = nextWaits;
     const binding = get(state).binding;
@@ -131,11 +166,7 @@ export function createApplicationInbox(
       close(binding);
     else if (binding && changed && owns(binding)) {
       // What waits on you changed (a new thread may be for you now): the list reads again, once per burst.
-      timers.cancel(again);
-      again = timers.schedule(() => {
-        again = undefined;
-        if (owns(binding)) void refresh(binding);
-      }, THREADS_AGAIN_MS);
+      refreshSoon(binding);
     }
   });
   let navigation = get(services.state).navigationGeneration;
@@ -156,8 +187,21 @@ export function createApplicationInbox(
   });
   async function refresh(binding: InboxBinding) {
     if (!owns(binding)) return;
+    timers.cancel(again);
+    again = undefined;
     const ticket = ++readRevision;
-    state.update((value) => ({ ...value, phase: "loading", error: null }));
+    const roomState = room ? get(services.rootRoom.state).room : null;
+    const scopeWatermark =
+      roomState?.id === room ? (roomState?.messages.at(-1)?.id ?? 0) : 0;
+    const confirmed = [...get(dismissals)].filter(
+      ([, entry]) => entry.confirmed,
+    );
+    state.update((value) => ({
+      ...value,
+      phase: "loading",
+      error: null,
+      more: false,
+    }));
     if (!owns(binding) || ticket !== readRevision) return;
     try {
       // One D1 read (src/forYou.ts); the web does not read /api/inbox (its 30-room tasks fan-out). The first page, as
@@ -167,17 +211,33 @@ export function createApplicationInbox(
         (signal) =>
           services.personal.api.inboxThreads(signal, {
             limit: Math.min(50, Math.max(INBOX_PAGE, shown)),
+            ...(room ? { room } : {}),
           }),
         AUTH_REQUEST_TIMEOUT,
       );
-      if (owns(binding) && ticket === readRevision)
-        state.update((value) => ({
-          ...value,
-          threads: reuseThreads(value.threads, read.threads),
-          next: read.next ?? null,
-          phase: "ready",
-          error: null,
-        }));
+      if (!owns(binding) || ticket !== readRevision) return;
+      const matchesScope =
+        !room || read.threads.every((row) => row.book_id === room);
+      state.update((value) => ({
+        ...value,
+        threads: reuseThreads(
+          value.threads,
+          room
+            ? read.threads.filter((row) => row.book_id === room)
+            : read.threads,
+        ),
+        next: matchesScope ? (read.next ?? null) : null,
+        phase: "ready",
+        error: null,
+        scopeComplete: !!room && matchesScope && !read.next,
+        scopeWatermark,
+      }));
+      if (owns(binding) && ticket === readRevision && confirmed.length) {
+        const rest = new Map(get(dismissals));
+        for (const [key, entry] of confirmed)
+          if (rest.get(key) === entry) rest.delete(key);
+        dismissals.set(rest);
+      }
     } catch (error) {
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
@@ -202,44 +262,51 @@ export function createApplicationInbox(
       ticket = readRevision;
     state.update((value) => ({ ...value, more: true }));
     try {
-      const read = await services.personal.api.inboxThreads(undefined, {
-        limit: INBOX_PAGE,
-        cursor,
-      });
+      const read = await reader.run(
+        (signal) =>
+          services.personal.api.inboxThreads(signal, {
+            limit: INBOX_PAGE,
+            cursor,
+            ...(room ? { room } : {}),
+          }),
+        AUTH_REQUEST_TIMEOUT,
+      );
       if (!owns(binding) || ticket !== readRevision) return;
       state.update((value) => {
-        const known = new Set(
-          value.threads.map((row) => `${row.book_id}/${row.thread}`),
-        );
+        const rows = new Map(value.threads.map((row) => [threadKey(row), row]));
+        const matchesScope =
+          !room || read.threads.every((row) => row.book_id === room);
+        for (const row of read.threads) {
+          const key = threadKey(row);
+          // Waits injected into page one may also appear in their chronological page.
+          if (!rows.has(key) && (!room || row.book_id === room))
+            rows.set(key, row);
+        }
         return {
           ...value,
-          threads: [
-            ...value.threads,
-            ...read.threads.filter(
-              (row) => !known.has(`${row.book_id}/${row.thread}`),
-            ),
-          ],
-          next: read.next ?? null,
+          threads: [...rows.values()],
+          next: matchesScope ? (read.next ?? null) : null,
           more: false,
+          scopeComplete: !!room && matchesScope && !read.next,
         };
       });
     } catch (error) {
+      if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
         services.actions.sessionLost();
-      if (owns(binding) && ticket === readRevision)
-        state.update((value) => ({ ...value, more: false }));
+      else state.update((value) => ({ ...value, more: false }));
     }
   }
   /** The Home's open thread changed something in a room: /api/me and the list read again. */
   function changed(binding: InboxBinding) {
     if (!owns(binding)) return;
     services.personal.invalidate();
-    void services.personal.refresh();
-    void refresh(binding);
+    refreshSoon(binding);
   }
   return {
     state,
     done,
+    dismissals,
     owns,
     refresh,
     loadMore,
@@ -281,6 +348,7 @@ export function createApplicationInbox(
         more: false,
         phase: "idle",
         error: null,
+        scopeComplete: false,
       }));
       if (owns(binding)) void refresh(binding);
     },
@@ -305,24 +373,49 @@ export function createApplicationInbox(
     },
     async dismiss(
       binding: InboxBinding,
-      row: InboxThread,
+      row: Pick<InboxThread, "book_id" | "thread" | "ts">,
       seenId: number,
       say: (text: string) => void,
       t: (text: string) => string,
     ) {
       if (!owns(binding)) return;
-      const result = await dismissThreadNotification(
-        (command) => services.actions.dismissThread(row.book_id, command),
-        row.thread,
-        seenId,
-        (text) => {
-          if (owns(binding)) say(text);
-        },
-        t,
-      );
-      if (!owns(binding)) return;
-      // The next read may already include a rejoin. Use that answer instead of hiding the row after the RPC.
-      if (result.ok || result.error === "thread changed") changed(binding);
+      const key = threadKey(row);
+      if (get(dismissals).has(key)) return;
+      const pending = { seenId, at: row.ts, confirmed: false };
+      dismissals.set(new Map(get(dismissals)).set(key, pending));
+      try {
+        const result = await dismissThreadNotification(
+          (command) => services.actions.dismissThread(row.book_id, command),
+          row.thread,
+          seenId,
+          (text) => {
+            if (owns(binding)) say(text);
+          },
+          t,
+        );
+        if (!owns(binding)) return;
+        if (result.ok) {
+          const confirmed = { ...pending, confirmed: true };
+          dismissals.set(new Map(get(dismissals)).set(key, confirmed));
+          timers.schedule(() => {
+            if (!owns(binding) || get(dismissals).get(key) !== confirmed)
+              return;
+            const rest = new Map(get(dismissals));
+            rest.delete(key);
+            dismissals.set(rest);
+          }, CONFIRM_MS);
+        }
+        if (result.ok || result.error === "thread changed") changed(binding);
+      } catch {
+        if (owns(binding))
+          say(t("Não deu pra dispensar as notificações. Tente de novo."));
+      } finally {
+        if (owns(binding) && get(dismissals).get(key) === pending) {
+          const rest = new Map(get(dismissals));
+          rest.delete(key);
+          dismissals.set(rest);
+        }
+      }
     },
     changed,
     dispose() {
@@ -334,6 +427,7 @@ export function createApplicationInbox(
       stopRoom();
       reader.cancel();
       timers.cancel(again);
+      dismissals.set(new Map());
       state.update((value) => ({
         ...value,
         binding: null,
@@ -342,6 +436,7 @@ export function createApplicationInbox(
         more: false,
         phase: "idle",
         error: null,
+        scopeComplete: false,
       }));
     },
   };

@@ -1,5 +1,9 @@
 import { get, writable } from "svelte/store";
-import type { MeResult, LoginsResult } from "../../../shared/schemas";
+import type {
+  LoginsResult,
+  MeResult,
+  NotificationLevel,
+} from "../../../shared/schemas";
 import type { PersonalSession } from "../home/personal";
 import { createAuthOwner, authClock, type AuthClock } from "../auth/owner";
 import { AccountFailure, type AccountApi } from "./api";
@@ -15,6 +19,8 @@ export type AccountState = {
   me: MeResult | null;
   phase: "idle" | "pending" | "confirming" | "unconfirmed" | "error";
   error: string;
+  notificationLevelPending?: NotificationLevel;
+  notificationLevelError?: boolean;
   logins: LoginsResult | null;
   loginsLoading: boolean;
   loginsError: string;
@@ -38,7 +44,8 @@ export function createAccountSession(
     loginsError: "",
   });
   const reads = createAuthOwner(clock),
-    writes = createAuthOwner(clock);
+    writes = createAuthOwner(clock),
+    preferences = createAuthOwner(clock);
   let active = true,
     account = "",
     identity = get(personal.state).identityRevision,
@@ -87,6 +94,7 @@ export function createAccountSession(
       pageEpoch++;
       cancel();
       reads.cancel();
+      preferences.cancel();
       account = "";
       identity = next.identityRevision;
       state.set({
@@ -195,6 +203,7 @@ export function createAccountSession(
     pageEpoch++;
     cancel();
     reads.cancel();
+    preferences.cancel();
     account = me.email;
     identity = get(personal.state).identityRevision;
     state.set({
@@ -226,6 +235,7 @@ export function createAccountSession(
       pageEpoch++;
       cancel();
       reads.cancel();
+      preferences.cancel();
       state.update((s) => ({
         ...s,
         binding: null,
@@ -249,6 +259,47 @@ export function createAccountSession(
       get(state).binding !== null &&
       get(personal.state).identityRevision === identity &&
       personal.peek()?.email === account,
+    setNotificationLevel(binding: AccountBinding, level: NotificationLevel) {
+      const current = () =>
+        active &&
+        get(state).binding === binding &&
+        get(personal.state).identityRevision === binding.revision &&
+        personal.peek()?.email === binding.account;
+      if (
+        !current() ||
+        get(state).notificationLevelPending ||
+        personal.peek()?.notification_level === level
+      )
+        return;
+      state.update((s) => ({
+        ...s,
+        notificationLevelPending: level,
+        notificationLevelError: false,
+      }));
+      void preferences.run(
+        (signal) =>
+          current() ? api.notificationLevel(level, signal) : Promise.reject(),
+        (result) => {
+          if (!current()) return;
+          personal.savedNotificationLevel(result.level);
+          if (current())
+            state.update((s) => ({
+              ...s,
+              notificationLevelPending: undefined,
+            }));
+        },
+        (error) => {
+          if (!current()) return;
+          state.update((s) => ({
+            ...s,
+            notificationLevelPending: undefined,
+            notificationLevelError: true,
+          }));
+          if (error instanceof AccountFailure && error.status === 401)
+            personal.invalidate();
+        },
+      );
+    },
     rename: (name: string) =>
       change(
         (signal) => api.name(name, signal),
@@ -280,6 +331,7 @@ export function createAccountSession(
       cancel();
       reads.dispose();
       writes.dispose();
+      preferences.dispose();
       unsubscribe();
       account = "";
       state.set({
