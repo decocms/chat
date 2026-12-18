@@ -84,6 +84,7 @@
   import DialogTitle from "../../lib/studio/DialogTitle.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
+  import Spinner from "../../lib/studio/Spinner.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import { viewerText } from "../file-viewer/copy";
@@ -171,6 +172,45 @@
     ),
     view = owner.state,
     geometry = layout.state;
+  // A room archived for everyone (shared/roomArchive.ts): read-only, with who and when on top and "Restaurar" (any
+  // member) in the banner and in the composer's place. The room's meta carries it (Book.roomSnapshot, the meta event).
+  const archived = $derived($view?.header.room.book.archived ?? null);
+  const archivedBy = $derived.by(() => {
+    if (!archived) return "";
+    const name = $view?.header.room.names?.[archived.by] ?? "";
+    return archived.by === $personal.me?.email
+      ? services.t("Você")
+      : name.split(" ")[0] || archived.by.split("@")[0] || "";
+  });
+  const archivedWhen = $derived(
+    archived
+      ? new Date(archived.at).toLocaleDateString(
+          services.language === "en" ? "en" : "pt-BR",
+          { day: "numeric", month: "short" },
+        )
+      : "",
+  );
+  let restoring = $state(false),
+    restoreIssue = $state("");
+  async function restoreRoom() {
+    if (restoring) return;
+    restoring = true;
+    restoreIssue = "";
+    try {
+      await services.personal.api.archive(
+        captured.roomId,
+        false,
+        undefined,
+        "room",
+      );
+      services.personal.invalidate();
+      void services.personal.refresh();
+    } catch (error) {
+      restoreIssue = error instanceof Error ? error.message : String(error);
+    } finally {
+      restoring = false;
+    }
+  }
   scoped = owner;
   const beside = $derived(
     !!presentation.list && opened($application.route) && !$geometry.mobile,
@@ -1089,6 +1129,37 @@
         <!-- Desktop, on the stage: it is at the left of the chat (RoomLayout's `stage`), not here. Closed: only its
              toasts and the camera's dialog. -->
         {#if $geometry.mobile || !staged}{@render callStage(false)}{/if}
+        {#if archived}<!-- "Sala arquivada": who and when, and Restaurar (approved mock, thread a84eeb49). -->
+          <div
+            data-room-archived
+            class="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted px-4 py-3"
+          >
+            <Icon icon="archive" class="shrink-0 text-muted-foreground" />
+            <div class="min-w-0 flex-1">
+              <p class="m-0 font-medium">{services.t("Sala arquivada")}</p>
+              <p class="m-0 text-sm text-muted-foreground">
+                {services.t(
+                  "{who} arquivou em {when}. Fora da busca geral e do Inbox; agents e lembretes pausados.",
+                  { who: archivedBy, when: archivedWhen },
+                )}
+              </p>
+              {#if restoreIssue}<p
+                  role="alert"
+                  class="m-0 text-sm break-words text-destructive"
+                >
+                  {restoreIssue}
+                </p>{/if}
+            </div>
+            <Button
+              data-room-restore
+              disabled={restoring}
+              aria-busy={restoring || undefined}
+              onclick={() => void restoreRoom()}
+              >{#if restoring}<Spinner size="xs" />{:else}<Icon
+                  icon="reverse-left"
+                />{/if}{services.t("Restaurar")}</Button
+            >
+          </div>{/if}
         <!-- The welcome turned into this room (web/features/welcome/landing.ts): your agent's call, or @chat's welcome,
              and who to bring in. Only for the visit that landed. -->
         {#if $welcomeLanding && $welcomeLanding.room === captured.roomId && !$welcomeLanding.closed && $view.chat}{@const actions =
@@ -1149,7 +1220,21 @@
             class="px-4 py-3 text-center text-sm text-muted-foreground"
           >
             {services.t("Esta conversa é só para receber.")}
-          </p>{/if}{:else if smartRoom && $view.trigger}<SmartComposer
+          </p>{/if}{:else if archived}{#if !forwarding}<div
+            data-archived-composer
+            class="m-3 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-border px-4 py-2"
+          >
+            <Icon icon="archive" class="shrink-0 text-muted-foreground" />
+            <span class="min-w-0 flex-1 text-sm text-muted-foreground"
+              >{services.t("Sala arquivada: só leitura.")}</span
+            ><Button
+              variant="outline"
+              disabled={restoring}
+              aria-busy={restoring || undefined}
+              onclick={() => void restoreRoom()}
+              >{services.t("Restaurar para escrever")}</Button
+            >
+          </div>{/if}{:else if smartRoom && $view.trigger}<SmartComposer
           owner={$view.trigger.owner}
           origin={$view.trigger.origin ?? ""}
           lang={services.language === "en" ? "en" : "pt"}

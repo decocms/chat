@@ -173,6 +173,11 @@ import {
   type RpcId,
 } from "../shared/jsonRpc";
 import type { RoomCommand } from "../shared/commands";
+import {
+  ARCHIVED_REFUSED_COMMANDS,
+  ROOM_ARCHIVED,
+  type RoomArchived,
+} from "../shared/roomArchive";
 
 /** How long the sender's smart Inbox waits after a change before it edits a broadcast's tracking card: the changes of
  *  that time are one edit (Book.broadcastTouched). */
@@ -2524,6 +2529,8 @@ export class Book extends DurableObject<Env> {
   async fireReminders() {
     // A paused reminder sweep leaves the rows as they are. When it resumes, skip missed runs (REMINDER_LATE_MS).
     if (!vibeMayPost("reminder", this.vibePosts, this.vibeReminders)) return;
+    // An archived room's reminders wait too; its restore moves them past the runs they missed (skipMissedReminders).
+    if (this.archived) return;
     const now = Date.now();
     const due = this.reminders().filter(
       (r) => r.enabled && r.next_at && r.next_at <= now && r.cron,
@@ -2948,6 +2955,7 @@ export class Book extends DurableObject<Env> {
     how: "terminal" | "auto" | "dismissed" = "terminal",
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     const m = this.sql
       .exec<{ choices: string | null }>(
         `SELECT choices FROM messages WHERE id = ? AND author = ? AND kind = 'agent' AND choices IS NOT NULL`,
@@ -3758,6 +3766,78 @@ export class Book extends DurableObject<Env> {
    *  (4003). The room's storage stays (the books row is its tombstone). */
   get deleted() {
     return !!this.get("deleted");
+  }
+  /** "Arquivar sala" for everyone (src/rooms.ts archiveRoom): D1's books.archived_at, kept here too, so the room
+   *  refuses writes (ROOM_ARCHIVED, 409), pauses its reminders and pushes nothing while it is archived. Its own lines
+   *  ("ai": presence, the call's notes) still go in. Null when it is not archived. */
+  get archived(): RoomArchived | null {
+    const raw = this.get("archived");
+    if (!raw) return null;
+    try {
+      const v = JSON.parse(raw) as RoomArchived;
+      return typeof v?.at === "number" && typeof v.by === "string" ? v : null;
+    } catch {
+      return null;
+    }
+  }
+  /** Keeps the copy equal to D1 (the room's open reads books, Book.roomSnapshot): a missed roomArchived heals there. */
+  private syncArchived(archived: RoomArchived | null) {
+    const cur = this.archived;
+    if ((cur?.at ?? null) === (archived?.at ?? null)) return false;
+    if (archived) this.set("archived", JSON.stringify(archived));
+    else this.sql.exec(`DELETE FROM meta WHERE k = 'archived'`);
+    return true;
+  }
+  /** The room was archived for everyone (`archived`), or restored (null), by a member. One quiet presence line in
+   *  main says who ("X arquivou a sala", no push, no mail, no wake), and every open tab gets the banner. Mentions
+   *  held for mail are dropped. On a restore, the reminders skip the runs missed while archived, and the alarm is set
+   *  again. */
+  async roomArchived(
+    bookId: string,
+    archived: RoomArchived | null,
+    restoredBy?: string,
+  ) {
+    this.bind(bookId);
+    const by = archived?.by ?? restoredBy ?? "";
+    if (!this.syncArchived(archived)) return;
+    if (by) {
+      // addMessage links with the room as last read (linkNow): read it fresh for this write.
+      await this.linkContext().catch(() => {});
+      // A presence line (tag), of its own kind: it posts also while @vibe's other posts are off (src/vibePosts.ts).
+      this.vibeSay(
+        "archive",
+        "main",
+        presenceText(
+          { t: "archive", email: by, on: !!archived },
+          await this.lineName(),
+          this.en,
+        ),
+        { tag: "presence", quiet: true },
+      );
+    }
+    if (archived) this.sql.exec(`DELETE FROM mail_q`);
+    else await this.skipMissedReminders();
+    this.broadcast({ t: "meta", archived });
+  }
+  /** After a restore: each reminder that came due while the room was archived moves to its next run, unposted. */
+  private async skipMissedReminders(now = Date.now()) {
+    for (const r of this.reminders())
+      if (r.enabled && r.cron && r.next_at && r.next_at <= now) {
+        const f = this.nextFire(r.cron, r.tz, now);
+        if ("next" in f)
+          this.sql.exec(
+            `UPDATE reminders SET next_at = ? WHERE id = ?`,
+            f.next,
+            r.id,
+          );
+      }
+    this.broadcast({ t: "reminders", reminders: this.reminders() });
+    const next = this.sql
+      .exec<{ t: number | null }>(
+        `SELECT min(next_at) AS t FROM reminders WHERE coalesce(enabled, 1) = 1`,
+      )
+      .one().t;
+    if (next) await this.wakeAt(next);
   }
   async roomDeleted() {
     this.set("deleted", String(Date.now()));
@@ -4727,7 +4807,8 @@ export class Book extends DurableObject<Env> {
     messageTs?: number,
   ) {
     const bookId = this.get("book_id");
-    if (!bookId) return;
+    // An archived room pushes nothing (its own lines are quiet anyway).
+    if (!bookId || this.archived) return;
     const here = new Set(this.online()),
       now = Date.now();
     // Activity is already coalesced by the unread transition. It must not consume the direct-alert cooldown.
@@ -5311,6 +5392,15 @@ export class Book extends DurableObject<Env> {
   ): Msg {
     // A deleted room takes no message (src/rooms.ts deleteRoom): every write path ends here.
     if (this.deleted) throw new Error("room deleted");
+    // A room archived for everyone is read-only: only its own lines ("ai") go in, and the call's own lines (its
+    // "iniciou uma call" line and the people's transcript, always quiet): the call still works there
+    // (shared/roomArchive.ts), and a call that was on when the room was archived does not break /live.
+    if (
+      this.archived &&
+      author !== "ai" &&
+      !(extra.quiet && (extra.tag === "call" || extra.kind === "transcript"))
+    )
+      throw new Error(ROOM_ARCHIVED);
     // A chat channel takes messages from channelSend only.
     if (this.isChannel && !this.channelSending)
       throw new Error(CHANNEL_REFUSED);
@@ -7713,6 +7803,7 @@ export class Book extends DurableObject<Env> {
   }
   agentReact(bookId: string, email: string, id: number, emoji: string) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     return this.react(id, `${email}#agent`, emoji);
   }
   /** Edit or delete a message (Gui #4276, #4312). Only its author edits it: a person their own messages, an agent the
@@ -8065,6 +8156,7 @@ export class Book extends DurableObject<Env> {
     text: string | null,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     return this.changeMessage(id, { email, agent: true }, text);
   }
   /** One page of a thread for GET /api/books/:id/messages and the socket's "older" (cache plan, PR 1). The route checks
@@ -10772,6 +10864,7 @@ export class Book extends DurableObject<Env> {
     | { ok: false; error: string; limited?: true; busy?: true }
   > {
     this.bind(bookId);
+    if (this.archived) return { ok: false, error: ROOM_ARCHIVED };
     const k = a.key ? `hook_key:${email}:${a.key}` : null;
     const had = k ? this.get(k) : null;
     if (had?.startsWith("pending:")) {
@@ -10928,6 +11021,8 @@ export class Book extends DurableObject<Env> {
     permission?: PermissionTarget,
   ) {
     this.bind(bookId);
+    // An archived room takes no post (an agent's, a webhook's, a bot's): the routes answer 409.
+    if (this.archived) return { ok: false as const, error: ROOM_ARCHIVED };
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
     const text = await this.linkText(
       clipText(raw.trim(), MESSAGE_TEXT_LIMIT),
@@ -12186,6 +12281,7 @@ export class Book extends DurableObject<Env> {
     title?: string,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     return this.pinAdd(email, kind, ref, title);
   }
   /** open_file: the agent's human sees this room file beside the chat (Ao lado) in every tab of this room they have
@@ -12279,6 +12375,7 @@ export class Book extends DurableObject<Env> {
   }
   agentUnpin(bookId: string, id: string) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     return this.pinDel(id);
   }
   async agentDecision(
@@ -12291,6 +12388,7 @@ export class Book extends DurableObject<Env> {
     agentKind?: string,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     const names = await this.names();
     const secret = findSecret(text);
     if (secret)
@@ -12341,6 +12439,7 @@ export class Book extends DurableObject<Env> {
     msgId?: number,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     if (!(await this.members()).includes(email))
       return { ok: false as const, error: "forbidden" };
     const secret = findSecret(`${text}\n${cardText(card)}`);
@@ -13054,6 +13153,7 @@ export class Book extends DurableObject<Env> {
     agent?: string,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     const s = (k: string) =>
       typeof a[k] === "string" ? (a[k] as string) : undefined;
     const task = (id = s("task_id")) =>
@@ -13386,6 +13486,7 @@ export class Book extends DurableObject<Env> {
   }
   async renameRoom(bookId: string, raw: string) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     if (this.isDm)
       return {
         ok: false,
@@ -13552,6 +13653,7 @@ export class Book extends DurableObject<Env> {
   }
   agentTask(bookId: string, taskId: string, status: string, email: string) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     const killed = this.killedRefusal(this.taskEpic(taskId), email);
     if (killed) return killed;
     // Only the recipient marks a broadcast done, never an agent (shared/broadcast.ts).
@@ -13798,10 +13900,16 @@ export class Book extends DurableObject<Env> {
     const [book, people, requests, names, avatars, handles, uids] =
       await Promise.all([
         this.env.DB.prepare(
-          `SELECT title, folder, summary, owner, dm FROM books WHERE id = ?`,
+          `SELECT title, folder, summary, owner, dm, archived_at, archived_by FROM books WHERE id = ?`,
         )
           .bind(bookId)
-          .first<Omit<BookMeta, "dm"> & { dm: string | null }>(),
+          .first<
+            Omit<BookMeta, "dm" | "archived"> & {
+              dm: string | null;
+              archived_at: number | null;
+              archived_by: string | null;
+            }
+          >(),
         this.people(),
         this.requests(),
         this.names(),
@@ -13809,11 +13917,18 @@ export class Book extends DurableObject<Env> {
         this.handles(),
         this.uids(),
       ]);
-    const { dm, ...meta } = book ?? {
+    const { dm, archived_at, archived_by, ...rest } = book ?? {
       title: DEFAULT_TITLE,
       owner: email,
       dm: null,
+      archived_at: null,
+      archived_by: null,
     };
+    // D1 is the authority for "Arquivar sala" (src/rooms.ts archiveRoom): the room's copy follows it here.
+    const archived =
+      archived_at != null ? { at: archived_at, by: archived_by ?? "" } : null;
+    if (book) this.syncArchived(archived);
+    const meta: BookMeta = archived ? { ...rest, archived } : rest;
     const open = q.get("t") || "main";
     const win = this.roomWindow(open, email);
     const epics = this.wireEpics(this.epics(), q.get("t") || ""),
@@ -14049,6 +14164,8 @@ export class Book extends DurableObject<Env> {
   ): Promise<unknown> {
     if (this.isChannel && !CHANNEL_COMMANDS.has(m.t))
       return new Refused(CHANNEL_REFUSED);
+    if (this.archived && ARCHIVED_REFUSED_COMMANDS.has(m.t))
+      return new Refused(ROOM_ARCHIVED);
     switch (m.t) {
       case "msg": {
         // The limit counts the text as people read it (shared/inline/flatten.ts clipText): a link is never cut.

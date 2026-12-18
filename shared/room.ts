@@ -29,6 +29,8 @@ export const BookMetaSchema = z.object({
   folder: maybe(str),
   /** A direct-message room (src/dm.ts): titled with the other person for each side. */
   dm: maybe(z.boolean()),
+  /** Archived for everyone (shared/roomArchive.ts): when, and the email of the member who did it. Absent = not. */
+  archived: maybe(z.object({ at: num, by: str })),
 });
 export type BookMeta = z.infer<typeof BookMetaSchema>;
 export const SuggestionSchema = z.object({

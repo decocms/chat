@@ -220,6 +220,29 @@ const pt = {
   noArchived: "Nada arquivado.",
   open: "Abrir",
   archivedAgo: "arquivada {ago}",
+  archiveRoomHelp:
+    "A sala vai para Salas arquivadas, para todos os membros. Nada é apagado.",
+  archiveRoomOut:
+    "Sai da lista de salas, da busca geral (⌘K e agents) e do Inbox.",
+  archiveRoomAgents:
+    "Agents param e lembretes ficam pausados. Webhooks recusam novos posts.",
+  archiveRoomStays:
+    "Histórico, arquivos, apps e a busca dentro da sala continuam.",
+  archiveRoomRestore: "Qualquer membro pode restaurar depois.",
+  archiveRoomAction: "Arquivar sala",
+  archivedRooms: "Salas arquivadas",
+  archivedRoomsHelp:
+    "Fora da busca geral e do Inbox. Entre para ler ou buscar dentro, ou restaure.",
+  archivedOrg: "Da empresa ({domain}), para todos com email @{domain}",
+  archivedMine: "Minhas",
+  archivedBy: "Arquivada por {who} · {when}",
+  archivedByYou: "Arquivada por você · {when}",
+  archivedOnlyYou: "Só para você · {when}",
+  archivedMembers: "{n} membros",
+  archivedMember: "1 membro",
+  archivedNotMember: "você não é membro",
+  archivedEnter: "Entrar",
+  archivedSee: "Ver",
   tint: "Cor na sua lista",
   none: "Sem cor",
   blue: "Azul",
@@ -502,6 +525,28 @@ const en: Record<keyof typeof pt, string> = {
   noArchived: "Nothing archived.",
   open: "Open",
   archivedAgo: "archived {ago}",
+  archiveRoomHelp:
+    "The room goes to Archived rooms, for all its members. Nothing is deleted.",
+  archiveRoomOut:
+    "It leaves the room list, the search (⌘K and agents) and the Inbox.",
+  archiveRoomAgents:
+    "Agents stop and reminders pause. Webhooks refuse new posts.",
+  archiveRoomStays: "History, files, apps and the search inside the room stay.",
+  archiveRoomRestore: "Any member can restore it later.",
+  archiveRoomAction: "Archive room",
+  archivedRooms: "Archived rooms",
+  archivedRoomsHelp:
+    "Out of the search and the Inbox. Enter to read or search inside, or restore.",
+  archivedOrg: "Company ({domain}), for everyone with an @{domain} email",
+  archivedMine: "Mine",
+  archivedBy: "Archived by {who} · {when}",
+  archivedByYou: "Archived by you · {when}",
+  archivedOnlyYou: "Only for you · {when}",
+  archivedMembers: "{n} members",
+  archivedMember: "1 member",
+  archivedNotMember: "you are not a member",
+  archivedEnter: "Enter",
+  archivedSee: "View",
   tint: "Color in your list",
   none: "No color",
   blue: "Blue",
