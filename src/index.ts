@@ -1,5 +1,11 @@
 import { r2FileResponse } from "./r2FileResponse";
-import { botAckRoute, botAvatar, botMembersRoute, botPostRoute, botThreadRoute } from "./channelBot";
+import {
+  botAckRoute,
+  botAvatar,
+  botMembersRoute,
+  botPostRoute,
+  botThreadRoute,
+} from "./channelBot";
 import { LIVE_SEAT } from "./liveSeat";
 import { pictureResponse } from "./avatarStore";
 import { agentAvatarKey } from "./agentAdmin";
@@ -323,8 +329,7 @@ const SCHEMA = [
 ];
 let schemaReady: Promise<unknown> | undefined;
 let schemaRetry:
-  | { at: number; run: (db: D1Database) => Promise<void> }
-  | undefined;
+  { at: number; run: (db: D1Database) => Promise<void> } | undefined;
 // Columns added after launch; ALTER fails harmlessly once they exist.
 const ALTERS = [
   `ALTER TABLE sandboxes ADD COLUMN provider TEXT`,
@@ -693,6 +698,10 @@ app.get("/", async (c) => {
   if (c.req.query("preview") === "onboarding-flow")
     return c.redirect("/onboarding-flow/");
   const email = await identify(c);
+  // The orgs UX preview (web/features/orgs/) draws fixture data only: the app shell without a session, so a branch
+  // Preview shows it to anyone with the link. The pageview (with its query) is its track event.
+  if (c.req.query("preview") === "orgs")
+    return pageview(c, await shell(c), email);
   return email ? pageview(c, await shell(c), email) : c.redirect("/login");
 });
 app.get("/archived", async (c) => {
@@ -1164,8 +1173,11 @@ app.use("*", async (c, next) => {
     const keepMeCache =
       c.req.method === "POST" &&
       c.res.status === 200 &&
-      (c.req.path === "/api/metrics/sends" || c.req.path === "/api/metrics/rum");
-    c.executionCtx.waitUntil(poke(c.env, [email], { t: "me" }, { keepMeCache }));
+      (c.req.path === "/api/metrics/sends" ||
+        c.req.path === "/api/metrics/rum");
+    c.executionCtx.waitUntil(
+      poke(c.env, [email], { t: "me" }, { keepMeCache }),
+    );
   }
 });
 
@@ -1251,25 +1263,40 @@ app.get("/api/books/:id/icon", async (c) => {
 // no version, so it is revalidated: an ETag answers 304 and the bytes cross only when the picture changed.
 app.get("/api/books/:id/hook-avatar/:agent", async (c) => {
   const id = c.req.param("id");
-  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
-  const obj = await c.env.FILES.get(`hook-avatars/${id}/${c.req.param("agent")}`);
-  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
+  if (!(await isMember(c.env.DB, id, c.get("email"))))
+    return c.json({ error: "forbidden" }, 403);
+  const obj = await c.env.FILES.get(
+    `hook-avatars/${id}/${c.req.param("agent")}`,
+  );
+  return obj
+    ? pictureResponse(c.req.raw, obj)
+    : c.json({ error: "not found" }, 404);
 });
 // An agent's picture (src/agentAdmin.ts): members of its room only, and only for a live seat of that room.
 app.get("/api/books/:id/agent-avatar/:agent", async (c) => {
   const id = c.req.param("id"),
     agent = c.req.param("agent");
-  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
-  const seat = await c.env.DB.prepare(`SELECT 1 AS x FROM room_agents ra WHERE ra.book_id = ? AND ra.agent_id = ? AND ra.avatar IS NOT NULL AND ${LIVE_SEAT("ra")}`).bind(id, agent).first();
+  if (!(await isMember(c.env.DB, id, c.get("email"))))
+    return c.json({ error: "forbidden" }, 403);
+  const seat = await c.env.DB.prepare(
+    `SELECT 1 AS x FROM room_agents ra WHERE ra.book_id = ? AND ra.agent_id = ? AND ra.avatar IS NOT NULL AND ${LIVE_SEAT("ra")}`,
+  )
+    .bind(id, agent)
+    .first();
   const obj = seat ? await c.env.FILES.get(agentAvatarKey(agent)) : null;
-  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
+  return obj
+    ? pictureResponse(c.req.raw, obj)
+    : c.json({ error: "not found" }, 404);
 });
 // A channel bot's one picture: members of a room where the bot is seated only.
 app.get("/api/books/:id/bot-avatar/:bot", async (c) => {
   const id = c.req.param("id");
-  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
+  if (!(await isMember(c.env.DB, id, c.get("email"))))
+    return c.json({ error: "forbidden" }, 403);
   const obj = await botAvatar(c.env, id, c.req.param("bot"));
-  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
+  return obj
+    ? pictureResponse(c.req.raw, obj)
+    : c.json({ error: "not found" }, 404);
 });
 
 // Signed-in people only; the URL carries ?v=<version>, so it caches for good.
