@@ -6,7 +6,7 @@ import { isChatChannelId, isSmartInboxId } from "../shared/dm";
 import { briefDay } from "../shared/inboxBrief";
 import { dmId } from "./dm";
 import type { Env } from "./index";
-import { bookStub } from "./rooms";
+import { bookStub, deleteRoom } from "./rooms";
 
 /** Opens your smart Inbox and returns its room, made on the first open (everyone has it since 2026-12-15: no room is
  *  made for a person who never opens it). With `ctx`, each open also runs Book.smartReview: chat's summary of the day
@@ -81,7 +81,9 @@ export async function moveChannels(
           ? null
           : await inboxRoomOf(env, email);
     const held = new Set(
-      inbox ? await bookStub(env, inbox).noticesHeld(inbox) : [],
+      (inbox ? await bookStub(env, inbox).noticesHeld(inbox) : []).map(
+        (n) => n.id,
+      ),
     );
     const todo = items.filter(
       (item) => !held.has(item.id) && (item.text.trim() || item.files.length), // raw-text: empty notices are not copied
@@ -161,4 +163,58 @@ export function reviewDue(input: {
 }): "done" | "no_agent" | "wake" {
   if (input.marker === input.day || input.reviewed) return "done";
   return input.linked ? "wake" : "no_agent";
+}
+
+/** One legacy channel at its deletion: whether its owner's Inbox holds every message, each with the same files. */
+export type ChannelDelete = {
+  email: string;
+  channel: string;
+  total: number;
+  covered: number;
+  deleted: boolean;
+};
+
+/**
+ * Deletes the legacy chat channels once their Inboxes hold them (Gimenes, deco.chat msg 3219, after the move). A channel
+ * is deleted only when every message with text or files has its copy in the owner's Inbox (client_id
+ * CHAT_NOTICE_PREFIX + its id) with the same files; one that is not covered stays. The deletion is the app's own
+ * (deleteRoom: the room marked deleted, its members, waits and seats gone, the Book closed). `dry`: the check only.
+ */
+export async function deleteChannels(
+  env: Env,
+  dry: boolean,
+): Promise<ChannelDelete[]> {
+  const rows = await env.DB.prepare(
+    `SELECT id, owner FROM books WHERE id GLOB 'ch*' AND owner IS NOT NULL AND deleted_at IS NULL ORDER BY created_at`,
+  ).all<{ id: string; owner: string }>();
+  const out: ChannelDelete[] = [];
+  for (const row of rows.results) {
+    if (!isChatChannelId(row.id)) continue;
+    const email = row.owner.toLowerCase();
+    const items = (await bookStub(env, row.id).channelExport(row.id)).filter(
+      (item) => item.text.trim() || item.files.length, // raw-text: empty notices were never copied
+    );
+    const found = await env.DB.prepare(
+      `SELECT b.id FROM members m JOIN books b ON b.id = m.book_id WHERE m.email = ?1 AND b.owner = ?1 AND b.id GLOB 'si*'`,
+    )
+      .bind(email)
+      .first<{ id: string }>();
+    const held = new Map(
+      (found && isSmartInboxId(found.id)
+        ? await bookStub(env, found.id).noticesHeld(found.id)
+        : []
+      ).map((n) => [n.id, new Set(n.files)]),
+    );
+    const covered = items.filter((item) => {
+      const files = held.get(item.id);
+      return !!files && item.files.every((f) => files.has(f.id));
+    }).length;
+    const done = covered === items.length;
+    const deleted =
+      done && !dry
+        ? "ok" in (await deleteRoom(env, row.id, email, false, true))
+        : false;
+    out.push({ email, channel: row.id, total: items.length, covered, deleted });
+  }
+  return out;
 }

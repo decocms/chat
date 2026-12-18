@@ -11,7 +11,7 @@ import type { Env } from "./index";
 import { isAdminMcp } from "./adminToken";
 import { isAppDocumentNavigation } from "./appDocumentFile";
 import { bookStub, storeFile } from "./rooms";
-import { inboxRoomOf, moveChannels } from "./smartInbox";
+import { deleteChannels, inboxRoomOf, moveChannels } from "./smartInbox";
 import { track } from "./track";
 
 /** What its owner may still do over HTTP in their channel: read it, and arrange it in their own lists. */
@@ -136,15 +136,25 @@ export async function channelSendRoute(c: Context<{ Bindings: Env }>) {
   return c.json({ room_id: room, message_id: sent.id, ...sent });
 }
 
-/** POST /api/admin/chat-channel/move {dry?}: the one-time move of the legacy channels into the Inboxes
- *  (src/smartInbox.ts moveChannels). Per person: the channel's messages, those the Inbox holds, those to copy. */
+/** POST /api/admin/chat-channel/move {dry?, delete?}: the one-time move of the legacy channels into the Inboxes
+ *  (src/smartInbox.ts moveChannels); with delete, the deletion of the channels the Inboxes hold (deleteChannels). Per person: the channel's messages, those the Inbox holds, those to copy. */
 export async function channelMoveRoute(c: Context<{ Bindings: Env }>) {
   if (!isAdminMcp(c.req.raw, c.env))
     return c.json({ error: "unauthorized" }, 401);
   const body = z
-    .object({ dry: z.boolean().default(true) })
+    .object({
+      dry: z.boolean().default(true),
+      delete: z.boolean().default(false),
+    })
     .safeParse(await c.req.json().catch(() => ({})));
-  if (!body.success) return c.json({ error: "body: {dry?: boolean}" }, 400);
+  if (!body.success)
+    return c.json({ error: "body: {dry?: boolean, delete?: boolean}" }, 400);
+  if (body.data.delete)
+    return c.json({
+      dry: body.data.dry,
+      delete: true,
+      channels: await deleteChannels(c.env, body.data.dry),
+    });
   return c.json({
     dry: body.data.dry,
     people: await moveChannels(c.env, body.data.dry),

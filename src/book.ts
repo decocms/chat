@@ -5253,17 +5253,22 @@ export class Book extends DurableObject<Env> {
     }));
   }
   /** Which of a legacy channel's messages this smart Inbox has already: the copies the old mirror made and earlier runs
-   *  of the move, by their client_id (CHAT_NOTICE_PREFIX + the channel's id). */
-  noticesHeld(bookId: string): number[] {
+   *  of the move, by their client_id (CHAT_NOTICE_PREFIX + the channel's id), each with the ids of its files. */
+  noticesHeld(bookId: string): { id: number; files: string[] }[] {
     this.bind(bookId);
     return this.sql
-      .exec<{ client_id: string }>(
-        `SELECT client_id FROM messages WHERE author = 'ai' AND client_id GLOB ?`,
+      .exec<{ client_id: string; files: string | null }>(
+        `SELECT client_id, files FROM messages WHERE author = 'ai' AND deleted IS NULL AND client_id GLOB ?`,
         `${CHAT_NOTICE_PREFIX}[0-9]*`,
       )
       .toArray()
-      .map((r) => Number(r.client_id.slice(CHAT_NOTICE_PREFIX.length)))
-      .filter((n) => Number.isInteger(n) && n > 0);
+      .map((r) => ({
+        id: Number(r.client_id.slice(CHAT_NOTICE_PREFIX.length)),
+        files: r.files
+          ? (JSON.parse(r.files) as { id: string }[]).map((f) => f.id)
+          : [],
+      }))
+      .filter((n) => Number.isInteger(n.id) && n.id > 0);
   }
   /** The one-time move (Gimenes, msg 3122): a legacy channel's messages into this smart Inbox, oldest first, each with
    *  its original time and files (their bytes were copied under this room first: src/smartInbox.ts moveChannel). One
