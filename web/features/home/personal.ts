@@ -18,6 +18,9 @@ const ENSURE_MAX_AGE = 60_000;
 export const ACTIVITY_MS = 30_000;
 /** `${room}/${thread}`: the key of `state.activity`, as the Inbox's rows (threadInbox.ts threadKey). */
 const activityKey = (room: string, thread: string) => `${room}/${thread}`;
+export type ThreadDismissal =
+  | { confirmed: false; seenId: number; at: number }
+  | { confirmed: true; revision?: number };
 export type PersonalInvalidation =
   { kind: "account" } | { kind: "agents"; book?: string };
 /** Account cache survives page changes. Page activation owns drafts' async effects, never the canonical cache. */
@@ -64,6 +67,10 @@ export function createPersonalSession(
      *  Inbox sort by it at once, with the red number, before /api/me and the Inbox's threads read it (alerted). */
     activity: {} as Record<string, number>,
   });
+  const threadDismissals = writable<ReadonlyMap<string, ThreadDismissal>>(
+    new Map(),
+  );
+  const followingProjected = writable<{ book: string } | null>(null);
   const draft = writable({
     create: "",
     unknown: null as null | { roomId: string; names: string[] },
@@ -188,6 +195,8 @@ export function createPersonalSession(
     if (changed) {
       singleAlert = null;
       draft.set({ create: "", unknown: null });
+      threadDismissals.set(new Map());
+      followingProjected.set(null);
       serverWaits = [];
       serverCounts = {};
       completeCounts = false;
@@ -371,6 +380,8 @@ export function createPersonalSession(
   }
   function dispose() {
     active = false;
+    threadDismissals.set(new Map());
+    followingProjected.set(null);
     stopOverlay();
     epoch++;
     request++;
@@ -388,6 +399,8 @@ export function createPersonalSession(
   return {
     state,
     draft,
+    threadDismissals,
+    followingProjected,
     api,
     refresh,
     /** Fetch /api/me unless the person socket will say that it changed and the data is recent. */
@@ -404,6 +417,20 @@ export function createPersonalSession(
     },
     acceptIdentity,
     invalidate: invalidated,
+    savedNotificationLevel(level: NonNullable<MeResult["notification_level"]>) {
+      if (!active || !get(state).me) return;
+      // Fence a /api/me request that started before this account preference was saved.
+      invalidated();
+      state.update((s) => ({
+        ...s,
+        me: s.me
+          ? {
+              ...s.me,
+              notification_level: level,
+            }
+          : null,
+      }));
+    },
     peek: () => get(state).me,
     updateAvailable(value: boolean) {
       if (active) state.update((s) => ({ ...s, updateAvailable: value }));

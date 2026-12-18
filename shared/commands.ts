@@ -186,4 +186,5 @@ export type SendRoomCommand = (command: RoomCommand) => boolean;
 
 /** What a room request resolves with. On the wire a command that wants an answer is a JSON-RPC request; the room
  *  answers with a result (ok) or an error (ok: false, the message says why). See shared/jsonRpc.ts. */
-export type CommandOutcome = { ok: true } | { ok: false; error: string };
+export type CommandOutcome =
+  { ok: true; dismiss_revision?: number } | { ok: false; error: string };

@@ -55,7 +55,7 @@ function d1(
       first: async () => rows(query, params)[0] ?? null,
       all: async () => {
         const result = rows(query, params);
-        if (query.includes("u.vibe_stale_alerts = 1")) await onAlertsRead?.();
+        if (query.includes("FROM json_each(?) owner")) await onAlertsRead?.();
         return { results: result };
       },
     });
@@ -82,6 +82,7 @@ function fixture(
     CREATE TABLE books (id TEXT PRIMARY KEY, epics TEXT, title TEXT, owner TEXT);
     CREATE TABLE members (book_id TEXT, email TEXT);
     CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, vibe_stale_alerts INTEGER);
+    CREATE TABLE notification_settings (email TEXT PRIMARY KEY, level TEXT NOT NULL);
     CREATE TABLE access_requests (book_id TEXT, email TEXT, ts INTEGER, denied INTEGER DEFAULT 0);
     CREATE TABLE events (name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER);
     CREATE TABLE human_reads (email TEXT, book_id TEXT, last_id INTEGER, PRIMARY KEY (email, book_id));
@@ -208,6 +209,9 @@ test("automatic posts stay off independently of user-scheduled reminders", () =>
     );
     expect(vibeMayPost(kind, false, false)).toBe(ALWAYS.has(kind));
     expect(vibeMayPost(kind, true, true)).toBe(kind !== "stale_nudge");
+    expect(vibeMayPost(kind, false, false, false, true)).toBe(
+      ALWAYS.has(kind) || kind === "done_guess",
+    );
     expect(vibeMayPost(kind, false, false, true)).toBe(
       ALWAYS.has(kind) || kind === "stale_nudge",
     );

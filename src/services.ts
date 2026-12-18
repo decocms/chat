@@ -31,6 +31,7 @@ import {
   MeResult,
   MeSentRequest,
   MeWait,
+  NotificationLevel,
 } from "../shared/schemas";
 import { startRoom } from "./start-room";
 import { ARCHIVED_DMS_SQL } from "./archived";
@@ -111,6 +112,7 @@ import { railFolders, saveRail, setRailFolder } from "./railFolders";
 import type { HubSocket } from "./agentPresence";
 import { autoApproveOn } from "./privateAsk";
 import { createShare, findShare, revokeShare } from "./share";
+import { STALE_ALERTS_SQL } from "./notificationSettings";
 
 // The app shell's version, per isolate (a deploy is a new isolate): open tabs compare it to reload.
 let appVersion: string | undefined;
@@ -194,7 +196,10 @@ export async function meFor(
   const readProfile = async (includeStaleAlerts = true) =>
     db
       .prepare(
-        `SELECT name, avatar, lang, auto_approve, ${includeStaleAlerts ? "vibe_stale_alerts" : "NULL AS vibe_stale_alerts"}, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`,
+        `SELECT u.name, u.avatar, u.lang, u.auto_approve, ns.level AS notification_level,
+          ${includeStaleAlerts ? STALE_ALERTS_SQL : "ns.level = 'verbose'"} AS vibe_stale_alerts,
+          (${ARCHIVED_DMS_SQL}) AS archived_dms
+         FROM users u LEFT JOIN notification_settings ns ON ns.email = u.email WHERE u.email = ?1`,
       )
       .bind(email)
       .first<Record<string, unknown>>();
@@ -390,6 +395,8 @@ export async function meFor(
     auto_approve: autoApproveOn(me?.auto_approve as number | null | undefined),
     show_message_via: true,
     vibe_stale_alerts: me?.vibe_stale_alerts === 1,
+    notification_level: NotificationLevel.safeParse(me?.notification_level)
+      .data,
     archived_dms: Number(me?.archived_dms ?? 0),
     counts,
     waits: keep(
@@ -438,6 +445,26 @@ export async function meFor(
     v: await currentVersion(env, req.url),
     flags: meFlags(env, email),
   });
+}
+
+async function syncVibeStaleAlerts(env: Env, email: string) {
+  const rooms = await env.DB.prepare(
+    `SELECT DISTINCT w.book_id FROM waits w
+     JOIN members m ON m.book_id = w.book_id AND m.email = w.email
+     WHERE w.email = ? AND w.ref LIKE 'e%'`,
+  )
+    .bind(email)
+    .all<{ book_id: string }>();
+  await Promise.all(
+    rooms.results.map(async ({ book_id }) => {
+      const sync = () => bookStub(env, book_id).syncStaleAlertPreference(email);
+      await sync()
+        .catch(sync)
+        .catch((error) =>
+          console.error("sync stale alerts", book_id, String(error)),
+        );
+    }),
+  );
 }
 
 /** opts.agentRpc: the caller is a CLI's agent grant on POST /api/rpc (src/index.ts): only the content API's reads. */
@@ -1065,32 +1092,40 @@ export function services(
       ctx.waitUntil(poke(env, [email], { t: "me" }));
       return { on };
     },
+    setNotificationLevel: async (level) => {
+      const [previous] = await env.DB.batch<{ enabled: number | null }>([
+        env.DB.prepare(
+          `SELECT ${STALE_ALERTS_SQL} AS enabled
+           FROM users u LEFT JOIN notification_settings ns ON ns.email = u.email WHERE u.email = ?`,
+        ).bind(email),
+        env.DB.prepare(
+          `INSERT INTO notification_settings (email, level) VALUES (?, ?)
+           ON CONFLICT(email) DO UPDATE SET level = excluded.level`,
+        ).bind(email, level),
+      ]);
+      await poke(env, [email], { t: "me" });
+      if ((previous.results[0]?.enabled === 1) !== (level === "verbose"))
+        ctx.waitUntil(syncVibeStaleAlerts(env, email));
+      return { level };
+    },
     setVibeStaleAlerts: async (on) => {
-      const rooms = await env.DB.prepare(
-        `SELECT DISTINCT w.book_id FROM waits w
-         JOIN members m ON m.book_id = w.book_id AND m.email = w.email
-         WHERE w.email = ? AND w.ref LIKE 'e%'`,
-      )
-        .bind(email)
-        .all<{ book_id: string }>();
-      await env.DB.prepare(
-        `UPDATE users SET vibe_stale_alerts = ? WHERE email = ?`,
-      )
-        .bind(on ? 1 : 0, email)
-        .run();
-      ctx.waitUntil(poke(env, [email], { t: "me" }));
-      await Promise.all(
-        rooms.results.map(async ({ book_id }) => {
-          const sync = () =>
-            bookStub(env, book_id).syncStaleAlertPreference(email);
-          await sync()
-            .catch(sync)
-            .catch((error) =>
-              console.error("sync stale alerts", book_id, String(error)),
-            );
-        }),
-      );
-      return { on };
+      const [change, preference] = await env.DB.batch<{
+        enabled: number | null;
+      }>([
+        env.DB.prepare(
+          `UPDATE users SET vibe_stale_alerts = ? WHERE email = ?
+           AND NOT EXISTS (SELECT 1 FROM notification_settings WHERE email = ?)`,
+        ).bind(on ? 1 : 0, email, email),
+        env.DB.prepare(
+          `SELECT ${STALE_ALERTS_SQL} AS enabled
+           FROM users u LEFT JOIN notification_settings ns ON ns.email = u.email WHERE u.email = ?`,
+        ).bind(email),
+      ]);
+      if (change.meta.changes) {
+        ctx.waitUntil(poke(env, [email], { t: "me" }));
+        await syncVibeStaleAlerts(env, email);
+      }
+      return { on: preference.results[0]?.enabled === 1 };
     },
     setHandle: (handle) => setHandle(env.DB, email, handle),
     reportRoom: (room) =>

@@ -15,6 +15,7 @@ import {
   threadReasons,
 } from "../../../shared/threadForYou";
 import type { BadgeWait, StateBadgeInput } from "../waits/badge";
+import type { ThreadDismissal } from "../home/personal";
 
 export type InboxFilter = "you" | "all" | "done";
 export type InboxRow = {
@@ -31,6 +32,8 @@ export type InboxRow = {
     Message,
     "author" | "text" | "kind" | "agent_name" | "via" | "agent_kind"
   > | null;
+  /** The message behind the visible preview, for a dismiss command and newer arrivals. */
+  lastId?: number;
   /** Who made the thread (the row's avatar, stable): its first message's author, an agent when an agent posted it. */
   creator: {
     author: string | null;
@@ -268,6 +271,7 @@ export function inboxRows(
       mentioned: mentionedNow,
       unread,
       last,
+      lastId: last?.id,
       creator,
       // The newest one: the loaded messages can be an older window than the server's `last` (a copy from IndexedDB).
       at: Math.max(
@@ -294,6 +298,59 @@ export function inboxRows(
     };
   }
 }
+/** Reconcile a paged membership list with the fast room replica. */
+export type ScopedForYou = {
+  ids: ReadonlySet<string>;
+  complete: boolean;
+  previewLimit: number;
+  replicaChanged?: () => void;
+  retry?: () => void;
+  loading: boolean;
+  more?: () => void;
+  paging: boolean;
+  dismissals?: ReadonlyMap<string, ThreadDismissal>;
+  dismiss?: (
+    thread: string,
+    seenId: number,
+    at: number,
+    say: (text: string) => void,
+  ) => boolean;
+};
+export function scopedForYou(
+  row: InboxRow,
+  scope: ScopedForYou,
+  preview: ReadonlySet<string>,
+): boolean {
+  const id = row.epic.id;
+  const action = scope.dismissals?.get(id);
+  if (
+    action &&
+    (action.confirmed ||
+      (row.at <= action.at && (row.lastId ?? 0) <= action.seenId))
+  )
+    return false;
+  return (
+    !row.done &&
+    !row.dismissed &&
+    (scope.ids.has(id) || row.need || preview.has(id))
+  );
+}
+
+/** The room can draw its recent followed threads while D1 catches up. This list has no cursor. */
+export function scopedForYouPreview(
+  rows: readonly InboxRow[],
+  scope: ScopedForYou,
+): Set<string> {
+  const preview = new Set<string>();
+  if (scope.complete) return preview;
+  for (const row of rows) {
+    if (row.forYou && !row.need && !row.done && !row.dismissed)
+      preview.add(row.epic.id);
+    if (preview.size >= scope.previewLimit) break;
+  }
+  return preview;
+}
+
 export function inboxView(rows: InboxRow[], filter: InboxFilter) {
   const counts = {
     you: rows.filter((row) => row.forYou).length,

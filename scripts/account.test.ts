@@ -20,6 +20,7 @@ function api(overrides: Partial<AccountApi> = {}): AccountApi {
       logins: [],
     }),
     name: async (name) => ({ ok: true, name }),
+    notificationLevel: async (level) => ({ level }),
     avatar: async () => ({ ok: true, avatar: 2 }),
     connect: async () => ({ ok: true as const }),
     group: async () => ({ id: "group", invited: [] }),
@@ -455,5 +456,62 @@ test("device configuration immutable account binding cannot become valid by reop
   await pending;
   expect(lock.data.has("vb.lock")).toBe(false);
   lock.owner.dispose();
+  h.dispose();
+});
+
+test("notification level shows pending selection then rolls back on refusal and ignores an old identity", async () => {
+  const first = deferred<{ level: "verbose" }>();
+  const late = deferred<{ level: "activity" }>();
+  let writes = 0;
+  const h = await fixture({
+    notificationLevel: () => (++writes === 1 ? first.promise : late.promise),
+  });
+  const before = get(h.owner.state).binding!;
+  h.owner.setNotificationLevel(before, "verbose");
+  expect(get(h.owner.state).notificationLevelPending).toBe("verbose");
+  await settle();
+  first.reject(new AccountFailure("refused", 403));
+  await settle();
+  expect(get(h.owner.state).notificationLevelPending).toBeUndefined();
+  expect(get(h.owner.state).notificationLevelError).toBe(true);
+  expect(h.personal.peek()?.notification_level).toBeUndefined();
+
+  h.owner.setNotificationLevel(before, "activity");
+  await settle();
+  h.canonical(me({ email: "other@test", notification_level: "mentions" }));
+  await h.personal.refresh();
+  h.owner.open();
+  late.resolve({ level: "activity" });
+  await settle();
+  expect(h.personal.peek()?.notification_level).toBe("mentions");
+  expect(get(h.owner.state).binding?.account).toBe("other@test");
+  h.dispose();
+});
+
+test("closing Settings keeps the current account's notification write pending", async () => {
+  const first = deferred<{ level: "activity" }>();
+  let writes = 0;
+  const h = await fixture({
+    notificationLevel: async (level) => {
+      writes++;
+      return writes === 1 ? first.promise : { level };
+    },
+  });
+  const before = get(h.owner.state).binding!;
+  h.owner.setNotificationLevel(before, "activity");
+  h.owner.close(before);
+  h.owner.open();
+  const reopened = get(h.owner.state).binding!;
+  expect(get(h.owner.state).notificationLevelPending).toBe("activity");
+  h.owner.setNotificationLevel(reopened, "mentions");
+  expect(writes).toBe(1);
+
+  first.resolve({ level: "activity" });
+  await settle();
+  expect(h.personal.peek()?.notification_level).toBe("activity");
+  h.owner.setNotificationLevel(reopened, "mentions");
+  await settle();
+  expect(writes).toBe(2);
+  expect(h.personal.peek()?.notification_level).toBe("mentions");
   h.dispose();
 });

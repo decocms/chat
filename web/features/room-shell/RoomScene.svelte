@@ -6,6 +6,7 @@
   import { agentLive, provideAgentRoom } from "../profile/agentLive";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import type { ApplicationRoomScope } from "../application/types";
+  import { createApplicationInbox, INBOX_PAGE } from "../application/inbox";
   import type { RoomResources } from "../application/roomResources";
   import type { RoomScope, RoomScopeBrowser } from "../room-scope/types";
   import type { RoomLayoutBrowser } from "../room-layout/types";
@@ -170,6 +171,103 @@
   scoped = owner;
   const beside = $derived(
     !!presentation.list && opened($application.route) && !$geometry.mobile,
+  );
+  const roomInbox = untrack(() =>
+    createApplicationInbox(services, undefined, captured.roomId),
+  );
+  const roomInboxView = roomInbox.state;
+  const roomDismissals = roomInbox.dismissals;
+  const canShowRoomInbox = $derived(
+    !conversation &&
+      !smartRoom &&
+      !beside &&
+      !channelRoom &&
+      $application.route.kind === "room" &&
+      $application.route.target.roomId === captured.roomId &&
+      (!$geometry.mobile ||
+        $geometry.sheet === "side" ||
+        !!$roomInboxView.binding) &&
+      !!$view &&
+      $view.sidebar.room.members.includes($view.sidebar.room.me) &&
+      !$view.sidebar.collapsed &&
+      !!$personal.me &&
+      current(),
+  );
+  $effect(() => {
+    if (canShowRoomInbox && !$roomInboxView.binding) {
+      untrack(() =>
+        roomInbox.open(
+          undefined,
+          (route) =>
+            current() &&
+            route.kind === "room" &&
+            route.target.roomId === captured.roomId &&
+            (!route.target.inbox || layout.read().mobile),
+        ),
+      );
+    } else if (!canShowRoomInbox && $roomInboxView.binding) {
+      untrack(() => roomInbox.close());
+    }
+  });
+  const scopedForYou = $derived(
+    canShowRoomInbox
+      ? {
+          ids: new Set($roomInboxView.threads.map((row) => row.thread)),
+          complete: $roomInboxView.scopeComplete,
+          previewLimit: INBOX_PAGE,
+          loading:
+            $roomInboxView.phase === "idle" ||
+            ($roomInboxView.phase === "loading" &&
+              !$roomInboxView.threads.length),
+          paging: $roomInboxView.more,
+          dismissals: new Map(
+            [...$roomDismissals]
+              .filter(([key]) => key.startsWith(`${captured.roomId}/`))
+              .map(([key, action]) => [
+                key.slice(captured.roomId.length + 1),
+                action,
+              ]),
+          ),
+          dismiss: (
+            thread: string,
+            seenId: number,
+            at: number,
+            say: (text: string) => void,
+          ) => {
+            const binding = get(roomInboxView).binding;
+            if (!binding || !roomInbox.owns(binding)) return false;
+            void roomInbox.dismiss(
+              binding,
+              { book_id: captured.roomId, thread, ts: at },
+              seenId,
+              say,
+              services.t,
+            );
+            return true;
+          },
+          replicaChanged:
+            $roomInboxView.phase === "ready"
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) roomInbox.refreshSoon(binding);
+                }
+              : undefined,
+          retry:
+            $roomInboxView.phase === "error"
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) void roomInbox.refresh(binding);
+                }
+              : undefined,
+          more:
+            $roomInboxView.phase === "ready" && $roomInboxView.next
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) void roomInbox.loadMore(binding);
+                }
+              : undefined,
+        }
+      : undefined,
   );
   // Selection mode of "Encaminhar" in this thread: its bar takes the composer's place, as in WhatsApp.
   const forwarding = $derived(
@@ -521,6 +619,7 @@
     appsModule.dispose();
     viewerModule.dispose();
     sideModule.dispose();
+    roomInbox.dispose();
     owner.dispose();
     layout.dispose();
     scoped = undefined;
@@ -840,6 +939,7 @@
 >
   {#snippet sidebar()}{#if $view}<Sidebar
         {...$view.sidebar}
+        {scopedForYou}
         search={(filter, signal) =>
           services.personal.api.roomSearch(
             $view!.sidebar.room.id,
