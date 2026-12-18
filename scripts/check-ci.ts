@@ -2,8 +2,8 @@ import { availableParallelism } from "node:os";
 import project from "../package.json";
 
 // CI reports every independent gate in one run. Local `bun run check` keeps its
-// fast failure behavior. CI runs only `check:ci` (types, lint, builds, format and
-// the policy checks); the unit and DOM tests (`test:unit`) are not run in CI.
+// fast failure behavior; both run `check:ci` (types, lint, builds, format and the
+// policy checks).
 // The first gate (build:api-types) writes what the others read, so it runs
 // alone; the rest run side by side, a few at a time, and their output is
 // printed grouped, in the package script's order, once each has finished.
@@ -48,7 +48,7 @@ function report({ name, code, output, ms }: Result) {
   console.info("::endgroup::");
 }
 
-const alone = new Set(["test:build", "check:bundle"]);
+const alone = new Set(["check:bundle"]);
 const [first, ...others] = commands;
 const rest = others.filter((name) => !alone.has(name));
 const solo = others.filter((name) => alone.has(name));

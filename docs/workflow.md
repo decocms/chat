@@ -61,7 +61,7 @@ Each change that a person can see gets screens from local development before its
 
 ## Check
 
-1. Run `bun run check`. It runs types, the i18n check, unit and DOM tests, boundary checks and the format check.
+1. Run `bun run check`. It runs types, the i18n check, the builds, boundary checks and the format check.
 2. If `check:guidelines` fails, read its output. It shows each new violation of the rules in `stack.md`, `folder-map.md` and `writing.md`.
    - Fix the new violation. Do not add it to the baseline.
    - If you removed old violations, the check also fails. Run `bun scripts/guidelines-check.ts --update`. Commit `scripts/data/guidelines-baseline.json`.
