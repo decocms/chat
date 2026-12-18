@@ -164,7 +164,7 @@ export function nextAfterClose(
 export const sidePanelOpened = writable<DocumentPane[]>([]);
 
 /**
- * Asked for the launcher (`SidePanelLauncher`): ◫ opened the panel, or the last tab closed. It shows only with no tab
+ * Asked for the launcher (`SidePanelLauncher`): ◫ opened the panel with no tab (the last tab's × closes the panel). It shows only with no tab
  * open (`launcherShows`), until a pick, another pane (a link, the search) or the panel closes. For this browser tab.
  */
 export const sidePanelLauncher = writable(false);

@@ -681,8 +681,8 @@
       reminders: Number.isFinite(reminders) ? reminders : 0,
     });
   });
-  // No tab open (◫ with no tab yet, or the last tab closed): the column shows the launcher. With tabs, the panel shows
-  // the open pane as the active tab, never tabs with none active (Valls, msg 217).
+  // No tab open (◫ with no tab yet): the column shows the launcher; the last tab's × closes the panel instead. With
+  // tabs, the panel shows the open pane as the active tab, never tabs with none active (Valls, msg 217).
   const launching = $derived(
     launcherShows($sidePanelLauncher, panelItems, $sidePanelOpened) &&
       !$geometry.mobile &&
@@ -726,9 +726,9 @@
       : sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane),
   );
   const panelExtra = $derived(sidePanelExtra(panelItems, panelTabs));
-  function closePanel(from: HTMLElement) {
+  function closePanel(from: HTMLElement | null) {
     if (!current() || !layout.read().documentVisible) return;
-    const room = from.closest("[data-room-layout]");
+    const room = from?.closest("[data-room-layout]");
     layout.toggleDocument();
     void tick().then(() => {
       if (!current()) return;
@@ -780,9 +780,16 @@
       if ($geometry.pane === "view") paneFocus.set(false);
       $view?.sideFile.owner.close();
     }
-    // The last tab's ×: the column stays open on the launcher (Valls, msg 217); its ◫ closes it.
-    if (last) sidePanelLauncher.set(true);
-    else if (next) owner.actions.setPane(next, { open: true });
+    // The last tab's ×: the panel closes and the card beside the chat comes back, as on the desktop (Valls, Dec 18,
+    // chat-desktop#268; before, the column stayed open on the launcher). ◫ with no tab still opens the launcher.
+    if (last) {
+      sidePanelLauncher.set(false);
+      closePanel(
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null,
+      );
+    } else if (next) owner.actions.setPane(next, { open: true });
   }
   // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
   // shell's user center the same way, from this view's own connection (no second socket).

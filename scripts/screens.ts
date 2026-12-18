@@ -9526,7 +9526,7 @@ async function draftScreens(
  * px phone (Valls, mocks 1, 3 and 4). No pane open: the card "Abrir nesta sala" with every pane, and the bar has only
  * the search, the invite, the call and the panel button. A pane from the card: its chip and Equipe's in the top bar,
  * "+" with the other panes, and no tab row in the panel. The run fails if the card misses a pane, the bar has a chip
- * with no pane open, Equipe is not the second chip, a chip's × does not close it, or the card does not come back. It
+ * with no pane open, Equipe is not the second chip, a chip's × does not close it, or the card does not come back after the last ×. It
  * also saves the top bar's "Call" menu, and the launcher that ◫ opens with no item picked (it fails on a missing tile).
  */
 async function sidePanelScreens(
@@ -9677,7 +9677,7 @@ async function sidePanelScreens(
       });
       await shot("side-panel-people-wide-light-1440.png");
     }
-    // The last × leaves the launcher in the column. The column's ◫ closes it and brings the card back.
+    // The last × closes the panel and brings the card back, as on the desktop (chat-desktop#268).
     for (const pane of ["doc", "files", "people"]) {
       await desk.locator(`[data-side-panel-chip="${pane}"]`).hover();
       await desk.locator(`[data-side-panel-tab-close="${pane}"]`).click();
@@ -9685,10 +9685,14 @@ async function sidePanelScreens(
         .locator(`[data-side-panel-chip="${pane}"]`)
         .waitFor({ state: "detached" });
     }
-    const launcher = desk.locator("[data-side-panel-launcher]");
-    await launcher.waitFor();
-    await slidePanel("close");
     await card.waitFor();
+    await desk
+      .locator("[data-side-panel-header]")
+      .waitFor({ state: "detached" });
+    await desk.locator("[data-room-bar] [data-room-panel-toggle]").waitFor();
+    const launcher = desk.locator("[data-side-panel-launcher]");
+    if (await launcher.count())
+      throw new Error("the last tab's × left the launcher");
     // ◫ with no tab open: the launcher again.
     await slidePanel("open");
     await launcher.waitFor();
@@ -9735,7 +9739,9 @@ async function sidePanelScreens(
     await desk.locator('[data-side-panel-tab-close="files"]').click();
     await desk.locator('[data-side-panel-chip="people"]').hover();
     await desk.locator('[data-side-panel-tab-close="people"]').click();
-    await launcher.waitFor();
+    await card.waitFor();
+    if (await launcher.count())
+      throw new Error("the last tab's × left the launcher");
     await context.close();
   }
   // Round 4 (Valls): the Doc expanded, a file beside the chat (then expanded), and Equipe in a wide column with the
@@ -9843,9 +9849,23 @@ async function sidePanelScreens(
   await small.screenshot({ path: join(out, "side-panel-narrow-1100.png") });
   shots.push("side-panel-narrow-1100.png");
   await smallToggle.click();
-  // The room opened on the Doc, so ◫ brings its tab back (msg 217); the launcher comes once the last tab closes.
+  // The room opened on the Doc, so ◫ brings its tab back (msg 217). The last tab's × closes the panel; ◫ then opens
+  // the launcher (no tab left).
   const smallClose = small.locator("[data-side-panel-tab-close]");
-  while (await smallClose.count()) await smallClose.first().click();
+  await smallClose.first().waitFor();
+  for (let left = await smallClose.count(); left > 0; left--) {
+    await smallClose.first().click();
+    if (left > 1)
+      await small.waitForFunction(
+        (n) =>
+          document.querySelectorAll("[data-side-panel-tab-close]").length === n,
+        left - 1,
+      );
+  }
+  await small.locator("[data-room-document]").waitFor({ state: "hidden" });
+  if (await small.locator("[data-side-panel-launcher]").count())
+    throw new Error("the last tab's × left the launcher at 1100 px");
+  await smallToggle.click();
   await small.locator("[data-side-panel-launcher]").waitFor();
   await small.waitForTimeout(400);
   await small.screenshot({
