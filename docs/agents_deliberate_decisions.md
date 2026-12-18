@@ -7846,3 +7846,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-18 · perf/waits-inbox-rows · waitsFor reads two capped halves
+
+- Agent: Claude Opus 5.5
+- Context: The waits query (`waitsFor`, `src/rooms.ts`), which `/api/me`, `/api/inbox`, the agents' `pending` and the digest use, went from 0.7M to 4.9M rows read in 30 min, in spikes. Its `ORDER BY w.ref LIKE 'u%', w.ts DESC LIMIT 60` cannot use the `waits_email (email, ts)` index. Each call read and joined every wait of the person (3.6k rows for the person with 800 waits).
+- Decision: Two halves, the news (`u`) and the rest, each `ORDER BY w.ts DESC LIMIT 60` on the index, then the same order and cap over their union. The result is the same set in the same order. Only rows with an equal `ts` can change places, and that order was not defined before either.
+- Other options: A new index on `waits (email, ref)` (a schema change, more writes). Joins after the cap (measured: little change). Two round trips, the news only when the rest is under 60 (one more D1 call for most people).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
