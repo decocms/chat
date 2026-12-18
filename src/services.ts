@@ -3,7 +3,12 @@ import { botOps } from "./channelBot";
 import { hookOps } from "./hooks";
 import { CONTENT_READS, type ContentPorts } from "./contentRpc";
 import { linkAgents } from "./roomAgents";
-import { transcribeSpeech, WHISPER_MODEL } from "./speechToText";
+import {
+  transcribeSpeech,
+  TTS_MODEL,
+  ttsInput,
+  WHISPER_MODEL,
+} from "./speechToText";
 import { readTweet } from "./tweets";
 import { readRecords } from "./records";
 // The services the typed routes (src/api.ts) get, built per request from the Worker's bindings for the signed-in
@@ -566,6 +571,10 @@ export function services(
       transcribeSpeech(audio, query, (input) =>
         env.AI.run(WHISPER_MODEL, input),
       ),
+    allowTts: async () =>
+      (await env.UPLOAD_LIMIT.limit({ key: `tts:${email}` })).success,
+    speak: (text) =>
+      env.AI.run(TTS_MODEL, ttsInput(text), { returnRawResponse: true }),
     callsOn: callsOn(env),
     allowCall: async () =>
       (await env.AGENT_LIMIT.limit({ key: `call:${email}` })).success,
