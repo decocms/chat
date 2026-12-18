@@ -1539,6 +1539,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           waitsInRoom: () => waits.filter((wait) => wait.book_id === value.id),
           needsYouIn: (target: string) =>
             threadNeedsYou(countsOf(me()), value.id, target),
+          notificationLevel: () => me()?.notification_level ?? "mentions",
           notice: (text: string, action?: NoticeAction) => {
             // A notice with a button stays long enough to reach it (THREAD_KILL_UNDO_MS).
             if (current())

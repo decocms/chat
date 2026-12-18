@@ -7498,3 +7498,25 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · inbox-unread-first · Room inbox: "Não lidas" filter toggle
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked for a "Não lidas" toggle on the Inbox screen, next to the filter chips (first as a sort: unread threads first). Since then #1359 sorts every Inbox unread first, so a sort toggle would change nothing. Gimenes asked to rebase; the toggle now filters.
+- Decision:
+  - The toggle is in the room sidebar inbox (`InboxList.svelte`), before the magnifier, a toggle like the pins button, labelled "Não lidas" / "Unread" (screen readers only under 20rem; the tooltip "Só não lidas" stays). It is outside the tablist, so it applies under every chip.
+  - On, `inboxUnreadOnly` keeps the rows with `unread > 0`; the order stays `conversationOrder`.
+  - One choice for all rooms, in `localStorage` (`vb:inboxUnreadOnly`, a new key so a sort choice saved by the first version does not hide threads), off by default. The browser app has no `track()`, so it sends no event.
+- Other options: a fourth chip "Não lidas" (it would replace the chip, not combine with Pra você or Done); a toggle per room.
+- Risk: low. It is local and off by default.
+- Undo: revert the commit.
+
+### 2026-12-18 · feat/sidebar-mention-badge · Thread slot shows @ or number
+
+- Agent: Claude Code
+- Context: Gimenes asked for an `@` in the slot of a thread's badge when there is a mention, else the number, and only the `@` at "Só menções".
+- Decision: A mention is an `m<message>` wait in `/api/me` `waits` (the people a message tags, or that Jev reads as asked; reading past it or replying clears it). No server change. The `@` is the `at-sign` icon in the same red badge as the number (Gimenes asked for the red one). It applies to thread rows (the room sidebar's list, the closed sidebar's cards, the smart Inbox's Pra você and its room rows). The room's main row in the sidebar's header, a room's tile, a folder and the tray keep the number (another change is on the header). With no level in `/api/me`, the level is "mentions", as in Settings.
+- Other options: A new mention flag on the `u` wait (a server and native-client change). Compute the mention in the browser from the room's replica (only in an open room, not in Pra você). Put the `@` next to the number, as WhatsApp does (Gimenes asked for one slot).
+- Risk: medium. At "Só menções" (the default) a reply, a DM line, a task in review or an agent's question no longer shows a number on a thread row; the row is still bold. An `@mention` that Jev does not read as an ask, from an agent, has no `m` wait.
+- Undo: Revert the commit.
+- Status: open

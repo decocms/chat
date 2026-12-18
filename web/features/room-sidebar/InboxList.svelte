@@ -44,6 +44,7 @@
     type InboxRow as InboxRowData,
     inboxRows,
     inboxTaskCount,
+    inboxUnreadOnly,
     inboxView,
     type InboxFilter,
     scopedForYou as inScope,
@@ -177,8 +178,28 @@
   // rows, whatever the room's size (Gimenes: the chips felt slow; a room with 600 threads crashed the tab).
   const passes = (row: InboxRowData, key: InboxFilter) =>
     key === "all" ? true : key === "done" ? row.done : row.forYou;
+  // The "Não lidas" toggle beside the search: on, only the unread threads of the chip (inboxUnreadOnly). One choice
+  // for every room, kept in this browser like the pins.
+  const unreadKey = "vb:inboxUnreadOnly";
+  let unreadOnly = $state(false);
+  try {
+    unreadOnly = localStorage.getItem(unreadKey) === "1";
+  } catch {
+    unreadOnly = false;
+  }
+  function toggleUnread() {
+    unreadOnly = !unreadOnly;
+    try {
+      localStorage.setItem(unreadKey, unreadOnly ? "1" : "0");
+    } catch {
+      /* Disabled storage: the toggle lasts this page. */
+    }
+  }
   const view = $derived({
-    rows: whole.rows.filter((row) => passes(row, active)),
+    rows: inboxUnreadOnly(
+      whole.rows.filter((row) => passes(row, active)),
+      unreadOnly,
+    ),
   });
 
   // The pinned items at the top, on or off per room (this browser).
@@ -554,7 +575,7 @@
   data-sidebar-inbox
   class="-mx-2 flex min-h-0 min-w-0 flex-1 flex-col"
 >
-  <SidebarHeader class="relative mx-0! px-3! max-md:h-8">
+  <SidebarHeader class="@container relative mx-0! px-3! max-md:h-8">
     <div
       class={cn(
         "flex min-w-0 gap-1 overflow-x-auto transition-[opacity,translate] duration-[180ms] ease-out [scrollbar-width:none] motion-reduce:transition-none",
@@ -576,6 +597,24 @@
       )}
       inert={searching}
     >
+      <!-- The filter toggle (inboxUnreadOnly), a toggle like the pins. A narrow sidebar keeps the chips whole: its
+           label goes to screen readers only there, and the tooltip stays. -->
+      <button
+        type="button"
+        data-inbox-unread-only
+        aria-pressed={unreadOnly}
+        title={vb.t("Só não lidas")}
+        class={cn(
+          "flex h-[26px] min-w-[26px] cursor-pointer items-center justify-center gap-1 rounded-lg border-0 px-1.5 text-[11px] leading-none whitespace-nowrap",
+          unreadOnly
+            ? "bg-foreground text-background"
+            : "bg-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
+        )}
+        onclick={toggleUnread}
+        ><Icon icon="mail-01" size={15} /><span class="@max-[20rem]:sr-only"
+          >{vb.t("Não lidas")}</span
+        ></button
+      >
       <button
         type="button"
         bind:this={searchTrigger}
@@ -788,8 +827,9 @@
                     badge={row.done
                       ? null
                       : {
-                          waits: vb.waitsIn(row.epic.id),
+                          waits: row.dismissed ? [] : vb.waitsIn(row.epic.id),
                           count: row.dismissed ? 0 : vb.needsYouIn(row.epic.id),
+                          level: vb.notificationLevel?.(),
                           // A thread for you has its news (u) in its number; any other is only bold, so the
                           // room's number stays the sum of its threads.
                           news: row.unread > 0,

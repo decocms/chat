@@ -249,6 +249,7 @@
           input={{
             waits: vb.waitsIn(epic.id),
             count: vb.needsYouIn(epic.id),
+            level: vb.notificationLevel?.(),
           }}
           t={vb.t}
           size="tray"
