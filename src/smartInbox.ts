@@ -48,6 +48,9 @@ export type ChannelMove = {
   held: number;
   copy: number;
   copied?: number;
+  /** Copies already there (the old mirror's) that lack their message's files, and how many got them. */
+  attach: number;
+  attached?: number;
 };
 
 /**
@@ -80,14 +83,24 @@ export async function moveChannels(
         : dry
           ? null
           : await inboxRoomOf(env, email);
-    const held = new Set(
-      (inbox ? await bookStub(env, inbox).noticesHeld(inbox) : []).map(
-        (n) => n.id,
-      ),
+    const heldFiles = new Map(
+      (inbox ? await bookStub(env, inbox).noticesHeld(inbox) : []).map((n) => [
+        n.id,
+        new Set(n.files),
+      ]),
     );
+    const held = new Set(heldFiles.keys());
     const todo = items.filter(
       (item) => !held.has(item.id) && (item.text.trim() || item.files.length), // raw-text: empty notices are not copied
     );
+    // The old mirror's copy of a message with files had only a link to the channel: its files go onto that copy.
+    const bare = items
+      .filter((item) => held.has(item.id))
+      .map((item) => ({
+        id: item.id,
+        files: item.files.filter((f) => !heldFiles.get(item.id)!.has(f.id)),
+      }))
+      .filter((item) => item.files.length);
     const move: ChannelMove = {
       email,
       channel: row.id,
@@ -95,9 +108,10 @@ export async function moveChannels(
       total: items.length,
       held: items.filter((item) => held.has(item.id)).length,
       copy: todo.length,
+      attach: bare.length,
     };
-    if (!dry && inbox && todo.length) {
-      for (const f of todo.flatMap((item) => item.files)) {
+    if (!dry && inbox && (todo.length || bare.length)) {
+      for (const f of [...todo, ...bare].flatMap((item) => item.files)) {
         const to = `${inbox}/${f.id}`;
         if (await env.FILES.head(to)) continue;
         const obj = await env.FILES.get(`${row.id}/${f.id}`);
@@ -107,7 +121,13 @@ export async function moveChannels(
           customMetadata: obj.customMetadata,
         });
       }
-      move.copied = await bookStub(env, inbox).importNotices(inbox, todo);
+      if (todo.length)
+        move.copied = await bookStub(env, inbox).importNotices(inbox, todo);
+      if (bare.length)
+        move.attached = await bookStub(env, inbox).attachNoticeFiles(
+          inbox,
+          bare,
+        );
     }
     out.push(move);
   }
@@ -205,10 +225,16 @@ export async function deleteChannels(
         : []
       ).map((n) => [n.id, new Set(n.files)]),
     );
-    const covered = items.filter((item) => {
+    let covered = 0;
+    for (const item of items) {
       const files = held.get(item.id);
-      return !!files && item.files.every((f) => files.has(f.id));
-    }).length;
+      if (!files || !item.files.every((f) => files.has(f.id))) continue;
+      // The bytes too: each file is served from the Inbox's own storage, not the channel's.
+      const stored = await Promise.all(
+        item.files.map((f) => env.FILES.head(`${found!.id}/${f.id}`)),
+      );
+      if (stored.every(Boolean)) covered++;
+    }
     const done = covered === items.length;
     const deleted =
       done && !dry
