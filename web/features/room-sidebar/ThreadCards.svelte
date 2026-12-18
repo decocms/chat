@@ -7,6 +7,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import ThreadMenu from "./ThreadMenu.svelte";
   import { canKillThread } from "../../../shared/threadKill";
+  import { broadcastCardState, dueLabel } from "../broadcasts/model";
   import {
     roomMenuTrigger,
     type MenuPoint,
@@ -18,6 +19,28 @@
     vb,
   }: { room: Room; messageId: number; actions: ChatActions; vb: ChatBridge } =
     $props();
+  /** A broadcast's thread (shared/broadcast.ts) says so on its card, with its due day and whether it is done: in a
+   *  DM, this card under its first line is the way into the thread (a DM's sidebar lists no threads). */
+  const broadcastLine = (epic: Room["epics"][number]) => {
+    const card = broadcastCardState(epic, room.me);
+    if (!card) return "";
+    const lang = vb.locale?.startsWith("en") ? "en" : "pt";
+    return [
+      vb.t("Comunicado"),
+      card.due ? vb.t("prazo {date}", { date: dueLabel(card.due, lang) }) : "",
+      card.done
+        ? card.mode === "ack"
+          ? vb.t("ciente")
+          : vb.t("feito")
+        : card.mine
+          ? card.mode === "ack"
+            ? vb.t("confirme que leu")
+            : vb.t("marque quando terminar")
+          : vb.t("pendente"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
   const epics = $derived(room.epics),
     messages = $derived(room.messages),
     counts = $derived(room.counts),
@@ -31,6 +54,8 @@
         );
         return {
           epic,
+          // A broadcast's thread has no owner: its sender's face.
+          face: epic.broadcast?.sender ?? epic.owner,
           files: treeFiles({ epics, messages }, epic.id),
           last: replies[replies.length - 1],
           count: messageCount({ messages, counts, countsAt }, epic.id),
@@ -56,7 +81,7 @@
     };
 </script>
 
-{#each cards as { epic, files, last, count } (epic.id)}
+{#each cards as { epic, face, files, last, count } (epic.id)}
   <div
     class="contents"
     use:roomMenuTrigger={actions.threadMenu
@@ -78,15 +103,21 @@
       <Avatar
         subject={{
           kind: "person",
-          email: epic.owner,
-          version: epic.owner ? vb.avatarVersion(epic.owner) : undefined,
+          email: face,
+          version: face ? vb.avatarVersion(face) : undefined,
         }}
         size="sm"
       />
       <span class="min-w-0 flex-1"
         ><strong class="block font-medium wrap-anywhere">{epic.title}</strong
-        ><small class="block text-xs text-muted-foreground"
-          >{epic.done ? `✓ ${vb.t("concluído")} · ` : ""}{epic.tasks.length
+        >{#if epic.broadcast}<small
+            data-thread-card-broadcast
+            class="block text-xs text-muted-foreground"
+            >{broadcastLine(epic)}</small
+          >{/if}<small class="block text-xs text-muted-foreground"
+          >{epic.done && !epic.broadcast
+            ? `✓ ${vb.t("concluído")} · `
+            : ""}{epic.tasks.length && !epic.broadcast
             ? `${vb.t("{d}/{n} tarefas", { d: epic.tasks.filter((task) => task.status === "done").length, n: epic.tasks.length })} · `
             : ""}{count === 1
             ? vb.t("1 resposta")

@@ -604,6 +604,24 @@ export const BroadcastNudgeResult = z.object({
   next_at: z.nullable(z.number()),
 });
 export type BroadcastNudgeResult = z.infer<typeof BroadcastNudgeResult>;
+/** GET /api/broadcasts/domains: your own company's domains (the canonical one and its verified aliases), the create
+ *  screen's domain chips. Empty on a free provider. */
+export const BroadcastDomainsResult = z.object({
+  domains: z.array(z.string()),
+});
+export type BroadcastDomainsResult = z.infer<typeof BroadcastDomainsResult>;
+/** GET /api/broadcasts/people?q=: people you can DM without a request whose name, handle or email has every word of
+ *  `q` (src/broadcasts.ts searchPeople), past the 200 people of /api/me. At most 20, by name. */
+export const BroadcastPeopleResult = z.object({
+  people: z.array(
+    z.object({
+      email: z.string(),
+      name: z.nullable(z.string()),
+      avatar: z.nullable(z.number()),
+    }),
+  ),
+});
+export type BroadcastPeopleResult = z.infer<typeof BroadcastPeopleResult>;
 export const TextBody = z.object({ text: z.optional(z.string()) });
 export const StartRoomResult = z.object({
   id: z.string(),

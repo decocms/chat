@@ -312,6 +312,7 @@
     agent: "seu agent espera você",
     thread: "sua thread aberta",
     answer: "uma resposta pra você",
+    broadcast: "um comunicado pra você",
   } as const;
   /** The row's tooltip, 3 to 5 short lines from what the room already has: status and progress, the next task, who
    *  owns it and which agent works on it, why it is for you (or what waits on you), its age and last activity. */

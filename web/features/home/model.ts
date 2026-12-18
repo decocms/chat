@@ -547,7 +547,9 @@ export function plainWaitText(value: string) {
 }
 /** A wait's line for the home, plain: an open thread of yours reads as its state ("Pronta pra fechar · 3/3 tarefas"). */
 export const homeWaitText = (wait: Wait, lang: HomeLanguage) =>
-  plainWaitText(waitText(wait, createApplicationCopy(lang)));
+  plainWaitText(
+    waitText(wait, createApplicationCopy(lang), lang === "en" ? "en" : "pt"),
+  );
 /**
  * The phone's list of rooms, like a chat app: every room and DM you talked in,
  * unread first, then the newest message in each group. Your own DM ("Você")
