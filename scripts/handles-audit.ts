@@ -42,9 +42,11 @@ const bots = d1<{ email: string; book_id: string; name: string }>(
   `SELECT email, book_id, name FROM room_agents WHERE kind = 'channel' AND removed_at IS NULL`,
 );
 // Empty before the deploy that makes the table.
-let rows: { key: string; kind: string; owner: string }[] = [];
+let rows: { key: string; handle: string; kind: string; owner: string }[] = [];
 try {
-  rows = d1(`SELECT key, kind, owner FROM handles WHERE kind != 'hold'`);
+  rows = d1(
+    `SELECT key, handle, kind, owner FROM handles WHERE kind != 'hold'`,
+  );
 } catch {}
 const people = d1<{ book_id: string; email: string; handle: string | null }>(
   `SELECT m.book_id, m.email, u.handle FROM members m LEFT JOIN users u ON u.email = m.email`,
@@ -140,8 +142,20 @@ if (process.argv.includes("--plan")) {
   console.log(
     "-- One-off rename of the bots whose @handle a person has. Review, then run with wrangler d1 execute.",
   );
+  const seatsTo = (email: string, name: string) =>
+    [
+      `INSERT OR IGNORE INTO agent_names (agent_id, book_id, owner, name, at) SELECT agent_id, book_id, email, name, ${now} FROM room_agents WHERE email = ${quote(email)} AND kind = 'channel' AND removed_at IS NULL AND name != ${quote(name)};`,
+      `UPDATE room_agents SET name = ${quote(name)} WHERE email = ${quote(email)} AND kind = 'channel' AND removed_at IS NULL AND name != ${quote(name)};`,
+    ].join("\n");
   for (const [email, names] of personBot) {
-    if (owned.has(`bot:${email}`)) continue; // it has a handle of its own already
+    // It has a handle of its own already (it got `-bot` when it was installed in a room after the deploy): only its
+    // older seats still have the person's name.
+    const own = rows.find((r) => r.kind === "bot" && r.owner === email);
+    if (own) {
+      if ([...names].some((n) => n !== own.handle))
+        console.log(seatsTo(email, own.handle));
+      continue;
+    }
     const base = handleKey([...names][0]!);
     let next = "";
     for (let i = 1; i <= 9 && !next; i++) {
@@ -156,8 +170,7 @@ if (process.argv.includes("--plan")) {
     console.log(
       [
         `INSERT INTO handles (key, handle, kind, owner, created_at) VALUES (${quote(handleKey(next))}, ${quote(next)}, 'bot', ${quote(email)}, ${now});`,
-        `INSERT OR IGNORE INTO agent_names (agent_id, book_id, owner, name, at) SELECT agent_id, book_id, email, name, ${now} FROM room_agents WHERE email = ${quote(email)} AND kind = 'channel' AND removed_at IS NULL;`,
-        `UPDATE room_agents SET name = ${quote(next)} WHERE email = ${quote(email)} AND kind = 'channel' AND removed_at IS NULL;`,
+        seatsTo(email, next),
       ].join("\n"),
     );
   }

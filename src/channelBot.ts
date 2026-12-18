@@ -51,6 +51,7 @@ import {
 } from "./handles";
 import { namesRoom, type NamesDb } from "./refsNames";
 import { agentClashes, type NamesRoom } from "../shared/refs";
+import { mentionWho } from "../shared/mention";
 import { bookStub } from "./rooms";
 import { RequestBytesError, requestBytes } from "./requestBytes";
 import { findSecret } from "./secrets";
@@ -127,8 +128,18 @@ export async function pickBotHandle(
     return inRoom(own)
       ? { error: "handle_taken", status: 409, taken_by: "agent", handle: own }
       : { handle: own, claimed: false };
+  // A member of this room whose email reads as the name (dex@… with the handle `dex-silva`) has it here too: the
+  // resolver gives them `@dex` before a bot (shared/refs/resolve.ts resolveTag), so the bot takes `-bot`.
+  const people = {
+    members: here.people.map((p) => p.email),
+    handles: Object.fromEntries(
+      here.people.flatMap((p) => (p.handle ? [[p.email, p.handle]] : [])),
+    ),
+  };
   const why = async (h: string) =>
-    (await handleHolder(db, h, botEmail)) ?? (inRoom(h) ? "agent" : null);
+    (await handleHolder(db, h, botEmail)) ??
+    (mentionWho(h, people, { from: 1 }) ? "person" : null) ??
+    (inRoom(h) ? "agent" : null);
   const free = async () => {
     for (let i = 1; i <= 5; i++) {
       const h = withSuffix(wanted, i === 1 ? "-bot" : `-bot-${i}`);

@@ -8,6 +8,8 @@ import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
 import type { Env } from "../src/index";
 import { ORG_DOMAINS_SCHEMA } from "../src/orgDomains";
+import { HANDLES_OWNER_INDEX, HANDLES_TABLE } from "../src/handles";
+import { channelBotEmail } from "../shared/channelBot";
 mock.module("cloudflare:workers", () => ({
   DurableObject: class {
     ctx: unknown;
@@ -82,7 +84,9 @@ function world() {
     `CREATE TABLE for_you (book_id TEXT, thread TEXT, email TEXT)`,
     `CREATE TABLE thread_dismissals (book_id TEXT, thread TEXT, email TEXT)`,
     `CREATE TABLE upload_links (token TEXT PRIMARY KEY, email TEXT, book_id TEXT)`,
-    `CREATE TABLE room_agents (id TEXT PRIMARY KEY, email TEXT, book_id TEXT, removed_at INTEGER)`,
+    `CREATE TABLE room_agents (id TEXT PRIMARY KEY, email TEXT, book_id TEXT, kind TEXT, removed_at INTEGER)`,
+    HANDLES_TABLE,
+    HANDLES_OWNER_INDEX,
     `CREATE TABLE thread_hooks (id TEXT PRIMARY KEY, book_id TEXT, revoked_at INTEGER)`,
   ])
     sqlite.run(q);
@@ -227,6 +231,25 @@ test("the owner deletes a room for everyone: every way in goes in one batch, the
   expect(await deleteRoom(w.e, "zzzzzzzzzzzz", OWNER)).toMatchObject({
     status: 404,
   });
+});
+
+test("a channel bot whose last live seat was in the deleted room frees its @handle; one still seated elsewhere keeps it", async () => {
+  const w = world();
+  const ONLY = channelBotEmail("0123456789abcdef"),
+    BOTH = channelBotEmail("fedcba9876543210");
+  w.sqlite.run(
+    `INSERT INTO room_agents (id, email, book_id, kind) VALUES ('s1', ?1, ?3, 'channel'), ('s2', ?2, ?3, 'channel'), ('s3', ?2, ?4, 'channel')`,
+    [ONLY, BOTH, ROOM, OTHER],
+  );
+  w.sqlite.run(
+    `INSERT INTO handles (key, handle, kind, owner, created_at) VALUES ('slack', 'slack', 'bot', ?, 0), ('ci', 'ci', 'bot', ?, 0), ('bia', 'bia', 'person', ?, 0)`,
+    [ONLY, BOTH, BIA],
+  );
+  expect(await deleteRoom(w.e, ROOM, OWNER)).toMatchObject({ ok: true });
+  expect(w.sqlite.query(`SELECT key FROM handles ORDER BY key`).all()).toEqual([
+    { key: "bia" },
+    { key: "ci" },
+  ]);
 });
 
 test("only the owner, only a room: a member gets 403, a DM and a group 400, and nothing changes", async () => {

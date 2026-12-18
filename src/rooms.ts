@@ -20,6 +20,8 @@ import type { Env } from "./index";
 import { findSecret, secretName } from "./secrets";
 import { track } from "./track";
 import { roomClashCount } from "./refsNames";
+import { LIVE_SEAT } from "./liveSeat";
+import { CHANNEL_KIND } from "../shared/channelBot";
 import { INBOX_MENTIONS_SQL } from "./digestItems";
 import {
   FOR_YOU_DONE_MAX,
@@ -980,6 +982,13 @@ export async function deleteRoom(
     each(`DELETE FROM for_you WHERE book_id = ?1`),
     each(`DELETE FROM thread_dismissals WHERE book_id = ?1`),
     each(`DELETE FROM upload_links WHERE book_id = ?1`),
+    // A channel bot whose last live seat is here frees its @handle (src/handles.ts), as its last uninstall does.
+    // Before the seats below are removed, so "its other seats" is read while this room's are still live.
+    each(
+      `DELETE FROM handles WHERE kind = 'bot'
+         AND owner IN (SELECT ra.email FROM room_agents ra WHERE ra.book_id = ?1 AND ra.kind = '${CHANNEL_KIND}' AND ${LIVE_SEAT("ra")})
+         AND NOT EXISTS (SELECT 1 FROM room_agents o WHERE o.email = handles.owner AND o.book_id != ?1 AND ${LIVE_SEAT("o")})`,
+    ),
     each(
       `UPDATE room_agents SET removed_at = ?2 WHERE book_id = ?1 AND removed_at IS NULL`,
     ),

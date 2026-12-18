@@ -58,10 +58,12 @@ export function agentTags<A extends { owner: string; name: string }>(
 /** What one plain @tag (folded) names in a room: the one rule of the server, linkText and the clients.
  *  1. @room, @sala, @todos: the room, never a person (a person whose handle is `todos` is not reached by it).
  *  2. A member's exact @handle.
- *  3. An agent's full form, or a channel bot's @handle (`agents`, from agentTags).
- *  4. Only then the looser person tiers (the email before the @, the first name), and only if one person matches.
- *  The namespace (src/handles.ts) keeps 2 and 3 apart, so the order only matters for old data. */
-export function resolveTag<A>(
+ *  3. An agent's full form (`agents`, from agentTags).
+ *  4. The looser person tiers (the email before the @, the first name), only if one person matches.
+ *  5. A channel bot's @handle. It comes after 4: the namespace (src/handles.ts) checks a bot's handle against people's
+ *     handles, not their email or first name, so a bot named "Dex" must not take `@dex` from a member dex@… whose
+ *     handle is `dex-silva` (and get the lines meant for them). */
+export function resolveTag<A extends { owner: string }>(
   key: string,
   people: MentionPeople,
   agents: ReadonlyMap<string, A>,
@@ -71,9 +73,10 @@ export function resolveTag<A>(
   const exact = mentionWho(key, people, { to: 1 });
   if (exact) return { person: exact };
   const agent = agents.get(key);
-  if (agent) return { agent };
+  if (agent && !channelBotId(agent.owner)) return { agent };
   const loose = mentionWho(key, people, { from: 1 });
-  return loose ? { person: loose } : null;
+  if (loose) return { person: loose };
+  return agent ? { agent } : null;
 }
 /** Does this text call everyone (@room, @sala, @todos)? The open tab's check (web/features/notifications/policy.ts);
  *  the server reads MessageRefs.room. */

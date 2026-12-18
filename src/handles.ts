@@ -56,7 +56,9 @@ const takenBy = (h: Holder | null, fallback: TakenBy = "person"): TakenBy =>
 
 /** Who has `handle`'s key, other than `self` (an email or a bot's email): a reserved word, a person (or their recent
  *  old handle), a bot. A person who has no handle yet and whose email starts with it (`dex@…` for `dex`) counts as
- *  that person: their @ is theirs before it is made (src/profile.ts ensureHandle). null = free. */
+ *  that person: their @ is theirs before it is made (src/profile.ts ensureHandle). A person whose users.handle has
+ *  no row counts too (the backfill's loser on a shared key, or a handle an old isolate wrote after the backfill ran).
+ *  null = free. */
 export async function handleHolder(
   db: D1Database,
   handle: string,
@@ -69,7 +71,9 @@ export async function handleHolder(
   if (h && h.owner !== self) return takenBy(h);
   const waiting = await db
     .prepare(
-      `SELECT 1 AS x FROM users WHERE handle IS NULL AND instr(email, '@') > 1 AND ${sqlKey("substr(email, 1, instr(email, '@') - 1)")} = ? AND email != ? LIMIT 1`,
+      `SELECT 1 AS x FROM users WHERE email != ?2 AND (
+         (handle IS NULL AND instr(email, '@') > 1 AND ${sqlKey("substr(email, 1, instr(email, '@') - 1)")} = ?1)
+         OR (handle IS NOT NULL AND ${sqlKey("handle")} = ?1)) LIMIT 1`,
     )
     .bind(key, self ?? "")
     .first();

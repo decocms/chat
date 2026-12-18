@@ -97,7 +97,7 @@ export function linkText(text: string, ctx: LinkCtx): string {
       });
   }
   // Plain tags outside links, by the one rule (shared/refs/resolve.ts resolveTag): @room/@sala/@todos stay text, then
-  // a member's @handle, an agent's full form or a bot's @handle, a member by a looser tier, and last the author's own
+  // a member's @handle, an agent's full form, a member by a looser tier, a bot's @handle, and last the author's own
   // agent by its short name.
   for (const t of parseRefs(text)) {
     if (links.some((l) => t.start >= l.start && t.start < l.end)) continue;

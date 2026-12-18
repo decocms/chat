@@ -224,7 +224,7 @@ import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
 import type { Env } from "./index";
-import { foldHandle, mentionWho } from "../shared/mention";
+import { foldHandle, mentionWho, reservedHandle } from "../shared/mention";
 import {
   addressTags,
   agentFullName,
@@ -5283,14 +5283,18 @@ export class Book extends DurableObject<Env> {
           .toArray()[0]?.author ?? null)
       : null;
     // The stored text has its @tags as links (linkNow); a plain tag left (the room was not read yet) is read now by the
-    // same rule (linkText), so a bot is called only by what names it, never by a match in the flat text.
+    // same rule (linkText), so a bot is called only by what names it, never by a match in the flat text. linkText reads
+    // D1, so channelEvents calls it only when the room has a bot that is not called yet; @room, @vibe and the other
+    // reserved words never name a bot (src/handles.ts), so they do not count as plain.
     const stored = m.text ?? ""; // raw-text: stored: its links and plain tags are read
     const origin = publicOrigin(this.env);
     const links = mentionLinks(stored, origin);
     const plain = parseRefs(stored).some(
-      (t) => !links.some((l) => t.start >= l.start && t.start < l.end),
+      (t) =>
+        !ROOM_TAGS.has(t.key) &&
+        !reservedHandle(t.key) &&
+        !links.some((l) => t.start >= l.start && t.start < l.end),
     );
-    const named = plain ? await this.linkText(stored, m.author) : stored;
     await channelEvents(
       this.env,
       room,
@@ -5305,7 +5309,13 @@ export class Book extends DurableObject<Env> {
         reply_to: m.reply_to ?? null,
         agent_id: agentId ?? null,
         agent_name: m.agent_name ?? null,
-        linked: linkedAgents(named, origin), // raw-text: stored: the links are read by id
+        linked: linkedAgents(stored, origin), // raw-text: stored: the links are read by id
+        ...(plain
+          ? {
+              named: async () =>
+                linkedAgents(await this.linkText(stored, m.author), origin), // raw-text: stored: read by linkText
+            }
+          : {}),
         reply_author: replyAuthor,
       },
       undefined,

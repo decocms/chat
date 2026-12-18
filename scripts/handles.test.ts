@@ -10,6 +10,7 @@ import { linkText } from "../shared/inline/link";
 import { mentionLinks } from "../shared/inline/mention";
 import { NAME_KEEP } from "../shared/agentNames";
 import {
+  handleHolder,
   HANDLES_BACKFILL,
   HANDLES_OWNER_INDEX,
   HANDLES_TABLE,
@@ -148,24 +149,52 @@ test("a person's exact @handle wins over a bot with the same name (old data); a 
   ]);
 });
 
-test("an exact bot or agent tag wins over a person's looser tiers (email, first name)", () => {
-  // The person dex@x has the @handle dex-silva: `@dex` is the bot, not them by their email.
+test("an agent's full form wins over a person's looser tiers; a bot's @handle does not (it would take their @)", () => {
+  // The person dex@x has the @handle dex-silva. A bot named "dex" is checked against handles only (src/handles.ts), so
+  // `@dex` stays the person's by their email: the bot must not get the lines meant for them.
   const loose = {
     ...people,
-    handles: { ...people.handles, [DEX]: "dex-silva" },
+    members: [...people.members, "ana-claude@y"],
+    handles: {
+      ...people.handles,
+      [DEX]: "dex-silva",
+      "ana-claude@y": "ac",
+    },
   };
   const agents = [seat("a_dex", BOT, "dex"), seat("a_ana", ANA, "claude")];
+  const dex = resolveRefs("@dex", { ...loose, agents }, ANA);
+  expect(dex.people.map((p) => p.email)).toEqual([DEX]);
+  expect(dex.agents).toEqual([]);
   expect(
-    resolveRefs("@dex", { ...loose, agents }, ANA).agents.map(
+    mentionLinks(
+      linkText("@dex", {
+        ...loose,
+        uids: { ...uids, "ana-claude@y": "f".repeat(26) },
+        agents,
+      }),
+    ).map((l) => [l.kind, l.id]),
+  ).toEqual([["person", uids[DEX]]]);
+  // The first name too: silva@x is "Dex Silva", with the @handle ds.
+  const first = {
+    members: [ANA, "silva@x"],
+    names: { [ANA]: "Ana", "silva@x": "Dex Silva" },
+    handles: { [ANA]: "ana", "silva@x": "ds" },
+  };
+  expect(resolveTag("dex", first, agentTags(agents, first.handles))).toEqual({
+    person: "silva@x",
+  });
+  // With no member it matches, the bot's @handle names it.
+  expect(
+    resolveRefs("@dex", { ...people, members: [ANA], agents }, ANA).agents.map(
       (a) => a.agent_id,
     ),
   ).toEqual(["a_dex"]);
-  // With no bot, the email tier still finds the person.
+  // An agent's full form still wins over the email tier.
   expect(
-    resolveRefs("@dex", { ...loose, agents: [] }, ANA).people.map(
-      (p) => p.email,
+    resolveRefs("@ana-claude", { ...loose, agents }, DEX).agents.map(
+      (a) => a.agent_id,
     ),
-  ).toEqual([DEX]);
+  ).toEqual(["a_ana"]);
   // A bot's tag is never its synthetic full form's short name for anyone else: `@claude` names no agent.
   expect(resolveRefs("@claude", { ...loose, agents }, DEX).agents).toEqual([]);
 });
@@ -308,6 +337,29 @@ test("setHandle: one key for `.`, `_` and `-`, a bot's @handle, a reserved word;
   });
 });
 
+test("a person's handle with no row (the backfill's loser on a shared key, an old isolate's write) still counts as taken", async () => {
+  const w = world();
+  w.user(ANA, "Ana", "ana");
+  w.user("old@x", null, "dex.silva", 1);
+  w.user(DEX, "Dex", "dex-silva", 2);
+  w.sqlite.run(
+    `INSERT INTO handles VALUES ('dex-silva', 'dex.silva', 'person', 'old@x', NULL, 0)`,
+  );
+  // The older account moves on and its hold ends: dex@x still has the key in users.handle.
+  expect(await setHandle(w.db, "old@x", "dex-old")).toEqual({
+    handle: "dex-old",
+  });
+  w.sqlite.run(`DELETE FROM handles WHERE kind = 'hold'`);
+  expect(await setHandle(w.db, ANA, "dex_silva")).toEqual({
+    error: "taken",
+    taken_by: "person",
+    handle: "dex_silva",
+  });
+  expect(await handleHolder(w.db, "dex-silva", BOT)).toBe("person");
+  // Their own key is still free for them.
+  expect(await handleHolder(w.db, "dex-silva", DEX)).toBeNull();
+});
+
 test("a changed handle is held for its person for NAME_KEEP: no one else takes it, they can take it back", async () => {
   const w = world();
   w.user(ANA, "Ana", null);
@@ -373,6 +425,25 @@ test("person × bot: the person keeps @dex and the bot is @dex-bot; a person wit
     .run();
   const lia = await install(f, "Lia");
   expect([lia.name, lia.asked]).toEqual(["lia-bot", "lia"]);
+});
+
+test("a bot named like a room member's email (their @handle is another) takes `-bot`: the member keeps that @", async () => {
+  const f = fixture();
+  f.d1
+    .query(
+      `INSERT INTO users (email, handle, name) VALUES ('kai@example.test', 'kai-silva', 'Kai Silva')`,
+    )
+    .run();
+  f.d1
+    .query(
+      `INSERT INTO handles VALUES ('kai-silva', 'kai-silva', 'person', 'kai@example.test', NULL, 0)`,
+    )
+    .run();
+  f.d1
+    .query(`INSERT INTO members (book_id, email) VALUES (?, ?)`)
+    .run(room, "kai@example.test");
+  const bot = await install(f, "Kai");
+  expect([bot.name, bot.asked]).toEqual(["kai-bot", "kai"]);
 });
 
 test("bot × bot: the first keeps the name, the second gets 409 with a free `-bot` name", async () => {

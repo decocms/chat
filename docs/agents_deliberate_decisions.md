@@ -7425,6 +7425,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Send `unread: 1` again (the desktop app would drop it). Update the D1 row to the newest message (one more D1 write for each mention). Skip the 20 s limit for a mention (a burst of mentions from an agent would alert each time).
 - Risk: low. People get more alerts, only for messages that name them.
 - Undo: Do not pass `again` from `Book.unreadWaits`.
+- Status: open
 
 ### 2026-12-17 · feat/unique-handles · Unique @handles: the defaults that no one gave
 
@@ -7433,7 +7434,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Decision:
   - `.`, `_` and `-` count as one character for uniqueness (`handleKey`): `dex.silva` blocks `dex-silva`. A mention still resolves by `foldHandle`, which keeps the punctuation.
   - The reserved list is the proposal's list, with `deco`, `admin` and `suporte` (`RESERVED_HANDLES`), plus the agents' names (`AGENT_HANDLE`). The list is in code, not in table rows, so the web, the server and the tests read one list. People who already have a reserved handle keep it. The audit counts them, and a person decides.
-  - The fallback by email and by first name stays. It is used only when no exact handle, agent full form or bot handle matches (`resolveTag`).
+  - The fallback by email and by first name stays. It is used when no exact handle or agent full form matches, and it comes before a channel bot's handle (`resolveTag`). The namespace checks a bot's handle only against people's handles, so a bot named "Dex" could otherwise take `@dex` from a member `dex@…` whose handle is `dex-silva`, and get the lines meant for them (review of the PR). For the same reason a bot installed in a room where a member's email or first name reads as its name gets `-bot`.
   - Renamed bots: no code sends a notice. The rename is a one-off step that a human runs (`scripts/handles-audit.ts --plan`). The notice is part of that step: a DM or email to the creator, and a line in each room of the bot. There is no `bot.renamed` event.
   - When a person changes their handle, the old key is held for that person for `NAME_KEEP` (3 days), as agent names are. `/u/<old>` does not redirect.
   - The handle is not made at login. It is still made on first use (`ensureHandle`). A person with no handle yet counts as their email's local part when a bot takes a name, so the person keeps their @.
@@ -7446,7 +7447,6 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Bots always have a suffix (option B of the proposal). Reserved words as table rows. Make the handle at login. Remove the fallback by email and by first name. A `bot.renamed` event. A 409 also when a person has the name (the approved rule says that the bot becomes `-bot`).
 - Risk: medium. Before the one-off rename, a bot that has the name of a person keeps that name. The person wins a plain `@name`, so that bot can be called only by a link. Production data stays the same until a human runs the plan.
 - Undo: Revert the commit. The `handles` table can stay, nothing else reads it.
-||||||| 2c775efa
 - Status: open
 
 ### 2026-12-17 · feat/long-message-fold-1799 · Clip one measured message body

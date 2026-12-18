@@ -596,3 +596,38 @@ test("only the room's resolver calls a bot: a person picked as @slack, or typed 
   await say(`${link("agent", b.agent_id, "@slack")} oi`);
   expect(calls).toHaveLength(1);
 });
+
+test("the plain-tag read (linkText, D1) runs only when the room has a bot that the line does not call yet", async () => {
+  const { channelEvents } = await import("../src/channelOut");
+  const f = fixture();
+  let reads = 0;
+  let names: string[] = [];
+  const line = (linked: string[]) => ({
+    id: 1,
+    thread: "main",
+    author: person,
+    kind: null,
+    tag: null,
+    text: "@slack oi",
+    ts: Date.now(),
+    reply_to: null,
+    agent_id: null,
+    agent_name: null,
+    linked,
+    named: async () => (reads++, names),
+    reply_author: null,
+  });
+  // No bot in the room: nothing is read.
+  expect(await channelEvents(f.env as never, room, line([]))).toEqual([]);
+  expect(reads).toBe(0);
+  const b = await install(f, "Slack", URL_A);
+  // Its link already calls it: nothing is read.
+  expect(
+    await channelEvents(f.env as never, room, line([b.agent_id])),
+  ).toHaveLength(1);
+  expect(reads).toBe(0);
+  // A plain tag left: read once, and what it names is called.
+  names = [b.agent_id];
+  expect(await channelEvents(f.env as never, room, line([]))).toHaveLength(1);
+  expect(reads).toBe(1);
+});
