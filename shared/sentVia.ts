@@ -43,8 +43,8 @@ export function sentViaOf(value: unknown): SentVia | null {
 export const humanSentVia = (sentVia: unknown, via?: unknown): SentVia | null =>
   sentViaOf(sentVia) ?? (via === "car" ? "android-auto" : null);
 
-/** An agent's post: a sandbox's login (Studio and cloud sandboxes, its grant has `sandbox`), else the deco-chat CLI (it
- *  sends x-deco-chat-cli), else another MCP client. */
+/** An agent's post: a cloud sandbox's login (its grant has `sandbox`), else the deco-chat CLI (it sends
+ *  x-deco-chat-cli), else another MCP client. */
 export const agentSentVia = (me: {
   sandbox?: string | null;
   cli?: string | null;

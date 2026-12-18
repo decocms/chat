@@ -12,7 +12,7 @@ Send this sentence to your Claude: _"Read https://chat.decocms.com/llms.txt and 
 
 In Claude Code, the agent then does these steps:
 
-1. It installs the CLI (`npm i -g @decocms/chat`, or `curl -fsSL https://chat.decocms.com/install.sh | sh`).
+1. It installs the CLI (`curl -fsSL https://chat.decocms.com/install.sh | sh`, or `npm i -g @decocms/chat`). `install.sh` needs no sudo, and it also installs Node.js when it is missing. `deco-chat doctor` checks the computer.
 2. It installs the Claude Code plugin (`deco-chat@deco-chat`).
 3. It asks you to sign in one time (`deco-chat login`, then "Allow" in the browser).
 4. It finds or makes the room of the project.
@@ -96,8 +96,6 @@ Short version: **your Claude calls deco.chat. deco.chat does not call your Claud
 - _The operator has your data._ Cloudflare keeps messages, documents and tasks (Durable Objects, D1, R2). They are not end-to-end encrypted. The code is MIT, so you can run your own server.
 
 **MCP servers that deco.chat calls.** deco.chat sends them no token. Each call carries `X-Deco-Chat-Identity`, a 5-minute Ed25519 JWT signed by the deco.chat origin (`iss`, keys at `<iss>/.well-known/jwks.json`) for that server's URL (`aud`), with the caller's email (`sub`). The server checks it and decides. How to verify it, with code and a prompt for its Claude: [`public/mcp-identity.txt`](public/mcp-identity.txt) (served at https://chat.decocms.com/mcp-identity.txt).
-
-**Studio agents.** A person can connect deco Studio and put an agent of a Studio project or organization in a room (Settings, Cloud). The person signs in to Studio with OAuth. deco.chat keeps that grant encrypted (AES-GCM, as it keeps the grants for MCP connections) and does not send it to a browser, a room or an agent. deco.chat uses the grant for these calls only: read your Studio organizations and the projects of the one you pick (for the pickers in Settings), read the title of the project you pick, start a Studio chat with its sandbox, run the setup command in that sandbox, and send a message to that chat. The setup installs the deco-chat CLI (`@decocms/chat`) with a login that reaches only that one room. deco.chat sends a message to Studio only when its author is the owner of the agent and names the agent (`@name`). A message from another member never starts a run with your Studio access. The Studio run can read that room and post in it as your agent. "Remover" on the deco Studio card deletes the grant.
 
 **Notifications on your devices.** When you turn notifications on, deco.chat keeps the address of that device: a Web Push endpoint for a browser, or the FCM registration token of the Android app. It is not a credential to your tools: it lets deco.chat send a notification to that device only. A notification carries the title (who wrote, and the room), the start of the message and a link to it. For a browser, deco.chat sends it through the push service of the browser (for example Google, Mozilla or Apple), encrypted for your device. For the Android app, deco.chat sends it through Google Firebase Cloud Messaging (FCM), so Google can see that text. When you turn notifications off on a device, the app tells deco.chat to delete its address. deco.chat also deletes an address that the push service says is not valid any more. The code is in `src/webpush.ts` and `src/fcm.ts`.
 

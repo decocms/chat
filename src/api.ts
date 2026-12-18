@@ -94,7 +94,6 @@ import {
   type RefreshConnectionResult,
   type CreateSandboxResult,
   type SandboxesResult,
-  type StudioProjectsResult,
   type SandboxSetupResult,
   type SandboxTerminalResult,
   AgentLimits,
@@ -196,11 +195,14 @@ import {
   BroadcastPreviewBody,
   type BroadcastPreviewResult,
   BroadcastCreateBody,
+  BroadcastDismissBody,
   type BroadcastCreateResult,
   type BroadcastsResult,
   type BroadcastResult,
   type BroadcastNudgeResult,
   type BroadcastAudience,
+  type BroadcastDomainsResult,
+  type BroadcastPeopleResult,
   type RoomOrgResult,
   type OrgRoomsResult,
   type UploadFileResult,
@@ -218,12 +220,15 @@ import {
   type InfraMonitor,
   type CostsReport,
   type GrowthMetrics,
+  GrowthSegment,
+  type ExternalPeople,
   InfraWindow,
   SendReportBody,
   type SendRecord,
 } from "../shared/schemas";
 import type { RoomStateEvent } from "../shared/events";
 import { LOGINS_SQL } from "./eventTotals";
+import { parseSince } from "../shared/internalPeople";
 import { RUM_BODY_MAX, RumReportBody } from "../shared/rum";
 import { LIVE_SEAT } from "./liveSeat";
 
@@ -507,8 +512,18 @@ export interface ApiServices {
       | { error: "not_found" | "closed" | "too_soon"; next_at?: number }
     >;
     close(id: string): Promise<"ok" | "not_found" | "closed">;
+    /** "Dispensar" one person (or, with `undo`, bring them back): src/broadcasts.ts dismissRecipient. */
+    dismiss(
+      id: string,
+      email: string,
+      undo: boolean,
+    ): Promise<"ok" | "not_found" | "closed" | "no_person">;
     /** ✓ on a broadcast's wait (c<task>) in your Inbox: its room marks it done (Book.broadcastCheck). */
     check(roomId: string, task: string): Promise<boolean>;
+    /** Your own company's domains, for the create screen's chips (src/broadcasts.ts ownDomains). */
+    domains(): Promise<string[]>;
+    /** People you can DM without a request whose name, handle or email has `q` (src/broadcasts.ts searchPeople). */
+    people(q: string): Promise<BroadcastPeopleResult["people"]>;
   };
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
   startRoom(text: string, orgId?: string): Promise<unknown | false | "not_in_org">;
@@ -523,12 +538,6 @@ export interface ApiServices {
   ): Promise<void>;
   /** Ask freestyle whether this API key works: null = it does, else freestyle's reason. */
   checkFreestyleKey(key: string): Promise<string | null>;
-  /** The person's deco Studio connection (Studio agents, src/studioSandbox.ts). */
-  studio: {
-    disconnect(): Promise<void>;
-    /** The projects of one of the person's Studio organizations. null = Studio is not connected. Throws Studio's error. */
-    projects(org: string): Promise<StudioProjectsResult["projects"] | null>;
-  };
   /** How recent a listener's last call must be to count as listening (ms). */
   listenFresh: number;
   /** The signed-in person's own sandboxes (by id + email); room membership is checked by the route. */
@@ -538,7 +547,6 @@ export interface ApiServices {
     create(
       roomId: string,
       name: string,
-      studio?: { org: string; project?: string },
     ): Promise<{ id: string; vm_id: string; name: string }>;
     /** null = done; "not_found"; else freestyle's error. */
     power(sid: string, act: "pause" | "start"): Promise<string | null>;
@@ -701,8 +709,11 @@ export interface ApiServices {
   /** Browser RUM (src/rum.ts): false = over the person's rate limit; else the report is rolled up in the background. */
   recordRum(report: RumReportBody): Promise<boolean>;
   allowSettingsUsage(): Promise<boolean>;
-  /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. */
-  growthMetrics(window: InfraWindow): Promise<GrowthMetrics>;
+  /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. segment and since
+   *  (ms) keep only the external people and the accounts made from then on. */
+  growthMetrics(window: InfraWindow, segment?: GrowthSegment, since?: number | null): Promise<GrowthMetrics>;
+  /** The external people one by one, with their e-mails (src/externalPeople.ts), same rooms and people as aiSpend. */
+  externalPeople(since: number | null): Promise<ExternalPeople>;
   /** What deco.chat costs, by branch and leaf, per day (src/costs.ts costsReport), same rooms and people as aiSpend. */
   costs(window: InfraWindow): Promise<CostsReport>;
   consentContext(): Promise<
@@ -817,6 +828,9 @@ const broadcastsChecked = (
       .filter((item) => item.ref.startsWith("c"))
       .map((item) => svc.broadcasts.check(item.book_id, item.ref.slice(1))),
   );
+/** Which entry asked (?from=), for a broadcast screen's event: one value, or none. */
+const broadcastFrom = (v: string | string[] | undefined) =>
+  (Array.isArray(v) ? v[0] : v)?.slice(0, 16) || undefined;
 /** The text of a broadcast refusal, in the person's language. */
 const broadcastError = (f: BroadcastFail, en: boolean) => {
   const items = f.items?.length ? ` (${f.items.join(", ")})` : "";
@@ -1653,7 +1667,7 @@ export const roomApi = accountApi
     else if (machine) {
       const sandbox = (
         await svc.sqlAll(
-          `SELECT id, name FROM sandboxes WHERE book_id = ? AND email = ?`,
+          `SELECT id, name FROM sandboxes WHERE book_id = ? AND email = ? AND provider IS NULL`,
           id,
           email,
         )
@@ -2202,17 +2216,61 @@ export const homeApi = roomApi
     if (!out.repeat) svc.track("broadcast_sent", { count: out.total });
     return c.json(out satisfies BroadcastCreateResult, 200);
   })
+  // The create screen opens: your company's domains for its chips. Its event says the screen was opened.
+  // from=room: "Comunicado para a sala" in a room's menu; else the + of a new DM.
+  .get(
+    "/api/broadcasts/domains",
+    validator("query", (value) => ({ from: broadcastFrom(value.from) })),
+    async (c) => {
+      const svc = c.get("svc"),
+        domains = await svc.broadcasts.domains();
+      svc.track("broadcast_compose", {
+        domains: domains.length,
+        from: c.req.valid("query").from === "room" ? "room" : "plus",
+      });
+      return c.json({ domains } satisfies BroadcastDomainsResult, 200);
+    },
+  )
+  // The create screen's people search: only people you can DM without a request, past the 200 of /api/me.
+  .get(
+    "/api/broadcasts/people",
+    validator("query", (value, c) => {
+      const r = SearchQuery.safeParse({
+        q: Array.isArray(value.q) ? value.q[0] : value.q,
+      });
+      return r.success
+        ? r.data
+        : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    }),
+    async (c) => {
+      const q = (c.req.valid("query").q ?? "").trim().slice(0, 120);
+      const people =
+        q.length < 2 ? [] : await c.get("svc").broadcasts.people(q);
+      return c.json({ people } satisfies BroadcastPeopleResult, 200);
+    },
+  )
   .get("/api/broadcasts", async (c) =>
     c.json(
       (await c.get("svc").broadcasts.list()) satisfies BroadcastsResult,
       200,
     ),
   )
-  .get("/api/broadcasts/:id", async (c) => {
-    const out = await c.get("svc").broadcasts.get(c.req.param("id"));
-    if (!out) return c.json({ error: "not found" } satisfies ErrorBody, 404);
-    return c.json(out satisfies BroadcastResult, 200);
-  })
+  .get(
+    "/api/broadcasts/:id",
+    validator("query", (value) => ({ from: broadcastFrom(value.from) })),
+    async (c) => {
+      const svc = c.get("svc"),
+        out = await svc.broadcasts.get(c.req.param("id"));
+      if (!out) return c.json({ error: "not found" } satisfies ErrorBody, 404);
+      // "Ver todos" asks with from=panel when it opens (not on its live reads): the panel's event.
+      if (c.req.valid("query").from === "panel")
+        svc.track("broadcast_panel", {
+          total: out.broadcast.total,
+          closed: out.broadcast.closed_at ? 1 : 0,
+        });
+      return c.json(out satisfies BroadcastResult, 200);
+    },
+  )
   // "Lembrar pendentes": an @mention in each pending thread, at most once in 24 hours.
   .post("/api/broadcasts/:id/nudge", async (c) => {
     const svc = c.get("svc"),
@@ -2241,6 +2299,30 @@ export const homeApi = roomApi
     svc.track("broadcast_nudged", { count: out.nudged });
     return c.json(out satisfies BroadcastNudgeResult, 200);
   })
+  // "Dispensar": one person leaves the count (no wait, no reminder); `undo` brings them back.
+  .post(
+    "/api/broadcasts/:id/dismiss",
+    body(BroadcastDismissBody),
+    async (c) => {
+      const svc = c.get("svc"),
+        { email, undo } = c.req.valid("json"),
+        out = await svc.broadcasts.dismiss(c.req.param("id"), email, !!undo);
+      if (out === "ok") {
+        svc.track("broadcast_dismissed", { undo: undo ? 1 : 0 });
+        return c.json(ok, 200);
+      }
+      if (out === "closed")
+        return c.json(
+          {
+            error: svc.en
+              ? "This announcement is closed."
+              : "Este comunicado foi encerrado.",
+          } satisfies ErrorBody,
+          409,
+        );
+      return c.json({ error: "not found" } satisfies ErrorBody, 404);
+    },
+  )
   // "Encerrar": no more deliveries or reminders, and the pending people lose its wait. The threads stay.
   .post("/api/broadcasts/:id/close", async (c) => {
     const svc = c.get("svc"),
@@ -2349,48 +2431,6 @@ export const keysApi = homeApi
       .sql(`DELETE FROM freestyle_keys WHERE email = ?`, c.get("email"));
     return c.json(ok, 200);
   })
-  // The person's deco Studio connection (Studio agents). Connecting is a browser sign-in: GET /api/studio/signin.
-  .delete("/api/studio", async (c) => {
-    await c.get("svc").studio.disconnect();
-    return c.json(ok, 200);
-  })
-  // The projects of one Studio organization: the picker lists them, so nobody types a project id.
-  .get("/api/studio/orgs/:org/projects", async (c) => {
-    const svc = c.get("svc"),
-      org = c.req.param("org");
-    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(org))
-      return c.json(
-        {
-          error: svc.en
-            ? "Pick a Studio organization."
-            : "Escolha uma organização do Studio.",
-        } satisfies ErrorBody,
-        400,
-      );
-    try {
-      const projects = await svc.studio.projects(org);
-      if (projects === null)
-        return c.json(
-          {
-            error: svc.en
-              ? "Connect your deco Studio account first."
-              : "Conecte sua conta do deco Studio primeiro.",
-          } satisfies ErrorBody,
-          409,
-        );
-      svc.track("studio_projects_listed");
-      return c.json({ projects } satisfies StudioProjectsResult, 200);
-    } catch {
-      return c.json(
-        {
-          error: svc.en
-            ? "Studio did not answer with the projects. Try again."
-            : "O Studio não respondeu com os projetos. Tente de novo.",
-        } satisfies ErrorBody,
-        502,
-      );
-    }
-  })
   // The person's Claude subscription token (from `claude setup-token` in their own terminal): sandboxes start logged in.
   .post("/api/claude-token", body(ClaudeTokenBody), async (c) => {
     const svc = c.get("svc");
@@ -2487,7 +2527,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       // Everyone's cloud sandboxes in this room, as last seen by their owner's list (src/sandbox.ts): they cost money.
       // Its switch: its seat (none = on, src/delivery.ts).
       svc.sqlAll(
-        `SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id AND ${LIVE_SEAT("ra")}), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? ORDER BY s.created_at`,
+        `SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id AND ${LIVE_SEAT("ra")}), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? AND s.provider IS NULL ORDER BY s.created_at`,
         id,
       ),
       // Your agents in this room (src/agentEntity.ts), one row each: the runner's (managed) and the ones a session opened
@@ -2809,7 +2849,7 @@ export const sandboxApi = agentsApi
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     try {
       const input = c.req.valid("json");
-      const r = await svc.sandboxes.create(id, input.name ?? "", input.studio);
+      const r = await svc.sandboxes.create(id, input.name ?? "");
       return c.json(
         { ok: true as const, ...r } satisfies CreateSandboxResult,
         200,
@@ -3490,6 +3530,7 @@ export const uploadsApi = meApi
     );
   })
   // deco.chat's growth (counts only), for the report rooms' app apps/growth.html (deco_chat_growth).
+  // segment=external: only the people from outside deco (shared/internalPeople.ts); since=YYYY-MM-DD: a signup cohort.
   .get("/api/metrics/growth", async (c) => {
     const svc = c.get("svc"),
       room = c.req.query("room") ?? "";
@@ -3501,8 +3542,42 @@ export const uploadsApi = meApi
         { error: "days must be 7, 14 or 30" } satisfies ErrorBody,
         400,
       );
+    const segment = GrowthSegment.safeParse(c.req.query("segment") || "all");
+    if (!segment.success)
+      return c.json(
+        { error: "segment must be all or external" } satisfies ErrorBody,
+        400,
+      );
+    const since = parseSince(c.req.query("since"));
+    if (since === undefined)
+      return c.json(
+        { error: "since must be a date (YYYY-MM-DD)" } satisfies ErrorBody,
+        400,
+      );
     return c.json(
-      (await svc.growthMetrics(days.data)) satisfies GrowthMetrics,
+      (await svc.growthMetrics(
+        days.data,
+        segment.data,
+        since,
+      )) satisfies GrowthMetrics,
+      200,
+    );
+  })
+  // The external people one by one, with e-mails, for the same app (deco_chat_external_people). Only the report rooms
+  // (Cecilia, 2026-12-16; see docs/agents_deliberate_decisions.md).
+  .get("/api/metrics/external-people", async (c) => {
+    const svc = c.get("svc"),
+      room = c.req.query("room") ?? "";
+    if (!svc.reportRoom(room) || !(await svc.isMember(room)))
+      return c.json(forbidden, 403);
+    const since = parseSince(c.req.query("since"));
+    if (since === undefined)
+      return c.json(
+        { error: "since must be a date (YYYY-MM-DD)" } satisfies ErrorBody,
+        400,
+      );
+    return c.json(
+      (await svc.externalPeople(since)) satisfies ExternalPeople,
       200,
     );
   })

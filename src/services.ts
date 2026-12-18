@@ -14,6 +14,7 @@ import * as z from "zod/mini";
 import {
   LISTEN_FRESH,
   ME_CACHE_LANGUAGE,
+  ME_PEOPLE_AT,
   poke,
   pokeRoom,
   pokeRoommates,
@@ -43,11 +44,15 @@ import {
   broadcastDetail,
   closeBroadcast,
   createBroadcast,
+  dismissRecipient,
   listBroadcasts,
   nudgeBroadcast,
+  ownDomains,
   previewOf,
   QUIET_BROADCAST_DM_SQL,
   resolveAudience,
+  searchPeople,
+  touchTracker,
 } from "./broadcasts";
 import { findSecret } from "./secrets";
 import {
@@ -96,12 +101,12 @@ import {
 import { pushTo } from "./webpush";
 import { fcmOn, fcmTo } from "./fcm";
 import { checkFreestyleKey, sandboxOps, saveKey } from "./sandbox";
-import { studioProjects, studioSignOut } from "./studioSandbox";
 import { connOps } from "./mcpconn";
 import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
 import { setHandle, setProfilePublic } from "./profile";
 import { aiSpend, growthMetrics, infraMonitor, recordSends } from "./reports";
+import { externalPeople } from "./externalPeople";
 import { recordRum } from "./rum";
 import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
@@ -201,9 +206,20 @@ export async function meFor(
         flags: meFlags(env, email),
       };
   }
+  // A miss after activity pokes only (a message, an unread, a read: src/person.ts): the Person DO kept the `people`
+  // list, at most 5 min old. A message in a big room pokes every member at once, and this list is the costliest read
+  // here, so it is reused, not read again.
+  const keptAt = Number(cached?.headers.get(ME_PEOPLE_AT));
+  const kept =
+    cached?.status === 404 && keptAt > 0
+      ? z
+          .array(MePerson)
+          .safeParse(await cached.json().catch(() => null))
+      : null;
+  const keptPeople = kept?.success ? kept.data : null;
   // Colleagues for "Nova mensagem": everyone with an account and your company email domain (shared/dm.ts), after the
   // people from your rooms. Free providers (gmail.com…) have none (Gimenes #5006).
-  const domain = await orgDomain(db, email);
+  const domain = keptPeople ? null : await orgDomain(db, email);
   const domains = domain
     ? JSON.stringify(await orgDomainsOf(db, domain))
     : null;
@@ -283,7 +299,17 @@ export async function meFor(
     invitesFor(db, email),
     // People you share a room with (both joined), for "Nova mensagem": the rooms you share, most recent first.
     // For a single shared room, look up its title by rowid. This keeps long titles out of the GROUP BY sort.
-    db
+    keptPeople
+      ? Promise.resolve({
+          results: [] as {
+            email: string;
+            name: string | null;
+            avatar: number | null;
+            handle: string | null;
+            rooms: string;
+          }[],
+        })
+      : db
       .prepare(
         `SELECT y.email, u.name, u.avatar, u.handle, max(k.updated_at) AS last,
               CASE WHEN count(*) = 1 THEN json_array((SELECT title FROM books WHERE rowid = k.rowid))
@@ -401,12 +427,14 @@ export async function meFor(
       sent.results.map((r) => ({ ...r, declined: Number(r.declined ?? 0) })),
     ),
     invites: keep("invites", MeInvite, invites),
-    people: keep("people", MePerson, [
-      ...people.results.map((r) => ({ ...r, rooms: roomTitles(r.rooms) })),
-      ...colleagues
-        .filter((r) => !inRooms.has(r.email))
-        .map((r) => ({ ...r, rooms: [], domain: true })),
-    ]),
+    people:
+      keptPeople ??
+      keep("people", MePerson, [
+        ...people.results.map((r) => ({ ...r, rooms: roomTitles(r.rooms) })),
+        ...colleagues
+          .filter((r) => !inRooms.has(r.email))
+          .map((r) => ({ ...r, rooms: [], domain: true })),
+      ]),
     folders: keep("folders", MeFolder, folders),
     read_receipts: true,
     auto_approve: autoApproveOn(me?.auto_approve as number | null | undefined),
@@ -448,6 +476,8 @@ export async function meFor(
             headers: {
               "x-gen": gen,
               ...(lang ? { [ME_CACHE_LANGUAGE]: lang } : {}),
+              // A reused list keeps its own age: it is read again 5 min after it was read, not after this answer.
+              ...(keptPeople ? { [ME_PEOPLE_AT]: String(keptAt) } : {}),
             },
           }),
         )
@@ -1082,13 +1112,31 @@ export function services(
         }),
       list: async () => ({ broadcasts: await listBroadcasts(env.DB, email) }),
       get: (id) => broadcastDetail(env.DB, email, id),
-      nudge: (id) =>
-        nudgeBroadcast(env, email, id, async (trackerId) => {
+      nudge: async (id) => {
+        const out = await nudgeBroadcast(env, email, id, async (trackerId) => {
           await bookStub(env, trackerId).broadcastWake(trackerId);
-        }),
-      close: (id) => closeBroadcast(env, email, id),
+        });
+        if (!("error" in out) && out.nudged) await touchTracker(env, id);
+        return out;
+      },
+      close: async (id) => {
+        const out = await closeBroadcast(env, email, id);
+        if (out === "ok") await touchTracker(env, id);
+        return out;
+      },
+      dismiss: async (id, who, undo) => {
+        const out = await dismissRecipient(env, email, id, who, undo, {
+          rewait: (bookId) => bookStub(env, bookId).broadcastRewait(bookId),
+          kick: (trackerId) =>
+            bookStub(env, trackerId).broadcastWake(trackerId),
+        });
+        if (out === "ok") await touchTracker(env, id);
+        return out;
+      },
       check: (roomId, task) =>
         bookStub(env, roomId).broadcastCheck(roomId, email, task),
+      domains: () => ownDomains(env.DB, email),
+      people: (q) => searchPeople(env.DB, email, q),
     },
     openGroup: async (emails) => {
       const out = await openGroup(
@@ -1146,11 +1194,6 @@ export function services(
       (await env.LOGIN_LIMIT.limit({ key })).success,
     saveSecret: (table, value) => saveKey(env, email, value, table),
     checkFreestyleKey: (key) => checkFreestyleKey(env, key),
-    studio: {
-      disconnect: () => studioSignOut(env, email),
-      projects: (org) =>
-        studioProjects(env, new URL(req0.url).origin, email, org),
-    },
     listenFresh: LISTEN_FRESH,
     hubSockets: async () => {
       const r = await env.PEOPLE.get(
@@ -1244,7 +1287,9 @@ export function services(
       ctx.waitUntil(recordRum(env, report));
       return true;
     },
-    growthMetrics: (window) => growthMetrics(env, window),
+    growthMetrics: (window, segment, since) =>
+      growthMetrics(env, window, Date.now(), { segment, since }),
+    externalPeople: (since) => externalPeople(env, since),
     costs: (window) => costsReport(env, window),
   };
 }

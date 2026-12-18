@@ -174,6 +174,9 @@ import {
 } from "../shared/jsonRpc";
 import type { RoomCommand } from "../shared/commands";
 
+/** How long the sender's smart Inbox waits after a change before it edits a broadcast's tracking card: the changes of
+ *  that time are one edit (Book.broadcastTouched). */
+const BROADCAST_CARD_DELAY_MS = 2000;
 /** Why an agent cannot close a broadcast's task or thread (Book.agentTask, Book.agentEdit). */
 const BROADCAST_AGENT_REFUSED =
   "this is a broadcast for your human: only they mark it done (Feito/Ciente) or remove it. Help with the task, then tell them it is ready.";
@@ -275,10 +278,15 @@ import {
   unsubscribeUrl,
 } from "./mentionmail";
 import { bookStub, DECLINE_HOLD_MS, docRoomStub, logSlowBook } from "./rooms";
-import { broadcastFanout, type BroadcastDelivery } from "./broadcasts";
+import {
+  broadcastFanout,
+  broadcastTrack,
+  type BroadcastDelivery,
+} from "./broadcasts";
 import {
   BROADCAST_REPLY_ALERT_MAX,
   broadcastLine,
+  trackCardSpec,
   broadcastNudgeLine,
   broadcastRepliesLine,
   broadcastTrackLine,
@@ -347,8 +355,6 @@ import {
   type ScanLine,
 } from "./forYou";
 import type { InboxThreadReason } from "../shared/schemas";
-import { studioAgentsIn } from "./sandbox";
-import { studioAuth, studioSend, studioWakeText } from "./studioSandbox";
 import { pushTo } from "./webpush";
 import { fcmTo } from "./fcm";
 import { bumpStat, ensureHandle } from "./profile";
@@ -971,6 +977,28 @@ export class Book extends DurableObject<Env> {
         .toArray()
         .map((r) => [r.thread, r.ts]),
     );
+    // A broadcast's thread in a DM (broadcast_threads): its mode, due day and sender go with the thread, so the app's
+    // card still knows them once the recipient's c wait is gone.
+    const broadcasts = new Map(
+      (this.isDm
+        ? this.sql
+            .exec<{
+              thread: string;
+              mode: string | null;
+              due: string | null;
+              sender: string;
+            }>(`SELECT thread, mode, due, sender FROM broadcast_threads`)
+            .toArray()
+        : []
+      ).map((r) => [
+        r.thread,
+        {
+          mode: r.mode === "ack" ? "ack" : "done",
+          due: r.due ?? null,
+          sender: r.sender,
+        },
+      ]),
+    );
     // A killed thread (shared/threadKill.ts) is in no list: every reader of epics() skips it.
     return this.sql
       .exec<{
@@ -1034,6 +1062,9 @@ export class Book extends DurableObject<Env> {
             ...(ts ? { created: ts } : {}),
             ...(pinned ? { pinned: true } : {}),
             ...(killers ? { can_kill: killers } : {}),
+            ...(broadcasts.has(e.id)
+              ? { broadcast: broadcasts.get(e.id)! }
+              : {}),
             flags: f[e.id],
             tasks: tasks
               .filter((t) => t.epic_id === e.id)
@@ -5307,13 +5338,6 @@ export class Book extends DurableObject<Env> {
       !extra.noMail
     )
       this.ctx.waitUntil(this.queueMentions(m));
-    // A person named one of their own Studio agents: nothing listens there, so the message is sent to its Studio chat.
-    if (byPerson && text.includes("@") && !extra.quiet && !extra.forWho)
-      this.ctx.waitUntil(
-        this.wakeStudioAgents(m).catch((e) =>
-          console.error("studio agent wake", String(e)),
-        ),
-      );
     return m;
   }
   /** The signed events of a new public line to the channel bots it is for (src/channelOut.ts). */
@@ -5377,55 +5401,6 @@ export class Book extends DurableObject<Env> {
     this.bind(bookId);
     this.sql.exec(`DELETE FROM bot_fail WHERE bot = ?`, bot);
   }
-  /** Sends a person's message to each Studio agent of theirs that it names (src/studioSandbox.ts). Only the author's
-   *  own agents: another member's `@name` never starts a run with someone else's Studio access. */
-  private async wakeStudioAgents(m: Msg) {
-    const bookId = this.get("book_id") ?? "";
-    if (!bookId) return;
-    const agents = await studioAgentsIn(this.env, bookId, m.author);
-    if (!agents.length) return;
-    const named = new Set(
-      addressTags(flatText(m.text)).map((x) => foldHandle(x)),
-    );
-    const origin = publicOrigin(this.env);
-    const book = await this.env.DB.prepare(
-      `SELECT title FROM books WHERE id = ?`,
-    )
-      .bind(bookId)
-      .first<{ title: string }>();
-    for (const a of agents.filter((x) => named.has(x.name))) {
-      const auth = await studioAuth(this.env, origin, m.author, a.target.org);
-      let ok = false;
-      if (auth)
-        ok = await studioSend(
-          this.env,
-          auth,
-          a.threadId,
-          a.target,
-          studioWakeText({
-            room: bookId,
-            title: String(book?.title ?? ""),
-            name: a.name,
-            thread: m.thread,
-            msgId: m.id,
-            text: flatText(m.text),
-          }),
-        ).then(
-          () => true,
-          (e) => {
-            console.error("studio agent send", String(e));
-            return false;
-          },
-        );
-      this.ctx.waitUntil(
-        track(this.env, "studio_agent_wake", {
-          user: m.author,
-          dims: { book: bookId, ok },
-        }),
-      );
-    }
-  }
-
   /** The author's message with this client_id: this send is a retry of it (docs/architecture.md, "One send, one
    *  message"). Only the text the client sent decides. The room can change the thread, the reply, the files and the
    *  choices after the insert (move_message, closeAsk, a deleted file), and a retry must still find its message.
@@ -5569,6 +5544,24 @@ export class Book extends DurableObject<Env> {
     this.ctx.waitUntil(next);
     return next;
   }
+  /** A recipient's state changed in D1: the sender's smart Inbox changes the broadcast's tracking card. */
+  private bcTouch(rows: readonly Pick<BroadcastThread, "tracker" | "broadcast">[]) {
+    const by = new Map<string, Set<string>>();
+    for (const r of rows)
+      if (r.tracker) by.set(r.tracker, (by.get(r.tracker) ?? new Set()).add(r.broadcast));
+    for (const [tracker, ids] of by)
+      this.ctx.waitUntil(
+        bookStub(this.env, tracker)
+          .broadcastTouched(tracker, [...ids])
+          .catch((e) => console.error("broadcast touch", String(e))),
+      );
+  }
+  /** A dismissed person came back (src/broadcasts.ts dismissRecipient): their c wait is written again. */
+  async broadcastRewait(bookId: string) {
+    this.bind(bookId);
+    this.sql.exec(`DELETE FROM meta WHERE k = 'bc_waits'`);
+    this.epicsChanged();
+  }
   /** The broadcast of a thread in this DM. */
   broadcastOf(thread: string | null | undefined): BroadcastThread | undefined {
     if (!thread || thread === "main" || !this.isDm) return undefined;
@@ -5695,7 +5688,9 @@ export class Book extends DurableObject<Env> {
     const r = row;
     await this.bcD1(async () => {
       await this.env.DB.prepare(
-        `UPDATE broadcast_recipients SET state = 'sent', error = NULL, book_id = ?, thread = ?, task_id = ?, msg_id = ?,
+        // A person the sender dismissed meanwhile stays dismissed (src/broadcasts.ts dismissRecipient).
+        `UPDATE broadcast_recipients SET state = CASE WHEN state = 'dismissed' THEN state ELSE 'sent' END, error = NULL,
+           book_id = ?, thread = ?, task_id = ?, msg_id = ?,
            sent_at = coalesce(sent_at, ?), dm_quiet = ? WHERE broadcast_id = ? AND email = ?`,
       )
         .bind(
@@ -5750,6 +5745,7 @@ export class Book extends DurableObject<Env> {
             // raw-text: a c wait's own text (mode|due), not a message
             `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts)
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE NOT EXISTS (SELECT 1 FROM broadcasts WHERE id = ?9 AND closed_at IS NOT NULL)
+               AND NOT EXISTS (SELECT 1 FROM broadcast_recipients WHERE broadcast_id = ?9 AND email = ?3 AND state = 'dismissed')
              ON CONFLICT (book_id, ref, email) DO UPDATE SET thread = excluded.thread, topic = excluded.topic`,
           ).bind(
             bookId,
@@ -5781,6 +5777,7 @@ export class Book extends DurableObject<Env> {
             done ? now : null,
             r.thread,
           );
+        this.bcTouch(changed.map((c) => c.r));
       },
     };
   }
@@ -5821,7 +5818,8 @@ export class Book extends DurableObject<Env> {
         `UPDATE broadcast_recipients SET replied_at = coalesce(replied_at, ?), last_reply = ? WHERE broadcast_id = ? AND email = ?`,
       )
         .bind(now, last, bc.broadcast, bc.recipient)
-        .run(),
+        .run()
+        .then(() => this.bcTouch([bc])),
     );
     if (bc.total > BROADCAST_REPLY_ALERT_MAX && bc.tracker)
       this.ctx.waitUntil(
@@ -5871,7 +5869,7 @@ export class Book extends DurableObject<Env> {
             `UPDATE broadcast_recipients SET read_at = coalesce(read_at, ?) WHERE broadcast_id = ? AND email = ?`,
           ).bind(now, r.broadcast, r.recipient),
         ),
-      ),
+      ).then(() => this.bcTouch(rows)),
     );
   }
   /** "Lembrar pendentes" for one person (src/broadcasts.ts broadcastFanout): a line of the sender in the thread that
@@ -5931,6 +5929,8 @@ export class Book extends DurableObject<Env> {
         broadcastTrackLine(b.title, b.total, b.en),
         { quiet: true, noWake: true, noPush: true },
       );
+      // Its tracking card comes with the first run of the alarm (broadcastCards).
+      if (m) this.bcDirty([b.id]);
       const thread = m
         ? this.createEpic(b.title, [], [], "", undefined, {
             from: m.id,
@@ -5965,16 +5965,76 @@ export class Book extends DurableObject<Env> {
   private async broadcastRun() {
     const mark = this.get("bc_fanout");
     const bookId = this.get("book_id");
-    if (!mark || !bookId || !this.isSmartInbox) return;
-    try {
-      if (await broadcastFanout(this.env, bookId))
-        await this.wakeAt(Date.now() + 500);
-      else if (this.get("bc_fanout") === mark)
-        this.sql.exec(`DELETE FROM meta WHERE k = 'bc_fanout'`);
-    } catch (e) {
-      console.error("broadcast fanout", String(e));
-      await this.wakeAt(Date.now() + 30_000);
-    }
+    if (!bookId || !this.isSmartInbox) return;
+    if (mark)
+      try {
+        if (
+          await broadcastFanout(this.env, bookId, Date.now(), (ids) =>
+            this.bcDirty(ids),
+          )
+        )
+          await this.wakeAt(Date.now() + 500);
+        else if (this.get("bc_fanout") === mark)
+          this.sql.exec(`DELETE FROM meta WHERE k = 'bc_fanout'`);
+      } catch (e) {
+        console.error("broadcast fanout", String(e));
+        await this.wakeAt(Date.now() + 30_000);
+      }
+    await this.broadcastCards(bookId).catch((e) =>
+      console.error("broadcast cards", String(e)),
+    );
+  }
+  /** Broadcasts whose tracking card must change (meta bc_dirty: their ids). */
+  private bcDirty(ids: readonly string[]) {
+    const known = this.jsonMeta<string[]>("bc_dirty") ?? [];
+    const all = [...new Set([...known, ...ids])];
+    if (all.length !== known.length) this.set("bc_dirty", JSON.stringify(all));
+  }
+  /** A recipient's state changed (their DM room), or the sender nudged, closed or dismissed (src/broadcasts.ts
+   *  touchTracker): the tracking cards change on the alarm, BROADCAST_CARD_DELAY_MS later, so many changes at once
+   *  are one edit. */
+  async broadcastTouched(bookId: string, ids: string[]) {
+    this.bind(bookId);
+    if (!this.isSmartInbox) return;
+    this.bcDirty(ids);
+    await this.wakeAt(Date.now() + BROADCAST_CARD_DELAY_MS);
+  }
+  /** The tracking cards that wait (bc_dirty), each changed in place on the broadcast's first line here. The change
+   *  reaches the sender as any card edit: msgCard on the room's sockets, and a room "edit" on their ws-me. */
+  async broadcastCards(bookId: string) {
+    const ids = this.jsonMeta<string[]>("bc_dirty") ?? [];
+    if (!ids.length) return 0;
+    this.sql.exec(`DELETE FROM meta WHERE k = 'bc_dirty'`);
+    let n = 0;
+    for (const id of ids) if (await this.broadcastCard(bookId, id)) n++;
+    return n;
+  }
+  /** One broadcast's tracking card (shared/broadcast.ts trackCardSpec), on the first line of its thread here. */
+  private async broadcastCard(bookId: string, id: string) {
+    const t = this.sql
+      .exec<{ thread: string | null; en: number | null }>(
+        `SELECT thread, en FROM broadcast_tracks WHERE broadcast = ?`,
+        id,
+      )
+      .toArray()[0];
+    if (!t?.thread) return false;
+    const origin = this.sql
+      .exec<{ id: number }>(
+        `SELECT m.id FROM epics e JOIN messages m ON m.id = e.from_msg WHERE e.id = ? AND m.deleted IS NULL`,
+        t.thread,
+      )
+      .toArray()[0]?.id;
+    if (!origin) return false;
+    const rev = Number(this.get(`bc_rev:${id}`) ?? 0) + 1;
+    const track = await broadcastTrack(this.env.DB, id, rev);
+    if (!track) return false;
+    const url = `${publicOrigin(this.env)}/b/${bookId}?t=${encodeURIComponent(t.thread)}`;
+    const json = JSON.stringify(cardOf(trackCardSpec(track, url, !!t.en), bookId));
+    this.sql.exec(`UPDATE messages SET card = ? WHERE id = ?`, json, origin);
+    this.set(`bc_rev:${id}`, String(rev));
+    this.broadcast({ t: "msgCard", id: origin, card: json });
+    this.roomEvent("edit", origin);
+    return true;
   }
   /** A recipient replied to a broadcast of more than BROADCAST_REPLY_ALERT_MAX people (Book.broadcastSaw in their
    *  DM): one line for the owner in the broadcast's thread here ("3 respostas novas: Ana, Bruno, Caio"). While that
@@ -8707,7 +8767,8 @@ export class Book extends DurableObject<Env> {
       )
         .bind(bookId, email, unreadWaitRef(thread), upto)
         .run();
-      if (r.meta.changes) await poke(this.env, [email], { t: "me" });
+      if (r.meta.changes)
+        await poke(this.env, [email], { t: "me" }, { activity: true });
     });
   }
   /** "Unread for you" (Gimenes, 04/12: notification = unread): these people get the conversation as unread from
@@ -8810,14 +8871,20 @@ export class Book extends DurableObject<Env> {
         )
         .run();
       persisted = true;
-      if (opts.poke && !opts.activity) await poke(this.env, to, { t: "me" });
+      if (opts.poke && !opts.activity)
+        await poke(this.env, to, { t: "me" }, { activity: true });
     });
     if (opts.activity)
       this.ctx.waitUntil(
         written.then(async () => {
           if (!persisted) return;
           for (let i = 0; i < to.length; i += 50)
-            await poke(this.env, to.slice(i, i + 50), { t: "me" });
+            await poke(
+              this.env,
+              to.slice(i, i + 50),
+              { t: "me" },
+              { activity: true },
+            );
         }),
       );
     return written;
@@ -9284,7 +9351,8 @@ export class Book extends DurableObject<Env> {
     const cleared = emails.filter(
       (_, i) => r[2 * i]?.meta.changes || r[2 * i + 1]?.meta.changes,
     );
-    if (cleared.length) await poke(this.env, cleared, { t: "me" });
+    if (cleared.length)
+      await poke(this.env, cleared, { t: "me" }, { activity: true });
   }
 
   // ---- agents (MCP, called over RPC by the Worker after it checked membership) ----

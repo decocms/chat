@@ -12,8 +12,8 @@ export type RoomLayoutState = {
   closingUnconfirmed: boolean;
   /** The phone doc pane while it is shown or fading out (the threads drawer is a Drawer, not here). */
   presentedSheet: "doc" | null;
-  /** Desktop: the column sliding open or shut (◫); while it shuts it stays drawn. */
-  columnSliding: "open" | "close" | null;
+  /** Desktop: the column shutting (◫); it stays drawn until its transition ends. */
+  columnSliding: "close" | null;
   documentWidth: number;
   documentMaximum: number;
   resizing: boolean;

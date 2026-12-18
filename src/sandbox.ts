@@ -15,9 +15,10 @@ import { track as trackEvent } from "./track";
 //   browser opens the PTY websocket straight to freestyle (slug "claude", so reopening reattaches). That's where the
 //   person logs in to Claude and to deco.chat (`deco-chat login --paste`) and starts listening.
 // - Pause keeps memory and processes (freestyle bills only disk while paused); start resumes them.
+// - A row with `provider = 'studio'` is a Studio agent, a feature removed on 2026-12-18. Such rows stay in D1 until
+//   their cleanup, so each read here and in the room's lists skips them (`provider IS NULL`).
 import type { Env } from "./index";
 import { bookStub, storeFile } from "./rooms";
-import { OrgSlug, StudioTarget, startStudioChat, studioAgentTitle, studioAuth, studioConnected, studioExec, studioOrgs, studioSetupCommand } from "./studioSandbox";
 
 import { VAULT_SALT } from "../shared/legacyProduct";
 
@@ -216,12 +217,11 @@ export async function agentFile(env: Env, bookId: string, email: string, name: s
 
 /** A new sandbox for this person in this room (the app's Criar sandbox, MCP sandbox_create). Throws a user-facing Error
  *  (in English when `en`: the app passes its person's language, agents get the Portuguese). */
-export async function createSandbox(env: Env, email: string, bookId: string, rawName: string, origin: string, en = false, studio?: { org: string; project?: string }) {
-  if (studio) return createStudioAgent(env, email, bookId, rawName, origin, en, studio);
+export async function createSandbox(env: Env, email: string, bookId: string, rawName: string, origin: string, en = false) {
   useEnv(env);
   const k = await loadKey(env, email).catch(() => null);
   if (!k) throw new Error(en ? "Connect your freestyle.sh account first." : "Conecte sua conta do freestyle.sh primeiro.");
-  const n = await env.DB.prepare(`SELECT count(*) AS n FROM sandboxes WHERE book_id = ? AND email = ?`).bind(bookId, email).first<{ n: number }>();
+  const n = await env.DB.prepare(`SELECT count(*) AS n FROM sandboxes WHERE book_id = ? AND email = ? AND provider IS NULL`).bind(bookId, email).first<{ n: number }>();
   if ((n?.n ?? 0) >= MAX_PER_ROOM) throw new Error(en ? `At most ${MAX_PER_ROOM} sandboxes of yours per room.` : `No máximo ${MAX_PER_ROOM} sandboxes seus por sala.`);
   const book = await env.DB.prepare(`SELECT title FROM books WHERE id = ?`).bind(bookId).first<{ title: string }>();
   const title = String(book?.title ?? "sala");
@@ -249,57 +249,12 @@ const SETUP_DONE_TESTS = ["test -f ~/.deco-chat-setup-done"];
 const SETUP_DONE = "[ -f ~/.deco-chat-setup-done ]";
 const SETUP_LOG = "L=~/deco-chat-setup.log";
 const SETUP_STATE = `${SETUP_LOG}; if ${SETUP_DONE}; then echo done; elif [ -f "$L" ]; then tail -n 2 "$L" | cut -c1-160; else echo nolog; fi`;
-const STUDIO_READY = SETUP_STATE;
-const studioRow = (raw: Record<string, unknown>) => (raw.provider === "studio" ? StudioTarget.safeParse((() => { try { return JSON.parse(String(raw.target ?? "")); } catch { return null; } })()) : null);
-/** A Studio agent in this room (src/studioSandbox.ts): a new Studio chat with its sandbox, the deco-chat CLI installed
- *  there with a login for this room only. `vm_id` keeps the Studio chat id; nothing runs between messages. */
-async function createStudioAgent(env: Env, email: string, bookId: string, rawName: string, origin: string, en: boolean, o: { org: string; project?: string }) {
-  const org = OrgSlug.safeParse(o.org);
-  if (!org.success) throw new Error(en ? "Pick a Studio organization." : "Escolha uma organização do Studio.");
-  const auth = await studioAuth(env, origin, email, org.data);
-  if (!auth) throw new Error(en ? "Connect your deco Studio account first." : "Conecte sua conta do deco Studio primeiro.");
-  const n = await env.DB.prepare(`SELECT count(*) AS n FROM sandboxes WHERE book_id = ? AND email = ?`).bind(bookId, email).first<{ n: number }>();
-  if ((n?.n ?? 0) >= MAX_PER_ROOM) throw new Error(en ? `At most ${MAX_PER_ROOM} sandboxes of yours per room.` : `No máximo ${MAX_PER_ROOM} sandboxes seus por sala.`);
-  // It is called in the room as it is called in Studio: a project's agent by the project's title, the organization's
-  // own agent by the organization (every organization's agent has the same title in Studio).
-  const project = o.project?.trim() || undefined;
-  const projectTitle = project ? await studioAgentTitle(env, auth, project) : null;
-  if (project && !projectTitle) throw new Error(en ? "Studio has no agent with that ID in this organization." : "O Studio não tem agent com esse ID nesta organização.");
-  const orgName = project ? null : (await studioOrgs(env, origin, email).catch(() => null))?.find((x) => x.slug === org.data)?.name;
-  const title = projectTitle ?? orgName ?? org.data; // no language in it: the card says "agent do Studio" next to it
-  const name = slug(rawName || projectTitle || `${org.data}-agent`);
-  const taken = await env.DB.prepare(`SELECT 1 FROM sandboxes WHERE book_id = ? AND email = ? AND name = ?`).bind(bookId, email, name).first();
-  if (taken) throw new Error(en ? `You already have an agent called ${name} in this room.` : `Você já tem um agent chamado ${name} nesta sala.`);
-  const chat = await startStudioChat(env, auth, project);
-  await studioExec(env, auth, chat.threadId, chat.target, studioSetupCommand({ roomId: bookId, login: await cliLogin(env, email, origin, name, bookId) }), 30);
-  const sid = crypto.randomUUID().slice(0, 8);
-  await env.DB.prepare(`INSERT INTO sandboxes (id, email, book_id, name, vm_id, identity_id, ready, created_at, state, checked_at, provider, target) VALUES (?, ?, ?, ?, ?, NULL, 0, ?, 'studio', ?, 'studio', ?)`)
-    .bind(sid, email, bookId, name, chat.threadId, Date.now(), Date.now(), JSON.stringify({ ...chat.target, title })).run();
-  return { id: sid, vm_id: chat.threadId, name };
-}
-/** The Studio agents of this person that a message of theirs names (`@<name>`), with what is needed to reach them. */
-export async function studioAgentsIn(env: Env, bookId: string, email: string) {
-  const rows = (await env.DB.prepare(`SELECT id, name, vm_id, target FROM sandboxes WHERE book_id = ? AND email = ? AND provider = 'studio'`).bind(bookId, email).all<{ id: string; name: string; vm_id: string; target: string }>()).results;
-  return rows.flatMap((r) => { const t = studioRow({ provider: "studio", target: r.target }); return t?.success && r.name && r.vm_id ? [{ id: r.id, name: r.name, threadId: r.vm_id, target: t.data }] : []; });
-}
 
 /** Runs the setup again from the room's current agents/<name>.md, in the foreground (up to ~4.5 min): fresh deco-chat
  * login and Claude token, a syntax check, the setup, and Claude restarted in tmux. Returns the log's last lines. */
 export async function redoSetup(env: Env, email: string, sid: string, origin: string, en = false) {
   useEnv(env);
-  const r = sandboxSetup(await env.DB.prepare(`SELECT * FROM sandboxes WHERE id = ? AND email = ?`).bind(sid, email).first());
-  const st = r && studioRow(r.raw);
-  if (r && st) {
-    // A Studio agent: the CLI again (its newest version) and a fresh room login, in the foreground.
-    const auth = st.success ? await studioAuth(env, origin, email, st.data.org) : null;
-    if (!st.success || !auth) throw new Error("not found");
-    await studioExec(env, auth, r.vm_id, st.data, studioSetupCommand({ roomId: r.book_id, login: await cliLogin(env, email, origin, r.name, r.book_id) }), 30);
-    const x = await studioExec(env, auth, r.vm_id, st.data, `for i in $(seq 1 45); do [ -f ~/.deco-chat-setup-done ] && break; sleep 2; done; test -f ~/.deco-chat-setup-done && echo READY; tail -n 15 ~/deco-chat-setup.log 2>/dev/null | cut -c1-200`, 110);
-    const out = redact(`${x.stdout}${x.stderr}`.trim());
-    const ready = /^READY$/m.test(out);
-    await env.DB.prepare(`UPDATE sandboxes SET ready = ? WHERE id = ?`).bind(ready ? 1 : 0, r.id).run();
-    return { ok: ready, log: out.slice(-2500), error: ready ? undefined : en ? "the setup didn't finish: see the log on the card" : "o setup não terminou: veja o log no card" };
-  }
+  const r = sandboxSetup(await env.DB.prepare(`SELECT * FROM sandboxes WHERE id = ? AND email = ? AND provider IS NULL`).bind(sid, email).first());
   const k = await loadKey(env, email).catch(() => null);
   if (!r || !k) throw new Error("not found");
   const vm = await fs(k, "GET", `/v5/vms/${r.vm_id}`, undefined, FsVm);
@@ -328,33 +283,16 @@ const roomChanged = (env: Env, book: string) => Promise.all([pokeRoom(env, book,
 export function sandboxOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, email: string, origin: string, en = false) {
   useEnv(env);
   const key = () => loadKey(env, email).catch(() => null);
-  const mine = async (sid: string) => sandboxTarget(await env.DB.prepare(`SELECT * FROM sandboxes WHERE id = ? AND email = ?`).bind(sid, email).first());
+  const mine = async (sid: string) => sandboxTarget(await env.DB.prepare(`SELECT * FROM sandboxes WHERE id = ? AND email = ? AND provider IS NULL`).bind(sid, email).first());
   const track = (name: string, book: string) => ctx.waitUntil(trackEvent(env, name, { user: email, dims: { book } }));
   return {
     async list(roomId: string) {
-      const rows = (await env.DB.prepare(`SELECT * FROM sandboxes WHERE book_id = ? AND email = ? ORDER BY created_at`).bind(roomId, email).all()).results.flatMap(raw => { try { const row = sandboxTarget(raw); return row ? [row] : []; } catch { console.error("sandbox row has invalid target"); return []; } });
-      const k = rows.some((r) => r.raw.provider !== "studio") ? await key() : null;
+      const rows = (await env.DB.prepare(`SELECT * FROM sandboxes WHERE book_id = ? AND email = ? AND provider IS NULL ORDER BY created_at`).bind(roomId, email).all()).results.flatMap(raw => { try { const row = sandboxTarget(raw); return row ? [row] : []; } catch { console.error("sandbox row has invalid target"); return []; } });
+      const k = rows.length ? await key() : null;
       const sandboxes = await Promise.all(rows.map(async (r) => {
         let state = "unknown", error: string | undefined, log: string | undefined;
         let metrics = sandboxMetrics(r.raw);
         let providerFailed = false;
-        const st = studioRow(r.raw);
-        if (st) {
-          // A Studio agent has no VM of ours to price or pause: ready or not, and why not.
-          try {
-            const auth = st.success ? await studioAuth(env, origin, email, st.data.org) : null;
-            if (!st.success || !auth) throw new Error(en ? "Studio disconnected" : "Studio desconectado");
-            if (!r.ready) {
-              const o = await studioExec(env, auth, r.vm_id, st.data, STUDIO_READY, 20);
-              const out = o.stdout.trim();
-              if (out === "done") { r.ready = true; await env.DB.prepare(`UPDATE sandboxes SET ready = 1 WHERE id = ?`).bind(r.id).run(); }
-              else log = out === "nolog" ? (en ? "the setup didn't start (no log)" : "o setup não começou (sem log)") : out.split("\n").pop() || o.stderr.slice(0, 160);
-            }
-          } catch (e) {
-            error = e instanceof Error ? e.message : String(e);
-          }
-          return { id: r.id, name: r.name, vm_id: r.vm_id, ready: !!r.ready, state: "studio", provider: "studio" as const, ...(st.success && st.data.title ? { title: st.data.title } : {}), ...(error ? { error } : {}), ...(log ? { log } : {}), created_at: r.created_at, rate: 0, cost: 0 };
-        }
         try {
           if (!k) throw new Error(en ? "freestyle disconnected" : "freestyle desconectado");
           const vm = await fs(k, "GET", `/v5/vms/${r.vm_id}`, undefined, FsVm);
@@ -386,21 +324,18 @@ export function sandboxOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void
         env.DB.prepare(`SELECT 1 FROM freestyle_keys WHERE email = ?`).bind(email).first(),
         env.DB.prepare(`SELECT 1 FROM claude_tokens WHERE email = ?`).bind(email).first(),
       ]);
-      // The organizations fill the "Criar agent do Studio" picker. A grant that ended reads as not connected.
-      const orgs = (await studioConnected(env, email).catch(() => false)) ? await studioOrgs(env, origin, email).catch(() => []) : null;
-      return SandboxesResult.parse({ connected: !!fsKey, claude: !!claude, studio: orgs !== null, studio_orgs: orgs ?? [], sandboxes });
+      return SandboxesResult.parse({ connected: !!fsKey, claude: !!claude, sandboxes });
     },
     /** Throws an Error whose message is user-facing (no key, the room's limit, freestyle's refusal). */
-    async create(roomId: string, name: string, studio?: { org: string; project?: string }) {
-      const r = await createSandbox(env, email, roomId, name, origin, en, studio);
-      track(studio ? "studio_agent_created" : "sandbox_created", roomId);
+    async create(roomId: string, name: string) {
+      const r = await createSandbox(env, email, roomId, name, origin, en);
+      track("sandbox_created", roomId);
       ctx.waitUntil(roomChanged(env, roomId));
       return r;
     },
     /** null = done; "not_found" = no such sandbox of yours (or no key); else freestyle's error. */
     async power(sid: string, act: "pause" | "start"): Promise<string | null> {
       const r = await mine(sid), k = await key();
-      if (r?.raw.provider === "studio") return en ? "A Studio agent has nothing to pause: it runs only when a message arrives." : "Um agent do Studio não tem o que pausar: ele só roda quando chega mensagem.";
       if (!r || !k) return "not_found";
       try { await fs(k, "POST", `/v5/vms/${r.vm_id}/${act}`); } catch (e) { return caughtMessage(e); }
       await env.DB.prepare(`UPDATE sandboxes SET state = ? WHERE id = ?`).bind(act === "pause" ? "paused" : "running", r.id).run(); // the rail's ☁ follows at once
@@ -413,11 +348,9 @@ export function sandboxOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void
     async remove(sid: string) {
       const r = await mine(sid), k = await key();
       if (!r) return false;
-      // A Studio agent: the Studio chat stays in Studio (its history is the person's); only the room's side goes.
-      const vm = r.raw.provider === "studio" ? null : k;
-      if (vm) await fs(vm, "DELETE", `/v5/vms/${r.vm_id}`).catch((e) => { if (!/ 404:/.test(e.message)) throw e; });
+      if (k) await fs(k, "DELETE", `/v5/vms/${r.vm_id}`).catch((e) => { if (!/ 404:/.test(e.message)) throw e; });
       const ident = z.nullable(z.string().check(z.minLength(1))).safeParse(r.raw.identity_id ?? null);
-      if (vm && ident.success && ident.data) await fs(vm, "DELETE", `/v5/identities/${ident.data}`).catch(() => {});
+      if (k && ident.success && ident.data) await fs(k, "DELETE", `/v5/identities/${ident.data}`).catch(() => {});
       await env.DB.prepare(`DELETE FROM sandboxes WHERE id = ?`).bind(r.id).run();
       if (r.book_id) ctx.waitUntil(roomChanged(env, r.book_id));
       // Its Claude goes too: the deco.chat grants made for it are revoked and it leaves "Conectados" (its folder = its name).
@@ -438,7 +371,7 @@ export function sandboxOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void
      *  null = no such sandbox of yours (or no key); throws freestyle's error. */
     async terminal(sid: string) {
       const r = await mine(sid), k = await key();
-      if (!r || !k || r.raw.provider === "studio") return null; // a Studio agent's terminal is its Studio chat
+      if (!r || !k) return null;
       let ident = sandboxIdentity(r.raw);
       const vm = await fs(k, "GET", `/v5/vms/${r.vm_id}`, undefined, FsVm);
       if (vm.state !== "running" && vm.state !== "starting") await fs(k, "POST", `/v5/vms/${r.vm_id}/start`);

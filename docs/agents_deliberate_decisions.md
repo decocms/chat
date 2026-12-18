@@ -7717,6 +7717,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. After a reload of an in-app page, back still pops to the page before (the browser keeps the entry and its mark).
 - Undo: Revert the commit.
 - Status: open
+- Amended 2026-12-18 (fix/crumb-back-same-room): the computer's room crumb pops only when the page before is its own page, the room's main chat (`vbFrom`, the path and query that the router records on each push). From another room it follows its link. Otherwise a room opened from the rail, which reopens the thread you left, had no way to its main chat on a computer: the crumb took you back to the other room (main CI, application lifecycle audit). The phone's ←, the edge swipe and Settings still pop to any page of the app.
 
 ### 2026-12-17 · feat/folders-rename-move · Folder names, delete and undo without a new route
 
@@ -7732,6 +7733,156 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A `DELETE /api/rail/folders/:id` route (a server change for each client, for a result that two calls already give). Keep the name `null` until Enter (an unnamed folder stays if the tab closes). Show "Pasta" for old folders (the feedback was "Pasta, Pasta, Pasta").
 - Risk: low. "Desfazer" after a reload is not possible: the rail before the delete is only in memory.
 - Undo: Revert the commit.
+
+### 2026-12-18 · 346655ee/instalar-dependencias · Installers add Node.js and Claude Code
+
+- Agent: claude-opus-5-5
+- Context: Dex approved "verify, install, continue": the installers install what they can without sudo, all at once. He did not say which Node.js version, how a person says no, or what the hooks do without Node.js.
+- Decision:
+  - `install.sh` takes the newest LTS line from nodejs.org that runs on the computer (22 or newer). It is not a pinned version. Node.js 26 needs `libatomic.so.1` on Linux, which slim Debian does not have, so the script then takes 24. Each file must match `SHASUMS256.txt`. A mismatch stops the script, and the script does not try another version.
+  - Opt-outs are environment variables, not questions: `DECO_CHAT_NO_NODE=1`, `DECO_CHAT_NO_CLAUDE=1`, and `DECO_CHAT_NODE_VERSION` to pin a release. `curl … | sh` has no terminal to ask in.
+  - `setup.sh` installs Claude Code only when neither Claude Code nor Codex is present. A failed agent, plugin, Node.js or herdr step gives a warning, and the script continues.
+  - Without Node.js, `permission.sh`, `question.sh` and `notify.sh` print one line on stderr and exit 1. They do this only in a folder that is linked to a room. Claude Code shows exit 1 as a notice and does not block. `allow-cli.mjs` and `stop-listen.mjs` run on each Bash call and each turn in every folder, so `node.sh` exits 0 for them. Their line shows only in the debug log.
+  - `deco-chat doctor` checks the network with a direct `fetch`, not through the hub, because a broken hub is one of the things it looks for. Its text is in English, as the `watch` log is. git counts as a failure when Claude Code or Codex is present, because their plugin install clones the marketplace with git.
+  - `repoRoot` does not run `git` on a Mac without the Command Line Tools. There, `/usr/bin/git` only opens the install dialog.
+- Other options: a pinned Node.js major (simpler, but it ages). A prompt before each install (no terminal under `curl | sh`). Exit 1 in every hook (a notice on each Bash call in every session of a person without Node.js).
+- Risk: medium
+- Undo: revert this branch's changes to `public/install.sh`, `public/setup.sh`, `cli/doctor.ts` and the plugin hooks.
+- Status: open
+
+### 2026-12-16 · feat/growth-external-segment · Emails of external people in the report rooms
+
+- Agent: claude-opus-5-5
+- Context: deco brings people from outside deco into deco.chat this week, and the team must follow each of them. Cecilia approved "Conserta + filtro externos + visão por pessoa": a filter for external people in the growth numbers and a view per person. The entry "Growth numbers for a pinned room app" (2026-11-27) said "counts only: no e-mail leaves `growthMetrics`".
+- Decision:
+  - Cecilia approved e-mails per person in the report rooms, to follow the external people. This changes "counts only" for this one view: `GET /api/metrics/external-people` and the room app tool `deco_chat_external_people` (`src/externalPeople.ts`). They have the same access check as `deco_chat_growth`: a room in `METRICS_ROOMS`, members only. `growthMetrics` stays counts only.
+  - External: the domain of the e-mail is not in `INTERNAL_DOMAINS` (`shared/internalPeople.ts`, the one list: `deco.cx`, `decocms.com`), not a subdomain of one, and not a verified alias of one in `org_domains`. Test people are not external. An alias that is not verified does not count.
+  - `segment=external` and `since=` (a signup cohort) filter every number of `growthMetrics` by the person of the row. Anonymous rows (visitors before login) have no person, so with a filter, visitors, sources and utm count only the pageviews of signed-in people.
+  - The furthest step of a person: joined (has an account), room (a member of a room that is not a DM, the smart Inbox or the chat channel), message (a message without the agent mark), agent (an agents row or an `agent_connected`), agent acted (an agent message or an agent call that is not `inbox`). It is the last step reached, not a strict chain.
+  - Messages, active days and agent actions read the last 91 days of `events` (`EVENTS_KEEP_DAYS`). Last seen also reads `event_totals` (`*`), so it stays after the retention. At most 500 people, newest accounts first.
+  - The old room app tool name is not an alias again: the old name is purged (`check:legacy-names`, Gimenes, Dec 2026). The app `apps/growth.html` changes to `deco_chat_growth`.
+  - 2026-12-18: Cecilia asked for the growth app to live in the deco.chat unified room (`b1e9be13fb69`), so its members see the growth counts and the e-mails of external people. `METRICS_ROOMS` is now `c635b3ffbf93,f94aedb83899,b1e9be13fb69`.
+- Other options: Only counts for the external segment (does not show who is stuck). A list of people for any room (not approved).
+- Risk: medium (e-mails of people in a room app; the access is the same as the other report apps)
+- Undo: Revert the commit. Remove the "Pessoas externas" tab from `apps/growth.html`.
+- Status: open
+
+### 2026-12-17 · feat/broadcasts-web-tracking · Broadcasts: the sender's tracking card, "Ver todos" and "Dispensar"
+
+- Agent: claude-opus-5-5
+- Context: Viktor approved the broadcasts MVP in three pull requests. This is the third: how the sender follows a broadcast. Nobody chose the details below.
+- Decision:
+  - The tracking card is the card of the broadcast's first line in the sender's smart Inbox (the line the server already posts), changed in place, as the summary of the day. It is a plain native card with the counts in its state (`broadcast_track`), so the native clients show counts and a link with no change, and the web draws its own (`BroadcastTracker`).
+  - Live updates reuse the card edit: the DM rooms and the Worker's actions tell the sender's smart Inbox (`Book.broadcastTouched`), which edits the card on its alarm 2 s later (one edit for many changes). The edit goes out as `msgCard` and a room `edit` on ws-me. There is no new person event: the card is the thing that changes, and the panel reads again when the card's `rev` changes.
+  - The card shows the people still counted (done + pending + on the way), not `total`: a dismissed person or one not delivered is out of the bar. `read` and `replied` count everyone.
+  - "Ver todos" is a dialog (`TitledDialog`) over the smart Inbox, not a page. Filters Pendentes (with the people still on the way), Feitos (Cientes for "ack"), Com resposta, and "Fora da conta" only when someone was dismissed or not delivered. It opens on Pendentes while anyone is pending. A row opens the person's thread in your DM. There is no "leitura oculta": the server does not tell a hidden read from no read yet.
+  - "Dispensar" is a per-row icon button with "Desfazer" (`undo` on the same route), not a confirm. It is allowed while the broadcast is open, on pending and queued people. "Encerrar" has a confirm, because it cannot be undone.
+  - "Lembrar pendentes" shows when it works again from the card's `nudged_at` and from the 429's `next_at`.
+  - The secondary entry is "Comunicado para a sala" in the room's menu (`RoomMenu`: right-click, long press, Shift+F10), which adds the room's chip to the draft. `/comunicado` in the composer is not done: the composer has no slash commands.
+  - Events: `broadcast_panel` (the panel opened: `GET /api/broadcasts/:id?from=panel`, not its live reads), `broadcast_dismissed` (`undo` 0 or 1), and `broadcast_compose` gets `from` (`plus` or `room`). `broadcast_nudged` and `broadcast_closed` are from PR 1.
+- Other options: A new person event (`{t: "broadcast"}`) for the panel. A page of its own for "Ver todos". The card as a new message each time (it would scroll and alert). Count the progress bar on `total`. A confirm on "Dispensar".
+- Risk: low. The server changes are additive: one route, one status value, one count, one card on a line the sender already has. A native client that reads `status` as a closed list must accept `dismissed`.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-17 · feat/broadcasts-web-create · Broadcasts: the create screen and the recipient's side in the web
+
+- Agent: claude-opus-5-5
+- Context: Viktor approved the broadcasts MVP in three pull requests. This is the second: the web screen that makes and sends a broadcast, and what the recipient sees. Nobody chose the details below.
+- Decision:
+  - Entry: a "Novo comunicado" row on top of the `+` of a new DM (`NewMessage`), on the computer's smart Inbox sidebar, the phone's home and the DM list. It is a visible row, not a ⋮ item (rule 14). The room's ⋮ and `/comunicado` are later.
+  - One dialog for the whole app (`BroadcastComposer`, drawn once by `AppShell`), in two steps: "Para" (chips, the live list, who is left out) and the message. The draft stays when the dialog closes and goes after a send. Closing the dialog during the 5 s is "Desfazer".
+  - Chips: the sender's domains ("Todos de @…", from `GET /api/broadcasts/domains`), rooms from `/api/me` (not a DM, a smart Inbox or a chat channel; a group conversation counts, as on the server), and people. The people search merges the app's contacts (`contacts`) with the server's search (`GET /api/broadcasts/people`), which goes past the 200 of `/api/me`. There is no glob rule (the server has none).
+  - The list shows up to 500 people (the preview's cap) with no paging and no search inside it, and one remove button for each person (`exclude`). Those left out show by reason, and a person you removed has "Desfazer".
+  - The due day is a calendar in a popover (studio `Calendar`), not `<input type="date">`, because rule 13 forbids a control that the browser draws as an icon. Days before today are off.
+  - After the send, the app opens the broadcast's thread in the sender's smart Inbox (from `GET /api/broadcasts/:id`), which says "Enviado para N pessoas". The tracking card is the third pull request.
+  - Recipient: a `c` wait is a new ask kind, `broadcast`, of medium priority (as an ask of a person or a review): "Comunicado de <name> · prazo <day>", next action "Marcar como feito" or "Marcar como ciente". The home's line (`waitText`), the room sidebar's kinds, the smart Inbox's groups (`waitsDo`, "Fazer") and the old Inbox model (`roomInboxModel`: an ask of a person, never your Claude's) say the same.
+  - The thread's card is in the thread's head, under the first line (`Chat.svelte`'s origin box), not a message. It reads a new additive field `broadcast` of the thread (server), not the wait, so it still says Feito or Ciente when the wait is gone. Its button marks the thread done (`epic.status`, `via: "broadcast"`), as the server's ✓ on the wait does.
+  - The thread's card under the DM's line (`ThreadCards`) says "Comunicado", the due day and the state, with the sender's face (the thread has no owner). The origin box's link in a DM or a group says "ver na conversa", not "ver na sala principal".
+  - The summary of the day lists a `c` wait from a DM (DMs stay out for every other wait), with two new verbs: `do` ("fazer") and `confirm` ("confirmar").
+  - Events: the server's `broadcast_compose` (the screen asked for its domains, once per opening) and `broadcast_sent` (PR 1), and `epic_status` with `via: "broadcast"` for the card's button. The browser has no event path of its own.
+- Other options: A page of its own (`/comunicado`) instead of a dialog. Chips for domains only from the people's emails (no route). `<input type="date">`. The card as a message of the sender (it would scroll away and need a new message kind). A `c` in the composer's bar (`doneAction`) instead of a card. Keep DMs out of the summary of the day.
+- Risk: low. New UI behind a new row; the server changes are additive (two read routes, one optional field on a thread, one `via` value, two brief verbs). A client that does not know the brief's new verbs draws the native card, which has the verb as text.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · feat/web-new-version-notice · What is new under the web's "Nova versão" row
+
+- Agent: claude-opus-5-5
+- Context: Gui asked that an update show 1 to 3 short lines of what is new. His agent did it for the desktop app (decocms/chat-desktop#265, with decocms/chat#1408 for the server). Gimenes asked that the web show the same, and copy that card (thread d0c3fe39).
+- Decision:
+  - Same notes: the newest app release's `notes` (chat-desktop's `release-notes/<version>.json`, passed on by #1408). The web reads them with `fetchAppRelease` (`/auth/app`, the same answer as `/api/tray/latest`), only when `/api/me` says that a new version is there. No new server code and no notes file in this repository.
+  - The look (Gimenes, after mocks): the row stays as it was ("Nova versão" / "Clique pra atualizar", the whole row reloads). With notes it also shows the app version in a smaller font and a chevron at the right. The chevron opens the lines inside the row, between the title and "Clique pra atualizar", and turns up. The row and the chevron are sibling buttons (no button in a button); the chevron has `aria-expanded`. The version is the newest app release's (`/auth/app` `version`): the web has no version of its own. Without notes: no version and no chevron.
+  - Same choice of lines as the desktop's `notes_between`: every version above the one already seen, newest first, a repeated line once, at most 3, English when the page is in English. The web has no app version, so "seen" is the newest notes version that this browser showed when its person clicked to reload (localStorage). The first time, only the newest version's lines show.
+  - No `track()` event: the row is not a new surface, and the web has no shared `track()` helper.
+- Other options: a notes file per web deploy in this repository (rejected by Gimenes, two sources); a field in `/api/me`.
+- Risk: low. The notes describe the app release, and most of them are web changes too. A deploy with no new notes shows the row as before.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · fix/dock-smooth · Right dock fades and slides, width at once
+
+- Agent: Claude Opus 5.5
+- Context: On a computer, ◫ opened and shut the right dock with a `max-width` animation that JavaScript sought on each frame. The chat column had a layout on each frame, and the slide jittered (Gimenes, 2026-12-18).
+- Decision: The column gets its full width at once when it opens, and keeps it until it is gone when it shuts. The column fades and moves 24 px (`translate-x-6`, 200 ms) with a CSS transition of `translate` and `opacity` only. It opens from `@starting-style`. It shuts with `columnSliding: "close"`, which ends on `transitionend`. Thus the chat changes its width once per toggle.
+- Other options: A full-width slide (`translate-x-full`) shows an empty area for longer. A `grid-template-columns` or `width` transition still makes a layout on each frame. A view transition takes a snapshot of the whole room.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · chore/remove-studio-agents · Studio agents removed, decided by Viktor
+
+- Agent: Claude Opus 5.5
+- Context: Viktor approved Studio agents on 2026-11-25 (rule 1 exception in `AGENTS.md`). On 2026-12-18 he decided to remove them. All integration with outside agents and bots goes through webhooks and channel bots (`docs/architecture.md`, "Incoming webhooks" and "Channel bots"). Studio agents are replaced by that path, not kept next to it. The removal itself is his decision. The details below are not.
+- Decision:
+  - Removed: `src/studioSandbox.ts`, the Studio branches of `src/sandbox.ts`, the message wake in `Book` (`wakeStudioAgents`), the routes `GET /api/studio/signin`, `DELETE /api/studio` and `GET /api/studio/orgs/:org/projects`, the `studio` input of `POST /api/books/:id/sandboxes`, the Studio fields of `SandboxesResult` and `SandboxCard`, the deco Studio card and its pickers in Settings › Cloud agents, `scripts/studio-mock.ts` and the `--studio` screens. The `scope` option of `startAuth` goes too: only Studio agents used it.
+  - Kept: the generic MCP grants (`src/mcpauth.ts`, `mcp_grants`), the freestyle.sh sandboxes, the sign-in with deco Studio and `STUDIO_ORIGIN`, and the `sent_via` value `studio`. Each sandbox login sends `studio`, and old messages have it.
+  - D1 keeps the rows and the columns. The rows `provider = 'studio'` of `sandboxes` and the Studio rows of `mcp_grants` stay until a human approves their cleanup (the pull request has the SQL). The columns `sandboxes.provider` and `sandboxes.target` stay too.
+  - Until that cleanup, every list that a person or a client sees skips the Studio rows (`provider IS NULL`): the owner's Cloud agents list, its count for the limit of 3, the sandbox actions, and the room's `sandboxes`, `machines` and `roster` in `GET /api/books/:id/agents`. Thus a Studio agent is gone for clients, not shown as unavailable. No client can act on it.
+  - The `@name` reads of `sandboxes` (`src/router.ts`, `Book`, `read_room`) do not filter. Until the cleanup, a message that names a Studio agent still counts as addressed to its owner's agent, and nothing answers it. A filter in `src/router.ts` would put this pull request under rule 15 for a short-lived difference.
+- Other options: Render a Studio agent as "unavailable" (new client states for a feature that is gone). Delete the rows in this pull request (a production data change needs a human's approval first). Refuse a `studio` field in `POST /api/books/:id/sandboxes` (the field is gone, and only a web tab open across the deploy can send it).
+- Risk: low. A person who used a Studio agent loses it from the room. The Studio chat stays in Studio.
+- Undo: Revert the commit. The rows and the columns are still in D1 until the cleanup.
+- Status: open
+
+### 2026-12-18 · feat/phone-tabs-rail-pill · Phone tab bar: the desktop rail's bars
+
+- Agent: Claude Opus 5.5
+- Context: The phone's foot bar (PhoneTabs) marked the open tab only by its label colour, and a tab with news had only its number. The mock (deco.chat thread df22340d) gave three options: A (a Material 3 pill behind the icon, recommended), B (the desktop rail's bars) and C (the brand colour, as iOS).
+- Decision: Gimenes chose B (msg 2838, "B — traço como o desktop"). The open tab gets a 24×3 px bar, 2 px above the tab's foot, and keeps its foreground label. It reuses RailPill with a new `class` prop (place and rounding), not a copy. Amended in fix/phone-tabs-active-only: the first version also put an 8×3 px bar under a tab with a number; Gimenes removed it (msg 2863, "remove o não lidos, mostra só no atual"). Now only the open tab has a bar, and news is only the number.
+- Other options: A and C (not chosen by Gimenes). A second bar component for the phone (a copy of RailPill). The 8×3 px news bar (removed by Gimenes).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · perf/me-cache-activity-stale · /api/me reuses people after activity pokes
+
+- Agent: Claude Opus 5.5
+- Context: D1 was overloaded (500 bursts on `/api/me`, `/api/rpc` and `/mcp`). Each new message pokes every member of the room `{t:"me", msg:1}`, and the unread writes poke them again. Each poke deleted the person's cached `/api/me`, so each member's next `/api/me` ran all of its reads again. The costliest read is the people query (about 5.9k rows a run in production).
+- Decision: A message poke (`msg: 1`) and an unread or read poke (`poke(..., { activity: true })` in `Book.pingUnread`, `readWaits`, `clearUnreadWait`) mark the cache stale and keep it. The next `/api/me` reads the rooms, waits and counts again, but reuses the kept `people` list when it is less than 5 min old (the same age as a cached answer). Every other poke still drops the cache. The response shape does not change.
+- Other options: Single-flight per person per isolate (a promise shared between requests can hang when the first request ends, and the devices of one person seldom share an isolate). A debounce or a short TTL on every poke (unread numbers and the rail would lag). A cheaper people query with a new index (a D1 migration, slower to ship during the incident).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · perf/waits-inbox-rows · waitsFor reads two capped halves
+
+- Agent: Claude Opus 5.5
+- Context: The waits query (`waitsFor`, `src/rooms.ts`), which `/api/me`, `/api/inbox`, the agents' `pending` and the digest use, went from 0.7M to 4.9M rows read in 30 min, in spikes. Its `ORDER BY w.ref LIKE 'u%', w.ts DESC LIMIT 60` cannot use the `waits_email (email, ts)` index. Each call read and joined every wait of the person (3.6k rows for the person with 800 waits).
+- Decision: Two halves, the news (`u`) and the rest, each `ORDER BY w.ts DESC LIMIT 60` on the index, then the same order and cap over their union. The result is the same set in the same order. Only rows with an equal `ts` can change places, and that order was not defined before either.
+- Other options: A new index on `waits (email, ref)` (a schema change, more writes). Joins after the cap (measured: little change). Two round trips, the news only when the rest is under 60 (one more D1 call for most people).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · feat/phone-tabs-layers-grid · Phone tabs: layers and grid, filled when open
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes chose pair 6 for the phone's foot bar (deco.chat thread df22340d, msg 2918: "Camadas / grade com fill e inbox preto e branco"): `layers-two-01` for Threads, `grid-01` for Salas, the open tab's icon filled, the cube in black and white when Inbox is not open. How to fill only part of an icon was not given.
+- Decision: Icon already takes `fill` (an SVG attribute), so no new `filled` prop. `scripts/icon-sprite.ts` gives each open path (one that does not end in Z) `fill="none"`, so a filled icon fills only its closed shapes; the stroke stays, so the size does not change. `layers-two-01` is stored as two paths (the open lower layer and the closed upper one), the same subpaths as the package's one path. The cube is `grayscale opacity-55` when Inbox is not open (the mock's value). Only the phone's foot bar changes: the desktop rail has no Threads or Salas item (its `grid-01` is "Salas da empresa", another item), so no other place changes.
+- Other options: A `filled` prop on Icon with a second filled sprite symbol (more code for the same result). Fill the whole layers path (it fills the open lower chevron too, which looks wrong). Change the icons in other places (not the same navigation items).
+- Risk: low
+- Undo: Revert the pull request.
 - Status: open
 
 ### 2026-12-18 · feat/deco-org-rooms · A native app gets its own Studio tokens

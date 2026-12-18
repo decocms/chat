@@ -119,7 +119,11 @@
         ? t("aprovar")
         : v === "review"
           ? t("revisar")
-          : t("responder");
+          : v === "do"
+            ? t("fazer")
+            : v === "confirm"
+              ? t("confirmar")
+              : t("responder");
   const proofCounts = $derived({
     delivered: groups.done.filter((d) => d.proof === "delivered").length,
     tasks: groups.done.filter((d) => d.proof === "tasks").length,
