@@ -325,6 +325,8 @@ export function createPwaService() {
       /** The notification's whole title (shared/notificationTitle.ts): "Ana · Produto", "Agente · Produto", "Ana" in a DM. */
       title: (message: Message) => string,
       activity?: { chime: boolean },
+      /** The ids of your agents in the room: a mention of one alerts you. */
+      myAgentIds: readonly string[] = [],
     ) {
       if (!active || leaving || account !== room.me) return;
       const key = `${room.id}:${message.id}`;
@@ -345,6 +347,7 @@ export function createPwaService() {
             document.hidden,
             alerts,
             target,
+            myAgentIds,
           );
       if (policy.chime) {
         if (activity) this.alert();

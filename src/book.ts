@@ -8937,9 +8937,10 @@ export class Book extends DurableObject<Env> {
     ];
   }
   /** A message went into a conversation: who it is addressed to (shared/threadForYou.ts unreadWaitTargets: who it
-   *  @mentions, everyone for @room, the author of the message it replies to, the other side of a DM; a reminder, its
+   *  @mentions, everyone for @room, the author of the message it replies to, the person of an agent that somebody else
+   *  names or replies to, the other side of a DM; a reminder, its
    *  for_who) gets it as unread for them (pingUnread), with the push: one u row per conversation and person, however
-   *  many messages, written only when it changes. An @mention, @room or a reply also pushes who it names when the
+   *  many messages, written only when it changes. An @mention, @room or a reply (also to your agent) pushes who it names again when the
    *  conversation is already unread for them (pingUnread `again`). Not who looks at the conversation now, nor its
    *  author for their own message, nor a done thread. Reading it clears it (readThread), and so does done
    *  (epicsChanged). Only this message is read. */
@@ -9047,7 +9048,7 @@ export class Book extends DurableObject<Env> {
         row,
         { push: withPush ? push : undefined },
       );
-    // A reply notifies the author of the message it answers, when a person wrote that message (not an agent).
+    // A reply notifies the author of the message it answers, or the person of the agent that wrote it.
     const replied = m.reply_to
       ? this.sql
           .exec<{ author: string; kind: string | null }>(
@@ -9060,6 +9061,11 @@ export class Book extends DurableObject<Env> {
       replied && !replied.kind && replied.author !== "ai"
         ? replied.author
         : null;
+    // A message to your agent is for you (Bia): its owners, read by the agents' ids; not in a DM.
+    // raw-text: stored: only its mention links are read, by id
+    const agentOwners = this.isDm ? [] : await this.ownersNamed(m.text, refs);
+    const repliedToAgentOf =
+      !this.isDm && replied?.kind === "agent" ? replied.author : null;
     const direct = unreadWaitTargets({
       done: false,
       last: {
@@ -9069,6 +9075,8 @@ export class Book extends DurableObject<Env> {
       },
       people: allowed,
       repliedTo,
+      agentOwners,
+      repliedToAgentOf,
       room: !!refs?.room,
       dm: this.isDm,
     });
@@ -9081,7 +9089,12 @@ export class Book extends DurableObject<Env> {
     const written = this.pingUnread(targets, m.thread, m.id, row, {
       push: withPush ? push : undefined,
       again: targets.filter(
-        (e) => !!refs?.room || mentions.includes(e) || e === repliedTo,
+        (e) =>
+          !!refs?.room ||
+          mentions.includes(e) ||
+          e === repliedTo ||
+          agentOwners.includes(e) ||
+          e === repliedToAgentOf,
       ),
     });
     if (
@@ -9218,6 +9231,25 @@ export class Book extends DurableObject<Env> {
           true,
         );
     }
+  }
+  /** The people whose agents a new message names, by id: its links (`/a/<id>`, so a renamed, removed or offline agent
+   *  counts too) and the @tags that its refs resolved to a live agent. Reads D1 only when it names one. */
+  private async ownersNamed(
+    text: string | null | undefined,
+    refs: MessageRefs | null,
+  ) {
+    const ids = new Set([
+      ...(refs?.agents ?? []).map((a) => a.agent_id),
+      ...mentionLinks(text ?? "", publicOrigin(this.env)) // raw-text: stored: the links are read by id
+        .filter((l) => l.kind === "agent")
+        .map((l) => l.id),
+    ]);
+    if (!ids.size) return [];
+    const agents = await linkAgents(
+      this.env.DB,
+      this.get("book_id") ?? "",
+    ).catch((e) => (console.error("agents named", String(e)), []));
+    return agents.filter((a) => ids.has(a.agent_id)).map((a) => a.owner);
   }
   /** The threads with a message this person has not seen (not theirs, not quiet, not a reminder for someone else), except `open`, the one they look at. Like the room's unread dot, an agent's line counts, even their own
    *  Claude's. A person seen here for the first time starts with none. */
@@ -10791,7 +10823,7 @@ export class Book extends DurableObject<Env> {
     }
     // A hook's question with buttons is the person's Claude waiting on them: an "a<id>" wait (orange in the app, not
     // the yellow of people waiting), gone once they answer in the room or it goes to the terminal (closeAsk).
-    // Anything else it says is unread for its human (unreadWaits: your agent's line, in any conversation).
+    // Anything else it says is bold only for its human, unless it mentions them or replies to them (unreadWaits).
     if (choices && ASK_OPENER.test(text))
       this.ctx.waitUntil(
         this.askWait(

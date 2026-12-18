@@ -139,6 +139,8 @@ export const isUnreadWait = (wait: { ref: string }) => wait.ref.startsWith("u");
  *    wrote it;
  *  - everyone, when it calls the room (`room`: @room, @sala, @todos; Viktor's exception, whoever wrote it);
  *  - the author of the message it replies to (`repliedTo`: a person's own message, not an agent's);
+ *  - in a room, the person of an agent that it names (`agentOwners`) or replies to (`repliedToAgentOf`), when somebody
+ *    else wrote it (Bia: a message to my Claude is for me too). Not what you, or your own agents, say to your agents;
  *  - in a DM (`dm`), the other person, when a person wrote it.
  *  Taking part in a thread, an older mention there, or your agent's line is not a reason: such a conversation is
  *  still bold and still in the Inbox (forYou), with no number and no push. Never its author for their own message,
@@ -150,6 +152,10 @@ export function unreadWaitTargets(input: {
   last: ThreadLine & { mentions?: readonly string[] };
   people: readonly string[];
   repliedTo?: string | null;
+  /** The people whose agents it names. */
+  agentOwners?: readonly string[];
+  /** The person of the agent whose message it replies to. */
+  repliedToAgentOf?: string | null;
   /** It calls everyone (MessageRefs.room). */
   room?: boolean;
   seen?: Iterable<string>;
@@ -166,6 +172,10 @@ export function unreadWaitTargets(input: {
       (!!input.room ||
         !!last.mentions?.includes(me) ||
         input.repliedTo === me ||
-        (!!input.dm && !byAgent)),
+        (input.dm
+          ? !byAgent
+          : last.author !== me &&
+            (!!input.agentOwners?.includes(me) ||
+              input.repliedToAgentOf === me))),
   );
 }

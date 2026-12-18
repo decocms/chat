@@ -3609,6 +3609,7 @@ try {
   if (flag("agent-usage")) await agentUsageScreens(browser, shots);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
+  if (flag("foryou")) await forYouScreens(browser, shots);
   if (flag("sent-via")) await sentViaScreens(browser, shots);
   if (flag("favorites")) await favoritesScreens(browser, shots, room);
   if (flag("pinned")) await pinnedScreens(browser, shots, room);
@@ -13588,6 +13589,147 @@ async function dmUnreadScreens(
   if (!count) throw new Error("dmunread: the rail's DM has no red number");
   if (dot && !flag("before"))
     throw new Error("dmunread: the DM row still has the left dot");
+}
+
+/**
+ * What turns red (--foryou, shared/threadForYou.ts unreadWaitTargets): Ana wrote in four threads, and Bruno then writes in each.
+ * Only the thread with a mention of Ana, the one with a mention of her agent and the one with a reply to her get the
+ * red number; the one that Bruno only continues is bold. In main, Bruno replies to Ana. It saves the room's sidebar
+ * with another thread open, at 1440 px, light and dark. The run fails if a number is missing or is there for nothing
+ * (with --before it only takes the screens).
+ */
+async function forYouScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const ana = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const bruno = `bruno-${Date.now().toString(36)}@example.test`;
+  const post = async (path: string, body: unknown, email = ana) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`foryou ${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  await post("/api/me", { name: "Ana Souza" });
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  const { id: room } = await post("/api/books", { title: "Sala de teste" });
+  if (!room) throw new Error("foryou: no room");
+  await post(`/api/books/${room}/members`, { email: bruno });
+  await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+  const agent = await connectTestAgent(ana, "Claude Code (test)");
+  await agent.switchOn(room);
+  const { roster } = (await (
+    await fetch(`${base}/api/books/${room}/agents`)
+  ).json()) as { roster: { agent_id: string; email: string }[] };
+  const mine = roster.find((row) => row.email === ana)?.agent_id;
+  if (!mine) throw new Error("foryou: the agent is not in the room");
+  const threads = [
+    { id: "0000000a", title: "Thread aberta" },
+    {
+      id: "0000000b",
+      title: "Bruno só continua a conversa",
+      says: "Fechei com o fornecedor, sigo amanhã.",
+    },
+    {
+      id: "0000000c",
+      title: "Bruno menciona a Ana",
+      says: "@ana pode olhar o orçamento?",
+    },
+    {
+      id: "0000000d",
+      title: "Bruno menciona o agent da Ana",
+      says: `[@claude](https://chat.decocms.com/a/${mine}) revisa o texto?`,
+    },
+    {
+      id: "0000000e",
+      title: "Bruno responde à Ana",
+      says: "Sim, combinado.",
+      reply: true,
+    },
+  ];
+  const context = async (email: string, scheme: "light" | "dark" = "light") => {
+    const made = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    await made.addCookies([
+      { name: "dev_as", value: encodeURIComponent(email), url: base },
+    ]);
+    return made;
+  };
+  const anaContext = await context(ana);
+  const setup = await anaContext.newPage();
+  await setup.goto(`${base}/api/me`);
+  await commands(
+    setup,
+    room,
+    threads.map(({ id, title }) => ({ t: "epic", title, id })),
+  );
+  const asked: Record<string, number> = {};
+  for (const id of ["main", ...threads.map((thread) => thread.id)])
+    asked[id] = Number(
+      (
+        await post(`/api/books/${room}/post`, {
+          text: "Como ficou isso?",
+          thread: id,
+        })
+      ).id,
+    );
+  await anaContext.close();
+  const brunoContext = await context(bruno);
+  const writer = await brunoContext.newPage();
+  await writer.goto(`${base}/api/me`);
+  await commands(writer, room, [
+    ...threads.flatMap(({ id, says, reply }) =>
+      says
+        ? [
+            {
+              t: "msg",
+              thread: id,
+              text: says,
+              ...(reply ? { reply_to: asked[id] } : {}),
+            },
+          ]
+        : [],
+    ),
+    {
+      t: "msg",
+      thread: "main",
+      text: "Ficou pronto hoje.",
+      reply_to: asked.main,
+    },
+  ]);
+  await brunoContext.close();
+  const { counts } = (await (await fetch(`${base}/api/me`)).json()) as {
+    counts: Record<string, Record<string, number>>;
+  };
+  const red = Object.keys(counts[room] ?? {}).sort();
+  for (const scheme of ["light", "dark"] as const) {
+    const desk = await context(ana, scheme);
+    const page = await desk.newPage();
+    await page.goto(`${base}/b/${room}?t=0000000a`, {
+      waitUntil: "networkidle",
+    });
+    await page.getByText("Bruno só continua a conversa").first().waitFor();
+    await page.waitForTimeout(500);
+    const file = `foryou${flag("before") ? "-before" : ""}-1440-${scheme}.png`;
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+    await desk.close();
+  }
+  const want = ["0000000c", "0000000d", "0000000e", "main"];
+  if (!flag("before") && red.join() !== want.join())
+    throw new Error(`foryou: red is ${red.join()}, not ${want.join()}`);
 }
 
 /**
