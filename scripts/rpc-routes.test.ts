@@ -74,6 +74,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     callAnswer: async () => true,
     callClose: async () => true,
     snoozeBrief: async () => true,
+    keepBrief: async () => true,
     callLeave: async () => {},
     callDecline: async () => {},
     allowStt: async () => true,

@@ -31,7 +31,7 @@ function cursor(rows: Record<string, unknown>[], written: number) {
     [Symbol.iterator]: () => rows[Symbol.iterator](),
   };
 }
-function fixture() {
+function fixture(roomId = room, socketEmail = email) {
   const db = new Database(":memory:");
   const sql = {
     exec(query: string, ...params: (string | number | null)[]) {
@@ -71,7 +71,7 @@ function fixture() {
     storage: { sql, getAlarm: async () => null, setAlarm: async () => {} },
     waitUntil: (p: unknown) => void Promise.resolve(p).catch(() => {}),
     getWebSockets: () => [ws, peer],
-    getTags: () => [email],
+    getTags: () => [socketEmail],
     blockConcurrencyWhile: (fn: () => unknown) => fn(),
   };
   const book = new Book(
@@ -80,7 +80,7 @@ function fixture() {
       typeof Book
     >[1],
   );
-  book.set("book_id", room);
+  book.set("book_id", roomId);
   // What runs after an insert: counted, so a repeat can show that none of it ran again.
   const effects = { reopen: 0, intent: 0, wake: 0 };
   book.reopenIfDone = () => void effects.reopen++;
@@ -137,6 +137,69 @@ function fixture() {
       .filter((frame) => frame.method === "msg");
   return { book, db, send, rows, pushes, tracked, effects, peerFrames };
 }
+for (const account of ["gimenes@deco.cx", "pamela@deco.cx"]) {
+  test(`the official Inbox of ${account} accepts discussion replies and refuses feed posts`, async () => {
+    const inbox = "si1234567890abcdef1234";
+    const f = fixture(inbox, account);
+    f.db.exec(
+      `INSERT INTO messages (thread, author, text, ts) VALUES ('main', 'ai', 'Notice', 1);
+       INSERT INTO epics (id, title, ts, from_msg) VALUES ('e1', 'Discussion', 1, last_insert_rowid())`,
+    );
+    const refusal = {
+      ok: false,
+      error: "This conversation is receive-only.",
+    } as const;
+    expect(
+      await f.book.humanPost(inbox, account, "Direct send", "main", true),
+    ).toEqual(refusal);
+    expect(
+      await f.book.humanPost(inbox, account, "Unknown thread", "gone", true),
+    ).toEqual(refusal);
+    expect(await f.send({ thread: "main", text: "Socket send" })).toEqual({
+      ok: false,
+      error: "this conversation is receive-only",
+    });
+    expect(
+      await f.book.httpCommand(inbox, account, {
+        t: "poll.create",
+        thread: "main",
+        question: "Vote",
+        options: ["Yes", "No"],
+        multi: false,
+      }),
+    ).toEqual({ ok: false, error: "this conversation is receive-only" });
+    expect(
+      await f.book.humanPost(inbox, account, "HTTP reply", "e1"),
+    ).toMatchObject({
+      ok: true,
+      thread: "e1",
+    });
+    expect(await f.send({ thread: "e1", text: "Socket reply" })).toEqual({
+      ok: true,
+    });
+    expect(
+      f.db.query("SELECT thread, text FROM messages ORDER BY id").all(),
+    ).toEqual([
+      { thread: "main", text: "Notice" },
+      { thread: "e1", text: "HTTP reply" },
+      { thread: "e1", text: "Socket reply" },
+    ]);
+  });
+}
+test("an account outside the pilot still writes to the smart Inbox main", async () => {
+  const inbox = "si1234567890abcdef1234";
+  const f = fixture(inbox);
+  expect(
+    await f.book.humanPost(inbox, email, "Main after pilot rollout"),
+  ).toMatchObject({
+    ok: true,
+    thread: "main",
+  });
+  expect(await f.send({ thread: "main", text: "Legacy socket send" })).toEqual({
+    ok: true,
+  });
+  expect(f.rows()).toHaveLength(2);
+});
 const id1 = "9b2f8c1e-0d5a-4c7b-8e3f-1a2b3c4d5e6f",
   id2 = "4e5d6c7b-8a9f-4012-b345-6789abcdef01";
 
@@ -426,10 +489,7 @@ test("a move leaves a quiet line in the thread it left, linked to the message (t
 test("the move tool and the ack hint say not to merge a new request into another thread", async () => {
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
-  const agent = readFileSync(
-    join(import.meta.dir, "../src/agent.ts"),
-    "utf8",
-  );
+  const agent = readFileSync(join(import.meta.dir, "../src/agent.ts"), "utf8");
   expect(agent).toContain(
     "Never to merge a new request into an existing thread",
   );

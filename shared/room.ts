@@ -360,6 +360,8 @@ export const RoomSnapshotSchema = z.object({
 export type Room = z.infer<typeof RoomSnapshotSchema> & {
   id: string;
   typing: Record<string, string>;
+  /** Browser projection of the signed-in account's /api/me flag. */
+  officialInboxChat?: boolean;
   /** Earlier versions of messages the room owner asked for (msg.history), by message id. */
   history?: Record<number, MessageVersion[]>;
 };

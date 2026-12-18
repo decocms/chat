@@ -8,7 +8,12 @@ import { RoomCommandSchema } from "../shared/commands";
 import type { Env } from "../src/index";
 import { ORG_DOMAINS_SCHEMA } from "../src/orgDomains";
 import type { MeResult } from "../shared/schemas";
-import { dmEntries, isConversationRoom } from "../web/features/home/model";
+import {
+  chatChannelRow,
+  dmEntries,
+  inboxDms,
+  isConversationRoom,
+} from "../web/features/home/model";
 mock.module("cloudflare:workers", () => ({
   DurableObject: class {
     ctx: unknown;
@@ -27,6 +32,7 @@ const { channelFileRoute, channelSendRoute, channelWrite, chatChannelRoom } =
 const { inviteMember, isMember, joinRoom, storeFile } =
   await import("../src/rooms");
 const { roomAccess } = await import("../src/access");
+const { mirrorChannel, MIRROR_FIRST } = await import("../src/smartInbox");
 const { mountAppDocumentFiles } = await import("../src/appDocumentFile");
 const { hookOps } = await import("../src/hooks");
 const { botOps } = await import("../src/channelBot");
@@ -35,6 +41,7 @@ const {
   CHANNEL_REFUSED,
   closedRoom,
   isChatChannelId,
+  isChatNotice,
   isDmId,
   isSmartInboxId,
 } = await import("../shared/dm");
@@ -451,6 +458,10 @@ test("the app lists it as a conversation with chat", () => {
     { email: "ai", name: "chat", self: false },
   ]);
   expect(isConversationRoom(me, id)).toBe(true);
+  // The pilot pins chat. It stays in the original DM list for all other accounts.
+  expect(inboxDms(me).map(({ room }) => room.id)).toEqual([id]);
+  expect(inboxDms({ ...me, flags: { inbox_official_chat: true } })).toEqual([]);
+  expect(chatChannelRow(me)?.id).toBe(id);
 });
 
 test("only the recipient opens the channel's files, also by a direct link", async () => {
@@ -544,4 +555,126 @@ test("the recipient opens an app sent to the channel; nobody else does", async (
   // A stray member row still opens nothing.
   w.d1.run(`INSERT INTO members (book_id, email) VALUES (?, ?)`, [room, OTHER]);
   expect((await open(OTHER)).status).toBe(403);
+});
+
+test("the Inbox is one conversation, chat: the channel's notices are copied into the smart Inbox once, quietly", async () => {
+  const w = world();
+  const pilot = "pamela@deco.cx";
+  w.d1.run("INSERT INTO users (email) VALUES (?)", [pilot]);
+  for (let i = 1; i <= 4; i++)
+    expect(
+      (
+        await w.send({
+          email: pilot,
+          key: `news-000${i}`,
+          text: `Novidade ${i}`,
+        })
+      ).status,
+    ).toBe(200);
+  // No smart Inbox yet: nothing to copy, and no room is made for it.
+  expect(await mirrorChannel(w.env, pilot)).toBe(0);
+  expect(w.count("books")).toBe(1);
+  const si = "si" + "a".repeat(20);
+  w.d1.run(
+    `INSERT INTO books (id, title, summary, owner, created_at, updated_at) VALUES (?, 'Inbox inteligente', '', ?, 0, 0)`,
+    [si, pilot],
+  );
+  w.d1.run(`INSERT INTO members (book_id, email) VALUES (?, ?)`, [si, pilot]);
+  // The first open copies the newest few, oldest first.
+  expect(await mirrorChannel(w.env, pilot, si, false)).toBe(MIRROR_FIRST);
+  const copied = () =>
+    w
+      .bookOf(si)
+      .ctx.storage.sql.exec(
+        `SELECT author, text, client_id, quiet_line, card FROM messages ORDER BY id`,
+      )
+      .toArray() as {
+      author: string;
+      text: string;
+      client_id: string;
+      quiet_line: number | null;
+      card: string | null;
+    }[];
+  expect(copied().map((m) => m.text)).toEqual([
+    "Novidade 2",
+    "Novidade 3",
+    "Novidade 4",
+  ]);
+  expect(copied().every((m) => isChatNotice(m) && m.quiet_line === 1)).toBe(
+    true,
+  );
+  // A new send is copied by the send itself; two opens at once copy nothing twice.
+  expect(
+    (
+      await w.send({
+        email: pilot,
+        key: "news-0005",
+        text: "O Inbox agora mora no chat",
+      })
+    ).status,
+  ).toBe(200);
+  await Promise.all([
+    mirrorChannel(w.env, pilot),
+    mirrorChannel(w.env, pilot, si),
+  ]);
+  expect(copied().map((m) => m.text)).toEqual([
+    "Novidade 2",
+    "Novidade 3",
+    "Novidade 4",
+    "O Inbox agora mora no chat",
+  ]);
+  expect(await mirrorChannel(w.env, pilot, si)).toBe(0);
+  // A notice with files: its copy links to it in the channel (the files stay there).
+  const file = await w.post(
+    `/files?email=${pilot}&name=nota.png&key=pic-00001`,
+    "png",
+    {
+      "content-type": "image/png",
+    },
+  );
+  const sent = await w.send({
+    email: pilot,
+    key: "news-0006",
+    text: "Veja a imagem",
+    files: [file.json.file_id],
+  });
+  expect(sent.status).toBe(200);
+  await mirrorChannel(w.env, pilot, si);
+  const last = copied().at(-1)!;
+  expect(last.text).toBe("Veja a imagem");
+  expect(last.card).toContain(
+    `/b/${sent.json.room_id}#m${sent.json.message_id}`,
+  );
+  // Nobody wakes and nothing is pushed for a copy: the channel's own push is the one.
+  expect(w.pushed.every((p) => p.title === "chat")).toBe(true);
+});
+
+test("only pilot notices mirror and the old channel still receives for every account", async () => {
+  const w = world();
+  for (const [i, email] of [
+    "gimenes@deco.cx",
+    "pamela@deco.cx",
+    OTHER,
+  ].entries()) {
+    const pilot = email !== OTHER;
+    w.d1.run("INSERT OR IGNORE INTO users (email) VALUES (?)", [email]);
+    const inbox = "si" + String(i).repeat(20);
+    w.d1.run(
+      "INSERT INTO books (id, title, owner, created_at, updated_at) VALUES (?, 'Inbox inteligente', ?, 0, 0)",
+      [inbox, email],
+    );
+    w.d1.run("INSERT INTO members (book_id, email) VALUES (?, ?)", [
+      inbox,
+      email,
+    ]);
+    const notice = await w.send({ email, key: `pilot-news-${i}` });
+    expect(notice.status).toBe(200);
+    await mirrorChannel(w.env, email, inbox);
+    expect(lines(w.bookOf(notice.json.room_id))).toHaveLength(1);
+    const book = w.bookOf(inbox);
+    expect(lines(book)).toHaveLength(pilot ? 1 : 0);
+    expect(await book.briefKeep(inbox, email, "room/discussion")).toBe(pilot);
+  }
+  const pamelaInbox = "si" + "1".repeat(20);
+  expect(await mirrorChannel(w.env, "gimenes@deco.cx", pamelaInbox)).toBe(0);
 });

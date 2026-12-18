@@ -23,14 +23,25 @@
   import InboxNav from "./InboxNav.svelte";
   import NewMessage from "../app-navigation/NewMessage.svelte";
   import PinnedRooms from "./PinnedRooms.svelte";
+  import ChatPinned from "../smart-inbox/ChatPinned.svelte";
   import SmartSidebar, {
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
   import { inboxNeedsYou } from "../waits/model";
-  import { isConversationRoom, personName, personVersion } from "../home/model";
+  import {
+    chatChannelRow,
+    isConversationRoom,
+    personName,
+    personVersion,
+    unreadCount,
+  } from "../home/model";
   import InboxSearchResults from "../room-sidebar/InboxSearchResults.svelte";
   import type { SearchFilter } from "../chat/roomSearch";
-  import { isSmartInboxId } from "../../../shared/dm";
+  import {
+    CHAT_NOTICE_PREFIX,
+    isChatNotice,
+    isSmartInboxId,
+  } from "../../../shared/dm";
   import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
   import { waitsByAction } from "../smart-inbox/groups";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
@@ -314,6 +325,34 @@
       ? $room.room
       : undefined,
   );
+  const officialInboxChat = $derived(
+    $personal.me?.flags?.inbox_official_chat === true,
+  );
+  // The Inbox can mark the channel read once its latest notice arrived in the open feed.
+  $effect(() => {
+    if (
+      !officialInboxChat ||
+      (!smartRoomDesk && !smartPhoneRoom) ||
+      $room.thread !== "main" ||
+      $application.route.kind !== "room" ||
+      $room.roomId !== $application.route.target.roomId ||
+      !current()
+    )
+      return;
+    const channel = chatChannelRow($personal.me);
+    if (
+      !channel ||
+      unreadCount(channel, $personal.seen[channel.id] ?? 0) === null
+    )
+      return;
+    const notice = CHAT_NOTICE_PREFIX + channel.last_agent_id;
+    if (
+      $room.room?.messages.some(
+        (message) => isChatNotice(message) && message.client_id === notice,
+      )
+    )
+      untrack(() => services.navigation.markRead(channel.id));
+  });
   function smartKeys(event: KeyboardEvent) {
     if (!smartRoomDesk || event.defaultPrevented || !current()) return;
     if (stepKey(event)) return;
@@ -634,7 +673,19 @@
                   },
                 }
               : undefined}
-            >{#snippet action()}{#if $personal.me}<NewMessage
+            >{#snippet pinned()}{#if officialInboxChat}<ChatPinned
+                  me={$personal.me}
+                  seen={$personal.seen}
+                  selected={smartRoomDesk}
+                  lang={services.language === "en" ? "en" : "pt"}
+                  now={$personal.now}
+                  onopen={() => {
+                    if (current())
+                      void services.navigation.callbacks
+                        .smartInbox?.()
+                        .catch(() => {});
+                  }}
+                />{/if}{/snippet}{#snippet action()}{#if $personal.me}<NewMessage
                   me={$personal.me}
                   lang={services.language}
                   onconnect={services.navigation.callbacks.connect}

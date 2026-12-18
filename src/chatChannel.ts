@@ -12,6 +12,8 @@ import type { Env } from "./index";
 import { isAdminMcp } from "./adminToken";
 import { isAppDocumentNavigation } from "./appDocumentFile";
 import { bookStub, storeFile } from "./rooms";
+import { mirrorChannel } from "./smartInbox";
+import { officialInboxChatOn } from "./flags";
 import { track } from "./track";
 
 /** Their channel's room, made when it is missing. The id comes from the email and the secret, as a smart Inbox's does;
@@ -157,10 +159,20 @@ export async function channelSendRoute(c: Context<{ Bindings: Env }>) {
   if (!sent.ok) return c.json({ error: sent.error }, 409);
   if (!sent.repeat)
     c.executionCtx.waitUntil(
-      track(c.env, "chat_channel_sent", {
-        user: email,
-        dims: { book: room, files: files.length || undefined },
-      }),
+      Promise.all([
+        track(c.env, "chat_channel_sent", {
+          user: email,
+          dims: { book: room, files: files.length || undefined },
+        }),
+        // The same notice in the person's Inbox ("chat"), when they have one (src/smartInbox.ts).
+        ...(officialInboxChatOn(c.env, email)
+          ? [
+              mirrorChannel(c.env, email).catch((e) =>
+                console.error("chat mirror", String(e)),
+              ),
+            ]
+          : []),
+      ]),
     );
   return c.json({ room_id: room, message_id: sent.id, ...sent });
 }

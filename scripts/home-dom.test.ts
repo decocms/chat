@@ -2943,92 +2943,111 @@ const inboxRoom = (
   suggestions: [],
   ...extra,
 });
-test("smart Inbox retries a failed history search, opens its own result and closes from that row", async () => {
-  const smart = "si" + "1".repeat(20);
-  const queries: [string, string][] = [];
-  const h = await inboxShell({
-    inboxThreads: async () => ({
-      threads: [inboxThread({ thread: "other", title: "Another room" })],
-    }),
-    roomSearch: async (roomId, filter) => {
-      queries.push([roomId, filter.text]);
-      if (queries.length === 1) throw new Error("Offline");
-      return {
-        messages: [
-          {
-            id: 43,
-            thread: "main",
-            author: "ai",
-            ts: 1,
-            snippet: "Historic inbox note",
-            by_agent: true,
-            topic: null,
-            via: null,
-            files: [],
+test.each(["standard", "official"])(
+  "smart Inbox (%s) retries a failed history search, opens its own result and closes from that row",
+  async (mode) => {
+    const pilot = mode === "official";
+    const smart = "si" + "1".repeat(20);
+    const queries: [string, string][] = [];
+    const h = await inboxShell({
+      me: async () =>
+        me({
+          flags: {
+            smart_inbox: true,
+            ...(pilot ? { inbox_official_chat: true } : {}),
           },
-        ],
-        more: false,
-      };
-    },
-  });
-  h.services.actions.navigate({ roomId: smart });
-  await flush();
-  h.publish(inboxRoom([], { book: { title: "Inbox", owner: "me@test.com" } }));
-  await waitForView(h.target, "[data-home-sidebar] [data-inbox-search-open]");
-  const toggle = h.target.querySelector<HTMLButtonElement>(
-    "[data-home-sidebar] [data-inbox-search-open]",
-  )!;
-  expect(toggle.getAttribute("aria-expanded")).toBe("false");
-  toggle.click();
-  await flush();
-  const field = h.target.querySelector<HTMLInputElement>(
-    "[data-home-sidebar] [data-inbox-search-input]",
-  )!;
-  field.value = "historic";
-  field.dispatchEvent(new Event("input", { bubbles: true }));
-  await waitForView(h.target, "[data-inbox-search-error]");
-  expect(h.target.querySelector("[data-inbox-search-empty]")).toBeNull();
-  const retry = h.target.querySelector<HTMLButtonElement>(
-    "[data-inbox-search-error] button",
-  )!;
-  expect(retry.textContent?.trim()).toBe(h.services.t("Tentar de novo"));
-  retry.click();
-  const selector = '[data-smart-search-results] [data-inbox-hit-message="43"]';
-  await waitForView(h.target, selector);
-  expect(h.target.querySelector("[data-inbox-search-error]")).toBeNull();
-  expect(queries).toEqual([
-    [smart, "historic"],
-    [smart, "historic"],
-  ]);
-  expect(h.rows()).toEqual([]);
-  h.target.querySelector<HTMLButtonElement>(selector)!.click();
-  await flush();
-  expect(h.href()).toBe(`https://deco-chat.test/b/${smart}#m43`);
-  const hit = h.target.querySelector<HTMLButtonElement>(selector)!;
-  hit.focus();
-  const handled = new KeyboardEvent("keydown", {
-    key: "Escape",
-    bubbles: true,
-    cancelable: true,
-  });
-  handled.preventDefault();
-  hit.dispatchEvent(handled);
-  await flush();
-  expect(h.target.querySelector("[data-smart-search-results]")).not.toBeNull();
-  hit.dispatchEvent(
-    new KeyboardEvent("keydown", {
+        }),
+      inboxThreads: async () => ({
+        threads: [inboxThread({ thread: "other", title: "Another room" })],
+      }),
+      roomSearch: async (roomId, filter) => {
+        queries.push([roomId, filter.text]);
+        if (queries.length === 1) throw new Error("Offline");
+        return {
+          messages: [
+            {
+              id: 43,
+              thread: "main",
+              author: "ai",
+              ts: 1,
+              snippet: "Historic inbox note",
+              by_agent: true,
+              topic: null,
+              via: null,
+              files: [],
+            },
+          ],
+          more: false,
+        };
+      },
+    });
+    h.services.actions.navigate({ roomId: smart });
+    await flush();
+    h.publish(
+      inboxRoom([], { book: { title: "Inbox", owner: "me@test.com" } }),
+    );
+    await waitForView(h.target, "[data-home-sidebar] [data-inbox-search-open]");
+    const toggle = h.target.querySelector<HTMLButtonElement>(
+      "[data-home-sidebar] [data-inbox-search-open]",
+    )!;
+    expect(!!h.target.querySelector("[data-chat-pinned]")).toBe(pilot);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    toggle.click();
+    await flush();
+    const field = h.target.querySelector<HTMLInputElement>(
+      "[data-home-sidebar] [data-inbox-search-input]",
+    )!;
+    field.value = "historic";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await waitForView(h.target, "[data-inbox-search-error]");
+    expect(h.target.querySelector("[data-inbox-search-empty]")).toBeNull();
+    const retry = h.target.querySelector<HTMLButtonElement>(
+      "[data-inbox-search-error] button",
+    )!;
+    expect(retry.textContent?.trim()).toBe(h.services.t("Tentar de novo"));
+    retry.click();
+    const selector =
+      '[data-smart-search-results] [data-inbox-hit-message="43"]';
+    await waitForView(h.target, selector);
+    expect(h.target.querySelector("[data-inbox-search-error]")).toBeNull();
+    expect(queries).toEqual([
+      [smart, "historic"],
+      [smart, "historic"],
+    ]);
+    expect(h.target.querySelector("[data-chat-pinned]")).toBeNull();
+    expect(h.rows()).toEqual([]);
+    h.target.querySelector<HTMLButtonElement>(selector)!.click();
+    await flush();
+    expect(h.href()).toBe(`https://deco-chat.test/b/${smart}#m43`);
+    const hit = h.target.querySelector<HTMLButtonElement>(selector)!;
+    hit.focus();
+    const handled = new KeyboardEvent("keydown", {
       key: "Escape",
       bubbles: true,
       cancelable: true,
-    }),
-  );
-  await flush();
-  expect(document.activeElement).toBe(
-    h.target.querySelector("[data-home-sidebar] [data-inbox-search-open]"),
-  );
-  expect(h.target.querySelector("[data-smart-search-results]")).toBeNull();
-  expect(h.rows()).toEqual(["aaaaaa/other"]);
-});
+    });
+    handled.preventDefault();
+    hit.dispatchEvent(handled);
+    await flush();
+    expect(
+      h.target.querySelector("[data-smart-search-results]"),
+    ).not.toBeNull();
+    hit.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await flush();
+    expect(document.activeElement).toBe(
+      h.target.querySelector("[data-home-sidebar] [data-inbox-search-open]"),
+    );
+    expect(h.target.querySelector("[data-smart-search-results]")).toBeNull();
+    expect(!!h.target.querySelector("[data-chat-pinned]")).toBe(pilot);
+    expect(h.rows()).toEqual(["aaaaaa/other"]);
+  },
+);
 
 test("home Inbox: one list of your threads, open first, with the room's name and no row action; nothing opens by itself", async () => {
   const unread = {

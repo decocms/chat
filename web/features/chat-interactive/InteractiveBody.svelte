@@ -28,13 +28,14 @@
 </script>
 
 {#key `${room.id}:${room.me}:${message.id}:${message.thread}`}
-  {#if brief && actions.inboxBrief}<SmartBrief
-      {brief}
-      {message}
-      roomId={room.id}
-      port={actions.inboxBrief}
-      {vb}
-    />{:else if rawCard && rawCard.length > 1_000_000}<pre
+  {#if brief && actions.inboxBrief}{#key room.officialInboxChat}<SmartBrief
+        {brief}
+        {message}
+        roomId={room.id}
+        officialInboxChat={room.officialInboxChat}
+        port={actions.inboxBrief}
+        {vb}
+      />{/key}{:else if rawCard && rawCard.length > 1_000_000}<pre
       data-card-fallback
       class="max-w-full overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{rawCard}</pre>{:else if card}<CardView
       {card}

@@ -1,4 +1,5 @@
 import type { Message, Room } from "../../../shared/room";
+import { isReceiveOnlyConversation } from "../../../shared/dm";
 import {
   permissionTarget,
   type PermissionTarget,
@@ -73,6 +74,7 @@ export const canAnswer = (
   message: Message,
   replies?: ReplyIndex,
 ): boolean =>
+  !isReceiveOnlyConversation(room.id, message.thread, room.officialInboxChat) &&
   room.members.includes(room.me) &&
   message.kind === "agent" &&
   message.author === room.me &&

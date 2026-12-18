@@ -147,6 +147,12 @@ test("choices, own canonical answers, Other, closed and member authorization ret
   expect(choicesOf('{"options":[1,2]}')).toBeNull();
   const s = room();
   expect(canAnswer(s, prompt)).toBe(true);
+  const inbox = { ...s, id: "si1234567890abcdef1234", officialInboxChat: true };
+  expect(canAnswer(inbox, prompt)).toBe(false);
+  expect(canAnswer({ ...inbox, officialInboxChat: undefined }, prompt)).toBe(
+    true,
+  );
+  expect(canAnswer(inbox, { ...prompt, thread: "e1" })).toBe(true);
   expect(canAnswer({ ...s, me: "other@test" }, prompt)).toBe(false);
   expect(canAnswer({ ...s, members: [] }, prompt)).toBe(false);
   const foreign = {

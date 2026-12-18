@@ -5,7 +5,7 @@ import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
 import { WEBHOOK_KIND } from "../../../shared/webhookBot";
 import { roomIconUrl } from "../../../shared/avatar";
-import { isSmartInboxId } from "../../../shared/dm";
+import { isReceiveOnlyConversation, isSmartInboxId } from "../../../shared/dm";
 import { sendRoomCommandOnceHttp } from "../../app/roomReact";
 import { HomeFailure } from "../home/api";
 import type { InboxBriefPort } from "../smart-inbox/brief";
@@ -197,7 +197,11 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       if (!forThread(thread) && !(current() && composerThread() === thread))
         return failed();
       if (command.t !== "msg") return request(command);
-      if ((command.thread ?? "main") !== thread) return failed();
+      if (
+        (command.thread ?? "main") !== thread ||
+        receiveOnly(scope.roomId, thread)
+      )
+        return failed();
       const target = side.target();
       return request({
         ...command,
@@ -240,6 +244,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     lang = services.language,
     locale = services.locale;
   const me = () => services.personal.peek();
+  const officialInboxChat = () => me()?.flags?.inbox_official_chat === true;
+  const receiveOnly = (id: string, thread: string) =>
+    isReceiveOnlyConversation(id, thread, officialInboxChat());
   const name = (email: string) => {
     const value = room();
     return value ? roomName(value, me(), email) : email.split("@")[0]!;
@@ -687,6 +694,11 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               () => true,
               () => false,
             ),
+          keep: (row) =>
+            services.personal.api.smartKeep(row.book, row.thread).then(
+              () => true,
+              () => false,
+            ),
           remind: (row, text) =>
             sendRoomCommandOnceHttp(row.book, row.thread, {
               t: "msg",
@@ -782,7 +794,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   /** A panel's empty state hands its prompt to your Claude: it lands in this
    * thread's composer, focused, and waits for you to press Send. */
   function composeIn(thread: string, fill: (entry: ComposerEntry) => void) {
-    if (!current() || thread.startsWith("pre:")) return;
+    if (
+      !current() ||
+      thread.startsWith("pre:") ||
+      receiveOnly(scope.roomId, thread)
+    )
+      return;
     const entry = resources.composer.entry({
       account: scope.account,
       roomId: scope.roomId,
@@ -801,7 +818,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
    *  then the focus, once the composer is on screen. */
   function fillForward(thread: string) {
     const value = takeForward(scope.account, scope.roomId, thread);
-    if (!value) return;
+    if (!value || receiveOnly(scope.roomId, thread)) return;
     const entry = resources.composer.entry({
       account: scope.account,
       roomId: scope.roomId,
@@ -834,7 +851,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     ranged: boolean,
   ): Promise<ForwardOutcome> {
     const value = room();
-    if (!current() || !value || !messages.length)
+    if (
+      !current() ||
+      !value ||
+      !messages.length ||
+      receiveOnly(target.roomId, target.thread)
+    )
       return { ok: false, error: "gone" };
     const thread = selected(),
       list = [...messages].sort((a, b) => a.id - b.id),
@@ -938,7 +960,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (!current() || defer(() => reply(id, draft))) return;
     const value = room()!,
       target = roomMessages(value).find((message) => message.id === id);
-    if (!target || !visibleMessage(value, target)) return;
+    if (
+      !target ||
+      !visibleMessage(value, target) ||
+      receiveOnly(value.id, target.thread)
+    )
+      return;
     if (
       draft &&
       (target.thread !== draft.thread ||
@@ -1185,13 +1212,17 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         // The room as the app shows it: only the acks and receipts of agents in the room's roster (shared/callable.ts
         // rosterRoom). Every view below (the chat, its footers, the thread's "working", the sidebar) reads this.
         const snapshot = frame(),
-          value =
+          rostered =
             snapshot?.room &&
             rosterRoom(
               snapshot.room,
               agent ? rosterAll(get(agent.state).data) : undefined,
               reportOffRoster,
             );
+        const value =
+          rostered && isSmartInboxId(rostered.id) && officialInboxChat()
+            ? { ...rostered, officialInboxChat: true }
+            : rostered;
         if (!snapshot || !value) break;
         const thread = snapshot.thread,
           owned = () => forThread(thread),
@@ -1643,13 +1674,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 },
                 live: snapshot.phase === "live",
                 // Your unsent messages of this thread (optimistic send): drawn at its end, only here.
-                outbox: chatOutbox(
-                  resources.composer.entry({
-                    account: scope.account,
-                    roomId: scope.roomId,
-                    thread,
-                  }),
-                ),
+                outbox: receiveOnly(value.id, thread)
+                  ? undefined
+                  : chatOutbox(
+                      resources.composer.entry({
+                        account: scope.account,
+                        roomId: scope.roomId,
+                        thread,
+                      }),
+                    ),
               },
           composer: pre
             ? null

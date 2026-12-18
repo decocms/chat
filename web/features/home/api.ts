@@ -120,6 +120,12 @@ export function createHomeApi(fetcher?: FetchLike) {
       api["smart-inbox"].snooze
         .$post({ json: { book_id, thread, until } }, { init: { signal } })
         .then((response) => read(response, OkResult)),
+    /** "Não fechar" on a "parece concluída" row of your smart Inbox's summary: not offered as done again until a
+     *  newer line (POST /api/smart-inbox/keep). */
+    smartKeep: (book_id: string, thread: string, signal?: AbortSignal) =>
+      api["smart-inbox"].keep
+        .$post({ json: { book_id, thread } }, { init: { signal } })
+        .then((response) => read(response, OkResult)),
     startRoom: (text: string, signal?: AbortSignal) =>
       api.books.start
         .$post({ json: { text } }, { init: { signal } })

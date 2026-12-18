@@ -1,4 +1,4 @@
-import { dataflowOn, meFlags } from "./flags";
+import { dataflowOn, meFlags, officialInboxChatOn } from "./flags";
 import { botOps } from "./channelBot";
 import { hookOps } from "./hooks";
 import { CONTENT_READS, type ContentPorts } from "./contentRpc";
@@ -966,6 +966,11 @@ export function services(
         `${book}/${thread}`,
         until,
       );
+    },
+    keepBrief: async (book, thread) => {
+      if (!officialInboxChatOn(env, email)) return false;
+      const id = await openSmartInbox(env, email, en);
+      return bookStub(env, id).briefKeep(id, email, `${book}/${thread}`);
     },
     openGroup: async (emails) => {
       const out = await openGroup(

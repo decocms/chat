@@ -8,6 +8,7 @@
 export type FlagEnv = {
   DATAFLOW_WSME?: string;
   NATIVE_CALLS?: string;
+  INBOX_OFFICIAL_CHAT?: string;
 };
 
 /** Who has the data flow. `on` is false only when nobody has it: callers then skip all the work. */
@@ -69,8 +70,23 @@ function peopleOf(value: string | undefined): (email: string) => boolean {
 /** The flags the app reads from /api/me. `smart_inbox` is on for everyone since 2026-12-15 (Pamela, "Inbox novo para
  *  todos"): it stays in the answer for the native clients and the app versions still open that read it. */
 export function meFlags(env: FlagEnv, email: string) {
-  return { ...flagsFor(env, email), smart_inbox: true as const };
+  return {
+    ...flagsFor(env, email),
+    smart_inbox: true as const,
+    ...(officialInboxChatOn(env, email)
+      ? { inbox_official_chat: true as const }
+      : {}),
+  };
 }
+
+/** The official chat pilot is limited to these two authenticated accounts. The Worker var can turn it off. */
+const OFFICIAL_INBOX_CHAT_PILOT = new Set([
+  "gimenes@deco.cx",
+  "pamela@deco.cx",
+]);
+export const officialInboxChatOn = (env: FlagEnv, email: string) =>
+  env.INBOX_OFFICIAL_CHAT?.trim().toLowerCase() !== "off" &&
+  OFFICIAL_INBOX_CHAT_PILOT.has(email.trim().toLowerCase());
 export function flagsFor(env: FlagEnv, email: string) {
   return {
     ...(dataflowOn(env, email) ? { dataflow: "wsme" as const } : {}),

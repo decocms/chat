@@ -1,6 +1,7 @@
 // chat's summary of the day in the smart Inbox (web/features/smart-inbox/SmartBrief.svelte), compiled and run in Happy
-// DOM with a fake port: its groups, "Concluir N" with 5 s of "Desfazer" before the server, "Lembrar" only after a
-// confirm, and "Triar agora" one row at a time with E, S, J and Esc, to "Tudo em dia".
+// DOM with a fake port: its groups, "Parecem concluídas" one by one (✓ and x on each row, E, M, J and K on the focused
+// row, its receipt in place with "Desfazer"), "Concluir todas (N)" with 5 s of "Desfazer" before the server,
+// "Lembrar" only after a confirm, and "Triar agora" one row at a time with E, S, M, J, Enter and Esc, to "Tudo em dia".
 // Run with: bun test --conditions=browser scripts/smart-brief-dom.test.ts
 import { afterEach, expect, test } from "bun:test";
 import { plugin } from "bun";
@@ -131,6 +132,7 @@ function fake() {
       calls.push(["remind", row, text]),
       true
     ),
+    keep: async (row: unknown) => (calls.push(["keep", row]), true),
   };
   return { calls, port };
 }
@@ -146,7 +148,7 @@ const vb = {
 };
 let id = 100;
 let app: ReturnType<typeof mount> | null = null;
-function draw(brief = BRIEF) {
+function draw(brief = BRIEF, officialInboxChat = true) {
   const target = document.createElement("div");
   document.body.append(target);
   const f = fake();
@@ -160,6 +162,7 @@ function draw(brief = BRIEF) {
         author: "ai",
       } as never,
       roomId: "si" + "a".repeat(20),
+      officialInboxChat,
       port: f.port,
       vb: vb as never,
     },
@@ -192,10 +195,18 @@ test("the groups: what needs you with what to do and since when, what looks done
     "Plano Q1decidir · há 48 h",
     "Paridaderevisar · há 1 h",
   ]);
-  expect(q(target, "[data-brief-done]")?.textContent).toContain(
-    "1 entregue pelo agent · 1 “pronto pra fechar”",
+  // Each row that looks done: its title and why (mock chat-inbox-v3, item 2).
+  const done = [...target.querySelectorAll("[data-brief-done-row]")];
+  expect(done.map((n) => n.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+    "Review #1308entregue pelo agent · Produto",
+    "Review #1291“pronto pra fechar” · Produto",
+  ]);
+  expect(q(target, "[data-brief-conclude]")?.textContent).toBe(
+    "Concluir todas (2)",
   );
-  expect(q(target, "[data-brief-conclude]")?.textContent).toBe("Concluir 2");
+  expect(q(target, "[data-brief-done-keys]")?.textContent).toContain(
+    "manter aberta",
+  );
   expect(q(target, "[data-brief-stuck]")?.textContent).toContain("espera Rafa");
   // A row opens its thread, at its message.
   (q(needs[0]!, "button") as HTMLButtonElement).click();
@@ -205,7 +216,77 @@ test("the groups: what needs you with what to do and since when, what looks done
   expect(q(target, "[data-brief-triage]")?.textContent).toContain(
     "Triar agora",
   );
-  expect(target.textContent).toContain("3 itens · uns 2 min");
+  // What looks done is in the triage too (mock chat-inbox-v3, item 3).
+  expect(target.textContent).toContain("5 itens · uns 3 min");
+});
+
+test("Parecem concluídas one by one: a click opens the thread, ✓ folds the row into Concluída · Desfazer, x keeps it open", async () => {
+  const { target, calls } = draw();
+  q(target, "[data-brief-done-open='prod00000001/r1']")!.click();
+  expect(calls).toEqual([["open", { book: "prod00000001", thread: "r1" }]]);
+  calls.length = 0;
+  q(target, "[data-brief-done-conclude='prod00000001/r1']")!.click();
+  flushSync();
+  const receipt = q(target, "[data-brief-done-receipt='prod00000001/r1']");
+  expect(receipt?.textContent).toContain("Review #1308");
+  expect(receipt?.textContent).toContain("Concluída");
+  expect(receipt?.textContent).toContain("Desfazer");
+  // In place: no second undo line under the summary, and the server hears nothing for 5 s.
+  expect(q(target, "[data-brief-undo]")).toBeNull();
+  expect(q(target, "[data-brief-conclude]")?.textContent).toBe(
+    "Concluir todas (1)",
+  );
+  expect(calls).toEqual([]);
+  q(receipt!, "[data-brief-undo-button]")!.click();
+  flushSync();
+  expect(q(target, "[data-brief-done-row='prod00000001/r1']")).not.toBeNull();
+  // x ("Não fechar"): the row says so; the next action sends it.
+  q(target, "[data-brief-done-keep='prod00000001/r2']")!.click();
+  flushSync();
+  expect(
+    q(target, "[data-brief-done-receipt='prod00000001/r2']")?.textContent,
+  ).toContain("Mantida aberta");
+  q(target, "[data-brief-done-conclude='prod00000001/r1']")!.click();
+  await tick();
+  expect(calls).toEqual([
+    ["keep", expect.objectContaining({ book: "prod00000001", thread: "r2" })],
+  ]);
+});
+
+test("Parecem concluídas by keys: J and K move between the rows, E concludes and M keeps the focused one", async () => {
+  // The sidebar list's keys (AppShell smartKeys) listen on the window: J and K on a row are not theirs.
+  let sidebar = 0;
+  const list = (event: KeyboardEvent) => {
+    if (!event.defaultPrevented) sidebar++;
+  };
+  window.addEventListener("keydown", list);
+  const { target, calls } = draw();
+  const open = (k: string) =>
+    q(target, `[data-brief-done-open='prod00000001/${k}']`)!;
+  open("r1").focus();
+  key("j");
+  expect(document.activeElement).toBe(open("r2"));
+  key("j");
+  expect(document.activeElement).toBe(open("r2"));
+  key("k");
+  expect(document.activeElement).toBe(open("r1"));
+  key("e");
+  await tick();
+  expect(
+    q(target, "[data-brief-done-receipt='prod00000001/r1']")?.textContent,
+  ).toContain("Concluída");
+  expect(document.activeElement).toBe(open("r2"));
+  key("m");
+  await tick();
+  // M sent E's conclude now; its own waits its 5 s.
+  expect(calls).toEqual([
+    ["done", [{ book: "prod00000001", thread: "r1", refs: [] }]],
+  ]);
+  expect(
+    q(target, "[data-brief-done-receipt='prod00000001/r2']")?.textContent,
+  ).toContain("Mantida aberta");
+  expect(sidebar).toBe(0);
+  window.removeEventListener("keydown", list);
 });
 
 test("Concluir N: the rows leave at once, Desfazer brings them back, and the server hears nothing for 5 s", async () => {
@@ -260,17 +341,39 @@ test("Triar agora: one row at a time with its progress, E and S fold into receip
   expect(q(target, "[data-brief-card]")?.dataset.briefCard).toBe(
     "prod00000001/e1",
   );
-  expect(q(target, "[data-brief-progress]")?.textContent).toBe("1 de 3");
+  expect(q(target, "[data-brief-progress]")?.textContent).toBe("1 de 5");
   key("e");
   expect(q(target, "[data-brief-receipts]")?.textContent).toContain("Plano Q1");
-  expect(q(target, "[data-brief-progress]")?.textContent).toBe("2 de 3");
+  expect(q(target, "[data-brief-progress]")?.textContent).toBe("2 de 5");
   key("s");
-  expect(q(target, "[data-brief-progress]")?.textContent).toBe("3 de 3");
+  expect(q(target, "[data-brief-progress]")?.textContent).toBe("3 de 5");
   // E's 5 s were cut short by S: E went to the server.
   expect(calls[0]).toEqual([
     "done",
     [{ book: "prod00000001", thread: "e1", refs: ["a5"] }],
   ]);
+  // A row that looks done: E Concluir, M Manter aberta, Enter Abrir (no S, no R).
+  const card = q(target, "[data-brief-card]")!;
+  expect(card.dataset.briefCard).toBe("prod00000001/r1");
+  expect(card.textContent).toContain("parece concluída");
+  expect(
+    [...card.querySelectorAll("[data-brief-key]")].map(
+      (b) => (b as HTMLElement).dataset.briefKey,
+    ),
+  ).toEqual(["E", "M", "enter", "J", "esc"]);
+  key("s");
+  expect(q(target, "[data-brief-progress]")?.textContent).toBe("3 de 5");
+  key("Enter");
+  expect(calls.at(-1)).toEqual([
+    "open",
+    { book: "prod00000001", thread: "r1" },
+  ]);
+  key("m");
+  expect(q(target, "[data-brief-progress]")?.textContent).toBe("4 de 5");
+  expect(q(target, "[data-brief-receipts]")?.textContent).toContain(
+    "mantida aberta",
+  );
+  key("j");
   key("j");
   expect(q(target, "[data-triage]")?.dataset.triage).toBe("end");
   expect(sidebar).toBe(0);
@@ -280,7 +383,7 @@ test("Triar agora: one row at a time with its progress, E and S fold into receip
   expect(
     q(target, "[data-brief-end]")?.textContent?.replace(/\s+/g, " ").trim(),
   ).toBe(
-    "Fim da triagem· 1 concluída, 1 adiada, 1 para depois · próximo resumo amanhãvoltar ao resumo",
+    "Fim da triagem· 1 concluída, 1 adiada, 2 para depois · próximo resumo amanhãvoltar ao resumo",
   );
   expect(q(target, "[data-brief-end]")?.tagName).toBe("P");
   key("Escape");
@@ -311,5 +414,20 @@ test("a key while typing is not the summary's, and Tudo em dia when nothing is l
   expect(q(target, "[data-brief-end]")?.textContent).toContain("Tudo em dia");
   expect(q(target, "[data-brief-end]")?.textContent).toContain(
     "1 concluída · próximo resumo amanhã",
+  );
+});
+
+test("the legacy Inbox keeps expandable proofs and bulk triage", () => {
+  const { target } = draw(BRIEF, false);
+  expect(q(target, "[data-brief-done-list]")).toBeNull();
+  const proofs = q(target, "[data-brief-done-proofs]");
+  expect(proofs).not.toBeNull();
+  proofs?.click();
+  flushSync();
+  expect(q(target, "[data-brief-proofs]")?.textContent).toContain(
+    BRIEF.done[0]!.title,
+  );
+  expect(q(target, "[data-brief-conclude]")?.textContent).toContain(
+    "Concluir 2",
   );
 });

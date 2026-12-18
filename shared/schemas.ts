@@ -1016,6 +1016,12 @@ export const BriefSnoozeBody = z.object({
   thread: z.string().check(z.minLength(1), z.maxLength(128)),
   until: z.number(),
 });
+/** POST /api/smart-inbox/keep: "Não fechar" on a "parece concluída" row of the summary (shared/inboxBrief.ts): that
+ *  thread is not offered as done again until it has a newer line. Only in your own smart Inbox. */
+export const BriefKeepBody = z.object({
+  book_id: z.string().check(z.minLength(1), z.maxLength(64)),
+  thread: z.string().check(z.minLength(1), z.maxLength(128)),
+});
 export const InviteAnswerBody = z.object({ yes: z.boolean() });
 export type MeFriendRequest = z.infer<typeof MeFriendRequest>;
 export const MeWait = z.object({
@@ -1085,6 +1091,7 @@ export const MeResult = z.extend(MeData, {
       dataflow: z.optional(z.literal("wsme")),
       calls: z.optional(z.literal(true)),
       smart_inbox: z.optional(z.literal(true)),
+      inbox_official_chat: z.optional(z.literal(true)),
     }),
   ),
   cached: z.optional(z.literal(true)),

@@ -20,7 +20,11 @@
   import { createRoomLayoutBrowser } from "../room-layout/browser";
   import { roomDocumentOpen, roomDocumentWidth } from "../room-layout/preview";
   import { restingPane } from "../room-layout/restingPane";
-  import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
+  import {
+    isChatChannelId,
+    isReceiveOnlyConversation,
+    isSmartInboxId,
+  } from "../../../shared/dm";
   import {
     HEADER_BUTTON,
     HEADER_COMPACT_BUTTON,
@@ -62,6 +66,12 @@
   const dm = $derived(!!roomId && isConversationRoom($personal.me, roomId));
   // The chat channel is receive-only: no call and no composer, as the room will open.
   const channel = $derived(!!roomId && isChatChannelId(roomId));
+  const officialInboxChat = $derived(
+    $personal.me?.flags?.inbox_official_chat === true,
+  );
+  const receiveOnly = $derived(
+    !!roomId && isReceiveOnlyConversation(roomId, thread, officialInboxChat),
+  );
   const solo = $derived(!!roomId && isSmartInboxId(roomId));
   // The app shell draws what is at the left (the DM list, or the Home's list): this is the right half.
   const half = $derived(dm || beside || solo);
@@ -239,9 +249,14 @@
       <div class={["flex flex-1 items-center", HEADER_TITLE_MIN]}>
         {#if solo && thread === "main"}<span
             class="flex min-w-0 flex-col leading-5"
-            ><b class="truncate text-sm font-semibold">Inbox</b><span
-              class="truncate text-xs text-muted-foreground"
-              >{t("Só você e seus agents veem")}</span
+            ><b class="truncate text-sm font-semibold"
+              >{officialInboxChat ? "chat" : "Inbox"}</b
+            ><span class="truncate text-xs text-muted-foreground"
+              >{t(
+                officialInboxChat
+                  ? "Seu Inbox · avisos, novidades e resumo"
+                  : "Só você e seus agents veem",
+              )}</span
             ></span
           >{:else}
           {@render mark("size-6")}
@@ -319,7 +334,8 @@
           <span class="flex min-w-0 flex-col items-start">
             <span
               class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
-              >{#if solo && thread === "main"}<span class="truncate">Inbox</span
+              >{#if solo && thread === "main"}<span class="truncate"
+                  >{officialInboxChat ? "chat" : "Inbox"}</span
                 >{:else if (dm || roomMain) && title}<span class="truncate"
                   >{title}</span
                 >{:else}{#if !dm && !roomMain && title}<span
@@ -339,7 +355,11 @@
             >
             {#if solo && thread === "main"}<span
                 class="max-w-full truncate text-xs leading-4 text-muted-foreground"
-                >{t("Só você e seus agents veem")}</span
+                >{t(
+                  officialInboxChat
+                    ? "Seu Inbox · resumo só seu"
+                    : "Só você e seus agents veem",
+                )}</span
               >{:else if roomMain}<span class="flex h-4 items-center"
                 >{@render line("w-24", "h-2.5")}</span
               >{/if}
@@ -400,7 +420,12 @@
         class="shrink-0 max-md:pb-[env(safe-area-inset-bottom)]"
       >
         <!-- The composer's own shape (composer/shape.ts), so nothing moves when it loads. -->
-        {#if !channel}<div class={["max-md:contents", COMPOSER_SLOT]}>
+        {#if receiveOnly}<p
+            data-receive-only
+            class="px-4 py-3 text-center text-sm text-muted-foreground"
+          >
+            {t("Esta conversa é só para receber.")}
+          </p>{:else}<div class={["max-md:contents", COMPOSER_SLOT]}>
             <div class={COMPOSER_FRAME}>
               <div
                 class={[

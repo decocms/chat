@@ -97,11 +97,30 @@ async function opened() {
 
 test("everyone has it: /api/me says smart_inbox to each person (the clients that read the flag), and nothing is made before the first open", async () => {
   expect(meFlags({}, OTHER).smart_inbox).toBe(true);
-  expect(meFlags({ DATAFLOW_WSME: "off" }, OWNER)).toEqual({ smart_inbox: true });
+  expect(meFlags({ DATAFLOW_WSME: "off" }, OWNER)).toEqual({
+    smart_inbox: true,
+  });
   const w = world();
   expect(w.rows("books")).toEqual([]);
   expect(await openSmartInbox(w.env, OTHER, false)).toMatch(/^si[0-9a-f]{20}$/);
   expect(w.rows("members").map((row) => row.email)).toEqual([OTHER]);
+});
+
+test("official chat is enabled on only the two pilot accounts and the legacy flag stays on", () => {
+  for (const email of ["gimenes@deco.cx", "pamela@deco.cx"]) {
+    expect(meFlags({}, email)).toMatchObject({
+      smart_inbox: true,
+      inbox_official_chat: true,
+    });
+    expect(meFlags({ INBOX_OFFICIAL_CHAT: "off" }, email)).not.toHaveProperty(
+      "inbox_official_chat",
+    );
+  }
+  for (const env of [{}, { INBOX_OFFICIAL_CHAT: "on" }]) {
+    expect(meFlags(env, OTHER).smart_inbox).toBe(true);
+    expect(meFlags(env, OTHER)).not.toHaveProperty("inbox_official_chat");
+  }
+  expect(meFlags({}, " PAMELA@deco.cx ").inbox_official_chat).toBe(true);
 });
 
 test("two opens at once make one room with one member; a later open, and a new secret, find the same room", async () => {
@@ -286,6 +305,41 @@ test("Seus agents: Ligar agent picks this computer's agent that is not here yet,
   expect(
     ligarOptions({ ...data, machines: [] }, () => false, "pt").picked,
   ).toBeNull();
+});
+
+test("the Inbox's composer: no agent of yours on, a notice and Ligar; on, Fale com its @name; not read yet, the composer", async () => {
+  const { smartComposer } = await import("../web/features/smart-inbox/agents");
+  const row = (over: Record<string, unknown>) => ({
+    id: "a_1",
+    email: "ana@example.test",
+    name: "claude",
+    kind: "claude",
+    source: "agent",
+    on: true,
+    listening: false,
+    process: null,
+    ...over,
+  });
+  const data = (callable: ReturnType<typeof row>[]) =>
+    ({ sandboxes: [], agents: [], callable }) as never;
+  expect(smartComposer(null, "ana@example.test")).toEqual({ kind: "unknown" });
+  expect(smartComposer(data([]), "ana@example.test")).toEqual({ kind: "off" });
+  expect(smartComposer(data([row({ on: false })]), "ana@example.test")).toEqual(
+    { kind: "off" },
+  );
+  // Someone else's agent in the room is not yours to talk to.
+  expect(
+    smartComposer(
+      data([row({ email: "bia@example.test" })]),
+      "ana@example.test",
+    ),
+  ).toEqual({ kind: "off" });
+  expect(
+    smartComposer(
+      data([row({}), row({ id: "a_2", name: "codex", listening: true })]),
+      "ana@example.test",
+    ),
+  ).toEqual({ kind: "on", name: "codex" });
 });
 
 test("Uso e ritmo: the week, the mark of the pace, what is left, when it runs out, and no reading is 'sem dado'", () => {

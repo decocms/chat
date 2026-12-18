@@ -25,6 +25,7 @@
     action,
     chats,
     dms,
+    pinned,
     search,
     searchPeople,
   }: {
@@ -37,6 +38,8 @@
     chats: Snippet;
     /** The DM list (DmNav). */
     dms: Snippet;
+    /** The pilot’s official chat row above either tab, hidden while search results are shown. */
+    pinned?: Snippet;
     /** Message search in the personal Inbox's room. */
     search?: Snippet<[SearchFilter]>;
     searchPeople?: Pick<
@@ -167,6 +170,6 @@
             enter === "left" && "[--tw-enter-translate-x:-0.75rem]",
           ]}
         >
-          {#if tab.id === "dms"}{@render dms()}{:else}{@render chats()}{/if}
+          {@render pinned?.()}{#if tab.id === "dms"}{@render dms()}{:else}{@render chats()}{/if}
         </div>{/if}{/each}{/if}
 </div>

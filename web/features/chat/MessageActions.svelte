@@ -31,13 +31,17 @@
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
-  import { isChatChannelId } from "../../../shared/dm";
+  import {
+    isChatChannelId,
+    isReceiveOnlyConversation,
+  } from "../../../shared/dm";
   import { studioType } from "../../lib/components/type";
   /** Every item of the hover bar: one round 28px button, centred on the bar's axis. */
   const BAR_ITEM = "rounded-full text-muted-foreground hover:text-foreground";
   let {
     message,
     roomId,
+    officialInboxChat = false,
     actions,
     vb,
     showLink = true,
@@ -54,6 +58,7 @@
   }: {
     message: ChatMessage;
     roomId: string;
+    officialInboxChat?: boolean;
     actions: ChatActions;
     vb: ChatBridge;
     showLink?: boolean;
@@ -134,8 +139,10 @@
     data: Record<string, string | number | undefined>;
     run: () => void;
   };
-  /** A chat channel (src/chatChannel.ts): nobody writes there, so no reply and no delete. */
-  const receiveOnly = $derived(isChatChannelId(roomId));
+  const channel = $derived(isChatChannelId(roomId));
+  const receiveOnly = $derived(
+    isReceiveOnlyConversation(roomId, message.thread, officialInboxChat),
+  );
   /** Every action this message has, in the menu's order. */
   const all = $derived.by((): Action[] => {
     const list: (Action | false)[] = [
@@ -191,7 +198,7 @@
         run: openHistory,
       },
       canDelete &&
-        !receiveOnly && {
+        !channel && {
           key: "delete",
           icon: "trash-01",
           label: vb.t("Apagar mensagem"),
@@ -377,16 +384,16 @@
             </DropdownMenuContent>
           </DropdownMenu>{/if}
       {:else}
-        <IconButton
-          label={vb.t("Responder a esta mensagem")}
-          data-reply={message.id}
-          class={floating
-            ? "rounded-full text-muted-foreground hover:text-foreground"
-            : ""}
-          onclick={() => {
-            if (active) actions.reply(message.id);
-          }}><Icon icon="reverse-left" size={16} /></IconButton
-        >
+        {#if !receiveOnly}<IconButton
+            label={vb.t("Responder a esta mensagem")}
+            data-reply={message.id}
+            class={floating
+              ? "rounded-full text-muted-foreground hover:text-foreground"
+              : ""}
+            onclick={() => {
+              if (active) actions.reply(message.id);
+            }}><Icon icon="reverse-left" size={16} /></IconButton
+          >{/if}
         {#if onthread}<IconButton
             label={threadOpen ? vb.t("Abrir thread") : vb.t("Criar thread")}
             data-start-thread={threadOpen ? undefined : message.id}
@@ -553,12 +560,12 @@
             ><Icon icon="face-smile" size={20} /></IconButton
           >
         </div>{/if}
-      {@render sheetRow(
-        "reverse-left",
-        vb.t("Responder"),
-        () => actions.reply(message.id),
-        { "data-sheet-reply": message.id },
-      )}
+      {#if !receiveOnly}{@render sheetRow(
+          "reverse-left",
+          vb.t("Responder"),
+          () => actions.reply(message.id),
+          { "data-sheet-reply": message.id },
+        )}{/if}
       {#if onthread}{@render sheetRow(
           "git-branch-01",
           threadOpen ? vb.t("Abrir thread") : vb.t("Criar thread"),
