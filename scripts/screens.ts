@@ -10094,9 +10094,10 @@ async function sidePanelScreens(
     await desk.goto(`${base}/b/${id}?team=off`, { waitUntil: "networkidle" });
     await context.close();
   }
-  // A narrow window: no card, so the bar's ⋮ lists the panel's items (Gimenes, msg 2971), light and dark. The run fails
-  // if ⋮ misses an item, if the keyboard cannot open it (Enter), move in it (arrows) or close it (Esc), or if a pick
-  // does not open that pane.
+  // A narrow window: no card, so the bar's panel icon opens a menu with the panel's items (Gimenes msgs 2971 and 3016,
+  // Valls msg 3009), light and dark. The run fails if the button is not the panel icon ("Painel"), if the bar also has
+  // ⋮, if the menu misses an item, if the keyboard cannot open it (Enter), move in it (arrows) or close it (Esc), or if
+  // a pick does not open that pane.
   let small!: Page;
   let narrow!: import("playwright").BrowserContext;
   for (const scheme of ["light", "dark"] as const) {
@@ -10116,6 +10117,10 @@ async function sidePanelScreens(
     await closePanel(small);
     const more = small.locator("[data-room-bar] [data-room-panel-menu]");
     await more.waitFor();
+    if ((await more.getAttribute("aria-label")) !== "Painel")
+      throw new Error("the narrow panel button is not labelled Painel");
+    if (await small.locator("[data-room-bar] [data-desktop-more]").isVisible())
+      throw new Error("the narrow bar has ⋮ beside the panel button");
     await small.waitForTimeout(400);
     await small.screenshot({
       path: join(out, `side-panel-narrow-${scheme}-1100.png`),
@@ -10130,7 +10135,7 @@ async function sidePanelScreens(
         nodes.map((node) => node.getAttribute("data-room-panel-menu-item")),
       );
     if (items.join() !== panes.join())
-      throw new Error(`the narrow ⋮ lists ${items.join()}`);
+      throw new Error(`the narrow panel menu lists ${items.join()}`);
     await small.mouse.move(200, 700);
     await small.waitForTimeout(400);
     await small.screenshot({
@@ -10139,7 +10144,7 @@ async function sidePanelScreens(
     shots.push(`side-panel-narrow-menu-${scheme}-1100.png`);
     await small.keyboard.press("Escape");
     await menu.waitFor({ state: "hidden" });
-    // The keyboard: Enter opens ⋮, the arrows move, Esc closes it and gives the focus back to ⋮.
+    // The keyboard: Enter opens the menu, the arrows move, Esc closes it and gives the focus back to its button.
     await more.focus();
     await small.keyboard.press("Enter");
     await menu.waitFor();
@@ -10148,12 +10153,13 @@ async function sidePanelScreens(
       () =>
         document.activeElement?.getAttribute("data-room-panel-menu-item") ?? "",
     );
-    if (!highlighted) throw new Error("the arrows do not move in the narrow ⋮");
+    if (!highlighted)
+      throw new Error("the arrows do not move in the narrow panel menu");
     await small.keyboard.press("Escape");
     await menu.waitFor({ state: "hidden" });
     if (!(await more.evaluate((node) => node === document.activeElement)))
-      throw new Error("Esc does not give the focus back to ⋮");
-    // A pick opens that pane, then ✕ shuts it and ⋮ comes back.
+      throw new Error("Esc does not give the focus back to the panel button");
+    // A pick opens that pane, then ✕ shuts it and the panel button comes back.
     await more.click();
     await menu.locator('[data-room-panel-menu-item="files"]').click();
     await small
@@ -10161,7 +10167,8 @@ async function sidePanelScreens(
         '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
       )
       .waitFor();
-    if (await more.isVisible()) throw new Error("⋮ shows with the panel open");
+    if (await more.isVisible())
+      throw new Error("the panel button shows with the panel open");
     await small.waitForTimeout(400);
     await small.screenshot({
       path: join(out, `side-panel-narrow-open-${scheme}-1100.png`),
@@ -15498,8 +15505,20 @@ async function orgRoomsScreens(
   room: string,
 ) {
   const orgs = [
-    { id: "org_example", slug: "example", name: "Example Org", logo: null, main: room },
-    { id: "org_other", slug: "other", name: "Outra Org", logo: null, main: room },
+    {
+      id: "org_example",
+      slug: "example",
+      name: "Example Org",
+      logo: null,
+      main: room,
+    },
+    {
+      id: "org_other",
+      slug: "other",
+      name: "Outra Org",
+      logo: null,
+      main: room,
+    },
   ];
   const open = {
     id: "aaaaaaaaaaaa",
@@ -15549,7 +15568,9 @@ async function orgRoomsScreens(
     });
     const page = await context.newPage();
     await fake(page, "fresh");
-    await page.goto(`${base}/b/${room}?preview=orgs`, { waitUntil: "networkidle" });
+    await page.goto(`${base}/b/${room}?preview=orgs`, {
+      waitUntil: "networkidle",
+    });
     // The company email of the test person may be a free one: the button shows for the organizations alone.
     await page.locator("[data-company-rooms-button]").first().click();
     await page.locator("[data-deco-orgs]").waitFor();
@@ -15563,7 +15584,8 @@ async function orgRoomsScreens(
     await shot(page, `org-rooms-new-room-1440-${scheme}.png`);
     await page.keyboard.press("Escape");
     const pane = page.locator('[data-room-pane-button="people"]');
-    if ((await pane.getAttribute("aria-pressed")) !== "true") await pane.click();
+    if ((await pane.getAttribute("aria-pressed")) !== "true")
+      await pane.click();
     await page.locator("[data-room-org-open]").first().waitFor();
     await shot(page, `org-rooms-people-1440-${scheme}.png`);
     await context.close();
@@ -15575,7 +15597,9 @@ async function orgRoomsScreens(
   });
   const page = await old.newPage();
   await fake(page, "none");
-  await page.goto(`${base}/b/${room}?preview=orgs`, { waitUntil: "networkidle" });
+  await page.goto(`${base}/b/${room}?preview=orgs`, {
+    waitUntil: "networkidle",
+  });
   const button = page.locator("[data-company-rooms-button]").first();
   if (await button.isVisible()) {
     await button.click();

@@ -1489,6 +1489,30 @@ export const unreadRooms = (
       roles: string | null;
     }>();
 
+/**
+ * The listen loops' cheap first check (wait_for_messages and /api/notify, every 3s): whether this person has a brief
+ * wake pending and whether this agent has a room with messages past its cursor, without delivery, roles or links. One
+ * light statement whose answers are supersets of the brief_wake query and of unreadRooms (their filters minus the seat
+ * ones), so a 0 skips that query with the same result. Before (Dec 2026 insights): both ran at every check, ~1M times a
+ * day each, the top two users of D1 time (~0.8 ms a check); this is ~0.2 ms and is almost always 0, 0.
+ */
+export const pollGate = async (
+  db: D1Database,
+  email: string,
+  agent: string,
+  only = "",
+  since = 0,
+) =>
+  (await db
+    .prepare(
+      `SELECT EXISTS(SELECT 1 FROM brief_wake WHERE email = ?1 ${only ? "AND book_id = ?4" : ""}) AS brief,
+       EXISTS(SELECT 1 FROM members m JOIN books b ON b.id = m.book_id LEFT JOIN agent_reads c ON c.agent = ?2 AND c.book_id = b.id
+         WHERE m.email = ?1 AND m.archived_at IS NULL AND coalesce(b.last_msg_id, 0) > coalesce(c.last_id, 0) AND b.updated_at > ?3
+         ${only ? "AND m.book_id = ?4" : ""}) AS unread`,
+    )
+    .bind(...(only ? [email, agent, since, only] : [email, agent, since]))
+    .first<{ brief: number; unread: number }>()) ?? { brief: 1, unread: 1 };
+
 /** The person's rooms where this agent is on (src/delivery.ts): what search, pending and the stalled tasks may show. */
 export const onRooms = async (db: D1Database, email: string, agent: string) =>
   new Set(
@@ -1864,8 +1888,10 @@ async function call(
                 console.error("router rules", String(e)),
               );
         for (;;) {
+          // One light check first (pollGate): the two queries below run only when it says they can find something.
+          const gateNow = await pollGate(db, me.email, me.agent, only);
           // Your human asked "O que precisa de mim aqui?" (Book.briefAsk): wakes once, read_room carries brief_requests.
-          const briefs = (
+          const briefs = !gateNow.brief ? [] : (
             await db
               .prepare(
                 // Only rooms where this agent is on (src/delivery.ts); the others wait for an agent that is on there.
@@ -1894,7 +1920,9 @@ async function call(
               next: "your human asked you what needs them there: call read_room on these rooms and answer brief_requests with brief_reply",
             };
           }
-          const r = await unread(only);
+          const r = gateNow.unread
+            ? await unread(only)
+            : { results: [] as Awaited<ReturnType<typeof unread>>["results"] };
           // Rooms where this session is not linked (no agent of the room is its own): nothing of them wakes it, and their
           // cursor stays (an agent linked later reads them). It is never given an agent or a name here.
           const selves = new Map<string, Self>();
