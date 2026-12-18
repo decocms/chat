@@ -1865,18 +1865,21 @@ try {
     // A short chat sits at the foot, next to the composer (Gimenes, as in WhatsApp): the space is above it. A new
     // message comes in at the bottom and the others move up. Desktop and phone, light and dark, with a video of each
     // light run. A link to a message of a long chat still lands on it.
-    const { id: shortRoom } = await post("/api/books", {
-      title: "Conversa curta",
-    });
-    await post(`/api/books/${shortRoom}/members`, { email: bruno });
-    await post(`/api/books/${shortRoom}/invite`, { yes: true }, bruno);
+    // A new short room for each size and scheme: each run posts a message, and in a shared room the chat grew run
+    // after run until it was no longer short (the dark 390 px run failed).
+    let shortRoom = "";
     const short = (text: string, email?: string) =>
       post(`/api/books/${shortRoom}/post`, { text, thread: "main" }, email);
-    await short("Oi! Criei a sala pra gente combinar o lançamento.", bruno);
-    await short("Boa. O que falta?");
     let line = 0;
     for (const phone of [false, true])
       for (const scheme of ["light", "dark"] as const) {
+        ({ id: shortRoom } = await post("/api/books", {
+          title: "Conversa curta",
+        }));
+        await post(`/api/books/${shortRoom}/members`, { email: bruno });
+        await post(`/api/books/${shortRoom}/invite`, { yes: true }, bruno);
+        await short("Oi! Criei a sala pra gente combinar o lançamento.", bruno);
+        await short("Boa. O que falta?");
         const size = phone
           ? { width: 390, height: 844 }
           : { width: 1440, height: 900 };
@@ -11308,7 +11311,8 @@ async function topbarClsScreens(
   const email = (
     (await (await fetch(`${base}/api/me`)).json()) as { email: string }
   ).email;
-  const colleague = `bia@${email.split("@")[1] ?? ""}`;
+  // A new colleague each run, so the DM is new: the setup writes in it, and the same DM grew run after run.
+  const colleague = `bia-${Date.now().toString(36)}@${email.split("@")[1] ?? ""}`;
   await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
   const secret = (await Bun.file(".dev.vars").text()).match(
     /^SESSION_SECRET=["']?([^"'\n]+)/m,
@@ -11547,7 +11551,8 @@ async function phoneClsScreens(
   const email = (
     (await (await fetch(`${base}/api/me`)).json()) as { email: string }
   ).email;
-  const colleague = `bia@${email.split("@")[1] ?? ""}`;
+  // A new colleague each run, so the DM is new: the setup writes in it, and the same DM grew run after run.
+  const colleague = `bia-${Date.now().toString(36)}@${email.split("@")[1] ?? ""}`;
   await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
   const secret = (await Bun.file(".dev.vars").text()).match(
     /^SESSION_SECRET=["']?([^"'\n]+)/m,
