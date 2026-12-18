@@ -1388,6 +1388,10 @@ export const api = roomPosts
       id,
       c.get("email"),
     );
+    // Their listens of this room end (src/rooms.ts listenEnd) and their runners drop its agents, or open them again
+    // on a restore (src/desiredState.ts leaves out a room that its person archived).
+    svc.pokeListeners(id);
+    svc.pokeAgents(id);
     svc.track(archived === false ? "book_restored" : "book_archived", {
       book: id,
     });

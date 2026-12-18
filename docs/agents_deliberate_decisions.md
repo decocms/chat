@@ -8219,3 +8219,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-18 · fix/stop-agents-after-archive · Stop agents after archive or leave
+
+- Agent: Claude Opus 5.5
+- Context: Viktor approved a fix: a listen went on in an archived room, and a member who left got "not a member of …", which the CLI retried forever as a network error. The runner kept the agents of a person who left, or who archived the room for themselves, until its next poll.
+- Decision:
+  - The fix is on the server only. `wait_for_messages` reads the member row and the room in one query (`listenEnd`, in place of `isMember`, so no new read in the loop) and answers the `removed` shape that each released CLI already exits on. The CLI is not changed and the version is not raised. A CLI that ends its listen on any non-JSON error would also end it on a short D1 error, because a thrown server error comes back as the same text.
+  - A sandbox's listen ends only when its person is not a member. In an archived room it waits as before, because nothing starts it again after a restore.
+  - A member who leaves or is removed: their seats in the room go off with `off_reason` NULL (as their own switch), so an invite back does not start the agents again. The personal archive does not change the seats: the desired list already leaves out the room, so a restore opens the agents again, as a restore of a room archived for everyone does.
+  - The personal archive and its restore poke the person (`{t:"me", book}` and `{t:"agents", book}`); before, they poked nothing.
+- Other options: End the CLI's listen on every non-JSON tool error (see above), which also needs a version bump. Keep the seats on after a leave (an invite back would start the agents with no action of the person). Turn the seats off on a personal archive (a restore would not open them, unlike a room restore).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

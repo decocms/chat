@@ -65,6 +65,37 @@ export const isMember = async (db: D1Database, bookId: string, email: string) =>
         .bind(bookId, email)
         .first());
 
+/** Why a listen in this room ends (wait_for_messages), or null: the person is no longer a member (they left, someone
+ *  removed them, the room was deleted), the room is archived for everyone (books.archived_at), or they archived it
+ *  for themselves (members.archived_at). One read, in place of isMember, so the listen loop reads nothing more. */
+export type ListenEnd = "not_member" | "archived" | "archived_me";
+export const listenEnd = async (
+  db: D1Database,
+  bookId: string,
+  email: string,
+): Promise<ListenEnd | null> => {
+  if (isRecorderOf(email, bookId)) return null;
+  const r = await db
+    .prepare(
+      `SELECT b.owner, b.archived_at AS room, m.archived_at AS mine FROM members m JOIN books b ON b.id = m.book_id
+       WHERE m.book_id = ? AND m.email = ?`,
+    )
+    .bind(bookId, email)
+    .first<{ owner: string | null; room: number | null; mine: number | null }>();
+  if (!r || (isOwnerOnlyId(bookId) && r.owner !== email)) return "not_member";
+  if (r.room != null) return "archived";
+  if (r.mine != null) return "archived_me";
+  return null;
+};
+
+/** The words for a listen that ends (listenEnd). No final period: the CLI adds its own sentence. */
+export const listenEndWords = (why: ListenEnd) =>
+  why === "archived"
+    ? "this room is archived for everyone; this listen stops here until a member restores it. Do not act in this room"
+    : why === "archived_me"
+      ? "your human archived this room; this listen stops here until they restore it. Do not act in this room"
+      : "you are not a member of this room now (you left, someone removed you, or the room was deleted); this listen stops here. Do not act in this room";
+
 /** `a` accepts `b` (a row a→b). A connection = both rows, and it lets the two DM without sharing a room (src/dm.ts).
  *  A lone row b→a is b's message request to a; a accepting writes a→b. */
 export const befriend = (db: D1Database, a: string, b: string) =>
@@ -910,6 +941,12 @@ export async function removeMember(
       roomId,
       who,
     ),
+    // Their agents here go off as if they switched them off (src/seatSwitch.ts, off_reason NULL): the runner drops
+    // them on the caller's poke, and an invite back does not start them again.
+    env.DB.prepare(
+      `UPDATE room_agents SET on_ = 0, off_reason = NULL, off_at = NULL, off_detail = NULL
+       WHERE book_id = ? AND email = ? AND on_ = 1 AND ${LIVE_SEAT()}`,
+    ).bind(roomId, who),
   ]);
   await bookStub(env, roomId).fetch("https://book/members-changed", {
     method: "POST",

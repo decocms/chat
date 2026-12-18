@@ -997,7 +997,15 @@ export function services(
     },
     removeMember: async (roomId, who) => {
       const no = await removeMember(env, roomId, who, en);
-      if (!no) ctx.waitUntil(poke(env, [who], { t: "me" }));
+      // `me`: their lists and their CLI listens (which end, src/rooms.ts listenEnd); `agents`: their runners stop
+      // this room's agents now.
+      if (!no)
+        ctx.waitUntil(
+          Promise.all([
+            poke(env, [who], { t: "me" }),
+            poke(env, [who], { t: "agents", book: roomId }),
+          ]),
+        );
       return no;
     },
     pokeAgents: (roomId) =>
