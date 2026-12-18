@@ -675,6 +675,9 @@ app.get("/login", async (c) => {
 });
 // The app is the home page (Nov 2026: the landing left this repo). Signed out: the login.
 app.get("/", async (c) => {
+  // The onboarding board (PR #1312) is a static page with no data (public/onboarding-flow/): no session needed.
+  if (c.req.query("preview") === "onboarding-flow")
+    return c.redirect("/onboarding-flow/");
   const email = await identify(c);
   return email ? pageview(c, await shell(c), email) : c.redirect("/login");
 });

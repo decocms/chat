@@ -83,6 +83,7 @@
     ondiscard,
     quiet = false,
     answered = false,
+    still = false,
   }: {
     message: ChatMessage;
     previous?: ChatMessage;
@@ -104,6 +105,8 @@
     /** You reacted to it or wrote after it in its thread (model.ts answeredByReader): its purple mention and its
      *  orange wait go, at once and for good. */
     answered?: boolean;
+    /** A message drawn outside a room (the welcome's guide, web/features/welcome): the same look, no actions. */
+    still?: boolean;
   } = $props();
   // Your message before the room's copy of it (optimistic send, composer/outbox.ts): dimmed while it goes, "Não
   // enviada" when it failed. It has no actions, reactions or footer: it is not in the room yet.
@@ -448,8 +451,8 @@
   }}
   bind:this={article}
   data-forward-pick={pickable ? (picked ? "on" : "off") : undefined}
-  onpointerenter={selecting ? undefined : showToolbar}
-  onfocusin={selecting ? undefined : showToolbar}
+  onpointerenter={selecting || still ? undefined : showToolbar}
+  onfocusin={selecting || still ? undefined : showToolbar}
   onclickcapture={pickClick}
   class={[
     // Spacing is the layout's, not the rows': a new group (avatar and name) always starts 24px (mt-5 + pt-1) below the
@@ -915,7 +918,7 @@
         onclick={() => ondiscard?.(outgoing.clientId)}>{vb.t("Apagar")}</Button
       >
     </p>{/if}
-  {#if editing || selecting || outgoing}<!-- No toolbar while the text is a box, while messages are picked, or before the room has the message. -->{:else if toolbar}<MessageActions
+  {#if editing || selecting || outgoing || still}<!-- No toolbar while the text is a box, while messages are picked, or before the room has the message. -->{:else if toolbar}<MessageActions
       bind:this={actionController}
       bind:sheet
       floating
