@@ -8156,3 +8156,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-18 · phone-menu-tap-target · Phone menu items at least 44 px tall
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3266) said the Mais items are too short on a phone and should be as tall as the iPhone's, for better tap targets.
+- Decision: A new token, `--spacing-touch: 44px` (Apple HIG; chat-ux has no touch-target token), and `max-md:min-h-touch` on the shared `DropdownMenuItem`. Every dropdown item on a phone (under the `md` breakpoint, 901 px) gets the height, not only Mais: Apps, ⋮ and the other phone menus use the same component. Desktop items keep their size. `--phone-thread-bar` fails if a Mais item is under 44 px (light and dark, 390 px).
+- Other options: Only the Mais items (a class on each); the other phone menus would keep short targets.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

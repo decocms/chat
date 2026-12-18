@@ -663,6 +663,8 @@
   --spacing-room-sidebar-rail: 68px;
   /* The room's top bar and the side panel's header: one height, so their bottom borders line up (Valls, msg 444). */
   --spacing-room-header: 52px;
+  /* A finger's target on a phone: a menu item is at least this tall (Apple HIG 44 pt; Gimenes, df22340d msg 3266). */
+  --spacing-touch: 44px;
   --spacing-room-document-sheet: calc(100% - max(96px, 20cqh));
   --spacing-room-sheet-expanded: calc(
     var(--vvh, 100dvh) - var(--headH, 60px) - var(--peekH, 44px)
