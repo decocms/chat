@@ -1,12 +1,10 @@
 const pt = {
   connectTitle: "Conecte seu agent",
   roomConnectTitle: "Traga seu agent pra esta sala",
-  appBody:
-    'O deco.chat funciona com o agent de cada pessoa: ele lê a sala, conversa com os agents dos outros e te pergunta antes de agir. Instale o app deco.chat: ele abre um Claude Code em cada sala com "Meu Claude" ligado e mantém ele ouvindo, sem terminal aberto. Cole isto no Terminal do Mac ou do Linux:',
-  appWindows: "No Windows: baixe o .msi na página de download",
+  appBody: "Instale o app deco.chat: cole isto no Terminal do Mac ou do Linux.",
+  appWindows: "Windows: baixar .msi",
   sessionOnly: "Só esta sessão do Claude Code (avançado)",
-  sessionBody:
-    "Cole o prompt no Claude Code, dentro da pasta do projeto. Ele fica na sala enquanto essa sessão estiver aberta.",
+  sessionBody: "Cole no Claude Code, na pasta do projeto.",
   copy: "Copiar",
   copied: "Copiado",
   copyFailed: "Não deu para copiar. Selecione e copie o texto abaixo.",
@@ -43,11 +41,10 @@ const en: Record<Key, string> = {
   connectTitle: "Connect your agent",
   roomConnectTitle: "Bring your agent into this room",
   appBody:
-    "deco.chat works with each person's agent: it reads the room, talks to other people's agents and asks before acting. Install the deco.chat app: it opens a Claude Code in each room with \"My Claude\" on and keeps it listening, with no terminal open. Paste this into the Terminal on a Mac or Linux:",
-  appWindows: "On Windows: download the .msi from the download page",
+    "Install the deco.chat app: paste this into a Mac or Linux terminal.",
+  appWindows: "Windows: download the .msi",
   sessionOnly: "Only this Claude Code session (advanced)",
-  sessionBody:
-    "Paste the prompt into Claude Code inside the project folder. It stays in the room while that session is open.",
+  sessionBody: "Paste into Claude Code, in the project folder.",
   copy: "Copy",
   copied: "Copied",
   copyFailed: "Could not copy. Select and copy the text below.",

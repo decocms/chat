@@ -1,5 +1,5 @@
 import { r2FileResponse } from "./r2FileResponse";
-import { botAckRoute, botAvatar, botPostRoute, botThreadRoute } from "./channelBot";
+import { botAckRoute, botAvatar, botMembersRoute, botPostRoute, botThreadRoute } from "./channelBot";
 import { LIVE_SEAT } from "./liveSeat";
 import { pictureResponse } from "./avatarStore";
 import { customEmojiObject } from "./customEmoji";
@@ -49,6 +49,7 @@ import { growthReport, productReport } from "./reports";
 import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
+import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
 import { mountConnections } from "./mcpconn";
 import { validUnsub } from "./mentionmail";
 import { sendDigests } from "./digest";
@@ -309,8 +310,13 @@ const SCHEMA = [
   ...RUM_SCHEMA,
   // The Inbox's threads (src/forYou.ts): every thread that is for a person, across their rooms, written by the rooms.
   ...FOR_YOU_SCHEMA,
+  // Public links to a room app (src/share.ts).
+  ...FILE_SHARES_SCHEMA,
 ];
 let schemaReady: Promise<unknown> | undefined;
+let schemaRetry:
+  | { at: number; run: (db: D1Database) => Promise<void> }
+  | undefined;
 // Columns added after launch; ALTER fails harmlessly once they exist.
 const ALTERS = [
   `ALTER TABLE sandboxes ADD COLUMN provider TEXT`,
@@ -377,11 +383,8 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN in_call TEXT`,
   `ALTER TABLE books ADD COLUMN guide TEXT`,
   `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`,
-  `ALTER TABLE users ADD COLUMN read_receipts INTEGER`,
   `ALTER TABLE users ADD COLUMN auto_approve INTEGER`,
-  // Settings → Account "Mostrar de onde envio minhas mensagens" (shared/sentVia.ts): on unless 0 (the owner, Dec 2026).
-  // Production's column was added with DEFAULT 0 and SQLite cannot change a default, so each INSERT INTO users sets 1.
-  `ALTER TABLE users ADD COLUMN show_message_via INTEGER DEFAULT 1`,
+  `ALTER TABLE thread_dismissals ADD COLUMN revision INTEGER`,
   ...AGENT_ENTITY_ALTERS,
   `ALTER TABLE router_log ADD COLUMN to_ids TEXT`,
   `ALTER TABLE router_log ADD COLUMN to_names TEXT`,
@@ -432,19 +435,62 @@ const POST_ALTERS = [
   ROOM_AGENTS_NAME_INDEX,
   `CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)`,
 ];
+// This column is read by every uncached /api/me response. Check it before recording the schema version.
+const STALE_ALERTS_ALTER = `ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER`;
+const SCHEMA_RETRY_MS = 1_000;
 // Only when the schema text changed since the last run (a cold isolate used to send ~60 DDL writes to the primary).
 const schemaKey = (alters: string[]) => {
   let h = 0;
-  for (const ch of [...SCHEMA, ...alters, ...POST_ALTERS].join(";"))
+  for (const ch of [
+    ...SCHEMA,
+    ...alters,
+    ...POST_ALTERS,
+    STALE_ALERTS_ALTER,
+  ].join(";"))
     h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
   return String(h);
 };
-export const ensureSchema = (db: D1Database) =>
-  (schemaReady ??= db
+export const ensureSchema = (db: D1Database) => {
+  if (schemaRetry && Date.now() >= schemaRetry.at) {
+    const { run } = schemaRetry;
+    schemaRetry = undefined;
+    schemaReady = run(db);
+  }
+  return (schemaReady ??= db
     .prepare(`SELECT v FROM schema_v WHERE k = 'main'`)
     .first<{ v: string }>()
     .catch(() => null)
     .then((row) => (row?.v === schemaKey(ALTERS) ? undefined : migrate(db))));
+};
+async function finishSchema(db: D1Database, indexesReady: boolean) {
+  try {
+    await db.prepare(STALE_ALERTS_ALTER).run();
+  } catch (error) {
+    // Another isolate or an older deploy may already have added the column.
+    try {
+      await db.prepare(`SELECT vibe_stale_alerts FROM users LIMIT 0`).first();
+    } catch {
+      console.error("STALE_ALERTS_ALTER", String(error));
+      schemaRetry = {
+        at: Date.now() + SCHEMA_RETRY_MS,
+        run: (db) => finishSchema(db, indexesReady),
+      };
+      return;
+    }
+  }
+  if (indexesReady) await markSchema(db);
+}
+async function markSchema(db: D1Database) {
+  try {
+    await db
+      .prepare(`INSERT OR REPLACE INTO schema_v (k, v) VALUES ('main', ?)`)
+      .bind(schemaKey(ALTERS))
+      .run();
+  } catch (error) {
+    console.error("SCHEMA_V", String(error));
+    schemaRetry = { at: Date.now() + SCHEMA_RETRY_MS, run: markSchema };
+  }
+}
 const migrate = (db: D1Database) =>
   db
     .batch(SCHEMA.map((s) => db.prepare(s)))
@@ -465,18 +511,16 @@ const migrate = (db: D1Database) =>
         )
         .run(),
     )
-    // A POST_ALTERS statement that fails does not stop the request: 'main' stays unmarked, so the next cold isolate tries again.
     .then(async () => {
+      let indexesReady = true;
       try {
         for (const q of POST_ALTERS) await db.prepare(q).run();
       } catch (e) {
         console.error("POST_ALTERS", String(e));
-        return;
+        indexesReady = false;
       }
-      await db
-        .prepare(`INSERT OR REPLACE INTO schema_v (k, v) VALUES ('main', ?)`)
-        .bind(schemaKey(ALTERS))
-        .run();
+      // The setting can work even if an index failed. Leave the schema unmarked so the next cold isolate retries the indexes.
+      await finishSchema(db, indexesReady);
     });
 
 const app = new Hono<Ctx>();
@@ -775,9 +819,12 @@ app.post("/api/admin/chat-channel/send", channelSendRoute);
 app.post("/hooks/:id/:token", hookRoute);
 app.post("/hooks/:id", hookRoute);
 // A channel bot's answer: public, its token (Bearer) is the key (src/channelBot.ts).
+app.get("/bot/:id/rooms/:room/members", botMembersRoute);
 app.post("/bot/:id/rooms/:room/post", botPostRoute);
 app.post("/bot/:id/rooms/:room/ack", botAckRoute);
 app.post("/bot/:id/rooms/:room/thread", botThreadRoute);
+// A room app's public link (src/share.ts): no session, before the sign-in check below.
+mountPublicShares(app);
 
 app.put("/api/upload/:token", async (c) => {
   const db = c.env.DB;
@@ -1071,7 +1118,7 @@ app.use("*", async (c, next) => {
     knownUsers.add(email);
     c.executionCtx.waitUntil(
       c.env.DB.prepare(
-        `INSERT OR IGNORE INTO users (email, created_at, uid, show_message_via) VALUES (?, ?, ${USER_UID}, 1)`,
+        `INSERT OR IGNORE INTO users (email, created_at, uid) VALUES (?, ?, ${USER_UID})`,
       )
         .bind(email, Date.now())
         .run()
@@ -1085,11 +1132,12 @@ app.use("*", async (c, next) => {
   if (channelWrite(c.req.method, new URL(c.req.url).pathname))
     return c.json({ error: CHANNEL_REFUSED }, 403);
   await next();
-  // The content API sends its own account pokes.
+  // The content API sends its own account pokes. Settings usage only writes analytics.
   if (
     c.req.method !== "GET" &&
     c.req.path.startsWith("/api/") &&
     c.req.path !== "/api/rpc" &&
+    c.req.path !== "/api/me/settings-usage" &&
     !isAppDocumentNavigation(c.req.raw) &&
     c.res.status < 400
   ) {
@@ -1301,7 +1349,7 @@ app.get("/api/books/:id/files/:fid", async (c) => {
     !ranged &&
     c.req.query("esc") === "1" &&
     "body" in obj &&
-    (obj.httpMetadata?.contentType ?? "").startsWith("text/html")
+    (headers.get("content-type") ?? "").startsWith("text/html")
   ) {
     headers.delete("content-length");
     return new Response(
@@ -1448,7 +1496,11 @@ export default {
     }
     if (url.pathname === "/mcp" && isAdminMcp(request, env))
       return handleMcp(request, env);
-    return providerFor(url.origin, appHandler).fetch(request, env, ctx);
+    return providerFor(url.origin, appHandler, ensureSchema).fetch(
+      request,
+      env,
+      ctx,
+    );
   },
   // 11:00 and 21:00 UTC = 8h and 18h in São Paulo: the catch-up e-mail.
   scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {

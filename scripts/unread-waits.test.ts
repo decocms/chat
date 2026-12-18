@@ -615,25 +615,156 @@ function pushes(f: ReturnType<typeof fixture>) {
   return sent;
 }
 
-test("a push goes only when a conversation becomes unread for you: not again while it is, never to who looks at it", async () => {
+test("a push goes when a message is addressed to you, never for a line that is not, never to who looks at it", async () => {
   const f = fixture();
   const sent = pushes(f);
   await f.say("main", ana, "Bom dia!"); // bold only: no push
   expect(sent).toEqual([]);
   await f.say("main", ana, "@bia pode olhar o PR?");
   await f.say("main", ana, "@bia e o outro também");
-  expect(sent).toEqual(["bia:main"]); // once: it was already unread
+  expect(sent).toEqual(["bia:main", "bia:main"]); // each mention pushes, also while it is unread
   const t = await f.thread("Onboarding");
   await f.say(t, voce, "Começo amanhã.");
   f.book.roomHere("room01", voce, t, true); // you look at the thread
   await f.settle();
   await f.say(t, ana, "@voce combinado.");
-  expect(sent).toEqual(["bia:main"]);
+  expect(sent).toEqual(["bia:main", "bia:main"]);
   // A line that does not mention you pushes nothing, also in a thread you took part in.
   f.book.roomHere("room01", voce, "main", true);
   await f.settle();
   await f.say(t, ana, "Mais um detalhe.");
-  expect(sent).toEqual(["bia:main"]);
+  expect(sent).toEqual(["bia:main", "bia:main"]);
+});
+
+/** The pushes, as `email:thread:first|again` (`unread` or `again` from pingUnread). */
+function pushFlags(f: ReturnType<typeof fixture>) {
+  const sent: string[] = [];
+  f.book.notify = async (
+    emails: string[],
+    _t,
+    _b,
+    _m,
+    thread,
+    unread,
+    again,
+  ) => {
+    for (const e of emails)
+      sent.push(
+        `${e.split("@")[0]}:${thread}:${unread ? "first" : again ? "again" : "?"}`,
+      );
+  };
+  return sent;
+}
+
+test("a mention in a conversation that is already unread for you (a task in review) pushes again, with no unread", async () => {
+  const f = fixture();
+  const t = await f.thread("Deploy");
+  await f.say(t, ana, "Subindo.");
+  const sent = pushFlags(f);
+  // A task in review made it unread, with its push.
+  await f.book.actionUnread(voce, t, "revisar", {
+    title: "revisar",
+    body: "",
+    msg: 1,
+  });
+  await f.settle();
+  expect(sent).toEqual([`voce:${t}:first`]);
+  f.log.length = 0;
+  await f.say(t, ana, "@voce pode revisar?");
+  expect(sent).toEqual([`voce:${t}:first`, `voce:${t}:again`]);
+  expect(f.news()).toEqual([`voce:u${t}`]); // still one u row
+  expect(uWrites(f.log)).toEqual([]); // and no D1 write for it
+});
+
+test("two mentions are two pushes; a mention that also replies to you is one", async () => {
+  const f = fixture();
+  const sent = pushFlags(f);
+  const mine = await f.say("main", voce, "Quem revisa?");
+  await f.say("main", ana, "@voce eu, já já.");
+  await f.say("main", ana, "@voce pronto.", { replyTo: mine.id });
+  expect(sent).toEqual(["voce:main:first", "voce:main:again"]);
+});
+
+test("a reply to your message pushes again when the conversation is already unread for you", async () => {
+  const f = fixture();
+  const t = await f.thread("Preço");
+  const mine = await f.say(t, voce, "Qual o preço novo?");
+  const sent = pushFlags(f);
+  await f.say(t, ana, "@voce olha a planilha.");
+  await f.say(t, bia, "R$ 10.", { replyTo: mine.id });
+  expect(sent).toEqual([`voce:${t}:first`, `voce:${t}:again`]);
+  // A line that neither mentions you nor replies to you does not.
+  await f.say(t, bia, "Atualizei a planilha.");
+  expect(sent).toHaveLength(2);
+});
+
+test("@room in a conversation already unread pushes every member again but its author", async () => {
+  const f = fixture();
+  const sent = pushFlags(f);
+  await f.say("main", ana, "@room deploy às 18h.");
+  await f.say("main", ana, "@room adiado para 19h.");
+  expect(sent.filter((s) => s.endsWith(":again")).sort()).toEqual([
+    "bia:main:again",
+    "carla:main:again",
+    "dani:main:again",
+    "voce:main:again",
+  ]);
+  expect(sent.some((s) => s.startsWith("ana:"))).toBe(false);
+});
+
+test("no second push after you read past the message or stopped following the thread", async () => {
+  const f = fixture();
+  const t = await f.thread("Deploy");
+  const sent = pushFlags(f);
+  await f.say(t, ana, "@voce olha.");
+  // Stopped following: a mention brings them back (restoreThreadFollowing), so test the plain gate in pingUnread.
+  f.room
+    .query(
+      `INSERT INTO thread_dismissals (email, thread, marker, dismissed, synced) VALUES (?, ?, 1e9, 1, 1)`,
+    )
+    .run(voce, t);
+  await f.book.pingUnread(
+    [voce],
+    t,
+    1e8,
+    { topic: "", author: ana, text: "x", ts: 1 },
+    {
+      push: { title: "t", body: "b", msg: 1e8 },
+      again: [voce],
+    },
+  );
+  await f.settle();
+  expect(sent).toEqual([`voce:${t}:first`]);
+  // Read past the message (a read that came before its push): nothing.
+  f.room.query(`DELETE FROM thread_dismissals`).run();
+  f.room
+    .query(
+      `UPDATE thread_reads SET last_id = 1e9 WHERE email = ? AND thread = ?`,
+    )
+    .run(voce, t);
+  await f.book.pingUnread(
+    [voce],
+    t,
+    1e8,
+    { topic: "", author: ana, text: "x", ts: 1 },
+    {
+      push: { title: "t", body: "b", msg: 1e8 },
+      again: [voce],
+    },
+  );
+  await f.settle();
+  expect(sent).toEqual([`voce:${t}:first`]);
+});
+
+test("a DM's plain line pushes only when it makes the DM unread; a mention there pushes again", async () => {
+  const f = fixture({ bookId: "dm0123456789abcdef0123" });
+  f.db.query(`DELETE FROM members WHERE email NOT IN (?, ?)`).run(voce, ana);
+  const sent = pushFlags(f);
+  await f.say("main", ana, "Oi!");
+  await f.say("main", ana, "Tudo bem?");
+  expect(sent).toEqual(["voce:main:first"]);
+  await f.say("main", ana, "@voce responde quando puder.");
+  expect(sent).toEqual(["voce:main:first", "voce:main:again"]);
 });
 
 test("the push of an unread conversation says unread, so the app's alert draws the red number with the chime", async () => {

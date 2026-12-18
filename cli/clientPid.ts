@@ -4,7 +4,14 @@
 // unlinked. Windows reads the process table once with PowerShell (CIM). When no claude or codex is found (or the table
 // can't be read), the answer is the listen's parent, as before: never a far ancestor (Windows Terminal, explorer) that
 // outlives the Claude and would keep a dead agent listening.
+// That parent is not enough on Windows: Claude Code runs a background listen through a shell whose parent has already
+// exited, so no walk reaches claude.exe, and the shell ends with the listen at every wake: the agent went off 6-13 s
+// after each wake (Hugo, Dec 2026). Such a listen also sends its Claude's transcript, and the hub keeps it live while
+// that transcript is written (listenerAlive).
 import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 /** A process: its parent, and its executable (macOS/Linux: `ps -o comm=`; Windows: Name and CommandLine). */
 export type Proc = { ppid: number; exe: string; command?: string };
@@ -26,9 +33,6 @@ export function agentPid(start: number, parent: (pid: number) => Proc | null): n
   } catch {}
   return undefined;
 }
-
-/** The claude or codex above `start`, else `start` itself. */
-export const clientPid = (start: number, parent: (pid: number) => Proc | null): number => agentPid(start, parent) ?? start;
 
 /** Windows' process table (Get-CimInstance Win32_Process) by pid; null when PowerShell can't read it. */
 export function winProcesses(run = (): string =>
@@ -76,8 +80,55 @@ function systemParent(): (pid: number) => Proc | null {
   };
 }
 
-/** This process's client (see clientPid), with the real system. */
-export const ownClientPid = (): number => clientPid(process.ppid, systemParent());
-
 /** This process's claude or codex (see agentPid), with the real system; undefined when none runs it. */
 export const ownAgentPid = (): number | undefined => agentPid(process.ppid, systemParent());
+
+/** The transcript of Claude Code session `sid` (<config>/projects/<folder>/<sid>.jsonl), or undefined. */
+export function claudeTranscript(
+  sid: string | undefined,
+  base = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
+): string | undefined {
+  if (!sid || !/^[\w-]+$/.test(sid)) return undefined;
+  const dir = join(base, "projects");
+  try {
+    for (const folder of readdirSync(dir)) {
+      const file = join(dir, folder, `${sid}.jsonl`);
+      if (existsSync(file)) return file;
+    }
+  } catch {}
+  return undefined;
+}
+
+/** A transcript written this recently is a Claude at work. Long enough for one slow tool call (a test suite, a build);
+ *  a Claude that exited goes off this long after its last write. */
+export const TRANSCRIPT_FRESH_MS = 15 * 60_000;
+
+/** A session the hub keeps live: the pid of its Claude (or of the listen's parent), and `log`, its transcript, when the
+ *  listen found no Claude above it. */
+export type Listener = { pid: number; book?: string; log?: string };
+
+/** Whether the hub keeps a listener live at `now`: its pid runs, or its transcript was written within
+ *  TRANSCRIPT_FRESH_MS. */
+export function listenerAlive(
+  l: Listener,
+  now: number,
+  alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  mtime = (file: string): number | undefined => {
+    try {
+      return statSync(file).mtimeMs;
+    } catch {
+      return undefined;
+    }
+  },
+): boolean {
+  if (alive(l.pid)) return true;
+  const written = l.log ? mtime(l.log) : undefined;
+  return written !== undefined && now - written < TRANSCRIPT_FRESH_MS;
+}

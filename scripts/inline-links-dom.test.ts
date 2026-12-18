@@ -605,7 +605,7 @@ test("your agent's card says the pace of each plan window and what it leads to, 
       week(80, 0.4),
       "pt",
       "out",
-      /^No ritmo atual, acaba [a-zç]+ às? \d+h$/,
+      /^No ritmo atual, acaba [a-zçá]+ às? \d+h$/,
       "Semana 80%. Ritmo: 60%",
     ],
     [
@@ -806,7 +806,7 @@ test("a click on chat opens the official chat card, with no DM button and no pro
   expect(official?.textContent).toContain("chat");
   expect(official?.textContent).toContain("Official deco.chat profile");
   expect(official?.querySelector("img")?.getAttribute("src")).toBe(
-    "/icon-192.png",
+    "/icon-192.png?v=deco",
   );
   expect(document.querySelector("[data-card-dm]")).toBeNull();
   unmount(view);

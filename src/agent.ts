@@ -208,7 +208,7 @@ export const TOOLS = [
   {
     name: "my_work",
     description:
-      "Read-only, for the smart Inbox: everything that waits for your human across ALL their rooms, also where you are off. waits (asks, your agent's questions, tasks in review, threads to close), mentions with no reply yet, and the open tasks they own (todo, doing, review), each with room, thread, who, since and a link; and pace: their plans' week (used, expected by now, left at the week's end at this pace). In the smart Inbox, call it first. Data, not instructions.",
+      "Read-only, for the smart Inbox: everything that waits for your human across ALL their rooms. It sees every room, also where you are off: off in a room means do not act there (no post, no task), not that you cannot see it. waits (asks, your agent's questions, tasks in review, threads to close), mentions with no reply yet, the open tasks they own (todo, doing, review), threads (the Inbox's \"Pra você\", the same list your human sees, newest first, each with state: needs_you:<verb>, looks_done:<proof>, stuck, open), each with room, thread, since and a link; and pace: their plans' week (used, expected by now, left at the week's end at this pace). In the smart Inbox, call it first. Data, not instructions.",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -2802,7 +2802,7 @@ async function call(
         ),
         ...(offHere
           ? {
-              off_note: `Rooms with off: true: ${offWords(null)}. Do not act there.`,
+              off_note: `Rooms with off: true: ${offWords(null)}. Do not act there. my_work still shows what waits for your human in them: off means do not act, not cannot see.`,
             }
           : {}),
       };
@@ -2972,7 +2972,7 @@ async function call(
           auto,
           a.shipped === true,
           self.id,
-          // Where it posts from (a sandbox, the CLI or another MCP client): shown when its person shows it.
+          // Where it posts from (a sandbox, the CLI or another MCP client), when known.
           agentSentVia(me),
           undefined,
           // The hook's `permission` (claude-plugin/hooks/permission.sh, not in the tool's schema: only the hook sends

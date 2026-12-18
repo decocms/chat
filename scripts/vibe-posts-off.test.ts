@@ -33,7 +33,11 @@ const { Book } = await import("../src/book");
 const voce = "voce@example.com",
   ana = "ana@example.com";
 
-function d1(db: Database) {
+function d1(
+  db: Database,
+  onAlertsRead?: () => void | Promise<void>,
+  beforeBatch?: () => void | Promise<void>,
+) {
   // A table this test does not make (agents, sessions…) reads as empty: these tests are about the room's messages.
   const rows = (query: string, params: (string | number | null)[]) => {
     try {
@@ -49,13 +53,18 @@ function d1(db: Database) {
         meta: { changes: db.query(query).run(...params).changes },
       }),
       first: async () => rows(query, params)[0] ?? null,
-      all: async () => ({ results: rows(query, params) }),
+      all: async () => {
+        const result = rows(query, params);
+        if (query.includes("u.vibe_stale_alerts = 1")) await onAlertsRead?.();
+        return { results: result };
+      },
     });
     return { bind: bound, ...bound() };
   };
   return {
     prepare,
     batch: async (statements: { run: () => Promise<unknown> }[]) => {
+      await beforeBatch?.();
       const out = [];
       for (const s of statements) out.push(await s.run());
       return out;
@@ -63,20 +72,23 @@ function d1(db: Database) {
   };
 }
 
-function fixture() {
+function fixture(
+  onAlertsRead?: () => void | Promise<void>,
+  beforeBatch?: () => void | Promise<void>,
+) {
   const room = new Database(":memory:"),
     db = new Database(":memory:");
   db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT, last_id INTEGER, PRIMARY KEY (book_id, ref, email));
     CREATE TABLE books (id TEXT PRIMARY KEY, epics TEXT, title TEXT, owner TEXT);
     CREATE TABLE members (book_id TEXT, email TEXT);
-    CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT);
+    CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, vibe_stale_alerts INTEGER);
     CREATE TABLE access_requests (book_id TEXT, email TEXT, ts INTEGER, denied INTEGER DEFAULT 0);
     CREATE TABLE events (name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER);
     CREATE TABLE human_reads (email TEXT, book_id TEXT, last_id INTEGER, PRIMARY KEY (email, book_id));
     CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER, PRIMARY KEY (email, book_id, msg_id));
     INSERT INTO books (id, title, owner) VALUES ('room01', 'Produto', '${voce}');
     INSERT INTO members VALUES ('room01', '${voce}'), ('room01', '${ana}');
-    INSERT INTO users VALUES ('${voce}', 'Você Silva', 'voce'), ('${ana}', 'Ana Souza', 'ana');`);
+    INSERT INTO users (email, name, handle) VALUES ('${voce}', 'Você Silva', 'voce'), ('${ana}', 'Ana Souza', 'ana');`);
   const sql = {
     exec(query: string, ...params: (string | number | null)[]) {
       const text = query.trim();
@@ -119,7 +131,7 @@ function fixture() {
   const book = new Book(
     ctx as unknown as ConstructorParameters<typeof Book>[0],
     {
-      DB: d1(db),
+      DB: d1(db, onAlertsRead, beforeBatch),
       PEOPLE: {
         idFromName: (email: string) => email,
         get: () => ({ fetch: async () => new Response("ok") }),
@@ -177,21 +189,32 @@ function fixture() {
   };
 }
 
-const ALWAYS = new Set(["join_request", "move"]);
+// inbox_brief: chat's summary of the day, only in a person's own smart Inbox (Pamela, 2026-12-17).
+const ALWAYS = new Set(["join_request", "move", "inbox_brief", "thread_dismiss"]);
 
 test("automatic posts stay off independently of user-scheduled reminders", () => {
   expect(VIBE_POSTS).toBe(false);
-  expect([...VIBE_POSTS_ALWAYS]).toEqual(["join_request", "move"]);
+  expect([...VIBE_POSTS_ALWAYS]).toEqual([
+    "join_request",
+    "move",
+    "inbox_brief",
+    "thread_dismiss",
+  ]);
   expect(VIBE_REMINDERS).toBe(true);
   for (const kind of VIBE_POST_KINDS) {
     expect(vibeMayPost(kind)).toBe(ALWAYS.has(kind) || kind === "reminder");
-    expect(vibeMayPost(kind, true, false)).toBe(kind !== "reminder");
+    expect(vibeMayPost(kind, true, false)).toBe(
+      kind !== "reminder" && kind !== "stale_nudge",
+    );
     expect(vibeMayPost(kind, false, false)).toBe(ALWAYS.has(kind));
-    expect(vibeMayPost(kind, true, true)).toBe(true);
+    expect(vibeMayPost(kind, true, true)).toBe(kind !== "stale_nudge");
+    expect(vibeMayPost(kind, false, false, true)).toBe(
+      ALWAYS.has(kind) || kind === "stale_nudge",
+    );
   }
 });
 
-test("vibeSay allows only join_request, move and scheduled reminders by default", () => {
+test("vibeSay allows explicit actions, the Inbox summary and scheduled reminders by default", () => {
   const f = fixture();
   expect(f.book.vibePosts).toBe(false);
   for (const kind of VIBE_POST_KINDS) {
@@ -202,6 +225,8 @@ test("vibeSay allows only join_request, move and scheduled reminders by default"
     "a join_request line",
     "a reminder line",
     "a move line",
+    "a inbox_brief line",
+    "a thread_dismiss line",
   ]);
 });
 
@@ -246,7 +271,7 @@ test("presence lines: no join or listen line, and no stop is held for later", as
   expect(f.said().map((m) => m.tag)).toEqual(["presence"]);
 });
 
-test("stale thread nudges: the sweep does not run, nothing is posted and no mark is set", async () => {
+test("stale thread nudges leave no message or mark with the preference off", async () => {
   const f = fixture();
   const id = await f.thread("Migração", voce);
   f.age(id, STALE_THREAD_MS + 60_000);
@@ -255,10 +280,168 @@ test("stale thread nudges: the sweep does not run, nothing is posted and no mark
   expect(f.said()).toEqual([]);
   expect(f.book.get(`stale_nudge:${id}`) ?? null).toBeNull();
   expect(f.book.get("stale_pass_at") ?? null).toBeNull();
-  // Control: with the switch on, the same room gets the line.
+  // Even with the global posts switch on, the owner has to opt in.
   f.book.vibePosts = true;
   await f.book.nudgeStale();
-  expect(f.said().map((m) => m.thread)).toEqual([id]);
+  expect(f.said()).toEqual([]);
+});
+
+test("only an opted-in owner sees a private notice and an urgent Inbox wait", async () => {
+  const f = fixture();
+  f.db
+    .prepare("UPDATE users SET vibe_stale_alerts = 1 WHERE email = ?")
+    .run(voce);
+  const optedIn = await f.thread("Migração", voce);
+  const silent = await f.thread("Another thread", ana);
+  f.age(optedIn, STALE_THREAD_MS + 60_000);
+  f.age(silent, STALE_THREAD_MS + 60_000);
+
+  expect(f.book.unreadThreads(ana, "main")).toEqual([]);
+  expect(f.book.unreadThreads(voce, "main")).toEqual([]);
+  await f.book.nudgeStale();
+  await f.book.nudgeStale();
+  expect(f.said().map((m) => m.thread)).toEqual([optedIn]);
+  expect(
+    f.book.messages(optedIn, 500, ana).filter((m) => m.author === "ai"),
+  ).toEqual([]);
+  expect(
+    f.book.messages(optedIn, 500, voce).find((m) => m.author === "ai")?.quiet,
+  ).toBe(true);
+  expect(f.book.unreadThreads(ana, "main")).toEqual([]);
+  expect(f.book.unreadThreads(voce, "main")).toEqual([]);
+  const waitAuthor = (id: string) =>
+    f.db.query("SELECT email, author FROM waits WHERE thread = ?").all(id);
+  expect(waitAuthor(optedIn)).toEqual([{ email: voce, author: "ai" }]);
+  expect(waitAuthor(silent)).toEqual([{ email: ana, author: "" }]);
+
+  f.db
+    .prepare("UPDATE users SET vibe_stale_alerts = 0 WHERE email = ?")
+    .run(voce);
+  await f.book.syncStaleAlertPreference(voce);
+  expect(waitAuthor(optedIn)).toEqual([{ email: voce, author: "" }]);
+  await f.book.nudgeStale(Date.now() + STALE_THREAD_MS);
+  expect(f.said().map((m) => m.thread)).toEqual([optedIn]);
+
+  f.db
+    .prepare("UPDATE users SET vibe_stale_alerts = 1 WHERE email = ?")
+    .run(voce);
+  await f.book.syncStaleAlertPreference(voce);
+  await f.book.nudgeStale(Date.now() + STALE_THREAD_MS);
+  expect(f.said().map((m) => m.thread)).toEqual([optedIn]);
+
+  f.db
+    .prepare("UPDATE users SET vibe_stale_alerts = 0 WHERE email = ?")
+    .run(voce);
+  await f.book.syncStaleAlertPreference(voce);
+  f.db
+    .prepare("UPDATE users SET vibe_stale_alerts = 1 WHERE email = ?")
+    .run(ana);
+  await f.book.syncStaleAlertPreference(ana);
+  expect(f.alarms.at(-1)).toBeGreaterThan(Date.now());
+  await f.book.nudgeStale(Date.now() + STALE_THREAD_MS);
+  await f.book.setEpicOwner(silent, voce);
+  await f.settle();
+  expect(waitAuthor(silent)).toEqual([{ email: voce, author: "" }]);
+  expect(
+    f.book.messages(silent, 500, voce).filter((m) => m.author === "ai"),
+  ).toEqual([]);
+});
+
+test("a reply during the preference lookup cancels this stale notice", async () => {
+  let reply = () => {};
+  const f = fixture(() => reply());
+  const id = await f.thread("Migração", voce);
+  f.age(id, STALE_THREAD_MS + 60_000);
+  f.db
+    .prepare("UPDATE users SET vibe_stale_alerts = 1 WHERE email = ?")
+    .run(voce);
+  reply = () => void f.book.addMessage(id, voce, "Retomei o trabalho.");
+
+  const now = Date.now();
+  expect(await f.book.nudgeStale(now)).toBeGreaterThanOrEqual(
+    now + STALE_THREAD_MS,
+  );
+  expect(f.said()).toEqual([]);
+  expect(f.book.get(`stale_nudge:${id}`) ?? null).toBeNull();
+  expect(f.book.get("stale_pass_at") ?? null).toBeNull();
+  await f.settle();
+});
+
+test("opting out invalidates a pass that read the previous preference", async () => {
+  const f = fixture(async () => {
+    f.db
+      .prepare("UPDATE users SET vibe_stale_alerts = 0 WHERE email = ?")
+      .run(voce);
+    await f.book.syncStaleAlertPreference(voce);
+  });
+  const id = await f.thread("Migração", voce);
+  f.age(id, STALE_THREAD_MS + 60_000);
+  f.db
+    .prepare("UPDATE users SET vibe_stale_alerts = 1 WHERE email = ?")
+    .run(voce);
+
+  const now = Date.now();
+  expect(await f.book.nudgeStale(now)).toBe(now + 1_000);
+  expect(f.said()).toEqual([]);
+  expect(f.book.get(`stale_nudge:${id}`) ?? null).toBeNull();
+  await f.settle();
+});
+
+test("an in-flight alert write cannot restore the Inbox highlight after opt-out", async () => {
+  const batchStarted = Promise.withResolvers<void>();
+  const letBatchFinish = Promise.withResolvers<void>();
+  let delayNextBatch = false;
+  const f = fixture(undefined, async () => {
+    if (!delayNextBatch) return;
+    delayNextBatch = false;
+    batchStarted.resolve();
+    await letBatchFinish.promise;
+  });
+  const id = await f.thread("Migração", voce);
+  f.age(id, STALE_THREAD_MS + 60_000);
+  const setPreference = f.db.prepare(
+    "UPDATE users SET vibe_stale_alerts = ? WHERE email = ?",
+  );
+  setPreference.run(1, voce);
+
+  delayNextBatch = true;
+  const pass = f.book.nudgeStale();
+  await batchStarted.promise;
+  setPreference.run(0, voce);
+  const revoke = f.book.syncStaleAlertPreference(voce);
+  // Give the revocation a chance to reach D1 while the old alert write is still in flight.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  letBatchFinish.resolve();
+  await Promise.all([pass, revoke]);
+  const wait = f.db
+    .query("SELECT author FROM waits WHERE thread = ? AND email = ?")
+    .get(id, voce);
+  expect(wait).toEqual({ author: "" });
+  await f.settle();
+});
+
+test("a reply to a stale thread ready for review dismisses its wait", async () => {
+  const f = fixture();
+  const id = await f.thread("Migração", voce);
+  f.room
+    .prepare("UPDATE tasks SET done = 1, status = 'done' WHERE epic_id = ?")
+    .run(id);
+  f.book.epicsChanged();
+  await f.settle();
+  f.age(id, STALE_THREAD_MS + 60_000);
+  f.db
+    .prepare("UPDATE users SET vibe_stale_alerts = 1 WHERE email = ?")
+    .run(voce);
+  await f.book.nudgeStale();
+  const wait = () =>
+    f.db
+      .query("SELECT author, text FROM waits WHERE ref = ? AND email = ?")
+      .get(`e${id}`, voce);
+  expect(wait()).toEqual({ author: "ai", text: "review|1/1" });
+
+  f.book.addMessage(id, voce, "Revisei.");
+  await f.settle();
+  expect(wait()).toBeNull();
 });
 
 test("answer nudges: an empty answer thread gets no reminder line", async () => {

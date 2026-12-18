@@ -6,6 +6,7 @@
   "include": [
     "src/md.d.ts",
     "scripts/me-cache.test.ts",
+    "scripts/share.test.ts",
     "scripts/presence.test.ts",
     "scripts/file-cache.test.ts",
     "scripts/service-boundaries.test.ts",

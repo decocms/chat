@@ -2,13 +2,15 @@
 // room (chat, threads, a doc), but nobody else is ever in it: shared/dm.ts closedRoom refuses each way in, and isMember
 // (src/rooms.ts) asks for the owner. It is in no list of rooms: the app opens it from its own button.
 import { isSmartInboxId } from "../shared/dm";
+import { briefDay } from "../shared/inboxBrief";
 import { dmId } from "./dm";
 import type { Env } from "./index";
 import { bookStub } from "./rooms";
 
 /** Opens your smart Inbox and returns its room, made on the first open (everyone has it since 2026-12-15: no room is
- *  made for a person who never opens it). With `ctx`, each open also asks your agents for the day's review
- *  (Book.smartReview, at most once a day, and only when an agent of yours is on in the room). */
+ *  made for a person who never opens it). With `ctx`, each open also runs Book.smartReview: chat's summary of the day
+ *  (Book.inboxBrief, no agent needed: posted once a day, kept current on later opens) and, when an agent of yours is
+ *  on in the room, the day's review by your agents (at most once a day). */
 export async function openSmartInbox(
   env: Env,
   email: string,
@@ -53,14 +55,15 @@ async function smartInboxRoom(
   return id;
 }
 
-/** The day of the daily review, by UTC (the server has no time zone of the person): "2026-12-15". */
-export const reviewDay = (now: number) =>
-  new Date(now).toISOString().slice(0, 10);
+/** The day of the daily review, in São Paulo as the catch-up e-mail's (the server has no time zone of the person; it
+ *  was UTC until 2026-12-17, so a review woke again at 21h): "2026-12-15". */
+export const reviewDay = briefDay;
 
 /** What opening the smart Inbox does about the day's review (Book.smartReview):
- *  - "done": the room already asked for today's review (the marker), or an agent already posted here today (UTC);
- *  - "no_agent": no agent of the owner is on here: nothing wakes, and the app says "Ligue um agent para receber a
- *    revisão do dia" (SmartReviewHint). The marker is not set, so a later open the same day, with an agent, wakes it;
+ *  - "done": the room already asked for today's review (the marker), or an agent already posted here today (São Paulo);
+ *  - "no_agent": no agent of the owner is on here: nothing wakes (chat's summary, Book.inboxBrief, needs none), and the
+ *    line under the composer offers to switch one on (SmartReviewHint). The marker is not set, so a later open the
+ *    same day, with an agent, wakes it;
  *  - "wake": post the owner's "Revisão do dia" that @-names their agents here. The router wakes an agent called by
  *    name with a fixed rule (src/router-rule.ts), no model; the first agent that acks it takes it. At most once a day
  *    a room. */

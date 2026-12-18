@@ -1,9 +1,9 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
   // The Inbox's list (Gimenes, Inbox v3): one row per thread that is for you, across your rooms, in the DM list's row
-  // (InboxRow, the same height, avatar and type): who spoke last with the room's tile in the corner, the title and
+  // (InboxRow, the same height, avatar and type): the thread's opener with the room's tile in the corner, the title and
   // the time, then "room · Name: preview" and the red number. Open threads only (Gimenes: no done section), in one
-  // list, newest first (Gimenes #12773): the threads where you wrote, were mentioned or your agent spoke; one that
+  // list, unread first and newest first within each group: the threads where you wrote, were mentioned or your agent spoke; one that
   // asks something of you (threadInbox.ts inboxAsk) carries its reason, request, priority and next action on its row. An agent's line names whose agent it
   // is ("Claude de Ana: … você …": that "você" is Ana). The next page loads when the list's foot comes into view
   // (`onmore`). A click opens it at the message that asks you (reading it, as in the room: threadInbox.ts
@@ -11,14 +11,21 @@
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { untrack, type Snippet } from "svelte";
-  import { inboxDiff } from "../room-sidebar/inbox";
-  import { anchorOf, holdOpen, type OpenAnchor } from "./holdOpen";
+  import { inboxCreatorAvatar, inboxDiff } from "../room-sidebar/inbox";
+  import { conversationOrder } from "../../lib/conversationOrder";
   import { createFlipList } from "../../lib/components/flipList";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
+  import ThreadMenu from "../room-sidebar/ThreadMenu.svelte";
+  import { copyThreadLink } from "../room-sidebar/threadActions";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { BadgeCopy } from "../waits/badge";
-  import { type InboxAsk, type ThreadInboxRow } from "./threadInbox";
-  import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
+  import {
+    inboxDismissSeenId,
+    type InboxAsk,
+    type ThreadInboxRow,
+  } from "./threadInbox";
+  import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
+  import type { ApplicationInbox, InboxBinding } from "./inbox";
   let {
     rows,
     drafts,
@@ -37,8 +44,8 @@
     onmore,
     roomIcon = () => null,
     lang = "pt",
-    onmenu,
-    menuKey = null,
+    menuOwner,
+    onstatus,
   }: {
     rows: readonly ThreadInboxRow[];
     /** Your email: your own last line reads "✓✓ Você:". */
@@ -60,36 +67,56 @@
     /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. */
     roomIcon?: (bookId: string) => string | null;
     lang?: "pt" | "en";
-    /** A thread row's menu (ThreadMenu, drawn by the list's owner, as in a room's sidebar): the opener of one row. */
-    onmenu?: (row: ThreadInboxRow) => OpenRoomMenu;
-    /** The row whose menu is open (its key). */
-    menuKey?: string | null;
-    /** The DMs and group conversations among the threads, by time (the Inbox's All and Unread, Gimenes #12814):
-     *  each drawn by `conversation` (ConversationRow, the DM list's row). */
+    /** The owner of the Inbox that can dismiss notifications. Pinned previews have no row menu. */
+    menuOwner?: ApplicationInbox;
+    /** The desktop list can mark a thread done and navigate away from its open pane. */
+    onstatus?: (
+      binding: InboxBinding,
+      row: ThreadInboxRow,
+      say: (text: string) => void,
+    ) => void;
+    /** DMs and groups share the threads' order. Each one is drawn by `conversation`. */
     conversations?: readonly {
       key: string;
-      ts: number;
-      strong: boolean;
-      open?: boolean;
+      at: number;
+      unread: boolean;
     }[];
     conversation?: Snippet<[string]>;
     /** The rows with an unsent draft on this device, by row key (InboxNav, composer/drafts.ts `unsent`). */
     drafts?: ReadonlyMap<string, string>;
   } = $props();
-  /** Who spoke last in the thread (its avatar): an agent, a person, else whoever opened it. */
-  const lastSpeaker = (
-    item: ThreadInboxRow["item"],
-  ):
-    | { kind: "agent"; via: string | undefined }
-    | { kind: "person"; email: string | undefined } => {
-    const last = item.last;
-    if (last?.kind === "agent")
-      return { kind: "agent", via: last.via ?? undefined };
-    if (last) return { kind: "person", email: last.author };
-    return item.creator_agent
-      ? { kind: "agent", via: item.creator_agent.via ?? undefined }
-      : { kind: "person", email: item.creator ?? undefined };
-  };
+  const menuState = $derived(menuOwner?.state);
+  let menu = $state.raw<{
+    binding: InboxBinding;
+    row: ThreadInboxRow;
+    seenId: number;
+    trigger: HTMLElement;
+    point: MenuPoint;
+    keyboard: boolean;
+  } | null>(null);
+  let announcement = $state("");
+  const say = (text: string) => (announcement = text);
+  const openMenu =
+    (row: ThreadInboxRow) => (trigger: HTMLElement, point?: MenuPoint) => {
+      const binding = $menuState?.binding;
+      if (!binding || !menuOwner?.owns(binding)) return;
+      const box = trigger.getBoundingClientRect();
+      menu = {
+        binding,
+        row,
+        seenId: inboxDismissSeenId(row, drafts?.get(row.key)),
+        trigger,
+        point: point ?? { x: box.left + 12, y: box.bottom },
+        keyboard: !point,
+      };
+    };
+  function closeMenu() {
+    const trigger = menu?.keyboard ? menu.trigger : null;
+    menu = null;
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    });
+  }
   const open = $derived(rows.filter((row) => !row.done));
   // A row that leaves (its thread marked done) goes out as the room sidebar's rows do (InboxList): the grid row to 0
   // and a fade, 200 ms, in its place; then it is gone. The rows under it close up with the collapse; a row that
@@ -149,67 +176,21 @@
       out.splice(Math.min(index, out.length), 0, row);
     return out;
   });
-  // One list, newest first (Gimenes #12773): every thread you follow (you wrote, were mentioned, or your agent
-  // spoke), what waits on you marked on its own row (InboxRow `ask`). No rooms among them: being in a room is not
-  // following its threads.
-  // With All / Unread, the DMs go among them by time (Gimenes #12814).
-  type Line =
-    | {
-        kind: "thread";
-        key: string;
-        row: ThreadInboxRow;
-        ts: number;
-        strong: boolean;
-      }
-    | { kind: "conversation"; key: string; ts: number; strong: boolean };
-  const sortedLines = $derived.by(() => {
-    const threads = shown.map((row): Line => ({
-      kind: "thread",
+  const lines = $derived.by(() => {
+    const threads = shown.map((row) => ({
+      kind: "thread" as const,
       key: row.key,
       row,
-      ts: row.item.ts,
-      strong: row.strong,
+      at: row.item.ts,
+      unread: row.strong,
     }));
-    const all = conversations.length
-      ? [
-          ...threads,
-          ...conversations.map((item): Line => ({
-            kind: "conversation",
-            key: item.key,
-            ts: item.ts,
-            strong: item.strong,
-          })),
-        ].sort((a, b) => b.ts - a.ts)
-      : threads;
-    // The one order (Gimenes #12887): the unread ones on top, each part in its time order (a stable sort).
-    return [...all].sort((a, b) => Number(b.strong) - Number(a.strong));
-  });
-  // The row open beside the list keeps its place while it is open (Gimenes #12846, holdOpen.ts).
-  const openKey = $derived(
-    selected ?? conversations.find((item) => item.open)?.key ?? null,
-  );
-  let anchor = $state<OpenAnchor>(null);
-  let drawnLines: Line[] = [];
-  $effect.pre(() => {
-    const key = openKey;
-    untrack(() => {
-      if (anchor?.key === key) return;
-      anchor = anchorOf(
-        drawnLines.length ? drawnLines : sortedLines,
-        (line) => line.key,
-        key,
-      );
-    });
-  });
-  const lines = $derived(
-    holdOpen(
-      sortedLines,
-      (line) => line.key,
-      anchor && anchor.key === openKey ? anchor : null,
-    ),
-  );
-  $effect(() => {
-    drawnLines = lines;
+    return [
+      ...threads,
+      ...conversations.map((item) => ({
+        kind: "conversation" as const,
+        ...item,
+      })),
+    ].sort(conversationOrder);
   });
   let list = $state<HTMLElement | null>(null);
   const order = $derived(lines.map((line) => line.key).join());
@@ -259,13 +240,8 @@
   /** Who asks, by name: the wait's, else the address book's. */
   const asker = (ask: InboxAsk) =>
     ask.from ? ask.from.name || name(ask.from.email) : null;
-  const priorityView = (priority: InboxAsk["priority"]) =>
-    priority === "high"
-      ? { id: priority, label: t("Alta"), tone: "destructive" as const }
-      : priority === "medium"
-        ? { id: priority, label: t("Média"), tone: "warning" as const }
-        : { id: priority, label: t("Baixa"), tone: "muted" as const };
-  /** A row that waits on you, in words: its priority, why (who asks what), the request, and what you do next. */
+  /** A row that waits on you, in words: why (who asks what), the request, and what you do next. No priority pill:
+   *  the priority shows only in chat's summary of the day (Pamela, 2026-12-17); it still orders the rows. */
   function askView(ask: InboxAsk) {
     const who = asker(ask);
     const [reason, next] =
@@ -289,7 +265,6 @@
                 ? [t("Parada há 3 dias"), t("Decidir o próximo passo")]
                 : [t("Pronta pra fechar"), t("Marcar como feita")];
     return {
-      priority: priorityView(ask.priority),
       reason,
       text: ask.text,
       next: ask.more ? `${next} · ${t("e mais {n}", { n: ask.more })}` : next,
@@ -301,7 +276,7 @@
       const view = askView(row.ask);
       return [
         row.item.title,
-        `${t("Prioridade {level}", { level: view.priority.label })} · ${view.reason}`,
+        view.reason,
         ...(view.text ? [`“${view.text.replace(/\s+/g, " ").trim()}”`] : []),
         `${view.nextLabel}: ${view.next}`,
       ];
@@ -403,8 +378,14 @@
       </div>{/if}
   </div>{/if}
 
-{#snippet line(row: ThreadInboxRow)}{@const item = row.item}{@const speaker =
-    lastSpeaker(item)}<InboxRow
+{#snippet line(row: ThreadInboxRow)}{@const item = row.item}{@const {
+    person,
+    agent,
+  } = inboxCreatorAvatar(
+    item.creator,
+    item.creator_agent,
+    avatarVersion,
+  )}<InboxRow
     data-thread-inbox-row={row.key}
     data-inbox-open=""
     data-done={row.done ? "" : undefined}
@@ -426,29 +407,17 @@
     tip={tip(row)}
     labels={{ you: t("Você") }}
     onopen={(event) => onopen(row, event)}
-    menu={row.done ? undefined : onmenu?.(row)}
-    menuOpen={menuKey === row.key}
+    menu={menuOwner && !row.done ? openMenu(row) : undefined}
+    menuOpen={menu?.row.key === row.key && menu.binding === $menuState?.binding}
   >
-    {#snippet avatar()}<!-- Who spoke last (an agent: its mark), with the room's tile in the corner, as the rail draws
-        it. The DM list's avatar size (32px). --><span
-        data-inbox-speaker={speaker.kind}
-        class="relative block size-8 max-md:size-10"
-        >{#if speaker.kind === "agent"}<Avatar
-            subject={{ kind: "agent", via: speaker.via }}
-            size="base"
-            tint
-            class="size-8 text-base max-md:size-10 max-md:text-lg"
-          />{:else}<Avatar
-            subject={{
-              kind: "person",
-              email: speaker.email,
-              version: speaker.email
-                ? (avatarVersion(speaker.email) ?? undefined)
-                : undefined,
-            }}
-            size="xs"
-            class="size-8 max-md:size-10"
-          />{/if}<RoomAvatar
+    {#snippet avatar()}<span class="relative block size-8 max-md:size-10"
+        ><Avatar
+          subject={agent ?? person}
+          size={agent ? "base" : "xs"}
+          class={agent
+            ? "size-8 text-base max-md:size-10 max-md:text-lg"
+            : "size-8 max-md:size-10"}
+        /><RoomAvatar
           title={item.room}
           icon={roomIcon(item.book_id)}
           {lang}
@@ -457,3 +426,25 @@
         /></span
       >{/snippet}
   </InboxRow>{/snippet}
+
+{#key menu}{#if menu && menu.binding === $menuState?.binding}{@const {
+      row,
+      binding,
+      point,
+      seenId,
+    } = menu}<ThreadMenu
+      epic={{ id: row.item.thread, title: row.item.title, done: row.done }}
+      {point}
+      {t}
+      onclose={closeMenu}
+      oncopy={() => {
+        if (menuOwner?.owns(binding))
+          void copyThreadLink(row.item.book_id, row.item.thread, say, t);
+      }}
+      ondismiss={() =>
+        void menuOwner?.dismiss(binding, row.item, seenId, say, t)}
+      onstatus={onstatus && (() => onstatus?.(binding, row, say))}
+    />{/if}{/key}
+{#if menuOwner}<p role="status" aria-live="polite" class="sr-only">
+    {announcement}
+  </p>{/if}

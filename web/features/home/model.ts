@@ -3,6 +3,7 @@ import type {
   MeResult,
   SearchResult,
 } from "../../../shared/schemas";
+import { conversationOrder } from "../../lib/conversationOrder";
 import { appRouteHash, type AppRouteTarget } from "../apps/model";
 import { countsOf, roomNeedsYou, waitText } from "../waits/model";
 import { createApplicationCopy } from "../application/copy";
@@ -331,20 +332,51 @@ export const unreadCount = (
       ? "dot"
       : null;
 };
+/** Whether a chat row has unread activity, including an unread thread or an agent's message. */
+export function roomHasUnread(
+  room: RoomSummary,
+  counts: ReturnType<typeof countsOf>,
+  seen: number,
+  open = false,
+) {
+  return roomNeedsYou(counts, room.id) > 0 || (!open && !!unread(room, seen));
+}
 /** An ask of you by a person (m<msg>): it @s you, or a person asked you something. */
 export const asksYou = (wait: Wait) => wait.ref.startsWith("m");
-/** What your home knows about someone: a person from your rooms, a connection, who wrote to you, or a DM's other side. */
-const known = (me: MeResult | null, email: string) => [
-  ...(me?.people ?? []).filter((person) => person.email === email),
-  ...(me?.friends ?? []).filter((friend) => friend.email === email),
-  ...(me?.requests ?? []).filter((request) => request.email === email),
-  ...(me?.books ?? [])
-    .filter(
-      (room) =>
-        room.dm && email !== me?.email && roomMembers(room).includes(email),
-    )
-    .map((room) => ({ name: room.peer_name, avatar: room.peer_avatar })),
-];
+type PersonInfo = { name?: string | null; avatar?: number | null };
+// The account session replaces its snapshot when person data changes.
+const peopleBySnapshot = new WeakMap<MeResult, Map<string, PersonInfo>>();
+
+/** The home, Inbox and room views share these lookups for the same account snapshot. */
+function knownPerson(
+  me: MeResult | null,
+  email: string,
+): PersonInfo | undefined {
+  if (!me) return;
+  let people = peopleBySnapshot.get(me);
+  if (!people) {
+    const indexed = new Map<string, PersonInfo>();
+    const add = (email: string, source: PersonInfo) => {
+      const person = indexed.get(email) ?? {};
+      if (!person.name && source.name) person.name = source.name;
+      if (source.avatar && (!person.avatar || source.avatar > person.avatar))
+        person.avatar = source.avatar;
+      indexed.set(email, person);
+    };
+    // Names take the first source that has one. Picture versions take the newest.
+    for (const sources of [me.people, me.friends, me.requests])
+      for (const source of sources ?? []) add(source.email, source);
+    for (const room of me.books ?? []) {
+      if (!room.dm) continue;
+      const source = { name: room.peer_name, avatar: room.peer_avatar };
+      for (const member of roomMembers(room))
+        if (member !== me.email) add(member, source);
+    }
+    peopleBySnapshot.set(me, indexed);
+    people = indexed;
+  }
+  return people.get(email);
+}
 /** The newest of picture versions (they are timestamps): every source agrees on the newest one it has seen. */
 export const newestVersion = (
   versions: readonly (number | null | undefined)[],
@@ -358,12 +390,10 @@ export const newestVersion = (
 export const personVersion = (me: MeResult | null, email: string) =>
   me?.email === email
     ? me.avatar
-    : newestVersion(known(me, email).map((who) => who.avatar));
+    : (knownPerson(me, email)?.avatar ?? undefined);
 /** Their name when your home knows it, else their email. */
 export const personName = (me: MeResult | null, email: string) =>
-  (me?.email === email
-    ? me.name
-    : known(me, email).find((who) => who.name)?.name) || email;
+  (me?.email === email ? me.name : knownPerson(me, email)?.name) || email;
 export const roomMembers = (room: RoomSummary) =>
   (room.members ?? "").split(",").filter(Boolean);
 export const roomIcon = (room: RoomSummary) => roomIconUrl(room.id, room.icon);
@@ -520,11 +550,15 @@ export const homeWaitText = (wait: Wait, lang: HomeLanguage) =>
   plainWaitText(waitText(wait, createApplicationCopy(lang)));
 /**
  * The phone's list of rooms, like a chat app: every room and DM you talked in,
- * the one with the newest message first. Your own DM ("Você") only once you
- * wrote there.
+ * unread first, then the newest message in each group. Your own DM ("Você")
+ * appears once you wrote there.
  */
-export function chatList(me: MeResult | null) {
+export function chatList(
+  me: MeResult | null,
+  seen: Readonly<Record<string, number>> = {},
+) {
   if (!me) return [];
+  const counts = countsOf(me);
   const dms = new Map(switcherDms(me).map((entry) => [entry.room.id, entry]));
   return [...me.books]
     .filter(
@@ -532,8 +566,13 @@ export function chatList(me: MeResult | null) {
         !room.dm ||
         (dms.has(room.id) && (!dms.get(room.id)?.self || room.last_text)),
     )
-    .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
-    .map((room) => ({ room, dm: dms.get(room.id) }));
+    .map((room) => ({
+      room,
+      dm: dms.get(room.id),
+      at: room.updated_at ?? 0,
+      unread: roomHasUnread(room, counts, seen[room.id] ?? 0),
+    }))
+    .sort(conversationOrder);
 }
 /**
  * A room's newest message as one line under its name: "Você: …", "Ana: …",

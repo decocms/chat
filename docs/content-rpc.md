@@ -1,5 +1,11 @@
 # Content API (`POST /api/rpc`) and the ws-me data flow
 
+## Thread notifications
+
+`room.command` accepts `{ t: "thread.dismiss", id, client_id, seen_id? }` from a room member. The action applies to the caller's account and one open thread. It records a quiet system line and clears the caller's unread notification. Clients reuse the same `client_id` when they retry the action and send the last message ID shown when opening the menu as `seen_id`. This includes a question shown from their agent. Use zero when the row has no message. The server also counts posts the caller has already read in that thread. If a post that would restore following is newer than both positions, the command returns `thread changed`. Open the thread and try again. Once dismissed, a direct mention or a message from the person or their agent restores following. Reading a thread keeps the existing preference.
+
+`room.get` includes `dismissedThreads` for the caller. The `threadFollow` room event carries `{ dismissed: string[], unread?: string }` for the same person. The optional unread value is the restored thread when its new message is unread. The logged state notice uses `what: "threadFollow"`. The Inbox reads the preference through its existing endpoints. Account waits can include `thread_dismissed: 1` so they stay available as tasks or questions and stay out of the Inbox while dismissed. Older clients can still connect and use the existing commands. Until a client consumes the new snapshot field and event, it can mark a dismissed thread unread when new activity arrives. A client that ignores the account wait field can also show a task or question from that thread in its Inbox.
+
 This document describes the content API and the ws-me data flow (the realtime data flow). It is on for everyone (Gimenes, 2026-12-01). The Worker var `DATAFLOW_WSME` turns it off for all, or limits it to a list (see "The flag").
 
 ## The data flow
@@ -38,6 +44,10 @@ This document describes the content API and the ws-me data flow (the realtime da
 
    - A `state` event reads the room again (resumed, once for a burst of 500 ms).
    - Every command goes by `room.command`: the same commands as the room socket, with the same rules.
+
+### Read receipts and message sources
+
+Room members see read receipts in rooms and DMs. The `receipts` event and its cadence stay the same. New messages with a known source carry `sent_via`; older messages keep their stored fields. For released clients, `/api/me` reports both former switches as true, and the old POST routes `/api/me/read-receipts` and `/api/me/message-via` return `{ "on": true }` without changing any data.
 
 ### Catch-up
 

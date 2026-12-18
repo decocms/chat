@@ -23,7 +23,7 @@
    * The home's page (`/` and `/?inbox` on a desktop, `/?inbox` on a phone): your Inbox for all rooms, the threads
    * that are for you (ThreadInbox: the room sidebar's rows, with the room's name). It has no room, so it has no
    * scope. On a desktop the list is in the app's sidebar (InboxNav, Gimenes's Inbox v3) and this page is what is
-   * beside it (HomeDesk): Pamela's notice, or the thread you opened (the room itself, `room`). On a phone this page
+   * beside it (HomeDesk): the thread you opened, or, with none open, the smart Inbox opening (`/` lands there) (the room itself, `room`). On a phone this page
    * is the list, and a tap opens the thread in its room, which reads it; inbox zero is the reward: the agent's cube
    * and "All caught up".
    */
@@ -31,11 +31,14 @@
     owner,
     services,
     room,
+    idle,
   }: {
     owner: ApplicationInbox;
     services: BrowserApplicationServices;
     /** On a computer, the room the list opened (AppShell's room view beside the list). */
     room?: Snippet<[ApplicationRoomList]>;
+    /** On a computer, what is beside the list with no thread open (AppShell: the smart Inbox opening, or its error). */
+    idle?: Snippet;
   } = $props();
   const inbox = untrack(() => owner.state),
     t = untrack(() => services.t),
@@ -104,6 +107,7 @@
               {binding}
               {services}
               {room}
+              {idle}
             />{/snippet}</Snapshot
         >{/key}
     {:else if $application.route.kind === "home" && !$personal.me}
@@ -183,6 +187,7 @@
             if (binding && owner.owns(binding)) void owner.loadMore(binding);
           }}
           empty={left ? "" : t("Nada pra você agora.")}
+          menuOwner={owner}
         />{/if}
     </section>{/if}
 </div>

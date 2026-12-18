@@ -8,6 +8,7 @@
   import { appFocusRequest } from "../room-layout/focus";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import AttachmentCard, { cardIconClass } from "./AttachmentCard.svelte";
+  import ShareButton from "../apps/ShareButton.svelte";
   import { previewImage } from "../../../shared/composition";
   let {
     roomId,
@@ -109,7 +110,11 @@
             actions.openApp?.({ connection: "room", tool });
           }}
         >
-          {#snippet trailing()}<IconButton
+          {#snippet trailing()}{#if actions.appShare}<ShareButton
+                share={actions.appShare}
+                fileId={file.id}
+                t={vb.t}
+              />{/if}<IconButton
               label={vb.t("Abrir ao lado")}
               data-room-app-beside
               size="icon"

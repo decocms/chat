@@ -59,6 +59,7 @@ import {
   roomsOnly,
   unreadDms,
   titleOwnDm,
+  personName,
   personVersion,
   roomLabel,
   roomStatus,
@@ -2105,6 +2106,43 @@ test("one version rule: yours is your own; anyone else's is the newest any sourc
     roomAvatarVersion(scene({ "me@test.com": 99 }), value, "me@test.com"),
   ).toBe(2);
 });
+test("person lookups keep source order and use the current account snapshot", () => {
+  const email = "ana@test.com";
+  const friend = {
+    email,
+    name: "Ana from contacts",
+    avatar: 12,
+    joined: 1,
+    shared: 1,
+    dm: "dm00000000000000000004",
+  };
+  const initial = me({
+    people: [{ email, name: "Ana from rooms", avatar: 4, rooms: [] }],
+    friends: [friend],
+  });
+  expect([personName(initial, email), personVersion(initial, email)]).toEqual([
+    "Ana from rooms",
+    12,
+  ]);
+
+  const updated = {
+    ...initial,
+    people: [],
+    friends: [{ ...friend, name: "Ana updated", avatar: 20 }],
+  };
+  expect([personName(updated, email), personVersion(updated, email)]).toEqual([
+    "Ana updated",
+    20,
+  ]);
+  expect([personName(initial, email), personVersion(initial, email)]).toEqual([
+    "Ana from rooms",
+    12,
+  ]);
+
+  const otherAccount = me({ email: "other@test.com" });
+  expect(personName(otherAccount, email)).toBe(email);
+  expect(personVersion(otherAccount, email)).toBeUndefined();
+});
 test("a DM's peer: you only in your own DM, never your face for someone else's", () => {
   const dm = (members: string[], isDm = true) =>
     ({ me: "me@test.com", members, book: { dm: isDm } }) as unknown as Room;
@@ -2218,7 +2256,7 @@ test('the Inbox lists your own DM ("Você") like any other DM once something was
   expect(inboxDms(null)).toEqual([]);
 });
 
-test("the phone's chat list: newest first, and who wrote last before the line", async () => {
+test("the phone's chat list: unread first, then newest, and who wrote the preview", async () => {
   const { chatList, lastLine } = await import("../web/features/home/model");
   const a = room("aaaaaa", {
     updated_at: 100,
@@ -2240,11 +2278,19 @@ test("the phone's chat list: newest first, and who wrote last before the line", 
   const d = room("dddddd", {
     updated_at: 50,
     last_by: "ai",
+    last_agent_id: 7,
     last_text: "Lembrete",
   });
   const e = room("eeeeee", { updated_at: 80, summary: "Sobre o site" });
   const account = me({ books: [a, b, c, d, e] });
   expect(chatList(account).map((row) => row.room.id)).toEqual([
+    "dddddd",
+    "bbbbbb",
+    "cccccc",
+    "aaaaaa",
+    "eeeeee",
+  ]);
+  expect(chatList(account, { dddddd: 7 }).map((row) => row.room.id)).toEqual([
     "bbbbbb",
     "cccccc",
     "aaaaaa",

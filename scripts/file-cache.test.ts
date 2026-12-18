@@ -71,6 +71,34 @@ test("plain text and unknown types retain non-executable serving policies", () =
   expect(headers.vary).toBe("Cookie");
 });
 
+test("an .html stored as octet-stream is served as sandboxed HTML; an .html upload with no type is HTML", () => {
+  const stored = new Headers(
+    fileHeaders("application/octet-stream", "apps_share-concept.html"),
+  );
+  const html = new Headers(fileHeaders("text/html", "apps_share-concept.html"));
+  for (const header of [
+    "content-type",
+    "content-disposition",
+    "content-security-policy",
+    "x-content-type-options",
+  ])
+    expect(stored.get(header)).toBe(html.get(header));
+  expect(stored.get("content-security-policy")).toStartWith(
+    "sandbox allow-scripts;",
+  );
+  expect(stored.get("content-security-policy")).not.toContain(
+    "allow-same-origin",
+  );
+  expect(fileHeaders("application/octet-stream", "x.bin")["content-type"]).toBe(
+    "application/octet-stream",
+  );
+  expect(uploadType("", "report.html")).toBe("text/html");
+  expect(uploadType("application/octet-stream", "page.htm")).toBe("text/html");
+  expect(uploadType("application/octet-stream", "x.bin")).toBe(
+    "application/octet-stream",
+  );
+});
+
 test("uploaded HTML may load scripts, styles, fonts and images over https but stays sandboxed and offline", () => {
   const csp = fileHeaders("text/html", "report.html")[
     "content-security-policy"

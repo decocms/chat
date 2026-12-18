@@ -1644,6 +1644,279 @@ describe("chat", () => {
       },
     };
   }
+  test("CSS caps the message before observation and releases clipped media and keyboard focus after opening", async () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    const originalMatchMedia = window.matchMedia;
+    const originalCss = Object.getOwnPropertyDescriptor(window, "CSS");
+    const originalIntersection = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "IntersectionObserver",
+    );
+    let intrinsicSize = true;
+    Object.defineProperty(window, "CSS", {
+      configurable: true,
+      value: { supports: () => intrinsicSize },
+    });
+    let reduce = false;
+    window.matchMedia = (query) => {
+      const list = originalMatchMedia.call(window, query);
+      if (query.includes("prefers-reduced-motion"))
+        Object.defineProperty(list, "matches", { value: reduce });
+      return list;
+    };
+    const observations = new Map<Element, (blockSize: number) => void>();
+    globalThis.ResizeObserver = class extends originalResizeObserver {
+      constructor(private notify: ResizeObserverCallback) {
+        super(notify);
+      }
+      override observe(target: Element) {
+        observations.set(target, (blockSize) =>
+          this.notify(
+            [
+              {
+                target,
+                contentRect: target.getBoundingClientRect(),
+                borderBoxSize: [{ blockSize, inlineSize: 0 }],
+                contentBoxSize: [],
+                devicePixelContentBoxSize: [],
+              },
+            ],
+            this,
+          ),
+        );
+      }
+      override unobserve(target: Element) {
+        observations.delete(target);
+      }
+    };
+    const intersections = new Map<Element, (ratio: number) => void>();
+    Object.defineProperty(globalThis, "IntersectionObserver", {
+      configurable: true,
+      value: class {
+        private targets = new Set<Element>();
+        constructor(private notify: IntersectionObserverCallback) {}
+        observe(target: Element) {
+          this.targets.add(target);
+          intersections.set(target, (ratio) =>
+            this.notify(
+              [
+                {
+                  target,
+                  isIntersecting: ratio > 0,
+                  intersectionRatio: ratio,
+                } as IntersectionObserverEntry,
+              ],
+              this as unknown as IntersectionObserver,
+            ),
+          );
+        }
+        unobserve(target: Element) {
+          this.targets.delete(target);
+          intersections.delete(target);
+        }
+        disconnect() {
+          for (const target of this.targets) this.unobserve(target);
+        }
+      },
+    });
+    try {
+      const files = [
+        {
+          id: "photo",
+          name: "photo.png",
+          type: "image/png",
+          author: "you@test",
+          ts: 1,
+          size: 10,
+        },
+        {
+          id: "video",
+          name: "clip.mp4",
+          type: "video/mp4",
+          author: "you@test",
+          ts: 1,
+          size: 10,
+        },
+        {
+          id: "app",
+          name: "apps/demo.html",
+          type: "text/html",
+          author: "you@test",
+          ts: 1,
+          size: 10,
+        },
+      ];
+      const apps: string[] = [];
+      const { target } = renderChat(
+        {
+          ...fixture(),
+          messages: [
+            {
+              ...message(
+                1,
+                "Long message with a [visible link](https://example.test/).",
+              ),
+              files,
+              reactions: { "👍": ["me@test"] },
+            },
+            message(2, "Short reply"),
+          ],
+        },
+        {
+          actions: {
+            request: async () => ({ ok: true }),
+            draftReply: () => {},
+            reply: () => {},
+            navigate: () => {},
+            openFile: () => {},
+            openApp: ({ tool }) => apps.push(tool),
+          },
+        },
+      );
+      flushSync();
+
+      const row = target.querySelector<HTMLElement>("#m1")!;
+      const fold = row.querySelector<HTMLElement>("[data-message-fold]")!;
+      const body = fold.querySelector<HTMLElement>(
+        "[data-message-fold-content]",
+      )!;
+      const image = body.querySelector<HTMLElement>("[data-message-image]")!;
+      const video = body.querySelector<HTMLVideoElement>("video")!;
+      const app = body.querySelector<HTMLButtonElement>(
+        "[data-room-app-open]",
+      )!;
+      const short = target.querySelector<HTMLElement>(
+        "#m2 [data-message-fold-content]",
+      )!;
+      const link = body.querySelector<HTMLElement>(
+        'a[href="https://example.test/"]',
+      )!;
+      expect(fold.classList.contains("max-h-105")).toBe(true);
+      expect(fold.classList.contains("overflow-clip")).toBe(true);
+      expect(row.querySelector("[data-message-fold-toggle]")).toBeNull();
+
+      let playing = false;
+      const pauses: number[] = [];
+      Object.defineProperty(video, "paused", { get: () => !playing });
+      Object.defineProperty(video, "pause", {
+        value: () => {
+          pauses.push(video.currentTime);
+          playing = false;
+        },
+      });
+      for (const cap of target.querySelectorAll("[data-message-fold-limit]"))
+        observations.get(cap)!(420);
+      observations.get(body)!(456);
+      observations.get(short)!(416);
+      flushSync();
+      intersections.get(link)!(1);
+      intersections.get(image)!(0.5);
+      intersections.get(video)!(0);
+      intersections.get(app)!(0);
+      expect(link.hasAttribute("inert")).toBe(false);
+
+      const toggle = row.querySelector<HTMLButtonElement>(
+        "[data-message-fold-toggle]",
+      )!;
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(target.querySelector("#m2 [data-message-fold-toggle]")).toBeNull();
+      expect(image.hasAttribute("inert")).toBe(true);
+      expect(app.hasAttribute("inert")).toBe(true);
+
+      const selection = document.getSelection()!;
+      const range = document.createRange();
+      range.selectNodeContents(body.querySelector("[data-rich-content]")!);
+      selection.addRange(range);
+      body.click();
+      flushSync();
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      selection.removeAllRanges();
+
+      row.querySelector<HTMLElement>("[data-message-head] time")!.click();
+      flushSync();
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(image.hasAttribute("inert")).toBe(true);
+      expect(app.hasAttribute("inert")).toBe(true);
+      expect(fold.classList.contains("transition-[block-size]")).toBe(true);
+      expect(fold.classList.contains("max-h-105")).toBe(false);
+      const finish = () => {
+        const complete = new Event("transitionend", { bubbles: true });
+        Object.defineProperty(complete, "propertyName", { value: "height" });
+        fold.dispatchEvent(complete);
+        flushSync();
+      };
+      finish();
+      expect(image.hasAttribute("inert")).toBe(false);
+      expect(app.hasAttribute("inert")).toBe(false);
+      expect(document.activeElement === body).toBe(false);
+      app.click();
+      flushSync();
+      expect(apps).toEqual(["demo"]);
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+      playing = true;
+      video.currentTime = 12;
+      toggle.click();
+      flushSync();
+      expect(app.hasAttribute("inert")).toBe(true);
+      intersections.get(video)!(0.5);
+      expect(pauses).toEqual([12]);
+      expect(video.currentTime).toBe(12);
+      finish();
+
+      // A keyboard activation starts forward tab order inside the body after the controls are available.
+      toggle.focus();
+      toggle.click();
+      flushSync();
+      expect(document.activeElement === toggle).toBe(true);
+      expect(app.hasAttribute("inert")).toBe(true);
+      finish();
+      await tick();
+      expect(document.activeElement === body).toBe(true);
+      expect(app.hasAttribute("inert")).toBe(false);
+
+      toggle.click();
+      flushSync();
+      row.dispatchEvent(new CustomEvent("vb:message-unfold"));
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(app.hasAttribute("inert")).toBe(false);
+      reduce = true;
+      toggle.click();
+      flushSync();
+      expect(fold.classList.contains("max-h-105")).toBe(true);
+      expect(fold.classList.contains("transition-[block-size]")).toBe(false);
+      reduce = false;
+      intrinsicSize = false;
+      toggle.click();
+      flushSync();
+      expect(fold.classList.contains("max-h-105")).toBe(false);
+      expect(fold.classList.contains("transition-[block-size]")).toBe(false);
+      expect(app.hasAttribute("inert")).toBe(false);
+      observations.get(body)!(170);
+      flushSync();
+      expect(row.querySelector("[data-message-fold-toggle]")).toBeNull();
+      expect(
+        row.querySelector("[data-reaction-row]")?.previousElementSibling ===
+          fold,
+      ).toBe(true);
+      expect(
+        body.lastElementChild?.hasAttribute("data-message-attachments"),
+      ).toBe(true);
+    } finally {
+      document.getSelection()?.removeAllRanges();
+      if (originalCss) Object.defineProperty(window, "CSS", originalCss);
+      else Reflect.deleteProperty(window, "CSS");
+      window.matchMedia = originalMatchMedia;
+      if (originalIntersection)
+        Object.defineProperty(
+          globalThis,
+          "IntersectionObserver",
+          originalIntersection,
+        );
+      else Reflect.deleteProperty(globalThis, "IntersectionObserver");
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
   // Pop-in (web/features/chat/arrivals.ts): a row appended after the first draw opens like a new row of the user
   // center; the first draw, history loaded above, a row drawn again and reduced motion do not.
   describe("pop-in of new rows", () => {
@@ -3294,10 +3567,7 @@ describe("chat", () => {
     expect(row?.className.split(/\s+/)).not.toContain("mt-2");
     expect(row?.className.split(/\s+/)).not.toContain("-mt-1");
     expect(row?.className.split(/\s+/)).toContain(
-      "[[data-message-attachments]+&]:mt-2",
-    );
-    expect(row?.className.split(/\s+/)).toContain(
-      "[[data-interactive-state]+&]:mt-2",
+      "[[data-message-fold]:has(>[data-message-fold-content]>:is([data-message-attachments],[data-interactive-state]):last-child)+&]:mt-2",
     );
     // A click reacts; on yours it takes it back (the same toggle).
     bar(10).querySelector<HTMLElement>('[data-quick-react="😂"]')!.click();
@@ -3914,40 +4184,6 @@ describe("chat", () => {
     ).toBe("Visto por Claude de reader6@test.com");
     expect(target.querySelectorAll("[data-message-footer]")).toHaveLength(1);
   }, 30_000);
-  test("the read receipts setting is on by default, saves the switch and goes back when saving fails", async () => {
-    const target = window.document.createElement("div");
-    window.document.body.append(target);
-    const saved: boolean[] = [];
-    let fail = false;
-    const view = mountView("readReceipts", target, {
-      on: true,
-      lang: "pt",
-      save: async (on: boolean) => {
-        saved.push(on);
-        return fail ? null : on;
-      },
-    });
-    active.push(view);
-    const row = target.querySelector<HTMLElement>(
-      "[data-read-receipts-setting]",
-    )!;
-    expect(row.textContent).toContain("Confirmação de leitura");
-    expect(row.textContent).toContain("Nas salas aparece sempre");
-    const toggle = row.querySelector<HTMLButtonElement>('[role="switch"]')!;
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    toggle.click();
-    await tick();
-    flushSync();
-    expect(saved).toEqual([false]);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    fail = true;
-    toggle.click();
-    await tick();
-    flushSync();
-    expect(saved).toEqual([false, true]);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(row.querySelector('[role="alert"]') === null).toBe(false);
-  });
   test("Aprovar tudo in Settings: shows its state and turns it off", async () => {
     const target = window.document.createElement("div");
     window.document.body.append(target);
@@ -3969,41 +4205,6 @@ describe("chat", () => {
     flushSync();
     expect(saved).toEqual([false]);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-  });
-  test("Mostrar de onde envio minhas mensagens: in Portuguese and English, saves the switch", async () => {
-    const target = window.document.createElement("div");
-    window.document.body.append(target);
-    const saved: boolean[] = [];
-    const view = mountView("messageVia", target, {
-      on: true,
-      lang: "pt",
-      save: async (on: boolean) => (saved.push(on), on),
-    });
-    active.push(view);
-    const row = target.querySelector<HTMLElement>(
-      "[data-message-via-setting]",
-    )!;
-    expect(row.textContent).toContain("Mostrar de onde envio minhas mensagens");
-    expect(row.textContent).toContain("via Decochat for iOS");
-    const toggle = row.querySelector<HTMLButtonElement>('[role="switch"]')!;
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    toggle.click();
-    await tick();
-    flushSync();
-    expect(saved).toEqual([false]);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    const english = window.document.createElement("div");
-    window.document.body.append(english);
-    active.push(
-      mountView("messageVia", english, {
-        on: false,
-        lang: "en",
-        save: async (on: boolean) => on,
-      }),
-    );
-    expect(
-      english.querySelector("[data-message-via-setting]")?.textContent,
-    ).toContain("Show where I send messages from");
   });
   test("people and agents share one seen stack: no badge on a person, not yourself, names in the tooltip", async () => {
     const person = (id: number, author: string, text: string) => ({
@@ -5487,39 +5688,7 @@ describe("stable sidebar integration", () => {
     expect(pins.querySelector("form")).toBe(null);
     rendered.destroy();
   });
-  test("on a desktop the room's name is the main thread: no separate row, no message count, what waits on you (Gimenes #3989)", async () => {
-    const room = fixture();
-    const h = sidebar(room, {
-      thread: "e",
-      vb: {
-        ...vb,
-        epicBusy: () => null,
-        waitsIn: (id: string) =>
-          id === "main" ? [{ ref: "umain", text: "", author: "" }] : [],
-        needsYouIn: (id: string) => (id === "main" ? 1 : 0),
-        waitsInRoom: () => [],
-      },
-    });
-    const name = h.target.querySelector<HTMLButtonElement>(
-      "button[data-room-home]",
-    )!;
-    expect(name.textContent).toContain(room.book.title);
-    expect(
-      name.querySelector<HTMLElement>("[data-state-badge]")?.dataset.count,
-    ).toBe("1");
-    expect(name.getAttribute("aria-current")).toBeNull();
-    // No row for the room in the thread list, on any screen; nothing in the sidebar opens a task board.
-    expect(h.target.querySelector("button[data-room-title]")).toBeNull();
-    expect(h.target.querySelector("[data-board-toggle]")).toBeNull();
-    expect(h.target.textContent).not.toContain("Sala principal");
-    name.click();
-    expect(h.opened).toEqual(["main"]);
-    h.view.update({ ...h.props, thread: "main" });
-    await tick();
-    flushSync();
-    expect(name.getAttribute("aria-current")).toBe("page");
-  });
-  test("an unsent draft marks its thread's row and the room's name as it is typed, not the open thread, and leaves with the text", async () => {
+  test("an unsent draft marks its thread's row as it is typed, not the open thread, and leaves with the text", async () => {
     const room = fixture();
     const drafts = createComposerDrafts();
     const id = room.epics[0]!.id;
@@ -5531,24 +5700,19 @@ describe("stable sidebar integration", () => {
     };
     const row = () =>
       h.target.querySelector(`[data-inbox-row="${id}"] [data-inbox-draft]`);
-    const main = () => h.target.querySelector("[data-main-draft]");
     expect(row()).toBeNull();
     drafts.entry(scope).edit("meio pensamento");
-    drafts.entry({ ...scope, thread: "main" }).edit("na principal");
     await settle();
     expect(row()?.textContent?.replace(/\s+/g, " ").trim()).toBe(
       "Rascunho: meio pensamento",
     );
-    // The main thread is open: its composer shows the draft, the room's name does not.
-    expect(main()).toBeNull();
     h.view.update({ ...h.props, thread: id });
     await settle();
     expect(row()).toBeNull();
-    expect(main()?.getAttribute("aria-label")).toBe("Rascunho não enviado");
-    expect(main()?.closest("button[data-room-home]")).not.toBeNull();
-    drafts.entry({ ...scope, thread: "main" }).edit("  ");
+    h.view.update({ ...h.props, thread: "main" });
+    drafts.entry(scope).edit("  ");
     await settle();
-    expect(main()).toBeNull();
+    expect(row()).toBeNull();
     h.destroy();
     drafts.dispose();
   });
@@ -6493,11 +6657,12 @@ describe("stable sidebar integration", () => {
       let menu = await threadMenu(rendered, "e");
       expect(menu.labels).toEqual([
         "Copiar link da thread",
+        "Dispensar notificações",
         "Marcar como feita",
         "Webhooks",
       ]);
       // The status item shows ⌘⇧E (Ctrl+Shift+E off a Mac), the keys that do the same in the open thread.
-      expect(menu.keys).toEqual(["", "Ctrl+Shift+E", ""]);
+      expect(menu.keys).toEqual(["", "", "Ctrl+Shift+E", ""]);
       // The menu's key, then the digit of a first row (Control+1, and Meta+1 on a Mac).
       expect(menu.row.getAttribute("aria-keyshortcuts")).toMatch(
         /^Shift\+F10( Meta\+1)? Control\+1$/,
@@ -6655,52 +6820,6 @@ describe("stable sidebar integration", () => {
     expect(notices.at(-1)?.text).toBe("Thread de volta");
     // The thread was not open: nothing navigated.
     expect(rendered.opened).toEqual([]);
-    rendered.destroy();
-  }, 30_000);
-  test("the room's name on top has no menu (Gimenes 10178): a right-click, a long press or Shift+F10 open nothing", async () => {
-    const rendered = sidebar(fixture(), {
-      vb: {
-        ...vb,
-        epicBusy: () => null,
-        waitsIn: () => [],
-        needsYouIn: () => 0,
-      },
-    });
-    const header =
-      rendered.target.querySelector<HTMLElement>("[data-room-home]")!;
-    expect(header.hasAttribute("aria-keyshortcuts")).toBe(false);
-    header.dispatchEvent(
-      new window.MouseEvent("contextmenu", {
-        bubbles: true,
-        cancelable: true,
-        clientX: 20,
-        clientY: 20,
-      }),
-    );
-    header.focus();
-    header.dispatchEvent(
-      new window.KeyboardEvent("keydown", {
-        key: "F10",
-        shiftKey: true,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    header.dispatchEvent(
-      new window.PointerEvent("pointerdown", {
-        bubbles: true,
-        pointerType: "touch",
-        clientX: 20,
-        clientY: 20,
-      }),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 550));
-    await settleMenu();
-    expect(window.document.querySelector("[data-thread-menu]")).toBeNull();
-    // Its buttons are right after it.
-    expect(header.nextElementSibling?.hasAttribute("data-room-actions")).toBe(
-      true,
-    );
     rendered.destroy();
   }, 30_000);
 });
@@ -9001,10 +9120,10 @@ describe("room sidebar header and suggestion ownership", () => {
     await tick();
     expect(commands).toHaveLength(1);
   }, 30_000);
-  test("desktop bar title names the view, never the room again; a DM names the person; only an epic has actions", () => {
+  test("desktop bar title names the room, then the thread; a DM names the person; only an epic has actions", () => {
     const room = fixture();
     for (const [r, extra, title, actions] of [
-      [room, {}, "Sala principal", false],
+      [room, {}, room.book.title, false],
       [room, { thread: "e" }, "Epic", true],
       [room, { thread: "gone" }, "Sala principal", false],
       [
@@ -9020,17 +9139,15 @@ describe("room sidebar header and suggestion ownership", () => {
       ).toBe(title);
       expect(!!target.querySelector("[data-epic-bar-actions]")).toBe(actions);
     }
-    // The header's search stands in for "Sala principal" (Gimenes #3902); an epic keeps its title.
-    expect(
-      barTitle(room, { quietLabel: false }).target.querySelector(
-        "[data-thread-title]",
-      ),
-    ).toBe(null);
-    expect(
-      barTitle(room, { thread: "e", quietLabel: false })
-        .target.querySelector("[data-thread-title]")
-        ?.textContent?.trim(),
-    ).toBe("Epic");
+    const main = barTitle(room).target;
+    expect(main.querySelector("[data-room-home]")).toBeNull();
+    const child = barTitle(room, { thread: "e" }).target;
+    expect(child.querySelector("[data-room-home]")?.getAttribute("href")).toBe(
+      `/b/${room.id}`,
+    );
+    expect(child.querySelector("[data-inbox-crumb-room]")?.textContent).toBe(
+      room.book.title,
+    );
     // In an epic: the status pill right after the title (Gimenes #3975). No ✎ and no 🗑.
     const { target } = barTitle(room, { thread: "e" });
     expect(
@@ -9046,6 +9163,28 @@ describe("room sidebar header and suggestion ownership", () => {
     expect(
       target.querySelector("[data-thread-title]")?.nextElementSibling,
     ).toBe(target.querySelector("[data-epic-bar-actions]"));
+  });
+  test("the desktop thread title looks up the thread owner's avatar", () => {
+    const room = fixture(),
+      email = "thread-owner@test.com";
+    const seen: string[] = [];
+    const owner = {
+      ...room,
+      epics: room.epics.map((epic) =>
+        epic.id === "e" ? { ...epic, owner: email } : epic,
+      ),
+    };
+    barTitle(owner, {
+      thread: "e",
+      vb: {
+        ...bridge,
+        avatarVersion: (person: string) => {
+          seen.push(person);
+          return 37;
+        },
+      },
+    });
+    expect(seen).toContain(email);
   });
   test("desktop thread bar: no separate Marcar feito button, only the status pill (Gimenes, thread 3fc92ba9)", () => {
     const { target } = barTitle(fixture(), { thread: "e" });
@@ -9525,16 +9664,13 @@ describe("account", () => {
     flushSync();
     expect(document.body.textContent).not.toContain("Private A");
   });
-  test("Mostrar de onde envio minhas mensagens is on by default: a me without show_message_via shows the switch on", async () => {
-    // The fixture's me (home-fixtures) has no show_message_via: an older cache, or a server before the field.
+  test("Account leaves out the former read receipts and message source switches", async () => {
     await account();
-    expect(
-      document
-        .querySelector(
-          '[data-account] [data-message-via-setting] [role="switch"]',
-        )
-        ?.getAttribute("aria-checked"),
-    ).toBe("true");
+    const panel = document.querySelector("[data-account]");
+    expect(panel).not.toBeNull();
+    expect(panel?.querySelector("[data-read-receipts-setting]")).toBeNull();
+    expect(panel?.querySelector("[data-message-via-setting]")).toBeNull();
+    expect(panel?.querySelector("[data-auto-approve-setting]")).not.toBeNull();
   });
   test("unsupported device lock is explicit, never invokes a prompt and has an accessible label", async () => {
     await account();
@@ -10384,7 +10520,13 @@ test("Adicionar agent: usable computers first, disabled ones at the end, back an
     ["off", "offline"],
     ["empty", "empty"],
   ]);
-  expect($('[data-agent-wizard-step="1"]')).not.toBeNull();
+  // Step 1 has the three ways at once: no "Outras formas de conectar".
+  expect(
+    [...document.body.querySelectorAll("[data-agent-setup]")].map((el) =>
+      el.getAttribute("data-agent-setup"),
+    ),
+  ).toEqual(["computer", "sandbox", "once"]);
+  expect($("[data-agent-more]")).toBeNull();
   // Not installed: disabled. An older app (no kinds): Claude, with the note to update.
   expect(
     $<HTMLButtonElement>(
@@ -10405,18 +10547,12 @@ test("Adicionar agent: usable computers first, disabled ones at the end, back an
   expect($('[data-agent-wizard-machine="empty"]')?.textContent).toContain(
     "No agent found",
   );
-  // The other ways, and back.
-  $<HTMLButtonElement>("[data-agent-more]")!.click();
-  await settle();
-  expect($('[data-agent-setup="once"]')).not.toBeNull();
-  $<HTMLButtonElement>("[data-agent-wizard-back]")!.click();
-  await settle();
   // Pick, name, back, pick again.
   $<HTMLButtonElement>(
     '[data-agent-wizard-machine="mini"] [data-agent-wizard-kind="claude"]',
   )!.click();
   await settle();
-  expect($('[data-agent-wizard-step="2"]')).not.toBeNull();
+  expect($("[data-agent-add-name]")).not.toBeNull();
   expect($<HTMLInputElement>("[data-agent-add-name]")?.value).toBe("claude-2");
   $<HTMLButtonElement>("[data-agent-wizard-back]")!.click();
   await settle();
@@ -10732,7 +10868,7 @@ test("Editar agent for every agent: a session opened by hand here has the folder
 }, 30_000);
 // Source-only MCP catalog ownership; real iframe/remote OAuth gates run separately.
 describe("Apps catalog", () => {
-  async function appsFixture() {
+  async function appsFixture(room: Room = fixture()) {
     const { createAppsSession } = await import("../web/features/apps/session");
     const { toolOutput } = await import("../web/features/apps/tools");
     const connection = {
@@ -10780,7 +10916,7 @@ describe("Apps catalog", () => {
       call: async () => ({ result: toolOutput("result") }),
       context: async () => ({ ok: true as const }),
     };
-    const canonical = fixture(),
+    const canonical = room,
       owner = createAppsSession(api, {
         current: () => true,
         navigate: () => {},
@@ -10867,6 +11003,79 @@ describe("Apps catalog", () => {
     expect(h.bridgeLoads()).toBe(2);
     expect(button("Permitir")).toBeUndefined();
   });
+  test("Expand opens the app in the file viewer's full-screen stage, its only frame, and close puts it back", async () => {
+    const h = await appsFixture();
+    const settle = async () => {
+      for (let i = 0; i < 12; i++) {
+        await Promise.resolve();
+        await tick();
+        flushSync();
+      }
+    };
+    h.owner.open({ connection: "abcdef123456", tool: "screen" });
+    await settle();
+    const stage = () => document.querySelector<HTMLElement>("[data-app-stage]");
+    expect(stage()).toBeNull();
+    expect(h.target.querySelectorAll("iframe")).toHaveLength(1);
+    h.target.querySelector<HTMLButtonElement>("[data-app-expand]")!.click();
+    await settle();
+    // The same StageDialog component an image, a PDF or an HTML file opens in: its surface, title bar and close.
+    expect(stage()!.hasAttribute("data-stage")).toBe(true);
+    expect(stage()!.className).toContain("bg-call-stage");
+    expect(stage()!.className).toContain("h-dvh");
+    expect(stage()!.textContent).toContain("Screen");
+    expect(stage()!.querySelectorAll("iframe")).toHaveLength(1);
+    expect(h.target.querySelector("iframe")).toBeNull();
+    stage()!
+      .querySelector<HTMLButtonElement>('button[aria-label="Fechar"]')!
+      .click();
+    await settle();
+    expect(stage()).toBeNull();
+    expect(h.target.querySelectorAll("iframe")).toHaveLength(1);
+  }, 30_000);
+  test("the chat card's Expand opens that room app in the stage, not another one", async () => {
+    const h = await appsFixture({
+      ...fixture(),
+      id: "roomapps1",
+      filesAll: true,
+      files: [
+        {
+          id: "abc123",
+          name: "apps/demo.html",
+          type: "text/html",
+          author: "you@test",
+          ts: 1,
+          size: 10,
+        },
+      ],
+    });
+    const settle = async () => {
+      for (let i = 0; i < 12; i++) {
+        await Promise.resolve();
+        await tick();
+        flushSync();
+      }
+    };
+    const stage = () => document.querySelector<HTMLElement>("[data-app-stage]");
+    appFocusRequest.set("other");
+    h.owner.open({ connection: "room", tool: "demo" });
+    await settle();
+    expect(get(appFocusRequest)).toBeNull();
+    expect(stage()).toBeNull();
+    appFocusRequest.set("demo");
+    h.owner.open({ connection: "room", tool: "demo" });
+    await settle();
+    expect(get(appFocusRequest)).toBeNull();
+    expect(stage()!.textContent).toContain("demo");
+    expect(
+      stage()!.querySelector('a[download="demo.html"]')!.getAttribute("href"),
+    ).toBe("/api/books/roomapps1/files/abc123");
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    await settle();
+    expect(stage()).toBeNull();
+  }, 30_000);
   test("catalog text is escaped and form URL/scope drafts survive canonical catalog refresh", async () => {
     const h = await appsFixture();
     expect(h.target.textContent).toContain("<img src=x onerror=alert(1)>");
@@ -12119,5 +12328,381 @@ describe("the call is the app's (web/features/call/hub.ts)", () => {
       await unmount(instance);
       target.remove();
     }
+  });
+});
+
+describe("Equipe (mock B v3): agent chip, agents card, remove, Conectar agent", () => {
+  test("one row per person with one agent chip, no switch, the old closed section gone; the agents card; remove on hover; Conectar opens the modal", async () => {
+    const { default: Harness } = await import("./team-pane-harness.svelte");
+    const now = Date.now();
+    const room: Room = {
+      ...fixture(),
+      online: ["you@test"],
+      names: { "you@test": "Cecilia" },
+      // A fresh "doing" ack of your @claude: it is working (amber).
+      acks: [
+        {
+          msg_id: 1,
+          email: "me@test",
+          who: "claude-opus-5-5",
+          status: "doing",
+          ts: now,
+          note: null,
+          name: "claude",
+          kind: "claude",
+          agent_id: "a_claude",
+        },
+      ],
+    };
+    const process = (
+      id: string,
+      email: string,
+      name: string,
+      agent: string | null,
+    ) => ({
+      id,
+      email,
+      name,
+      agent,
+      who: "claude-opus-5-5",
+      repo: null,
+      listening: true,
+      all_rooms: false,
+      seen_at: now,
+      context: { tokens: 36, window: 200, at: now, limits: null },
+    });
+    const row = (
+      id: string,
+      name: string,
+      kind: "claude" | "codex",
+      on: boolean,
+    ) => ({
+      id,
+      name,
+      kind,
+      machine: "m1",
+      machine_name: "Mac de teste",
+      managed: true,
+      online: true,
+      on,
+      listening: on,
+      process: on ? "s1" : null,
+    });
+    const presence = {
+      mine: [
+        row("a_claude", "claude", "claude", true),
+        row("a_codex", "codex", "codex", false),
+      ],
+      machines: [],
+      agents: [
+        process("s1", "me@test", "claude", "a_claude"),
+        process("s2", "you@test", "claude", null),
+      ],
+      sandboxes: [],
+    };
+    const sidebar = {
+      room,
+      thread: "main",
+      vb: { ...vb, name: (email: string) => email.split("@")[0]! },
+      presence,
+      locale: "en-US",
+    } as unknown as SidebarProps;
+    const deliveries: [unknown, boolean][] = [];
+    const owner = {
+      account: "me@test",
+      roomId: "room1",
+      current: () => true,
+      delivery: async (target: unknown, on: boolean) => {
+        deliveries.push([target, on]);
+      },
+      state: writable({
+        data: {
+          claude_on: true,
+          sandboxes: [],
+          agents: presence.agents,
+          machines: [],
+          mine: presence.mine,
+        },
+        now,
+        askedAt: 0,
+        hasAgent: true,
+      }),
+    } as unknown as ComponentProps<
+      typeof import("../web/features/agents/AgentFoot.svelte").default
+    >["owner"];
+    const target = document.createElement("div");
+    document.body.append(target);
+    const instance = flushSync(() =>
+      mount(Harness, { target, props: { sidebar, owner } }),
+    );
+    active.push({
+      destroy: () =>
+        flushSync(() => {
+          void unmount(instance);
+        }),
+    });
+    flushSync();
+    await tick();
+    // One chip per person: the lead agent (the most active), its dot, and "+N" for the others.
+    const states = (email: string) =>
+      [
+        ...target.querySelectorAll(
+          `[data-team-marks="${email}"] [data-team-chip]`,
+        ),
+      ].map((chip) => [
+        chip.getAttribute("data-agent-provider"),
+        chip.getAttribute("data-team-mark"),
+        chip.getAttribute("data-team-chip-more"),
+        chip.querySelectorAll("[data-team-mark-dot]").length,
+      ]);
+    // You first, "você", your chip like everyone's: claude working leads, +1 (codex off). Cecilia's claude listening.
+    const people = [...target.querySelectorAll("[data-person]")].map((el) =>
+      el.getAttribute("data-person"),
+    );
+    expect(people).toEqual(["me@test", "you@test"]);
+    expect(
+      target
+        .querySelector('[data-person="me@test"] [data-person-you]')
+        ?.textContent?.trim(),
+    ).toBe("você");
+    expect(states("me@test")).toEqual([["claude", "working", "1", 1]]);
+    expect(
+      target
+        .querySelector('[data-person="me@test"] [data-team-chip]')
+        ?.textContent?.trim(),
+    ).toBe("✻+1");
+    expect(states("you@test")).toEqual([["claude", "listening", null, 1]]);
+    // Remove: a direct user-minus button with "Remove from room", its place kept on every row; never on your own.
+    expect(
+      target.querySelector('[data-person="me@test"] [data-remove]'),
+    ).toBeNull();
+    expect(
+      target.querySelector('[data-person="me@test"] [data-remove-slot]'),
+    ).not.toBeNull();
+    const remove = target.querySelector<HTMLElement>(
+      '[data-person="you@test"] [data-remove]',
+    )!;
+    expect(remove.getAttribute("aria-label")).toBe("Remover da sala");
+    expect(remove.classList.contains("invisible")).toBe(true);
+    expect(remove.querySelector("use")?.getAttribute("href")).toContain(
+      "user-minus-01",
+    );
+    expect(target.querySelector("[data-person-menu]")).toBeNull();
+    // No switch of an agent, no old rows with bars and @chips, no closed "Fila, setup e agents na nuvem".
+    expect(
+      target.querySelectorAll('[role="switch"]:not([data-people-access] *)')
+        .length,
+    ).toBe(0);
+    expect(
+      target.querySelector(
+        "[data-agent-presence], [data-context-bar], [data-agent-role], [data-agent-name]",
+      ),
+    ).toBeNull();
+    expect(
+      target.querySelector(
+        "[data-team-more], [data-agents], [data-agent-foot='team']",
+      ),
+    ).toBeNull();
+    // The email waits for a hover.
+    expect(
+      target
+        .querySelector('[data-person="you@test"] [data-person-email]')
+        ?.classList.contains("hidden"),
+    ).toBe(true);
+    // Under your row, only "Conectar agent".
+    const mine = target.querySelector("[data-team-mine]")!;
+    expect(
+      [...mine.querySelectorAll("button")].map((b) => b.textContent?.trim()),
+    ).toEqual(["Connect agent"]);
+    // The agents card of Cecilia: "Cecilia's agents · 1", the lead with @name, its client, status, model and context.
+    const mark = target.querySelector<HTMLElement>(
+      '[data-team-marks="you@test"] [data-team-chip]',
+    )!;
+    mark.focus();
+    await tick();
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    flushSync();
+    const card = document.body.querySelector<HTMLElement>("[data-hover-card]");
+    expect(card).not.toBeNull();
+    const text = card!.textContent ?? "";
+    for (const part of [
+      "Cecilia's agents",
+      "@claude",
+      "Claude Code",
+      "listening",
+      "Opus 5.5",
+      "18%",
+    ])
+      expect(text, part).toContain(part);
+    // Another person's agent has no plan usage (AgentCard's rule: your own agents only).
+    expect(card!.querySelector("[data-agent-usage]")).toBeNull();
+    mark.blur();
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    flushSync();
+    // Your chip's card: the working claude leads, codex is compact; no "Doing now" box.
+    const own = target.querySelector<HTMLElement>(
+      '[data-team-marks="me@test"] [data-team-chip]',
+    )!;
+    own.focus();
+    await tick();
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    flushSync();
+    const ownCard = [
+      ...document.body.querySelectorAll<HTMLElement>("[data-team-agents-card]"),
+    ].at(-1)!;
+    expect(
+      ownCard.querySelector("[data-team-agent-lead] [data-team-agent-name]")
+        ?.textContent,
+    ).toBe("@claude");
+    expect(
+      [
+        ...ownCard.querySelectorAll("[data-team-agent] [data-team-agent-name]"),
+      ].map((el) => el.textContent),
+    ).toEqual(["@codex"]);
+    expect(ownCard.textContent).not.toContain("Doing now");
+    expect(ownCard.querySelector("[data-agent-task]")).toBeNull();
+    own.blur();
+    // A click on your row opens your agents with their switches (mock v4): the same rows and switch as "Seus agents".
+    expect(document.body.querySelector("[data-agent-mine]")).toBeNull();
+    const self = target.querySelector<HTMLElement>('[data-person="me@test"]')!;
+    expect(self.hasAttribute("data-self-row")).toBe(true);
+    expect(
+      target
+        .querySelector('[data-person="you@test"]')!
+        .hasAttribute("data-self-row"),
+    ).toBe(false);
+    expect(
+      self.querySelector('[data-self-agents="hint"]')?.textContent?.trim(),
+    ).toBe("Your agents");
+    self.click();
+    flushSync();
+    await tick();
+    const panel = document.body.querySelector<HTMLElement>("[data-agent-mine]");
+    expect(panel).not.toBeNull();
+    expect(panel!.querySelector("h3")?.textContent?.trim()).toBe("Your agents");
+    expect(panel!.textContent).toContain("#Room · only changes here");
+    const switches = [
+      ...panel!.querySelectorAll<HTMLElement>('[role="switch"]'),
+    ];
+    expect(switches.length).toBe(2);
+    switches[1]!.click();
+    for (let i = 0; i < 5 && !deliveries.length; i++) {
+      flushSync();
+      await tick();
+    }
+    expect(deliveries).toEqual([[{ agent: "a_codex" }, true]]);
+    // Its "Conectar agent" closes it and opens the existing modal (the same as the row under yours), with its three
+    // ways and no "Outras formas".
+    expect(document.body.querySelector("[data-agent-wizard]")).toBeNull();
+    panel!.querySelector<HTMLButtonElement>("[data-agent-new]")!.click();
+    flushSync();
+    await tick();
+    expect(document.body.querySelector("[data-agent-mine]")).toBeNull();
+    const wizard = document.body.querySelector("[data-agent-wizard]");
+    expect(wizard).not.toBeNull();
+    expect(
+      [...wizard!.querySelectorAll("[data-agent-setup]")].map((el) =>
+        el.getAttribute("data-agent-setup"),
+      ),
+    ).toEqual(["computer", "sandbox", "once"]);
+    expect(wizard!.querySelector("[data-agent-more]")).toBeNull();
+    expect(
+      wizard!.querySelector("[data-agent-windows]")?.getAttribute("href"),
+    ).toBe("/download");
+  });
+  test("on a phone: ⋮ with the row's two actions in place of the remove button, and the chip opens the card as a sheet", async () => {
+    const { default: Harness } = await import("./team-pane-harness.svelte");
+    const now = Date.now();
+    const room: Room = {
+      ...fixture(),
+      online: ["you@test"],
+      names: { "you@test": "Cecilia" },
+    };
+    const agent = (id: string, name: string) => ({
+      id,
+      email: "you@test",
+      name,
+      agent: null,
+      who: "claude-opus-5-5",
+      repo: null,
+      listening: true,
+      all_rooms: false,
+      seen_at: now,
+      context: null,
+    });
+    const presence = {
+      mine: [],
+      machines: [],
+      agents: [agent("s1", "claude"), agent("s2", "claude-2")],
+      sandboxes: [],
+    };
+    const sidebar = {
+      room,
+      thread: "main",
+      vb: { ...vb, name: (email: string) => email.split("@")[0]! },
+      presence,
+      locale: "en-US",
+      appNavigation: { controller: { callbacks: { connect: async () => {} } } },
+    } as unknown as SidebarProps;
+    const owner = {
+      account: "me@test",
+      roomId: "room1",
+      current: () => true,
+      delivery: async () => {},
+      state: writable({
+        data: {
+          claude_on: true,
+          sandboxes: [],
+          agents: [],
+          machines: [],
+          mine: [],
+        },
+        now,
+        askedAt: 0,
+        hasAgent: false,
+      }),
+    } as unknown as ComponentProps<
+      typeof import("../web/features/agents/AgentFoot.svelte").default
+    >["owner"];
+    const target = document.createElement("div");
+    document.body.append(target);
+    const instance = flushSync(() =>
+      mount(Harness, { target, props: { sidebar, owner, phone: true } }),
+    );
+    active.push({
+      destroy: () =>
+        flushSync(() => {
+          void unmount(instance);
+        }),
+    });
+    flushSync();
+    await tick();
+    expect(
+      target.querySelector("[data-remove-slot], [data-remove]"),
+    ).toBeNull();
+    expect(
+      target.querySelector('[data-person="me@test"] [data-person-menu]'),
+    ).toBeNull();
+    expect(
+      target.querySelector('[data-person="you@test"] [data-person-menu]'),
+    ).not.toBeNull();
+    const chip = target.querySelector<HTMLElement>(
+      '[data-team-marks="you@test"] [data-team-chip]',
+    )!;
+    expect(chip.getAttribute("data-team-chip-more")).toBe("1");
+    chip.click();
+    flushSync();
+    await tick();
+    const sheet = document.body.querySelector<HTMLElement>(
+      '[data-team-agents-sheet="you@test"]',
+    );
+    expect(sheet).not.toBeNull();
+    expect(sheet!.querySelector("h2")?.textContent).toContain(
+      "Cecilia's agents",
+    );
+    expect(sheet!.querySelectorAll("[data-team-agent-name]").length).toBe(2);
   });
 });

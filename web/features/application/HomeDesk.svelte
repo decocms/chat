@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { onMount, untrack, type Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { get } from "svelte/store";
   import { paneFocus } from "../room-layout/focus";
   import type { BrowserApplicationServices } from "./browser";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   import type { ApplicationRoomList } from "./shellTypes";
-  import HomeNotice from "./HomeNotice.svelte";
+  import { editable, moveKey, stepKey } from "./listKeys";
   import {
     inboxTarget,
     threadInboxRows,
@@ -13,7 +13,8 @@
   } from "./threadInbox";
   /**
    * The desktop Home's page (Gimenes, Inbox v3), right of the app's sidebar (SmartSidebar: Conversas, or the
-   * DMs). Nothing open: Pamela's notice (HomeNotice). A thread the Inbox's list opened: the room itself
+   * DMs). Nothing open: `idle` (AppShell: the smart Inbox opening, or why it could not open; Pamela's notice,
+   * HomeNotice, is gone: `/` lands in the smart Inbox, Pamela 2026-12-17). A thread the Inbox's list opened: the room itself
    * (RoomScene, as a DM beside the DM list), opened as a look that reads that thread (`/b/:id?t=…&inbox=1`,
    * services: peek + reads), so its red number goes here and in the room. The open thread is the route: Back steps
    * through what you opened. Nothing opens by itself (that would read a thread you did not pick).
@@ -26,12 +27,15 @@
     binding,
     services,
     room,
+    idle,
   }: {
     owner: ApplicationInbox;
     binding: InboxBinding;
     services: BrowserApplicationServices;
     /** The room the list opened (AppShell's room view), with the list's header and Done. */
     room?: Snippet<[ApplicationRoomList]>;
+    /** Beside the list with no thread open (AppShell: the smart Inbox opening, or its error and retry). */
+    idle?: Snippet;
   } = $props();
   const opening = untrack(() => binding),
     inbox = untrack(() => owner.state),
@@ -45,15 +49,6 @@
       (row) => !$done.has(row.key),
     ),
   );
-  const loading = $derived(
-    !rows.length && ($inbox.phase === "loading" || $inbox.phase === "idle"),
-  );
-  // The notice's clock: its date line follows the day.
-  let now = $state(Date.now());
-  onMount(() => {
-    const timer = setInterval(() => (now = Date.now()), 60_000);
-    return () => clearInterval(timer);
-  });
   const current = () => owner.owns(opening);
 
   /** The thread open beside the list: the route's (`?inbox=1`), so Back and Forward follow what you opened. */
@@ -77,7 +72,7 @@
   }
   /** Marked done here: its row leaves the list (ThreadInbox animates it out) and the next thread opens in its place,
    *  or the one above when it was the last (Gimenes: "avança para a próxima thread"; opening it reads it). None left:
-   *  the notice. The done thread is not a step of Back. */
+   *  `/?inbox`, which opens the smart Inbox (AppShell). The done thread is not a step of Back. */
   function advance(key: string) {
     if (!current()) return;
     const at = rows.findIndex((row) => row.key === key);
@@ -102,47 +97,8 @@
       ondone: (thread) => advance(`${value.roomId}/${thread}`),
     };
   });
-  function editable(target: EventTarget | null) {
-    return (
-      target instanceof HTMLElement &&
-      (target.isContentEditable ||
-        ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
-        !!target.closest('[role="dialog"], [role="menu"]'))
-    );
-  }
-  /** The rows of the sidebar's list in view (SmartSidebar's pane): the DMs' links or Conversas' rows. */
-  const visibleRows = () => [
-    ...document.querySelectorAll<HTMLElement>(
-      "[data-home-pane][data-active] :is([data-dm] > a, [data-thread-inbox-row])",
-    ),
-  ];
-  /** Alt+↓ / Alt+↑: the row after (or before) the open one opens, wherever the focus is (the composer too). */
-  function step(event: KeyboardEvent) {
-    if (
-      !event.altKey ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      (event.key !== "ArrowDown" && event.key !== "ArrowUp") ||
-      document.querySelector('[role="dialog"], [role="menu"]')
-    )
-      return false;
-    const items = visibleRows();
-    if (!items.length) return false;
-    const at = items.findIndex(
-      (row) => row.getAttribute("aria-current") === "page",
-    );
-    const down = event.key === "ArrowDown";
-    const next =
-      at < 0 ? items[down ? 0 : items.length - 1] : items[at + (down ? 1 : -1)];
-    event.preventDefault();
-    if (!next) return true;
-    next.scrollIntoView({ block: "nearest" });
-    next.click();
-    return true;
-  }
   function keys(event: KeyboardEvent) {
-    if (current() && !event.defaultPrevented && step(event)) return;
+    if (current() && !event.defaultPrevented && stepKey(event)) return;
     if (
       !current() ||
       event.defaultPrevented ||
@@ -163,32 +119,7 @@
       }
       return;
     }
-    if (!["j", "k", "ArrowDown", "ArrowUp", "o"].includes(event.key)) return;
-    const items = visibleRows();
-    if (!items.length) return;
-    const focused = items.findIndex((row) => row === document.activeElement);
-    const at =
-      focused >= 0
-        ? focused
-        : items.findIndex((row) => row.getAttribute("aria-current") === "page");
-    if (event.key === "o") {
-      if (focused < 0) return;
-      event.preventDefault();
-      items[focused]!.click();
-      return;
-    }
-    const down = event.key === "j" || event.key === "ArrowDown";
-    const next =
-      items[
-        Math.max(
-          0,
-          Math.min(items.length - 1, at < 0 ? 0 : at + (down ? 1 : -1)),
-        )
-      ];
-    if (!next) return;
-    event.preventDefault();
-    next.focus();
-    next.scrollIntoView({ block: "nearest" });
+    moveKey(event);
   }
 </script>
 
@@ -210,13 +141,6 @@
       >
         {@render room(list)}
       </div>
-    {:else}<HomeNotice
-        {rows}
-        {loading}
-        {t}
-        locale={services.locale}
-        {now}
-        onopen={(row) => show(row)}
-      />{/if}
+    {:else}{@render idle?.()}{/if}
   </div>
 </section>

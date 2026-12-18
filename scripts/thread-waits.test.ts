@@ -51,13 +51,13 @@ function fixture() {
   db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT, last_id INTEGER, PRIMARY KEY (book_id, ref, email));
     CREATE TABLE books (id TEXT PRIMARY KEY, epics TEXT, title TEXT, owner TEXT);
     CREATE TABLE members (book_id TEXT, email TEXT);
-    CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT);
+    CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, vibe_stale_alerts INTEGER);
     CREATE TABLE events (name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER);
     CREATE TABLE human_reads (email TEXT, book_id TEXT, last_id INTEGER, PRIMARY KEY (email, book_id));
     CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER, PRIMARY KEY (email, book_id, msg_id));
     INSERT INTO books (id, title) VALUES ('room01', 'Produto');
     INSERT INTO members VALUES ('room01', '${voce}'), ('room01', '${ana}');
-    INSERT INTO users VALUES ('${voce}', 'Você Silva', 'voce'), ('${ana}', 'Ana Souza', 'ana');`);
+    INSERT INTO users (email, name, handle) VALUES ('${voce}', 'Você Silva', 'voce'), ('${ana}', 'Ana Souza', 'ana');`);
   const sql = {
     exec(query: string, ...params: (string | number | null)[]) {
       const text = query.trim();
@@ -134,16 +134,13 @@ function fixture() {
     await settle();
     return id;
   };
-  const messages = (id: string) =>
-    room
-      .query(`SELECT author, text FROM messages WHERE thread = ? ORDER BY id`)
-      .all(id) as { author: string; text: string }[];
+  const messagesForOwner = (id: string) => book.messages(id, 500, voce);
   /** Pretend the thread (and everything said in it) happened `ms` ago. */
   const age = (id: string, ms: number) => {
     room.query(`UPDATE epics SET ts = ts - ? WHERE id = ?`).run(ms, id);
     room.query(`UPDATE messages SET ts = ts - ? WHERE thread = ?`).run(ms, id);
   };
-  return { book, room, waits, thread, settle, messages, age };
+  return { book, room, db, waits, thread, settle, messagesForOwner, age };
 }
 
 test("an open thread you own is a wait in your Inbox, until it is done or deleted", async () => {
@@ -222,20 +219,21 @@ test("a new owner takes the wait over", async () => {
 
 test("@vibe calls the owner of a thread quiet for 3 days, once per quiet period", async () => {
   const f = fixture();
-  // @vibe's posts are off in code (src/vibePosts.ts): this tests the behavior for when they are on again.
-  f.book.vibePosts = true;
+  f.db
+    .prepare("UPDATE users SET vibe_stale_alerts = 1 WHERE email = ?")
+    .run(voce);
   const id = await f.thread("Migração", voce);
   f.book.addMessage(id, ana, "comecei");
   await f.settle();
 
   // Not yet 3 days: nothing, and it says when to look again.
   expect(await f.book.nudgeStale()).toBeGreaterThan(Date.now());
-  expect(f.messages(id).filter((m) => m.author === "ai")).toEqual([]);
+  expect(f.messagesForOwner(id).filter((m) => m.author === "ai")).toEqual([]);
 
   f.age(id, STALE_THREAD_MS + 60_000);
   await f.book.nudgeStale();
   await f.settle();
-  const said = f.messages(id).filter((m) => m.author === "ai");
+  const said = f.messagesForOwner(id).filter((m) => m.author === "ai");
   expect(said).toHaveLength(1);
   expect(said[0]!.text).toBe(
     "@voce essa thread está parada há 3 dias: marcar como feita, cancelar ou continuar?",
@@ -249,25 +247,32 @@ test("@vibe calls the owner of a thread quiet for 3 days, once per quiet period"
   // Same quiet period (its own line doesn't count as activity): no second call.
   await f.book.nudgeStale(Date.now() + STALE_THREAD_MS);
   await f.settle();
-  expect(f.messages(id).filter((m) => m.author === "ai")).toHaveLength(1);
+  expect(f.messagesForOwner(id).filter((m) => m.author === "ai")).toHaveLength(
+    1,
+  );
 
   // Someone speaks there: the call is over, the wait is quiet again, and no call until 3 more days.
   f.book.addMessage(id, voce, "vou continuar amanhã");
   await f.settle();
   expect(f.waits()[0]!.author).toBe("");
   await f.book.nudgeStale();
-  expect(f.messages(id).filter((m) => m.author === "ai")).toHaveLength(1);
+  expect(f.messagesForOwner(id).filter((m) => m.author === "ai")).toHaveLength(
+    1,
+  );
 
   // The next quiet period calls again.
   await f.book.nudgeStale(Date.now() + STALE_THREAD_MS + 60_000);
   await f.settle();
-  expect(f.messages(id).filter((m) => m.author === "ai")).toHaveLength(2);
+  expect(f.messagesForOwner(id).filter((m) => m.author === "ai")).toHaveLength(
+    2,
+  );
 });
 
 test("done and answer threads are never called about, and a pass calls about at most 3", async () => {
   const f = fixture();
-  // @vibe's posts are off in code (src/vibePosts.ts): this tests the behavior for when they are on again.
-  f.book.vibePosts = true;
+  f.db
+    .prepare("UPDATE users SET vibe_stale_alerts = 1 WHERE email = ?")
+    .run(voce);
   const done = await f.thread("Feita", voce);
   f.book.setEpicStatus(done, "done");
   const answer = await f.thread("Pergunta", voce);
@@ -279,20 +284,22 @@ test("done and answer threads are never called about, and a pass calls about at 
   const later = Date.now() + STALE_THREAD_MS + 60_000;
   const next = await f.book.nudgeStale(later);
   await f.settle();
-  expect(f.messages(done).filter((m) => m.author === "ai")).toEqual([]);
-  expect(f.messages(answer).filter((m) => m.author === "ai")).toEqual([]);
+  expect(f.messagesForOwner(done).filter((m) => m.author === "ai")).toEqual([]);
+  expect(f.messagesForOwner(answer).filter((m) => m.author === "ai")).toEqual(
+    [],
+  );
   const called = open.filter((id) =>
-    f.messages(id).some((m) => m.author === "ai"),
+    f.messagesForOwner(id).some((m) => m.author === "ai"),
   );
   expect(called).toHaveLength(3);
   expect(next).toBe(later + 3600_000); // the fourth one in the next pass
   // The alarm fires again sooner (a message, a board change): still no one more until the pass gap.
   expect(await f.book.nudgeStale(later + 600_000)).toBe(later + 3600_000);
   expect(
-    open.filter((id) => f.messages(id).some((m) => m.author === "ai")),
+    open.filter((id) => f.messagesForOwner(id).some((m) => m.author === "ai")),
   ).toHaveLength(3);
   await f.book.nudgeStale(later + 3600_000);
   expect(
-    open.filter((id) => f.messages(id).some((m) => m.author === "ai")),
+    open.filter((id) => f.messagesForOwner(id).some((m) => m.author === "ai")),
   ).toHaveLength(4);
 });

@@ -205,6 +205,7 @@ export function storedMessageRows(
       ...row,
       text: row.text ?? "", // raw-text: the stored projection (the room's wire, rendered as markdown)
       answers_ask: answersAsk,
+      quiet: row.quiet_line === 1 ? true : row.quiet,
       agent_name:
         typeof row.agent_name === "string" && row.agent_name
           ? row.agent_name

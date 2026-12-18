@@ -162,7 +162,7 @@ test("a group: the first two people", () => {
 test("the chat profile uses the PWA icon", () => {
   expect(avatarOf({ kind: "chat" })).toEqual({
     shape: "square",
-    picture: "/icon-192.png",
+    picture: "/icon-192.png?v=deco",
     fallback: { kind: "initials", name: "chat" },
   });
 });

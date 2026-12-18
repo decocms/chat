@@ -30,6 +30,7 @@ import { createAppsAuthority } from "../apps/authority";
 import { createApplicationPersonalChannel } from "./personal-channel";
 import { createRoomConnection } from "../../app/roomConnection";
 import type { ContentRpcClient } from "../../../shared/contentRpc";
+import type { RoomCommand } from "../../../shared/commands";
 import {
   createDataflowHub,
   createHttpCallChannel,
@@ -367,11 +368,14 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       home: () => navigate("/"),
       archived: () => navigate("/archived"),
       inbox: () => navigate("/?inbox"),
-      smartInbox: async () => {
+      smartInbox: async (replace = false) => {
+        const from = browser.href();
         const { id } = await personal.api.smartInbox(
           AbortSignal.timeout(15_000),
         );
-        navigate({ roomId: id, document: true });
+        // In place of a page you already left: nothing (you went elsewhere while it opened).
+        if (replace && browser.href() !== from) return;
+        navigate({ roomId: id, document: true }, replace);
       },
       rename: (id, title) =>
         root.read().room?.id === id && currentRoomId() === id
@@ -956,6 +960,20 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       };
     },
     actions: {
+      async dismissThread(
+        room: string,
+        command: Extract<RoomCommand, { t: "thread.dismiss" }>,
+      ) {
+        if (!options.contentRpc)
+          return { ok: false as const, error: "offline" };
+        const response = await options.contentRpc.call("room.command", {
+          room,
+          command,
+        });
+        return response.ok
+          ? { ok: true as const }
+          : { ok: false as const, error: response.error.message };
+      },
       navigate,
       home: () => navigate("/"),
       archived: () => navigate("/archived"),

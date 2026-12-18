@@ -1087,3 +1087,84 @@ test("at most BOT_THREADS_PER_HOUR new threads an hour for a bot in a room (429,
   const existing = await f.post(threadPath(b.id), { from_message_id: lines[0], title: "x" }, b.token);
   expect(existing.status).toBe(200);
 });
+
+// ---- Who is in the room (GET /bot/:id/rooms/:room/members) ----
+const membersPath = (id: string, domains?: string, r = room) =>
+  `/bot/${id}/rooms/${r}/members${domains === undefined ? "" : `?domains=${domains}`}`;
+const addMembers = (f: ReturnType<typeof fixture>, ...emails: string[]) =>
+  emails.forEach((e) =>
+    f.d1.exec(`INSERT INTO members (book_id, email) VALUES ('${room}', '${e}')`),
+  );
+
+test("members: every person at a listed domain is true, and no email is in the answer", async () => {
+  const { f, b, token } = await ready();
+  addMembers(f, "ana@deco.cx", "Bia@DECOCMS.com", "zeca@deco.cx");
+  const res = await f.get(membersPath(b.id, "deco.cx, decocms.com"), token);
+  expect(res.status).toBe(200);
+  expect(res.headers.get("cache-control")).toBe("no-store");
+  const text = await res.text();
+  expect(JSON.parse(text)).toEqual({ all_match: true });
+  for (const leak of ["ana", "bia", "zeca", "@", "deco"])
+    expect(text.toLowerCase()).not.toContain(leak);
+});
+
+test("members: one person outside the domains is false, and a lookalike domain does not match", async () => {
+  const { f, b, token } = await ready();
+  addMembers(f, "ana@deco.cx", "eva@gmail.com");
+  const no = await f.get(membersPath(b.id, "deco.cx"), token);
+  expect(await no.json()).toEqual({ all_match: false });
+  f.d1.exec(`DELETE FROM members WHERE email = 'eva@gmail.com'`);
+  addMembers(f, "x@notdeco.cx", "y@deco.cx.evil.com");
+  expect(await (await f.get(membersPath(b.id, "deco.cx"), token)).json()).toEqual(
+    { all_match: false },
+  );
+});
+
+test("members: bots and webhooks (.invalid) are not readers", async () => {
+  const { f, b, token } = await ready();
+  addMembers(f, "ana@deco.cx", channelBotEmail(b.id), "hook-1@webhook.invalid");
+  expect(await (await f.get(membersPath(b.id, "deco.cx"), token)).json()).toEqual(
+    { all_match: true },
+  );
+});
+
+test("members: a room with no person (only bots and webhooks) is false", async () => {
+  const { f, b, token } = await ready();
+  expect(await (await f.get(membersPath(b.id, "deco.cx"), token)).json()).toEqual(
+    { all_match: false },
+  );
+  addMembers(f, channelBotEmail(b.id), "hook-1@webhook.invalid");
+  expect(await (await f.get(membersPath(b.id, "deco.cx"), token)).json()).toEqual(
+    { all_match: false },
+  );
+});
+
+test("members: no live seat, wrong or no token, another room and a DM are the same 404", async () => {
+  const { f, b, token } = await ready();
+  addMembers(f, "ana@deco.cx");
+  const answers = [
+    await f.get(membersPath(b.id, "deco.cx", other), token),
+    await f.get(membersPath(b.id, "deco.cx"), "x".repeat(43)),
+    await f.get(membersPath(b.id, "deco.cx")),
+    await f.get(membersPath("0".repeat(16), "deco.cx"), token),
+  ];
+  expect(answers.map((r) => r.status)).toEqual([404, 404, 404, 404]);
+  await f.ops.uninstall(room, b.id);
+  expect((await f.get(membersPath(b.id, "deco.cx"), token)).status).toBe(404);
+});
+
+test("members: domains missing, empty or malformed is 400", async () => {
+  const { f, b, token } = await ready();
+  for (const d of [undefined, "", ",,", "a b", "deco.cx/x", "-x.com"])
+    expect((await f.get(membersPath(b.id, d), token)).status).toBe(400);
+  const many = Array.from({ length: 11 }, (_, i) => `d${i}.com`).join(",");
+  expect((await f.get(membersPath(b.id, many), token)).status).toBe(400);
+});
+
+test("members: over the rate it is 429 with Retry-After", async () => {
+  const { f, b, token } = await ready();
+  f.limit(false);
+  const res = await f.get(membersPath(b.id, "deco.cx"), token);
+  expect(res.status).toBe(429);
+  expect(res.headers.get("retry-after")).toBe("60");
+});

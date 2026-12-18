@@ -17,7 +17,13 @@ export const FOR_YOU_SCHEMA = [
     done INTEGER, status TEXT, tasks_done INTEGER, tasks_total INTEGER,
     PRIMARY KEY (book_id, thread, email))`,
   `CREATE INDEX IF NOT EXISTS for_you_email ON for_you (email, done, ts)`,
+  `CREATE TABLE IF NOT EXISTS thread_dismissals (book_id TEXT, thread TEXT, email TEXT, marker INTEGER,
+    dismissed INTEGER, revision INTEGER, PRIMARY KEY (book_id, thread, email))`,
 ];
+
+const FOLLOWING_SQL = (alias: "f" | "w") => `NOT EXISTS (
+  SELECT 1 FROM thread_dismissals d WHERE d.book_id = ${alias}.book_id AND d.thread = ${alias}.thread
+    AND d.email = ${alias}.email AND d.dismissed = 1)`;
 
 /** The reasons in their one order, so a set compares as a string. */
 export const REASONS: readonly InboxThreadReason[] = [
@@ -152,7 +158,7 @@ export const FOR_YOU_READ_SQL = `SELECT f.*, b.title AS room, u.name AS last_aut
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
   LEFT JOIN users u ON u.email = f.last_author
-  WHERE f.email = ?1 AND f.done = ?2 AND m.archived_at IS NULL AND b.deleted_at IS NULL
+  WHERE f.email = ?1 AND f.done = ?2 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL("f")}
   ORDER BY f.ts DESC LIMIT ?3`;
 export const FOR_YOU_OPEN_MAX = 200,
   FOR_YOU_DONE_MAX = 20;
@@ -244,6 +250,7 @@ export const FOR_YOU_GAPS_SQL = `SELECT w.book_id, b.title AS room, w.ref, w.thr
   WHERE w.email = ?1 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND w.thread IS NOT NULL AND w.thread != 'main'
     AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%' OR w.ref LIKE 'e%')
     AND NOT (w.ref LIKE 'a%' AND w.ts < ?2)
+    AND ${FOLLOWING_SQL("w")}
     AND NOT EXISTS (SELECT 1 FROM for_you f WHERE f.book_id = w.book_id AND f.thread = w.thread AND f.email = w.email)
   ORDER BY w.ts DESC LIMIT 100`;
 export type ForYouGap = {
@@ -315,7 +322,7 @@ export const FOR_YOU_PAGE_SQL = `SELECT f.*, b.title AS room, u.name AS last_aut
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
   LEFT JOIN users u ON u.email = f.last_author
-  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL
+  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL("f")}
     AND (?2 IS NULL OR f.ts < ?2 OR (f.ts = ?2 AND (f.book_id < ?3 OR (f.book_id = ?3 AND f.thread < ?4))))
   ORDER BY f.ts DESC, f.book_id DESC, f.thread DESC LIMIT ?5`;
 /** The open threads where something waits on the person (their red number, or a task, a question, a thread of
@@ -326,7 +333,7 @@ export const FOR_YOU_WAITING_SQL = `SELECT DISTINCT f.*, b.title AS room, u.name
   JOIN books b ON b.id = f.book_id
   JOIN waits w ON w.book_id = f.book_id AND w.thread = f.thread AND w.email = f.email
   LEFT JOIN users u ON u.email = f.last_author
-  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL
+  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL("f")}
     AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%')
   ORDER BY f.ts DESC LIMIT 100`;
 export const FOR_YOU_PAGE_MAX = 50;

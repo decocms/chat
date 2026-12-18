@@ -37,8 +37,8 @@
         })}
     tooltipSide="bottom"
     variant="success"
-    size="sm"
-    class="h-8 gap-1 rounded-full px-2.5 tabular-nums"
+    size="default"
+    class="gap-1 rounded-full px-2.5 tabular-nums"
     onclick={() => (inCall ? onopen() : call.join())}
     ><Icon icon="phone" size={14} />{people.length}</IconButton
   >{:else}<IconButton

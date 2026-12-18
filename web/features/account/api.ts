@@ -10,8 +10,18 @@ import {
   LoginsResult,
   OkResult,
   SetNameResult,
+  type SettingsUsage,
 } from "../../../shared/schemas";
 import type { FetchLike } from "../../app/transport";
+
+const settingsUsage = client().api.me["settings-usage"];
+
+export function recordSettingsUsage(event: SettingsUsage) {
+  void settingsUsage
+    .$post({ json: event }, { init: { keepalive: true } })
+    .catch(() => {});
+}
+
 export class AccountFailure extends Error {
   constructor(
     message: string,

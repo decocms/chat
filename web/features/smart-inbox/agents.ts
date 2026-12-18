@@ -55,8 +55,3 @@ export function ligarOptions(
     .sort((a, b) => Number(b.local) - Number(a.local));
   return { options, picked: options.find((o) => !o.here) ?? null };
 }
-
-/** An agent of yours is on in this room: the daily review can wake it (src/smartInbox.ts reviewDue). With none, the
- *  Inbox says "Ligue um agent para receber a revisão do dia" (SmartReviewHint). */
-export const reviewLinked = (data: Pick<AgentsResult, "mine">) =>
-  (data.mine ?? []).some((p) => p.on);
