@@ -30,7 +30,7 @@ import { createAppsAuthority } from "../apps/authority";
 import { createApplicationPersonalChannel } from "./personal-channel";
 import { createRoomConnection } from "../../app/roomConnection";
 import type { ContentRpcClient } from "../../../shared/contentRpc";
-import type { RoomCommand } from "../../../shared/commands";
+import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import {
   createDataflowHub,
   createHttpCallChannel,
@@ -205,6 +205,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         api: dataflowApi,
         cache: options.roomCache,
         account: () => get(personal.state).me?.email ?? null,
+        followingProjected: (book) => personal.followingProjected.set({ book }),
         storage: browser.storage,
       })
     : null;
@@ -554,6 +555,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
     roomEvent: (notice) => {
       if (dataflow && dataflowOn()) dataflow.receive(notice);
+      else if (
+        notice.change === "state" &&
+        notice.what === "threadFollowProjected"
+      )
+        personal.followingProjected.set({ book: notice.book });
     },
     resync: (seq) => {
       if (dataflow && dataflowOn()) dataflow.resync(seq);
@@ -963,7 +969,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       async dismissThread(
         room: string,
         command: Extract<RoomCommand, { t: "thread.dismiss" }>,
-      ) {
+      ): Promise<CommandOutcome> {
         if (!options.contentRpc)
           return { ok: false as const, error: "offline" };
         const response = await options.contentRpc.call("room.command", {
@@ -971,7 +977,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           command,
         });
         return response.ok
-          ? { ok: true as const }
+          ? {
+              ok: true as const,
+              dismiss_revision: response.result.dismiss_revision,
+            }
           : { ok: false as const, error: response.error.message };
       },
       navigate,

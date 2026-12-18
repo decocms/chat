@@ -12,7 +12,7 @@
   import ProfileSettings from "../profile/ProfileSettings.svelte";
   import CustomEmojiSettings from "./CustomEmojiSettings.svelte";
   import AutoApproveSetting from "./AutoApproveSetting.svelte";
-  import VibeStaleAlertsSetting from "./VibeStaleAlertsSetting.svelte";
+  import NotificationLevelSetting from "./NotificationLevelSetting.svelte";
   import ThemeIcon from "../app-navigation/ThemeIcon.svelte";
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
@@ -563,10 +563,18 @@
                     on={$view.me.auto_approve !== false}
                     lang={en ? "en" : "pt"}
                   />{/key}
-                {#key $view.me.email}<VibeStaleAlertsSetting
-                    on={$view.me.vibe_stale_alerts === true}
-                    lang={en ? "en" : "pt"}
-                  />{/key}
+                <NotificationLevelSetting
+                  value={$view.notificationLevelPending ??
+                    $view.me.notification_level ??
+                    "mentions"}
+                  legacyStale={$view.me.notification_level === undefined &&
+                    $view.me.vibe_stale_alerts === true}
+                  busy={!!$view.notificationLevelPending}
+                  failed={$view.notificationLevelError ?? false}
+                  lang={en ? "en" : "pt"}
+                  onchange={(level) =>
+                    owner.setNotificationLevel(rendered, level)}
+                />
                 <div class={rowClass}>
                   <span>{en ? "Archived rooms" : "Salas arquivadas"}</span>
                   <Button

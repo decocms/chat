@@ -19,6 +19,7 @@
   import { windowStyle } from "./windowStyle";
   import { createFlipList } from "../../lib/components/flipList";
   import Icon from "../../lib/studio/Icon.svelte";
+  import Button from "../../lib/studio/Button.svelte";
   import type { RoomSearchResult } from "../../../shared/schemas";
   import { NO_SEARCH, type SearchFilter } from "../chat/roomSearch";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
@@ -45,9 +46,13 @@
     inboxTaskCount,
     inboxView,
     type InboxFilter,
+    scopedForYou as inScope,
+    scopedForYouPreview,
+    type ScopedForYou,
   } from "./inbox";
   let {
     room,
+    scopedForYou,
     thread,
     vb,
     drafts,
@@ -61,6 +66,7 @@
     menuThread,
   }: {
     room: Room;
+    scopedForYou?: ScopedForYou;
     thread: string;
     vb: SidebarBridge;
     /** The threads with an unsent draft on this device, each with its line (composer/drafts.ts `unsent`). */
@@ -80,7 +86,7 @@
     /** A live call, between the sidebar header and thread rows. */
     beforeRows?: Snippet;
     /** A thread row's menu (ThreadMenu, drawn by the sidebar): the opener of one thread's row. */
-    onmenu?: (id: string) => OpenRoomMenu;
+    onmenu?: (id: string, seenId: number, at: number) => OpenRoomMenu;
     /** The thread whose menu is open. */
     menuThread?: string;
   } = $props();
@@ -102,8 +108,39 @@
       kept,
     );
   });
-  // Unread threads first, then newest activity and each chip's count.
-  const whole = $derived(inboxView(allRows, "all"));
+  // Sort once. The server page and the bounded preview share the room's display order.
+  const all = $derived(inboxView(allRows, "all"));
+  const preview = $derived(
+    scopedForYou
+      ? scopedForYouPreview(all.rows, scopedForYou)
+      : new Set<string>(),
+  );
+  const whole = $derived.by(() => {
+    const scope = scopedForYou;
+    if (!scope) return all;
+    let you = 0;
+    const rows = all.rows.map((row) => {
+      const forYou = inScope(row, scope, preview);
+      if (forYou) you++;
+      return forYou === row.forYou ? row : { ...row, forYou };
+    });
+    return { rows, counts: { ...all.counts, you } };
+  });
+  let missingPreview = "";
+  $effect(() => {
+    const scope = scopedForYou;
+    if (scope && !scope.replicaChanged) return;
+    const missing = scope
+      ? [...preview]
+          .filter((id) => !scope.ids.has(id) && !scope.dismissals?.has(id))
+          .sort()
+          .join(",")
+      : "";
+    if (missing && missing !== missingPreview)
+      untrack(() => scope?.replicaChanged?.());
+    missingPreview = missing;
+  });
+  const scopeLoading = $derived(!!scopedForYou?.loading && !whole.counts.you);
   // The three chips always show (inboxChips). A room opens on the chip you last picked, or on "Todas" when "Pra você"
   // has nothing (inboxLanding): once per room, when its threads are there. Later changes in the room (you close its
   // last thread for you) do not move you: "Pra você" then shows its empty state.
@@ -111,11 +148,13 @@
   // The room whose landing chip is decided: from then on `filter` is the chip.
   let landed = $state("");
   const landing = $derived(
-    inboxLoading(room) ? picked : inboxLanding(picked, whole.counts),
+    inboxLoading(room) || scopeLoading || scopedForYou?.retry
+      ? picked
+      : inboxLanding(picked, whole.counts),
   );
   $effect(() => {
     const id = room.id,
-      wait = inboxLoading(room),
+      wait = inboxLoading(room) || scopeLoading || scopedForYou?.retry,
       chip = landing;
     untrack(() => {
       if (wait || landed === id) return;
@@ -605,6 +644,17 @@
   <div
     data-inbox-scroll
     bind:this={scroller}
+    onscroll={(event) => {
+      if (
+        active !== "you" ||
+        searching ||
+        !scopedForYou?.more ||
+        scopedForYou.paging
+      )
+        return;
+      const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+      if (scrollHeight - scrollTop - clientHeight < 120) scopedForYou.more();
+    }}
     class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-2 [overflow-anchor:none]"
   >
     <!-- Results ↔ list: one short fade (CSS), not a cut. -->
@@ -625,8 +675,12 @@
             {search}
             onjump={(id, thread) =>
               onjump ? onjump(id, thread) : onopen(thread)}
-          />{:else if loading}<InboxSkeleton
-          />{:else if open && !shown.length}<div
+          />{:else if loading || (active === "you" && scopeLoading)}<InboxSkeleton
+          />{:else if active === "you" && scopedForYou?.retry && !shown.length}
+          <p class="px-3 py-6 text-center text-[13px] text-muted-foreground">
+            {vb.t("Não deu para carregar as threads.")}
+          </p>
+        {:else if open && !shown.length}<div
             data-inbox-empty="you"
             class="flex flex-1 flex-col items-center justify-center gap-2.5 px-3 py-6"
           >
@@ -745,7 +799,13 @@
                     {tip}
                     labels={{ you: vb.t("Você") }}
                     onopen={() => onopen(row.epic.id)}
-                    menu={out ? undefined : onmenu?.(row.epic.id)}
+                    menu={out
+                      ? undefined
+                      : onmenu?.(
+                          row.epic.id,
+                          draft ? 0 : (row.lastId ?? 0),
+                          row.at,
+                        )}
                     menuOpen={menuThread === row.epic.id}
                     shortcut={digits.has(row.epic.id)
                       ? digitKeys(digits.get(row.epic.id)!)
@@ -784,5 +844,21 @@
             {/each}
           </div>{/if}
       </div>{/key}
+    {#if !searching && active === "you" && scopedForYou?.retry}
+      <Button
+        variant="ghost"
+        size="sm"
+        class="my-2 self-center"
+        onclick={scopedForYou.retry}>{vb.t("Tentar de novo")}</Button
+      >
+    {:else if !searching && active === "you" && scopedForYou?.more}
+      <Button
+        variant="ghost"
+        size="sm"
+        class="my-2 self-center"
+        disabled={scopedForYou.paging}
+        onclick={scopedForYou.more}>{vb.t("Mostrar mais")}</Button
+      >
+    {/if}
   </div>
 </div>

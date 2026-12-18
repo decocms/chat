@@ -109,6 +109,9 @@ import {
   MessageViaResult,
   VibeStaleAlertsBody,
   SettingsUsageBody,
+  NotificationLevelBody,
+  type NotificationLevelResult,
+  type NotificationLevel,
   ReadReceiptsResult,
   SetHandleBody,
   type SetHandleResult,
@@ -343,6 +346,7 @@ export interface ApiServices {
   inboxThreads(page?: {
     limit: number;
     cursor?: string;
+    room?: string;
   }): Promise<InboxThreadsResult>;
   /** Mark an open thread done from the Inbox; false = no such open thread. */
   threadDone(roomId: string, epicId: string): Promise<boolean>;
@@ -645,6 +649,9 @@ export interface ApiServices {
   setProfilePublic(on: boolean): Promise<ProfileSettingsResult>;
   /** "Aprovar tudo" for your account (src/agent.ts permission_wait), on or off. */
   setAutoApprove(on: boolean): Promise<AutoApproveResult>;
+  setNotificationLevel(
+    level: NotificationLevel,
+  ): Promise<NotificationLevelResult>;
   setVibeStaleAlerts(on: boolean): Promise<{ on: boolean }>;
   /** Change your @handle (unique); "taken" when someone has it. */
   setHandle(
@@ -1411,6 +1418,7 @@ export const accountApi = api
         limit: one(value.limit) || undefined,
         cursor: one(value.cursor) || undefined,
         via: one(value.via) || undefined,
+        room: one(value.room) || undefined,
       };
     }),
     async (c) => {
@@ -1426,8 +1434,12 @@ export const accountApi = api
         (await c
           .get("svc")
           .inboxThreads(
-            Number.isFinite(limit) && limit > 0
-              ? { limit, cursor: q.cursor }
+            q.room || (Number.isFinite(limit) && limit > 0)
+              ? {
+                  limit: Number.isFinite(limit) && limit > 0 ? limit : 10,
+                  cursor: q.cursor,
+                  room: q.room,
+                }
               : undefined,
           )) satisfies InboxThreadsResult,
         200,
@@ -3068,6 +3080,19 @@ export const meApi = botsApi
     svc.track("settings_usage", { section, kind });
     return c.body(null, 204, noStore);
   })
+  .post(
+    "/api/me/notification-level",
+    body(NotificationLevelBody),
+    async (c) => {
+      const svc = c.get("svc");
+      if (!svc.sameOrigin)
+        return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+      const { level } = c.req.valid("json");
+      const result = await svc.setNotificationLevel(level);
+      svc.track("notification_level", { level });
+      return c.json(result satisfies NotificationLevelResult, 200, noStore);
+    },
+  )
   .post("/api/me/vibe-stale-alerts", body(VibeStaleAlertsBody), async (c) => {
     const svc = c.get("svc");
     if (!svc.sameOrigin)

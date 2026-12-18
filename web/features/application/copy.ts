@@ -83,6 +83,7 @@ const EN: Readonly<Record<string, string>> = {
   "Esperando confirmação…": "Waiting for confirmation…",
   Remover: "Remove",
   "Tentar de novo": "Try again",
+  "Não deu para carregar as threads.": "Couldn’t load threads.",
   "enviando…": "sending…",
   "Não enviada": "Not sent",
   "A sala recusou esta mensagem. Seu rascunho foi mantido.":
@@ -813,7 +814,19 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu pra marcar como feita. Tente de novo.":
     "Couldn't mark it as done. Try again.",
   "Copiar link da thread": "Copy thread link",
-  "Dispensar notificações": "Dismiss notification",
+  "Não tenho interesse": "Not interested",
+  "Nível de notificações": "Notification level",
+  "Só menções": "Mentions only",
+  Atividade: "Activity",
+  Detalhado: "Detailed",
+  "Menções, respostas e avisos dirigidos a você.":
+    "Mentions, replies, and alerts addressed to you.",
+  "Também avisa sobre atividade nas threads que você acompanha.":
+    "Also alerts you about activity in threads you follow.",
+  "Inclui a atividade e os avisos de threads paradas ou fechadas.":
+    "Includes activity and alerts about stalled or closed threads.",
+  "Os avisos de threads paradas continuam ligados até você escolher um nível.":
+    "Stalled-thread alerts stay on until you choose a level.",
   "Notificações dispensadas": "Notifications dismissed",
   "A thread tem mensagens novas. Abra a thread e tente de novo.":
     "There are new messages. Open the thread and try again.",

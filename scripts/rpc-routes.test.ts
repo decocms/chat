@@ -496,6 +496,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     }),
     setProfilePublic: async (on) => ({ handle: "test", public: on }),
     setAutoApprove: async (on) => ({ on }),
+    setNotificationLevel: async (level) => ({ level }),
     setVibeStaleAlerts: async (on) => {
       saved.push({ table: "vibe_stale_alerts", value: String(on) });
       return { on };
@@ -656,6 +657,21 @@ test("legacy account routes report always on and do not save a preference", asyn
       expect((await f.json(route, body)).status).toBe(400);
   }
   expect(f.saved).toEqual([]);
+});
+
+test("POST /api/me/notification-level validates the level and same-origin session", async () => {
+  const target = "/api/me/notification-level";
+  const f = fixture();
+  for (const level of ["mentions", "activity", "verbose"]) {
+    const response = await f.json(target, { level });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ level });
+  }
+  expect((await f.json(target, { level: "everything" })).status).toBe(400);
+  expect(
+    (await fixture({ sameOrigin: false }).json(target, { level: "activity" }))
+      .status,
+  ).toBe(403);
 });
 
 test("POST /api/me/vibe-stale-alerts saves a strict boolean for the signed-in person", async () => {

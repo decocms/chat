@@ -40,14 +40,18 @@
   } = $props();
   const inbox = untrack(() => owner.state),
     done = untrack(() => owner.done),
+    dismissals = untrack(() => owner.dismissals),
     personal = untrack(() => services.personal.state),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const followed = $derived(
-    threadInboxRows($inbox.threads, $personal.me, $personal.activity).filter(
-      (row) => !$done.has(row.key),
-    ),
+    threadInboxRows(
+      $inbox.threads,
+      $personal.me,
+      $personal.activity,
+      $dismissals,
+    ).filter((row) => !$done.has(row.key)),
   );
   // The conversation open beside the list (a DM is drawn in the home's frame): no number on its row while you read.
   const openRoom = $derived(
@@ -177,7 +181,8 @@
             if (binding) void owner.refresh(binding);
           }}
           retryLabel={t("Tentar de novo")}
-        />{:else}<ThreadInbox
+        />{/if}
+      {#if !$inbox.error || rows.length}<ThreadInbox
           {rows}
           conversations={conversationItems}
           me={$personal.me?.email ?? ""}

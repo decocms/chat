@@ -148,7 +148,10 @@ export const ContentMethods = {
    *  to your tab alone (files, doc, versions, history, a repeated send). A refusal is -32000 with the reason. */
   "room.command": {
     params: z.object({ room, command: RoomCommandSchema }),
-    result: z.object({ events: z.array(z.unknown()) }),
+    result: z.object({
+      events: z.array(z.unknown()),
+      dismiss_revision: z.optional(z.number()),
+    }),
   },
   /** Your app shows this room (thread), or left it (here: false). Send it every 30 s while the room is open: the room
    *  counts you as online, reads what arrives in that thread for you, and sends you its live events over /realtime.
