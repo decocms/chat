@@ -132,7 +132,12 @@ export const RoomEventSchemas = {
     avatars: z.optional(z.record(str, num)),
   }),
   files: event("files", { files: z.array(AttachmentSchema) }),
-  fileAdd: event("fileAdd", { file: AttachmentSchema }),
+  // msg: the message an agent's upload was posted with (src/agent.ts upload_file): a room app of this file waits
+  // for it before it reads the room (web/features/apps/AppFrame.svelte).
+  fileAdd: event("fileAdd", {
+    file: AttachmentSchema,
+    msg: z.optional(z.object({ id: num, thread: str })),
+  }),
   // Files that changed or left the room (a deleted message takes its files): only those, never the whole list.
   // filesN = how many files the room has now.
   filesPatch: z.extend(FilesPatchSchema, {

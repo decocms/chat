@@ -934,6 +934,9 @@ app.put("/api/upload/:token", async (c) => {
       link.type,
       body,
       link.filename,
+      undefined,
+      false,
+      false,
     );
     c.executionCtx.waitUntil(
       track(c.env, "file_uploaded", {
@@ -946,13 +949,32 @@ app.put("/api/upload/:token", async (c) => {
         },
       }),
     );
-    const posted = await bookStub(c.env, link.book_id).agentPost(
-      link.book_id,
-      link.email,
-      link.message,
-      link.thread || "main",
-      [meta.id],
-      link.model,
+    // The file reaches the tabs after its message, posted or not (storeFile announce=false), with its id.
+    const thread = link.thread || "main",
+      announce = (msg?: { id: number; thread: string }) =>
+        bookStub(c.env, link.book_id).announceFiles(
+          link.book_id,
+          [meta.id],
+          msg,
+        );
+    let posted: Awaited<
+      ReturnType<ReturnType<typeof bookStub>["agentPost"]>
+    >;
+    try {
+      posted = await bookStub(c.env, link.book_id).agentPost(
+        link.book_id,
+        link.email,
+        link.message,
+        thread,
+        [meta.id],
+        link.model,
+      );
+    } catch (error) {
+      await announce();
+      throw error;
+    }
+    await announce(
+      posted.ok && posted.id ? { id: posted.id, thread } : undefined,
     );
     if (posted.ok) await openMade(c.env, link.book_id, link.email, meta);
     if (posted.ok && posted.id)

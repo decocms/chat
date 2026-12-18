@@ -8105,6 +8105,23 @@ export class Book extends DurableObject<Env> {
       .run();
     this.pokeMembers(true);
   }
+  /** fileAdd for files indexed without one (storeFile announce=false), after their message, with that message's id:
+   *  a room app of the file waits for the message before it reads the room (Room.fileMsgs). */
+  async announceFiles(
+    bookId: string,
+    fileIds: string[],
+    msg?: { id: number; thread: string },
+  ) {
+    this.bind(bookId);
+    for (const id of fileIds)
+      for (const file of storedFileRows(
+        this.sql
+          .exec(`SELECT * FROM files WHERE id = ? AND deleted IS NULL`, id)
+          .toArray(),
+        (kind) => console.warn("book stored projection", kind),
+      ))
+        this.broadcast({ t: "fileAdd", file, ...(msg ? { msg } : {}) });
+  }
   /** A file in the room that no deleted message took away: its name and type. A public app link (src/share.ts)
    *  serves only such a file, for nobody in particular, so a deleted one is gone for it, also for the owner. */
   async liveFile(bookId: string, fileId: string) {
@@ -13738,7 +13755,9 @@ export class Book extends DurableObject<Env> {
         f.ts,
       );
       // Just the new file: the whole list went to every tab on each upload (~100 KB each, Nov 2026).
-      this.broadcast({ t: "fileAdd", file: f });
+      // An agent upload announces it after its message (announceFiles).
+      if (req.headers.get("x-file-announce") !== "false")
+        this.broadcast({ t: "fileAdd", file: f });
       return new Response("ok");
     }
     if (url.pathname === "/access-requested") {
