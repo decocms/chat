@@ -8617,6 +8617,13 @@ async function dmSearchScreens(
     await page.locator(`${bar} [data-inbox-search] input`).waitFor();
     await page.keyboard.type("teste");
     await page.waitForTimeout(800);
+    // One x, the close (Gimenes, 2026-12-18): no clear x in the sidebar's field.
+    assert(
+      (await page
+        .locator(`${bar} [data-inbox-search] [aria-label='Limpar busca']`)
+        .count()) === 0,
+      "dm-search: the sidebar's field still has a clear x",
+    );
     const typed = `dm-search-open-1440-${scheme}.png`;
     await page.screenshot({ path: join(out, typed) });
     shots.push(typed);
