@@ -72,7 +72,8 @@ export type DmEntry = {
   room: RoomSummary;
   self: boolean;
 };
-const standIn = (id: string, members: string[]): RoomSummary => ({
+/** A DM's room before the server lists it (nothing written yet): its id and members, nothing else. */
+export const standIn = (id: string, members: string[]): RoomSummary => ({
   id,
   title: null,
   folder: null,

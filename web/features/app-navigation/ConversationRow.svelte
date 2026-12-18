@@ -40,10 +40,15 @@
   /**
    * One DM or group conversation's row (DmNav's, Gimenes's WhatsApp-style list): its picture (a DM's person with
    * presence, a group's two faces), title, time, last line and number. DmNav and the Inbox's All / Unread draw the same
-   * row (Gimenes #12814).
+   * row (Gimenes #12814). The Inbox's pinned "chat" (ChatPinned) is this row too, with its own name, pin, line and
+   * click passed in (Gimenes, deco.chat 38fcd452 msg 3126: one row component, one width).
    */
   let {
     conversation,
+    title: named,
+    href: link,
+    pinned = null,
+    fallback = null,
     me,
     seen,
     online: onlineMap,
@@ -60,6 +65,14 @@
     selected: boolean;
     lang: HomeLanguage;
     onopen: () => void;
+    /** Its name, in place of the person's or the group's (the Inbox's "chat"). */
+    title?: string;
+    /** Where it links, in place of its room; null: a button, its click only (the Inbox's "chat" opens the Inbox). */
+    href?: string | null;
+    /** Pinned on top of its list (InboxRow `pinned`). */
+    pinned?: string | null;
+    /** Its line while nothing was written in it yet. */
+    fallback?: string | null;
   } = $props();
   const room = $derived(
     "dm" in conversation ? conversation.dm.room : conversation.group.room,
@@ -70,11 +83,12 @@
       : "",
   );
   const title = $derived(
-    "dm" in conversation
-      ? conversation.dm.self
-        ? homeText(lang, "you")
-        : conversation.dm.name
-      : room.title || names,
+    named ??
+      ("dm" in conversation
+        ? conversation.dm.self
+          ? homeText(lang, "you")
+          : conversation.dm.name
+        : room.title || names),
   );
   // You are always online to yourself: this page is connected.
   const online = $derived(
@@ -87,12 +101,15 @@
 </script>
 
 <InboxItem
-  href={targetHref({ roomId: room.id })}
+  href={link === undefined
+    ? targetHref({ roomId: room.id })
+    : (link ?? undefined)}
+  {pinned}
   {selected}
   {title}
   time={room.updated_at ? shortAgo(room.updated_at, now, lang === "en") : null}
   strong={row.strong}
-  preview={row.preview}
+  preview={row.preview ?? (fallback ? { text: fallback, who: null } : null)}
   badge={row.badge}
   t={createApplicationCopy(lang)}
   labels={{ you: homeText(lang, "you") }}

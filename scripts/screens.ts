@@ -9158,6 +9158,63 @@ async function inboxBriefScreens(
           });
           shots.push(`inbox-chat-needs-${scheme}-${width}.png`);
         } else await take(page, `inbox-chat-needs-${scheme}-${width}.png`);
+        if (width > 900) {
+          // "chat" pinned on top of both tabs of the sidebar (mock chat-inbox-v3, item 4).
+          const aside = page.locator("[data-home-dms]:visible");
+          await aside.locator("[data-chat-pinned]").waitFor();
+          // "chat" is the other rows' row (ConversationRow; Gimenes, deco.chat 38fcd452 msg 3126): the same box width,
+          // height and padding as a thread's row under it, and on the DMs tab the same width and padding as a DM's.
+          const box = (row: Locator) =>
+            row.evaluate((el) => {
+              const s = getComputedStyle(el);
+              const r = el.getBoundingClientRect();
+              return {
+                left: Math.round(r.left),
+                width: Math.round(r.width),
+                height: Math.round(r.height),
+                padding: s.padding,
+              };
+            });
+          const chatRow = aside.locator("[data-chat-pinned] > :is(a, button)");
+          const threadRow = aside.locator("[data-thread-inbox-row]").first();
+          await threadRow.waitFor();
+          assert.deepEqual(
+            await box(chatRow),
+            await box(threadRow),
+            `chat's row is a thread row's box (${scheme})`,
+          );
+          await aside.screenshot({
+            path: join(out, `inbox-chat-sidebar-all-${scheme}-${width}.png`),
+          });
+          shots.push(`inbox-chat-sidebar-all-${scheme}-${width}.png`);
+          await aside.locator('[data-home-tab="dms"]').click();
+          await aside
+            .locator('[data-home-pane="dms"] [data-chat-pinned]')
+            .waitFor();
+          await page.mouse.move(0, 0);
+          await page.waitForTimeout(400);
+          // Measured once the list came in (it slides in from the side).
+          {
+            const dm = await box(
+              aside.locator("[data-dm] > :is(a, button)").first(),
+            );
+            const chatBox = await box(chatRow);
+            assert.deepEqual(
+              {
+                left: chatBox.left,
+                width: chatBox.width,
+                padding: chatBox.padding,
+              },
+              { left: dm.left, width: dm.width, padding: dm.padding },
+              `chat's row is a DM row's box (${scheme})`,
+            );
+          }
+          await aside.screenshot({
+            path: join(out, `inbox-chat-sidebar-dms-${scheme}-${width}.png`),
+          });
+          shots.push(`inbox-chat-sidebar-dms-${scheme}-${width}.png`);
+          await aside.locator('[data-home-tab="all"]').click();
+        }
         // Triage (T) on a row that looks done: E Concluir, M Manter aberta, Enter Abrir (mock chat-inbox-v3, item 3).
         await page.mouse.click(width > 900 ? 900 : 200, 160);
         await page.keyboard.press("t");
@@ -9176,26 +9233,6 @@ async function inboxBriefScreens(
         );
         await take(page, `inbox-chat-triage-${scheme}-${width}.png`);
         await page.keyboard.press("Escape");
-        if (width > 900) {
-          // "chat" pinned on top of both tabs of the sidebar (mock chat-inbox-v3, item 4).
-          const aside = page.locator("[data-home-dms]:visible");
-          await aside.locator("[data-chat-pinned]").waitFor();
-          await aside.screenshot({
-            path: join(out, `inbox-chat-sidebar-all-${scheme}-${width}.png`),
-          });
-          shots.push(`inbox-chat-sidebar-all-${scheme}-${width}.png`);
-          await aside.locator('[data-home-tab="dms"]').click();
-          await aside
-            .locator('[data-home-pane="dms"] [data-chat-pinned]')
-            .waitFor();
-          await page.mouse.move(0, 0);
-          await page.waitForTimeout(400);
-          await aside.screenshot({
-            path: join(out, `inbox-chat-sidebar-dms-${scheme}-${width}.png`),
-          });
-          shots.push(`inbox-chat-sidebar-dms-${scheme}-${width}.png`);
-          await aside.locator('[data-home-tab="all"]').click();
-        }
         await context.close();
         continue;
       }
