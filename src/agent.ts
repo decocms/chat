@@ -94,6 +94,8 @@ import {
   createBook,
   inviteMember,
   isMember,
+  listenEnd,
+  listenEndWords,
   MAX_FILE_BYTES,
   searchRooms,
   setRoomIcon,
@@ -1522,7 +1524,7 @@ export const pollGate = async (
     .prepare(
       `SELECT EXISTS(SELECT 1 FROM brief_wake WHERE email = ?1 ${only ? "AND book_id = ?4" : ""}) AS brief,
        EXISTS(SELECT 1 FROM members m JOIN books b ON b.id = m.book_id LEFT JOIN agent_reads c ON c.agent = ?2 AND c.book_id = b.id
-         WHERE m.email = ?1 AND m.archived_at IS NULL AND coalesce(b.last_msg_id, 0) > coalesce(c.last_id, 0) AND b.updated_at > ?3
+         WHERE m.email = ?1 AND m.archived_at IS NULL AND b.archived_at IS NULL AND coalesce(b.last_msg_id, 0) > coalesce(c.last_id, 0) AND b.updated_at > ?3
          ${only ? "AND m.book_id = ?4" : ""}) AS unread`,
     )
     .bind(...(only ? [email, agent, since, only] : [email, agent, since]))
@@ -1836,8 +1838,16 @@ async function call(
         const only = me.room || str(a.room_id);
         if (me.room && a.room_id && str(a.room_id) !== me.room)
           throw new Error(`this sandbox's login only reaches room ${me.room}`);
-        if (only && !(await isMember(db, only, me.email)))
-          throw new Error(`not a member of ${only}`);
+        // Left, removed, deleted or archived: the listen ends (the CLI exits on `removed`) and is not marked listening.
+        // A sandbox's listen ends only when its person is out: nothing starts it again after a restore.
+        const ended = only ? await listenEnd(db, only, me.email) : null;
+        if (ended && (ended === "not_member" || !me.sandbox))
+          return {
+            evicted: true,
+            removed: true,
+            name: "",
+            error: listenEndWords(ended),
+          };
         // Another session took this agent's seat here (src/roomAgents.ts): its listen ends instead of waiting.
         const removed =
           only && !me.sandbox
@@ -1954,11 +1964,12 @@ async function call(
           const briefs = !gateNow.brief ? [] : (
             await db
               .prepare(
-                // Only rooms where this agent is on (src/delivery.ts); the others wait for an agent that is on there.
+                // Only rooms where this agent is on (src/delivery.ts) and not archived; the others wait for an agent that is on there.
                 `SELECT w.book_id AS id, b.title FROM brief_wake w JOIN books b ON b.id = w.book_id
                  JOIN members m ON m.email = w.email AND m.book_id = w.book_id LEFT JOIN agents ag ON ag.id = ?3
                  ${seatJoin("w.book_id")}
-                 WHERE w.email = ?1 AND (?2 = '' OR w.book_id = ?2) AND ${seatOn("w.book_id")} = 1 GROUP BY w.book_id`,
+                 WHERE w.email = ?1 AND (?2 = '' OR w.book_id = ?2) AND m.archived_at IS NULL AND b.archived_at IS NULL
+                   AND ${seatOn("w.book_id")} = 1 GROUP BY w.book_id`,
               )
               .bind(me.email, only, me.agent)
               .all<{ id: string; title: string }>()
@@ -2598,7 +2609,11 @@ async function call(
       const who = str(a.email).toLowerCase();
       const no = await removeMember(env, id, who);
       if (no) throw new Error(no.error);
-      await poke(env, [who], { t: "me" });
+      // As the app's removal (src/services.ts removeMember): their lists and listens, and their runners.
+      await Promise.all([
+        poke(env, [who], { t: "me" }),
+        poke(env, [who], { t: "agents", book: id }),
+      ]);
       await track(env, "member_removed", {
         user: me.email,
         dims: { book: id, via: "agent" },
