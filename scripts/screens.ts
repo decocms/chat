@@ -12986,7 +12986,7 @@ async function sentViaScreens(
   await writer.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
   // The agent's posts come between the test email's, so each message starts a group and has its own name line.
   const messages: [text: string, label: string | null][] = [
-    ["Mandei esta do computador.", "via Decochat for Web"],
+    ["Mandei esta do computador.", "via Decochat Web"],
     ["Li. Rodo os testes e volto.", `via Decochat CLI · ${model}`],
     ["E esta do celular, a caminho.", "via Decochat for iOS"],
     ["Os testes passaram.", `via Decochat CLI · ${model}`],

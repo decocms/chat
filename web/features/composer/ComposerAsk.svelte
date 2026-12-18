@@ -19,7 +19,6 @@
     askRule,
     askView,
   } from "./asks";
-  import { sentViaHere } from "../pwa/platform";
   import { COMPOSER_BOX, COMPOSER_FRAME } from "./shape";
   import {
     doneActions,
@@ -263,7 +262,7 @@
         client_id:
           sendIds.get(ask.id) ??
           sendIds.set(ask.id, crypto.randomUUID()).get(ask.id)!,
-        sent_via: sentViaHere(),
+        sent_via: "web",
       }).catch((error: unknown) => ({
         ok: false as const,
         error: error instanceof Error ? error.message : "failed",
