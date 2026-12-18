@@ -547,8 +547,22 @@ export const threadWaitsFor = async (db: D1Database, email: string) =>
 /** A hook question lives at most 630 s. The row it leaves behind expires after ASK_LIFE_MS (15 min). */
 export const hookWaitCutoff = (now = Date.now()) => now - ASK_LIFE_MS;
 
+/** One half of waitsFor: the news (u) or the rest, newest first, ≤60. ORDER BY ts alone walks waits_email (email, ts)
+ *  from the newest row and stops at 60 rows. */
+const waitsHalf = (news: boolean) =>
+  // raw-text: waits.text, flattened when written
+  `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via,
+    (SELECT 1 FROM thread_dismissals d WHERE d.book_id = w.book_id AND d.thread = w.thread
+      AND d.email = w.email AND d.dismissed = 1) AS thread_dismissed
+   FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
+   LEFT JOIN users u ON u.email = w.author
+   WHERE w.email = ?1 AND m.archived_at IS NULL AND (?2 IS NULL OR w.book_id = ?2)
+     AND NOT (w.ref LIKE 'a%' AND w.ts < ?3) AND NOT (${QUIET_THREAD_SQL}) AND w.ref ${news ? "" : "NOT "}LIKE 'u%'
+   ORDER BY w.ts DESC LIMIT 60`;
 /** The waits on you, newest first, capped at 60. A thread's news (u<thread>, shared/threadForYou.ts) comes after the
- *  rest, so many busy threads never push an ask or a task past the cap. */
+ *  rest, so many busy threads never push an ask or a task past the cap. Two capped halves, not one sort of all your
+ *  waits: one ORDER BY on `ref LIKE 'u%'` read and joined every wait of the person (3.6k rows a call for the person
+ *  with the most waits, 0.8k now). */
 export const waitsFor = async (
   db: D1Database,
   email: string,
@@ -557,14 +571,8 @@ export const waitsFor = async (
   (
     await db
       .prepare(
-        // raw-text: waits.text, flattened when written
-        `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via,
-          (SELECT 1 FROM thread_dismissals d WHERE d.book_id = w.book_id AND d.thread = w.thread
-            AND d.email = w.email AND d.dismissed = 1) AS thread_dismissed
-         FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
-         LEFT JOIN users u ON u.email = w.author
-         WHERE w.email = ? AND m.archived_at IS NULL AND (?2 IS NULL OR w.book_id = ?2)
-           AND NOT (w.ref LIKE 'a%' AND w.ts < ?3) AND NOT (${QUIET_THREAD_SQL}) ORDER BY w.ref LIKE 'u%', w.ts DESC LIMIT 60`,
+        `SELECT * FROM (SELECT * FROM (${waitsHalf(false)}) UNION ALL SELECT * FROM (${waitsHalf(true)}))
+         ORDER BY ref LIKE 'u%', ts DESC LIMIT 60`,
       )
       .bind(email, bookId ?? null, hookWaitCutoff())
       .all<{
