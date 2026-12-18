@@ -8232,4 +8232,14 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: End the CLI's listen on every non-JSON tool error (see above), which also needs a version bump. Keep the seats on after a leave (an invite back would start the agents with no action of the person). Turn the seats off on a personal archive (a restore would not open them, unlike a room restore).
 - Risk: low
 - Undo: Revert the commit.
+
+### 2026-12-18 · fix/phone-threads-in-bar · The phone foot bar: Threads replaces Apps, Apps goes to ⋮, and a room's main has the bar
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d msg 3325), on #1473: "Bota o Threads, que está atrás do vertical dots, no lugar do Apps na bottom bar, e move o Apps para o vertical dots menu. A ordem que está hoje, Team, Files, Reminders → Apps, Files, Team, Reminders." Follows msgs 3266, 3268, 3272, 3279 and 3283.
+- Decision: The thread's foot bar is Doc · Threads · Chat · Link · Chamada. In a room, Threads opens the room's threads drawer (#1469's, `header.onopenside`) and is the open item while it shows. The smart Inbox has no room drawer and its thread list is the Inbox itself, so there Threads goes to the Inbox's list (the home, `services.actions.home`, RoomScene's `onthreads`). In a thread, ⋮ is the panes first (Apps, Arquivos, Equipe in a room, Lembretes, the side file), then after a separator the thread's actions (Renomear, Matar thread, Call sem gravar). The message gave no place for the actions, so they go after the panes. Threads leaves ⋮. `--phone-thread-bar` asserts the five items, ⋮'s exact order, each pane opening from ⋮, Threads opening the drawer with the thread marked and lit (room), and Threads landing on the home's tabs (Inbox), at 390 px, light and dark.
+- Msg 3328 (and Gui, thread 08810332 msg 3327): the same foot bar shows in a room's main chat (`footBar` in RoomHeader, `threadBarSpace` in RoomScene): Link copies the room's link ("Copiar link da sala"), Chat is the open item, Doc, Threads and Chamada as in a thread, and the top bar is ← title · Busca · ⋮ (no Doc, Equipe or Threads icons there; Equipe is in ⋮). The smart Inbox's main, the chat channel's, DMs and groups keep their bars. The scene asserts the main's five items, Chat open, the room's Link, and only Busca and ⋮ after the title.
+- Other options: Threads in the Inbox going back to the Inbox's main chat (`back`): the Inbox's list is the home's, not that chat. The thread's actions before the panes.
+- Risk: low
+- Undo: Revert the pull request.
 - Status: open

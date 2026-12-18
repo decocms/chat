@@ -4024,8 +4024,18 @@ try {
     await seed.close();
     for (const scheme of ["light", "dark"] as const)
       for (const [where, room, id, left] of [
-        ["room", product, thread.room, ["doc", "apps", "chat", "link", "call"]],
-        ["inbox", inbox, thread.inbox, ["doc", "apps", "chat", "link", "call"]],
+        [
+          "room",
+          product,
+          thread.room,
+          ["doc", "threads", "chat", "link", "call"],
+        ],
+        [
+          "inbox",
+          inbox,
+          thread.inbox,
+          ["doc", "threads", "chat", "link", "call"],
+        ],
       ] as const) {
         const context = await browser.newContext({
           viewport: { width: 390, height: 844 },
@@ -4197,21 +4207,18 @@ try {
           },
         });
         shots.push(`phone-more-${where}-${scheme}-390.png`);
-        // ⋮ › Threads first in a room (not in the smart Inbox; Gimenes, df22340d thread 08810332 msg 3283): it opens the
-        // room's threads in the drawer, with this thread marked; Back closes it.
-        if (where === "room")
-          assert.equal(
-            await more.first().getAttribute("data-phone-more-item"),
-            "threads",
-            `${where}: Threads is not ⋮'s first item`,
-          );
+        // Threads is the foot bar's, not ⋮'s (Gimenes, df22340d msg 3325). In a room it opens the room's threads in the
+        // drawer with this thread marked and is the open item; Back closes it. In the smart Inbox (no room drawer: its
+        // thread list is the Inbox) it goes back to the Inbox's list.
         assert.equal(
           await page.locator('[data-phone-more-item="threads"]').count(),
-          where === "room" ? 1 : 0,
-          `${where}: Threads in ⋮`,
+          0,
+          `${where}: Threads in a thread's ⋮`,
         );
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(300);
+        await bar.locator('[data-phone-thread-item="threads"]').click();
         if (where === "room") {
-          await page.locator('[data-phone-more-item="threads"]').click();
           const drawer = page.locator("[data-room-sidebar]");
           await drawer.waitFor();
           await page.waitForTimeout(500);
@@ -4222,6 +4229,13 @@ try {
               .count(),
             1,
             `${where}: the drawer does not mark the thread`,
+          );
+          assert.equal(
+            await bar
+              .locator('[data-phone-thread-item="threads"]')
+              .getAttribute("aria-current"),
+            "page",
+            `${where}: Threads is not the open item with the drawer open`,
           );
           await page.screenshot({
             path: join(out, `phone-threads-drawer-${scheme}-390.png`),
@@ -4235,8 +4249,16 @@ try {
             `${where}: Back does not close the threads drawer`,
           );
         } else {
-          await page.keyboard.press("Escape");
-          await page.waitForTimeout(300);
+          await page.locator("[data-phone-tabs]").waitFor();
+          await page.waitForTimeout(500);
+          await page.screenshot({
+            path: join(out, `phone-threads-inbox-${scheme}-390.png`),
+          });
+          shots.push(`phone-threads-inbox-${scheme}-390.png`);
+          await page.goto(`${base}/b/${room}?t=${id}`, {
+            waitUntil: "networkidle",
+          });
+          await bar.waitFor();
         }
         const composer = (await page
           .locator("[data-room-composer]")
@@ -4248,13 +4270,15 @@ try {
         );
         // Apps opens the apps pane itself (Gimenes, df22340d msg 3268); the top bar's ⋮ holds the room's other panes
         // (msgs 3272, 3279): Equipe in a room (not in the Inbox), Arquivos, Lembretes, each opening its pane.
+        // ⋮ in a thread (Gimenes, df22340d msg 3325): Apps, Arquivos, Equipe (a room), Lembretes, then the thread's
+        // actions; Threads is in the foot bar.
         const others =
           where === "room"
-            ? ["people", "files", "reminders"]
-            : ["files", "reminders"];
-        for (const open of ["chat", "doc", "apps", ...others] as const) {
+            ? ["apps", "files", "people", "reminders"]
+            : ["apps", "files", "reminders"];
+        for (const open of ["chat", "doc", ...others] as const) {
           const lit = others.includes(open) ? "" : open;
-          if (open === "doc" || open === "apps") {
+          if (open === "doc") {
             await bar.locator(`[data-phone-thread-item="${open}"]`).click();
             await page.waitForTimeout(700);
             assert.equal(
@@ -4283,13 +4307,8 @@ try {
                     item.getAttribute("data-phone-more-item"),
                   ),
                 ),
-              [
-                ...(where === "room"
-                  ? ["threads", "rename", "kill"]
-                  : ["rename", "kill"]),
-                ...others,
-              ],
-              `${where}: ⋮'s items and order (msg 3283)`,
+              [...others, "rename", "kill"],
+              `${where}: ⋮'s items and order (msg 3325)`,
             );
             assert.equal(
               await menu.locator('[data-phone-more-item="people"]').count(),
@@ -4437,11 +4456,60 @@ try {
           shots.push(`phone-keyboard-closed-${scheme}-390.png`);
         }
         if (where === "room") {
-          // The room's main (Gui, df22340d thread 08810332; Gimenes msgs 3279, 3283): the title stays plain, no Threads
-          // button in the top bar; ⋮ › Threads (first) opens the drawer with the room's threads, and a thread's row there
-          // opens the thread.
+          // The room's main (Gimenes, df22340d msgs 3279, 3283, 3328; Gui msg 3327): the title stays plain, the top
+          // bar is ← title · Busca · ⋮ (no Threads button), and the foot bar is the thread's: Doc · Threads · Chat ·
+          // Link · Chamada with Chat open, Link the room's. Threads opens the drawer with the room's threads, and a
+          // thread's row there opens the thread.
           await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-          await page.locator("[data-room-bar] [data-phone-more]").waitFor();
+          const mainBar = page.locator("[data-phone-thread-bar]");
+          await mainBar.waitFor();
+          assert.deepEqual(
+            await mainBar
+              .locator("[data-phone-thread-item]")
+              .evaluateAll((items) =>
+                items.map((item) =>
+                  item.getAttribute("data-phone-thread-item"),
+                ),
+              ),
+            ["doc", "threads", "chat", "link", "call"],
+            "main: the foot bar's items",
+          );
+          assert.equal(
+            await mainBar
+              .locator('[data-phone-thread-item="chat"]')
+              .getAttribute("aria-current"),
+            "page",
+            "main: Chat is not the open item",
+          );
+          assert.equal(
+            await mainBar
+              .locator('[data-phone-thread-item="link"]')
+              .getAttribute("aria-label"),
+            "Copiar link da sala",
+            "main: Link is not the room's",
+          );
+          assert.deepEqual(
+            await page.locator("[data-room-bar]").evaluate((header) => {
+              const title = header.querySelector("[data-phone-title]")!;
+              return [...header.querySelectorAll("button")]
+                .filter(
+                  (button) =>
+                    button.checkVisibility() &&
+                    title.compareDocumentPosition(button) &
+                      Node.DOCUMENT_POSITION_FOLLOWING &&
+                    !title.contains(button),
+                )
+                .map((button) =>
+                  button.hasAttribute("data-phone-search")
+                    ? "search"
+                    : button.hasAttribute("data-phone-more")
+                      ? "more"
+                      : button.outerHTML.slice(0, 80),
+                );
+            }),
+            ["search", "more"],
+            "main: the top bar's buttons after the title (msgs 3279, 3327)",
+          );
           assert.equal(
             await page.locator("[data-phone-threads]").count(),
             0,
@@ -4455,17 +4523,10 @@ try {
             "main: the title is a button",
           );
           await page.screenshot({
-            path: join(out, `phone-main-topbar-${scheme}-390.png`),
+            path: join(out, `phone-main-bar-${scheme}-390.png`),
           });
-          shots.push(`phone-main-topbar-${scheme}-390.png`);
-          await page.locator("[data-room-bar] [data-phone-more]").click();
-          const first = page.locator("[data-phone-more-item]").first();
-          await first.waitFor();
-          assert.equal(
-            await first.getAttribute("data-phone-more-item"),
-            "threads",
-            "main: Threads is not ⋮'s first item",
-          );
+          shots.push(`phone-main-bar-${scheme}-390.png`);
+          const first = mainBar.locator('[data-phone-thread-item="threads"]');
           await first.click();
           const drawer = page.locator("[data-room-sidebar]");
           await drawer.getByText(threadName).first().waitFor();

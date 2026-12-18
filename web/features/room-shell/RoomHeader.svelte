@@ -100,6 +100,7 @@
     panes = [],
     hasPanel = false,
     onopenlist,
+    onthreads,
   }: {
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
@@ -120,6 +121,8 @@
     /** "Iniciar chamada" in ⋮, while the room has no call (phone: Gimenes #6032; desktop: #6099). */
     onstartcall?: () => void;
     /** A call that is not recorded (a casual chat): only where the room's calls are recorded. */
+    /** The foot bar's Threads where the room has no threads drawer (the smart Inbox): back to the Inbox's list. */
+    onthreads?: () => void;
     onstartcallplain?: () => void;
     /** Desktop, a room you are in: "Convidar pessoas" right after Pessoas opens the invite modal. */
     oninvite?: (trigger: HTMLElement) => void;
@@ -391,31 +394,42 @@
   // thread's bar instead of the tabs, Chat in the middle and always the main item (back to the conversation). The top
   // bar has ←, the title (the room over the thread's title), Busca and ⋮ (msg 3279).
   const threadBar = $derived($geometry.mobile && roomCrumb);
+  // The foot bar (Doc · Threads · Chat · Link · Chamada) is a room's thread's and its main chat's too (Gimenes, df22340d
+  // msg 3328): Link copies the room's link there and Chat is the open item. Not a DM, a group, the smart Inbox's main
+  // (its home has the tabs) or the chat channel's.
+  const footBar = $derived(
+    $geometry.mobile &&
+      !conversation &&
+      (header.thread !== "main" || (!solo && !isChatChannelId(header.room.id))),
+  );
   // One order in every thread, a room's and the smart Inbox's (Gimenes, df22340d msgs 3268, 3272, 3279): Doc · Apps ·
   // Chat · Link · Chamada, five direct actions with Chat exactly in the middle and no menu. Apps opens the apps pane
   // itself; Link copies the thread's link; Chamada starts the call. The top bar's ⋮ has the thread's other actions,
   // then the room's other panes, the desktop card's items but Doc and Apps (Equipe, Arquivos, Lembretes…).
-  const barApp = $derived(panes.find((item) => item.pane === "apps"));
-  // Equipe first, then the card's order (Arquivos, Lembretes, the side file): msg 3283's ⋮ order.
+  // ⋮ in a thread: the room's panes but Doc, Apps first (Gimenes, df22340d msg 3325: Apps, Files, Team, Reminders),
+  // then the side file.
+  const MENU_ORDER: readonly DocumentPane[] = [
+    "apps",
+    "files",
+    "people",
+    "reminders",
+  ];
+  const rank = (pane: DocumentPane) =>
+    MENU_ORDER.includes(pane) ? MENU_ORDER.indexOf(pane) : MENU_ORDER.length;
   const barOthers = $derived(
     panes
-      .filter((item) => item.pane !== "doc" && item.pane !== "apps")
-      .sort(
-        (a, b) => Number(b.pane === "people") - Number(a.pane === "people"),
-      ),
+      .filter((item) => item.pane !== "doc")
+      .sort((a, b) => rank(a.pane) - rank(b.pane)),
   );
-  // ⋮ › Threads, first: the room's threads in the drawer (Gimenes, df22340d thread 08810332 msg 3283), in a room's main
-  // and its threads, not in the smart Inbox, a DM or a group.
+  // The foot bar's Threads opens the room's threads drawer (#1469) in a room, not in the smart Inbox, a DM or a group.
   const roomThreads = $derived(
     !solo && !header.room.book.dm && !group && !isChatChannelId(header.room.id),
   );
-  // The ⋮'s call and panes: in a thread the call is the foot bar's Chamada and the panes are the card's but Doc and Apps.
-  const menuCall = $derived(!!onstartcall && !threadBar);
-  const menuPanes = $derived(threadBar ? barOthers : phoneMenu);
+  // The foot bar's Threads (msg 3325): a room's threads drawer; in the smart Inbox, whose thread list is the Inbox
+  // itself, back to the Inbox's list.
+  const threadsOpen = $derived($geometry.sheet === "side");
   const barDoc = $derived(phoneBar.find((item) => item.pane === "doc"));
-  const barPane = $derived(
-    sheetPane === "doc" || sheetPane === "apps" ? sheetPane : null,
-  );
+  const barPane = $derived(sheetPane === "doc" ? sheetPane : null);
   const mac =
     typeof navigator !== "undefined" &&
     /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -800,8 +814,8 @@
       </div>{/if}
     <!-- In a thread the top bar keeps only ← and the title (A, msg 2985): "Seus agents" stays on the Inbox's main. -->
     <!-- Phone: the room's threads are ⋮ › Threads (Gimenes, df22340d msgs 3279, 3283): no Threads button here. -->
-    {#if $geometry.mobile && agents && !threadBar}{@render agents()}{/if}
-    {#if $geometry.mobile && !threadBar}{#each phoneBar as item (item.pane)}<IconButton
+    {#if $geometry.mobile && agents && !footBar}{@render agents()}{/if}
+    {#if $geometry.mobile && !footBar}{#each phoneBar as item (item.pane)}<IconButton
           label={item.label}
           tooltipSide="bottom"
           data-room-pane-button={item.pane}
@@ -853,17 +867,28 @@
       >{/if}
   </div>
 </header>
-{#snippet phoneMoreItems()}{#if roomThreads}<DropdownMenuItem
-      data-phone-more-item="threads"
-      onSelect={() => {
-        if (current()) header.onopenside();
-      }}><Icon icon="layers-two-01" />{t("Threads")}</DropdownMenuItem
-    >{#if (phoneEpic && (!threadBar || phoneRenamable)) || menuCall || onstartcallplain || menuPanes.length}<DropdownMenuSeparator
-      />{/if}{/if}{#if phoneEpic}{#if !threadBar}<DropdownMenuItem
-        data-phone-more-item="link"
-        onSelect={copyOpenThreadLink}
-        ><Icon icon="link-01" />{t("Copiar link da thread")}</DropdownMenuItem
-      >{/if}{#if phoneRenamable}<DropdownMenuItem
+{#snippet paneItem(item: (typeof barOthers)[number])}<DropdownMenuItem
+    data-phone-more-item={item.pane}
+    aria-current={sheetPane === item.pane ? "page" : undefined}
+    class="aria-[current=page]:bg-accent"
+    onSelect={() => {
+      if (current()) onPane?.(item.pane);
+    }}
+    ><span
+      class={[
+        "flex size-6 shrink-0 items-center justify-center rounded-md",
+        launcherTint(item.pane),
+      ].join(" ")}><Icon icon={item.icon} size={14} /></span
+    ><span class="min-w-0 flex-1 truncate">{item.label}</span
+    >{#if item.count}<span class="text-xs text-muted-foreground tabular-nums"
+        >{item.count}</span
+      >{/if}</DropdownMenuItem
+  >{/snippet}
+{#snippet phoneMoreItems()}{#if footBar}<!-- A thread (Gimenes, df22340d msg 3325): the panes first (Apps, Arquivos,
+     Equipe, Lembretes…), then the thread's actions. Threads is the foot bar's. -->{#each barOthers as item (item.pane)}{@render paneItem(
+        item,
+      )}{/each}{#if barOthers.length && (phoneRenamable || onstartcallplain)}<DropdownMenuSeparator
+      />{/if}{#if phoneRenamable}<DropdownMenuItem
         data-phone-more-item="rename"
         onSelect={openRename}
         ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
@@ -872,48 +897,52 @@
           variant="destructive"
           onSelect={killOpenThread}
           ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
-        >{/if}{/if}{#if (!threadBar || phoneRenamable) && (menuCall || onstartcallplain || menuPanes.length)}<DropdownMenuSeparator
-      />{/if}{/if}{#if menuCall && onstartcall}<DropdownMenuItem
-      data-phone-more-item="call"
-      onSelect={() => {
-        if (current()) onstartcall();
-      }}><Icon icon="phone" />{callLabel}</DropdownMenuItem
-    >{/if}{#if onstartcallplain}<DropdownMenuItem
-      data-phone-more-item="call-plain"
-      onSelect={() => {
-        if (current()) onstartcallplain();
-      }}
-      ><Icon icon="video-recorder-off" />{t(
-        "Call sem gravar",
-      )}</DropdownMenuItem
-    >{/if}{#if (menuCall || onstartcallplain) && menuPanes.length}<DropdownMenuSeparator
-    />{/if}{#if threadBar}{#each barOthers as item (item.pane)}<DropdownMenuItem
+        >{/if}{/if}{#if onstartcallplain}<DropdownMenuItem
+        data-phone-more-item="call-plain"
+        onSelect={() => {
+          if (current()) onstartcallplain();
+        }}
+        ><Icon icon="video-recorder-off" />{t(
+          "Call sem gravar",
+        )}</DropdownMenuItem
+      >{/if}{:else}{#if phoneEpic}<DropdownMenuItem
+        data-phone-more-item="link"
+        onSelect={copyOpenThreadLink}
+        ><Icon icon="link-01" />{t("Copiar link da thread")}</DropdownMenuItem
+      >{#if phoneRenamable}<DropdownMenuItem
+          data-phone-more-item="rename"
+          onSelect={openRename}
+          ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
+        >{#if phoneKillable}<DropdownMenuItem
+            data-phone-more-item="kill"
+            variant="destructive"
+            onSelect={killOpenThread}
+            ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
+          >{/if}{/if}<DropdownMenuSeparator
+      />{/if}{#if onstartcall}<DropdownMenuItem
+        data-phone-more-item="call"
+        onSelect={() => {
+          if (current()) onstartcall();
+        }}><Icon icon="phone" />{callLabel}</DropdownMenuItem
+      >{#if onstartcallplain}<DropdownMenuItem
+          data-phone-more-item="call-plain"
+          onSelect={() => {
+            if (current()) onstartcallplain();
+          }}
+          ><Icon icon="video-recorder-off" />{t(
+            "Call sem gravar",
+          )}</DropdownMenuItem
+        >{/if}<DropdownMenuSeparator
+      />{/if}{#each phoneMenu as item (item.pane)}<DropdownMenuItem
         data-phone-more-item={item.pane}
         aria-current={sheetPane === item.pane ? "page" : undefined}
         class="aria-[current=page]:bg-accent"
         onSelect={() => {
           if (current()) onPane?.(item.pane);
-        }}
-        ><span
-          class={[
-            "flex size-6 shrink-0 items-center justify-center rounded-md",
-            launcherTint(item.pane),
-          ].join(" ")}><Icon icon={item.icon} size={14} /></span
-        ><span class="min-w-0 flex-1 truncate">{item.label}</span
-        >{#if item.count}<span
-            class="text-xs text-muted-foreground tabular-nums"
-            >{item.count}</span
-          >{/if}</DropdownMenuItem
-      >{/each}{/if}{#each threadBar ? [] : phoneMenu as item (item.pane)}<DropdownMenuItem
-      data-phone-more-item={item.pane}
-      aria-current={sheetPane === item.pane ? "page" : undefined}
-      class="aria-[current=page]:bg-accent"
-      onSelect={() => {
-        if (current()) onPane?.(item.pane);
-      }}><Icon icon={item.icon} />{item.label}</DropdownMenuItem
-    >{/each}{/snippet}
+        }}><Icon icon={item.icon} />{item.label}</DropdownMenuItem
+      >{/each}{/if}{/snippet}
 
-{#if threadBar}<!-- The thread's bar (A, Gimenes msg 2985), the same bar as the tabs (PhoneBar). It hides while the
+{#if footBar}<!-- The thread's bar (A, Gimenes msg 2985; a room's main too, msg 3328), the same bar as the tabs (PhoneBar). It hides while the
     keyboard is open (`data-keyboard`, watchKeyboard: not the focus, Gimenes msg 3238); the room keeps its place under the composer (RoomScene's tabbar). --><PhoneBar
     data-phone-thread-bar
     aria-label={t("Barra da thread")}
@@ -929,21 +958,21 @@
           if (live(event) && current()) onPane?.("doc");
         }}
       />{/if}<PhoneBarItem
-      data-phone-thread-item="apps"
-      data-room-pane-button="apps"
-      label={t("Apps")}
-      icon="dots-grid"
-      active={barPane === "apps"}
-      disabled={!barApp}
+      data-phone-thread-item="threads"
+      label={t("Threads")}
+      icon="layers-two-01"
+      active={threadsOpen}
       {t}
       onclick={(event) => {
-        if (live(event) && current()) onPane?.("apps");
+        if (!live(event) || !current()) return;
+        if (roomThreads) header.onopenside();
+        else onthreads?.();
       }}
     /><PhoneBarItem
       data-phone-thread-item="chat"
       label={t("Chat")}
       icon="message-dots-square"
-      active={!sheetPane}
+      active={!sheetPane && !threadsOpen}
       {t}
       onclick={(event) => {
         if (live(event) && current() && sheetPane) layout.closeSheet();

@@ -98,21 +98,15 @@ export async function openRoomPane(
       (await layout.getAttribute("data-sheet")) !== "doc" ||
       (await layout.getAttribute("data-pane")) !== pane
     ) {
-      // Doc and Pessoas are buttons in the bar (Gui #6295); the other panes are in ⋮. In a thread they are in the
-      // thread's bar at the foot (A, Gimenes df22340d msg 2985), with ⋮ as its Mais.
+      // A room (its main and its threads) has the foot bar with Doc, and ⋮ in the top bar with the other panes
+      // (Gimenes df22340d msgs 3325, 3328); a DM, a group and the Inbox's main have Doc and Pessoas in the top bar
+      // (Gui #6295) and the rest in ⋮.
       const bars = ":is([data-room-bar], [data-phone-thread-bar])";
       const bar = page.locator(
         `${bars} [data-room-pane-button="${pane}"]:visible`,
       );
-      const apps = page.locator(
-        '[data-phone-thread-bar] [data-phone-thread-item="apps"]:visible',
-      );
       if (await bar.isVisible()) await bar.click();
-      else if (await apps.isVisible()) {
-        // A thread's bar: the other panes are under Apps (Gimenes, msg 3065).
-        await apps.click();
-        await page.locator(`[data-phone-apps-item="${pane}"]`).click();
-      } else {
+      else {
         await page.locator(`${bars} [data-phone-more]:visible`).click();
         await page.locator(`[data-phone-more-item="${pane}"]`).click();
       }
