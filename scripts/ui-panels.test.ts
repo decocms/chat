@@ -9164,6 +9164,28 @@ describe("room sidebar header and suggestion ownership", () => {
       target.querySelector("[data-thread-title]")?.nextElementSibling,
     ).toBe(target.querySelector("[data-epic-bar-actions]"));
   });
+  test("the desktop thread title looks up the thread owner's avatar", () => {
+    const room = fixture(),
+      email = "thread-owner@test.com";
+    const seen: string[] = [];
+    const owner = {
+      ...room,
+      epics: room.epics.map((epic) =>
+        epic.id === "e" ? { ...epic, owner: email } : epic,
+      ),
+    };
+    barTitle(owner, {
+      thread: "e",
+      vb: {
+        ...bridge,
+        avatarVersion: (person) => {
+          seen.push(person);
+          return 37;
+        },
+      },
+    });
+    expect(seen).toContain(email);
+  });
   test("desktop thread bar: no separate Marcar feito button, only the status pill (Gimenes, thread 3fc92ba9)", () => {
     const { target } = barTitle(fixture(), { thread: "e" });
     expect(target.querySelector("[data-epic-done]")).toBeNull();

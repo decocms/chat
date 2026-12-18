@@ -167,6 +167,7 @@
   // The magnifier (or /) opens the field over the bar. The list shows thread and message hits.
   let searching = $state(false),
     searchValue = $state(NO_SEARCH),
+    searchSurface = $state<HTMLDivElement | null>(null),
     searchTrigger = $state<HTMLButtonElement | null>(null);
   function openSearch() {
     searching = true;
@@ -509,7 +510,11 @@
       tint
       class="size-[18px] ring-2 ring-sidebar-accent"
     />{/if}{/snippet}
-<div data-sidebar-inbox class="-mx-2 flex min-h-0 min-w-0 flex-1 flex-col">
+<div
+  bind:this={searchSurface}
+  data-sidebar-inbox
+  class="-mx-2 flex min-h-0 min-w-0 flex-1 flex-col"
+>
   <SidebarHeader class="relative mx-0! px-3! max-md:h-8">
     <div
       class={cn(
@@ -558,6 +563,7 @@
     </div>
     <InboxSearchField
       open={searching}
+      surface={searchSurface}
       bind:value={searchValue}
       members={room.members}
       me={room.me}

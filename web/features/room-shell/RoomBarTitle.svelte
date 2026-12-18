@@ -60,6 +60,7 @@
   const suggestion = $derived(suggestionAt(room, thread));
   // A DM's own conversation is the person.
   const person = $derived(!epic && !suggestion ? peer : null);
+  const face = $derived((epic ? epic.owner : person) ?? undefined);
   // A group conversation's own conversation is its people, like a DM's person (book.group, from /api/me).
   const group = $derived(
     !epic &&
@@ -183,8 +184,8 @@
       />{:else if epic || person}<Avatar
         subject={{
           kind: "person",
-          email: person,
-          version: vb.avatarVersion(person),
+          email: face,
+          version: face ? vb.avatarVersion(face) : undefined,
         }}
         size="xs"
         class="size-6"

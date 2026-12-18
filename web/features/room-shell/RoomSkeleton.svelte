@@ -315,17 +315,22 @@
               lang={en ? "en" : "pt"}
               surface="background"
             />{:else}<Skeleton class="size-8 shrink-0 rounded-md" />{/if}
-          <!-- Left, right after ←, like RoomHeader's title (Gimenes #3796). The title is the room (or the person)
-               in the main thread, the thread's name in a thread (not known yet). The subtitle: in a thread the room;
-               in the main thread who is online, not known yet (Gimenes #6077). -->
+          <!-- Match the loaded phone title. The thread name and task count arrive with the room. -->
           <span class="flex min-w-0 flex-col items-start">
             <span
               class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
               >{#if solo && thread === "main"}<span class="truncate">Inbox</span
                 >{:else if (dm || roomMain) && title}<span class="truncate"
                   >{title}</span
-                >{:else}<span class="flex h-5 items-center"
-                  >{@render line("w-32")}</span
+                >{:else}{#if !dm && !roomMain && title}<span
+                    class="max-w-24 min-w-0 truncate text-muted-foreground"
+                    >{title}</span
+                  ><Icon
+                    icon="chevron-right"
+                    size={14}
+                    class="shrink-0 text-subtle-foreground"
+                  />{/if}<span class="flex h-5 min-w-0 items-center"
+                  >{@render line("w-32 max-w-full")}</span
                 >{/if}<Icon
                 icon="chevron-down"
                 size={16}
@@ -335,12 +340,9 @@
             {#if solo && thread === "main"}<span
                 class="max-w-full truncate text-xs leading-4 text-muted-foreground"
                 >{t("Só você e seus agents veem")}</span
-              >{:else if !dm}{#if !roomMain && title}<span
-                  class="max-w-full truncate text-xs leading-4 text-muted-foreground"
-                  >{title}</span
-                >{:else}<span class="flex h-4 items-center"
-                  >{@render line("w-24", "h-2.5")}</span
-                >{/if}{/if}
+              >{:else if roomMain}<span class="flex h-4 items-center"
+                >{@render line("w-24", "h-2.5")}</span
+              >{/if}
           </span>
         </div>
         <span aria-hidden="true" class="flex shrink-0 items-center gap-1">

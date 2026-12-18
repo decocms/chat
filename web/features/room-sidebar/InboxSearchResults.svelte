@@ -53,7 +53,8 @@
   };
   let remote = $state<Hit[]>([]),
     searchLoading = $state(false),
-    more = $state(false);
+    more = $state(false),
+    failure = $state<{ before?: number } | null>(null);
   const filter = $derived({ text: value.text.trim(), person: value.person });
   const active = $derived(searchActive(filter));
   let controller: AbortController | undefined;
@@ -78,6 +79,7 @@
   ) {
     if (!search) return;
     searchLoading = true;
+    failure = null;
     try {
       const page = await search({ ...next, before }, signal);
       if (signal.aborted) return;
@@ -95,7 +97,7 @@
       remote = before ? [...remote, ...hits] : hits;
       more = page.more && hits.length > 0;
     } catch {
-      // Keep any matches in the room or from earlier pages.
+      if (!signal.aborted) failure = { before };
     } finally {
       if (!signal.aborted) searchLoading = false;
     }
@@ -105,6 +107,7 @@
     void room.id;
     remote = [];
     more = false;
+    failure = null;
     const enabled = !!search && active;
     searchLoading = enabled;
     if (!enabled) return;
@@ -125,6 +128,10 @@
         Math.min(...remote.map((hit) => hit.id)),
       );
   }
+  function retry() {
+    if (!searchLoading && controller && failure)
+      void load(filter, controller.signal, failure.before);
+  }
   const threadName = (id: string) =>
     room.epics.find((epic) => epic.id === id)?.title ??
     (id === "main" ? room.book.title : id);
@@ -143,7 +150,7 @@
     )}
   </p>{:else if !threadHits.length && !messageHits.length}{#if searchLoading}<InboxSkeleton
       rows={3}
-    />{:else}<p
+    />{:else if !failure}<p
       data-inbox-search-empty
       class="px-3 py-6 text-center text-[13px] text-muted-foreground"
     >
@@ -209,7 +216,19 @@
           ></span
         ></button
       >{/each}{/if}{/if}
-{#if more}<Button
+{#if failure}
+  <div
+    data-inbox-search-error
+    class="flex flex-col items-center gap-2 px-3 py-4 text-center"
+  >
+    <p role="status" class="m-0 text-[13px] text-muted-foreground">
+      {vb.t("Não foi possível buscar no histórico.")}
+    </p>
+    <Button variant="outline" size="sm" onclick={retry}
+      >{vb.t("Tentar de novo")}</Button
+    >
+  </div>
+{:else if more}<Button
     variant="ghost"
     size="sm"
     class="my-2 self-center"

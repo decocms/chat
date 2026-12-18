@@ -62,6 +62,7 @@
   });
   let searching = $state(false),
     searchValue = $state(NO_SEARCH),
+    searchSurface = $state<HTMLDivElement | null>(null),
     searchTrigger = $state<HTMLElement | null>(null);
   $effect(() => {
     if (!search) {
@@ -102,7 +103,11 @@
 
 <svelte:window onkeydown={searchKey} />
 
-<div data-home-sidebar={mode} class="flex min-h-0 flex-1 flex-col">
+<div
+  bind:this={searchSurface}
+  data-home-sidebar={mode}
+  class="flex min-h-0 flex-1 flex-col"
+>
   <SidebarHeader class="relative md:pr-2 md:pl-2">
     {#if !searching}<div
         role="tablist"
@@ -135,6 +140,7 @@
         >{/if}{/if}
     {#if search && searchPeople}<InboxSearchField
         open={searching}
+        surface={searchSurface}
         bind:value={searchValue}
         {...searchPeople}
         placeholder={t("Buscar no Inbox")}

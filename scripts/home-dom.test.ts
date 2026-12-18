@@ -2943,7 +2943,7 @@ const inboxRoom = (
   suggestions: [],
   ...extra,
 });
-test("smart Inbox searches messages in its own room and opens a result there", async () => {
+test("smart Inbox retries a failed history search, opens its own result and closes from that row", async () => {
   const smart = "si" + "1".repeat(20);
   const queries: [string, string][] = [];
   const h = await inboxShell({
@@ -2952,6 +2952,7 @@ test("smart Inbox searches messages in its own room and opens a result there", a
     }),
     roomSearch: async (roomId, filter) => {
       queries.push([roomId, filter.text]);
+      if (queries.length === 1) throw new Error("Offline");
       return {
         messages: [
           {
@@ -2985,20 +2986,36 @@ test("smart Inbox searches messages in its own room and opens a result there", a
   )!;
   field.value = "historic";
   field.dispatchEvent(new Event("input", { bubbles: true }));
-  await waitForView(
-    h.target,
-    '[data-smart-search-results] [data-inbox-hit-message="43"]',
-  );
-  expect(queries).toEqual([[smart, "historic"]]);
+  await waitForView(h.target, "[data-inbox-search-error]");
+  expect(h.target.querySelector("[data-inbox-search-empty]")).toBeNull();
+  const retry = h.target.querySelector<HTMLButtonElement>(
+    "[data-inbox-search-error] button",
+  )!;
+  expect(retry.textContent?.trim()).toBe(h.services.t("Tentar de novo"));
+  retry.click();
+  const selector = '[data-smart-search-results] [data-inbox-hit-message="43"]';
+  await waitForView(h.target, selector);
+  expect(h.target.querySelector("[data-inbox-search-error]")).toBeNull();
+  expect(queries).toEqual([
+    [smart, "historic"],
+    [smart, "historic"],
+  ]);
   expect(h.rows()).toEqual([]);
-  h.target
-    .querySelector<HTMLButtonElement>(
-      '[data-smart-search-results] [data-inbox-hit-message="43"]',
-    )!
-    .click();
+  h.target.querySelector<HTMLButtonElement>(selector)!.click();
   await flush();
   expect(h.href()).toBe(`https://deco-chat.test/b/${smart}#m43`);
-  field.dispatchEvent(
+  const hit = h.target.querySelector<HTMLButtonElement>(selector)!;
+  hit.focus();
+  const handled = new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
+  handled.preventDefault();
+  hit.dispatchEvent(handled);
+  await flush();
+  expect(h.target.querySelector("[data-smart-search-results]")).not.toBeNull();
+  hit.dispatchEvent(
     new KeyboardEvent("keydown", {
       key: "Escape",
       bubbles: true,
@@ -3006,6 +3023,9 @@ test("smart Inbox searches messages in its own room and opens a result there", a
     }),
   );
   await flush();
+  expect(document.activeElement).toBe(
+    h.target.querySelector("[data-home-sidebar] [data-inbox-search-open]"),
+  );
   expect(h.target.querySelector("[data-smart-search-results]")).toBeNull();
   expect(h.rows()).toEqual(["aaaaaa/other"]);
 });
@@ -4111,13 +4131,13 @@ test("a room still loading draws the saved Doc or Team pane when open", async ()
   h.services.start();
   await h.services.personal.refresh();
   cleanups.push(() => h.services.dispose());
-  const draw = async (roomId = "aaaaaa") => {
+  const draw = async (roomId = "aaaaaa", thread = "main") => {
     const target = document.createElement("div");
     document.body.append(target);
     const component = flushSync(() =>
       mount(RoomSkeleton, {
         target,
-        props: { roomId, services: h.services, onhome: () => {} },
+        props: { roomId, thread, services: h.services, onhome: () => {} },
       }),
     );
     cleanups.push(() => {
@@ -4141,7 +4161,7 @@ test("a room still loading draws the saved Doc or Team pane when open", async ()
   expect(
     closedHeader.querySelector('use[href$="#layout-right"]'),
   ).not.toBeNull();
-  expect(closedHeader.querySelector('use[href$="#search-md"]')).not.toBeNull();
+  expect(closedHeader.querySelector('use[href$="#search-md"]')).toBeNull();
   expect(closedHeader.querySelector('use[href$="#phone"]')).not.toBeNull();
   localStorage.setItem("vb.docClosed", "0");
   const loading = await draw();
@@ -4177,6 +4197,13 @@ test("a room still loading draws the saved Doc or Team pane when open", async ()
     ).not.toBeNull();
     expect(loading.querySelector(`aside use[href$="#${icon}"]`)).toBeNull();
   }
+
+  const pendingThread = await draw("aaaaaa", "e");
+  const phoneTitle = pendingThread.querySelector("main header")!;
+  const crumbIcon = phoneTitle.querySelector('use[href$="#chevron-right"]')!;
+  const roomName = crumbIcon.parentElement?.previousElementSibling;
+  expect(roomName?.textContent).toBe(h.canonical.books[0]?.title);
+  expect(roomName?.parentElement?.parentElement?.childElementCount).toBe(1);
 });
 
 test("a DM still loading is named after the other person, never the main-thread label", async () => {

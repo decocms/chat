@@ -337,6 +337,7 @@ const EN: Readonly<Record<string, string>> = {
   "Buscar no Inbox": "Search the Inbox",
   "Busque por texto de mensagem.": "Search by message text.",
   "Nenhum resultado": "No results",
+  "Não foi possível buscar no histórico.": "Could not search message history.",
   "Buscar (/)": "Search (/)",
   "Atalho: {keys}": "Shortcut: {keys}",
   "Mostrar fixados": "Show pinned",

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ComponentProps } from "svelte";
+  import { on } from "svelte/events";
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -8,6 +9,7 @@
 
   let {
     open,
+    surface,
     value = $bindable(NO_SEARCH),
     placeholder,
     members,
@@ -16,6 +18,7 @@
     onclose,
   }: {
     open: boolean;
+    surface: HTMLElement | null;
     value: SearchFilter;
     placeholder: string;
     members: readonly string[];
@@ -23,6 +26,15 @@
     vb: ComponentProps<typeof RoomSearchField>["vb"];
     onclose: () => void;
   } = $props();
+
+  $effect(() => {
+    if (!open || !surface) return;
+    return on(surface, "keydown", (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      onclose();
+    });
+  });
 </script>
 
 <div
