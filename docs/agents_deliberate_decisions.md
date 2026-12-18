@@ -8037,3 +8037,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low (after a deploy, the web's /api/me and a listener's wake can come up to 10 s later).
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · fix/narrow-panel-list · No narrow menu; one dock width
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (thread e29d6c87, msg 3032) said the narrow room must have no menu: the dock icon opens the panel with the list inside. In msg 3035 he could not open Equipe, and asked that the dock keep one width for every pane. In msg 3037 he asked for one pull request.
+- Decision:
+  - In a narrow room or with a call beside the chat, the panel shut, the bar has the panel icon ("Painel"). A click opens the panel on its list (the launcher), and it starts with no tabs, as the card does, so the list is always the home there. ⌥⌘B keeps its own rule (the active tab when there are tabs, Valls msg 217). A tablet's ⋮ has only the thread's actions. The narrow menu of #1450 and #1451 is gone.
+  - One dock width for every pane: option A (Equipe narrows the column to 360 px, with a slide) is gone from `geometry.ts`, `preview.ts` and `RoomLayoutFrame.svelte`. The width is the stored Doc width. Option B (`?team=b`, a grid of cards) stays, since it does not change the width, but it is no longer the default.
+  - Equipe could not be made to fail locally on main (card, chips, the narrow menu, ⌥⌘B, a thread, a stored 700 px width, team B, the rail). Option A's width slide was the only code that treated Equipe apart in the dock, and it is gone. `--side-panel` now checks that Equipe opens with its people, at 1440 and 1100 px.
+- Other options: Keep option A as the default (it is what moved the dock's width). Make ⌥⌘B also always open the list (it would undo Valls msg 217 on wide rooms).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

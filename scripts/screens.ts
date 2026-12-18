@@ -9875,7 +9875,7 @@ async function sidePanelScreens(
     await card.waitFor();
     // The card opens the panel: the bar has no ◫ beside it (Gimenes, 2026-12-18).
     if (
-      await desk.locator("[data-room-bar] [data-room-panel-menu]").isVisible()
+      await desk.locator("[data-room-bar] [data-room-panel-toggle]").isVisible()
     )
       throw new Error("the top bar has ◫ beside the card");
     const listed = await card
@@ -10112,24 +10112,35 @@ async function sidePanelScreens(
     await show("people");
     await width(760);
     await shot("side-panel-r4-people-wide-light-1440.png");
-    for (const option of ["a", "b"]) {
-      await desk.goto(`${base}/b/${id}?team=${option}`, {
-        waitUntil: "networkidle",
-      });
-      await show("people");
-      await shot(`side-panel-r4-people-${option}-light-1440.png`);
-    }
-    // A: the Doc gets its own width back.
-    await desk.goto(`${base}/b/${id}?team=a`, { waitUntil: "networkidle" });
-    await show("doc");
-    await shot("side-panel-r4-doc-after-a-light-1440.png");
+    await desk.goto(`${base}/b/${id}?team=b`, { waitUntil: "networkidle" });
+    await show("people");
+    await shot("side-panel-r4-people-b-light-1440.png");
+    // One width for every pane (Gimenes msg 3035): Equipe opens, shows its people, and has the Doc's width.
     await desk.goto(`${base}/b/${id}?team=off`, { waitUntil: "networkidle" });
+    const columnWidth = () =>
+      desk
+        .locator("[data-room-document]")
+        .evaluate((node) => Math.round(node.getBoundingClientRect().width));
+    await show("doc");
+    await desk.waitForTimeout(400);
+    const docWidth = await columnWidth();
+    await show("people");
+    await desk.locator("[data-pane-people]").waitFor();
+    if (!(await desk.locator("[data-pane-people] [data-person]").count()))
+      throw new Error("Equipe opened with no people");
+    await desk.waitForTimeout(400);
+    const peopleWidth = await columnWidth();
+    if (Math.abs(peopleWidth - docWidth) > 1)
+      throw new Error(
+        `the dock is ${docWidth} px for the Doc and ${peopleWidth} px for Equipe`,
+      );
+    await shot("side-panel-r4-people-same-width-light-1440.png");
     await context.close();
   }
-  // A narrow window: no card, so the bar's panel icon opens a menu with the panel's items (Gimenes msgs 2971 and 3016,
-  // Valls msg 3009), light and dark. The run fails if the button is not the panel icon ("Painel"), if the bar also has
-  // ⋮, if the menu misses an item, if the keyboard cannot open it (Enter), move in it (arrows) or close it (Esc), or if
-  // a pick does not open that pane.
+  // A narrow window: no card, so the bar has ◫ ("Painel"), no menu (Gimenes msg 3032). A click opens the panel on its
+  // list (the launcher, the card's items), and a pick shows that pane inside the panel. Light and dark. The run fails if
+  // ◫ is missing or the bar has a menu, if the list does not open or lacks an item, if Enter on ◫ does not put the
+  // focus on the first item, if Esc does not close it and give the focus back to ◫, or if a pick does not open the Doc.
   let small!: Page;
   let narrow!: import("playwright").BrowserContext;
   for (const scheme of ["light", "dark"] as const) {
@@ -10142,71 +10153,93 @@ async function sidePanelScreens(
     await small.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
     await small
       .locator(
-        "[data-side-panel-close], [data-room-bar] [data-room-panel-menu]",
+        "[data-side-panel-close], [data-room-bar] [data-room-panel-toggle]",
       )
       .first()
       .waitFor();
     await closePanel(small);
-    const more = small.locator("[data-room-bar] [data-room-panel-menu]");
-    await more.waitFor();
-    if ((await more.getAttribute("aria-label")) !== "Painel")
-      throw new Error("the narrow panel button is not labelled Painel");
-    if (await small.locator("[data-room-bar] [data-desktop-more]").isVisible())
-      throw new Error("the narrow bar has ⋮ beside the panel button");
+    const dock = small.locator("[data-room-bar] [data-room-panel-toggle]");
+    await dock.waitFor();
+    if ((await dock.getAttribute("aria-label")) !== "Painel")
+      throw new Error("the narrow ◫ is not labelled Painel");
+    if (
+      (await dock.getAttribute("aria-haspopup")) ||
+      (await small.locator('[data-room-bar] [role="menu"]').count())
+    )
+      throw new Error("the narrow top bar has a menu");
     await small.waitForTimeout(400);
     await small.screenshot({
       path: join(out, `side-panel-narrow-${scheme}-1100.png`),
     });
     shots.push(`side-panel-narrow-${scheme}-1100.png`);
-    await more.click();
-    const menu = small.locator("[data-desktop-more-menu]");
-    await menu.waitFor();
-    const items = await menu
-      .locator("[data-room-panel-menu-item]")
+    const list = small.locator("[data-side-panel-launcher]");
+    await dock.click();
+    await list.waitFor();
+    const items = await list
+      .locator("[data-side-panel-launcher-item]")
       .evaluateAll((nodes) =>
-        nodes.map((node) => node.getAttribute("data-room-panel-menu-item")),
+        nodes.map((node) => node.getAttribute("data-side-panel-launcher-item")),
       );
     if (items.join() !== panes.join())
-      throw new Error(`the narrow panel menu lists ${items.join()}`);
+      throw new Error(`the narrow panel's list has ${items.join()}`);
     await small.mouse.move(200, 700);
     await small.waitForTimeout(400);
     await small.screenshot({
-      path: join(out, `side-panel-narrow-menu-${scheme}-1100.png`),
+      path: join(out, `side-panel-narrow-list-${scheme}-1100.png`),
     });
-    shots.push(`side-panel-narrow-menu-${scheme}-1100.png`);
+    shots.push(`side-panel-narrow-list-${scheme}-1100.png`);
     await small.keyboard.press("Escape");
-    await menu.waitFor({ state: "hidden" });
-    // The keyboard: Enter opens the menu, the arrows move, Esc closes it and gives the focus back to its button.
-    await more.focus();
+    await list.waitFor({ state: "detached" });
+    await dock.waitFor();
+    // The keyboard: Enter on ◫ opens the list with the focus on its first item; Esc closes it and focuses ◫.
+    await dock.focus();
     await small.keyboard.press("Enter");
-    await menu.waitFor();
-    await small.keyboard.press("ArrowDown");
-    const highlighted = await small.evaluate(
+    await list.waitFor();
+    await small.waitForFunction(
       () =>
-        document.activeElement?.getAttribute("data-room-panel-menu-item") ?? "",
+        document.activeElement?.getAttribute(
+          "data-side-panel-launcher-item",
+        ) === "doc",
     );
-    if (!highlighted)
-      throw new Error("the arrows do not move in the narrow panel menu");
     await small.keyboard.press("Escape");
-    await menu.waitFor({ state: "hidden" });
-    if (!(await more.evaluate((node) => node === document.activeElement)))
-      throw new Error("Esc does not give the focus back to the panel button");
-    // A pick opens that pane, then ✕ shuts it and the panel button comes back.
-    await more.click();
-    await menu.locator('[data-room-panel-menu-item="files"]').click();
+    await list.waitFor({ state: "detached" });
+    await small.waitForFunction(() =>
+      document.activeElement?.matches(
+        "[data-room-bar] [data-room-panel-toggle]",
+      ),
+    );
+    // A pick shows that pane inside the panel; ✕ shuts it and ◫ comes back, on the list again.
+    await dock.click();
+    await list.locator('[data-side-panel-launcher-item="doc"]').click();
     await small
       .locator(
-        '[data-side-panel-tabs] [data-room-pane-button="files"][aria-pressed="true"]',
+        '[data-side-panel-tabs] [data-room-pane-button="doc"][aria-pressed="true"]',
       )
       .waitFor();
-    if (await more.isVisible())
-      throw new Error("the panel button shows with the panel open");
+    if (await dock.isVisible())
+      throw new Error("◫ shows in the bar with the panel open");
     await small.waitForTimeout(400);
     await small.screenshot({
-      path: join(out, `side-panel-narrow-open-${scheme}-1100.png`),
+      path: join(out, `side-panel-narrow-doc-${scheme}-1100.png`),
     });
-    shots.push(`side-panel-narrow-open-${scheme}-1100.png`);
-    // The last tab's × from the keyboard closes the panel, and the focus goes to the bar's panel icon (no card here).
+    shots.push(`side-panel-narrow-doc-${scheme}-1100.png`);
+    // Equipe from its chip: it opens, shows its people, and keeps the Doc's width (Gimenes msg 3035).
+    const narrowDoc = await small
+      .locator("[data-room-document]")
+      .evaluate((node) => Math.round(node.getBoundingClientRect().width));
+    await small
+      .locator('[data-side-panel-tabs] [data-room-pane-button="people"]')
+      .click();
+    await small.locator("[data-pane-people] [data-person]").first().waitFor();
+    await small.waitForTimeout(400);
+    const narrowPeople = await small
+      .locator("[data-room-document]")
+      .evaluate((node) => Math.round(node.getBoundingClientRect().width));
+    if (Math.abs(narrowPeople - narrowDoc) > 1)
+      throw new Error(
+        `narrow: the dock is ${narrowDoc} px for the Doc and ${narrowPeople} px for Equipe`,
+      );
+    // The last tab's × from the keyboard closes the panel (no list left), and the focus goes to ◫ (no card here).
     const smallClose = small.locator("[data-side-panel-tab-close]");
     for (let left = await smallClose.count(); left > 0; left--) {
       if (left === 1) {
@@ -10214,6 +10247,7 @@ async function sidePanelScreens(
         await small.keyboard.press("Enter");
         break;
       }
+      await small.locator("[data-side-panel-chip]").first().hover();
       await smallClose.first().click();
       await small.waitForFunction(
         (n) =>
@@ -10222,12 +10256,18 @@ async function sidePanelScreens(
       );
     }
     await small.locator("[data-room-document]").waitFor({ state: "hidden" });
-    await more.waitFor();
+    await dock.waitFor();
     if (await small.locator("[data-side-panel-launcher]").count())
-      throw new Error("the last tab's × left the launcher at 1100 px");
+      throw new Error("the last tab's × left the list at 1100 px");
     await small.waitForFunction(() =>
-      document.activeElement?.matches("[data-room-panel-menu]"),
+      document.activeElement?.matches(
+        "[data-room-bar] [data-room-panel-toggle]",
+      ),
     );
+    await dock.click();
+    await list.waitFor();
+    await closePanel(small);
+    await small.locator("[data-room-document]").waitFor({ state: "hidden" });
     if (scheme === "light") await narrow.close();
   }
   // Open Doc on a phone, then return to desktop with the same room still mounted.

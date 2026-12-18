@@ -1,7 +1,5 @@
 import { MOBILE_QUERY } from "../../lib/breakpoints";
-import { get } from "svelte/store";
 import { createRoomPlayback, type RoomPlayback } from "./playback";
-import { TEAM_NARROW_WIDTH, teamWide } from "./teamWide";
 import {
   clamp,
   documentMaximum,
@@ -160,19 +158,9 @@ export function createRoomGeometry(options: {
   function resizeEnd(event: PointerEvent) {
     if (resize?.id === event.pointerId) releaseResize();
   }
-  // Preview option A (Valls): Equipe narrows the column and the Doc gets its width back; the column slides between the
-  // two widths (seeked like a resize, ease-out), at once with prefers-reduced-motion.
-  let teamShown: number | null = null,
-    teamNarrow: boolean | null = null,
-    teamMotion: number | null = null;
-  const TEAM_SLIDE_MS = 220;
-  const easeOut = (t: number) => 1 - (1 - t) ** 3;
-  function stopTeamMotion() {
-    if (teamMotion !== null) win.cancelAnimationFrame(teamMotion);
-    teamMotion = null;
-  }
+  // One width for every pane (Gimenes msg 3035): the Doc, Equipe, the apps and the call. It changes only with a drag
+  // of the column's border or the room's width.
   function placeWidth(width: number, value: RoomLayoutState) {
-    teamShown = width;
     const progress = documentProgress(width, rootWidth, value.sidebarCollapsed);
     // A column that slides shut is still drawn: it keeps its width until it is gone.
     const drawn =
@@ -252,40 +240,6 @@ export function createRoomGeometry(options: {
     }
     slideColumn(open);
   }
-  /** The column's width; it slides only when Equipe's narrowing turns on or off, else it follows at once. */
-  function slideWidth(target: number, narrow: boolean, value: RoomLayoutState) {
-    const from = teamShown;
-    const flipped = teamNarrow !== null && teamNarrow !== narrow;
-    teamNarrow = narrow;
-    if (!flipped) {
-      if (teamMotion === null) placeWidth(target, value);
-      return;
-    }
-    stopTeamMotion();
-    if (
-      from === null ||
-      reduced.matches ||
-      value.mobile ||
-      !value.documentVisible ||
-      Math.abs(from - target) < 2
-    ) {
-      placeWidth(target, value);
-      return;
-    }
-    const start = win.performance.now();
-    const run = () => {
-      teamMotion = null;
-      if (!current()) return;
-      const fraction = clamp(
-        (win.performance.now() - start) / TEAM_SLIDE_MS,
-        0,
-        1,
-      );
-      placeWidth(from + (target - from) * easeOut(fraction), options.read());
-      if (fraction < 1) teamMotion = win.requestAnimationFrame(run);
-    };
-    run();
-  }
   function measure() {
     if (!current()) return;
     rootWidth = cells.root.clientWidth;
@@ -306,19 +260,7 @@ export function createRoomGeometry(options: {
       : available;
     viewport.set(available > 0 ? visible / available : 1);
     if (value.mobile && win.scrollY) win.scrollTo(0, 0);
-    const narrow =
-      !value.mobile && value.pane === "people" && get(teamWide) === "a";
-    // A drag of the column's border follows the pointer, with no slide.
-    if (resize) {
-      stopTeamMotion();
-      teamNarrow = narrow;
-      placeWidth(width, value);
-    } else
-      slideWidth(
-        narrow ? Math.min(width, TEAM_NARROW_WIDTH) : width,
-        narrow,
-        value,
-      );
+    placeWidth(width, value);
   }
   function sync(value: RoomLayoutState) {
     if (!current()) return;
@@ -494,7 +436,6 @@ export function createRoomGeometry(options: {
       active = false;
       syncRevision++;
       cancelMotion();
-      stopTeamMotion();
       stopColumnMotion();
       releaseResize();
       observer.disconnect();
