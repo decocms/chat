@@ -30,6 +30,8 @@
   import { isConversationRoom } from "../home/model";
   import type { SendRoomCommand } from "../../../shared/commands";
   import AgentBanners from "../agents/AgentBanners.svelte";
+  import WelcomeLanding from "../welcome/WelcomeLanding.svelte";
+  import { welcomeLanding } from "../welcome/landing";
   import AgentTrigger from "../agents/AgentTrigger.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
   import AgentFoot from "../agents/AgentFoot.svelte";
@@ -1048,6 +1050,25 @@
         <!-- Desktop, on the stage: it is at the left of the chat (RoomLayout's `stage`), not here. Closed: only its
              toasts and the camera's dialog. -->
         {#if $geometry.mobile || !staged}{@render callStage(false)}{/if}
+        <!-- The welcome turned into this room (web/features/welcome/landing.ts): your agent's call, or @chat's welcome,
+             and who to bring in. Only for the visit that landed. -->
+        {#if $welcomeLanding && $welcomeLanding.room === captured.roomId && !$welcomeLanding.closed && $view.chat}{@const actions =
+            $view.chat.actions}<WelcomeLanding
+            landing={$welcomeLanding}
+            lang={services.language}
+            messages={$view.chat.room.messages}
+            name={($personal.me?.name || $personal.me?.email || "").split(
+              /\s+/,
+            )[0] ?? ""}
+            link={`${location.origin}/b/${captured.roomId}`}
+            oninvite={(trigger) => {
+              inviteTrigger = trigger;
+              inviteOpen = true;
+            }}
+            onconnect={() => pickPanel("people")}
+            writeDoc={async (text) =>
+              (await actions.request({ t: "doc", text })).ok}
+          />{/if}
         <div>
           {#if $view.banners}<AgentBanners
               {...$view.banners}
