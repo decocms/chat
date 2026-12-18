@@ -215,16 +215,13 @@ export async function startThreadFromMessage(page: Page, text: string) {
   return row;
 }
 
-/** Header disclosure on phones; the actual rail disclosure on desktop. */
+/** The rail disclosure on desktop. Phones have no room sidebar (Gimenes, df22340d msg 3135). */
 export async function openRoomSidebar(page: Page) {
   const book = page.locator(".book:not(.skel)");
   await expect(book).toBeAttached({ timeout: 60_000 });
-  if ((page.viewportSize()?.width ?? 1440) <= 900) {
-    if ((await book.getAttribute("data-sheet")) !== "side")
-      // Phones: the header's title button (room · thread ▾) opens the list.
-      await page.locator("[data-room-bar] [data-phone-title]").click();
-    await expect(book).toHaveAttribute("data-sheet", "side");
-  } else {
+  if ((page.viewportSize()?.width ?? 1440) <= 900)
+    throw new Error("phones have no room sidebar: open threads by link or ←");
+  else {
     const expand = page
       .locator("[data-room-sidebar-panel]")
       .getByRole("button", { name: /^(Open menu|Abrir menu)$/ });

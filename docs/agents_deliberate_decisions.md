@@ -7503,6 +7503,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Restore on a new message (not done: a webhook would bring the room back). Keep the room in `/api/me` with a mark (not done: old clients would show it as a normal room).
 - Risk: medium. Many list queries got `b.archived_at IS NULL`; a missed one shows an archived room somewhere.
 - Undo: Revert the commit. The two `books` columns can stay; with them NULL nothing changes.
+
 ### 2026-12-17 · fix/dismiss-thread-notification-1029 · Dismiss notifications for one thread and account
 
 - Agent: Codex
@@ -8078,6 +8079,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The status control moves out of RoomBarTitle into RoomHeader, as the first item of the right group (`data-header-status`), in the room and beside the Inbox's list. It keeps its menu, tooltip and ⌘⇧E; a narrow bar still shows only its icon. Phones still have no status control (#4065): the phone bar's right slot is full (◫/⋮, search), so it stays as it is.
   - `--inbox-room` and `--topbar` fail if the ✕ shows, if the status is not the first button on the right (light and dark), or if Esc does not close the thread.
 - Other options: Keep a ✕ on a computer and only hide it (it is the only mouse way back to nothing open; the list's rows and "chat" stay). Put the status after the view controls of a call.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · remove-phone-threads-drawer · No threads drawer from the phone's title
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3135) asked to remove the drawer with the room's threads that the phone's top bar pulled down ("a topbar que, no mobile, desce o drawer com as threads da sala, vamos remover essa feature").
+- Decision:
+  - The phone's title (`data-phone-title`, RoomHeader) is a plain element: no button, no ▾, no "Trocar de conversa" label. A tap on it opens nothing.
+  - The phone's `side` sheet is gone: `RoomSheet` is only `"doc"`, RoomLayoutFrame draws no Drawer for the room's sidebar on a phone, and `onopenside`, the Sidebar's grab handle (`mountSheetHandle`, `hideSheetHandle`) and the `closeSidebar` label are deleted. The desktop sidebar (`aside[data-room-sidebar]`) does not change: it never used the drawer.
+  - On a phone the room's threads are reached as before the drawer's other routes: ← in a thread goes to the room's main chat, and the home's Threads tab lists your threads. No new entry point was added.
+  - The screens of phone scenes that opened the drawer (`--threads`, `--resume`, `--threadmenu`, `--kill-thread`, `--unread-only`, `--digits`, `--drafts`) keep only their desktop part. `--phone-thread-bar` fails if the title is a button, has ▾, or a tap on it opens a sheet, a drawer or another address (light and dark, 390 px). The application browser suite opens a thread on a phone as a link in the room does (a history entry, no reload).
+- Other options: Keep the drawer behind another control (the bar's Mais menu, or a Threads item); keep the room's inbox as a full-screen page on phones. Both add a feature that was not asked for.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open

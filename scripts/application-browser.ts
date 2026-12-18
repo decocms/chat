@@ -451,8 +451,19 @@ async function post(
   return result.id;
 }
 /** A thread's row in the room sidebar's inbox (InboxList, GA in #863; the old EpicTree's [data-epic-thread] is gone).
- *  "Pra você" may hide a thread that does not wait on you: then "Todas" shows every thread. */
+ *  "Pra você" may hide a thread that does not wait on you: then "Todas" shows every thread. Phones have no room
+ *  sidebar (msg 3135): the app goes to the thread as a link in the room does (a history entry, no reload). */
 export async function openSidebarThread(page: Page, thread: string) {
+  if ((page.viewportSize()?.width ?? 1440) <= 900) {
+    await page.evaluate((thread) => {
+      const url = new URL(location.href);
+      url.searchParams.set("t", thread);
+      url.hash = "";
+      history.pushState(null, "", url);
+      dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    }, thread);
+    return;
+  }
   const row = page.locator(`[data-inbox-row="${thread}"]`).first();
   if (!(await row.isVisible()))
     await page
@@ -465,10 +476,12 @@ export async function openIntegratedSidebar(page: Page) {
   const layout = page.locator("[data-room-layout]");
   await expect(layout).toBeVisible();
   if ((page.viewportSize()?.width ?? 1440) <= 900) {
-    if ((await layout.getAttribute("data-sheet")) !== "side")
-      // Phones: the header's title button (room · thread ▾) opens the list.
-      await page.locator("[data-room-bar] [data-phone-title]").click();
-    await expect(layout).toHaveAttribute("data-sheet", "side");
+    // Phones have no threads drawer (Gimenes, df22340d msg 3135): a tap on the title opens nothing.
+    const sheet = await layout.getAttribute("data-sheet");
+    await page.locator("[data-room-bar] [data-phone-title]").click();
+    await page.waitForTimeout(300);
+    await expect.poll(() => layout.getAttribute("data-sheet")).toBe(sheet);
+    await expect(page.locator("[data-room-sidebar]")).toHaveCount(0);
   } else {
     const expand = page
       .locator("[data-room-sidebar-panel]")
@@ -1201,8 +1214,13 @@ try {
         await expect(a.locator("[data-room-layout]")).toBeVisible();
         // A room opened from the rail reopens the thread you left there (#473); the room's name goes to main.
         if (!thread && new URL(a.url()).searchParams.has("t")) {
-          await openIntegratedSidebar(a);
-          await a.locator("[data-room-home]").first().click();
+          // Phones: ← in a thread goes to the room's main (no room sidebar there, msg 3135).
+          if ((a.viewportSize()?.width ?? 1440) <= 900)
+            await a.locator("[data-room-bar] [data-phone-back]").click();
+          else {
+            await openIntegratedSidebar(a);
+            await a.locator("[data-room-home]").first().click();
+          }
         }
         await expectThread(a, id);
         await expect(a.locator("[data-composer] #input")).toBeVisible();

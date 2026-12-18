@@ -195,7 +195,7 @@ Open the desktop sidebar search with the magnifier or `/`. The field starts clos
 
 The phone layout is B: one line, like WhatsApp (Gimenes #6016, #6030, #6032, #6052):
 
-1. ← goes back to the home. It shows the number of user center rows (see "The user center on phones"). Then the room's icon (a DM: the person's face) and the title with ▾. The title opens the drawer with the threads.
+1. ← goes back to the home. It shows the number of user center rows (see "The user center on phones"). Then the room's icon (a DM: the person's face) and the title. The title is not a button: it has no ▾ and a tap on it opens nothing (Gimenes, deco.chat df22340d msg 3135). There is no threads drawer on a phone: ← in a thread goes back to the room's main chat, and the home's Threads tab lists your threads.
 2. Under the title, a subtitle:
    - A room's main thread: "3 online · 2 agentes" when other people are online, "2 agentes trabalhando" when only agents listen, else the first names of the members.
    - A thread: the room's name and the epic's progress.
@@ -207,7 +207,7 @@ The phone layout is B: one line, like WhatsApp (Gimenes #6016, #6030, #6032, #60
 
 In a room's thread (from a room or from the smart Inbox), the foot bar is the thread's bar, not the tabs (A, Gimenes, deco.chat df22340d msg 2985):
 
-1. The top bar has only ← and the title, full width: the room's name (the smart Inbox: "chat") and the epic's progress on one small line, the thread's title in bold under it, with ▾. There are no buttons after the title. Items 3 and 4 above are for a main thread, a DM and a group.
+1. The top bar has only ← and the title, full width: the room's name (the smart Inbox: "chat") and the epic's progress on one small line, the thread's title in bold under it, with no ▾. The title opens nothing (msg 3135). There are no buttons after the title. Items 3 and 4 above are for a main thread, a DM and a group.
 2. The bottom bar is the same bar as the tabs (`PhoneBar` and `PhoneBarItem`: the same height, padding, icons and the rail's 24×3 bar under the open item), in one order in every thread, a room's and the smart Inbox's (Gimenes, msgs 3042 and 3065): Doc · Apps · **Chat** · Busca · Mais. Always five, Chat exactly in the middle.
    - Apps (`dots-grid`) opens the list of the room's other panes, the same list as the desktop's card beside the chat (`sidePanelItems`): Equipe (not in the smart Inbox), Arquivos, Apps, Lembretes and the side file. A pick opens that pane in the sheet, and Apps is the open item. Equipe is one tap away there.
    - Mais (`dots-horizontal`) has "Copiar link da thread", "Renomear thread", "Matar thread" and the call ("Iniciar chamada", "Call sem gravar").
@@ -224,24 +224,15 @@ The agents write the docs and the tasks. A person asks for a change in a message
 4. An old version of the doc keeps the composer: the message goes to the same thread.
 5. On a phone, the composer is hidden while the person edits the doc, because the keyboard leaves space for one field only.
 
-### The drawer on phones
-
-The drawer is the room's inbox, like the desktop sidebar (Gimenes #6117):
-
-1. At the top, the inbox's chips (Pra você, Todas, Done), its search and its pin button, as on a computer.
-2. Under the chips, only the threads, with no row for the room and no room name (Gimenes #6187). In a thread, ← goes back to the room's main chat.
-3. The pin button shows Fixados (the pinned items) at the top of the list. The Arquivos pane does not show them on a phone.
-4. The drawer has no room name, no ✎, no avatar and no tab row. Rename the room from the desktop sidebar. Your account is on the home.
-
 ### All drawers on phones
 
-All drawers on a phone are one component with one flow in the code (Gimenes #6174, #6175, #6221). Only `side` changes the look. The threads drawer of the room, New message, Salas da empresa, the room switcher and the actions of a message are all `Drawer` + `DrawerContent`:
+All drawers on a phone are one component with one flow in the code (Gimenes #6174, #6175, #6221). Only `side` changes the look. New message, Salas da empresa, the room switcher and the actions of a message are all `Drawer` + `DrawerContent` (a room has no threads drawer on a phone, msg 3135):
 
 1. One engine: `createDrawerMotion` in `web/lib/studio/drawer.ts`. One progress value (0 closed, 1 open) moves the panel's keyframe (`animate-drawer-<side>`) and the scrim's (`animate-drawer-scrim`). Open in 360 ms, close in 260 ms, with the `ease-drawer` curve. A slide lasts in proportion to the distance that is left. With reduced motion, there is no slide.
 2. One gesture: a finger on the panel, the grab bar or the scrim drags the drawer towards its edge, on every side. Past a quarter of its size, it closes. Else it goes back. A drag in content that you scrolled scrolls the content. A finger can catch a drawer while it slides.
 3. A tap on the grab bar or on the scrim closes the drawer. Escape closes it.
-4. The owner decides. The drawer asks to close (`onOpenChange(false)`), and the owner closes it. The room sends this through its history, so Back closes the threads drawer.
-5. One panel shape for each side (`drawerPanel`), and one grab bar (`DrawerHandle`). `fill` makes the drawer as tall as it can be (the threads).
+4. The owner decides. The drawer asks to close (`onOpenChange(false)`), and the owner closes it.
+5. One panel shape for each side (`drawerPanel`), and one grab bar (`DrawerHandle`). `fill` makes the drawer as tall as it can be.
 6. The phone doc pane is not a drawer: it takes the place of the chat, under the top bar, with no scrim.
 7. For a new drawer, use `Drawer` and `DrawerContent` with `side` (top, bottom, left or right). Do not use `Sheet` for a drawer on a phone.
 

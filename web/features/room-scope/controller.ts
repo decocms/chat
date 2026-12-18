@@ -1606,9 +1606,6 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             onrenameroom: () => {
               if (current()) services.navigation.askRename(value.id);
             },
-            onopenside: () => {
-              if (current()) layout.openSheet("side");
-            },
             onopen: (target) => {
               if (current()) pickThread(target);
             },
@@ -1629,9 +1626,6 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             owner: mutations,
             vb: sidebarBridge,
             roomIcon: icon,
-            onopenside: () => {
-              if (current()) layout.openSheet("side");
-            },
             onrenameroom: () => {
               if (current()) services.navigation.askRename(value.id);
             },

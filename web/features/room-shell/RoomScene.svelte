@@ -232,9 +232,7 @@
       !channelRoom &&
       $application.route.kind === "room" &&
       $application.route.target.roomId === captured.roomId &&
-      (!$geometry.mobile ||
-        $geometry.sheet === "side" ||
-        !!$roomInboxView.binding) &&
+      (!$geometry.mobile || !!$roomInboxView.binding) &&
       !!$view &&
       $view.sidebar.room.members.includes($view.sidebar.room.me) &&
       !$view.sidebar.collapsed &&
@@ -687,7 +685,6 @@
       services.language === "en" ? "Document width" : "Largura do documento",
     closeDocument:
       services.language === "en" ? "Close document" : "Fechar documento",
-    closeSidebar: services.language === "en" ? "Close sidebar" : "Fechar menu",
     closeSheet: services.t("Fechar"),
     historyUnconfirmed:
       services.language === "en"
@@ -1067,7 +1064,6 @@
             signal,
           )}
         onjump={(id, thread) => $view?.chat?.actions.navigate(id, thread)}
-        hideSheetHandle
         call={$view.header.room.call?.length ? callRow : undefined}
         callPanel={inCall || elsewhere ? callPanel : undefined}
       >

@@ -99,11 +99,10 @@ try {
     .getAttribute("content");
   const root = page.locator("[data-room-layout]"),
     slider = page.getByRole("slider", { name: "Document width" }),
-    documentCell = page.locator("[data-room-document]"),
-    scrim = page.locator("[data-room-scrim]");
+    documentCell = page.locator("[data-room-document]");
   const width = () =>
     documentCell.evaluate((node) => node.getBoundingClientRect().width);
-  // The threads drawer's scrim exists only while the drawer is open (lib/studio/DrawerContent.svelte).
+  // No room drawer has a scrim: the doc takes the chat's place, and phones have no threads drawer (msg 3135).
   const alpha = () =>
     page!.evaluate(() => {
       const node = document.querySelector("[data-room-scrim]");
@@ -181,41 +180,11 @@ try {
   // The doc pane is not a drawer: no scrim.
   await expect.poll(alpha).toBe(0);
   assert.equal(await page.evaluate(() => history.length), initialHistory + 1);
-  await page.getByRole("button", { name: "Open sidebar", exact: true }).click();
-  await expect.poll(sheet).toBe("side");
-  assert.equal(await page.evaluate(() => history.length), initialHistory + 1);
   await page.goBack();
   await expect.poll(sheet).toBe("closed");
-  await page.goForward();
-  await expect.poll(sheet).toBe("side");
-  await page
-    .getByRole("button", { name: "Close sidebar", exact: true })
-    .click();
-  await expect.poll(sheet).toBe("closed");
   await expect.poll(alpha).toBe(0);
-  // A tap on the dimmed room under the title menu closes it (Gimenes #3781). The scrim only dims: a blur redrawn on
-  // every frame of a slide drops frames on phones (Gimenes #6252).
-  await page.getByRole("button", { name: "Open sidebar", exact: true }).click();
-  await expect.poll(sheet).toBe("side");
-  await expect.poll(alpha).toBe(1);
-  assert.equal(
-    await scrim.evaluate((node) => getComputedStyle(node).backdropFilter),
-    "none",
-  );
-  await page.mouse.click(195, 990);
-  await expect.poll(sheet).toBe("closed");
-  await expect.poll(alpha).toBe(0);
-  // A swipe up on the glass slides the menu away too (Gimenes #3786).
-  await page.getByRole("button", { name: "Open sidebar", exact: true }).click();
-  await expect.poll(sheet).toBe("side");
-  await expect.poll(alpha).toBe(1);
-  await page.mouse.move(195, 990);
-  await page.mouse.down();
-  for (let step = 1; step <= 10; step++)
-    await page.mouse.move(195, 990 - step * 60);
-  await page.mouse.up();
-  await expect.poll(sheet).toBe("closed");
-  await expect.poll(alpha).toBe(0);
+  // Phones have no threads drawer (Gimenes, df22340d msg 3135): the layout draws no sidebar at 390 px.
+  await expect(page.locator("[data-room-sidebar]")).toHaveCount(0);
   // Closing changes presentation before Back completes. Do not let a pending
   // sheet traversal contaminate this independent media-query transition.
   const historyPage = page;
@@ -325,14 +294,6 @@ try {
     .click();
   await expect(page.locator("[data-layout-navigations]")).toHaveText("1");
   await expect(page).toHaveURL(/#layout-deferred$/);
-  await page.getByRole("button", { name: "Open sidebar", exact: true }).click();
-  const pickHistory = await page.evaluate(() => history.length);
-  // A thread row inside the drawer (the drawer is modal: what is under it can't be clicked).
-  await page
-    .getByRole("button", { name: "Choose fixture thread", exact: true })
-    .click();
-  await expect(page).toHaveURL(/#layout-picked$/);
-  assert.equal(await page.evaluate(() => history.length), pickHistory);
   checkpoint("dispose/no-style-writes");
   await page
     .getByRole("button", { name: "Dispose layout", exact: true })
