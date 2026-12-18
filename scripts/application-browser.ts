@@ -1199,9 +1199,13 @@ try {
           .click();
         await expect.poll(() => new URL(a.url()).pathname).toBe("/b/" + id);
         await expect(a.locator("[data-room-layout]")).toBeVisible();
-        // A room opened from the rail reopens the thread you left there (#473); the room's name goes to main.
+        // A room opened from the rail reopens the thread you left there (#473). The room's name in the top bar is
+        // the back now (#1418): with an app page before, a click pops the history (here, to the other room). Without
+        // that page (a deep link) it is the link to the room's main chat. Drop the current entry's in-app mark
+        // (navigation/back.ts), so the click takes that link through the app's router.
         if (!thread && new URL(a.url()).searchParams.has("t")) {
           await openIntegratedSidebar(a);
+          await a.evaluate(() => history.replaceState(null, "", location.href));
           await a.locator("[data-room-home]").first().click();
         }
         await expectThread(a, id);
