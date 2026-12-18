@@ -10738,14 +10738,13 @@ async function broadcastScreens(
   // A new account's first visit opens the welcome tour ("Bem-vindo ao deco.chat"), which covers the DM's thread card.
   const skipTour = async (page: Page) => {
     const skip = page.getByRole("button", { name: /^(Pular|Skip)$/ }).first();
-    if (
-      await skip.waitFor({ timeout: 1500 }).then(
-        () => true,
-        () => false,
-      )
-    )
+    try {
+      await skip.waitFor({ timeout: 3000 });
       await skip.click();
+      await skip.waitFor({ state: "hidden" });
+    } catch {}
   };
+
   // A preview row shows plain text: no Markdown marks (a broadcast's first line is bold).
   const plainPreviews = async (page: Page) => {
     const texts = await page
