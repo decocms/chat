@@ -26,11 +26,14 @@
     top,
     chats,
     dms,
+    pinned,
     search,
     searchPeople,
     searchLabel = t("Buscar no Inbox"),
     searchTooltip = t("Buscar no Inbox (/)"),
   }: {
+    /** "chat", the Inbox, pinned on top of both tabs (ChatPinned; mock chat-inbox-v3, item 4). */
+    pinned?: Snippet;
     mode: SmartSidebarTab;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     onpick: (tab: SmartSidebarTab) => void;
@@ -186,6 +189,6 @@
             enter === "left" && "[--tw-enter-translate-x:-0.75rem]",
           ]}
         >
-          {#if tab.id === "dms"}{@render dms()}{:else}{@render chats()}{/if}
+          {@render pinned?.()}{#if tab.id === "dms"}{@render dms()}{:else}{@render chats()}{/if}
         </div>{/if}{/each}{/if}
 </div>

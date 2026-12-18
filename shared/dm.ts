@@ -14,6 +14,14 @@ export const isSmartInboxId = (id: string) => /^si[0-9a-f]{20}$/.test(id);
 export const isChatChannelId = (id: string) => /^ch[0-9a-f]{20}$/.test(id);
 /** The channel's name, and who writes in it (the stored author stays "ai"). */
 export const CHANNEL_NAME = "chat";
+/** A chat channel's message copied into its owner's smart Inbox (src/smartInbox.ts mirrorChannel), so the Inbox is one
+ *  conversation, "chat" (Pamela, 2026-12-17): its client_id is this prefix and the channel message's id. */
+export const CHAT_NOTICE_PREFIX = "chat-notice-";
+/** An official notice in the smart Inbox ("Aviso oficial"): chat's copy of a chat channel message. */
+export const isChatNotice = (m: {
+  author: string;
+  client_id?: string | null;
+}) => m.author === "ai" && !!m.client_id?.startsWith(CHAT_NOTICE_PREFIX);
 /** Why a write in a chat channel is refused. */
 export const CHANNEL_REFUSED = "this conversation is receive-only";
 /** The room commands that a chat channel takes from its owner: reads, and reactions. Every other one is refused, so a

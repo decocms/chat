@@ -24,6 +24,9 @@ export type InboxBriefPort = {
   ): Promise<boolean>;
   /** "Lembrar": your short line in the thread, after your confirm (room.command msg). */
   remind(row: { book: string; thread: string }, text: string): Promise<boolean>;
+  /** "Não fechar" on a "parece concluída" row: not offered as done again until a newer line (POST
+   *  /api/smart-inbox/keep). */
+  keep(row: { book: string; thread: string }): Promise<boolean>;
 };
 
 export type BriefRow =
@@ -35,7 +38,7 @@ export type BriefRow =
 export type Receipt = {
   key: string;
   title: string;
-  did: "done" | "snoozed" | "replied" | "reminded";
+  did: "done" | "snoozed" | "replied" | "reminded" | "kept";
   /** A batch ("Concluir N"): how many. */
   n?: number;
   /** Who "Lembrar" called. */
@@ -79,11 +82,16 @@ export function briefGroups(brief: InboxBrief, gone: readonly string[]) {
   };
 }
 
-/** The triage's rows, most urgent first: what needs you, then what is stuck. What looks done has its own button. */
-export function triageRows(brief: InboxBrief, gone: readonly string[]) {
+/** The triage's rows, most urgent first: what needs you, then what looks done (E concluir, M manter aberta; Pamela,
+ *  mock chat-inbox-v3, item 3), then what is stuck. */
+export function triageRows(
+  brief: InboxBrief,
+  gone: readonly string[],
+): BriefRow[] {
   const g = briefGroups(brief, gone);
   return [
     ...g.needs.map((n) => ({ group: "needs" as const, ...n })),
+    ...g.done.map((d) => ({ group: "done" as const, ...d })),
     ...g.stuck.map((s) => ({ group: "stuck" as const, ...s })),
   ];
 }
@@ -125,15 +133,19 @@ export function tomorrowAt9(now = new Date()) {
 export const remindTag = (who: { email: string; handle?: string }) =>
   `@${who.handle || who.email.split("@")[0]}`;
 
-/** A key handled by the summary: T starts the triage; in it E, S, R, J and Esc. Never while typing, nor with a
- *  modifier. */
+/** A key handled by the summary: T starts the triage; in it E, S, R, M, J, Enter and Esc (on a "parece concluída" row:
+ *  E concluir, M manter aberta, Enter abrir). In the "Parecem concluídas" list, J and K move between the rows. Never
+ *  while typing, nor with a modifier. */
+export type BriefKey =
+  "t" | "e" | "s" | "r" | "m" | "j" | "k" | "enter" | "esc";
 export function briefKey(event: {
   key: string;
   altKey?: boolean;
   ctrlKey?: boolean;
   metaKey?: boolean;
+  shiftKey?: boolean;
   target?: EventTarget | null;
-}): "t" | "e" | "s" | "r" | "j" | "esc" | null {
+}): BriefKey | null {
   if (event.altKey || event.ctrlKey || event.metaKey) return null;
   const el = event.target as
     | (EventTarget & { tagName?: string; isContentEditable?: boolean })
@@ -146,11 +158,22 @@ export function briefKey(event: {
   )
     return null;
   if (event.key === "Escape") return "esc";
+  if (event.key === "Enter") return event.shiftKey ? null : "enter";
   const k = event.key.toLowerCase();
-  return k === "t" || k === "e" || k === "s" || k === "r" || k === "j"
+  return k === "t" ||
+    k === "e" ||
+    k === "s" ||
+    k === "r" ||
+    k === "m" ||
+    k === "j" ||
+    k === "k"
     ? k
     : null;
 }
+
+/** The row of the "Parecem concluídas" list that J or K lands on, from the focused one (-1: none). Stays at the ends. */
+export const stepRow = (at: number, count: number, key: "j" | "k") =>
+  count ? Math.max(0, Math.min(count - 1, at + (key === "j" ? 1 : -1))) : -1;
 
 /** The summary's local state, per message (room:id), for this tab. */
 const locals = new Map<string, BriefLocal>();
