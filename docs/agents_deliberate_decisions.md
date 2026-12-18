@@ -8135,6 +8135,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Decision: ChatPinned draws `ConversationRow` (the DM and group row of DmNav and of Pra você) with the Inbox's room (`inboxChatRow`, #1460) as its DM, in a `-mx-2` wrapper as DmNav's `li`. ConversationRow takes four optional props for chat only: `title`, `href` (null: a button, the Inbox opens on click), `pinned` and `fallback` (the line before chat wrote anything). The unread is the rows' number (StateBadge), so InboxRow's `dot` prop, used only here, is gone. Before the Inbox has a line, the row's room is the DM stand-in (`standIn`, now exported). `--inbox-chat` asserts that chat's row has the same box (left, width, height, padding) as a thread row under it, and the same left, width and padding as a DM row on the DMs tab, in light and dark.
 - Other options: Keep InboxRow and only add the inset (two components would drift again). A dot for news without a number (the rows have none).
 - Risk: low
+
+### 2026-12-18 · pager-tts · Text to speech for the deco pager: Aura in English, WAV 16 kHz
+
+- Agent: Claude Opus 5.5
+- Context: Jonas is building the deco pager (an ESP32 that logs in with OAuth like any client). Its v2 reads answers aloud. The ESP32 has no good speech engine, so the voice comes from the server. Workers AI has no Portuguese voice (Aura speaks English or Spanish, MeloTTS en/es/fr/zh/ja/ko). Jonas: "vai em EN mesmo".
+- Decision:
+  - `POST /api/books/:id/tts {text}` (at most 2000 characters), members only, rate limit `UPLOAD_LIMIT` with the key `tts:<email>` (no new binding). The answer is `audio/wav`, 16 kHz mono 16-bit, streamed from `@cf/deepgram/aura-2-en` (`returnRawResponse`): the pager plays it on I2S as it arrives, with no decoder and no buffer for the whole file.
+  - `track("tts", {book, chars})` counts the use. The costs report does not show the Aura neurons yet: its Workers AI query filters on the Whisper model.
+- Other options: MP3 (smaller, but the ESP32 must decode it). MeloTTS (MP3 only). A provider with a Portuguese voice (a new secret on the server: an exception to rule 1, not approved).
+- Risk: low (a new route; a cost per character read)
 - Undo: Revert the pull request.
 
 ### 2026-12-18 · fix/delete-legacy-channels · The legacy chat channels are deleted only when their Inbox holds them
