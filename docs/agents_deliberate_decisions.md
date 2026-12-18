@@ -7734,3 +7734,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. "Desfazer" after a reload is not possible: the rail before the delete is only in memory.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-16 · feat/growth-external-segment · Emails of external people in the report rooms
+
+- Agent: claude-opus-5-5
+- Context: deco brings people from outside deco into deco.chat this week, and the team must follow each of them. Cecilia approved "Conserta + filtro externos + visão por pessoa": a filter for external people in the growth numbers and a view per person. The entry "Growth numbers for a pinned room app" (2026-11-27) said "counts only: no e-mail leaves `growthMetrics`".
+- Decision:
+  - Cecilia approved e-mails per person in the report rooms, to follow the external people. This changes "counts only" for this one view: `GET /api/metrics/external-people` and the room app tool `deco_chat_external_people` (`src/externalPeople.ts`). They have the same access check as `deco_chat_growth`: a room in `METRICS_ROOMS`, members only. `growthMetrics` stays counts only.
+  - External: the domain of the e-mail is not in `INTERNAL_DOMAINS` (`shared/internalPeople.ts`, the one list: `deco.cx`, `decocms.com`), not a subdomain of one, and not a verified alias of one in `org_domains`. Test people are not external. An alias that is not verified does not count.
+  - `segment=external` and `since=` (a signup cohort) filter every number of `growthMetrics` by the person of the row. Anonymous rows (visitors before login) have no person, so with a filter, visitors, sources and utm count only the pageviews of signed-in people.
+  - The furthest step of a person: joined (has an account), room (a member of a room that is not a DM, the smart Inbox or the chat channel), message (a message without the agent mark), agent (an agents row or an `agent_connected`), agent acted (an agent message or an agent call that is not `inbox`). It is the last step reached, not a strict chain.
+  - Messages, active days and agent actions read the last 91 days of `events` (`EVENTS_KEEP_DAYS`). Last seen also reads `event_totals` (`*`), so it stays after the retention. At most 500 people, newest accounts first.
+  - The old room app tool name is not an alias again: the old name is purged (`check:legacy-names`, Gimenes, Dec 2026). The app `apps/growth.html` changes to `deco_chat_growth`.
+  - 2026-12-18: Cecilia asked for the growth app to live in the deco.chat unified room (`b1e9be13fb69`), so its members see the growth counts and the e-mails of external people. `METRICS_ROOMS` is now `c635b3ffbf93,f94aedb83899,b1e9be13fb69`.
+- Other options: Only counts for the external segment (does not show who is stuck). A list of people for any room (not approved).
+- Risk: medium (e-mails of people in a room app; the access is the same as the other report apps)
+- Undo: Revert the commit. Remove the "Pessoas externas" tab from `apps/growth.html`.
+- Status: open
