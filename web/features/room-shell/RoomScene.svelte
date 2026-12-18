@@ -214,8 +214,11 @@
   scoped = owner;
   // Phone, a room's thread: RoomHeader draws the thread's bar at the foot (A, Gimenes df22340d msg 2985); the layout's
   // tab-bar row keeps its place, so the composer sits right on it (the row hides while the keyboard is open, watchKeyboard).
+  // A room's main chat has the bar too (Gimenes, df22340d msg 3328), not the smart Inbox's main or the chat channel's.
   const threadBarSpace = $derived(
-    !!$view && $view.header.thread !== "main" && !conversation,
+    !!$view &&
+      !conversation &&
+      ($view.header.thread !== "main" || (!smartRoom && !channelRoom)),
   );
   const beside = $derived(
     !!presentation.list && opened($application.route) && !$geometry.mobile,
@@ -1132,6 +1135,9 @@
         agentsOnline={$view.sidebar.presence?.agents.filter(
           (agent) => agent.listening,
         ).length ?? 0}
+        onthreads={() => {
+          if (current()) services.actions.home();
+        }}
         onstartcall={callIdle ? () => call.join() : undefined}
         onstartcallplain={callIdle && $view?.header.room.callRecorded
           ? () => call.join(false, false)
