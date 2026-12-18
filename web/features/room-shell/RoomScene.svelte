@@ -726,8 +726,8 @@
       : sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane),
   );
   const panelExtra = $derived(sidePanelExtra(panelItems, panelTabs));
-  // The panel's ✕ (or Esc on the launcher). Only a keyboard close moves the focus: to the bar's ◫ where the room is
-  // too narrow for the card, else to the composer. A pointer close moves no focus. After a mouse close the top bar,
+  // The panel's ✕ (or Esc on the launcher). Only a keyboard close moves the focus: to the bar's ⋮ with the panel's
+  // items where the room is too narrow for the card, else to the composer. A pointer close moves no focus. After a mouse close the top bar,
   // whose buttons now run under the pointer, takes no hover until the mouse moves, so no tooltip opens on its own
   // (Gimenes, 2026-12-18). Not after a touch: a tap has no move, so the bar would miss the next tap.
   function closePanel(
@@ -754,7 +754,7 @@
     void tick().then(() => {
       if (!current() || !room) return;
       const toggle = room.querySelector<HTMLElement>(
-        "[data-room-bar] [data-room-panel-toggle]",
+        "[data-room-bar] [data-room-panel-menu]",
       );
       (toggle?.getClientRects().length
         ? toggle
@@ -1057,6 +1057,11 @@
         }}
         solo={isSmartInboxId(captured.roomId)}
         cardOpens={!staged && panelItems.length > 0}
+        panelMenu={{
+          label: services.t("Abrir nesta sala"),
+          items: panelItems,
+          onpick: pickFromCard,
+        }}
         agents={smartRoom && $view.trigger ? smartAgentsButton : undefined}
         oninvite={!conversation &&
         !isSmartInboxId(captured.roomId) &&

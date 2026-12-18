@@ -132,11 +132,10 @@ export async function pickDesktopPane(
   page: Page,
   pane: Exclude<DocumentPane, "view">,
 ) {
-  // The panel open has ✕ in its header; shut, the bar has ◫ only where the card does not show (Gimenes, 2026-12-18).
+  // The panel open has ✕ in its header; shut, the card or, in a narrow room, the bar's ⋮ opens it (Gimenes).
   const close = page.locator(
     "[data-side-panel-header] [data-side-panel-close]",
   );
-  const toggle = page.locator("[data-room-bar] [data-room-panel-toggle]");
   const layout = page.locator("[data-room-layout]");
   if (
     (await close.count()) &&
@@ -154,8 +153,14 @@ export async function pickDesktopPane(
     await card.click();
     return;
   }
-  // A narrow window has no card: the panel's button opens the panel and its chips.
-  if (!(await close.count())) await toggle.click();
+  if (!(await close.count())) {
+    // A narrow room: the bar's ⋮ lists the panel's items (Gimenes, msg 2971).
+    await page.locator("[data-room-bar] [data-room-panel-menu]").click();
+    await page
+      .locator(`[data-desktop-more-menu] [data-room-panel-menu-item="${pane}"]`)
+      .click();
+    return;
+  }
   const tab = page.locator(
     `[data-side-panel-tabs] [data-room-pane-button="${pane}"]:visible`,
   );

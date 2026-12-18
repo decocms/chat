@@ -65,6 +65,8 @@
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
+  import DropdownMenuLabel from "../../lib/studio/DropdownMenuLabel.svelte";
+  import { launcherTint, type SidePanelItem } from "./sidePanel";
   import { studioType } from "../../lib/components/type";
   import { NO_SEARCH, roomSearch, searchPlaceholder } from "../chat/roomSearch";
   import Count from "../../lib/components/Count.svelte";
@@ -89,6 +91,7 @@
     solo = false,
     agents,
     cardOpens = false,
+    panelMenu,
   }: {
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
@@ -119,6 +122,13 @@
     solo?: boolean;
     /** Desktop: the card beside the chat opens the panel where the room is wide enough (`@6xl` of the room layout), so ◫ hides there. */
     cardOpens?: boolean;
+    /** Desktop, the panel shut: the panel's items in ⋮ where the card does not show (a narrow room, a call beside the
+     * chat; Gimenes, msg 2971). The same items and pick as the card. */
+    panelMenu?: {
+      label: string;
+      items: readonly SidePanelItem[];
+      onpick(pane: DocumentPane): void;
+    };
     /** Phone: drawn before the panes (the smart Inbox's "Seus agents" button; a computer has the box over your name). */
     agents?: Snippet;
   } = $props();
@@ -372,6 +382,19 @@
   // the chat lists them all (SidePanelCard); with one open, its tabs are at the panel's top (SidePanelTabs). The bar
   // keeps one button that opens and closes the panel (Valls, side panel preview).
   const split = $derived(!$geometry.mobile && $geometry.documentVisible);
+  // The panel's items go in ⋮ while the panel is shut; ⋮ hides where nothing is left for it to show.
+  const panelInMenu = $derived(!split && !!panelMenu?.items.length);
+  const moreHidden = $derived(
+    panelInMenu
+      ? cardOpens
+        ? phoneRenamable
+          ? "[@media(hover:hover)]:@6xl/room-layout:hidden"
+          : "@6xl/room-layout:hidden"
+        : ""
+      : "[@media(hover:hover)]:hidden",
+  );
+  // The last input in the window: a pointer or a key. ⋮ gives the focus back only to the keyboard.
+  let moreByPointer = true;
   // ◫ (or ⌥⌘B) opens the panel with no item picked: on a computer the column shows the launcher (Valls).
   function togglePanel() {
     if (!current()) return;
@@ -413,7 +436,11 @@
   }
 </script>
 
-<svelte:window onkeydown={onwindowkeydown} />
+<svelte:window
+  onkeydowncapture={() => (moreByPointer = false)}
+  onpointerdowncapture={() => (moreByPointer = true)}
+  onkeydown={onwindowkeydown}
+/>
 {#snippet callFace(menu: boolean)}
   <Icon icon="phone" />
   <span class={HEADER_COMPACT_LABEL}>{t("Call")}</span>
@@ -630,16 +657,22 @@
               onclick={(event) => {
                 if (live(event) && current()) onstartcall();
               }}>{@render callFace(false)}</IconButton
-            >{/if}{/if}{#if phoneRenamable}<!-- No hover (a tablet), so no pencil after the title: rename in ⋮, as on
-             the phone. With hover, there is no ⋮: the panes are on the card and in the panel's tabs. --><DropdownMenu
+            >{/if}{/if}{#if panelInMenu || phoneRenamable}<!-- One ⋮ ("Mais opções") at the bar's end (Gimenes, msg 2971). With the panel
+             shut, where the card beside the chat does not show (a narrow room, a call beside the chat), it lists the
+             panel's items, as the card does. With no hover (a tablet) it also has the thread's actions (no pencil
+             after the title there). With hover and the card on screen there is no ⋮. --><DropdownMenu
             ><DropdownMenuTrigger
               >{#snippet child({ props })}<IconButton
                   {...props}
                   label={t("Mais opções")}
                   tooltipSide="bottom"
                   data-desktop-more
+                  data-room-panel-menu={panelInMenu ? "" : undefined}
                   size={HEADER_ICON_BUTTON}
-                  class="shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground [@media(hover:hover)]:hidden"
+                  class={[
+                    "shrink-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
+                    moreHidden,
+                  ].join(" ")}
                   ><Icon icon="dots-vertical" size={18} /></IconButton
                 >{/snippet}</DropdownMenuTrigger
             ><DropdownMenuContent
@@ -648,37 +681,46 @@
               data-desktop-more-menu
               class={[studioType, "w-56"].join(" ")}
               onCloseAutoFocus={(event) => {
-                // Like ThreadMenu: no focus back on ⋮, so its tooltip does not open over the panel.
-                event.preventDefault();
+                // A pointer: no focus back on ⋮, so its tooltip does not open over the panel (as ThreadMenu). The
+                // keyboard (Enter, arrows, Esc) gets its focus back.
+                if (moreByPointer) event.preventDefault();
               }}
-              ><DropdownMenuItem
-                data-desktop-more-item="link"
-                onSelect={copyOpenThreadLink}
-                ><Icon icon="link-01" />{t(
-                  "Copiar link da thread",
-                )}</DropdownMenuItem
-              ><DropdownMenuItem
-                data-desktop-more-item="rename"
-                onSelect={openRename}
-                ><Icon icon="pencil-01" />{t(
-                  "Renomear thread",
-                )}</DropdownMenuItem
-              ></DropdownMenuContent
+              >{#if panelInMenu && panelMenu}<DropdownMenuLabel
+                  class="text-xs font-normal text-muted-foreground"
+                  >{panelMenu.label}</DropdownMenuLabel
+                >{#each panelMenu.items as item (item.pane)}<DropdownMenuItem
+                    data-room-panel-menu-item={item.pane}
+                    onSelect={() => {
+                      if (current()) panelMenu.onpick(item.pane);
+                    }}
+                    ><span
+                      class={[
+                        "flex size-6 shrink-0 items-center justify-center rounded-md",
+                        launcherTint(item.pane),
+                      ].join(" ")}><Icon icon={item.icon} size={14} /></span
+                    ><span class="min-w-0 flex-1 truncate">{item.label}</span
+                    >{#if item.count}<span
+                        class="text-xs text-muted-foreground tabular-nums"
+                        >{item.count}</span
+                      >{/if}</DropdownMenuItem
+                  >{/each}{/if}{#if phoneRenamable}{#if panelInMenu}<DropdownMenuSeparator
+                    class="[@media(hover:hover)]:hidden"
+                  />{/if}<DropdownMenuItem
+                  data-desktop-more-item="link"
+                  class="[@media(hover:hover)]:hidden"
+                  onSelect={copyOpenThreadLink}
+                  ><Icon icon="link-01" />{t(
+                    "Copiar link da thread",
+                  )}</DropdownMenuItem
+                ><DropdownMenuItem
+                  data-desktop-more-item="rename"
+                  class="[@media(hover:hover)]:hidden"
+                  onSelect={openRename}
+                  ><Icon icon="pencil-01" />{t(
+                    "Renomear thread",
+                  )}</DropdownMenuItem
+                >{/if}</DropdownMenuContent
             ></DropdownMenu
-          >{/if}{#if !split}<!-- The panel closed: ◫ at the bar's end opens it, only where the card beside the chat does
-             not show (a narrow room, a call beside the chat). Open, the panel's header has ✕ (SidePanelHeader, Gimenes,
-             2026-12-18). --><IconButton
-            label={t("Abrir painel")}
-            tooltipSide="bottom"
-            data-room-panel-toggle
-            aria-pressed="false"
-            size={HEADER_ICON_BUTTON}
-            class={cardOpens
-              ? "shrink-0 text-muted-foreground hover:text-foreground @6xl/room-layout:hidden"
-              : "shrink-0 text-muted-foreground hover:text-foreground"}
-            onclick={(event) => {
-              if (live(event)) togglePanel();
-            }}><Icon icon="layout-right" size={18} /></IconButton
           >{/if}
       </div>{/if}
     {#if list}<!-- Beside the Home's list: ✕ closes the thread, the list stays (Esc too, HomeDesk). --><IconButton
