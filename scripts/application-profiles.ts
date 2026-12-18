@@ -272,13 +272,14 @@ async function renderedFonts(page: Page) {
     const evidence = [];
     // Phones (≤900px) show the header's title button; the desktop thread
     // header is hidden there and renders no glyphs.
+    // On desktop the title link, rename button or plain span is the first child of the title group.
     const phone = (page.viewportSize()?.width ?? 1440) <= 900;
     for (const [role, selector, family] of [
       [
         "Room title",
         phone
           ? "[data-room-bar] [data-phone-title] [data-phone-thread]"
-          : "[data-room-bar] [data-thread-title]",
+          : "[data-room-bar] [data-thread-title-group] > :first-child",
         "Inter",
       ],
       ["Canonical code", "[data-chat-message] pre code", "CommitMono"],
