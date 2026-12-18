@@ -42,6 +42,7 @@ import {
   broadcastDetail,
   closeBroadcast,
   createBroadcast,
+  dismissRecipient,
   listBroadcasts,
   nudgeBroadcast,
   ownDomains,
@@ -49,6 +50,7 @@ import {
   QUIET_BROADCAST_DM_SQL,
   resolveAudience,
   searchPeople,
+  touchTracker,
 } from "./broadcasts";
 import { findSecret } from "./secrets";
 import {
@@ -1054,11 +1056,27 @@ export function services(
         }),
       list: async () => ({ broadcasts: await listBroadcasts(env.DB, email) }),
       get: (id) => broadcastDetail(env.DB, email, id),
-      nudge: (id) =>
-        nudgeBroadcast(env, email, id, async (trackerId) => {
+      nudge: async (id) => {
+        const out = await nudgeBroadcast(env, email, id, async (trackerId) => {
           await bookStub(env, trackerId).broadcastWake(trackerId);
-        }),
-      close: (id) => closeBroadcast(env, email, id),
+        });
+        if (!("error" in out) && out.nudged) await touchTracker(env, id);
+        return out;
+      },
+      close: async (id) => {
+        const out = await closeBroadcast(env, email, id);
+        if (out === "ok") await touchTracker(env, id);
+        return out;
+      },
+      dismiss: async (id, who, undo) => {
+        const out = await dismissRecipient(env, email, id, who, undo, {
+          rewait: (bookId) => bookStub(env, bookId).broadcastRewait(bookId),
+          kick: (trackerId) =>
+            bookStub(env, trackerId).broadcastWake(trackerId),
+        });
+        if (out === "ok") await touchTracker(env, id);
+        return out;
+      },
       check: (roomId, task) =>
         bookStub(env, roomId).broadcastCheck(roomId, email, task),
       domains: () => ownDomains(env.DB, email),

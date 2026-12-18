@@ -9,6 +9,7 @@ import {
   BROADCAST_MODES,
   BROADCAST_PICK_MAX,
   BROADCAST_RULE_MAX,
+  BROADCAST_STATUSES,
   BROADCAST_TITLE_MAX,
 } from "./broadcast";
 import { AGENT_STAGE_REASONS } from "./agentStage";
@@ -568,6 +569,8 @@ export const BroadcastSummary = z.object({
     done: z.number(),
     read: z.number(),
     replied: z.number(),
+    /** People the sender took out of the count ("Dispensar"). */
+    dismissed: z.number(),
   }),
 });
 export type BroadcastSummary = z.infer<typeof BroadcastSummary>;
@@ -580,7 +583,8 @@ export const BroadcastRecipient = z.object({
   email: z.string(),
   name: z.nullable(z.string()),
   avatar: z.nullable(z.number()),
-  status: z.enum(["queued", "cancelled", "failed", "pending", "done"]),
+  /** shared/broadcast.ts BroadcastStatus. "dismissed": taken out of the count by the sender. */
+  status: z.enum(BROADCAST_STATUSES),
   error: z.nullable(z.string()),
   book_id: z.nullable(z.string()),
   thread: z.nullable(z.string()),
@@ -604,6 +608,13 @@ export const BroadcastNudgeResult = z.object({
   next_at: z.nullable(z.number()),
 });
 export type BroadcastNudgeResult = z.infer<typeof BroadcastNudgeResult>;
+/** POST /api/broadcasts/:id/dismiss ("Dispensar"): takes one person out of the count (no wait, no reminder, no
+ *  delivery if still queued). `undo`: brings them back. */
+export const BroadcastDismissBody = z.object({
+  email: z.string().check(z.minLength(3), z.maxLength(320)),
+  undo: z.optional(z.boolean()),
+});
+export type BroadcastDismissBody = z.infer<typeof BroadcastDismissBody>;
 /** GET /api/broadcasts/domains: your own company's domains (the canonical one and its verified aliases), the create
  *  screen's domain chips. Empty on a free provider. */
 export const BroadcastDomainsResult = z.object({

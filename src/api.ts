@@ -194,6 +194,7 @@ import {
   BroadcastPreviewBody,
   type BroadcastPreviewResult,
   BroadcastCreateBody,
+  BroadcastDismissBody,
   type BroadcastCreateResult,
   type BroadcastsResult,
   type BroadcastResult,
@@ -504,6 +505,12 @@ export interface ApiServices {
       | { error: "not_found" | "closed" | "too_soon"; next_at?: number }
     >;
     close(id: string): Promise<"ok" | "not_found" | "closed">;
+    /** "Dispensar" one person (or, with `undo`, bring them back): src/broadcasts.ts dismissRecipient. */
+    dismiss(
+      id: string,
+      email: string,
+      undo: boolean,
+    ): Promise<"ok" | "not_found" | "closed" | "no_person">;
     /** ✓ on a broadcast's wait (c<task>) in your Inbox: its room marks it done (Book.broadcastCheck). */
     check(roomId: string, task: string): Promise<boolean>;
     /** Your own company's domains, for the create screen's chips (src/broadcasts.ts ownDomains). */
@@ -814,6 +821,9 @@ const broadcastsChecked = (
       .filter((item) => item.ref.startsWith("c"))
       .map((item) => svc.broadcasts.check(item.book_id, item.ref.slice(1))),
   );
+/** Which entry asked (?from=), for a broadcast screen's event: one value, or none. */
+const broadcastFrom = (v: string | string[] | undefined) =>
+  (Array.isArray(v) ? v[0] : v)?.slice(0, 16) || undefined;
 /** The text of a broadcast refusal, in the person's language. */
 const broadcastError = (f: BroadcastFail, en: boolean) => {
   const items = f.items?.length ? ` (${f.items.join(", ")})` : "";
@@ -2139,12 +2149,20 @@ export const homeApi = roomApi
     return c.json(out satisfies BroadcastCreateResult, 200);
   })
   // The create screen opens: your company's domains for its chips. Its event says the screen was opened.
-  .get("/api/broadcasts/domains", async (c) => {
-    const svc = c.get("svc"),
-      domains = await svc.broadcasts.domains();
-    svc.track("broadcast_compose", { domains: domains.length });
-    return c.json({ domains } satisfies BroadcastDomainsResult, 200);
-  })
+  // from=room: "Comunicado para a sala" in a room's menu; else the + of a new DM.
+  .get(
+    "/api/broadcasts/domains",
+    validator("query", (value) => ({ from: broadcastFrom(value.from) })),
+    async (c) => {
+      const svc = c.get("svc"),
+        domains = await svc.broadcasts.domains();
+      svc.track("broadcast_compose", {
+        domains: domains.length,
+        from: c.req.valid("query").from === "room" ? "room" : "plus",
+      });
+      return c.json({ domains } satisfies BroadcastDomainsResult, 200);
+    },
+  )
   // The create screen's people search: only people you can DM without a request, past the 200 of /api/me.
   .get(
     "/api/broadcasts/people",
@@ -2158,7 +2176,8 @@ export const homeApi = roomApi
     }),
     async (c) => {
       const q = (c.req.valid("query").q ?? "").trim().slice(0, 120);
-      const people = q.length < 2 ? [] : await c.get("svc").broadcasts.people(q);
+      const people =
+        q.length < 2 ? [] : await c.get("svc").broadcasts.people(q);
       return c.json({ people } satisfies BroadcastPeopleResult, 200);
     },
   )
@@ -2168,11 +2187,22 @@ export const homeApi = roomApi
       200,
     ),
   )
-  .get("/api/broadcasts/:id", async (c) => {
-    const out = await c.get("svc").broadcasts.get(c.req.param("id"));
-    if (!out) return c.json({ error: "not found" } satisfies ErrorBody, 404);
-    return c.json(out satisfies BroadcastResult, 200);
-  })
+  .get(
+    "/api/broadcasts/:id",
+    validator("query", (value) => ({ from: broadcastFrom(value.from) })),
+    async (c) => {
+      const svc = c.get("svc"),
+        out = await svc.broadcasts.get(c.req.param("id"));
+      if (!out) return c.json({ error: "not found" } satisfies ErrorBody, 404);
+      // "Ver todos" asks with from=panel when it opens (not on its live reads): the panel's event.
+      if (c.req.valid("query").from === "panel")
+        svc.track("broadcast_panel", {
+          total: out.broadcast.total,
+          closed: out.broadcast.closed_at ? 1 : 0,
+        });
+      return c.json(out satisfies BroadcastResult, 200);
+    },
+  )
   // "Lembrar pendentes": an @mention in each pending thread, at most once in 24 hours.
   .post("/api/broadcasts/:id/nudge", async (c) => {
     const svc = c.get("svc"),
@@ -2201,6 +2231,30 @@ export const homeApi = roomApi
     svc.track("broadcast_nudged", { count: out.nudged });
     return c.json(out satisfies BroadcastNudgeResult, 200);
   })
+  // "Dispensar": one person leaves the count (no wait, no reminder); `undo` brings them back.
+  .post(
+    "/api/broadcasts/:id/dismiss",
+    body(BroadcastDismissBody),
+    async (c) => {
+      const svc = c.get("svc"),
+        { email, undo } = c.req.valid("json"),
+        out = await svc.broadcasts.dismiss(c.req.param("id"), email, !!undo);
+      if (out === "ok") {
+        svc.track("broadcast_dismissed", { undo: undo ? 1 : 0 });
+        return c.json(ok, 200);
+      }
+      if (out === "closed")
+        return c.json(
+          {
+            error: svc.en
+              ? "This announcement is closed."
+              : "Este comunicado foi encerrado.",
+          } satisfies ErrorBody,
+          409,
+        );
+      return c.json({ error: "not found" } satisfies ErrorBody, 404);
+    },
+  )
   // "Encerrar": no more deliveries or reminders, and the pending people lose its wait. The threads stay.
   .post("/api/broadcasts/:id/close", async (c) => {
     const svc = c.get("svc"),
