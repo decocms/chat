@@ -277,9 +277,9 @@ While a person is in the room's call, the call takes the view (`CallStage`, the 
 
 ## Long chat messages
 
-A long message folds after 11.75 rem of its body. The cap includes text, images, app attachments and cards. The bottom fades into a line with a centered chevron.
+CSS caps a folded message at 11.75 rem from its first paint. The cap includes text, images, app attachments and cards. A short body keeps its natural size. When a body exceeds the cap, its bottom fades into a line with a centered chevron.
 
-Click the body or the plain parts of the header to toggle it, or use the chevron. Controls that cross the clip cannot receive focus until the body opens. A jump to a message opens its body. The height animates in both directions, with no animation when reduced motion is on.
+Click the body or the plain parts of the header to toggle it, or use the chevron. Controls that cross the clip cannot receive focus until they become visible. A jump to a message opens its body before scrolling. The height animates in both directions where the browser supports intrinsic size transitions. It changes at once with reduced motion or without that support.
 
 ## Avatars
 
