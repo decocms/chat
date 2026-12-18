@@ -16,6 +16,8 @@
   } from "../home/model";
   import RailPill from "./RailPill.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import OrgMark from "../orgs/OrgMark.svelte";
+  import type { Org } from "../orgs/model";
   import { roomMenuTrigger, type MenuPoint } from "./roomMenuTrigger";
   /** One room in the rail: its icon or marbled tile, the edge mark (the bar when current, a dot when new), and what waits there. */
   let {
@@ -28,6 +30,7 @@
     tip = true,
     onnavigate,
     onmenu,
+    org = null,
   }: {
     room: RoomSummary;
     lang: HomeLanguage;
@@ -41,6 +44,9 @@
     onnavigate: (target: RoomTarget) => void;
     /** Opens the room's menu (a right-click, a long press, Shift+F10). */
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
+    /** The room's org in the tooltip (orgs preview, `?preview=orgs`): its mark and a line ("Aurora Moda · Você é
+     *  externo"). Null: no org line, as for a person in one org. */
+    org?: { org: Pick<Org, "name" | "logo">; line: string } | null;
   } = $props();
   // New messages are the rail's edge mark (like Discord), not a number: the open room shows its bar instead.
   const news = $derived(unread(room, seen));
@@ -68,7 +74,9 @@
           {...props}
           href={targetHref({ roomId: room.id })}
           draggable="false"
-          aria-label={[title, ...details].join(" · ")}
+          aria-label={[title, ...(org ? [org.line] : []), ...details].join(
+            " · ",
+          )}
           aria-current={selected ? "page" : undefined}
           aria-keyshortcuts={onmenu ? "Shift+F10" : undefined}
           data-room-tint={room.tint ?? undefined}
@@ -100,6 +108,10 @@
       class="flex max-w-64 flex-col gap-0.5 py-1.5 text-left"
     >
       <span>{title}</span>
+      {#if org}<span class="flex items-center gap-1.5 font-normal opacity-80"
+          ><OrgMark org={org.org} bare /><span class="truncate">{org.line}</span
+          ></span
+        >{/if}
       {#if room.summary}<span class="font-normal opacity-80"
           >{room.summary}</span
         >{/if}

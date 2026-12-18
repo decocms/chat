@@ -7801,3 +7801,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The notes describe the app release, and most of them are web changes too. A deploy with no new notes shows the row as before.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-18 · ux/orgs-preview · Orgs UX preview as a fixture board
+
+- Agent: Claude (Opus 5.5)
+- Context: Rafael asked for the UX of orgs in the chat behind a preview flag, visible in the branch's Cloudflare Preview, before the backend (Viktor) exists. A Preview's D1 is empty and its sign-in goes through Studio, so the real app shell has no rooms or orgs to show there.
+- Decision: `/?preview=orgs` mounts a separate board (`web/features/orgs/OrgsPreview.svelte`) with fixture data (`fixtures.ts`) and the app's own parts (`RailRoom`, `RoomRow`, `RoomAvatar`, `Avatar`, `FilterChip`, `TitledDialog`). The Worker serves the static app shell for that query without a session (`src/index.ts`), so anyone with the link sees it. The parts that will ship are separate components (`ExternalBadge`, `OrgMark`, `OrgFilter`, `NewRoomOrgFields`, `InviteExternalNotice`, `YourOrgs`) and pure rules (`model.ts`). `RailRoom` gets one optional prop (`org`) for its tooltip; without it nothing changes. The fixtures use fictional orgs ("Aurora Moda", "Brisa Café") and `.test` emails, not the client names in the brief, because the repository is public and docs/workflow.md asks for test data only.
+- Other options: The flag inside the signed-in app (as `?preview=welcome`): needs fake rooms in the real navigation and a sign-in on the Preview, so nobody could look at it with one link. A static HTML mock: would not use the design system's components.
+- Risk: low
+- Undo: Delete `web/features/orgs/`, `scripts/orgs-preview-browser.ts`, the `preview=orgs` branches in `web/main.ts` and `src/index.ts`, and the `org` prop of `RailRoom`.
+- Status: open
